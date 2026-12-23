@@ -52,12 +52,14 @@ namespace TacSim.UI
     /// <summary>
     /// Live RP Scene Tracker Banner &amp; `[L]` 4-Tab World Affairs, RP Scene &amp; Signal Intel Desk:
     /// - Tab 0 (`RP SCENE`): consumes live `scenes` panel &amp; `RoomView.ambient["scene"]`, tracks turn order,
-    ///   highlights when it is the local pilot's turn, and dispatches verified `+timestop` / `+scene` / `+recap` verbs.
+    ///   highlights when it is the local pilot's turn, and dispatches verified `+timestop` / `+scene` verbs.
     /// - Tab 1 (`SIGNAL CONTACTS`): consumes live `tactics.contacts` propagation ledger (or Arena tactical intel).
-    /// - Tab 2 (`FACTIONS &amp; CLOCKS`): Wave O visual faction standing gauges, clickable dossier + standing receipts,
-    ///   and segmented progress clock pip cards (`+factions`, `+standing`, `+clocks`).
+    /// - Tab 2 (`FACTIONS &amp; CLOCKS`): Wave O visual faction standing gauges, clickable dossier + standing receipts
+    ///   (`+factions`, `+standing`).
     /// - Tab 3 (`TERRITORY &amp; CHRONICLE`): Wave O Isidis Concession operation brief with tank farm progress meter,
-    ///   1-click Accept Haul/Escort buttons, corridor territory control cards, and paginated Corridor Chronicle.
+    ///   1-click Accept Haul/Escort buttons and corridor territory control cards.
+    /// The clocks, the chronicle, a recap, the legal record, a relationship and an NPC's lore are only read: a press asks
+    /// for each, and its pane shows the server's words.
     /// </summary>
     public sealed class TacSimSceneAndIntelModal : MonoBehaviour
     {
@@ -69,8 +71,6 @@ namespace TacSim.UI
         private const int TabCount = 8;
         private const int MaxVisibleContactRows = 8;
         private const int MaxVisibleFactionRows = 8;
-        private const int MaxVisibleClockRows = 6;
-        private const int MaxClockPips = 12;
         private const int MaxVisibleTerritoryRows = 7;
         private const int MaxVisibleOpWorkButtons = 2;
         private const int MaxVisibleTicketRows = 4;
@@ -104,14 +104,6 @@ namespace TacSim.UI
             public string FactionName;
         }
 
-        private sealed class PooledClockRow
-        {
-            public GameObject Root;
-            public Image Background;
-            public Text Label;
-            public readonly Image[] Pips = new Image[MaxClockPips];
-        }
-
         private sealed class PooledTerritoryRow
         {
             public GameObject Root;
@@ -140,6 +132,7 @@ namespace TacSim.UI
         private Text _sceneTitleText;
         private Text _sceneMetaText;
         private Text _sceneRosterText;
+        private TacSimReadingPane _recapPane;
         private Button _nextTurnBtn;
         private Button _pauseResumeBtn;
         private Text _pauseResumeLabel;
@@ -168,10 +161,9 @@ namespace TacSim.UI
         private readonly TacSimWorldAffairsState _worldAffairs = new TacSimWorldAffairsState();
         private Text _factionsHeaderText;
         private Text _factionsEmptyText;
-        private Text _clocksEmptyText;
+        private TacSimReadingPane _clocksPane;
         private Text _factionDossierText;
         private readonly List<PooledFactionRow> _factionRowPool = new List<PooledFactionRow>(MaxVisibleFactionRows);
-        private readonly List<PooledClockRow> _clockRowPool = new List<PooledClockRow>(MaxVisibleClockRows);
 
         // Tab 3: Territory, Operation & Chronicle (Wave O)
         private Text _operationSummaryText;
@@ -181,13 +173,14 @@ namespace TacSim.UI
         private readonly List<PooledOpWorkButton> _opWorkPool = new List<PooledOpWorkButton>(MaxVisibleOpWorkButtons);
         private readonly List<PooledTerritoryRow> _territoryRowPool = new List<PooledTerritoryRow>(MaxVisibleTerritoryRows);
         private Text _territoryEmptyText;
-        private Text _chronicleHeaderText;
-        private Text _chronicleBodyText;
+        private TacSimReadingPane _chroniclePane;
         private Button _chronicleNewerBtn;
+        /// <summary>The archive page last asked for. -1 is the newest part.</summary>
+        private int _chroniclePage = -1;
 
         // Tab 4: Wave R Legal Record, Class III End-User Registry & Support Tickets
         private readonly TacSimComplianceAndTicketsState _compliance = new TacSimComplianceAndTicketsState();
-        private Text _recordSummaryText;
+        private TacSimReadingPane _recordPane;
         private Button _payFirstFineBtn;
         private Text _payFirstFineBtnLabel;
         private string _firstUnpaidFineId = string.Empty;
@@ -207,9 +200,9 @@ namespace TacSim.UI
         private Text _intelLogText;
         private Button _clearIntelBtn;
         private InputField _npcTargetInput;
-        private Text _npcRelationshipText;
+        private TacSimReadingPane _npcRelationshipPane;
         private InputField _npcLoreTopicInput;
-        private Text _npcLoreText;
+        private TacSimReadingPane _npcLorePane;
 
         // Tab 6: Wave V Tactical Ground Field ROE & Dray-P Terrain Rig Bay (+field, +tv)
         private readonly TacSimFieldAndRigsState _fieldRigs = new TacSimFieldAndRigsState();
@@ -284,25 +277,24 @@ namespace TacSim.UI
             return true;
         }
         public string IntelLogSnapshot => _intelLogText != null ? _intelLogText.text : string.Empty;
-        public string NpcRelationshipSnapshot => _npcRelationshipText != null ? _npcRelationshipText.text : string.Empty;
-        public string NpcLoreSnapshot => _npcLoreText != null ? _npcLoreText.text : string.Empty;
+        public string RecapSnapshot => _recapPane.Shown;
+        public string ClocksSnapshot => _clocksPane.Shown;
+        public string NpcRelationshipSnapshot => _npcRelationshipPane.Shown;
+        public string NpcLoreSnapshot => _npcLorePane.Shown;
         public bool QueryNpcRelationshipForTests(string npcName)
         {
-            string cmd = TacSimSceneAndNpcIntelState.BuildNpcRelationshipCommand(npcName);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            _sceneNpcIntel.PrepareRelationshipQuery(npcName);
-            OnCommandRequested?.Invoke(cmd);
+            _npcTargetInput.text = npcName;
+            SubmitNpcRelationshipQuery();
             return true;
         }
         public bool QueryNpcLoreForTests(string npcName, string topic)
         {
-            string cmd = TacSimSceneAndNpcIntelState.BuildNpcLoreCommand(npcName, topic);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            _sceneNpcIntel.PrepareLoreQuery(npcName, topic);
-            OnCommandRequested?.Invoke(cmd);
+            _npcTargetInput.text = npcName;
+            _npcLoreTopicInput.text = topic;
+            SubmitNpcLoreQuery();
             return true;
         }
-        public string RecordSummarySnapshot => _recordSummaryText != null ? _recordSummaryText.text : string.Empty;
+        public string RecordSummarySnapshot => _recordPane.Shown;
         public string EndUserSummarySnapshot => _endUserSummaryText != null ? _endUserSummaryText.text : string.Empty;
         public string TicketDetailSnapshot => _ticketDetailText != null ? _ticketDetailText.text : string.Empty;
         public int VisibleTicketRowCount
@@ -340,7 +332,7 @@ namespace TacSim.UI
         public bool IsIntelSecondaryActionInteractable => _refreshOrEmconBtn != null && _refreshOrEmconBtn.interactable;
         public string FactionDossierSnapshot => _factionDossierText != null ? _factionDossierText.text : string.Empty;
         public string OperationSummarySnapshot => _operationSummaryText != null ? _operationSummaryText.text : string.Empty;
-        public string ChronicleSnapshot => _chronicleBodyText != null ? _chronicleBodyText.text : string.Empty;
+        public string ChronicleSnapshot => _chroniclePane.Shown;
 
         public int VisibleFactionRowCount
         {
@@ -349,17 +341,6 @@ namespace TacSim.UI
                 int n = 0;
                 for (int i = 0; i < _factionRowPool.Count; i++)
                     if (_factionRowPool[i].Root != null && _factionRowPool[i].Root.activeSelf) n++;
-                return n;
-            }
-        }
-
-        public int VisibleClockRowCount
-        {
-            get
-            {
-                int n = 0;
-                for (int i = 0; i < _clockRowPool.Count; i++)
-                    if (_clockRowPool[i].Root != null && _clockRowPool[i].Root.activeSelf) n++;
                 return n;
             }
         }
@@ -481,7 +462,6 @@ namespace TacSim.UI
             _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             _contactRowPool.Clear();
             _factionRowPool.Clear();
-            _clockRowPool.Clear();
             _territoryRowPool.Clear();
             _opWorkPool.Clear();
             _ticketRowPool.Clear();
@@ -594,11 +574,13 @@ namespace TacSim.UI
             _sceneMetaText.supportRichText = true;
             SetRect(_sceneMetaText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.48f), new Vector2(12f, 6f), new Vector2(-12f, -2f));
 
-            var rosterCard = CreatePanel(body, "SceneRosterCard", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 94f), new Vector2(0f, -82f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var rosterCard = CreatePanel(body, "SceneRosterCard", new Vector2(0f, 0.5f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(0f, -82f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             _sceneRosterText = CreateText(rosterCard.transform, "No participants currently in initiative order.", 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.92f, 0.98f));
             _sceneRosterText.supportRichText = true;
             _sceneRosterText.horizontalOverflow = HorizontalWrapMode.Wrap;
             SetRect(_sceneRosterText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 8f), new Vector2(-12f, -8f));
+
+            _recapPane = CreateReadingPane(body, "RecapPane", new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(0f, 94f), Vector2.zero, "Press RECAP to read what your character has seen of this scene.");
 
             // Row 1: Turn / Lifecycle Actions (clean non-CLI labels)
             var row1 = CreatePanel(body, "SceneActionRow1", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 48f), new Vector2(0f, 86f), Color.clear);
@@ -626,7 +608,7 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke("+scene");
             });
             CreateButton(row2.transform, "TIMELINE", new Color(0.16f, 0.34f, 0.46f), () => OnCommandRequested?.Invoke("+timestop/log"));
-            CreateButton(row2.transform, "RECAP", new Color(0.18f, 0.36f, 0.42f), () => OnCommandRequested?.Invoke("+recap"));
+            CreateButton(row2.transform, "RECAP", new Color(0.18f, 0.36f, 0.42f), () => Read(_recapPane, TacSimSceneAndNpcIntelState.BuildRecapCommand()));
             _leaveBtn = CreateButton(row2.transform, "LEAVE SCENE", new Color(0.44f, 0.26f, 0.18f), () =>
             {
                 if (!_twice.Press("+timestop/leave", _scene?.Title ?? string.Empty, _leaveBtn, "LEAVE SCENE", "CONFIRM LEAVE"))
@@ -709,10 +691,10 @@ namespace TacSim.UI
         private void BuildFactionsClocksTab(Transform body)
         {
             var topBar = CreatePanel(body, "FactionsTopBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -34f), Vector2.zero, new Color(0.05f, 0.10f, 0.16f, 0.94f));
-            _factionsHeaderText = CreateText(topBar.transform, "CORRIDOR FACTIONS, STANDING & PROGRESS CLOCKS  (CLICK FACTION FOR DOSSIER)", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.92f, 1f));
+            _factionsHeaderText = CreateText(topBar.transform, "CORRIDOR FACTIONS & STANDING  (CLICK FACTION FOR DOSSIER)", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.92f, 1f));
             SetRect(_factionsHeaderText.rectTransform, new Vector2(0f, 0f), new Vector2(0.82f, 1f), new Vector2(10f, 0f), Vector2.zero);
 
-            var refreshBtn = CreateButton(topBar.transform, "REFRESH", new Color(0.14f, 0.44f, 0.40f), RequestFactionsAndClocksRefresh);
+            var refreshBtn = CreateButton(topBar.transform, "REFRESH", new Color(0.14f, 0.44f, 0.40f), RequestFactionsRefresh);
             SetRect(refreshBtn.GetComponent<RectTransform>(), new Vector2(0.84f, 0f), new Vector2(1f, 1f), new Vector2(4f, 3f), new Vector2(-6f, -3f));
 
             // Left pane: Factions & Reputation Standing Meters
@@ -765,51 +747,13 @@ namespace TacSim.UI
             _factionsEmptyText = CreateText(facList.transform, "No public factions loaded yet. Click REFRESH to pull standings.", 12, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
             _factionsEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 34f);
 
-            // Right-top pane: Segmented Progress Clocks
+            // Right-top pane: Faction Clocks (+clocks), only read
             var clocksPane = CreatePanel(body, "ClocksPane", new Vector2(0.51f, 0.44f), new Vector2(1f, 1f), new Vector2(4f, 4f), new Vector2(0f, -40f), new Color(0.02f, 0.05f, 0.09f, 0.90f));
-            var clkTitle = CreateText(clocksPane.transform, "ACTIVE FACTION PROGRESS CLOCKS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.88f, 0.94f));
-            SetRect(clkTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -24f), new Vector2(-8f, -4f));
-
-            var clkList = CreatePanel(clocksPane.transform, "ClocksListBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -26f), Color.clear);
-            var cvlg = clkList.AddComponent<VerticalLayoutGroup>();
-            cvlg.spacing = 4f;
-            cvlg.childControlWidth = true;
-            cvlg.childControlHeight = false;
-            cvlg.childForceExpandWidth = true;
-            cvlg.childForceExpandHeight = false;
-
-            for (int i = 0; i < MaxVisibleClockRows; i++)
-            {
-                var row = new PooledClockRow();
-                var card = CreatePanel(clkList.transform, "ClockCard_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.13f, 0.21f, 0.94f));
-                card.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 34f);
-
-                var lbl = CreateText(card.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperLeft, Color.white);
-                lbl.supportRichText = true;
-                SetRect(lbl.rectTransform, new Vector2(0f, 0.42f), Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, -2f));
-
-                var pipStrip = CreatePanel(card.transform, "PipStrip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 5f), new Vector2(-8f, 13f), Color.clear);
-                var phlg = pipStrip.AddComponent<HorizontalLayoutGroup>();
-                phlg.spacing = 3f; phlg.childControlWidth = true; phlg.childControlHeight = true; phlg.childForceExpandWidth = true; phlg.childForceExpandHeight = true;
-
-                for (int p = 0; p < MaxClockPips; p++)
-                {
-                    var pipGo = CreatePanel(pipStrip.transform, "Pip_" + p, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.09f, 0.16f, 0.24f, 0.92f));
-                    var img = pipGo.GetComponent<Image>();
-                    img.raycastTarget = false;
-                    pipGo.SetActive(false);
-                    row.Pips[p] = img;
-                }
-
-                row.Root = card;
-                row.Background = card.GetComponent<Image>();
-                row.Label = lbl;
-                row.Root.SetActive(false);
-                _clockRowPool.Add(row);
-            }
-
-            _clocksEmptyText = CreateText(clkList.transform, "No active faction progress clocks are visible to you.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
-            _clocksEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 28f);
+            var clkTitle = CreateText(clocksPane.transform, "FACTION CLOCKS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.88f, 0.94f));
+            SetRect(clkTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(10f, -26f), new Vector2(-8f, -4f));
+            var clkBtn = CreateButton(clocksPane.transform, "READ CLOCKS", new Color(0.14f, 0.44f, 0.48f), () => Read(_clocksPane, "+clocks"));
+            SetRect(clkBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-6f, -4f));
+            _clocksPane = CreateReadingPane(clocksPane.transform, "ClocksReading", Vector2.zero, Vector2.one, new Vector2(4f, 6f), new Vector2(-4f, -30f), "Press READ CLOCKS to read the faction clocks you know of.");
 
             // Right-bottom pane: Selected Faction Dossier & Standing Receipts
             var dossierPane = CreatePanel(body, "FactionDossierPane", new Vector2(0.51f, 0f), new Vector2(1f, 0.43f), new Vector2(4f, 4f), new Vector2(0f, -4f), new Color(0.04f, 0.08f, 0.13f, 0.94f));
@@ -826,7 +770,7 @@ namespace TacSim.UI
             var opTitle = CreateText(opPane.transform, "ISIDIS CONCESSION OPERATION", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.98f, 0.80f, 0.42f));
             SetRect(opTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.75f, 1f), new Vector2(10f, -24f), new Vector2(-6f, -4f));
 
-            var opRefreshBtn = CreateButton(opPane.transform, "REFRESH", new Color(0.14f, 0.44f, 0.40f), RequestTerritoryAndChronicleRefresh);
+            var opRefreshBtn = CreateButton(opPane.transform, "REFRESH", new Color(0.14f, 0.44f, 0.40f), RequestTerritoryRefresh);
             SetRect(opRefreshBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
             _operationSummaryText = CreateText(opPane.transform, "Click REFRESH to inspect the Isidis Concession operation, clocks, and import duty terms.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
@@ -892,46 +836,62 @@ namespace TacSim.UI
             _territoryEmptyText = CreateText(terrList.transform, "No corridor territory holdings mapped yet.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
             _territoryEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 28f);
 
-            // Bottom: Corridor Chronicle Timeline + Archive Pagination
+            // Bottom: Corridor Chronicle (+chronicle), only read, with the pages of its archive
             var chronPane = CreatePanel(body, "ChroniclePane", new Vector2(0f, 0f), new Vector2(1f, 0.41f), new Vector2(0f, 4f), new Vector2(0f, -4f), new Color(0.03f, 0.06f, 0.11f, 0.95f));
-            _chronicleHeaderText = CreateText(chronPane.transform, "CORRIDOR CHRONICLE (RECENT)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.88f));
-            SetRect(_chronicleHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(0.56f, 1f), new Vector2(10f, -26f), new Vector2(-6f, -4f));
+            var chronTitle = CreateText(chronPane.transform, "CORRIDOR CHRONICLE", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.88f));
+            SetRect(chronTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.56f, 1f), new Vector2(10f, -26f), new Vector2(-6f, -4f));
 
             var chronNav = CreatePanel(chronPane.transform, "ChronNav", new Vector2(0.56f, 1f), new Vector2(1f, 1f), new Vector2(4f, -26f), new Vector2(-8f, -4f), Color.clear);
             var chlg = chronNav.AddComponent<HorizontalLayoutGroup>();
             chlg.spacing = 4f; chlg.childControlWidth = true; chlg.childControlHeight = true; chlg.childForceExpandWidth = true;
 
-            CreateButton(chronNav.transform, "RECENT", new Color(0.14f, 0.34f, 0.46f), () => OnCommandRequested?.Invoke("+chronicle"));
-            _chronicleNewerBtn = CreateButton(chronNav.transform, "NEWER PAGE", new Color(0.14f, 0.30f, 0.42f), () =>
-            {
-                int prev = _worldAffairs.Snapshot.ChronicleArchivePage - 1;
-                if (prev >= 0) OnCommandRequested?.Invoke($"+chronicle/archive {prev}");
-            });
+            CreateButton(chronNav.transform, "RECENT", new Color(0.14f, 0.34f, 0.46f), () => ReadChronicle(-1));
+            _chronicleNewerBtn = CreateButton(chronNav.transform, "NEWER PAGE", new Color(0.14f, 0.30f, 0.42f), () => ReadChronicle(_chroniclePage - 1));
             _chronicleNewerBtn.gameObject.SetActive(false);
-            CreateButton(chronNav.transform, "OLDER ARCHIVE", new Color(0.18f, 0.32f, 0.46f), () =>
-            {
-                int next = _worldAffairs.Snapshot.ChronicleArchivePage < 0 ? 0 : _worldAffairs.Snapshot.ChronicleArchivePage + 1;
-                OnCommandRequested?.Invoke($"+chronicle/archive {next}");
-            });
+            CreateButton(chronNav.transform, "OLDER ARCHIVE", new Color(0.18f, 0.32f, 0.46f), () => ReadChronicle(_chroniclePage + 1));
 
-            _chronicleBodyText = CreateText(chronPane.transform, "No chronicle events loaded yet. Click RECENT to view Corridor history.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
-            _chronicleBodyText.supportRichText = true;
-            _chronicleBodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_chronicleBodyText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 6f), new Vector2(-10f, -30f));
+            _chroniclePane = CreateReadingPane(chronPane.transform, "ChronicleReading", Vector2.zero, Vector2.one, new Vector2(4f, 6f), new Vector2(-4f, -30f), "Press RECENT to read what happened in the Corridor.");
         }
 
-        private void RequestFactionsAndClocksRefresh()
+        /// <summary>Asks for what this window only reads. The pane shows the answer as it came.</summary>
+        private void Read(TacSimReadingPane pane, string command)
+        {
+            _twice.Disarm();
+            pane.Ask(command, OnCommandRequested);
+        }
+
+        /// <summary>A page of the chronicle's archive, or its newest part for -1.</summary>
+        private void ReadChronicle(int page)
+        {
+            _chroniclePage = page;
+            _chronicleNewerBtn.gameObject.SetActive(page > 0);
+            Read(_chroniclePane, page < 0 ? "+chronicle" : $"+chronicle/archive {page}");
+        }
+
+        public void ShowInReadingPanes(string richLine, bool begins)
+        {
+            foreach (var pane in ReadingPanes) pane?.Show(richLine, begins);
+        }
+
+        private TacSimReadingPane[] ReadingPanes =>
+            new[] { _recapPane, _clocksPane, _chroniclePane, _recordPane, _npcRelationshipPane, _npcLorePane };
+
+        private TacSimReadingPane CreateReadingPane(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, string intro)
+        {
+            var viewport = CreatePanel(parent, name, aMin, aMax, oMin, oMax, new Color(0.02f, 0.05f, 0.09f, 0.90f));
+            return new TacSimReadingPane(viewport, CreateText(viewport.transform, intro, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f)), intro);
+        }
+
+        private void RequestFactionsRefresh()
         {
             OnCommandRequested?.Invoke("+factions");
             OnCommandRequested?.Invoke("+standing");
-            OnCommandRequested?.Invoke("+clocks");
         }
 
-        private void RequestTerritoryAndChronicleRefresh()
+        private void RequestTerritoryRefresh()
         {
             OnCommandRequested?.Invoke("+territory");
             OnCommandRequested?.Invoke("+operation");
-            OnCommandRequested?.Invoke("+chronicle");
         }
 
         private void BuildRecordTicketsTab(Transform body)
@@ -940,13 +900,10 @@ namespace TacSim.UI
             var recPane = CreatePanel(body, "RecordPane", new Vector2(0f, 0.54f), new Vector2(0.51f, 1f), new Vector2(0f, 4f), new Vector2(-4f, 0f), new Color(0.03f, 0.06f, 0.11f, 0.94f));
             var recTitle = CreateText(recPane.transform, "LEGAL RECORD & REGISTRY IMPOUNDS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.98f, 0.76f, 0.42f));
             SetRect(recTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.74f, 1f), new Vector2(10f, -24f), new Vector2(-4f, -4f));
-            var recRefBtn = CreateButton(recPane.transform, "REFRESH", new Color(0.14f, 0.40f, 0.48f), RequestComplianceAndTicketsRefresh);
+            var recRefBtn = CreateButton(recPane.transform, "READ RECORD", new Color(0.14f, 0.40f, 0.48f), ReadRecord);
             SetRect(recRefBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
-            _recordSummaryText = CreateText(recPane.transform, "Click REFRESH to inspect proven offenses, restrictions, and impounds.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
-            _recordSummaryText.supportRichText = true;
-            _recordSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_recordSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 38f), new Vector2(-10f, -28f));
+            _recordPane = CreateReadingPane(recPane.transform, "RecordReading", Vector2.zero, Vector2.one, new Vector2(4f, 38f), new Vector2(-4f, -28f), "Press READ RECORD to read what is proven against you, and what restrictions are in force.");
 
             _payFirstFineBtn = CreateButton(recPane.transform, "PAY UNPAID FINE", new Color(0.16f, 0.48f, 0.36f), () =>
             {
@@ -954,13 +911,16 @@ namespace TacSim.UI
                 string cmd = TacSimComplianceAndTicketsState.BuildPayFineCommand(fid);
                 if (string.IsNullOrEmpty(cmd)) return;
                 string amount = FineAmount(fid);
-                if (amount.Length > 0)
+                if (amount.Length == 0)
                 {
-                    if (!_twice.Press(cmd, amount, _payFirstFineBtn, $"PAY FINE #{fid} ({amount})", $"CONFIRM PAY #{fid} ({amount})"))
-                        return;
-                    OnCommandRequested?.Invoke(cmd);
+                    ReadRecord();
+                    return;
                 }
-                RequestComplianceAndTicketsRefresh();
+                if (!_twice.Press(cmd, amount, _payFirstFineBtn, $"PAY FINE #{fid} ({amount})", $"CONFIRM PAY #{fid} ({amount})"))
+                    return;
+                // The answer to the payment shows in the place of the record, and the paid fine's button goes with it.
+                Read(_recordPane, cmd);
+                ForgetRecord();
             });
             _payFirstFineBtnLabel = _payFirstFineBtn.GetComponentInChildren<Text>();
             SetRect(_payFirstFineBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 6f), new Vector2(-10f, 34f));
@@ -989,7 +949,9 @@ namespace TacSim.UI
             // Bottom-left: Open Support Tickets (+jobs)
             var tListPane = CreatePanel(body, "TicketsListPane", new Vector2(0f, 0f), new Vector2(0.49f, 0.52f), new Vector2(0f, 4f), new Vector2(-4f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var tlTitle = CreateText(tListPane.transform, "SUPPORT TICKETS & REQUESTS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.88f, 0.98f));
-            SetRect(tlTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -24f), new Vector2(-8f, -4f));
+            SetRect(tlTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.74f, 1f), new Vector2(10f, -24f), new Vector2(-8f, -4f));
+            var tlRefBtn = CreateButton(tListPane.transform, "REFRESH", new Color(0.14f, 0.40f, 0.48f), RequestComplianceAndTicketsRefresh);
+            SetRect(tlRefBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
             var tlBody = CreatePanel(tListPane.transform, "TicketsListBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -26f), Color.clear);
             var tvlg = tlBody.AddComponent<VerticalLayoutGroup>();
@@ -1063,19 +1025,13 @@ namespace TacSim.UI
             var relBtn = CreateButton(npcPane.transform, "RELATIONSHIP", new Color(0.14f, 0.48f, 0.38f), SubmitNpcRelationshipQuery);
             SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(0.68f, 1f), new Vector2(1f, 1f), new Vector2(2f, -60f), new Vector2(-8f, -32f));
 
-            _npcRelationshipText = CreateText(npcPane.transform, "Enter a present NPC name to privately inspect Familiarity, Trust, Disposition, and Faction Standing.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
-            _npcRelationshipText.supportRichText = true;
-            _npcRelationshipText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_npcRelationshipText.rectTransform, new Vector2(0f, 0.48f), new Vector2(1f, 1f), new Vector2(10f, 6f), new Vector2(-10f, -66f));
+            _npcRelationshipPane = CreateReadingPane(npcPane.transform, "RelationshipReading", new Vector2(0f, 0.48f), new Vector2(1f, 1f), new Vector2(4f, 6f), new Vector2(-4f, -66f), "Enter the name of an NPC who is here to read how they stand with you.");
 
             _npcLoreTopicInput = CreateInputField(npcPane.transform, "Exact lore topic...", new Vector2(0f, 0.40f), new Vector2(0.72f, 0.40f), new Vector2(8f, -14f), new Vector2(-4f, 14f));
             var loreBtn = CreateButton(npcPane.transform, "ASK LORE", new Color(0.32f, 0.34f, 0.56f), SubmitNpcLoreQuery);
             SetRect(loreBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 0.40f), new Vector2(1f, 0.40f), new Vector2(2f, -14f), new Vector2(-8f, 14f));
 
-            _npcLoreText = CreateText(npcPane.transform, "Enter a present NPC name and exact lore topic to query public or trust-gated facts.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
-            _npcLoreText.supportRichText = true;
-            _npcLoreText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_npcLoreText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.36f), new Vector2(10f, 8f), new Vector2(-10f, -6f));
+            _npcLorePane = CreateReadingPane(npcPane.transform, "LoreReading", new Vector2(0f, 0f), new Vector2(1f, 0.36f), new Vector2(4f, 8f), new Vector2(-4f, -6f), "Enter the name of an NPC who is here and an exact topic to read what they tell of it.");
         }
 
         private void RequestNpcIntelRefresh()
@@ -1095,19 +1051,13 @@ namespace TacSim.UI
         private void SubmitNpcRelationshipQuery()
         {
             if (_npcTargetInput == null) return;
-            string cmd = TacSimSceneAndNpcIntelState.BuildNpcRelationshipCommand(_npcTargetInput.text);
-            if (string.IsNullOrEmpty(cmd)) return;
-            _sceneNpcIntel.PrepareRelationshipQuery(_npcTargetInput.text);
-            OnCommandRequested?.Invoke(cmd);
+            Read(_npcRelationshipPane, TacSimSceneAndNpcIntelState.BuildNpcRelationshipCommand(_npcTargetInput.text));
         }
 
         private void SubmitNpcLoreQuery()
         {
             if (_npcTargetInput == null || _npcLoreTopicInput == null) return;
-            string cmd = TacSimSceneAndNpcIntelState.BuildNpcLoreCommand(_npcTargetInput.text, _npcLoreTopicInput.text);
-            if (string.IsNullOrEmpty(cmd)) return;
-            _sceneNpcIntel.PrepareLoreQuery(_npcTargetInput.text, _npcLoreTopicInput.text);
-            OnCommandRequested?.Invoke(cmd);
+            Read(_npcLorePane, TacSimSceneAndNpcIntelState.BuildNpcLoreCommand(_npcTargetInput.text, _npcLoreTopicInput.text));
         }
 
         private void BuildFieldRigsTab(Transform body)
@@ -1388,10 +1338,20 @@ namespace TacSim.UI
 
         private void RequestComplianceAndTicketsRefresh()
         {
-            _compliance.PrepareFreshRecordQuery();
-            OnCommandRequested?.Invoke("+record");
             OnCommandRequested?.Invoke("+enduser");
             OnCommandRequested?.Invoke("+jobs");
+        }
+
+        private void ReadRecord()
+        {
+            ForgetRecord();
+            Read(_recordPane, "+record");
+        }
+
+        private void ForgetRecord()
+        {
+            _compliance.PrepareFreshRecordQuery();
+            RefreshComplianceUi();
         }
 
         private void HandleEndUserActionClicked()
@@ -1541,8 +1501,8 @@ namespace TacSim.UI
             if (!ConsumeAutoRefreshSlot(tab)) return;
             if (tab == SceneIntelTab.RpScene) OnRefreshScenesRequested?.Invoke();
             else if (tab == SceneIntelTab.SignalContacts && !IsArenaSignalModeActive) OnRefreshContactsRequested?.Invoke();
-            else if (tab == SceneIntelTab.FactionsClocks) RequestFactionsAndClocksRefresh();
-            else if (tab == SceneIntelTab.TerritoryChronicle) RequestTerritoryAndChronicleRefresh();
+            else if (tab == SceneIntelTab.FactionsClocks) RequestFactionsRefresh();
+            else if (tab == SceneIntelTab.TerritoryChronicle) RequestTerritoryRefresh();
             else if (tab == SceneIntelTab.RecordTickets) RequestComplianceAndTicketsRefresh();
             else if (tab == SceneIntelTab.NpcIntel) RequestNpcIntelRefresh();
             else if (tab == SceneIntelTab.FieldRigs) RequestFieldAndRigsRefresh(force: false);
@@ -1575,7 +1535,11 @@ namespace TacSim.UI
         public void SetOpen(bool open)
         {
             if (_modalRoot == null) return;
-            if (!open) _twice.Disarm();
+            if (!open)
+            {
+                _twice.Disarm();
+                ShowInReadingPanes(string.Empty, begins: true);
+            }
             _modalRoot.SetActive(open);
             if (open)
             {
@@ -1613,6 +1577,9 @@ namespace TacSim.UI
             _lastTurnAlertKey = -1;
             _activeHullId = string.Empty;
             _firstUnpaidFineId = string.Empty;
+            _chroniclePage = -1;
+            if (_chronicleNewerBtn != null) _chronicleNewerBtn.gameObject.SetActive(false);
+            foreach (var pane in ReadingPanes) pane?.Clear();
             _selectedRigSlot = 1;
             for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
             _twice.Disarm();
@@ -1761,17 +1728,6 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"+contact {safeId}");
         }
 
-        public bool IngestRecapLineOnly(string plainLine)
-        {
-            if (string.IsNullOrWhiteSpace(plainLine)) return false;
-            if (_sceneNpcIntel.IngestOutput(plainLine))
-            {
-                RefreshNpcIntelUi();
-                return true;
-            }
-            return false;
-        }
-
         public bool IngestServerOutputScoped(
             string plainLine,
             string richMarkup,
@@ -1794,7 +1750,7 @@ namespace TacSim.UI
         /// <summary>
         /// Review B-165 &amp; B-189: Tracks per-family silent-query consumption (preventing cross-family
         /// suppression) and reports whether the line was consumed by a player-authored Sys stream
-        /// (`+jobs`/`+job` or `+intel`/`+recap`) so chat-offer scraping stays fenced.
+        /// (`+jobs`/`+job` or `+intel`) so chat-offer scraping stays fenced.
         /// </summary>
         public bool IngestServerOutputScoped(
             string plainLine,
@@ -2059,49 +2015,6 @@ namespace TacSim.UI
                 }
             }
 
-            if (_npcRelationshipText != null)
-            {
-                var rel = snap.Relationship;
-                if (!rel.HasData)
-                {
-                    _npcRelationshipText.text = !string.IsNullOrEmpty(rel.Notice)
-                        ? MushProtocol.EscapeUnityRichText(rel.Notice)
-                        : "Enter a present NPC name to privately inspect Familiarity, Trust, Disposition, and Faction Standing.";
-                }
-                else
-                {
-                    var sb = new StringBuilder(256);
-                    string who = !string.IsNullOrEmpty(rel.TargetNpc) ? rel.TargetNpc : "Present NPC";
-                    sb.AppendLine($"<b>{MushProtocol.EscapeUnityRichText(who)}</b>");
-                    sb.AppendLine($"• Familiarity: <color=#66EECC><b>{MushProtocol.EscapeUnityRichText(rel.Familiarity)}</b></color>");
-                    sb.AppendLine($"• Trust: <color=#66EEAA><b>{MushProtocol.EscapeUnityRichText(rel.Trust)}</b></color>");
-                    sb.AppendLine($"• Disposition: <color=#FFCC66><b>{MushProtocol.EscapeUnityRichText(rel.Disposition)}</b></color>");
-                    if (!string.IsNullOrEmpty(rel.FactionName))
-                        sb.AppendLine($"• Standing ({MushProtocol.EscapeUnityRichText(rel.FactionName)}): <b>{MushProtocol.EscapeUnityRichText(rel.FactionStandingBand)}</b>");
-                    if (!string.IsNullOrEmpty(rel.Notice))
-                        sb.AppendLine($"<color=#8EB0CA>{MushProtocol.EscapeUnityRichText(rel.Notice)}</color>");
-                    _npcRelationshipText.text = sb.ToString().TrimEnd();
-                }
-            }
-
-            if (_npcLoreText != null)
-            {
-                if (!string.IsNullOrEmpty(snap.LoreNotice))
-                {
-                    _npcLoreText.text = MushProtocol.EscapeUnityRichText(snap.LoreNotice);
-                }
-                else if (snap.LoreLines.Count > 0)
-                {
-                    var sb = new StringBuilder(256);
-                    for (int i = 0; i < snap.LoreLines.Count; i++)
-                        sb.AppendLine(MushProtocol.EscapeUnityRichText(snap.LoreLines[i]));
-                    _npcLoreText.text = sb.ToString().TrimEnd();
-                }
-                else
-                {
-                    _npcLoreText.text = "Enter a present NPC name and exact lore topic to query public or trust-gated facts.";
-                }
-            }
         }
 
         private void RefreshWorldAffairsUi()
@@ -2110,7 +2023,7 @@ namespace TacSim.UI
 
             if (_factionsHeaderText != null)
             {
-                _factionsHeaderText.text = $"CORRIDOR FACTIONS: {snap.Factions.Count}  |  ACTIVE CLOCKS: {snap.Clocks.Count}  (CLICK FACTION FOR DOSSIER)";
+                _factionsHeaderText.text = $"CORRIDOR FACTIONS: {snap.Factions.Count}  (CLICK FACTION FOR DOSSIER)";
             }
 
             // 1. Factions & Standing rows
@@ -2163,38 +2076,7 @@ namespace TacSim.UI
             if (_factionsEmptyText != null)
                 _factionsEmptyText.gameObject.SetActive(shownFac == 0);
 
-            // 2. Segmented Progress Clocks
-            int shownClk = Mathf.Min(snap.Clocks.Count, _clockRowPool.Count);
-            for (int i = 0; i < shownClk; i++)
-            {
-                var clk = snap.Clocks[i];
-                var slot = _clockRowPool[i];
-                float ratio = clk.Ratio;
-                Color pipFill = clk.Completed || ratio >= 0.75f
-                    ? new Color(0.95f, 0.38f, 0.42f, 1f)
-                    : (ratio >= 0.50f ? new Color(0.96f, 0.74f, 0.28f, 1f) : new Color(0.32f, 0.86f, 0.92f, 1f));
-                string countHex = clk.Completed || ratio >= 0.75f ? "#FF7782" : (ratio >= 0.50f ? "#FFD066" : "#66EEFF");
-
-                slot.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(clk.Title)}</b>  <color={countHex}><b>{clk.Filled}/{clk.Segments}</b></color>  <color=#8FB2CC>— {MushProtocol.EscapeUnityRichText(clk.Faction)}</color>";
-                int segs = Mathf.Clamp(clk.Segments, 1, MaxClockPips);
-                for (int p = 0; p < MaxClockPips; p++)
-                {
-                    bool vis = p < segs;
-                    if (slot.Pips[p].gameObject.activeSelf != vis)
-                        slot.Pips[p].gameObject.SetActive(vis);
-                    if (vis)
-                        slot.Pips[p].color = p < clk.Filled ? pipFill : new Color(0.08f, 0.14f, 0.22f, 0.92f);
-                }
-                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
-            }
-            for (int i = shownClk; i < _clockRowPool.Count; i++)
-            {
-                if (_clockRowPool[i].Root.activeSelf) _clockRowPool[i].Root.SetActive(false);
-            }
-            if (_clocksEmptyText != null)
-                _clocksEmptyText.gameObject.SetActive(shownClk == 0);
-
-            // 3. Selected Faction Dossier + Standing Cause Receipts
+            // 2. Selected Faction Dossier + Standing Cause Receipts
             if (_factionDossierText != null)
             {
                 if (string.IsNullOrEmpty(snap.SelectedFactionName))
@@ -2233,7 +2115,7 @@ namespace TacSim.UI
                 }
             }
 
-            // 4. Isidis Operation Card + Tank Farm Progress Bar + 1-click Operation Work
+            // 3. Isidis Operation Card + Tank Farm Progress Bar + 1-click Operation Work
             var op = snap.Operation;
             if (_operationSummaryText != null)
             {
@@ -2296,7 +2178,7 @@ namespace TacSim.UI
                 if (_opWorkPool[i].Root.activeSelf) _opWorkPool[i].Root.SetActive(false);
             }
 
-            // 5. Corridor Territory Holdings
+            // 4. Corridor Territory Holdings
             int shownTerr = Mathf.Min(snap.Territories.Count, _territoryRowPool.Count);
             for (int i = 0; i < shownTerr; i++)
             {
@@ -2335,45 +2217,6 @@ namespace TacSim.UI
             }
             if (_territoryEmptyText != null)
                 _territoryEmptyText.gameObject.SetActive(shownTerr == 0);
-
-            // 6. Corridor Chronicle Timeline
-            if (_chronicleHeaderText != null)
-            {
-                _chronicleHeaderText.text = snap.ChronicleArchivePage < 0
-                    ? $"CORRIDOR CHRONICLE (RECENT · {snap.Chronicle.Count})"
-                    : $"CORRIDOR CHRONICLE (ARCHIVE PAGE {snap.ChronicleArchivePage} · {snap.Chronicle.Count})";
-            }
-            if (_chronicleNewerBtn != null)
-                _chronicleNewerBtn.gameObject.SetActive(snap.ChronicleArchivePage > 0);
-
-            if (_chronicleBodyText != null)
-            {
-                if (snap.Chronicle.Count == 0)
-                {
-                    _chronicleBodyText.text = !string.IsNullOrEmpty(snap.ChronicleNotice)
-                        ? MushProtocol.EscapeUnityRichText(snap.ChronicleNotice)
-                        : "No chronicle events loaded yet. Click RECENT to view Corridor history.";
-                }
-                else
-                {
-                    var sb = new StringBuilder(512);
-                    if (!string.IsNullOrEmpty(snap.ChronicleNotice))
-                        sb.AppendLine($"<color=#88CCEE>{MushProtocol.EscapeUnityRichText(snap.ChronicleNotice)}</color>");
-                    int lim = Math.Min(snap.Chronicle.Count, 8);
-                    for (int i = 0; i < lim; i++)
-                    {
-                        var ev = snap.Chronicle[i];
-                        string ent = ev.Entities.Count > 0
-                            ? $" <color=#88BBCC>[{MushProtocol.EscapeUnityRichText(string.Join(", ", ev.Entities))}]</color>"
-                            : string.Empty;
-                        if (ev.Retconned)
-                            sb.AppendLine($"• <color=#788C9E>{MushProtocol.EscapeUnityRichText(ev.Summary)} (retconned)</color>{ent}");
-                        else
-                            sb.AppendLine($"• {MushProtocol.EscapeUnityRichText(ev.Summary)}{ent}");
-                    }
-                    _chronicleBodyText.text = sb.ToString().TrimEnd();
-                }
-            }
         }
 
         /// <summary>What a fine costs. The offense's own line on the same record names it. Empty when it was not read.</summary>
@@ -2389,33 +2232,11 @@ namespace TacSim.UI
             var snap = _compliance.Snapshot;
             _firstUnpaidFineId = string.Empty;
 
-            if (_recordSummaryText != null)
+            foreach (var restriction in snap.Restrictions)
             {
-                if (!snap.HasRecordData)
-                {
-                    _recordSummaryText.text = "Click REFRESH to inspect proven offenses, restrictions, and impounds.";
-                }
-                else
-                {
-                    var sb = new StringBuilder(384);
-                    for (int i = 0; i < snap.ImpoundedHulls.Count; i++)
-                        sb.AppendLine($"<color=#FF6674><b>[IMPOUNDED CORE]</b></color> {MushProtocol.EscapeUnityRichText(snap.ImpoundedHulls[i])}");
-                    for (int i = 0; i < snap.Restrictions.Count; i++)
-                    {
-                        var r = snap.Restrictions[i];
-                        if (string.IsNullOrEmpty(_firstUnpaidFineId) && r.UnpaidFineIds.Count > 0)
-                            _firstUnpaidFineId = r.UnpaidFineIds[0];
-                        sb.AppendLine($"<color=#FFAA55><b>[RESTRICTED: {MushProtocol.EscapeUnityRichText(r.Polity)}]</b></color> {MushProtocol.EscapeUnityRichText(r.Detail)}");
-                    }
-                    for (int i = 0; i < Math.Min(snap.Offenses.Count, 3); i++)
-                    {
-                        var o = snap.Offenses[i];
-                        sb.AppendLine($"• <b>{MushProtocol.EscapeUnityRichText(o.Polity)}:</b> {MushProtocol.EscapeUnityRichText(o.Detail)}");
-                    }
-                    if (snap.Offenses.Count == 0 && snap.Restrictions.Count == 0 && snap.ImpoundedHulls.Count == 0)
-                        sb.AppendLine("<color=#66EEAA><b>CLEAN RECORD</b></color> — No proven offenses or restrictions in force.");
-                    _recordSummaryText.text = sb.ToString().TrimEnd();
-                }
+                if (restriction.UnpaidFineIds.Count == 0) continue;
+                _firstUnpaidFineId = restriction.UnpaidFineIds[0];
+                break;
             }
 
             if (_payFirstFineBtn != null)

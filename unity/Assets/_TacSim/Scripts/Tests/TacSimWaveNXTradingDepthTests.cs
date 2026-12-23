@@ -157,16 +157,12 @@ namespace TacSim.Tests
             {
                 "#77 Refined Metals — wanted 25 × 240.00cr [ceres] at Occator Smelter (private offer)",
                 "  supply: a standing bid, escrowed; the bidder buys this",
-                "#12 Occator Smelter — ceres",
-                "#15 Stickney Yard Factor — stickney",
             });
             Assert.IsNotNull(dirView.ListingDetail);
             Assert.IsTrue(dirView.ListingDetail.IsBid);
             Assert.IsTrue(dirView.ListingDetail.IsPrivate);
             Assert.AreEqual("Occator Smelter", dirView.ListingDetail.ShopName);
             Assert.AreEqual("a standing bid, escrowed; the bidder buys this", dirView.ListingDetail.SupplyText);
-            Assert.AreEqual(2, dirView.Vendors.Count);
-            Assert.AreEqual("Stickney Yard Factor", dirView.Vendors[1].Name);
 
             var desk = TacSimEconomyParsers.ParsePersonalMarketLines(new[]
             {
@@ -245,21 +241,15 @@ namespace TacSim.Tests
             Assert.IsTrue(_panels.TriggerDissolveLotForTests("lot#0123456789abcdef"));
             Assert.AreEqual("@inv/dissolve lot#0123456789abcdef", _dispatched[0]);
 
-            // 3. Listing Detail (`+market/show`) & Vendor Directory (`+market/vendors`)
-            _dispatched.Clear();
-            Assert.IsTrue(_panels.TriggerMarketVendorsForTests());
-            Assert.AreEqual("+market/vendors", _dispatched[0]);
+            // 3. Listing Detail (`+market/show`)
             _panels.IngestTabEchoLines(TradeTerminalTab.History, new[]
             {
                 "Your listings:",
                 "#901 Refined Metals — 10 × 250.00cr [ceres]",
                 "#901 Refined Metals — 10 × 250.00cr [ceres] (private offer)",
                 "  supply: held stock, reserved for this listing",
-                "#12 Occator Smelter — ceres",
             });
-            Assert.AreEqual(1, _panels.ParsedMarketVendorCount);
             StringAssert.Contains("held stock, reserved for this listing", _panels.MarketDirectorySnapshot);
-            StringAssert.Contains("Occator Smelter", _panels.MarketDirectorySnapshot);
             _dispatched.Clear();
             Assert.IsTrue(_panels.TriggerListingShowForTests("901"));
             Assert.AreEqual("+market/show 901", _dispatched[0]);

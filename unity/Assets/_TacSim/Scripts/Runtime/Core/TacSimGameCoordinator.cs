@@ -1262,24 +1262,10 @@ namespace TacSim.Core
                    trimmed.StartsWith("Unit permission ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("More: @unitgrant/", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("(more — @asset/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Facility #", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(no facilities)", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(no work orders)", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(more: @facility/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(more: @wo/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(more: @deposit/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(nothing here)", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("deposit#", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("claim#", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("grade band ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Extraction license ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("No extraction license ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("This server issues no extraction", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Wreck #", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("(nothing to recover)", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Reservations at ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("vault#", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("wo#", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("{\"id\":", StringComparison.Ordinal) ||
                    trimmed.StartsWith("#", StringComparison.Ordinal);
         }
@@ -1330,19 +1316,19 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+party" || head.StartsWith("+party/") || head == "+law" || head.StartsWith("+law/") || head == "+hull/box" || head == "+notes" || head == "+note" || head.StartsWith("+note/"))
+            if (head == "+party" || head.StartsWith("+party/") || head == "+law" || head.StartsWith("+law/") || head == "+notes" || head == "+note" || head.StartsWith("+note/"))
                 Arm("squadAndLog");
-            else if (head == "+home" || head.StartsWith("+home/") || head == "+guest" || head.StartsWith("+guest/") || head == "+stations" || head == "+focus" || head.StartsWith("+focus/") || head == "+relay" || head.StartsWith("+relay/"))
+            else if (head == "+home" || head.StartsWith("+home/") || head == "+guest" || head.StartsWith("+guest/") || head == "+stations" || head == "+focus" || head.StartsWith("+focus/") || head == "+relay")
                 Arm("quartersAndRelay");
             else if (head == "+travel" || head.StartsWith("+travel/") || head == "+stakeout" || head.StartsWith("+stakeout/") || head == "+intercept" || head.StartsWith("+intercept/") || head == "+seat" || head.StartsWith("+seat/") || head == "+orders" || head.StartsWith("+orders/") || head == "+order" || head == "+crewcall" || head.StartsWith("+crewcall/"))
                 Arm("travelSeatsOrders");
             else if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/") || head == "+muster" || head.StartsWith("+muster/"))
                 Arm("relayFoundryMuster");
-            else if (head == "+factions" || head == "+faction" || head.StartsWith("+faction/") || head == "+standing" || head.StartsWith("+standing/") || head == "+clocks" || head == "+territory" || head == "+operation" || head.StartsWith("+operation/") || head == "+chronicle" || head.StartsWith("+chronicle/"))
+            else if (head == "+factions" || head == "+faction" || head.StartsWith("+faction/") || head == "+standing" || head.StartsWith("+standing/") || head == "+territory" || head == "+operation" || head.StartsWith("+operation/"))
                 Arm("worldAffairs");
             else if (head == "+record" || head.StartsWith("+record/") || head == "+enduser" || head.StartsWith("+enduser/") || head == "+jobs" || head == "+job" || head.StartsWith("+job/") || head == "+request")
                 Arm("compliance");
-            else if (head == "+scene" || head.StartsWith("+scene/") || head == "+recap" || head.StartsWith("+recap/") || head == "+intel" || head.StartsWith("+intel/") || head == "+npc" || head.StartsWith("+npc/") || head == "+timestop" || head.StartsWith("+timestop/"))
+            else if (head == "+scene" || head.StartsWith("+scene/") || head == "+intel" || head.StartsWith("+intel/") || head == "+timestop" || head.StartsWith("+timestop/"))
                 Arm("sceneNpcIntel");
             else if (head == "+field" || head.StartsWith("+field/") || head == "+tv" || head.StartsWith("+tv/"))
             {
@@ -1355,7 +1341,7 @@ namespace TacSim.Core
                 Arm("simHistory");
             else if (head == "+quest" || head.StartsWith("+quest/"))
                 Arm("quests");
-            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@facility" || head.StartsWith("@facility/") || head == "@wo" || head.StartsWith("@wo/") || head == "@deposit" || head.StartsWith("@deposit/") || head == "@survey" || head == "@claim" || head.StartsWith("@claim/") || head == "@extract" || head.StartsWith("@extract/") || head == "@license" || head.StartsWith("@license/") || head == "@licence" || head.StartsWith("@licence/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "@corridor" || head.StartsWith("@corridor/") || head == "@tacsim/time" || head.StartsWith("@tacsim/pack") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "@recovery" || head.StartsWith("@recovery/") || head == "+contacts" || head == "+contact" || head == "+order/report" || head == "@prop/envelopes" || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/"))
+            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "+contacts" || head == "+contact" || head == "+order/report" || head == "@prop/envelopes" || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/"))
                 Arm("tradeMarket");
             else if (head == "+ship" || head.StartsWith("+ship/"))
                 Arm("sailingOrders");
@@ -6585,17 +6571,14 @@ namespace TacSim.Core
             }
 
             // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines) so
-            // replayed player emits go ONLY to `SceneIntelModal` when pending and never to any other panel.
+            // replayed player emits are shown and no panel reads them.
             if (serverLine && RxRecapHeader.IsMatch(trimmedLine))
             {
                 _inRecapStream = true;
-                bool recapAllowed = TryGetPendingParser("sceneNpcIntel", out bool recapSilent);
-                bool recapConsumed = recapAllowed && (Hud.SceneIntelModal?.IngestRecapLineOnly(plainLine) ?? false);
-                bool suppressRecap = recapConsumed && recapSilent && !TacSimUiCommandSanitizer.ShouldAlwaysShowInComms(plainLine);
                 string recapDisp = !string.IsNullOrEmpty(richMarkup)
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
-                if (!suppressRecap) Hud.AppendLogLine(recapDisp);
+                Hud.AppendLogLine(recapDisp);
                 if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp, playerText: true);
                 return;
             }
@@ -6603,13 +6586,10 @@ namespace TacSim.Core
             {
                 if ((plainLine != null && plainLine.StartsWith("  ", StringComparison.Ordinal)) || string.IsNullOrEmpty(trimmedLine))
                 {
-                    bool recapAllowed = TryGetPendingParser("sceneNpcIntel", out bool recapSilent);
-                    bool recapConsumed = recapAllowed && (Hud.SceneIntelModal?.IngestRecapLineOnly(plainLine) ?? false);
-                    bool suppressRecap = recapConsumed && recapSilent && !TacSimUiCommandSanitizer.ShouldAlwaysShowInComms(plainLine);
                     string recapDisp = !string.IsNullOrEmpty(richMarkup)
                         ? $"<color=#BBD8EE>{richMarkup}</color>"
                         : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
-                    if (!suppressRecap) Hud.AppendLogLine(recapDisp);
+                    Hud.AppendLogLine(recapDisp);
                     if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp, playerText: true);
                     return;
                 }
@@ -6659,7 +6639,7 @@ namespace TacSim.Core
             bool isUnsolicitedFieldPush = serverLine && TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(trimmedLine);
 
             // A line the server opens and a person's words close still fills the panels that list such words
-            // (notes, tickets, recaps, intel, ship orders); their rows are told by those opening words.
+            // (notes, tickets, intel, ship orders); their rows are told by those opening words.
             if (!serverLine)
                 allowQuarters = allowRfm = allowWorld = allowFieldRigs = allowBuild = allowSimHist = allowQuests = false;
 
@@ -6775,7 +6755,8 @@ namespace TacSim.Core
                     display,
                     playerText: consumedByPlayerAuthored,
                     serverOffers: serverOffers,
-                    tabLine: serverLine ? null : TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload(plainLine));
+                    tabLine: serverLine ? null : TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload(plainLine),
+                    ownQuery: suppressCommsSpam);
 
             // Trigger surface/orbital action VFX and space sys telemetry only for non-player-authored lines.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))

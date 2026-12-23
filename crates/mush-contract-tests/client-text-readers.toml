@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = []
+landed = ["CL.30"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -190,34 +190,30 @@ activeContracts = { functions = ["ParseActiveContractsLines"], units = ["CL.37"]
 activeRoster = { functions = ["ParseActiveCrewAndPassages", "ParseDailyCrewWageMinor"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["ParseAutonomyAndCaptivesLines", "TryReadRigPosture"], units = ["CL.38b"] }
 bayReport = { functions = ["ParseBayLines", "ParseBayQuoteCreditsMinor", "ParseBayQuoteMinutes"], units = ["CL.35"] }
-campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["CL.30"] }
+campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["Q-53-30"] }
+contactsAndTraffic = { functions = ["ParseContactsAndTrafficLines", "EnvelopeRowWithoutPayload"], units = ["CL.40"] }
 coopStatement = { functions = ["ParseCoopStatementLines"], units = ["CL.39"] }
 coreDesk = { functions = ["ParseCoreLines"], units = ["CL.36"] }
-corridorAtlas = { functions = ["ParseCorridorAtlasAndClockLines"], units = ["CL.30", "CL.40"] }
 debts = { functions = ["ParseDebtLines"], units = ["CL.31"] }
-extractionDesk = { functions = ["ParseExtractionDeskLines"], units = ["CL.30"] }
-facilityWorkOrders = { functions = ["ParseFacilityWorkOrderLines"], units = ["CL.30"] }
 fleetCustody = { functions = ["ParseFleetCustodyLines"], units = ["round 2"] }
 industry = { functions = ["ParseIndustryOrderLines", "ParseIndustryOrderShortfalls", "ParseIndustryQuoteLine", "ParseLatestIndustryQuote", "ParseLatestCommissionedHull", "ParseLatestPrivateAskNotice"], units = ["CL.36"] }
 inventoryLots = { functions = ["ParseInventoryLotsLines"], units = ["CL.39"] }
 jobBoard = { functions = ["ParseJobBoardLines"], units = ["CL.37"] }
-journeyWorkshop = { functions = ["ParseJourneyAndMindWorkshopLines"], units = ["CL.31", "CL.36", "CL.40", "round 2"] }
+journeyWorkshop = { functions = ["ParseJourneyAndMindWorkshopLines"], units = ["CL.31", "CL.36", "round 2"] }
 marketDepth = { functions = ["ParseMarketDepthLines"], units = ["CL.31"] }
-marketDirectory = { functions = ["ParseMarketDirectoryLines"], units = ["CL.30", "CL.31"] }
+marketDirectory = { functions = ["ParseMarketDirectoryLines"], units = ["CL.31"] }
 mindMarket = { functions = ["ParseMindMarketLines"], units = ["CL.36"] }
 miningClaims = { functions = ["ParseClaimsAndRegistryLines"], units = ["CL.38b"] }
 personalMarket = { functions = ["ParsePersonalMarketLines"], units = ["CL.31"] }
 pilotCondition = { functions = ["ParsePilotConditionLines"], units = ["CL.38b"] }
-recoveryAndContacts = { functions = ["ParseRecoveryAndContactsLines", "EnvelopeRowWithoutPayload"], units = ["CL.30", "CL.40"] }
 sailingOrders = { functions = ["ParseSailingPlanLines"], units = ["CL.33"] }
 salvageDesk = { functions = ["ParseSalvageDeskLines"], units = ["CL.37"] }
-sortieBoard = { functions = ["ParseSortieBoardLines"], units = ["CL.30"] }
-sortiePlanning = { functions = ["ParseSortiePlanningAndStationLines"], units = ["CL.30", "CL.38a"] }
+stations = { functions = ["ParseStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["ParseTreasuryGovernanceLines"], units = ["CL.39"] }
+vendorCustody = { functions = ["ParseVendorCustodyLines"], units = ["Q-53-30"] }
 wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36", "round 2"] }
 "a row of the job board is no offer" = { functions = ["IsJobListingLine", "IsUnofferedJobLine"], units = ["CL.10"] }
 "the pace of a batch" = { functions = ["ObserveServerLine", "NotifyReceipt", "IsServerRefusalLine"], units = ["CL.41"] }
-"which bay jobs a preset orders, by the words of their names" = { functions = ["BuildBayTriagePlan", "ClassifyRefitCashflowTier"], units = ["CL.30"] }
 "the bay's planner cards" = { functions = ["EvaluateCoopDrydockReadiness", "PartForSlot", "BuildBayStripVsRepairPlan", "BuildWorkshopTariffAuditor", "BuildWorkshopLaborScheduleAdvisor"], units = ["CL.35"] }
 "whether an order can still be canceled" = { functions = ["IsIndustryOrderCancelPastHalf"], units = ["CL.36"] }
 "a job's rank, its load, and the hull in its command" = { functions = ["EvaluateAndRankJobCards", "BuildJobAndTradeStackPlan", "ResolveJobCommandWithHull"], units = ["CL.37"] }
@@ -248,7 +244,7 @@ quartersAndRelay = { functions = ["IngestOutput"], units = ["CL.38a", "CL.40", "
 travelSeatsOrders = { functions = ["IngestOutput"], units = ["CL.40", "round 2"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimRelayFoundryAndMusterParser.cs"]
-relayFoundryAndMuster = { functions = ["IngestOutput"], units = ["CL.30", "round 2"] }
+relayFoundryAndMuster = { functions = ["IngestOutput"], units = ["Q-53-30", "round 2"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimFieldAndRigsParser.cs"]
 fieldAndRigs = { functions = ["IngestOutput", "IsUnsolicitedFieldPushLine"], units = ["CL.38a"] }
@@ -258,13 +254,13 @@ worldgenBuilder = { functions = ["IngestOutput"], units = ["round 2"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSceneAndIntelModal.cs"]
 "the detail of a contact" = { functions = ["IngestServerOutputScoped"], units = ["CL.40"] }
-"the way in to the World window's readers" = { functions = ["IngestServerOutput", "IngestServerOutputScoped", "IngestRecapLineOnly"], units = ["round 2"] }
+"the way in to the World window's readers" = { functions = ["IngestServerOutput", "IngestServerOutputScoped"], units = ["round 2"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSocialAndMailModal.cs"]
 "the way in to the Squad window's readers" = { functions = ["IngestSystemLineScoped", "IngestMailReadOutput"], units = ["round 2"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimQuestJournal.cs"]
-"the journal's tabs for fares, surveys and claims" = { functions = ["IngestServerOutput"], units = ["CL.30", "CL.41"] }
+"the journal's log of a quest command" = { functions = ["IngestServerOutput"], units = ["CL.41"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMindTerminal.cs"]
 "any line that names a mind or a license" = { functions = ["HandleSystemLine"], units = ["CL.36"] }
@@ -315,18 +311,11 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "a scan, a sounding or a dig at the quarry" = { functions = ["HandleServerSystemLine"], tests = 6, units = ["CL.38b"] }
 
 [hidden."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs"]
-"CL.30" = [
-  "@claim/show", "@deposit/list", "@deposit/show", "@facility/list", "@facility/show", "@formation/list",
-  "@formation/show", "@license", "@license/show", "@op/brief", "@op/full", "@op/list", "@op/show",
-  "@recovery/status", "@wo/list", "@wo/quote", "@wo/show", "+muster", "+sortie/active",
-  "+sortie/command-grants", "+sortie/history", "+sortie/invitations", "+sortie/operation", "+sortie/plan",
-  "+sortie/plans", "+sortie/preflight",
-]
 "CL.31" = ["+credit", "+debts", "+locker", "+market/depth", "+market/history", "+market/list", "+market/mine", "+market/orders"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
 "CL.35" = ["+bay"]
 "CL.36" = [
-  "@mind/check", "@mind/doctrine", "@mind/info", "@mind/list", "@mind/proves", "@mind/proving", "@mind/report",
+  "@mind/check", "@mind/info", "@mind/list", "@mind/proves", "@mind/proving", "@mind/report",
   "+core", "+enduser", "+enduser/show", "+minds", "+minds/holdings", "+minds/next", "+ship/mind", "+works", "+yard",
 ]
 "CL.37" = [
@@ -343,12 +332,10 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
   "@hold/list", "@hold/show", "@obligation/list", "@obligation/show", "+coop/statement",
 ]
 "CL.40" = [
-  "@corridor/domain", "@corridor/rules", "@corridor/show", "@prop/envelopes", "@tacsim/pack", "@tacsim/time",
-  "+chronicle", "+chronicle/archive", "+clocks", "+contact", "+contacts", "+faction", "+factions", "+hull/box",
-  "+intel", "+job", "+jobs", "+law", "+notes", "+npc/lore", "+npc/relationship", "+orders", "+recap",
-  "+recap/archive", "+record", "+relay", "+relay/outbox", "+relay/purchases", "+relay/receipts", "+scene",
-  "+standing", "+territory", "+timestop/who",
+  "@prop/envelopes", "+contact", "+contacts", "+faction", "+factions", "+intel", "+job", "+jobs", "+law",
+  "+notes", "+orders", "+relay", "+scene", "+standing", "+territory", "+timestop/who",
 ]
+"Q-53-30" = ["@formation/list", "@formation/show", "@op/brief", "@op/full", "@op/list", "@op/show", "+muster"]
 "round 2" = [
   "@asset/list", "@asset/show", "@inv/reservations", "@inv/show", "@journey", "@journey/plan", "@journey/show",
   "@salvage/status", "@unitgrant/check", "@unitgrant/list", "@vault/list", "@vault/show", "+build",

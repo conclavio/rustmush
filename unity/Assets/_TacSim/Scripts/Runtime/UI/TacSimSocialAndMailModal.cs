@@ -250,7 +250,7 @@ namespace TacSim.UI
         private readonly List<PooledInviteCard> _invitePool = new List<PooledInviteCard>(MaxInviteRows);
         private readonly List<PooledPartyCard> _partyPool = new List<PooledPartyCard>(MaxPartyRows);
 
-        private Text _blackBoxText;
+        private TacSimReadingPane _blackBoxPane;
         private Text _lawEmptyText;
         private GameObject _lawPreviewBanner;
         private Text _lawPreviewText;
@@ -274,6 +274,7 @@ namespace TacSim.UI
         private Text _billetsEmptyText;
         private readonly List<PooledBilletRow> _billetPool = new List<PooledBilletRow>(MaxBilletRows);
         private Text _relayBoardText;
+        private TacSimReadingPane _relayReceiptsPane;
 
         // Tab 6 & 7: Wave S Atlas Travel/Stakeout, Proxy Seats & Standing Orders
         private readonly TacSimTravelSeatsOrdersState _travelSeatsOrders = new TacSimTravelSeatsOrdersState();
@@ -426,7 +427,8 @@ namespace TacSim.UI
             HandleHomeLeaveClicked();
             return true;
         }
-        public string BlackBoxSnapshot => _blackBoxText != null ? _blackBoxText.text : string.Empty;
+        public string BlackBoxSnapshot => _blackBoxPane.Shown;
+        public string RelayReceiptsSnapshot => _relayReceiptsPane.Shown;
         public bool IsLawPreviewVisible => _lawPreviewBanner != null && _lawPreviewBanner.activeSelf;
 
         public int VisiblePartyCardCount
@@ -994,12 +996,9 @@ namespace TacSim.UI
             var boxPane = CreatePanel(body.transform, "BlackBoxPane", new Vector2(0f, 0.48f), new Vector2(0.50f, 1f), new Vector2(8f, 4f), new Vector2(-4f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var boxTitle = CreateText(boxPane.transform, "HULL BLACK BOX FLIGHT RECORDER", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.90f, 0.96f));
             SetRect(boxTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(8f, -26f), new Vector2(-4f, -4f));
-            var boxBtn = CreateButton(boxPane.transform, "READ BOX", new Color(0.14f, 0.44f, 0.48f), RequestBlackBoxRefresh);
+            var boxBtn = CreateButton(boxPane.transform, "READ BOX", new Color(0.14f, 0.44f, 0.48f), ReadBlackBox);
             SetRect(boxBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-6f, -4f));
-            _blackBoxText = CreateText(boxPane.transform, "Click READ BOX to inspect your active hull's sealed flight recorder.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
-            _blackBoxText.supportRichText = true;
-            _blackBoxText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_blackBoxText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -30f));
+            _blackBoxPane = CreateReadingPane(boxPane.transform, "BlackBoxReading", Vector2.zero, Vector2.one, new Vector2(4f, 6f), new Vector2(-4f, -30f), "Press READ BOX to read the sealed flight recorder of your hull.");
 
             // Top-right: Customs & Law Receipts
             var lawPane = CreatePanel(body.transform, "LawPane", new Vector2(0.51f, 0.48f), new Vector2(1f, 1f), new Vector2(4f, 4f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
@@ -1165,7 +1164,7 @@ namespace TacSim.UI
             _billetsEmptyText = CreateText(bilList.transform, "No active control billets held.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
             _billetsEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
 
-            // Bottom: Corridor Relay Network & Arrived Traffic Receipts (+relay, +relay/receipts)
+            // Bottom: Corridor Relay Network (+relay), and the receipts of arrived traffic (+relay/receipts), which are only read
             var relayPane = CreatePanel(body.transform, "RelayPane", new Vector2(0f, 0f), new Vector2(1f, 0.46f), new Vector2(8f, 8f), new Vector2(-8f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var relayTitle = CreateText(relayPane.transform, "CORRIDOR RELAY BOARD, FOUNDRY & MOBILE FLEET", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
             SetRect(relayTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.48f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
@@ -1194,10 +1193,26 @@ namespace TacSim.UI
             var relayRefBtn = CreateButton(relayPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestRelayRefresh);
             SetRect(relayRefBtn.GetComponent<RectTransform>(), new Vector2(0.89f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
-            _relayBoardText = CreateText(relayPane.transform, "Click REFRESH to pull live Corridor Relay tariffs, link status, and arrived receipts.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _relayBoardText = CreateText(relayPane.transform, "Click REFRESH to pull live Corridor Relay tariffs and link status.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
             _relayBoardText.supportRichText = true;
             _relayBoardText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_relayBoardText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -28f));
+            SetRect(_relayBoardText.rectTransform, Vector2.zero, new Vector2(0.6f, 1f), new Vector2(8f, 6f), new Vector2(-8f, -28f));
+
+            var receiptsBtn = CreateButton(relayPane.transform, "READ RECEIPTS", new Color(0.14f, 0.44f, 0.48f), () => _relayReceiptsPane.Ask("+relay/receipts", OnCommandRequested));
+            SetRect(receiptsBtn.GetComponent<RectTransform>(), new Vector2(0.6f, 1f), new Vector2(1f, 1f), new Vector2(2f, -50f), new Vector2(-6f, -28f));
+            _relayReceiptsPane = CreateReadingPane(relayPane.transform, "RelayReceiptsReading", new Vector2(0.6f, 0f), Vector2.one, new Vector2(2f, 6f), new Vector2(-6f, -54f), "Press READ RECEIPTS to read what reached you over the relay.");
+        }
+
+        private TacSimReadingPane CreateReadingPane(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, string intro)
+        {
+            var viewport = CreatePanel(parent, name, aMin, aMax, oMin, oMax, new Color(0.02f, 0.05f, 0.09f, 0.90f));
+            return new TacSimReadingPane(viewport, CreateText(viewport.transform, intro, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f)), intro);
+        }
+
+        public void ShowInReadingPanes(string richLine, bool begins)
+        {
+            _blackBoxPane?.Show(richLine, begins);
+            _relayReceiptsPane?.Show(richLine, begins);
         }
 
         private void BuildTravelWatchTab(Transform parent)
@@ -1519,9 +1534,7 @@ namespace TacSim.UI
 
         private void RequestRelayRefresh()
         {
-            _quartersRelay.PrepareFreshRelayReceiptsQuery();
             OnCommandRequested?.Invoke("+relay");
-            OnCommandRequested?.Invoke("+relay/receipts");
             OnCommandRequested?.Invoke("+relaypair");
             OnCommandRequested?.Invoke("+relayfleet");
         }
@@ -1581,17 +1594,11 @@ namespace TacSim.UI
             RequestHomeRefresh();
         }
 
-        private void RequestBlackBoxRefresh()
+        private void ReadBlackBox()
         {
             string cmd = TacSimSquadAndLogState.BuildBlackBoxCommand(_activeHullId, 24);
-            if (string.IsNullOrEmpty(cmd))
-            {
-                if (_blackBoxText != null)
-                    _blackBoxText.text = "No active titled or leased hull detected yet.";
-                return;
-            }
-            _squadState.PrepareFreshBlackBoxQuery();
-            OnCommandRequested?.Invoke(cmd);
+            if (cmd.Length == 0) _blackBoxPane.Say("No active titled or leased hull detected yet.");
+            else _blackBoxPane.Ask(cmd, OnCommandRequested);
         }
 
         private void RequestPartyRefresh()
@@ -1740,7 +1747,11 @@ namespace TacSim.UI
         public void SetOpen(bool open, SocialModalTab? tabOverride = null)
         {
             if (_modalRoot == null) return;
-            if (!open) _twice.Disarm();
+            if (!open)
+            {
+                _twice.Disarm();
+                ShowInReadingPanes(string.Empty, begins: true);
+            }
             _modalRoot.SetActive(open);
             if (open)
             {
@@ -1783,6 +1794,8 @@ namespace TacSim.UI
             _quartersRelay.Reset();
             _travelSeatsOrders.Reset();
             _relayFoundryMuster.Reset();
+            _blackBoxPane?.Clear();
+            _relayReceiptsPane?.Clear();
             SetUnreadCount(0);
             SetOpen(false);
         }
@@ -1833,16 +1846,12 @@ namespace TacSim.UI
                 case SocialModalTab.LogAndLaw:
                     OnCommandRequested?.Invoke("+law");
                     OnCommandRequested?.Invoke("+notes");
-                    if (!string.IsNullOrEmpty(_activeHullId))
-                        RequestBlackBoxRefresh();
                     break;
                 case SocialModalTab.QuartersRelay:
                     RequestHomeRefresh();
                     OnCommandRequested?.Invoke("+stations");
-                    // Only pull core relay board & receipts on auto-tab-open; foundry/fleet pull via manual REFRESH.
-                    _quartersRelay.PrepareFreshRelayReceiptsQuery();
+                    // Only pull the relay board on auto-tab-open; foundry/fleet pull via manual REFRESH.
                     OnCommandRequested?.Invoke("+relay");
-                    OnCommandRequested?.Invoke("+relay/receipts");
                     break;
                 case SocialModalTab.TravelWatch:
                     RequestTravelRefresh();
@@ -2493,7 +2502,7 @@ namespace TacSim.UI
             if (_relayBoardText != null)
             {
                 var rfm = _relayFoundryMuster.Snapshot;
-                if (string.IsNullOrEmpty(snap.RelayBoardHeader) && snap.RelayLinks.Count == 0 && snap.RelayReceipts.Count == 0 && !rfm.HasFoundryData && !rfm.HasFleetData)
+                if (string.IsNullOrEmpty(snap.RelayBoardHeader) && snap.RelayLinks.Count == 0 && !rfm.HasFoundryData && !rfm.HasFleetData)
                 {
                     _relayBoardText.text = !string.IsNullOrEmpty(snap.RelayNotice)
                         ? MushProtocol.EscapeUnityRichText(snap.RelayNotice)
@@ -2522,16 +2531,6 @@ namespace TacSim.UI
                             ? "#66EEAA"
                             : (string.Equals(l.ServiceState, "Throttled", StringComparison.OrdinalIgnoreCase) ? "#FFCC66" : "#FF6E7A");
                         sb.AppendLine($"• <color={svcCol}><b>[{MushProtocol.EscapeUnityRichText(l.ServiceState.ToUpperInvariant())}]</b></color> {MushProtocol.EscapeUnityRichText(l.ScheduleDetail)}  <color=#88BBCC>(class: {MushProtocol.EscapeUnityRichText(l.UserClass)})</color>");
-                    }
-                    if (snap.RelayReceipts.Count > 0)
-                    {
-                        sb.AppendLine("<color=#66EEFF><b>ARRIVED RECEIPTS:</b></color>");
-                        int rlim = Math.Min(snap.RelayReceipts.Count, 3);
-                        for (int i = 0; i < rlim; i++)
-                        {
-                            var r = snap.RelayReceipts[i];
-                            sb.AppendLine($"  {MushProtocol.EscapeUnityRichText(r.Pair)} {MushProtocol.EscapeUnityRichText(r.Kind)} [{MushProtocol.EscapeUnityRichText(r.TrafficClass)}] ({r.Units}u) — {MushProtocol.EscapeUnityRichText(r.Timing)}");
-                        }
                     }
                     _relayBoardText.text = sb.ToString().TrimEnd();
                 }
@@ -2599,39 +2598,7 @@ namespace TacSim.UI
                 _partyEmptyText.gameObject.SetActive(shownParties == 0 && shownInv == 0);
             }
 
-            // 3. Hull Black Box
-            if (_blackBoxText != null)
-            {
-                if (snap.BlackBoxTrips.Count == 0)
-                {
-                    _blackBoxText.text = !string.IsNullOrEmpty(snap.BlackBoxNotice)
-                        ? MushProtocol.EscapeUnityRichText(snap.BlackBoxNotice)
-                        : "Click READ BOX to inspect your active hull's sealed flight recorder.";
-                }
-                else
-                {
-                    var sb = new StringBuilder(384);
-                    int start = Math.Max(0, snap.BlackBoxTrips.Count - 7);
-                    for (int i = start; i < snap.BlackBoxTrips.Count; i++)
-                    {
-                        var t = snap.BlackBoxTrips[i];
-                        string dirTag = string.Equals(t.Direction, "out", StringComparison.Ordinal)
-                            ? "<color=#55E6FF><b>[OUT]</b></color>"
-                            : "<color=#66EEAA><b>[IN]</b></color>";
-                        sb.AppendLine($"{dirTag} <color=#99BBCC>{MushProtocol.EscapeUnityRichText(t.Timestamp)}</color> {MushProtocol.EscapeUnityRichText(t.Headline)}");
-                        if (!string.IsNullOrEmpty(t.SealDetail))
-                        {
-                            string sealCol = t.Ungoverned ? "#FF8877" : "#88BBD4";
-                            sb.AppendLine($"   <color={sealCol}>{MushProtocol.EscapeUnityRichText(t.SealDetail)}</color>");
-                        }
-                    }
-                    if (!string.IsNullOrEmpty(snap.BlackBoxFooter))
-                        sb.Append($"<color=#99AABB><i>{MushProtocol.EscapeUnityRichText(snap.BlackBoxFooter)}</i></color>");
-                    _blackBoxText.text = sb.ToString().TrimEnd();
-                }
-            }
-
-            // 4. Law Receipts & Preview Confirmation
+            // 3. Law Receipts & Preview Confirmation
             int shownLaw = Mathf.Min(snap.LawReceipts.Count, _lawPool.Count);
             for (int i = 0; i < shownLaw; i++)
             {

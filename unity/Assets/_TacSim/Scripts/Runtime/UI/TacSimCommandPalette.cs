@@ -1416,7 +1416,7 @@ namespace TacSim.UI
                         "QUEST [!]",
                         $"Next Guided ({nextGuided.Step}/7): {nextGuided.ShortLabel}",
                         $"Speak with {nextGuided.GiverLabel} ({nextGuided.GiverRoomName})",
-                        () => _quests?.SetOpen(true, QuestJournalTab.Quests),
+                        () => _quests?.SetOpen(true),
                         $"quest next guided tour offer {nextGuided.ShortLabel} {nextGuided.GiverLabel} {nextGuided.GiverRoomName}"));
                 }
                 else if (qp.Available.Count == 0 &&
