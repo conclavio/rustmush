@@ -4134,6 +4134,27 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSurfaceHud();
 
                 StringAssert.Contains("FLEET HOPPERS: 8/12t (~6400cr) · ~12 loads to fill 80t hold", hud.Overlays.SurfaceFleetExtractionSnapshot);
+                StringAssert.Contains("Hopper (2t): ~1600cr", hud.Overlays.SurfaceOreMarketSnapshot);
+
+                // B-041: a bid for 1 t pays for no more, in the hopper of one rig and in those of the fleet.
+                var full = trade.BulletinByGood["strategic_ore"][0].BidQuantity;
+                trade.BulletinByGood["strategic_ore"][0].BidQuantity = 1;
+                hud.Overlays.RefreshSurfaceHud();
+                StringAssert.Contains("FLEET HOPPERS: 8/12t (~800cr)", hud.Overlays.SurfaceFleetExtractionSnapshot);
+                StringAssert.Contains("Hopper (2t): ~800cr", hud.Overlays.SurfaceOreMarketSnapshot);
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [ { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1"" } ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+                StringAssert.Contains("Full 6t Hopper: ~800cr", hud.Overlays.SurfaceOreMarketSnapshot);
+                trade.BulletinByGood["strategic_ore"][0].BidQuantity = full;
                 Assert.IsTrue(hud.Overlays.IsSurfaceDrillInteractable);
 
                 // 2. Switching to Rig 2 (hopper full + low battery) disables CORE / DRILL button

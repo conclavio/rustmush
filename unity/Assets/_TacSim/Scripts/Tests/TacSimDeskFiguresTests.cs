@@ -463,6 +463,13 @@ namespace TacSim.Tests
                 var bare = source.Split('\n').Where(line => Regex.IsMatch(line, @"\bMath\.Round\(") && !line.Contains("MidpointRounding.AwayFromZero"));
                 Assert.IsEmpty(bare, $"B-231: {path} rounds with TacSimTradeAndShipState.RoundHalfUp");
             }
+            // The combat desks round angles and ranges too, so there the rule is for a percentage alone.
+            foreach (string path in new[] { "Arena/TacSimGroundCombatTactics.cs", "Space/TacSimSpaceCombatTactics.cs" })
+            {
+                string source = System.IO.File.ReadAllText(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/" + path));
+                Assert.IsNotEmpty(Regex.Matches(source, @"RoundHalfUpInt\(.*(\* 100\.0\)? /|ermille.*/ 10\.0)"));
+                Assert.IsEmpty(Regex.Matches(source, @"\bMath\.Round\(.*(\* 100\.0\)? /|ermille.*/ 10\.0)"), $"B-231: a percentage of {path}");
+            }
         }
 
         private static BidVsAskNetProceedsRow BidVsAsk(bool charter, int hold, int locker) =>
