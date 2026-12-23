@@ -337,6 +337,49 @@ fn b041_a_bulletin_row_says_how_much_its_best_price_buys() {
     );
 }
 
+/// **B-429: a day has one bulletin.** A day opens with a house good sold out. The house is restocked
+/// within the day, and the bulletin says so on the next one.
+#[test]
+fn b429_a_restock_within_the_day_leaves_the_bulletin_alone() {
+    const MISSILE: &str = "ammo_missile";
+    let mut rig = stocked();
+    settle(&mut rig);
+    let board = |rig: &Rig| crate::driving_rig::store(&rig.tw).market_bulletin().clone();
+    let priced = |rig: &Rig| {
+        let board = board(rig);
+        let mut rows = board.entries.iter();
+        rows.any(|row| row.venue == "ceres" && row.good == MISSILE && row.best_ask_minor.is_some())
+    };
+    assert!(board(&rig).bootstrap_complete && priced(&rig));
+
+    let (buyer, _) = captain(&mut rig, "Broker", 98, "Last Round");
+    mint(&mut rig, buyer, 20_000_000);
+    exchange(&mut rig, buyer);
+    let shelves = port_map(&rig.tw, "ceres_port").vendors.into_values();
+    let shelf = shelves
+        .map(|vendor| VaultId(vendor.vault))
+        .find(|vault| hold_pool(&mut rig.tw, *vault, MISSILE) > 0)
+        .expect("the house's shelf");
+    let all = hold_pool(&mut rig.tw, shelf, MISSILE);
+    buy(&mut rig, buyer, MISSILE, all);
+    sweep(&mut rig.tw, 86_400);
+    let opened = board(&rig);
+    assert_eq!(opened.published_ic_day, 1);
+    assert!(!priced(&rig), "sold out: {opened:?}");
+
+    seed_pool(&mut rig, shelf, MISSILE, 20, LotId(0xb429));
+    settle(&mut rig);
+    let frame = trade(&mut rig, buyer);
+    let mut listings = frame["listings"].as_array().expect("the board").iter();
+    assert!(
+        listings.any(|row| row["side"] == "ask" && row["good"] == MISSILE),
+        "the house offers them again: {frame}"
+    );
+    assert_eq!(board(&rig), opened);
+    sweep(&mut rig.tw, 86_400);
+    assert!(priced(&rig), "the next day's bulletin has them");
+}
+
 /// **B-041: the bulletin is the only remote view of a board** (Q-53-10). From another port
 /// `+market/list` and `+market/depth` give its row and its age, and no live listing; at Ceres
 /// they read the live board.

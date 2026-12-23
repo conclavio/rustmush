@@ -837,7 +837,9 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
         return;
     }
 
-    let snapshot = build_snapshot(ctx.w);
+    let mut snapshot = build_snapshot(ctx.w);
+    // The first stocking ends once. A good sold out later opens no new one (B-429).
+    snapshot.bootstrap_complete |= prev_complete;
     if snapshot.entries.is_empty() && was_empty {
         return;
     }
