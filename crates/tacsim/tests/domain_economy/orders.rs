@@ -4122,6 +4122,81 @@ fn ic11_the_plan_dry_runs_the_queue() {
     assert_eq!(orders(&rig.tw, hull).rev, 5);
 }
 
+/// **A forecast is what the next fire does** (CL.21), for each way in which an order trades nothing:
+/// `port.fleet` and `+ship/plan` give the reason that the plan's log gives then, and say whether the
+/// plan stops there. The step after it is counted with the hold and the money that she still has, and
+/// has no forecast behind a step that holds.
+#[test]
+fn a_forecast_of_nothing_is_what_the_next_fire_does() {
+    let mut rig = stocked();
+    let (pilot, row) = docked_at_stickney(&mut rig, &[("metals", 20)]);
+    let hull = ObjId(row.hull);
+    let depart = "depart ceres at=+6h";
+    for (steps, holds) in [
+        // More than the hold takes.
+        (vec!["buy structural_alloys 90 short=skip"], false),
+        (vec!["buy structural_alloys 90 short=hold"], true),
+        // More than is aboard, a bid under the floor, and nothing aboard.
+        (vec!["sell metals 40 short=skip"], false),
+        (vec!["sell metals 40 short=hold"], true),
+        (vec!["sell metals 5 min=900"], false),
+        (vec!["sell volatiles all"], false),
+        (vec!["sell volatiles all short=hold"], true),
+        // Fuel that leaves her short, and a fill with nothing to size it for.
+        (vec!["buy propellant 5", depart], true),
+        (vec!["buy propellant fill"], true),
+    ] {
+        let _ = order(&mut rig, pilot, "clear");
+        let mut filed = steps.clone();
+        filed.insert(1, "buy industrial_parts 2");
+        for step in filed {
+            let out = order(&mut rig, pilot, step);
+            assert!(out.contains(" filed: "), "{step}: {out}");
+        }
+        let told = feed_plan(&mut rig, pilot)["steps"]["rows"].clone();
+        let id = u32::try_from(told[0]["id"].as_u64().expect("an id")).expect("an id");
+        let forecast = &told[0]["forecast"];
+        let text = forecast["cut_by_text"].as_str().expect("a reason");
+        assert_eq!(forecast["units"], 0, "{steps:?}: {forecast}");
+        if holds {
+            assert_eq!(told[1]["forecast"], serde_json::Value::Null, "{steps:?}");
+        } else {
+            let next = &told[1]["forecast"];
+            assert_eq!(next["units"], 2, "{steps:?}: {next}");
+            assert_eq!(next["cut_by_text"], serde_json::Value::Null, "{next}");
+        }
+        let plan = run(&mut rig.tw, pilot, "+ship/plan");
+        let line = plan
+            .lines()
+            .find(|l| l.starts_with(&format!("  Order {id}, ")));
+        let line = line.unwrap_or_else(|| panic!("the order's line: {plan}"));
+        assert!(line.ends_with(&format!(": {text}")), "{text}: {line}");
+        assert_eq!(
+            plan.contains(&format!("  Order {}, ", id + 1)),
+            !holds,
+            "{plan}"
+        );
+
+        let _ = drive_until(&mut rig, 20, |rig| {
+            order_state(&rig.tw, hull, id) != Some(OrderState::Pending)
+        });
+        let (state, line, would) = if holds {
+            (OrderState::Held, HELD_LINE, "it would hold: ")
+        } else {
+            (OrderState::Skipped, SKIP_LINE, "it would be passed over: ")
+        };
+        assert_eq!(order_state(&rig.tw, hull, id), Some(state), "{steps:?}");
+        let reason = text
+            .strip_prefix(would)
+            .unwrap_or_else(|| panic!("{would}{text}"));
+        let line = line
+            .replace("{n}", &id.to_string())
+            .replace("{reason}", reason);
+        let log = log_texts(&rig.tw, hull);
+        assert!(log.contains(&line), "{line}: {log:?}");
+    }
+}
+
 /// **The status line names the departure hour** (doc 18 §2 step 15): `look` aboard
 /// and `+ship` show the `departs` clause while a depart is the next order; with no
 /// plan both read as before.

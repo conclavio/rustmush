@@ -103,7 +103,7 @@
                 "can_skip": true,
                 "can_strike": true,
                 "forecast": {
-                  "cut_by_text": "no house here buys instrument boards, crated.",
+                  "cut_by_text": "it would be passed over: no house here buys instrument boards, crated.",
                   "unit_price_minor": null,
                   "unit_price_text": null,
                   "units": 0,

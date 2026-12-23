@@ -988,6 +988,17 @@ pub(crate) struct DepartTargets {
     pub(crate) targets: FillTargets,
 }
 
+impl DepartTargets {
+    /// Its target of a consumable, and the name of the port it is for.
+    fn need(&self, w: &World, kind: Consumable) -> (u64, String) {
+        let target = match kind {
+            Consumable::Propellant => self.targets.tank,
+            Consumable::Provisions => self.targets.locker,
+        };
+        (target, crate::port::voyage::venue_name(w, &self.to))
+    }
+}
+
 /// Why the next departure's targets could not be sized.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TargetError {
@@ -1359,11 +1370,78 @@ impl Trade {
 
 /// Why an order of the dry run would trade nothing.
 #[derive(Clone, Debug)]
-pub(crate) enum NoTrade {
+enum NoTrade {
     /// The dry run cannot go on: what is aboard does not read.
     Dark,
-    /// The sentence that says why.
-    Because(String),
+    /// The order is not carried out. `holds` is whether the plan stops at it, or passes it over.
+    Missed { holds: bool, text: String },
+}
+
+impl NoTrade {
+    /// What [`skip_or_hold`] makes of an order under `on_short`, for `reason`.
+    fn missed(on_short: OnShort, reason: &str) -> Self {
+        let holds = on_short == OnShort::Hold;
+        let what = if holds { "hold" } else { "be passed over" };
+        NoTrade::Missed {
+            holds,
+            text: format!("it would {what}: {reason}"),
+        }
+    }
+}
+
+/// **Why a sale that comes to `units` of `want` is not made**, when it is not: the bid takes nothing,
+/// or an order that takes no part comes out short. The step and its dry run both ask it.
+fn sale_missed(
+    w: &World,
+    goods: &GoodsTable,
+    good: &CanonicalId,
+    bid: &Bid,
+    floor: Option<i64>,
+    (want, units, bounds): (u64, u64, &[Bound]),
+    on_short: OnShort,
+) -> Option<String> {
+    let unit = unit_of(goods, good);
+    if units == 0 {
+        let label = label_of(goods, good);
+        return Some(sale_none_reason(w, bid, &label, &unit, floor, want, bounds));
+    }
+    (units < want && on_short != OnShort::Partial).then(|| short_clause(want, &unit, bounds))
+}
+
+/// **Why a buy that comes to `units` of `want` is not made**, when it is not, and whether the plan
+/// holds for it or does as the order's `short=` says. `need` is what the next departure needs of a
+/// consumable ([`DepartTargets::need`]). The step and its dry run both ask it.
+fn buy_missed(
+    goods: &GoodsTable,
+    readings: &[Reading],
+    (orders, index): (&Orders, usize),
+    good: &CanonicalId,
+    need: Option<&(u64, String)>,
+    (want, units, bounds): (u64, u64, &[Bound]),
+    on_short: OnShort,
+) -> Option<(OnShort, String)> {
+    let unit = unit_of(goods, good);
+    // A consumable short of the next departure's need holds, buying nothing —
+    // doc 18 cut IC14 row 26 (lead ruling L22): only when the later consumable
+    // orders before that depart would still leave it short.
+    let consumable = goods.good(good).and_then(|row| row.consumable);
+    if let (Some(kind), Some((target, port))) = (consumable, need) {
+        let after = aboard_of(goods, readings, kind).saturating_add(units);
+        let short = match later_cover(orders, index, good) {
+            Cover::Fill => false,
+            Cover::Units(later) => after.saturating_add(later) < *target,
+        };
+        if short {
+            let reason = HELD_SHORT_FOR_DEPART
+                .replace("{bought}", &format!("{units} {unit}"))
+                .replace("{port}", port)
+                .replace("{need}", &target.to_string())
+                .replace("{unit}", &unit);
+            return Some((OnShort::Hold, reason));
+        }
+    }
+    (units < want && on_short != OnShort::Partial)
+        .then(|| (on_short, short_clause(want, &unit, bounds)))
 }
 
 /// **A dry run of a plan's trades, one order after another** (doc 18 §4.4): the hold, the money and
@@ -1426,29 +1504,38 @@ impl<'w> DryRun<'w> {
         good: &CanonicalId,
         qty: Qty,
         min_major: Option<u64>,
+        on_short: OnShort,
     ) -> Result<Trade, NoTrade> {
         let (w, goods) = (self.w, self.planner.goods);
-        let Some(bid) = bid_at(w, self.def, self.map, good) else {
-            let line = NO_BID.replace("{label}", &label_of(goods, good));
-            return Err(NoTrade::Because(line));
+        let missed = |line: &str| {
+            let line = line.replace("{label}", &label_of(goods, good));
+            NoTrade::missed(on_short, &line)
+        };
+        let Some(mut bid) = bid_at(w, self.def, self.map, good) else {
+            return Err(missed(NO_BID));
         };
         let aboard = self
             .readings
             .iter()
             .filter_map(|(_, _, contents)| contents.get(good))
             .sum::<u64>();
+        if aboard == 0 {
+            return Err(missed(NOTHING_ABOARD));
+        }
         let want = match qty {
             Qty::Units(n) => n,
             Qty::All | Qty::Fill => aboard,
         };
-        let remaining = bid
-            .remaining
-            .saturating_sub(self.taken.get(&bid.listing).copied().unwrap_or(0));
-        let under = min_major.is_some_and(|min| {
-            crate::port::apply::minor_of(min, crate::port::apply::credit_scale(w))
-                .is_some_and(|floor| bid.price.minor() < floor)
-        });
-        let (units, bounds) = clamp_sell(want, under, aboard, remaining, bid.house_units);
+        let filled = self.taken.get(&bid.listing).copied().unwrap_or(0);
+        bid.remaining = bid.remaining.saturating_sub(filled);
+        let floor = min_major
+            .and_then(|min| crate::port::apply::minor_of(min, crate::port::apply::credit_scale(w)));
+        let under = floor.is_some_and(|floor| bid.price.minor() < floor);
+        let (units, bounds) = clamp_sell(want, under, aboard, bid.remaining, bid.house_units);
+        let trade = (want, units, &bounds[..]);
+        if let Some(reason) = sale_missed(w, goods, good, &bid, floor, trade, on_short) {
+            return Err(NoTrade::missed(on_short, &reason));
+        }
         let gross = i128::from(bid.price.minor()).saturating_mul(i128::from(units));
         let net = sale_net(w, self.orders, self.def, good, &bid, units).map_or(gross, i128::from);
         self.funds = self.funds.saturating_add(net);
@@ -1462,31 +1549,6 @@ impl<'w> DryRun<'w> {
             bounds,
             cargo_t: None,
         })
-    }
-
-    /// How much `fill` buys of a consumable before the departure that `next` sizes, and the tonnes of
-    /// cargo that it is sized for.
-    fn fill(
-        &self,
-        next: Result<Option<DepartTargets>, TargetError>,
-        kind: Consumable,
-    ) -> Result<(u64, u64), NoTrade> {
-        let goods = self.planner.goods;
-        match next {
-            Ok(Some(next)) => {
-                let target = match kind {
-                    Consumable::Propellant => next.targets.tank,
-                    Consumable::Provisions => next.targets.locker,
-                };
-                let aboard = aboard_of(goods, &self.readings, kind);
-                Ok((target.saturating_sub(aboard), next.targets.cargo_t))
-            }
-            Ok(None) => Err(NoTrade::Because(HELD_NO_DEPART.to_owned())),
-            Err(TargetError::NoRoute(line)) => Err(NoTrade::Because(line)),
-            Err(TargetError::Fill(error, port)) => {
-                Err(NoTrade::Because(fill_reason(goods, &error, &port)))
-            }
-        }
     }
 
     /// Buy `qty` of `good` at the best ask here, as the order at queue place `index`.
@@ -1522,13 +1584,24 @@ impl<'w> DryRun<'w> {
             &next,
             consumable,
         );
-        let (want, cargo_t) = match (qty, consumable) {
-            (Qty::Fill, Some(kind)) => {
-                let (want, cargo_t) = self.fill(next, kind)?;
-                (want, Some(cargo_t))
+        let need = match (&next, consumable) {
+            (Ok(Some(next)), Some(kind)) => Some(next.need(w, kind)),
+            _ => None,
+        };
+        let held = |reason: &str| Err(NoTrade::missed(OnShort::Hold, reason));
+        let (want, cargo_t) = match (qty, consumable, next) {
+            (Qty::Units(n), ..) => (n, None),
+            (Qty::Fill, Some(kind), Ok(Some(next))) => {
+                let (target, _) = next.need(w, kind);
+                let aboard = aboard_of(goods, &self.readings, kind);
+                (target.saturating_sub(aboard), Some(next.targets.cargo_t))
             }
-            (Qty::Units(n), _) => (n, None),
-            (Qty::Fill | Qty::All, _) => (0, None),
+            (Qty::Fill, Some(_), Ok(None)) => return held(HELD_NO_DEPART),
+            (Qty::Fill, Some(_), Err(TargetError::NoRoute(line))) => return held(&line),
+            (Qty::Fill, Some(_), Err(TargetError::Fill(error, port))) => {
+                return held(&fill_reason(goods, &error, &port));
+            }
+            (Qty::Fill | Qty::All, ..) => (0, None),
         };
         let funds = Amount::from_minor(i64::try_from(self.funds.max(0)).unwrap_or(i64::MAX));
         // Doc 48 cut EX.1b (Q-48-56): the step's choice, over the projection: a personal
@@ -1559,6 +1632,17 @@ impl<'w> DryRun<'w> {
             .as_ref()
             .map_or(u64::MAX, |_| funds_units(funds, reserve, price));
         let (units, bounds) = clamp_buy(want, over, stock, room, affordable);
+        if let Some((then, reason)) = buy_missed(
+            goods,
+            &self.readings,
+            (self.orders, index),
+            good,
+            need.as_ref(),
+            (want, units, &bounds),
+            on_short,
+        ) {
+            return Err(NoTrade::missed(then, &reason));
+        }
         if let Some(ask) = &ask {
             let slot = self.drawn.entry(ask.listing).or_insert(0);
             *slot = slot.saturating_add(units);
@@ -1585,9 +1669,10 @@ fn available_to(w: &World, pilot: ObjId) -> Amount {
 }
 
 /// **What each buy and sell of `orders` would do as things stand**, by the order's id: those from the
-/// cursor up to the next stop or departure, after which nothing runs, or another port's board counts.
-/// The trade, or the sentence that says why there is none. `+ship/plan` prints the same. Nothing for a
-/// ship away from every port, and where what is aboard does not read.
+/// cursor up to the next stop or departure, or to one that the plan would hold at, after which nothing
+/// runs, or another port's board counts. The trade, or what would come of the order in its place.
+/// `+ship/plan` prints the same. Nothing for a ship away from every port, and where what is aboard does
+/// not read.
 pub(crate) fn forecasts(
     reads: &impl Reads,
     view: &HullView<'_>,
@@ -1622,8 +1707,8 @@ pub(crate) fn forecasts(
                 good,
                 qty,
                 min_major,
-                ..
-            } => run.sell(good, *qty, *min_major),
+                on_short,
+            } => run.sell(good, *qty, *min_major, *on_short),
             What::Buy {
                 good,
                 qty,
@@ -1631,12 +1716,18 @@ pub(crate) fn forecasts(
                 on_short,
             } => run.buy(index, good, *qty, *max_major, *on_short),
         };
-        let trade = match trade {
-            Ok(trade) => Ok(trade),
-            Err(NoTrade::Because(why)) => Err(why),
+        match trade {
+            Ok(trade) => {
+                seen.insert(order.id, Ok(trade));
+            }
             Err(NoTrade::Dark) => return BTreeMap::new(),
-        };
-        seen.insert(order.id, trade);
+            Err(NoTrade::Missed { holds, text }) => {
+                seen.insert(order.id, Err(text));
+                if holds {
+                    break;
+                }
+            }
+        }
     }
     seen
 }
@@ -1725,14 +1816,17 @@ pub(crate) fn plan_queue(
                 good,
                 qty,
                 min_major,
-                ..
+                on_short,
             } => {
                 let label = label_of(goods, good);
-                let trade = match run.sell(good, *qty, *min_major) {
+                let trade = match run.sell(good, *qty, *min_major, *on_short) {
                     Ok(trade) => trade,
                     Err(NoTrade::Dark) => return dark,
-                    Err(NoTrade::Because(why)) => {
-                        lines.push(format!("  Order {id}, sell {label}: {why}"));
+                    Err(NoTrade::Missed { holds, text }) => {
+                        lines.push(format!("  Order {id}, sell {label}: {text}"));
+                        if holds {
+                            break;
+                        }
                         continue;
                     }
                 };
@@ -1754,10 +1848,12 @@ pub(crate) fn plan_queue(
                 let trade = match run.buy(index, good, *qty, *max_major, *on_short) {
                     Ok(trade) => trade,
                     Err(NoTrade::Dark) => return dark,
-                    Err(NoTrade::Because(why)) => {
-                        lines.push(format!(
-                            "  Order {id}, buy {label}, fill: it would hold: {why}"
-                        ));
+                    Err(NoTrade::Missed { holds, text }) => {
+                        let fill = if *qty == Qty::Fill { ", fill" } else { "" };
+                        lines.push(format!("  Order {id}, buy {label}{fill}: {text}"));
+                        if holds {
+                            break;
+                        }
                         continue;
                     }
                 };
@@ -3212,19 +3308,9 @@ fn decide(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: ObjId, pilot: ObjI
             let house_line = HOUSE_CANNOT_PAY_SKIP
                 .replace("{house}", &bid.house)
                 .replace("{label}", &label);
-            if q == 0 {
-                let reason = sale_none_reason(w, &bid, &label, &unit, floor, want, &bounds);
+            let trade = (want, q, &bounds[..]);
+            if let Some(reason) = sale_missed(w, goods, &good, &bid, floor, trade, on_short) {
                 skip_or_hold(w, &mut out, id, on_short, &reason);
-                return Plan::Write(Box::new(out));
-            }
-            if q < want && on_short != OnShort::Partial {
-                skip_or_hold(
-                    w,
-                    &mut out,
-                    id,
-                    on_short,
-                    &short_clause(want, &unit, &bounds),
-                );
                 return Plan::Write(Box::new(out));
             }
             let attempt = order.attempt;
@@ -3307,12 +3393,8 @@ fn decide(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: ObjId, pilot: ObjI
             let (want, target, cargo_t) = match (qty, consumable) {
                 (Qty::Fill, Some(kind)) => match next {
                     Ok(Some(next)) => {
-                        let target = match kind {
-                            Consumable::Propellant => next.targets.tank,
-                            Consumable::Provisions => next.targets.locker,
-                        };
+                        let (target, port) = next.need(w, kind);
                         let aboard = aboard_of(goods, &readings, kind);
-                        let port = crate::port::voyage::venue_name(w, &next.to);
                         if target <= aboard {
                             if let Some(entry) = out.doc.order_mut(id) {
                                 entry.state = OrderState::Done;
@@ -3356,14 +3438,7 @@ fn decide(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: ObjId, pilot: ObjI
                     }
                 },
                 (Qty::Units(n), Some(kind)) => match next {
-                    Ok(Some(next)) => {
-                        let target = match kind {
-                            Consumable::Propellant => next.targets.tank,
-                            Consumable::Provisions => next.targets.locker,
-                        };
-                        let port = crate::port::voyage::venue_name(w, &next.to);
-                        (n, Some((target, port)), next.targets.cargo_t)
-                    }
+                    Ok(Some(next)) => (n, Some(next.need(w, kind)), next.targets.cargo_t),
                     Ok(None) | Err(_) => (n, None, 0),
                 },
                 (Qty::Units(n), None) => (n, None, 0),
@@ -3400,57 +3475,30 @@ fn decide(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: ObjId, pilot: ObjI
                 .as_ref()
                 .map_or(u64::MAX, |a| funds_units(available, reserve, a.price));
             let (q, bounds) = clamp_buy(want, over, stock, room, affordable);
-            // A consumable short of the next departure's need holds, buying nothing —
-            // doc 18 cut IC14 row 26 (lead ruling L22): only when the later consumable
-            // orders before that depart would still leave it short.
-            if let (Some(kind), Some((target, port))) = (consumable, &target) {
-                let aboard = aboard_of(goods, &readings, kind);
-                let short = match later_cover(&doc, index, &good) {
-                    Cover::Fill => false,
-                    Cover::Units(later) => aboard.saturating_add(q).saturating_add(later) < *target,
-                };
-                if short {
-                    let reason = HELD_SHORT_FOR_DEPART
-                        .replace("{bought}", &format!("{q} {unit}"))
-                        .replace("{port}", port)
-                        .replace("{need}", &target.to_string())
-                        .replace("{unit}", &unit);
-                    hold_with(w, &mut out, id, &reason);
-                    return Plan::Write(Box::new(out));
-                }
-            }
-            if q == 0 {
-                if on_short == OnShort::Partial {
-                    if let Some(entry) = out.doc.order_mut(id) {
-                        entry.state = OrderState::Done;
-                        entry.refusals = 0;
-                    }
-                    out.doc.clear_hold_naming(id);
-                    let line = BOUGHT_NONE
-                        .replace("{unit}", &unit)
-                        .replace("{label}", &label)
-                        .replace("{want}", &want.to_string())
-                        .replace("{bounds}", &join_bounds(&bounds));
-                    out.log(w, id, &line, true);
-                } else {
-                    skip_or_hold(
-                        w,
-                        &mut out,
-                        id,
-                        on_short,
-                        &short_clause(want, &unit, &bounds),
-                    );
-                }
+            if let Some((then, reason)) = buy_missed(
+                goods,
+                &readings,
+                (&doc, index),
+                &good,
+                target.as_ref(),
+                (want, q, &bounds),
+                on_short,
+            ) {
+                skip_or_hold(w, &mut out, id, then, &reason);
                 return Plan::Write(Box::new(out));
             }
-            if q < want && on_short != OnShort::Partial {
-                skip_or_hold(
-                    w,
-                    &mut out,
-                    id,
-                    on_short,
-                    &short_clause(want, &unit, &bounds),
-                );
+            if q == 0 {
+                if let Some(entry) = out.doc.order_mut(id) {
+                    entry.state = OrderState::Done;
+                    entry.refusals = 0;
+                }
+                out.doc.clear_hold_naming(id);
+                let line = BOUGHT_NONE
+                    .replace("{unit}", &unit)
+                    .replace("{label}", &label)
+                    .replace("{want}", &want.to_string())
+                    .replace("{bounds}", &join_bounds(&bounds));
+                out.log(w, id, &line, true);
                 return Plan::Write(Box::new(out));
             }
             let Some(ask) = ask else {
