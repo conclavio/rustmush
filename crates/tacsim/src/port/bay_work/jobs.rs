@@ -170,6 +170,7 @@ impl BayJob {
     }
 
     /// Whether `word` picks this job: a kind, a section or part, or the two with a colon between.
+    /// Either word for the kind will do, so that what `+bay` prints can be typed.
     #[must_use]
     pub fn answers_to(&self, word: &str) -> bool {
         let is_kind = |word: &str| {
@@ -309,7 +310,8 @@ impl BayQuote {
 
     /// The jobs a selector picks: `all`, or what [`BayJob::answers_to`] takes: a kind word
     /// (`armor`, `unjam`, `rearm`, …), a section or part id, or one job's own
-    /// [`BayJob::selector`]; several, comma-separated. `None` when a word picks nothing.
+    /// [`BayJob::selector`], which picks no other; several, comma-separated. `None` when a word
+    /// picks nothing.
     #[must_use]
     pub fn select(&self, selector: &str) -> Option<Vec<QuotedJob>> {
         let mut picked: Vec<QuotedJob> = Vec::new();
@@ -319,8 +321,14 @@ impl BayQuote {
             .filter(|word| !word.is_empty())
         {
             let before = picked.len();
+            let names = |job: &QuotedJob| word.eq_ignore_ascii_case(&job.job.selector());
+            let named = self.jobs.iter().any(names);
             for job in &self.jobs {
-                let hit = word.eq_ignore_ascii_case("all") || job.job.answers_to(word);
+                let hit = if named {
+                    names(job)
+                } else {
+                    word.eq_ignore_ascii_case("all") || job.job.answers_to(word)
+                };
                 if hit && !picked.contains(job) {
                     picked.push(job.clone());
                 }
@@ -768,12 +776,12 @@ mod tests {
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    /// One job of each kind, all on the same mount where a job is on one.
-    fn one_of_each() -> Result<Vec<BayJob>, Box<dyn std::error::Error>> {
+    /// A quote with one job of each kind, all on the same mount where a job is on one.
+    fn one_of_each() -> Result<BayQuote, Box<dyn std::error::Error>> {
         let mount = || ComponentId::new("turret.cannon");
         let section = || SectionId::new("bow");
         let good = CanonicalId::new("ammo_he_105")?;
-        Ok(vec![
+        let jobs = [
             BayJob::Armor {
                 section: section()?,
             },
@@ -805,22 +813,31 @@ mod tests {
                 good,
                 units: 10,
             },
-        ])
+        ];
+        let quoted = |job| QuotedJob {
+            job,
+            cost_minor: 0,
+            secs: 0,
+            points: 0,
+            part_minor: 0,
+        };
+        Ok(BayQuote {
+            hull: ObjId(1),
+            class: FacilityClass::Workshop,
+            jobs: jobs.into_iter().map(quoted).collect(),
+            elsewhere: Vec::new(),
+        })
     }
 
     /// A job's selector begins with the kind that its record and the panel feed give it, and picks
     /// that job and no other.
     #[test]
     fn a_selector_picks_one_job() -> TestResult {
-        let jobs = one_of_each()?;
-        for job in &jobs {
-            let record = serde_json::to_value(job)?;
-            check_eq!(record["job"], serde_json::json!(job.kind()));
-            let picked: Vec<&BayJob> = jobs
-                .iter()
-                .filter(|other| other.answers_to(&job.selector()))
-                .collect();
-            check_eq!(picked, vec![job]);
+        let quote = one_of_each()?;
+        for job in &quote.jobs {
+            let record = serde_json::to_value(&job.job)?;
+            check_eq!(record["job"], serde_json::json!(job.job.kind()));
+            check_eq!(quote.select(&job.job.selector()), Some(vec![job.clone()]));
         }
         Ok(())
     }
@@ -828,7 +845,7 @@ mod tests {
     /// The words that `+bay` prints pick as they did, alone and with a colon between them.
     #[test]
     fn a_kind_or_a_part_picks_every_job_of_it() -> TestResult {
-        let jobs = one_of_each()?;
+        let quote = one_of_each()?;
         for (word, picked) in [
             ("mend", 2),
             ("rearm", 2),
@@ -836,12 +853,13 @@ mod tests {
             ("bow", 2),
             ("pdc", 1),
             ("mend:pdc", 1),
+            ("rearm:turret.cannon,pdc", 2),
             ("unjam:Turret.Cannon", 1),
             ("unjam:bow", 0),
             ("crit", 0),
             ("cannon", 0),
         ] {
-            let count = jobs.iter().filter(|job| job.answers_to(word)).count();
+            let count = quote.select(word).map_or(0, |jobs| jobs.len());
             check_eq!((word, count), (word, picked));
         }
         Ok(())
