@@ -98,6 +98,9 @@ namespace TacSim.Net
                 ? new PortGateButton(true, true, null)
                 : new PortGateButton(true, false, row.Str(gate.Substring(4) + "_blocked_text"));
         }
+
+        /// <summary>The same, but off. The server's reason stands before <paramref name="reason"/>.</summary>
+        public PortGateButton Off(string reason) => new PortGateButton(Offered, false, Reason ?? reason);
     }
 
     /// <summary>

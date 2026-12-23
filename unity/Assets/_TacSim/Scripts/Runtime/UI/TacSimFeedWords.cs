@@ -27,18 +27,27 @@ namespace TacSim.UI
         /// <summary>The rows of a list, and none while there is no list.</summary>
         public static List<JsonNode> Rows(JsonNode list) => list?["rows"].AsArray() ?? NoRows;
 
+        public const string UnknownList = "What is in this list is unknown.";
+
         /// <summary>
         /// The line that stands in a list beside its rows, or null: that it loads, was refused or got no answer, that it is
-        /// empty, or that the game sent only a part of it. Plain text. <paramref name="shown"/> is how many rows of it the
-        /// window draws, when that is not all of them.
+        /// empty, or that the game sent only a part of it. Plain text.
         /// </summary>
-        public static string ListLine(PortSectionView view, string empty, int? shown = null)
+        public static string ListLine(PortSectionView view, string empty)
         {
             if (view.Notice != null) return view.Notice;
             var rows = view.Data["rows"].AsArray();
-            if (rows == null) return "What is in this list is unknown.";
-            if (view.Data.Bool("truncated")) return $"This list has {Of(view.Data, "total", Unknown)} rows. The game sent the first {rows.Count}.";
-            return (shown ?? rows.Count) == 0 ? empty : null;
+            if (rows == null) return UnknownList;
+            return CutLine(view.Data) ?? (rows.Count == 0 ? empty : null);
+        }
+
+        /// <summary>What a list that the server cut leaves out, or null for a whole one.</summary>
+        public static string CutLine(JsonNode list)
+        {
+            if (!list.Bool("truncated")) return null;
+            return list["total"].IsNumber
+                ? $"{Math.Max(0, list.Long("total") - Rows(list).Count)} more not shown."
+                : "There are more, which are not shown.";
         }
 
         /// <summary>How long ago, as the server says it: 42s, 5m, 3h, 2d.</summary>

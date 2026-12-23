@@ -2453,6 +2453,7 @@ namespace TacSim.UI
             var rows = TacSimFeedWords.Rows(view.Data);
             var standing = rows.FindAll(e => e.Bool("standing"));
             if (view.Data == null) _standingOrdersPane.Say(MushProtocol.EscapeUnityRichText(view.Notice));
+            else if (!view.Data["rows"].IsArray) _standingOrdersPane.Say(TacSimFeedWords.UnknownList);
             else if (standing.Count == 0) _standingOrdersPane.Say("No standing orders on file.");
             else _standingOrdersPane.Say(string.Join("\n", standing.ConvertAll(o =>
                 $"<color=#66EECC><b>Standing Rev {TacSimFeedWords.Of(o, "revision")}</b></color> ({TacSimFeedWords.Of(o, "issuer_name", UnknownSender)}): {EnvelopeWords(o)}")));
@@ -2472,22 +2473,29 @@ namespace TacSim.UI
                 slot.AckBtn.interactable = ack.Interactable;
                 string why = waits && ack.Reason != null ? $"\n<color=#FFCC66>{MushProtocol.EscapeUnityRichText(ack.Reason)}</color>" : string.Empty;
                 string col = waits ? "#FFCC66" : e.Str("state") == "acknowledged" ? "#66EEAA" : "#8EB0CA";
+                string age = Age(e, view.Frame);
                 // Staff alone read who gets it.
                 string to = dir == "OUT" ? TacSimFeedWords.Of(e, "recipient_name", string.Empty) : string.Empty;
                 if (to.Length > 0) to = $" to {to}";
-                slot.Label.text = $"<b>{dir} #{TacSimFeedWords.Of(e, "id")}</b> rev {TacSimFeedWords.Of(e, "revision")} <color={col}>[{state}]</color> {TacSimFeedWords.Of(e, "issuer_name", UnknownSender)}{to}: {EnvelopeWords(e)}{why}";
+                slot.Label.text = $"<b>{dir} #{TacSimFeedWords.Of(e, "id")}</b> rev {TacSimFeedWords.Of(e, "revision")} <color={col}>[{state}]</color> {age} · {TacSimFeedWords.Of(e, "issuer_name", UnknownSender)}{to}: {EnvelopeWords(e)}{why}";
                 // A long order makes its row higher: some 65 characters go on a line.
-                int lines = 1 + (EnvelopeWords(e).Length + 60) / 65 + (why.Length > 0 ? 1 : 0);
+                int lines = 1 + (EnvelopeWords(e).Length + 76) / 65 + (why.Length > 0 ? 1 : 0);
                 slot.Root.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, Mathf.Max(44f, 8f + 12f * lines));
                 slot.Root.SetActive(true);
             }
             for (int i = rows.Count; i < _envelopePool.Count; i++) _envelopePool[i].Root.SetActive(false);
-            string line = TacSimFeedWords.ListLine(view, "No command envelope traffic yet.");
+            string line = TacSimFeedWords.ListLine(view, "No traffic.");
             _envelopesEmptyText.text = line ?? string.Empty;
             _envelopesEmptyText.gameObject.SetActive(line != null);
         }
 
         private const string UnknownSender = "an unidentified sender";
+
+        /// <summary>How long ago it was sent, by the IC clock of the answer.</summary>
+        private static string Age(JsonNode envelope, JsonNode frame) =>
+            frame["now_ic"].IsNumber && envelope["issued_ic"].IsNumber
+                ? $"{TacSimFeedWords.Ago(envelope["issued_ic"], frame.Long("now_ic"))} ago (IC)"
+                : $"age {TacSimFeedWords.Unknown}";
 
         /// <summary>What an order says, or the contact that a report hands over.</summary>
         private static string EnvelopeWords(JsonNode e)
@@ -2524,12 +2532,13 @@ namespace TacSim.UI
             else if (tariff.IsNull) lines.Add("No paid service composed; operator grants only, no payment charged.");
             else
             {
-                if (!tariff.ContainsKey("is_on_sale")) lines.Add($"Whether anything is on sale is {TacSimFeedWords.Unknown}.");
+                if (!tariff.ContainsKey("is_on_sale")) lines.Add($"Paid purchases: {TacSimFeedWords.Unknown}");
                 else if (!tariff.Bool("is_on_sale")) lines.Add("Exchange charter capitalization pending; paid purchases unavailable.");
                 lines.Add($"<color=#FFEE88>Retail tariff: Standard {TacSimFeedWords.Of(tariff, "standard_text")} / Priority {TacSimFeedWords.Of(tariff, "priority_text")} per {TacSimFeedWords.Of(tariff, "unit_bytes")}-byte unit per recipient copy. New traffic defaults to free Deferred.</color>");
             }
 
             var speaksFor = board["representation"];
+            if (!board.ContainsKey("representation")) lines.Add($"You speak for: {TacSimFeedWords.Unknown}");
             if (speaksFor.IsObject)
             {
                 lines.Add($"You speak for {TacSimFeedWords.Of(speaksFor, "organization_name", "an organization")}.");
@@ -2537,13 +2546,13 @@ namespace TacSim.UI
             }
 
             var links = board["pairs"]["rows"].AsArray();
-            if (links == null) lines.Add($"Links: {TacSimFeedWords.Unknown}");
+            if (links == null) lines.Add(TacSimFeedWords.UnknownList);
             else if (links.Count == 0) lines.Add("No public relay service.");
             foreach (var link in links ?? new List<JsonNode>())
             {
                 string service = TacSimFeedWords.Of(link, "service", TacSimFeedWords.Unknown);
                 string color = service == "served" ? "#66EEAA" : service == "throttled" ? "#FFCC66" : service == TacSimFeedWords.Unknown ? "#8EB0CA" : "#FF6E7A";
-                string use = !link.ContainsKey("can_use") ? " · whether you can send on it is unknown" : link.Bool("can_use") ? string.Empty : " · <color=#FF6E7A>takes nothing that you send</color>";
+                string use = !link.ContainsKey("can_use") ? $" · Whether you can send over this link: {TacSimFeedWords.Unknown}" : link.Bool("can_use") ? string.Empty : " · <color=#FF6E7A>You cannot send over this link.</color>";
                 var s = link["schedule"];
                 string opens = TacSimFeedWords.Of(s, "window_start_ic_secs");
                 string closes = s["window_start_ic_secs"].IsNumber && s["window_duration_ic_secs"].IsNumber
@@ -2552,13 +2561,14 @@ namespace TacSim.UI
                 string now = s["window_open"].IsNull ? TacSimFeedWords.Unknown : s.Bool("window_open") ? "open" : "closed";
                 lines.Add($"• <color={color}><b>[{service.ToUpperInvariant()}]</b></color> <b>{TacSimFeedWords.Of(link, "pair")}</b> {TacSimFeedWords.Of(link, "state")} <color=#88BBCC>(class: {TacSimFeedWords.Of(link, "service_class", "unavailable")})</color>{use}");
                 lines.Add(
-                    $"   Standard admission {TacSimFeedWords.Of(s, "standard_delay_ic_secs")} IC seconds once per operator; Deferred admission {TacSimFeedWords.Of(s, "deferred_min_ic_secs")}, " +
+                    $"   schedule v{TacSimFeedWords.Of(s, "revision")}; Standard admission {TacSimFeedWords.Of(s, "standard_delay_ic_secs")} IC seconds once per operator; Deferred admission {TacSimFeedWords.Of(s, "deferred_min_ic_secs")}, " +
                     $"window {opens}..{closes} / {TacSimFeedWords.Of(s, "window_period_ic_secs")}, now {now}; aging {TacSimFeedWords.Of(s, "aging_ic_secs")}; maximum {TacSimFeedWords.Of(s, "max_bytes")} bytes; " +
                     $"rate {TacSimFeedWords.Of(s, "rate")} units/IC second; burst {TacSimFeedWords.Of(s, "burst")} units.");
                 string why = TacSimFeedWords.Of(link, "service_text", string.Empty);
                 if (why.Length > 0) lines.Add($"   <color=#FFCC66>{why}</color>");
             }
-            if (board["pairs"].Bool("truncated")) lines.Add("The game did not send every link.");
+            string cut = TacSimFeedWords.CutLine(board["pairs"]);
+            if (cut != null) lines.Add(cut);
         }
 
         private void RefreshQuartersAndRelayUi()

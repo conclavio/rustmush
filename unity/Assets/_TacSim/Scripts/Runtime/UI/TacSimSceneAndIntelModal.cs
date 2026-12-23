@@ -39,7 +39,11 @@ namespace TacSim.UI
         public readonly List<MushObjRef> Observers = new List<MushObjRef>();
         /// <summary>Why it stands still, who is asked to pass, and the consent record: rich text, a line each.</summary>
         public readonly List<string> Notes = new List<string>();
+        /// <summary>What stands for the one whose turn it is when nobody is named: somebody whom the player may not see.</summary>
+        public string UnnamedActor = "—";
         public bool HasFullKeyframe;
+        /// <summary>Its last frame goes to everybody who was in it. It is only read: people still answer how it ended.</summary>
+        public bool IsOver => string.Equals(Status, "closed", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -139,6 +143,8 @@ namespace TacSim.UI
         private Text _sceneMetaText;
         private TacSimReadingPane _sceneRosterPane;
         private TacSimReadingPane _recapPane;
+        private Button _startBtn;
+        private Button _rewindBtn;
         private Button _nextTurnBtn;
         private Button _pauseResumeBtn;
         private Text _pauseResumeLabel;
@@ -168,6 +174,9 @@ namespace TacSim.UI
         private Text _factionsEmptyText;
         private TacSimReadingPane _clocksPane;
         private TacSimReadingPane _dossierPane;
+        /// <summary>The words of the server, for what the feed does not have, and back.</summary>
+        private Button _dossierReadBtn;
+        private Text _dossierReadBtnLabel;
         private RectTransform _factionRows;
         private readonly List<PooledFactionRow> _factionRowPool = new List<PooledFactionRow>();
         private string _selectedFaction = string.Empty;
@@ -462,10 +471,15 @@ namespace TacSim.UI
             var scene = _sceneFeed.View(PortFeedStore.WholeFrame);
             if (!ReferenceEquals(scene, _sceneSeen))
             {
+                // A frame that is pushed while an answer is on the way counts as old, and the answer can be that there is no
+                // scene any more. So each frame is taken once, whatever its age.
+                bool fresh = scene.Data != null && !ReferenceEquals(scene.Data, _sceneSeen?.Data);
                 _sceneSeen = scene;
-                // Without a frame the scene of the last one goes. What the room itself said of a scene stays.
-                bool drop = scene.Data == null && _scene != null && _scene.HasFullKeyframe;
-                if (drop || (scene.Data != null && !scene.Old)) ApplyScenesPanel(scene.Data ?? JsonNode.Null);
+                // Without a frame the scene of the last one goes. What the room itself said of a scene stays, and so does one
+                // that is over: no answer has it, and the consent to its end is there to read until another begins.
+                bool ended = scene.State == PortSectionState.NotHere && _scene != null && _scene.IsOver;
+                bool drop = scene.Data == null && _scene != null && _scene.HasFullKeyframe && !ended;
+                if (drop || fresh) ApplyScenesPanel(scene.Data ?? JsonNode.Null);
                 else RefreshSceneUi();
             }
             if (!IsOpen) return;
@@ -673,7 +687,7 @@ namespace TacSim.UI
             var h1 = row1.AddComponent<HorizontalLayoutGroup>();
             h1.spacing = 6f; h1.childControlWidth = true; h1.childControlHeight = true; h1.childForceExpandWidth = true;
 
-            CreateButton(row1.transform, "START TIMESTOP", new Color(0.14f, 0.48f, 0.40f), () => Act("+timestop"));
+            _startBtn = CreateButton(row1.transform, "START TIMESTOP", new Color(0.14f, 0.48f, 0.40f), () => Act("+timestop"));
             _nextTurnBtn = CreateButton(row1.transform, "NEXT TURN", new Color(0.16f, 0.42f, 0.56f), () => Act("+timestop/next"));
             _pauseResumeBtn = CreateButton(row1.transform, "PAUSE", new Color(0.46f, 0.34f, 0.14f), () =>
             {
@@ -681,7 +695,7 @@ namespace TacSim.UI
                 Act(paused ? "+timestop/resume" : "+timestop/pause");
             });
             _pauseResumeLabel = _pauseResumeBtn.GetComponentInChildren<Text>();
-            CreateButton(row1.transform, "REWIND", new Color(0.32f, 0.26f, 0.46f), () => Act("+timestop/rewind"));
+            _rewindBtn = CreateButton(row1.transform, "REWIND", new Color(0.32f, 0.26f, 0.46f), () => Act("+timestop/rewind"));
 
             // Row 2: Logs, Recap & Exit
             var row2 = CreatePanel(body, "SceneActionRow2", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 4f), new Vector2(0f, 42f), Color.clear);
@@ -786,7 +800,10 @@ namespace TacSim.UI
             _clocksPane = CreateReadingPane(clocksPane.transform, "ClocksReading", Vector2.zero, Vector2.one, new Vector2(4f, 6f), new Vector2(-4f, -30f), "Press READ CLOCKS to read the faction clocks you know of.");
 
             // Right-bottom pane: Selected Faction Dossier & Standing Receipts
-            _dossierPane = CreateReadingPane(body, "FactionDossierPane", new Vector2(0.51f, 0f), new Vector2(1f, 0.43f), new Vector2(4f, 4f), new Vector2(0f, -4f), NoFactionPicked);
+            _dossierReadBtn = CreateButton(body, string.Empty, new Color(0.14f, 0.34f, 0.46f), ReadFactionInWords);
+            SetRect(_dossierReadBtn.GetComponent<RectTransform>(), new Vector2(0.51f, 0.43f), new Vector2(1f, 0.43f), new Vector2(4f, -26f), new Vector2(0f, -2f));
+            _dossierReadBtnLabel = _dossierReadBtn.GetComponentInChildren<Text>();
+            _dossierPane = CreateReadingPane(body, "FactionDossierPane", new Vector2(0.51f, 0f), new Vector2(1f, 0.43f), new Vector2(4f, 4f), new Vector2(0f, -30f), NoFactionPicked);
         }
 
         private PooledFactionRow FactionRow(int index)
@@ -906,7 +923,7 @@ namespace TacSim.UI
         }
 
         private TacSimReadingPane[] ReadingPanes =>
-            new[] { _recapPane, _clocksPane, _chroniclePane, _recordPane, _npcRelationshipPane, _npcLorePane };
+            new[] { _recapPane, _clocksPane, _dossierPane, _chroniclePane, _recordPane, _threadPane, _npcRelationshipPane, _npcLorePane };
 
         private TacSimReadingPane CreateReadingPane(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, string intro)
         {
@@ -984,7 +1001,10 @@ namespace TacSim.UI
             // Bottom-left: Open Support Tickets (+jobs)
             var tListPane = CreatePanel(body, "TicketsListPane", new Vector2(0f, 0f), new Vector2(0.49f, 0.52f), new Vector2(0f, 4f), new Vector2(-4f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var tlTitle = CreateText(tListPane.transform, "SUPPORT TICKETS & REQUESTS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.88f, 0.98f));
-            SetRect(tlTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.74f, 1f), new Vector2(10f, -24f), new Vector2(-8f, -4f));
+            SetRect(tlTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.50f, 1f), new Vector2(10f, -24f), new Vector2(-2f, -4f));
+            // The list below has the player's own. Staff read the rest of their queues here.
+            var tlQueuesBtn = CreateButton(tListPane.transform, "READ QUEUES", new Color(0.14f, 0.34f, 0.46f), () => Read(_threadPane, "+jobs"));
+            SetRect(tlQueuesBtn.GetComponent<RectTransform>(), new Vector2(0.50f, 1f), new Vector2(0.75f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
             var tlRefBtn = CreateButton(tListPane.transform, "REFRESH", new Color(0.14f, 0.40f, 0.48f), () =>
             {
                 _finesFeed.Refresh();
@@ -1410,6 +1430,7 @@ namespace TacSim.UI
         private void ShowThread()
         {
             _threadFeed.Close();
+            if (_threadPane.Reads) _threadPane.Clear();
             if (_selectedTicket == 0) return;
             var one = JsonNode.NewObject();
             one["ticket_id"] = JsonNode.FromLong(_selectedTicket);
@@ -1447,9 +1468,21 @@ namespace TacSim.UI
             RefreshFactionsUi();
         }
 
+        /// <summary>
+        /// `+faction`: the end of a long charter and the accounts of the faction are in no feed. The next press shows the
+        /// dossier again.
+        /// </summary>
+        private void ReadFactionInWords()
+        {
+            if (_dossierPane.Reads) _dossierPane.Clear();
+            else Read(_dossierPane, "+faction " + _selectedFaction);
+            RefreshFactionsUi();
+        }
+
         private void ShowDossier()
         {
             _dossierFeed.Close();
+            if (_dossierPane.Reads) _dossierPane.Clear();
             if (_selectedFaction.Length == 0) return;
             var one = JsonNode.NewObject();
             one["faction"] = JsonNode.FromString(_selectedFaction);
@@ -1682,6 +1715,8 @@ namespace TacSim.UI
 
             ParseObjRefArray(data["participants"].AsArray(), st.Participants);
             ParseObjRefArray(data["observers"].AsArray(), st.Observers);
+            if (!data.ContainsKey("current_actor")) st.UnnamedActor = TacSimFeedWords.Unknown;
+            else if (st.Participants.Count > 0) st.UnnamedActor = "Someone";
             AddSceneNotes(data, st);
 
             _scene = st;
@@ -1695,12 +1730,12 @@ namespace TacSim.UI
             {
                 switch (data.Str("pause_reason"))
                 {
-                    case "facilitator": st.Notes.Add("Paused by the facilitator."); break;
-                    case "server_restart": st.Notes.Add("Paused by a server restart. The facilitator must resume it."); break;
-                    default: st.Notes.Add("Paused. Why is unknown."); break;
+                    case "facilitator": st.Notes.Add("(paused by the facilitator)"); break;
+                    case "server_restart": st.Notes.Add("(paused by a server restart — the facilitator must +timestop/resume)"); break;
+                    default: st.Notes.Add($"(why it is paused: {TacSimFeedWords.Unknown})"); break;
                 }
             }
-            if (data["nudge_after_s"].IsNumber)
+            if (data["nudge_after_s"].IsNumber && !st.IsOver)
                 st.Notes.Add($"Nudge: the current actor is asked to pass or hold after {data.Long("nudge_after_s") / 60} min on their turn.");
 
             // The counts go to everybody, and who gave which answer to the facilitator and staff alone.
@@ -1729,6 +1764,10 @@ namespace TacSim.UI
         /// </summary>
         public void ApplyRoomSceneGlance(MushSceneAmbient glance)
         {
+            // The members of a scene are told when it changes. Staff get the scene of the room where they stand only when they
+            // ask, so ask when they come to another one, and when they leave it.
+            bool holds = _scene != null && _scene.HasFullKeyframe && !_scene.IsOver;
+            if (glance == null ? holds : _scene == null || _scene.Id != glance.Id) _sceneFeed.Refresh();
             if (glance == null)
             {
                 if (_scene != null && !_scene.HasFullKeyframe)
@@ -1973,8 +2012,8 @@ namespace TacSim.UI
                 var records = view.Data["records"].AsArray();
                 var shown = records?.FindAll(r => r.Str("subject", string.Empty).IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0);
                 string about = MushProtocol.EscapeUnityRichText(filter);
-                if (shown == null) lines.Add("What is in this list is unknown.");
-                else if (shown.Count == 0) lines.Add(filter.Length == 0 ? "You have no intel on file." : $"No intel on file about {about}.");
+                if (shown == null) lines.Add(TacSimFeedWords.UnknownList);
+                else if (shown.Count == 0) lines.Add(filter.Length == 0 ? "You have no intel on file. Your informants report here when they have something to tell you." : $"No intel on file about {about}.");
                 else lines.Add($"<color=#66EECC><b>{(filter.Length == 0 ? "Your intel log" : $"Intel about {about}")} — {shown.Count} {(shown.Count == 1 ? "record" : "records")}, newest first:</b></color>");
                 // This feed is older than the port feeds and does not say what time it is.
                 long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -2018,19 +2057,22 @@ namespace TacSim.UI
                 if (fac.Bool("is_hidden")) badge += " <color=#FF9955>[HIDDEN]</color>";
 
                 var standing = fac["standing"];
-                string stands = "<color=#88A0B8>Standing unknown</color>";
+                // A faction that keeps itself hidden tells nobody where they stand with it.
+                bool tells = !fac.ContainsKey("standing") || !standing.IsNull;
+                string stands = tells ? "  —  <color=#88A0B8>Standing unknown</color>" : string.Empty;
                 float fillRatio = 0.5f;
                 var fillCol = new Color(0.42f, 0.54f, 0.66f, 0.85f);
                 if (standing["score"].IsNumber)
                 {
                     int score = standing.Int("score");
                     string hex = TacSimWorldAffairsState.StandingColorHex(score, standing.Str("band"));
-                    stands = $"<color={hex}><b>{TacSimFeedWords.Capital(TacSimFeedWords.Of(standing, "band"))} ({Signed(score)})</b></color>";
+                    stands = $"  —  <color={hex}><b>{TacSimFeedWords.Capital(TacSimFeedWords.Of(standing, "band"))} ({Signed(score)})</b></color>";
                     fillRatio = TacSimWorldAffairsState.NormalizeStandingRatio(score);
                     if (!ColorUtility.TryParseHtmlString(hex, out fillCol)) fillCol = new Color(0.45f, 0.85f, 0.90f, 1f);
                 }
 
-                slot.Label.text = $"<b>{TacSimFeedWords.Of(fac, "name")}</b>{badge}  —  {stands}";
+                slot.Label.text = $"<b>{TacSimFeedWords.Of(fac, "name")}</b>{badge}{stands}";
+                slot.MeterFill.parent.gameObject.SetActive(tells);
                 slot.MeterFill.anchorMax = new Vector2(Mathf.Clamp01(fillRatio), 1f);
                 slot.MeterFillImage.color = fillCol;
                 slot.Background.color = slot.FactionName == _selectedFaction
@@ -2039,8 +2081,10 @@ namespace TacSim.UI
                 slot.Root.SetActive(true);
             }
             for (int i = rows.Count; i < _factionRowPool.Count; i++) _factionRowPool[i].Root.SetActive(false);
-            ShowListLine(_factionsEmptyText, TacSimFeedWords.ListLine(view, "No public factions are known."));
-            _dossierPane.Say(_selectedFaction.Length == 0 ? NoFactionPicked : DossierWords());
+            ShowListLine(_factionsEmptyText, TacSimFeedWords.ListLine(view, "No factions are known."));
+            _dossierReadBtn.gameObject.SetActive(_selectedFaction.Length > 0);
+            _dossierReadBtnLabel.text = _dossierPane.Reads ? "BACK TO THE DOSSIER" : "READ CHARTER & ACCOUNTS";
+            if (!_dossierPane.Reads) _dossierPane.Say(_selectedFaction.Length == 0 ? NoFactionPicked : DossierWords());
         }
 
         private static string Signed(int n) => n >= 0 ? $"+{n}" : n.ToString();
@@ -2065,7 +2109,8 @@ namespace TacSim.UI
             var aliases = Words(f["aliases"]);
             lines.Add(TacSimFeedWords.Of(f, "name") + (aliases.Count > 0 ? $"  (also known as {string.Join(", ", aliases)})" : string.Empty));
             string charter = TacSimFeedWords.Of(f, "charter", string.Empty);
-            if (charter.Length > 0) lines.Add(charter + (f.Bool("charter_truncated") ? "..." : string.Empty));
+            if (!f.ContainsKey("charter")) lines.Add($"Charter: {TacSimFeedWords.Unknown}");
+            else if (charter.Length > 0) lines.Add(charter + (f.Bool("charter_truncated") ? "…" : string.Empty));
             foreach (var edge in f["edges"].AsArray() ?? new List<JsonNode>())
                 lines.Add($"{TacSimFeedWords.Capital(TacSimFeedWords.Of(edge, "kind"))} {TacSimFeedWords.Of(edge, "to_faction_name")}.");
 
@@ -2078,7 +2123,8 @@ namespace TacSim.UI
                 string level = TacSimFeedWords.Of(m, "level", string.Empty);
                 lines.Add($"  {TacSimFeedWords.Of(m, "name")}{(title.Length > 0 ? $", {title}" : string.Empty)}{(level.Length > 0 ? $" [level {level}]" : string.Empty)}");
             }
-            if (f["members"].Bool("truncated")) lines.Add("  The game did not send the others.");
+            string others = TacSimFeedWords.CutLine(f["members"]);
+            if (others != null) lines.Add($"  {others}");
             if (!f.ContainsKey("voices")) lines.Add($"Voice of the faction: {TacSimFeedWords.Unknown}");
             foreach (string voice in Words(f["voices"])) lines.Add($"Voice of the faction: {voice}");
             if (!f.ContainsKey("resources")) lines.Add($"Resource: {TacSimFeedWords.Unknown}");
@@ -2102,8 +2148,8 @@ namespace TacSim.UI
             if (mine.IsObject)
             {
                 string title = TacSimFeedWords.Of(mine, "title", string.Empty);
-                string covert = TacSimFeedWords.Of(mine, "visibility", string.Empty);
-                lines.Add($"Your membership: level {TacSimFeedWords.Of(mine, "level")}{(title.Length > 0 ? $", {title}" : string.Empty)}{(covert.Length > 0 ? $"  ({covert})" : string.Empty)}");
+                string covert = mine.Str("visibility") == "covert" ? "  (covert — only you and staff know)" : string.Empty;
+                lines.Add($"Your membership: level {TacSimFeedWords.Of(mine, "level")}{(title.Length > 0 ? $", {title}" : string.Empty)}{covert}");
             }
 
             var stances = _factionsFeed.View("stances");
@@ -2112,7 +2158,7 @@ namespace TacSim.UI
             if (stances.Data != null && stances.Data.Bool("truncated")) lines.Add("The game did not send every stance, so there can be more.");
 
             var standing = f["standing"];
-            if (!standing.IsObject) return string.Join("\n", lines);
+            if (f.ContainsKey("standing") && standing.IsNull) return string.Join("\n", lines);
             lines.Add("<color=#FFCC66><b>RECENT STANDING RECEIPTS:</b></color>");
             if (!standing["receipts"]["rows"].IsArray) lines.Add($"  {TacSimFeedWords.Unknown}");
             else if (standing["receipts"]["rows"].Count == 0) lines.Add($"  No recorded standing receipts yet for {TacSimFeedWords.Of(f, "name")}.");
@@ -2166,11 +2212,11 @@ namespace TacSim.UI
                     : holders.Count == 0 ? "<color=#889EB2>Unclaimed</color>" : string.Join("; ", holders);
                 lines.Add($"<b>{TacSimFeedWords.Of(region, "name")}</b> — {held}");
                 var at = region["footprint"];
-                if (!region.ContainsKey("footprint")) lines.Add($"   Its place on the map: {TacSimFeedWords.Unknown}");
+                if (!region.ContainsKey("footprint")) lines.Add($"   Map: {TacSimFeedWords.Unknown}");
                 else if (at.IsObject)
                     lines.Add($"   <color=#88AABB>{TacSimFeedWords.Of(at, "kind")} {TacSimFeedWords.Of(at, "name")}, {Meters(at, "width_m")} m × {Meters(at, "height_m")} m at ({Meters(at, "x_m")}, {Meters(at, "y_m")})</color>");
             }
-            string note = TacSimFeedWords.ListLine(view, "No corridor territory holdings mapped yet.");
+            string note = TacSimFeedWords.ListLine(view, "No territory is mapped.");
             if (note != null) lines.Add($"<i>{MushProtocol.EscapeUnityRichText(note)}</i>");
             _territoryPane.Say(string.Join("\n", lines));
         }
@@ -2247,8 +2293,9 @@ namespace TacSim.UI
 
         }
 
+        /// <summary>A charge that repeats is taken from the account by itself, so nobody pays it here.</summary>
         private static bool IsFine(JsonNode debt) =>
-            debt.Str("role") == "debtor" && debt.Bool("is_personal") && (debt.Str("cause") == "fine" || debt.Str("cause") == "charge");
+            debt.Str("role") == "debtor" && debt.Bool("is_personal", true) && !debt.Bool("repeats") && (debt.Str("cause") == "fine" || debt.Str("cause") == "charge");
 
         /// <summary>
         /// What the player owes for an offense. The record above names each fine by its number. The server calls a port's fine
@@ -2267,13 +2314,19 @@ namespace TacSim.UI
                 slot.Debt = $"#{TacSimFeedWords.Of(debt, "id")} ({TacSimFeedWords.Of(debt, "amount_text")})";
                 slot.Command = TacSimComplianceAndTicketsState.BuildPayFineCommand(debt.Str("id"));
                 slot.Gate = PortGateButton.From(debt, "can_pay");
+                // Nobody pays what they were not told (Q-53-7).
+                if (!debt.ContainsKey("amount_text")) slot.Gate = slot.Gate.Off("The server did not say how much it is.");
                 slot.Button.interactable = slot.Gate.Interactable;
                 slot.Label.text = FineLabel(slot, false);
                 _twice.Redrawn(slot.Command, slot.Debt, waits => slot.Label.text = FineLabel(slot, waits));
                 slot.Button.gameObject.SetActive(slot.Gate.Offered);
             }
             for (int i = fines.Count; i < _fineRowPool.Count; i++) _fineRowPool[i].Button.gameObject.SetActive(false);
-            ShowListLine(_finesEmptyText, TacSimFeedWords.ListLine(view, "You owe no fine and no charge.", fines.Count));
+            string note = view.Notice;
+            if (note == null && !view.Data["rows"].IsArray) note = TacSimFeedWords.UnknownList;
+            if (note == null && view.Data.Bool("truncated")) note = "The game did not send every debt, so there can be more.";
+            if (note == null && fines.Count == 0) note = "You owe no fine and no charge.";
+            ShowListLine(_finesEmptyText, note);
         }
 
         private void RefreshEndUserUi()
@@ -2337,34 +2390,39 @@ namespace TacSim.UI
             // A reply that is out goes out again only when the read after it failed.
             bool canSend = _replySent.Length == 0 || (thread.Trouble != null && thread != _threadAtReply);
             _ticketReplyBtn.interactable = ticket.IsObject && !IsClosed(ticket) && canSend;
-            _threadPane.Say(_selectedTicket == 0 ? NoTicketPicked : ThreadWords(thread, ticket));
+            if (!_threadPane.Reads) _threadPane.Say(_selectedTicket == 0 ? NoTicketPicked : ThreadWords(thread, ticket, _selectedTicket));
         }
 
         /// <summary>
         /// The thread as it was written: what was asked, and then the replies. The server sends the newest reply first,
         /// because a cut takes the oldest ones.
         /// </summary>
-        private static string ThreadWords(PortSectionView view, JsonNode ticket)
+        private static string ThreadWords(PortSectionView view, JsonNode ticket, long asked)
         {
             var lines = new List<string>();
             if (view.Notice != null) lines.Add($"<i>{MushProtocol.EscapeUnityRichText(view.Notice)}</i>");
-            if (view.Data != null && ticket.IsNull) lines.Add("There is no such ticket of yours.");
+            if (view.Data != null && ticket.IsNull) lines.Add($"You have no ticket #{asked}.");
             if (ticket.IsNull) return string.Join("\n", lines);
 
             lines.Add($"<color=#66EECC><b>TICKET #{TacSimFeedWords.Of(ticket, "id")} [{TacSimFeedWords.Of(ticket, "queue")}]</b></color> — <b>{TacSimFeedWords.Of(ticket, "title")}</b>");
             lines.Add($"Status: <b>{TicketStatus(ticket)}</b> · Opener: {TacSimFeedWords.Of(ticket, "opener_name")} · Assignee: {TacSimFeedWords.Of(ticket, "assignee_name", "(none)")}");
+            long now = view.Frame.Long("now_utc");
+            lines.Add($"Opened: {TacSimFeedWords.Ago(ticket["opened_utc"], now)} ago · Updated: {TacSimFeedWords.Ago(ticket["updated_utc"], now)} ago");
+            var tags = Words(ticket["tags"]);
+            if (tags.Count > 0) lines.Add($"Tags: {string.Join(", ", tags)}");
             var comments = ticket["comments"]["rows"].AsArray();
             if (comments == null) lines.Add($"<i>Comments: {TacSimFeedWords.Unknown}</i>");
-            else if (comments.Count == 0) lines.Add("<i>No comments yet.</i>");
+            else if (comments.Count == 0) lines.Add("<i>No comments.</i>");
             else
             {
-                long now = view.Frame.Long("now_utc");
-                string Said(JsonNode c) =>
-                    $"• <b>{TacSimFeedWords.Of(c, "who_name")}</b> ({TacSimFeedWords.Ago(c["at_utc"], now)} ago): {TacSimFeedWords.Of(c, "text")}";
-                lines.Add(Said(comments[0]));
-                if (ticket["comments"].Bool("truncated"))
-                    lines.Add($"<i>{TacSimFeedWords.Of(ticket["comments"], "total", TacSimFeedWords.Unknown)} comments in all. The game did not send the older replies.</i>");
-                for (int i = comments.Count - 1; i > 0; i--) lines.Add(Said(comments[i]));
+                // Each has its place in the whole thread, as `+job` numbers them.
+                string Said(JsonNode c, long place) =>
+                    $"{place}. <b>{TacSimFeedWords.Of(c, "who_name")}</b> ({TacSimFeedWords.Ago(c["at_utc"], now)} ago): {TacSimFeedWords.Of(c, "text")}";
+                lines.Add(Said(comments[0], 1));
+                string cut = TacSimFeedWords.CutLine(ticket["comments"]);
+                if (cut != null) lines.Add($"<i>{cut}</i>");
+                long count = Math.Max(comments.Count, ticket["comments"].Long("total"));
+                for (int i = comments.Count - 1; i > 0; i--) lines.Add(Said(comments[i], count - i + 1));
             }
             if (IsClosed(ticket)) lines.Add("<i>This ticket is closed and takes no reply. File a new request if you need more.</i>");
             return string.Join("\n", lines);
@@ -2372,7 +2430,7 @@ namespace TacSim.UI
 
         private void CheckLocalTurnTransition()
         {
-            if (_scene == null || !IsLocalPlayersTurn) return;
+            if (_scene == null || _scene.IsOver || !IsLocalPlayersTurn) return;
             long key = (_scene.Id * 100000L) + (_scene.Round * 1000L) + _scene.Turn;
             if (key != _lastTurnAlertKey)
             {
@@ -2384,7 +2442,7 @@ namespace TacSim.UI
         private void RefreshSceneBannerVisibility()
         {
             if (_sceneBannerRoot == null) return;
-            bool show = _scene != null && !_bannerHiddenByStageOrPreset;
+            bool show = _scene != null && !_scene.IsOver && !_bannerHiddenByStageOrPreset;
             if (_sceneBannerRoot.activeSelf != show)
                 _sceneBannerRoot.SetActive(show);
         }
@@ -2399,16 +2457,13 @@ namespace TacSim.UI
             bool known = view.State == PortSectionState.NotHere;
             if (_scene == null)
             {
-                if (_sceneTitleText != null) _sceneTitleText.text = known ? "NO ACTIVE RP SCENE IN THIS ROOM" : "RP SCENE";
+                if (_sceneTitleText != null) _sceneTitleText.text = known ? "YOU ARE NOT IN A SCENE" : "RP SCENE";
                 if (_sceneMetaText != null)
                     _sceneMetaText.text = known
                         ? "Click START TIMESTOP to freeze the room into a structured turn-based scene."
                         : MushProtocol.EscapeUnityRichText(notice);
                 _sceneRosterPane?.Clear();
-                if (_nextTurnBtn != null) _nextTurnBtn.interactable = false;
-                if (_pauseResumeBtn != null) _pauseResumeBtn.interactable = false;
-                if (_leaveBtn != null) _leaveBtn.interactable = false;
-                if (_endBtn != null) _endBtn.interactable = false;
+                OfferSceneActs(drives: false, leaves: false);
                 return;
             }
 
@@ -2417,8 +2472,9 @@ namespace TacSim.UI
             string safeStatus = MushProtocol.EscapeUnityRichText((_scene.Status ?? "active").ToUpperInvariant());
             string actorName = _scene.CurrentActor != null && !string.IsNullOrEmpty(_scene.CurrentActor.Name)
                 ? MushProtocol.EscapeUnityRichText(_scene.CurrentActor.Name)
-                : "—";
-            bool myTurn = IsLocalPlayersTurn;
+                : _scene.UnnamedActor;
+            bool over = _scene.IsOver;
+            bool myTurn = IsLocalPlayersTurn && !over;
             // The room shows its scene to everybody who looks. Nobody tells those who are not in it how it goes on.
             bool outside = known && !_scene.HasFullKeyframe;
             string round = _scene.Round < 0 ? TacSimFeedWords.Unknown : _scene.Round.ToString();
@@ -2444,27 +2500,30 @@ namespace TacSim.UI
             {
                 string fac = _scene.Facilitator != null ? MushProtocol.EscapeUnityRichText(_scene.Facilitator.Name) : "—";
                 string anc = _scene.Anchor != null ? MushProtocol.EscapeUnityRichText(_scene.Anchor.Name) : "Current Room";
+                string whose = over ? string.Empty : $" · Turn <b>{turn}</b> · Current Actor: <b>{actorName}</b>{(myTurn ? " <color=#55FF99>[YOU]</color>" : "")}";
                 _sceneMetaText.text =
-                    $"Round <b>{round}</b> · Turn <b>{turn}</b> · Current Actor: <b>{actorName}</b>{(myTurn ? " <color=#55FF99>[YOU]</color>" : "")} · Facilitator: <b>{fac}</b> · Anchor: <b>{anc}</b>";
+                    $"Round <b>{round}</b>{whose} · Facilitator: <b>{fac}</b> · Anchor: <b>{anc}</b>";
             }
 
             if (_sceneRosterPane != null)
             {
                 var lines = new List<string>();
-                if (notice != null && _scene.HasFullKeyframe) lines.Add($"<i>{MushProtocol.EscapeUnityRichText(notice)}</i>");
+                if (notice != null && !known) lines.Add($"<i>{MushProtocol.EscapeUnityRichText(notice)}</i>");
                 lines.Add(outside
-                    ? "You are not in this scene. The room showed it when you last looked, and it can be over by now."
+                    ? "You are not in the scene of this room. The room showed it when you last looked, and it can be over by now."
                     : "<color=#66EECC><b>TURN ORDER PARTICIPANTS</b></color>");
                 if (_scene.Participants.Count == 0 && !outside)
                 {
-                    lines.Add($"  Current Turn: <b>{actorName}</b> (click REFRESH SCENE for full turn roster)");
+                    lines.Add(_scene.HasFullKeyframe
+                        ? "  No participants."
+                        : $"  Current Turn: <b>{actorName}</b> (click REFRESH SCENE for full turn roster)");
                 }
                 else
                 {
                     for (int i = 0; i < _scene.Participants.Count; i++)
                     {
                         var p = _scene.Participants[i];
-                        bool isCur = _scene.CurrentActor != null && string.Equals(p.Id, _scene.CurrentActor.Id, StringComparison.OrdinalIgnoreCase);
+                        bool isCur = !over && _scene.CurrentActor != null && string.Equals(p.Id, _scene.CurrentActor.Id, StringComparison.OrdinalIgnoreCase);
                         bool isMe = !string.IsNullOrEmpty(_localCharId) && string.Equals(p.Id, _localCharId, StringComparison.OrdinalIgnoreCase);
                         string marker = isCur ? "<color=#55FF99>>> </color>" : "   ";
                         string youTag = isMe ? " <color=#FFEE66>[YOU]</color>" : string.Empty;
@@ -2481,13 +2540,21 @@ namespace TacSim.UI
             }
 
             bool paused = string.Equals(_scene.Status, "paused", StringComparison.OrdinalIgnoreCase);
-            // Staff in the room can drive and end a scene that they are not in, and the feed does not say who is staff. So the
-            // server answers these. It lets nobody leave a scene that they are not in.
-            if (_nextTurnBtn != null) _nextTurnBtn.interactable = true;
-            if (_pauseResumeBtn != null) _pauseResumeBtn.interactable = true;
+            // The feed has the scene for its members and for staff in its room. It has no gate, so the server answers whether
+            // they can drive it. Nobody leaves a scene that they are not in.
+            bool goes = !over && !outside;
+            bool IsMe(MushObjRef who) => string.Equals(who.Id, _localCharId, StringComparison.OrdinalIgnoreCase);
+            OfferSceneActs(goes, goes && (_scene.Participants.Exists(IsMe) || _scene.Observers.Exists(IsMe)));
             if (_pauseResumeLabel != null) _pauseResumeLabel.text = paused ? "RESUME" : "PAUSE";
-            if (_leaveBtn != null) _leaveBtn.interactable = !outside;
-            if (_endBtn != null) _endBtn.interactable = true;
+        }
+
+        /// <summary>Which buttons of the scene are on. One can be started only while none goes on.</summary>
+        private void OfferSceneActs(bool drives, bool leaves)
+        {
+            if (_startBtn == null) return;
+            _startBtn.interactable = !drives;
+            foreach (var act in new[] { _nextTurnBtn, _pauseResumeBtn, _rewindBtn, _endBtn }) act.interactable = drives;
+            _leaveBtn.interactable = leaves;
         }
 
         private void RefreshContactsUi()
@@ -2509,7 +2576,7 @@ namespace TacSim.UI
             var contacts = view.Data != null ? view.Data["rows"].AsArray() ?? new List<JsonNode>() : new List<JsonNode>();
             if (_contactsHeaderText != null)
             {
-                string count = view.Data == null ? string.Empty : $": {contacts.Count}{(view.Data.Bool("truncated") ? " (TRUNCATED)" : string.Empty)}";
+                string count = view.Data == null ? string.Empty : $": {contacts.Count}";
                 _contactsHeaderText.text = $"SIGNAL PROPAGATION CONTACTS{count}  (CLICK ROW TO INSPECT)";
             }
             if (_contactRows == null) return;
@@ -2530,8 +2597,8 @@ namespace TacSim.UI
             }
             for (int i = contacts.Count; i < _contactRowPool.Count; i++) _contactRowPool[i].Root.SetActive(false);
             string line = view.Notice;
-            if (line == null && !view.Data["rows"].IsArray) line = "What is in this list is unknown.";
-            if (line == null && contacts.Count == 0) line = "No propagation contacts currently held by your platform sensors.";
+            if (line == null && !view.Data["rows"].IsArray) line = TacSimFeedWords.UnknownList;
+            if (line == null) line = TacSimFeedWords.CutLine(view.Data) ?? (contacts.Count == 0 ? "You hold no contacts." : null);
             ShowListLine(_contactsEmptyText, line);
 
             var picked = contacts.Find(c => c.Str("id") == _selectedContactId);

@@ -59,6 +59,12 @@ namespace TacSim.UI
 
         public string Shown => string.Join("\n", _blocks.Select(b => b.text));
 
+        /// <summary>
+        /// It shows an answer that the player asked for, or waits for one. A window that also draws a feed here leaves it
+        /// alone until <see cref="Clear"/>.
+        /// </summary>
+        public bool Reads { get; private set; }
+
         public void Clear() => Say(_intro);
 
         /// <summary>
@@ -68,6 +74,7 @@ namespace TacSim.UI
         public void Say(string words)
         {
             _open = false;
+            Reads = false;
             if (words == _said) return;
             Empty();
             _said = words;
@@ -78,6 +85,7 @@ namespace TacSim.UI
         public void Ask(string command, Action<string> send)
         {
             if (string.IsNullOrEmpty(command)) return;
+            Reads = true;
             _asking = true;
             send?.Invoke(command);
             _asking = false;
