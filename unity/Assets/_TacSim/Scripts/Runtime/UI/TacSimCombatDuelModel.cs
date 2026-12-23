@@ -371,6 +371,16 @@ namespace TacSim.UI
                 res.ThermalStatus = "No thermal sink configured!";
             }
 
+            // The one kill time: none when the guns run dry first. Past the ceiling a hot unit fires only as
+            // fast as it sheds heat (refuses_heat, crates/tacsim/src/arena/heat.rs).
+            if (res.RunsDryBeforeKill) res.TimeToKillS = null;
+            if (res.TimeToKillS.HasValue && res.OverheatTimeS > 0.0 && res.TimeToKillS > res.OverheatTimeS)
+            {
+                res.TimeToKillS = diss > 0.0
+                    ? (double?)Math.Round(res.OverheatTimeS.Value + (res.TimeToKillS.Value - res.OverheatTimeS.Value) * totalHeatS / diss, 1, MidpointRounding.AwayFromZero)
+                    : null;
+            }
+
             int ownFront = FacetArmorForUnit(attacker, "front");
             int ownSide = FacetArmorForUnit(attacker, "side");
             double ownFrontWidthM = SilhouetteWidthForUnit(attacker, "front");

@@ -118,6 +118,22 @@ describe("combat-duel-sim", () => {
     });
     expect(missileDuel.weapons[0]?.ammoEnduranceS).toBe(120);
     expect(missileDuel.runsDryBeforeKill).toBe(true);
+    // B-391: guns that run dry first make no kill, and so no win.
+    expect(missileDuel.timeToKillS).toBeNull();
+
+    // A hot laser fires at full rate to the ceiling, then only as fast as it sheds heat.
+    const hot = { ...laserTank, heatMax: 60, heatDissipationPerS: 1 };
+    const hotDuel = simulateUnitDuel(hot, { targetPresetId: "line_tank", rangeM: 600, targetFacet: "front" });
+    const coolDuel = simulateUnitDuel(
+      { ...hot, heatDissipationPerS: 100 },
+      { targetPresetId: "line_tank", rangeM: 600, targetFacet: "front" },
+    );
+    const made = hotDuel.netHeatPerSec + 1;
+    expect(hotDuel.overheatTimeS).toBeLessThan(coolDuel.timeToKillS!);
+    expect(hotDuel.timeToKillS!).toBeCloseTo(
+      hotDuel.overheatTimeS! + (coolDuel.timeToKillS! - hotDuel.overheatTimeS!) * made,
+      0,
+    );
   });
 
   it("scores a new gun from its own pack, counts heat once a pull, and leaves an unknown gun out", () => {

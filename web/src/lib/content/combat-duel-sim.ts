@@ -369,19 +369,19 @@ export function simulateUnitDuel(
   totalArmorEffDps = Number(totalArmorEffDps.toFixed(2));
   const timeToBreachS =
     totalArmorEffDps > 0 ? Number((targetArmor / totalArmorEffDps).toFixed(1)) : null;
-  const timeToKillS =
+  const shotsTtkS =
     timeToBreachS !== null && totalEffDps > 0
       ? Number((timeToBreachS + targetInternals / totalEffDps).toFixed(1))
       : null;
 
   for (const w of weapons) {
     w.runsDryBeforeKill =
-      w.inRange && timeToKillS !== null && w.ammoEnduranceS < timeToKillS;
+      w.inRange && shotsTtkS !== null && w.ammoEnduranceS < shotsTtkS;
   }
   const runsDryBeforeKill =
-    timeToKillS !== null &&
+    shotsTtkS !== null &&
     maxInRangeEnduranceS !== null &&
-    maxInRangeEnduranceS < timeToKillS;
+    maxInRangeEnduranceS < shotsTtkS;
 
   const dissipation = attacker.heatDissipationPerS ?? 0;
   const heatMax = attacker.heatMax ?? 0;
@@ -398,6 +398,16 @@ export function simulateUnitDuel(
       overheatTimeS = 0;
       thermalStatus = "No thermal sink configured!";
     }
+  }
+
+  // The one kill time: none when the guns run dry first. Past the ceiling a hot unit fires only as
+  // fast as it sheds heat (`refuses_heat`, crates/tacsim/src/arena/heat.rs).
+  let timeToKillS = runsDryBeforeKill ? null : shotsTtkS;
+  if (timeToKillS !== null && overheatTimeS && timeToKillS > overheatTimeS) {
+    timeToKillS =
+      dissipation > 0
+        ? Number((overheatTimeS + ((timeToKillS - overheatTimeS) * totalHeatPerSec) / dissipation).toFixed(1))
+        : null;
   }
 
   // Incoming survivability against benchmark weapons at this range (applying Doc 49 beam armor rule)
