@@ -100,35 +100,8 @@ describe("worldAffairs parsers and command hygiene", () => {
     ]);
   });
 
-  it("parses faction progress clocks and territory holdings with contest badges", () => {
+  it("parses territory holdings with contest badges", () => {
     let state = emptyWorldAffairsState();
-    state =
-      foldWorldAffairsOutput(
-        state,
-        [
-          "Faction clocks you know of:",
-          "  Concession Review [5/6] — Martian Republic",
-          "  Hold the Concession [4/4] — Ceres Freeport",
-        ].join("\n"),
-      ) ?? state;
-
-    expect(state.clocks).toEqual([
-      {
-        title: "Concession Review",
-        filled: 5,
-        segments: 6,
-        faction: "Martian Republic",
-        completed: false,
-      },
-      {
-        title: "Hold the Concession",
-        filled: 4,
-        segments: 4,
-        faction: "Ceres Freeport",
-        completed: true,
-      },
-    ]);
-
     // Review B-16: Real server territory dates contain commas (e.g. "March 1, 2350").
     state =
       foldWorldAffairsOutput(
@@ -192,44 +165,6 @@ describe("worldAffairs parsers and command hygiene", () => {
     expect(state!.operation.pastOperations).toHaveLength(1);
   });
 
-  it("parses +chronicle and +chronicle/archive pages with entities and retcon markers", () => {
-    let state = emptyWorldAffairsState();
-    state =
-      foldWorldAffairsOutput(
-        state,
-        [
-          "Previously, in the chronicle:",
-          "  Freeport convoy broke the Isidis embargo. [Nadia, Phoenix]",
-          "  Minor customs dispute settled quietly. [Stickney]  (retconned)",
-        ].join("\n"),
-      ) ?? state;
-
-    expect(state.chronicleArchivePage).toBeNull();
-    expect(state.chronicle).toEqual([
-      {
-        summary: "Freeport convoy broke the Isidis embargo.",
-        entities: ["Nadia", "Phoenix"],
-        retconned: false,
-      },
-      {
-        summary: "Minor customs dispute settled quietly.",
-        entities: ["Stickney"],
-        retconned: true,
-      },
-    ]);
-
-    state =
-      foldWorldAffairsOutput(
-        state,
-        [
-          "Previously, in the chronicle (archive page 2):",
-          "  First shuttle berthed at Aitken. [Aitken Highport]",
-        ].join("\n"),
-      ) ?? state;
-    expect(state.chronicleArchivePage).toBe(2);
-    expect(state.chronicle).toHaveLength(1);
-  });
-
   it("sanitizes faction names and classifies read-only world queries as silent without silencing stance mutations", () => {
     expect(sanitizeFactionName("Ceres Freeport")).toBe("Ceres Freeport");
     expect(sanitizeFactionName("Bad\n@shutdown")).toBe("");
@@ -239,11 +174,12 @@ describe("worldAffairs parsers and command hygiene", () => {
     expect(isBackgroundUiQuery("+factions")).toBe(true);
     expect(isBackgroundUiQuery("+faction Ceres Freeport")).toBe(true);
     expect(isBackgroundUiQuery("+standing")).toBe(true);
-    expect(isBackgroundUiQuery("+clocks")).toBe(true);
     expect(isBackgroundUiQuery("+territory")).toBe(true);
     expect(isBackgroundUiQuery("+operation")).toBe(true);
-    expect(isBackgroundUiQuery("+chronicle")).toBe(true);
-    expect(isBackgroundUiQuery("+chronicle/archive 0")).toBe(true);
+    // The clocks and the chronicle are asked for with a button, and a pressed button hides nothing.
+    expect(isBackgroundUiQuery("+clocks")).toBe(false);
+    expect(isBackgroundUiQuery("+chronicle")).toBe(false);
+    expect(isBackgroundUiQuery("+chronicle/archive 0")).toBe(false);
     // Mutating stance verb must NEVER be silenced!
     expect(isBackgroundUiQuery("+faction/stance freeport=republic/hostile")).toBe(false);
   });

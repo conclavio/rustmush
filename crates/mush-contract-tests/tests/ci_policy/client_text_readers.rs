@@ -413,7 +413,7 @@ fn problems(list: &List, sources: &BTreeMap<String, String>) -> Vec<String> {
         })
         .chain(of_hidden.map(|unit| ("a hidden command", unit.as_str())));
     for (what, unit) in units {
-        if unit != "round 2" && !unit.starts_with("CL.") {
+        if !["Q-53-30", "round 2"].contains(&unit) && !unit.starts_with("CL.") {
             problems.push(format!("\"{what}\": \"{unit}\" is no unit that deletes it"));
         }
         if list.landed.iter().any(|landed| landed == unit) {

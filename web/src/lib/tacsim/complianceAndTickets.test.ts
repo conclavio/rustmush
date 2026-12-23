@@ -12,7 +12,7 @@ import {
 } from "./complianceAndTickets";
 
 describe("complianceAndTickets parsers, command builders, and silent query rules", () => {
-  it("parses +record offenses, restrictions with unpaid fine IDs, standing loss, and impounded hulls", () => {
+  it("parses the fines of +record: which are unpaid, and the offense that names the amount", () => {
     let state = prepareFreshRecord(emptyComplianceAndTicketsState());
     state =
       foldComplianceAndTicketsOutput(
@@ -28,12 +28,9 @@ describe("complianceAndTickets parsers, command builders, and silent query rules
         ].join("\n"),
       ) ?? state;
 
-    expect(state.hasRecordData).toBe(true);
     expect(state.offenses).toHaveLength(1);
     expect(state.restrictions).toHaveLength(1);
     expect(state.restrictions[0]!.unpaidFineIds).toEqual(["44", "45"]);
-    expect(state.standingLosses).toEqual([{ polity: "Martian Republic", score: -15 }]);
-    expect(state.impoundedHulls).toEqual(["Phoenix"]);
     expect(buildPayFineCommand("44")).toBe("+debts/pay #44");
   });
 
@@ -122,8 +119,8 @@ describe("complianceAndTickets parsers, command builders, and silent query rules
     expect(buildNewRequestCommand("", "no title")).toBeNull();
   });
 
-  it("silences read-only record, enduser, jobs, and bare +job queries while preserving mutations", () => {
-    expect(isBackgroundUiQuery("+record")).toBe(true);
+  it("silences read-only enduser, jobs, and bare +job queries while preserving mutations", () => {
+    expect(isBackgroundUiQuery("+record")).toBe(false);
     expect(isBackgroundUiQuery("+enduser")).toBe(true);
     expect(isBackgroundUiQuery("+enduser/show")).toBe(true);
     expect(isBackgroundUiQuery("+jobs")).toBe(true);

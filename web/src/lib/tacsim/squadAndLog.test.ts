@@ -16,7 +16,6 @@ import {
   buildPartyUninviteCommand,
   emptySquadAndLogState,
   foldSquadAndLogOutput,
-  prepareFreshBlackBox,
   prepareLawReportPreview,
 } from "./squadAndLog";
 
@@ -131,33 +130,6 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
     expect(buildLawReportCommand("104", true)).toBe("+law/report 104 go");
   });
 
-  it("parses +hull/box flight recorder trips with real MM-DD HH:MM stamps, seal lines, and sealed archive footers", () => {
-    let state = prepareFreshBlackBox(emptySquadAndLogState());
-    state =
-      foldSquadAndLogOutput(
-        state,
-        [
-          "06-01 08:00 out · surface from the bay of Phoenix",
-          "  Valkyrie · Class I · ungoverned · license active · seal 9f8e7d6c",
-          "06-01 11:30 in · returned",
-          "06-02 04:15 out · port from Ceres Freeport · no seal",
-          "… and 12 earlier lines are sealed in the box.",
-        ].join("\n"),
-      ) ?? state;
-
-    expect(state.blackBoxTrips).toHaveLength(3);
-    expect(state.blackBoxTrips[0]).toMatchObject({
-      timestamp: "06-01 08:00",
-      direction: "out",
-      ungoverned: true,
-      hasNoSeal: false,
-    });
-    expect(state.blackBoxTrips[0]!.sealDetail).toContain("seal 9f8e7d6c");
-    expect(state.blackBoxTrips[1]!.direction).toBe("in");
-    expect(state.blackBoxTrips[2]!.hasNoSeal).toBe(true);
-    expect(state.blackBoxFooter).toContain("12 earlier lines");
-  });
-
   it("parses +notes list with approval/staff markers and builds safe commands", () => {
     let state = emptySquadAndLogState();
     state =
@@ -206,7 +178,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
   it("silences only read-only squad/log queries and never silences mutating switches", () => {
     expect(isBackgroundUiQuery("+party")).toBe(true);
     expect(isBackgroundUiQuery("+law")).toBe(true);
-    expect(isBackgroundUiQuery("+hull/box #91 24")).toBe(true);
+    expect(isBackgroundUiQuery("+hull/box #91 24")).toBe(false);
     expect(isBackgroundUiQuery("+notes")).toBe(true);
 
     expect(isBackgroundUiQuery("+party/create Alpha")).toBe(false);

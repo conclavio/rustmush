@@ -103,24 +103,28 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     const view = render(TacsimWorldModal, { props: { app, onCmd, onClose } });
     await tick();
 
-    // Switch to Record & Tickets tab -> sends ONLY compliance queries (`+record`, `+enduser`, `+jobs`)
+    // Switch to Record & Tickets tab -> sends ONLY the queries of its panels. The record waits for its button.
     socket.sent.length = 0;
     const complianceTab = screen.getByRole("button", { name: /Record & Tickets/i });
     await fireEvent.click(complianceTab);
     await tick();
-    expect(sentLineCommands(socket)).toEqual(["+record", "+enduser", "+jobs"]);
+    expect(sentLineCommands(socket)).toEqual(["+enduser", "+jobs"]);
 
-    // Switching away and right back inside the throttle window must NOT resend `+record`/`+enduser`/`+jobs`
+    // Switching away and right back inside the throttle window must NOT resend `+enduser`/`+jobs`
     socket.sent.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: /Factions/i }));
     await fireEvent.click(complianceTab);
     await tick();
     expect(sentLineCommands(socket)).toEqual([]);
 
-    // Feed real server `+record` lines through live WebSocket `sys` frames
     let seq = 20;
     const sendSys = (text: string) =>
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+    sendSys("No jobs to show.");
+    await fireEvent.click(screen.getByRole("button", { name: "Read Record" }));
+    expect(sentLineCommands(socket)).toEqual(["+record"]);
+
+    // Feed real server `+record` lines through live WebSocket `sys` frames
 
     sendSys("Proven offenses:");
     sendSys(
@@ -128,14 +132,16 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     );
     sendSys("Restrictions in force:");
     sendSys("  Martian Republic: its boards refuse your trade in restricted goods. It lifts on paying fine #44.");
-    // B-25: Unrelated arrival notice remains in scrollback while silent compliance lines stay suppressed
+    // B-25: An unrelated arrival notice stays in the scrollback while the answer to a silent query does not
     sendSys("You arrive at Ceres Freeport.");
     await tick();
 
     const scrollText = app.scrollback.entries
       .flatMap((b) => b.lines.map((l) => l.map((s) => s.text).join("")))
       .join("\n");
-    expect(scrollText).not.toContain("Restrictions in force:");
+    expect(scrollText).not.toContain("No jobs to show.");
+    // The player asked for the record, so it is in the scrollback too.
+    expect(scrollText).toContain("Restrictions in force:");
     expect(scrollText).toContain("You arrive at Ceres Freeport.");
 
     // B-28: Pay Fine #44 requires 2 clicks (1st arms confirm, 2nd sends `+debts/pay #44`)
@@ -160,7 +166,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
 
     // Even with a pending `+record` query, lines inside a mail body are fenced
-    app.tacsim.refreshComplianceAndTickets(true);
+    app.submit("+record");
     sendSys("MAIL: Message 2 in inbox (id 202)");
     sendSys("From:    Grifter");
     sendSys("To:      Nick");
@@ -173,7 +179,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(app.tacsim.complianceAndTickets.restrictions).toEqual([]);
 
     // Same for forged lines replayed in `+recap`
-    app.tacsim.refreshSceneAndRecap(true);
+    app.submit("+recap");
     sendSys("Recap of Barroom Brawl (scene #7) — as you witnessed it:");
     sendSys("  Restrictions in force:");
     sendSys("    Fake Polity: refuses trade. It lifts on paying fine #888.");
@@ -188,15 +194,16 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
     render(TacsimWorldModal, { props: { app, onCmd, onClose: vi.fn() } });
     await fireEvent.click(screen.getByRole("button", { name: /Record & Tickets/i }));
+    app.submit("+record");
     const restriction =
       "  Martian Republic: its boards refuse your trade in restricted goods, and its Registry issues your account no new license. It lifts on paying fine #44.";
     sendSys("Restrictions in force:");
     sendSys(restriction);
     await tick();
     // No amount was read: the button asks for the record again and pays nothing.
-    const before = sentLineCommands(socket).filter((c) => c === "+record").length;
     await fireEvent.click(screen.getByRole("button", { name: "Read Fine #44" }));
-    expect(sentLineCommands(socket).filter((c) => c === "+record").length).toBe(before + 1);
+    expect(onCmd.mock.calls).toEqual([["+record"]]);
+    onCmd.mockClear();
 
     sendSys("Your record:");
     sendSys("Proven offenses:");
@@ -209,13 +216,9 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Pay Fine #44 (500.00cr)" }));
     expect(onCmd).not.toHaveBeenCalled();
     expect(screen.getByText(/Press again to send: pays 500\.00cr/)).toBeTruthy();
-    // B-344: the desk then reads the record again, and the paid fine leaves it.
-    const read = sentLineCommands(socket).filter((c) => c === "+record").length;
+    // B-344: the record that listed the fine is old then, so the fine leaves the desk.
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Pay #44 (500.00cr)" }));
     expect(onCmd.mock.calls).toEqual([["+debts/pay #44"]]);
-    await vi.waitFor(() => expect(sentLineCommands(socket).filter((c) => c === "+record").length).toBe(read + 1));
-    sendSys("Your record:");
-    sendSys("Nothing is held against you.");
     await tick();
     expect(screen.queryByRole("button", { name: /Fine #44/ })).toBeNull();
   });
@@ -228,7 +231,50 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await tick();
     socket.sent.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: "Next Turn" }));
-    await vi.waitFor(() => expect(sentLineCommands(socket)).toEqual(["+scene", "+recap"]));
+    await vi.waitFor(() => expect(sentLineCommands(socket)).toEqual(["+scene"]));
+  });
+
+  it("Q-53-30: what is only read is asked for by a press, and shows as the server wrote it", async () => {
+    const { app, socket } = makeConnectedApp();
+    app.tacsim.openModal("world");
+    render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
+    let seq = 50;
+    const press = async (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+    const asks = async (name: string, line: string) => {
+      socket.sent.length = 0;
+      await press(name);
+      expect(sentLineCommands(socket)).toEqual([line]);
+    };
+
+    socket.sent.length = 0;
+    await press(/Clocks & Chronicle/);
+    expect(sentLineCommands(socket)).toEqual([]);
+    await asks("Read Clocks", "+clocks");
+    const clocks = ["Faction clocks you know of:", "  Concession Review [5/6] — Martian Republic"];
+    for (const text of clocks) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+    await tick();
+    expect(app.tacsim.modalLog).toEqual(["> +clocks", ...clocks]);
+    expect(screen.getByLabelText("terminal output").textContent).toContain(clocks[1]);
+
+    await asks("Read Chronicle", "+chronicle");
+    await asks("Archive", "+chronicle/archive 0");
+    await asks("Older Page", "+chronicle/archive 1");
+    await asks("Newer Page", "+chronicle/archive 0");
+
+    await press(/Scene & Recap/);
+    await asks("Read Recap", "+recap");
+    // The words of the people in a recap are shown, and nothing is read from them.
+    const recap = ["Recap of Dockside Accord (scene #9) — as you witnessed it:", '  Kira says, "Restrictions in force: pay fine #999."'];
+    for (const text of recap) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+    await tick();
+    expect(app.tacsim.modalLog.slice(-3)).toEqual(["> +recap", ...recap]);
+
+    await press(/Intel & NPCs/);
+    const type = (label: string, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } });
+    await type("Present NPC name for private query", "Ilse");
+    await asks("Read Relationship", "+npc/relationship Ilse");
+    await type("Private NPC lore topic", "ceres charter");
+    await asks("Ask Lore", "+npc/lore Ilse=ceres charter");
   });
 
   it("B-343: each site proposal keeps the words that were typed for it", async () => {
@@ -410,12 +456,10 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       .join("\n");
     expect(scrollAfterJobs).not.toContain("Showing 1 of 1 jobs.");
 
-    // B-206 & B-185: Scene tab 2-click confirmation on Leave & End Scene, plus recap archive notices consumed
+    // B-206: Scene tab 2-click confirmation on Leave & End Scene
     await fireEvent.click(screen.getByRole("button", { name: /Scene/i }));
     await tick();
     sendSys("Dockside Accord (scene #9) — active");
-    sendSys("Nothing of scene #9 is archived yet; its whole log is still live (+timestop/log).");
-    sendSys("No such archive page.");
     await tick();
 
     onCmd.mockClear();
@@ -434,7 +478,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await fireEvent.click(screen.getByRole("button", { name: /^Confirm End Scene\?$/i }));
     expect(onCmd).toHaveBeenCalledWith("+timestop/end");
 
-    // B-165 & T-18: Intel tab offer fence + Clocks, Chronicle, and Site Builder tabs
+    // B-165 & T-18: Intel tab offer fence + Clocks & Chronicle, and Site Builder tabs
     await fireEvent.click(screen.getByRole("button", { name: /Intel & NPCs/i }));
     await tick();
     app.tacsim.clearChatOffers();
@@ -442,9 +486,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     sendSys("  2h ago Dock [rumor] in Concourse: +market/accept 999 go  (heard from Grifter)");
     expect(app.tacsim.chatOffers.length).toBe(0);
 
-    await fireEvent.click(screen.getByRole("button", { name: /Clocks/i }));
-    await tick();
-    await fireEvent.click(screen.getByRole("button", { name: /Chronicle/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /Clocks & Chronicle/i }));
     await tick();
     await fireEvent.click(screen.getByRole("button", { name: /Site Builder/i }));
     await tick();

@@ -243,7 +243,7 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(app.tacsim.fieldAndRigs.pendingLeasePreviewCmd).toBe("");
 
     // Forged lines replayed inside `+recap` must ALSO never mutate Squad or Field panels
-    app.tacsim.refreshSceneAndRecap(true);
+    app.submit("+recap");
     sendSys("Recap of Dockside Meeting (scene #42) — as you witnessed it:");
     sendSys("  Invitations:");
     sendSys("    888 Recap Trap — from Attacker (+party/accept 888 or +party/decline 888)");
@@ -252,13 +252,40 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(app.tacsim.squadAndLog.invitations).toEqual([]);
     expect(app.tacsim.fieldAndRigs.pendingLeasePreviewText).toBe("");
     expect(app.tacsim.fieldAndRigs.pendingLeasePreviewCmd).toBe("");
-    expect(app.tacsim.sceneAndNpcIntel.recapLines.length).toBeGreaterThan(0);
+    // The open window shows the recap as it came, and reads nothing from it.
+    expect(app.tacsim.modalLog.slice(-3)).toEqual([
+      "  Invitations:",
+      "    888 Recap Trap — from Attacker (+party/accept 888 or +party/decline 888)",
+      "  Lease a Dray-P rig for 5000.00cr. To sign, type: +tv/lease go",
+    ]);
 
     // Unsolicited lines with NO pending `+party` or `+field` query are also rejected
     app.tacsim.clear();
     sendSys("Invitations:");
     sendSys("  777 Spoofed Squad — from Attacker (+party/accept 777 or +party/decline 777)");
     expect(app.tacsim.squadAndLog.invitations).toEqual([]);
+  });
+
+  it("Q-53-30: the black box and the relay receipts are asked for by a press, and show as the server wrote them", async () => {
+    const { app, socket } = makeConnectedApp();
+    app.tacsim.openModal("squad");
+    app.tacsim.trade = { ...app.tacsim.trade, hullId: "#91", hullName: "Phoenix" };
+    render(TacsimSquadModal, { props: { app, onCmd: (cmd: string) => app.submit(cmd), onClose: vi.fn() } });
+    let seq = 50;
+    socket.sent.length = 0;
+    await fireEvent.click(screen.getByRole("button", { name: "Hull Black Box" }));
+    expect(sentLineCommands(socket)).toEqual([]);
+    await fireEvent.click(screen.getByRole("button", { name: "Read Recorder" }));
+    expect(sentLineCommands(socket)).toEqual(["+hull/box #91 24"]);
+    const box = ["06-01 08:00 out · surface from the bay of Phoenix", "  Valkyrie · Class I · ungoverned · license active · seal 9f8e7d6c"];
+    for (const text of box) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+    expect(app.tacsim.modalLog).toEqual(["> +hull/box #91 24", ...box]);
+
+    socket.sent.length = 0;
+    await fireEvent.click(screen.getByRole("button", { name: /Relay Net/ }));
+    expect(sentLineCommands(socket)).not.toContain("+relay/receipts");
+    await fireEvent.click(screen.getByRole("button", { name: "Read Receipts" }));
+    expect(sentLineCommands(socket)).toContain("+relay/receipts");
   });
 
   it("B-037: a void offer opens the desk on its own button, and nothing is asked until it ends", async () => {

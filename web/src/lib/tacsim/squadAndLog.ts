@@ -2,8 +2,8 @@
  * Wave P: Pure state folders, parsers, and safe command builders for:
  * - Party & Squadron Desk (`+party` & switches)
  * - Customs & Law Receipts (`+law` / `+law/report`)
- * - Hull Black Box Flight Recorder (`+hull/box #<hull> [n]`)
  * - Captain's Character Notes (`+notes` / `+note <char>/<cat>=<text>`)
+ * And the command for a hull's black box (`+hull/box #<hull> [n]`), which is only read: the window shows the server's words.
  */
 
 export interface PartyMemberEntry {
@@ -36,15 +36,6 @@ export interface LawReceiptEntry {
   reported: boolean;
 }
 
-export interface BlackBoxTripEntry {
-  timestamp: string;
-  direction: "out" | "in";
-  headline: string;
-  sealDetail: string;
-  hasNoSeal: boolean;
-  ungoverned: boolean;
-}
-
 export interface CharacterNoteEntry {
   category: string;
   text: string;
@@ -63,10 +54,6 @@ export interface SquadAndLogState {
   pendingReportDraftQuote?: string;
   pendingReportPreviewQuote: string;
   pendingReportPreviewText: string;
-  blackBoxTrips: BlackBoxTripEntry[];
-  blackBoxFooter: string;
-  blackBoxNotice: string;
-  expectingFreshBox: boolean;
   notes: CharacterNoteEntry[];
   notesNotice: string;
   stream: SquadStreamMode;
@@ -82,10 +69,6 @@ export function emptySquadAndLogState(): SquadAndLogState {
     pendingReportDraftQuote: "",
     pendingReportPreviewQuote: "",
     pendingReportPreviewText: "",
-    blackBoxTrips: [],
-    blackBoxFooter: "",
-    blackBoxNotice: "",
-    expectingFreshBox: false,
     notes: [],
     notesNotice: "",
     stream: "none",
@@ -100,9 +83,6 @@ const LAW_RECEIPT_RE =
   /^sale\s+(\d+):\s+(bought|sold)\s+(\d+)\s+(.+?)\s+at\s+(.+?)(\s+\(reported\))?$/i;
 // Review B-17: server emits literal `+law/report <quote> go` (`crates/tacsim/src/port/law_report.rs:103`).
 const LAW_PREVIEW_RE = /^Report\s+.+?\s+for\s+that\s+sale\..*?\+law\/report\s+(\d+|<quote>)\s+go/i;
-// Review B-15: server `ic_stamp` emits `"MM-DD HH:MM"` (`crates/tacsim/src/port/licence.rs:466-476`).
-const BOX_OUT_RE = /^((?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}[^·]*?)\s+out\s+·\s+(.+)$/;
-const BOX_IN_RE = /^((?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}[^·]*?)\s+in\s+·\s+(.+)$/;
 const NOTE_ROW_RE =
   /^([A-Za-z0-9_.-]{1,32})\s+((?:\[(?:staff-only|approved|unapproved)\]\s*)+)\s+(.+)$/i;
 
@@ -249,16 +229,6 @@ export function prepareFreshPartyQuery(state: SquadAndLogState): SquadAndLogStat
   };
 }
 
-export function prepareFreshBlackBox(state: SquadAndLogState): SquadAndLogState {
-  return {
-    ...state,
-    blackBoxTrips: [],
-    blackBoxFooter: "",
-    blackBoxNotice: "",
-    expectingFreshBox: true,
-  };
-}
-
 function foldSingleLine(
   state: SquadAndLogState,
   rawLine: string,
@@ -336,96 +306,6 @@ function foldSingleLine(
         pendingReportPreviewQuote: "",
         pendingReportPreviewText: "",
         lawNotice: trimmed,
-      },
-      changed: true,
-    };
-  }
-
-  if (trimmed === "That hull has no box you can read." || trimmed.startsWith("The box is dark;")) {
-    return {
-      next: {
-        ...state,
-        blackBoxTrips: [],
-        blackBoxFooter: "",
-        blackBoxNotice: trimmed,
-        expectingFreshBox: false,
-      },
-      changed: true,
-    };
-  }
-  const bo = !indented2 ? BOX_OUT_RE.exec(trimmed) : null;
-  if (bo) {
-    const baseTrips = state.expectingFreshBox ? [] : state.blackBoxTrips;
-    const headline = (bo[2] ?? "").trim();
-    const trip: BlackBoxTripEntry = {
-      timestamp: (bo[1] ?? "").trim(),
-      direction: "out",
-      headline,
-      sealDetail: "",
-      hasNoSeal: headline.toLowerCase().includes("no seal"),
-      ungoverned: false,
-    };
-    return {
-      next: {
-        ...state,
-        blackBoxTrips: [...baseTrips, trip],
-        blackBoxFooter: state.expectingFreshBox ? "" : state.blackBoxFooter,
-        blackBoxNotice: "",
-        expectingFreshBox: false,
-        stream: "none",
-      },
-      changed: true,
-    };
-  }
-  const bi = !indented2 ? BOX_IN_RE.exec(trimmed) : null;
-  if (bi) {
-    const baseTrips = state.expectingFreshBox ? [] : state.blackBoxTrips;
-    const trip: BlackBoxTripEntry = {
-      timestamp: (bi[1] ?? "").trim(),
-      direction: "in",
-      headline: (bi[2] ?? "").trim(),
-      sealDetail: "",
-      hasNoSeal: false,
-      ungoverned: false,
-    };
-    return {
-      next: {
-        ...state,
-        blackBoxTrips: [...baseTrips, trip],
-        blackBoxFooter: state.expectingFreshBox ? "" : state.blackBoxFooter,
-        blackBoxNotice: "",
-        expectingFreshBox: false,
-        stream: "none",
-      },
-      changed: true,
-    };
-  }
-  if (
-    indented2 &&
-    state.stream === "none" &&
-    state.blackBoxTrips.length > 0 &&
-    trimmed.toLowerCase().includes(" · seal ")
-  ) {
-    const lastIdx = state.blackBoxTrips.length - 1;
-    const last = state.blackBoxTrips[lastIdx]!;
-    if (last.direction === "out" && !last.sealDetail) {
-      const copy = state.blackBoxTrips.slice();
-      copy[lastIdx] = {
-        ...last,
-        sealDetail: trimmed,
-        ungoverned: trimmed.toLowerCase().includes("ungoverned"),
-      };
-      return { next: { ...state, blackBoxTrips: copy }, changed: true };
-    }
-  }
-  if (trimmed.startsWith("… and ") && trimmed.toLowerCase().includes("sealed in the box")) {
-    return { next: { ...state, blackBoxFooter: trimmed }, changed: true };
-  }
-  if (trimmed.toLowerCase().includes("in the box could not be read.")) {
-    return {
-      next: {
-        ...state,
-        blackBoxFooter: state.blackBoxFooter ? `${state.blackBoxFooter} ${trimmed}` : trimmed,
       },
       changed: true,
     };

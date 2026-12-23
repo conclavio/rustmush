@@ -52,7 +52,6 @@ function makeApp(destination = "stickney"): GameApp {
       bayReportLines: [],
       coreDeskLines: [],
       accountStandingLines: [],
-      sortieBoardLines: [],
       pilotConditionLines: [],
       modalLog: [],
       logAsk: vi.fn(),
