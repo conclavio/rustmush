@@ -331,6 +331,20 @@ what a login sends, a dozen feeds and 50 packs at the web's pace, with none refu
 **Test:** a new one in `crates/tacsim/tests/cost_lane.rs`, `a_pull_does_not_read_finished_business`: 5,000 finished
 contracts and orders, and a count of the records that each feed reads. It counts reads and not time.
 
+**As built.** The test pulls all seven port feeds, for a captain and for somebody with no business. Rig leases have an
+index by pilot too, debts one by party that has the finished ones last, and the register one of its rigs. `port.network`
+reads none of the records that the test counts, so of that feed it says nothing. These still read more than their
+reader has now:
+
+- *The board of `port.jobs`* reads every contract that Occator is a party to, the finished ones too, for each survey on
+  offer: a finished survey takes the offer off the board, and only the contract says so there.
+- *Staff* act for every organization, so to find the ship that they command takes a walk of the whole register. With
+  5,000 ships in it `port.operations` makes about 19 such walks, `port.trade` four, and the others two at most. The jobs
+  on the board and the reader's own hires each ask for it again. To give them the `Sails` of the frame, the checks of
+  `+haul/accept`, `+escort/accept`, `+passage/offer` and `+sortie/board` would have to take it.
+- *A yard-built rig that is gone* keeps its row, and each pull of `port.operations` goes over all of them. A world has
+  far fewer rigs than ships.
+
 ### 3.3 CL.21 — the sailing plan and the passage (`port.fleet`, `hulls`)
 
 | Field | Who knows it | Note |

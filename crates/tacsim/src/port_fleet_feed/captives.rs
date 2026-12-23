@@ -7,6 +7,7 @@ use smol_str::SmolStr;
 use super::crew_status::{condition_label, place_json};
 use crate::field::crew::{self, CrewLocation, CrewRecord, Gate};
 use crate::port::coop::name_of;
+use crate::port::ship::Sails;
 use crate::port_feed_wire::{NO_CAP, capped, marked};
 
 /// One captive, with what `+ship/release` would do.
@@ -38,13 +39,14 @@ fn captive_json(w: &World, now_ic: i64, record: &CrewRecord) -> Value {
     })
 }
 
-/// The captives of `actor`, by their number. Null for somebody who is held themselves: `+ship/captives`
+/// The captives of the reader, by their number. Null for somebody who is held themselves: `+ship/captives`
 /// refuses them.
-pub(super) fn build_captives_section(w: &World, actor: ObjId, now_ic: i64) -> Value {
+pub(super) fn build_captives_section(w: &World, sails: &Sails, now_ic: i64) -> Value {
+    let actor = sails.actor;
     if crew::refusal(w, actor, Gate::Operate).is_some() {
         return Value::Null;
     }
-    let held = crew::captives_of(w, actor);
+    let held = crew::captives_with(w, actor, sails.helm);
     let list = capped(held, NO_CAP, |record| captive_json(w, now_ic, &record));
     // Nobody can tell whose captive a person with a lost record is.
     marked(list, !crew::unread(w).is_empty())

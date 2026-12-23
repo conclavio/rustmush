@@ -206,7 +206,7 @@ fn build_port_fleet_frame(
         let completed = params.include_completed_passengers.unwrap_or(false);
         build_passengers_json(ctx, w, actor, now_ic, params.hull_id, completed)
     });
-    frame.section("captives", || build_captives_section(w, actor, now_ic));
+    frame.section("captives", || build_captives_section(w, &sails, now_ic));
     frame.section("crew_status", || {
         build_crew_status_section(w, actor, now_ic)
     });

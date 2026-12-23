@@ -195,8 +195,8 @@ fn rental_to_board(
         .module_state::<crate::TacsimStore>()
         .ok_or("Rig leases unavailable.")?;
     let mut rentals = store
-        .tv_leases_of(actor)
-        .filter(|r| r.live() && named.is_none_or(|n| n == r.slot))
+        .tv_leases_live_of(actor)
+        .filter(|r| named.is_none_or(|n| n == r.slot))
         .cloned()
         .collect::<Vec<_>>();
     // Doc 39 cut IN.9 (§4.13): or a rig titled to them (or an org they act for) riding a

@@ -510,7 +510,8 @@ fn open_on_board_in_snapshot(
     sponsor: &PrincipalId,
 ) -> bool {
     let prefix = format!("{}/", offer.id);
-    !snapshot.contracts().any(|c| {
+    // The sponsor is a party to each of these. A finished one counts too, so all of theirs are read.
+    !snapshot.contracts_of(sponsor, true).any(|c| {
         // M15: only a commission issued by or accepted by `sponsor` (Occator) can close/hide an
         // offer on the board; a player's self-accepted 1-party contract naming the fact prefix
         // must never hide Occator's board listings.

@@ -325,11 +325,16 @@ pub fn claimed_store_lots(w: &World) -> std::collections::BTreeSet<LotId> {
 /// the yards. **The seam for doc 39's IN.9**: its `tacsim.owned_hulls` register joins these two
 /// here once it lands, and nothing else in the bay changes.
 fn bay_carriers(w: &World) -> Vec<ObjId> {
-    let Some(store) = w.module_state::<TacsimStore>() else {
-        return Vec::new();
-    };
-    store
-        .port_maps()
+    let commissioned = crate::port::owned::ships(w);
+    // Doc 39 cut IN.9: the commissioned ships after every programme and yard row.
+    listed_carriers(w).chain(commissioned).collect()
+}
+
+/// The programme's hulls and the yards', which the port maps list.
+fn listed_carriers(w: &World) -> impl Iterator<Item = ObjId> + '_ {
+    w.module_state::<TacsimStore>()
+        .into_iter()
+        .flat_map(TacsimStore::port_maps)
         .flat_map(|map| {
             let yard = map
                 .site
@@ -339,9 +344,6 @@ fn bay_carriers(w: &World) -> Vec<ObjId> {
                 .unwrap_or_default();
             map.hulls.iter().chain(yard).map(|row| ObjId(row.hull))
         })
-        // Doc 39 cut IN.9: then the commissioned ships, after every programme and yard row.
-        .chain(crate::port::owned::ships(w))
-        .collect()
 }
 
 /// **The carrier whose vehicle bay is `room`**: the hull the room is in, asked for its bay rooms.
@@ -3059,7 +3061,16 @@ pub(crate) fn stow_candidates(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Op
     let here = facility.port.or_else(|| standing(w, facility.carrier?));
     let home = berth_stands(ctx, actor, &record).ok();
     let home = home.and_then(|()| record.berth?.carrier);
-    let others = bay_carriers(w).into_iter().filter(|carrier| {
+    // A commissioned ship that they have the run of is one that may be theirs, or the one that they
+    // command. The ships there ever were are many more (doc 53c §3.2).
+    let commanded = crate::port::coop::helm_of(w, actor).map(|helm| helm.hull);
+    let mut theirs: BTreeSet<ObjId> = crate::port::owned::ships_in_reach(w, actor)
+        .into_iter()
+        .chain(commanded)
+        .collect();
+    let listed: Vec<ObjId> = listed_carriers(w).collect();
+    theirs.retain(|hull| !listed.contains(hull));
+    let others = listed.into_iter().chain(theirs).filter(|carrier| {
         Some(*carrier) != home
             && Some(*carrier) != facility.carrier
             && here.is_some()

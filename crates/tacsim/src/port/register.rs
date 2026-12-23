@@ -14,6 +14,8 @@ pub(crate) struct Register {
     rows: BTreeMap<ObjId, Held<OwnedHull>>,
     /// Each room of a ship, with the ship.
     rooms: BTreeSet<(u32, ObjId)>,
+    /// Those that are rigs. A world has far fewer of them than of ships.
+    rigs: BTreeSet<ObjId>,
     /// Those whose document does not read.
     dark: BTreeSet<ObjId>,
 }
@@ -33,6 +35,11 @@ impl Register {
             }
         }
         self.rooms.extend(rooms(&held).map(|room| (room, craft)));
+        if held.present().is_some_and(|row| row.rig().is_some()) {
+            self.rigs.insert(craft);
+        } else {
+            self.rigs.remove(&craft);
+        }
         if held.present().is_some() {
             self.dark.remove(&craft);
         } else {
@@ -61,6 +68,11 @@ impl Register {
             .range((room.0, ObjId(0))..=(room.0, ObjId(u32::MAX)))
             .map(|(_, ship)| *ship)
             .next()
+    }
+
+    /// The rigs, in order, those that are gone too.
+    pub(crate) fn rigs(&self) -> impl Iterator<Item = ObjId> + '_ {
+        self.rigs.iter().copied()
     }
 
     /// The craft whose document does not read, in order.
@@ -116,6 +128,10 @@ mod tests {
         let walked = register.iter().filter(|(_, held)| held.present().is_none());
         let walked: Vec<ObjId> = walked.map(|(craft, _)| craft).collect();
         assert_eq!(register.dark().collect::<Vec<_>>(), walked, "{when}");
+        let is_rig = |held: &Held<OwnedHull>| held.present().is_some_and(|row| row.rig().is_some());
+        let walked = register.iter().filter(|(_, held)| is_rig(held));
+        let walked: Vec<ObjId> = walked.map(|(craft, _)| craft).collect();
+        assert_eq!(register.rigs().collect::<Vec<_>>(), walked, "{when}: rigs");
         let mut again = Register::default();
         for (craft, held) in register.iter() {
             again.insert(craft, held.clone());
@@ -129,6 +145,8 @@ mod tests {
         for (when, craft, held) in [
             ("a ship", 5, ship(5, &[50, 51])),
             ("a rig, whose cab is no ship's room", 6, rig(6, 40)),
+            ("a rig that does not read", 6, Held::Unreadable),
+            ("a rig again", 6, rig(6, 40)),
             ("another ship", 4, ship(4, &[41])),
             ("a new bay", 5, ship(5, &[50, 51, 52])),
             ("a room gone", 5, ship(5, &[50, 52])),

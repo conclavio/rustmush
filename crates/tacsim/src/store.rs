@@ -998,15 +998,15 @@ impl TacsimStore {
     /// **Every readable rig lease record of `pilot`** (doc 20 cut SM.3a), in lease
     /// order, any status.
     pub fn tv_leases_of(&self, pilot: ObjId) -> impl Iterator<Item = &crate::port::tv::TvLease> {
-        self.tv_leases
-            .values()
-            .filter_map(move |state| match state {
-                crate::port::tv::TvLeaseState::Present(record) if record.pilot == pilot => {
-                    Some(record)
-                }
-                crate::port::tv::TvLeaseState::Present(_)
-                | crate::port::tv::TvLeaseState::Unreadable { .. } => None,
-            })
+        self.tv_leases.all_of(pilot)
+    }
+
+    /// The rig lease records of `pilot` that are not returned, in lease order.
+    pub(crate) fn tv_leases_live_of(
+        &self,
+        pilot: ObjId,
+    ) -> impl Iterator<Item = &crate::port::tv::TvLease> {
+        self.tv_leases.live_of(pilot)
     }
 
     /// **The newest readable rig lease record on `tv`** (doc 32 cut CF.6c), any status.
@@ -1033,7 +1033,7 @@ impl TacsimStore {
     /// as its pilot, its hull or its TV, so far as its body could be read.
     #[must_use]
     pub fn tv_lease_unreadable_for(&self, who: ObjId) -> bool {
-        self.tv_leases.values().any(|state| match state {
+        self.tv_leases.dark().any(|state| match state {
             crate::port::tv::TvLeaseState::Unreadable { pilot, hull, tv } => {
                 [pilot, hull, tv].iter().any(|obj| **obj == Some(who))
             }

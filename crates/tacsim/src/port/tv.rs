@@ -1295,7 +1295,7 @@ fn escort_check(w: &World, pilot: ObjId, now: i64) -> Result<(), String> {
         crate::port::vehicle::rig_terms(w, tv).is_some_and(|terms| terms.gate == LeaseGate::Escort)
     };
     let bar = WRITE_OFF_BAR_IC_DAYS.saturating_mul(DAY);
-    for record in store.tv_leases_of(pilot) {
+    for record in store.tv_leases.live_or_written_off_of(pilot) {
         if record.status == TvLeaseStatus::Forfeit {
             return Err(ESCORT_FORFEIT.replace("{mark}", &record.mark));
         }
@@ -1542,11 +1542,7 @@ pub(crate) fn hopper_text(kg: u64, capacity_kg: u64) -> String {
 fn live_records(w: &World, actor: ObjId) -> Vec<TvLease> {
     w.module_state::<TacsimStore>()
         .map_or_else(Vec::new, |store| {
-            store
-                .tv_leases_of(actor)
-                .filter(|record| record.live())
-                .cloned()
-                .collect()
+            store.tv_leases_live_of(actor).cloned().collect()
         })
 }
 
@@ -1670,7 +1666,7 @@ fn hull_name(w: &World, hull: ObjId) -> String {
 /// the class word — never an empty name.
 fn dark_line(w: &World, store: &TacsimStore, actor: ObjId, charter_hull: Option<ObjId>) -> String {
     let hull = charter_hull.or_else(|| {
-        store.tv_leases.values().find_map(|state| match state {
+        store.tv_leases.dark().find_map(|state| match state {
             TvLeaseState::Unreadable {
                 pilot: Some(pilot),
                 hull: Some(hull),
@@ -5183,10 +5179,11 @@ pub fn in_shed(w: &World, tv: ObjId) -> bool {
 #[must_use]
 pub fn is_lease_rig(w: &World, tv: ObjId) -> bool {
     w.module_state::<TacsimStore>().is_some_and(|store| {
-        store.tv_leases.values().any(|state| match state {
+        let names_it = |state: &TvLeaseState| match state {
             TvLeaseState::Present(record) => record.tv == tv,
             TvLeaseState::Unreadable { tv: named, .. } => *named == Some(tv),
-        })
+        };
+        store.tv_leases.last_on(tv).is_some() || store.tv_leases.dark().any(names_it)
     })
 }
 

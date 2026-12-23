@@ -429,11 +429,12 @@ pub(super) fn build_rigs_json(
     include_returned: bool,
 ) -> Value {
     let owned = title_views_for(w, actor);
-    let mut leases: Vec<&TvLease> = store
-        .tv_leases_of(actor)
-        .chain(&owned)
-        .filter(|l| include_returned || l.status != TvLeaseStatus::Returned)
-        .collect();
+    let mut leases: Vec<&TvLease> = if include_returned {
+        store.tv_leases_of(actor).collect()
+    } else {
+        store.tv_leases_live_of(actor).collect()
+    };
+    leases.extend(&owned);
     leases.sort_by_key(|l| {
         let rank = match l.status {
             TvLeaseStatus::Active => 0_u8,

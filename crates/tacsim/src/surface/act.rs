@@ -398,7 +398,7 @@ pub struct RigAt {
 }
 
 /// **The actor's rigs** (the brief's 3.3): the actor's live lease records
-/// (`TacsimStore::tv_leases_of`, `live()`) whose hull is the actor's helm hull
+/// (`TacsimStore::tv_leases_live_of`) whose hull is the actor's helm hull
 /// (`crate::port::coop::helm_of`), by slot. **Doc 20 cut SM.12b**: a yard's dispatcher's rigs are
 /// its yard's, as house views (`crate::port::yard::house_rigs`), slot order — it operates them
 /// with no helm.
@@ -423,7 +423,7 @@ pub(crate) fn operator_rigs(w: &World, actor: ObjId) -> Vec<RigAt> {
     };
     let titled = crate::port::owned::title_views_for(w, actor);
     let mut rigs: Vec<RigAt> = store
-        .tv_leases_of(actor)
+        .tv_leases_live_of(actor)
         // Doc 39 cut IN.9 (§4.13): and the titled rigs riding the helm hull, as title views.
         .chain(titled.iter())
         .filter(|record| record.live() && record.hull == helm.hull)
@@ -451,7 +451,7 @@ pub(crate) fn leased_rigs(w: &World, actor: ObjId) -> Vec<RigAt> {
     };
     let titled = crate::port::owned::title_views_for(w, actor);
     let mut rigs: Vec<RigAt> = store
-        .tv_leases_of(actor)
+        .tv_leases_live_of(actor)
         .chain(titled.iter())
         .filter(|record| record.live())
         .map(|record| RigAt {
