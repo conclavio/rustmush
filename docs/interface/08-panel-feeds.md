@@ -8,9 +8,10 @@ follow one set of rules, and this page is that set. The code that keeps it is
 **A sample of each feed** is in `web/src/lib/fixtures/port/`: `port_industry.json`,
 `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json`. Each is the
 engine's answer to a request for every section, by a captain with real business: a work order, a
-passenger, a claimed block, a leased rig, accounts, a debt, a relay grant, an order in flight and one
-to obey. A test holds the keys and the kinds of value in each file to the frame that the server sends
-today, so write a decoder against them. It is `port_feed_samples_match_the_live_frames` in
+passenger, a claimed block, a leased rig, accounts, a debt, a lot for sale and two purchases, a relay
+grant, an order in flight and one to obey. A test holds the keys and the kinds of value in each file
+to the frame that the server sends today, so write a decoder against them. It is
+`port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
 What that captain has none of is in six more files, each with only the sections it is about:

@@ -373,6 +373,40 @@ async fn port_feed_gates_match_the_commands() {
         house["net_unit_minor"], house["unit_price_minor"],
         "{house}"
     );
+    // At the price of a house's bid a person's is worth less to the seller, and is a row of its own.
+    let bids = |rig: &mut Rig| -> Vec<(i64, i64)> {
+        let book = finance(rig, stranger, &["order_depth"]);
+        let rows = rows(&book, "order_depth").iter();
+        let parts = rows.clone().find(|row| row["good"] == "industrial_parts");
+        let bids = parts.and_then(|row| row["bids"]["rows"].as_array().cloned());
+        let of = |row: &Value, key: &str| row[key].as_i64().expect("money");
+        bids.iter()
+            .flatten()
+            .map(|row| (of(row, "unit_price_minor"), of(row, "net_unit_minor")))
+            .collect()
+    };
+    let houses = bids(&mut rig);
+    let (price, net) = houses[0];
+    assert_eq!(price, net, "a house takes nothing off");
+    let bid = format!(
+        "+market/bid tacsim:industrial_parts qty=1 price={price} into={}",
+        locker.0
+    );
+    let out = run(&mut rig.tw, buyer, &bid);
+    assert!(out.contains(" is held from your account."), "{out}");
+    land(&mut rig);
+    let both_bids = bids(&mut rig);
+    assert_eq!(both_bids[..2], [(price, net), (price, price * 96 / 100)]);
+    assert_eq!(both_bids.len(), houses.len() + 1);
+    let seen = agree(&mut rig, buyer);
+    let parts = rows(&seen, "my_listings").iter();
+    let parts = parts.clone().find(|row| row["good"] == "industrial_parts");
+    let _ = press(
+        &mut rig,
+        buyer,
+        &parts.expect("the bid").clone(),
+        "withdraw",
+    );
     // What a sale of ten into it pays is no less than that.
     let store = locker_vault(&rig, seller).expect("the locker");
     seed_pool(&mut rig, store, "metals", 10, LotId(0xe283));
