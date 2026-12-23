@@ -1824,11 +1824,19 @@ recipes, relays, regions, outer bodies, raiders, scenarios and pickets. The raw 
 `sky/golden.json` is written by scripts.
 
 - **An arena that ships is built from its draft.** A test compares `arenas/<id>.json` with what
-  `ground-pack build` makes of `ground/<id>.draft.json`. So an edit of the arena's file alone fails in a pull request. The
-  studio says so, and its Export Draft writes the draft with the same edit. **Gap:** the workspace does not carry drafts,
-  so the author puts that file into the checkout by hand.
+  `ground-pack build` makes of `ground/<id>.draft.json`. So an edit of the arena's file alone fails in a pull request.
+  The studio says what the pull request needs:
+  - Winter Valley: the draft with the same edit, which Export Draft writes. **Gap:** the workspace does not carry drafts,
+    so the author puts that file into the checkout by hand.
+  - Proving Ground and Mars Canyon: a change of the generator in `crates/tacsim/src/ground.rs`. Another test holds
+    their drafts to what it writes, so an edited draft fails too.
 - **A design goes to the registry, any other unit to the studio's shelf.** Publish does the first when the id starts with
-  `tacsim.unit.design.`. It checks the look first, because the registry keeps a look as it is sent.
+  `tacsim.unit.design.` and the server does not ship that design yet. The picture module checks the look against its units
+  first, because the registry keeps a look for good as it is sent.
+- **A design has one digest, in its file and in the registry** (D-31-8). Check & Sign gives it the `requires` that the
+  registry's own check does. It refuses another text of a version that this world has published. Two texts of one version
+  would stop the next boot after the file is merged.
+- **The draft that the Unit Designer kept in a browser** is staged as the two files of a design, when the studio opens.
 - **Unity** keeps its own editors. Its half of this unit is still open.
 
 ### 7.2 Waves and chains

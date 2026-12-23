@@ -100,8 +100,8 @@
 >   - **Stored for the next build.** A rules pack or any other table is kept in memory, where only the
 >     studio reads it. The running game keeps the definitions that it booted with. Commit the file.
 >   - **Refused.** The game cannot load the document, and nothing was published.
->   - A unit design (`tacsim.unit.design.*`) is no pack of the studio. Publish sends it with its look to the
->     world's registry (D-31-9), and the game fields it **after the next restart**, without a new build.
+>   - A unit design (`tacsim.unit.design.*`) is no pack of the studio until it is merged. Publish sends it with its
+>     look to the world's registry (D-31-9), and the game fields it **after the next restart**, without a new build.
 > - **Check refuses what Publish cannot apply (Q-53-20).** It runs the same loaders and the station
 >   checks of `@atlas/pack` before anything is written.
 >   - A fault that the world's own copy already has does not count against the new text.
