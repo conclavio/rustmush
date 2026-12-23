@@ -1391,6 +1391,16 @@ namespace TacSim.World
         /// </summary>
         public IEnumerable<HoldCargoLot> DeskStock => IsShipDockedHere ? HoldStock : LockerStock;
 
+        /// <summary>
+        /// The units that one sale into <paramref name="bid"/> can take from the <see cref="DeskStock"/>:
+        /// never a sealed lot, and one part at a time. Null when the server refuses every sale, for a port
+        /// house takes no goods from a locker, and with no ship here a player's own bid needs an open one.
+        /// </summary>
+        public int? SellableInto(MarketListingRow bid) =>
+            IsShipDockedHere || (bid.IsPersonal && PortLockerOpen)
+                ? UnitsOf(DeskStock, !string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName, lot => lot.SellableQuantity)
+                : (int?)null;
+
         public IEnumerable<HoldCargoLot> HoldStock
         {
             get
@@ -1440,11 +1450,12 @@ namespace TacSim.World
         /// Wave 172: Matches held non-consumable cargo lots against funded Port Bids at the current
         /// venue so arriving traders get a 1-click `[SELL CARGO]` payday strip without hunting the
         /// Wanted/Bids filter. Picks the highest-paying funded bid per held good, sorted by largest gross.
+        /// None while the ship is not docked at this port: a sale cannot take from its hold.
         /// </summary>
         public List<SellableCargoOffer> ComputeSellableCargoOffers()
         {
             var results = new List<SellableCargoOffer>();
-            if (CargoLots == null || CargoLots.Count == 0 || Listings == null || Listings.Count == 0)
+            if (!IsShipDockedHere || CargoLots == null || CargoLots.Count == 0 || Listings == null || Listings.Count == 0)
                 return results;
 
             var heldBySlug = new Dictionary<string, (int Held, int Sellable)>(StringComparer.Ordinal);
@@ -7550,10 +7561,8 @@ namespace TacSim.World
             {
                 var r = assay.Reserves[i];
                 if (r.Tonnes <= 0 || string.IsNullOrEmpty(r.GoodId)) continue;
-                if (TryGetBestBulletinBid(r.GoodId, out var q) && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0)
-                {
-                    totalMinor += (long)r.Tonnes * q.BestBidMinor.Value;
-                }
+                if (TryGetBestBulletinBid(r.GoodId, out var q, qty: r.Tonnes))
+                    totalMinor += new PricedUnits(q.BestBidMinor.Value, q.BidQuantity).Worth(r.Tonnes);
             }
             return totalMinor;
         }

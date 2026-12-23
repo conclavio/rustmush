@@ -16846,6 +16846,22 @@ namespace TacSim.UI
             return raw;
         }
 
+        /// <summary>One port's price for a good, and the units that trade at it.</summary>
+        private sealed class SpreadSide
+        {
+            public readonly string PortId;
+            public readonly string PortName;
+            public readonly PricedUnits Price;
+
+            public SpreadSide(PortBulletinQuote quote, long? unitMinor, int quantity)
+            {
+                PortId = NormalizeSpreadPortKey(quote.PortId, quote.PortName);
+                PortName = !string.IsNullOrWhiteSpace(quote.PortName) ? quote.PortName.Trim()
+                    : !string.IsNullOrWhiteSpace(quote.PortId) ? quote.PortId.Trim() : PortId;
+                Price = new PricedUnits(unitMinor ?? 0L, quantity);
+            }
+        }
+
         public static CommoditySpreadMatrixPlan BuildCommoditySpreadMatrixAdvisor(TacSimTradeAndShipState trade)
         {
             var plan = new CommoditySpreadMatrixPlan();
@@ -16864,82 +16880,60 @@ namespace TacSim.UI
                     if (slug.StartsWith("tacsim:", StringComparison.Ordinal)) slug = slug.Substring(7);
                     if (string.IsNullOrEmpty(slug)) continue;
 
-                    string cheapAskPortId = string.Empty;
-                    string cheapAskPortName = string.Empty;
-                    long? cheapAskMinor = null;
-                    int cheapAskQty = 0;
-
-                    for (int i = 0; i < quotes.Count; i++)
-                    {
-                        var q = quotes[i];
-                        if (!q.BestAskMinor.HasValue || q.BestAskMinor.Value <= 0L) continue;
-                        if (!cheapAskMinor.HasValue || q.BestAskMinor.Value < cheapAskMinor.Value)
-                        {
-                            cheapAskMinor = q.BestAskMinor.Value;
-                            cheapAskPortId = NormalizeSpreadPortKey(q.PortId, q.PortName);
-                            cheapAskPortName = !string.IsNullOrWhiteSpace(q.PortName) ? q.PortName.Trim() : (!string.IsNullOrWhiteSpace(q.PortId) ? q.PortId.Trim() : cheapAskPortId);
-                            cheapAskQty = Math.Max(0, q.AskQuantity);
-                        }
-                    }
-
-                    string bestBidPortId = string.Empty;
-                    string bestBidPortName = string.Empty;
-                    long? bestBidMinor = null;
-                    int bestBidQty = 0;
-
-                    for (int i = 0; i < quotes.Count; i++)
-                    {
-                        var q = quotes[i];
-                        if (!q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
-                        string pid = NormalizeSpreadPortKey(q.PortId, q.PortName);
-                        if (!string.IsNullOrEmpty(cheapAskPortId) && string.Equals(pid, cheapAskPortId, StringComparison.OrdinalIgnoreCase) && quotes.Count > 1)
-                            continue;
-                        if (!bestBidMinor.HasValue || q.BestBidMinor.Value > bestBidMinor.Value)
-                        {
-                            bestBidMinor = q.BestBidMinor.Value;
-                            bestBidPortId = pid;
-                            bestBidPortName = !string.IsNullOrWhiteSpace(q.PortName) ? q.PortName.Trim() : (!string.IsNullOrWhiteSpace(q.PortId) ? q.PortId.Trim() : bestBidPortId);
-                            bestBidQty = Math.Max(0, q.BidQuantity);
-                        }
-                    }
-                    if (!bestBidMinor.HasValue)
-                    {
-                        for (int i = 0; i < quotes.Count; i++)
-                        {
-                            var q = quotes[i];
-                            if (!q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
-                            if (!bestBidMinor.HasValue || q.BestBidMinor.Value > bestBidMinor.Value)
-                            {
-                                bestBidMinor = q.BestBidMinor.Value;
-                                bestBidPortId = NormalizeSpreadPortKey(q.PortId, q.PortName);
-                                bestBidPortName = !string.IsNullOrWhiteSpace(q.PortName) ? q.PortName.Trim() : (!string.IsNullOrWhiteSpace(q.PortId) ? q.PortId.Trim() : bestBidPortId);
-                                bestBidQty = Math.Max(0, q.BidQuantity);
-                            }
-                        }
-                    }
-
                     int unitVolL = GoodPackedVolumeLitersPerTonne.TryGetValue(slug, out int v) ? v : 1000;
                     int byMass = Math.Max(1, (int)(cargoMaxKg / 1000L));
                     int byVol = Math.Max(1, (int)(cargoMaxL / Math.Max(1, unitVolL)));
                     int maxHoldUnits = Math.Max(1, Math.Min(byMass, byVol));
 
-                    bool distinctPorts = !string.IsNullOrEmpty(cheapAskPortId) &&
-                                         !string.IsNullOrEmpty(bestBidPortId) &&
-                                         !string.Equals(cheapAskPortId, bestBidPortId, StringComparison.OrdinalIgnoreCase);
-                    long unitSpread = (distinctPorts && cheapAskMinor.HasValue && bestBidMinor.HasValue)
-                        ? bestBidMinor.Value - cheapAskMinor.Value
-                        : 0L;
-                    int spreadPct = (unitSpread > 0L && cheapAskMinor.HasValue && cheapAskMinor.Value > 0L)
-                        ? TacSimTradeAndShipState.RoundHalfUpInt((unitSpread * 100.0) / cheapAskMinor.Value)
+                    var asks = new List<SpreadSide>(quotes.Count);
+                    var bids = new List<SpreadSide>(quotes.Count);
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var askSide = new SpreadSide(quotes[i], quotes[i].BestAskMinor, quotes[i].AskQuantity);
+                        if (askSide.Price.Worth(1) > 0L) asks.Add(askSide);
+                        var bidSide = new SpreadSide(quotes[i], quotes[i].BestBidMinor, quotes[i].BidQuantity);
+                        if (bidSide.Price.Worth(1) > 0L) bids.Add(bidSide);
+                    }
+
+                    // With no profit to make, the cheapest ask stands beside the highest bid of another port.
+                    SpreadSide ask = null;
+                    foreach (var side in asks)
+                        if (ask == null || side.Price.UnitMinor < ask.Price.UnitMinor) ask = side;
+                    SpreadSide bid = null;
+                    foreach (var side in bids)
+                    {
+                        bool elsewhere = side.PortId != ask?.PortId;
+                        bool bidElsewhere = bid != null && bid.PortId != ask?.PortId;
+                        if (bid == null || (elsewhere == bidElsewhere ? side.Price.UnitMinor > bid.Price.UnitMinor : elsewhere)) bid = side;
+                    }
+
+                    // Else by what the load earns: one good price for a unit or two never hides the port for the rest.
+                    long Earned(SpreadSide buy, SpreadSide sell) =>
+                        buy == null || sell == null || buy.PortId.Length == 0 || sell.PortId.Length == 0 || buy.PortId == sell.PortId
+                            ? 0L
+                            : (sell.Price.UnitMinor - buy.Price.UnitMinor) *
+                              Math.Min(maxHoldUnits, Math.Min(buy.Price.Quantity, sell.Price.Quantity));
+                    long execProfit = Math.Max(0L, Earned(ask, bid));
+                    foreach (var buy in asks)
+                    {
+                        foreach (var sell in bids)
+                        {
+                            long earned = Earned(buy, sell);
+                            if (earned <= execProfit) continue;
+                            execProfit = earned;
+                            ask = buy;
+                            bid = sell;
+                        }
+                    }
+
+                    bool distinctPorts = !string.IsNullOrEmpty(ask?.PortId) && !string.IsNullOrEmpty(bid?.PortId) && ask.PortId != bid.PortId;
+                    long unitSpread = distinctPorts ? bid.Price.UnitMinor - ask.Price.UnitMinor : 0L;
+                    int spreadPct = unitSpread > 0L
+                        ? TacSimTradeAndShipState.RoundHalfUpInt((unitSpread * 100.0) / ask.Price.UnitMinor)
                         : 0;
-
-                    int execUnits = maxHoldUnits;
-                    if (cheapAskQty > 0) execUnits = Math.Min(execUnits, cheapAskQty);
-                    if (bestBidQty > 0) execUnits = Math.Min(execUnits, bestBidQty);
-                    execUnits = Math.Max(0, execUnits);
-
-                    long fullProfit = unitSpread > 0L ? unitSpread * maxHoldUnits : 0L;
-                    long execProfit = unitSpread > 0L ? unitSpread * execUnits : 0L;
+                    int execUnits = Math.Min(maxHoldUnits, Math.Min(ask?.Price.Quantity ?? maxHoldUnits, bid?.Price.Quantity ?? maxHoldUnits));
+                    string PlanTo(SpreadSide side) =>
+                        side != null && CorridorVenueWordSet.Contains(side.PortId) ? $"+ship/plan {side.PortId}" : string.Empty;
 
                     var roleInfo = ClassifyCommoditySpreadRole(slug);
                     plan.Rows.Add(new CommoditySpreadMatrixRow
@@ -16948,22 +16942,22 @@ namespace TacSim.UI
                         Role = roleInfo.Role,
                         RoleLabel = roleInfo.Label,
                         PortCount = quotes.Count,
-                        CheapestAskPortId = cheapAskPortId,
-                        CheapestAskPortName = cheapAskPortName,
-                        CheapestAskMinor = cheapAskMinor,
-                        CheapestAskQty = cheapAskQty,
-                        BestBidPortId = bestBidPortId,
-                        BestBidPortName = bestBidPortName,
-                        BestBidMinor = bestBidMinor,
-                        BestBidQty = bestBidQty,
+                        CheapestAskPortId = ask?.PortId ?? string.Empty,
+                        CheapestAskPortName = ask?.PortName ?? string.Empty,
+                        CheapestAskMinor = ask?.Price.UnitMinor,
+                        CheapestAskQty = ask?.Price.Quantity ?? 0,
+                        BestBidPortId = bid?.PortId ?? string.Empty,
+                        BestBidPortName = bid?.PortName ?? string.Empty,
+                        BestBidMinor = bid?.Price.UnitMinor,
+                        BestBidQty = bid?.Price.Quantity ?? 0,
                         UnitSpreadMinor = unitSpread,
                         SpreadPct = spreadPct,
                         MaxHoldUnits = maxHoldUnits,
                         ExecutableUnits = execUnits,
-                        EstFullHoldProfitMinor = fullProfit,
+                        EstFullHoldProfitMinor = Math.Max(0L, unitSpread) * maxHoldUnits,
                         EstExecutableProfitMinor = execProfit,
-                        PlotSourceCommand = (!string.IsNullOrEmpty(cheapAskPortId) && CorridorVenueWordSet.Contains(cheapAskPortId)) ? $"+ship/plan {cheapAskPortId}" : string.Empty,
-                        PlotSellCommand = (!string.IsNullOrEmpty(bestBidPortId) && CorridorVenueWordSet.Contains(bestBidPortId)) ? $"+ship/plan {bestBidPortId}" : string.Empty,
+                        PlotSourceCommand = PlanTo(ask),
+                        PlotSellCommand = PlanTo(bid),
                         DepthCommand = $"+market/depth tacsim:{slug}"
                     });
                 }

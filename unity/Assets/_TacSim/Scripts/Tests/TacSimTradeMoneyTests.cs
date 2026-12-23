@@ -179,10 +179,34 @@ namespace TacSim.Tests
             Assert.AreEqual(("stickney", lane.LotTonnes * 31000L), (lane.DestPortId, lane.LotProfitMinor));
             Assert.IsTrue(TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(lanes).Rows.Where(r => r.BestOreSlug == "metal_ore").All(r => r.FullHoldGrossMinor > 77000L));
 
+            // The same for the spread matrix, and one cheap unit on offer hides no port either.
+            const string cheap = @"{ ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""luna"", ""best_ask_minor"": 100, ""best_ask_qty"": 1 }";
+            var matrix = TacSimEconomyParsers.BuildCommoditySpreadMatrixAdvisor(Trade(bulletins: $@"""structural_alloys"": [{cheap}, {ask}, {bids}]")).Rows.Single();
+            Assert.AreEqual(("ceres", "stickney", 90), (matrix.CheapestAskPortId, matrix.BestBidPortId, matrix.ExecutableUnits));
+            Assert.AreEqual((90 * 31000L, "+ship/plan stickney"), (matrix.EstExecutableProfitMinor, matrix.PlotSellCommand));
+
             // Stickney pays 60 cr for 20 t of carbon ore, and Ligeia Terminal 55 cr for 120 t.
             var real = Apply(ServerFrame());
+            CommoditySpreadMatrixRow Alloys() =>
+                TacSimEconomyParsers.BuildCommoditySpreadMatrixAdvisor(real).Rows.Single(r => r.GoodSlug == "structural_alloys");
+            Assert.AreEqual(("luna", "titan", 100), (Alloys().CheapestAskPortId, Alloys().BestBidPortId, Alloys().ExecutableUnits));
+            real.BulletinByGood["structural_alloys"].Single(q => q.PortId == "titan").BidQuantity = 2;
+            Assert.AreEqual(("luna", "ceres", 100), (Alloys().CheapestAskPortId, Alloys().BestBidPortId, Alloys().ExecutableUnits));
             Assert.IsTrue(real.TryResolveWashFamilyOreMarket("carbon", out var carbon));
             Assert.AreEqual(("Ligeia Terminal", 100 * 5500L), (carbon.BestPortLabel, carbon.EstFullHoldMinor));
+        }
+
+        [Test]
+        public void AnOrbitalRockIsWorthNoMoreOreThanAPortWants()
+        {
+            var real = Apply(ServerFrame());
+            var rock = new TacSimTradeAndShipState.OrbitalRockAssayRecord();
+            foreach (var (good, tonnes) in new[] { ("strategic_ore", 40), ("carbon_ore", 100), ("gravel", 9) })
+                rock.Reserves.Add(new TacSimTradeAndShipState.OrbitalRockReserveEntry { GoodId = good, Tonnes = tonnes });
+            // Stickney wants 12 t of strategic ore at 700 cr, and Ligeia Terminal pays 55 cr for 120 t of carbon ore.
+            Assert.AreEqual(12 * 70000L + 100 * 5500L, real.EvaluateOrbitalRockReserveValueMinor(rock));
+            real.BulletinByGood["strategic_ore"].Add(new PortBulletinQuote { PortId = "luna", BestBidMinor = 500000L, BidQuantity = 1 });
+            Assert.AreEqual(12 * 70000L + 100 * 5500L, real.EvaluateOrbitalRockReserveValueMinor(rock));
         }
 
         [Test]
@@ -248,6 +272,58 @@ namespace TacSim.Tests
             Assert.AreEqual("+market/sell 14=1", Liquidation(parts).SellLocalCommand);
             offer = parts.ComputeSellableCargoOffers()[0];
             Assert.AreEqual((1, false), (offer.SellQuantity, offer.SellAll));
+        }
+
+        /// <summary>The main button of a bid's card, or null when it can not be pressed, and how many sell buttons metals has in the hold.</summary>
+        private (string Sell, string Off, int InHold) Desk(TacSimTradeAndShipState trade, out TacSimHudController hud)
+        {
+            if (_root != null) Object.DestroyImmediate(_root);
+            hud = Hud(trade, new List<string>());
+            hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: false);
+            hud.SetListingMaxQuantityForTests(134);
+            var button = hud.ListingsScrollRectForTests.content.Find("Listing_134").GetComponentInChildren<UnityEngine.UI.Button>(true);
+            string label = button.GetComponentInChildren<UnityEngine.UI.Text>(true).text.Replace("\n", " ");
+            int inHold = _root.GetComponentsInChildren<Transform>(true).Single(t => t.name == "VendorHold_metals")
+                .GetComponentsInChildren<UnityEngine.UI.Button>(true).Count(b => b.gameObject.activeSelf);
+            return button.interactable ? (label, null, inHold) : (null, label, inHold);
+        }
+
+        [Test]
+        public void TheExchangeDeskSellsFromAHoldThatIsHereElseFromTheLockerToAPlayer()
+        {
+            string hold = Lot("metals", 40, 40);
+            string locker = Lot("metals", 5, 5);
+            string house = Listing(134, "bid", "metals", 90, 20000);
+            string player = Listing(134, "bid", "metals", 90, 20000, personal: true);
+
+            Assert.AreEqual(("SELL 40 (+8000cr)", (string)null, 2), Desk(Trade(hold: hold, locker: locker, listings: house), out var hud));
+            Assert.IsTrue(hud.IsExchangeSellCargoVisible);
+
+            foreach (string away in new[] { UnderWay, AtStickney })
+            {
+                // A port house takes goods from no locker, so nothing is for sale.
+                Assert.AreEqual(((string)null, "NO SHIP HERE", 0), Desk(Trade(hold: hold, locker: locker, listings: house, docked: away), out hud));
+                Assert.IsFalse(hud.IsExchangeSellCargoVisible);
+
+                // A player's own bid takes what the open locker holds, and nothing from a closed one.
+                Assert.AreEqual(("SELL 5 (+1000cr)", (string)null, 0), Desk(Trade(hold: hold, locker: locker, listings: player, docked: away), out hud));
+                Assert.IsFalse(hud.IsExchangeSellCargoVisible);
+                Assert.AreEqual(((string)null, "NO SHIP HERE", 0), Desk(Trade(hold: hold, lockerOpen: false, listings: player, docked: away), out hud));
+            }
+        }
+
+        [Test]
+        public void TheExchangeDeskIsDrawnAgainWhenTheShipDocksElsewhere()
+        {
+            var trade = Apply(ServerFrame());
+            var hud = Hud(trade, new List<string>());
+            hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: false);
+            UnityEngine.UI.Button Bid() =>
+                hud.ListingsScrollRectForTests.content.Find("Listing_18").GetComponentInChildren<UnityEngine.UI.Button>(true);
+            Assert.IsTrue(Bid().interactable);
+            trade.ApplyPortTradeFeed(JsonNode.Parse(ServerFrame().Replace(@"""port"": ""ceres_port""", @"""port"": ""stickney_port""")));
+            Assert.IsFalse(trade.IsShipDockedHere);
+            Assert.IsFalse(Bid().interactable);
         }
 
         [Test]

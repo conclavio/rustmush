@@ -8650,6 +8650,9 @@ namespace TacSim.UI
                 sb.Append("|H:").Append(lot.GoodId).Append('=').Append(lot.Quantity)
                   .Append(':').Append(lot.UnitCostMinor ?? -1L);
             }
+            sb.Append(_boundTradeState.IsShipDockedHere ? "|HERE" : "|AWAY");
+            foreach (var lot in _boundTradeState.DeskStock)
+                if (lot != null) sb.Append("|D:").Append(lot.GoodId).Append('=').Append(lot.SellableQuantity);
             ResolveExchangeRouteNeeds(out string sigDestCode, out _, out int sigNeedFuel, out int sigNeedStores);
             sb.Append("|RT:").Append(sigDestCode).Append(':').Append(sigNeedFuel).Append(':').Append(sigNeedStores);
             if (QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var qNeed, out var qAllNeeds))
@@ -8747,15 +8750,8 @@ namespace TacSim.UI
                 }
                 return Mathf.Max(1, maxUnits);
             }
-            return Mathf.Max(1, Mathf.Min(SellableFromHold(row), row.Quantity));
+            return Mathf.Max(1, Mathf.Min(_boundTradeState.SellableInto(row) ?? 0, row.Quantity));
         }
-
-        /// <summary>What one sale into a bid can take from the hold: never a sealed lot, and one part at a time.</summary>
-        private int SellableFromHold(MarketListingRow bid) =>
-            TacSimTradeAndShipState.UnitsOf(
-                _boundTradeState.HoldStock,
-                !string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName,
-                lot => lot.SellableQuantity);
 
         private PooledListingCard GetOrCreatePooledListingCard(int index)
         {
@@ -8978,7 +8974,7 @@ namespace TacSim.UI
                 if (sumSb.Length > 0) sumSb.Append(", ");
                 sumSb.Append(lot.GoodId).Append('=').Append(lot.Quantity);
 
-                if (matchingBid != null && !lot.IsSupply && lot.SellableQuantity > 0)
+                if (matchingBid != null && _boundTradeState.IsShipDockedHere && !lot.IsSupply && lot.SellableQuantity > 0)
                 {
                     SetRect(slot.InfoText.rectTransform, Vector2.zero, Vector2.one, new Vector2(48f, 2f), new Vector2(-104f, -2f));
                     slot.SellOneButton.gameObject.SetActive(true);
@@ -9248,14 +9244,14 @@ namespace TacSim.UI
                     }
                     if (showRefitJump && _exchangeSailJumpBtnLbl != null)
                         _exchangeSailJumpBtnLbl.text = "WORKS & REFIT";
-                    if (!refitReadiness.Ready && _boundTradeState != null && _exchangeRefitClearBtn != null)
+                    if (!refitReadiness.Ready && _boundTradeState != null && _boundTradeState.IsShipDockedHere && _exchangeRefitClearBtn != null)
                     {
                         for (int bIdx = 0; bIdx < _boundTradeState.Listings.Count; bIdx++)
                         {
                             var cand = _boundTradeState.Listings[bIdx];
                             if (!IsRefitClearBid(cand, refitReadiness) || !cand.IsFunded || cand.Quantity <= 0)
                                 continue;
-                            int sellQty = Mathf.Min(SellableFromHold(cand), cand.Quantity);
+                            int sellQty = Mathf.Min(_boundTradeState.SellableInto(cand) ?? 0, cand.Quantity);
                             if (sellQty <= 0) continue;
                             _exchangeRefitClearRow = cand;
                             _exchangeRefitClearQty = sellQty;
@@ -10122,8 +10118,9 @@ namespace TacSim.UI
                         }
                     }
                 }
-                else if (ownedQty > 0)
+                else if (ownedQty > 0 && _boundTradeState.IsShipDockedHere)
                 {
+                    // The cost is the hold's, so a sale from the locker shows no profit.
                     int previewSellQty = sellAll ? maxSellQty : sellQty;
                     if (_boundTradeState.TryComputeBidProfitPreview(row, previewSellQty, out long grossMinor, out long netProfitMinor, out string costSrc, out bool hasBasis))
                     {
@@ -10176,9 +10173,11 @@ namespace TacSim.UI
                     if (slot.QtyStepText != null)
                         slot.QtyStepText.text = sellAll ? "ALL" : sellQty.ToString();
                     string revSuffix = string.Empty;
+                    int? sellable = _boundTradeState.SellableInto(row);
+                    bool canSell = row.IsFunded && sellable.HasValue;
                     if (unitMinor > 0)
                     {
-                        if (sellAll && ownedQty > 0)
+                        if (sellAll && sellable > 0)
                         {
                             revSuffix = $"\n(+{(unitMinor * (long)maxSellQty / 100.0):0}cr)";
                         }
@@ -10187,12 +10186,12 @@ namespace TacSim.UI
                             revSuffix = $"\n(+{(unitMinor * (long)sellQty / 100.0):0}cr)";
                         }
                     }
-                    string btnLbl = !row.IsFunded ? "UNFUNDED" : (sellAll ? $"SELL ALL{revSuffix}" : $"SELL {sellQty}{revSuffix}");
+                    string btnLbl = !row.IsFunded ? "UNFUNDED" : !canSell ? "NO SHIP HERE" : (sellAll ? $"SELL ALL{revSuffix}" : $"SELL {sellQty}{revSuffix}");
                     var capturedRow = row;
                     slot.ActionButtonLabel.text = btnLbl;
-                    ApplyButtonNormalColor(slot.ActionButton, row.IsFunded ? new Color(0.56f, 0.36f, 0.12f) : new Color(0.25f, 0.25f, 0.28f));
-                    slot.ActionButton.interactable = row.IsFunded;
-                    slot.OnActionClick = row.IsFunded
+                    ApplyButtonNormalColor(slot.ActionButton, canSell ? new Color(0.56f, 0.36f, 0.12f) : new Color(0.25f, 0.25f, 0.28f));
+                    slot.ActionButton.interactable = canSell;
+                    slot.OnActionClick = canSell
                         ? (Action)(() => OnMarketSellRequested?.Invoke(capturedRow, sellQty, sellAll))
                         : null;
                 }

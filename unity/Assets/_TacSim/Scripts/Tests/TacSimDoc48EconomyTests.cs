@@ -3722,7 +3722,7 @@ namespace TacSim.Tests
                         }
                     },
                     ""ship"": {
-                        ""hull_id"": ""#970"", ""hull_name"": ""Freeport Merchant"", ""docked"": true,
+                        ""hull_id"": ""#970"", ""hull_name"": ""Freeport Merchant"", ""docked"": true, ""port"": ""ceres_port"",
                         ""stowage"": {
                             ""cargo_kg"": 30000, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
