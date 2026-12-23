@@ -38,6 +38,7 @@ import {
 } from "./station-detail-audit";
 import {
   analyzeStationPortAccessReadiness,
+  missingPortRooms,
   optimizeStationPortAccess,
   type StationPortAccessReadinessReport,
 } from "./station-port-binding-audit";
@@ -228,7 +229,7 @@ function resolveNextPriorityAction(
     return "Repair station layout schema and portal geometry errors";
   }
   if (has("PORT_BINDING_ERROR")) {
-    return "Mend the port bindings. A port room that is not here is yours to add";
+    return "Mend the port bindings. A port room that is not here has its own Add button";
   }
   if (has("UNREACHABLE_ROOMS")) {
     return "Bridge unreachable rooms back into the walkable station graph";
@@ -488,9 +489,7 @@ export function analyzeStationReleaseGate(
         catalog,
       ),
     );
-    const missingRooms = portAccess.audit.findings
-      .filter((f) => f.code === "MISSING_BERTH_GALLERY_ROOM" || f.code === "MISSING_PORT_ROLE_ROOM")
-      .map((f) => f.roomId);
+    const missingRooms = missingPortRooms(portAccess.audit).map((f) => f.roomId);
     if (portErrorCount > 0) {
       const firstErr = portAccess.audit.findings.find((f) => f.severity === "error");
       findings.push({
@@ -503,7 +502,7 @@ export function analyzeStationReleaseGate(
         message:
           `${portErrorCount} port binding/berth access error(s) for "${portAccess.audit.matchedPortId}".` +
           (missingRooms.length > 0
-            ? ` Not in this station, and yours to add: ${[...new Set(missingRooms)].join(", ")}.`
+            ? ` Not in this station, and yours to add: ${missingRooms.join(", ")}.`
             : ""),
       });
     }

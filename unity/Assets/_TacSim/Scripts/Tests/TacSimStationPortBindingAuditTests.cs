@@ -1,7 +1,10 @@
+using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
@@ -140,6 +143,44 @@ namespace TacSim.Tests
             TacSimStationPortBindingAuditModel.OptimizePortAccess(
                 noGallery, TacSimStationLayoutModel.ParseBlueprint(noGallery), cat, out var kept);
             Assert.AreEqual(0, kept.TotalFixes);
+        }
+
+        [Test]
+        public void TheViewAddsAPortRoomUnderTheIdThatThePortNames()
+        {
+            // Add Room would call it room.room_1. This button gives it the id that the port names (B-055).
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": { ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 1, ""name"": ""Public"", ""z_offset_m"": 6, ""height_m"": 4 }] } } }
+            }");
+            var cat = MakeCatalog();
+            cat.Ports[0].Rooms["registry"] = "neighborhood.phobos.room.p05_registry";
+            var host = new GameObject("PortRoomHost");
+            try
+            {
+                var view = new TacSimStationLayoutView(host.transform, null, (next, _) => doc = next, null);
+                var button = host.GetComponentsInChildren<Button>(true).Single(b => b.name == "Btn_Add port room");
+                Assert.IsFalse(button.gameObject.activeSelf);
+                var added = new List<string>();
+                view.Refresh(doc, cat);
+                while (button.gameObject.activeSelf && added.Count < 9)
+                {
+                    added.Add(button.GetComponentInChildren<Text>(true).text);
+                    button.onClick.Invoke();
+                    view.Refresh(doc, cat);
+                }
+                Assert.AreEqual("Add room.c01_berth_gallery, Add room.c03_arrivals, Add room.c07_exchange, Add room.c15_maintenance", string.Join(", ", added));
+                Assert.AreEqual(
+                    "room.c01_berth_gallery, room.c03_arrivals, room.c07_exchange, room.c15_maintenance",
+                    string.Join(", ", TacSimStationLayoutModel.ParseBlueprint(doc).Rooms.Select(r => r.Id).OrderBy(id => id)));
+                // The room of another pack is that pack's to add.
+                Assert.AreEqual("neighborhood.phobos.room.p05_registry",
+                    view.LastPortBindingReport.Findings.Single(f => f.Code == "MISSING_PORT_ROLE_ROOM").RoomId);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
 
         [Test]

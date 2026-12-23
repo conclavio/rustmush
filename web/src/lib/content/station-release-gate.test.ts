@@ -5,6 +5,7 @@ import type { JsonValue } from "../proto";
 import { buildEffectiveWorkspaceCatalog } from "./staged-catalog-overlay";
 import type { CatalogData, PortCatalogEntry } from "./store";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
+import { addPortRoom, missingPortRooms } from "./station-port-binding-audit";
 import {
   analyzeStationReleaseGate,
   auditCatalogStationPortfolioMatrix,
@@ -197,15 +198,11 @@ describe("station-release-gate", () => {
       },
     });
 
-    // The author adds the two rooms. Then the heal marks the dock and joins the exchange.
-    const withRooms = structuredClone(doc) as { entries: Record<string, unknown> };
-    const room = (name: string, x: number) => ({
-      kind: "room",
-      def: { name, short_desc: `${name}.`, desc: `Painted lanes cross the floor of the ${name}.`, kind: "indoor", surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[x, 100], [x + 25, 120]] }, details: {} },
-    });
-    withRooms.entries["room.berth_gallery"] = room("berth gallery", 100);
-    withRooms.entries["room.exchange"] = room("exchange hall", 140);
-    const joined = healStationReleaseGateFull(withRooms as unknown as JsonValue, cat);
+    // The author adds the two rooms, each with its button. Then the heal marks the dock and joins the exchange.
+    const missing = missingPortRooms(before.portAccess.audit);
+    expect(missing.map((f) => f.roomId)).toEqual(["room.berth_gallery", "room.exchange"]);
+    const withRooms = missing.reduce((cur, f) => addPortRoom(cur, f, 1).doc, doc);
+    const joined = healStationReleaseGateFull(withRooms, cat);
     expect(joined.portAccessFixes).toBeGreaterThan(0);
     expect(joined.reportAfter.findings.filter((f) => f.pillar === "port")).toEqual([]);
     const proseOf = (report: typeof before) =>

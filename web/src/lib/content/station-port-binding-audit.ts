@@ -1,12 +1,16 @@
 // Cross-Pack Station Port-Role & Berth Gallery Binding Auditor + repair.
 // Verifies that every `port.rooms` role and `port.gallery` declared in `lane/ceres_phobos.json`
 // resolves to a real, reachable room (and that the berth gallery carries `port.dock`). A port room that the
-// station does not have is the author's to add: no repair here writes a room (Q-53-21 of doc 53).
+// station does not have is the author's to add, with `addPortRoom`: no repair here writes a room (Q-53-21 of
+// doc 53).
 import type { JsonValue } from "../proto";
 import type { CatalogData, PortCatalogEntry } from "./store";
 import {
   addStationExit,
+  addStationRoom,
   extractStationBlueprint,
+  findStationSpot,
+  roomBudgetProblem,
   type StationBlueprint,
 } from "./station-layout-editor";
 
@@ -269,6 +273,44 @@ function titleCaseRole(role: string): string {
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
+}
+
+/** The rooms of this station that its port names and it lacks, each once. A room of another pack is not its own. */
+export function missingPortRooms(report: StationPortBindingReport): PortBindingFinding[] {
+  const found = new Map<string, PortBindingFinding>();
+  for (const f of report.findings) {
+    const missing = f.code === "MISSING_BERTH_GALLERY_ROOM" || f.code === "MISSING_PORT_ROLE_ROOM";
+    if (missing && f.roomId.startsWith("room.") && !found.has(f.roomId)) found.set(f.roomId, f);
+  }
+  return [...found.values()];
+}
+
+/**
+ * Add one room of `missingPortRooms` under the id that the port names, in the first free place of a deck. The
+ * author asks for it by name: `Add Room` numbers its rooms, so the port would not find one of those. With no free
+ * place, or no room left in the budget, nothing changes and `error` says why.
+ */
+export function addPortRoom(
+  doc: JsonValue,
+  missing: PortBindingFinding,
+  floorIndex: number,
+): { doc: JsonValue; roomId: string; error?: string } {
+  const bp = extractStationBlueprint(doc);
+  if (!bp) return { doc, roomId: "" };
+  const overBudget = roomBudgetProblem(bp, 1);
+  if (overBudget) return { doc, roomId: "", error: overBudget };
+  const [w, h] = [20, 10];
+  const deck = { structureId: bp.primaryStructureId, floorIndex };
+  const spot = findStationSpot(doc, bp, deck, { w, h }, [bp.bounds.minX, bp.bounds.minY]);
+  if (!spot) {
+    return { doc, roomId: "", error: `Deck ${floorIndex} has no free ${w} by ${h} m inside the hull.` };
+  }
+  return addStationRoom(doc, {
+    id: missing.roomId,
+    name: titleCaseRole(missing.role),
+    floorIndex,
+    rect: [spot[0], spot[1], spot[0] + w, spot[1] + h],
+  });
 }
 
 /** Tag the berth gallery as the dock, and join each public port room that no way leads to. */

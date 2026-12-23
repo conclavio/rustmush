@@ -175,7 +175,7 @@ namespace TacSim.UI
             if (HasFinding(findings, "LAYOUT_SCHEMA_ERROR"))
                 return "Repair station layout schema and portal geometry errors";
             if (HasFinding(findings, "PORT_BINDING_ERROR"))
-                return "Mend the port bindings. A port room that is not here is yours to add";
+                return "Mend the port bindings. A port room that is not here has its own Add button";
             if (HasFinding(findings, "UNREACHABLE_ROOMS"))
                 return "Bridge unreachable rooms back into the walkable station graph";
             if (HasFinding(findings, "TRAPPED_EVACUATION_ROOMS"))
@@ -466,12 +466,7 @@ namespace TacSim.UI
                 var portMended = TacSimStationPortBindingAuditModel.OptimizePortAccess(doc, bp, catalog, out _);
                 var (portErrorsLeft, portWarningsLeft) = CountPortFaults(TacSimStationPortBindingAuditModel.AnalyzeAccessReadiness(
                     TacSimStationLayoutModel.ParseBlueprint(portMended), catalog));
-                var missingRooms = new List<string>();
-                foreach (var f in portAccess.Audit.Findings)
-                {
-                    if (f.Code != "MISSING_BERTH_GALLERY_ROOM" && f.Code != "MISSING_PORT_ROLE_ROOM") continue;
-                    if (!missingRooms.Contains(f.RoomId)) missingRooms.Add(f.RoomId);
-                }
+                var missingRooms = TacSimStationPortBindingAuditModel.MissingPortRooms(portAccess.Audit).ConvertAll(f => f.RoomId);
                 if (portErrorCount > 0)
                 {
                     string focusId = portAccess.Audit.GalleryRoomId;

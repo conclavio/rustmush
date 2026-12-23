@@ -89,9 +89,12 @@
     type StationDetailReadinessReport,
   } from "$lib/content/station-detail-audit";
   import {
+    addPortRoom,
     analyzeStationPortAccessReadiness,
+    missingPortRooms,
     optimizeStationPortAccess,
     repairStationPortBindings,
+    type PortBindingFinding,
     type StationPortAccessReadinessReport,
     type StationPortBindingReport,
   } from "$lib/content/station-port-binding-audit";
@@ -273,7 +276,7 @@
   );
   const portBindingAudit = $derived<StationPortBindingReport>(portAccessReadiness.audit);
   // What each repair of an open drawer would write. A room that the port names and the station lacks is
-  // the author's to add, so a repair may have nothing to offer.
+  // the author's to add with its own button, so a repair may have nothing to offer.
   const portBindingRepair = $derived(
     showPortBindingAudit && documentJson ? repairStationPortBindings(documentJson, blueprint, catalog) : null,
   );
@@ -627,6 +630,18 @@
     onChange(created.doc);
     selectedRoomId = created.roomId;
     activeTool = "select";
+    onStatus?.(`Added ${created.roomId} on Deck ${activeDeck}.`);
+  }
+
+  function handleAddPortRoom(missing: PortBindingFinding): void {
+    if (!documentJson) return;
+    const created = addPortRoom(documentJson, missing, activeDeck);
+    if (!created.roomId) {
+      onError?.(created.error ?? `Could not add ${missing.roomId}.`);
+      return;
+    }
+    onChange(created.doc);
+    selectedRoomId = created.roomId;
     onStatus?.(`Added ${created.roomId} on Deck ${activeDeck}.`);
   }
 
@@ -1218,6 +1233,13 @@
   }
 </script>
 
+<!-- Add Room numbers its rooms, and a port finds a room by the id that it names. -->
+{#snippet portRoomButtons()}
+  {#each missingPortRooms(portBindingAudit) as missing (missing.roomId)}
+    <button type="button" onclick={() => handleAddPortRoom(missing)}>Add {missing.roomId}</button>
+  {/each}
+{/snippet}
+
 {#if !blueprint}
   <div class="empty-state">
     Select a station or site neighborhood pack (<code>atlas/neighborhood.*.json</code>) to open the visual layout editor.
@@ -1614,6 +1636,7 @@
         <div class="muted" data-testid="station-release-gate-next">
           Next action: {releaseGate.nextPriorityAction}
         </div>
+        {@render portRoomButtons()}
         {#if releaseGate.findings.length > 0}
           <div class="prose-findings-list">
             {#each releaseGate.findings as f (`${f.code}-${f.focusId}`)}
@@ -1910,6 +1933,7 @@
             · Cross-Deck Doors: {portAccessReadiness.crossDeckDoorExitIds.length}
           {/if}
         </div>
+        {@render portRoomButtons()}
         {#if portBindingAudit.findings.length === 0}
           <div class="prose-ok">
             All port role rooms resolve, public roles are reachable, and berth gallery carries port.dock.

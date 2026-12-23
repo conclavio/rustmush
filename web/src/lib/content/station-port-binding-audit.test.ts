@@ -1,10 +1,14 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
-import { emptyCatalog } from "./store";
-import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
+import { emptyCatalog, type PortCatalogEntry } from "./store";
+import { extractStationBlueprint, removeStationRoom, validateStationBlueprint } from "./station-layout-editor";
 import {
+  addPortRoom,
   analyzeStationPortAccessReadiness,
   auditStationPortBindings,
+  missingPortRooms,
   optimizeStationPortAccess,
   repairStationPortBindings,
 } from "./station-port-binding-audit";
@@ -214,6 +218,60 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
     noGallery.entries["room.c03_arrivals"]!.def.markers = ["port.dock"];
     const noGalleryDoc = noGallery as unknown as JsonValue;
     expect(optimizeStationPortAccess(noGalleryDoc, extractStationBlueprint(noGalleryDoc), cat).doc).toEqual(noGalleryDoc);
+  });
+
+  it("adds back any port room of the shipped stations under the id that the port names (B-055)", () => {
+    const content = path.resolve(__dirname, "../../../../crates/tacsim/content");
+    const read = (file: string) => JSON.parse(readFileSync(path.join(content, file), "utf8")) as JsonValue;
+    const lane = read("lane/ceres_phobos.json") as { entries: Record<string, { def: Partial<PortCatalogEntry> }> };
+    const cat = emptyCatalog();
+    cat.ports = Object.entries(lane.entries)
+      .filter(([, e]) => e.def.gallery)
+      .map(([id, { def }]) => ({ id, venue: id, location: "", orgs: [], vendors: [], ...def }) as PortCatalogEntry);
+    expect(cat.ports.length).toBeGreaterThan(6);
+
+    for (const port of cat.ports) {
+      const doc = read(`atlas/${port.area}.json`);
+      const bp = extractStationBlueprint(doc)!;
+      expect(missingPortRooms(auditStationPortBindings(bp, cat)), port.id).toEqual([]);
+      for (const ref of new Set([port.gallery!, ...Object.values(port.rooms ?? {})])) {
+        const roomId = ref.slice(bp.packId.length + 1);
+        const cut = removeStationRoom(doc, roomId);
+        const missing = missingPortRooms(auditStationPortBindings(extractStationBlueprint(cut), cat));
+        expect(missing.map((f) => f.roomId), ref).toEqual([roomId]);
+
+        const added = addPortRoom(cut, missing[0]!, bp.rooms.find((r) => r.id === roomId)!.floorIndex);
+        expect(added, ref).toMatchObject({ roomId });
+        const joined = optimizeStationPortAccess(added.doc, extractStationBlueprint(added.doc), cat).doc;
+        const after = extractStationBlueprint(joined);
+        expect(auditStationPortBindings(after, cat).findings, ref).toEqual([]);
+        expect(validateStationBlueprint(after!).filter((i) => i.focusId === roomId), ref).toEqual([]);
+      }
+    }
+  });
+
+  it("says why a port room cannot be added, and leaves a room of another pack to that pack", () => {
+    const doc = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: {
+            footprint: [[0, 0], [15, 0], [15, 15], [0, 15]],
+            floors: [{ index: 1, name: "Public Deck", z_offset_m: 6, height_m: 4 }],
+          },
+        },
+      },
+    } as unknown as JsonValue;
+    const cat = makeSampleCatalog();
+    cat.ports[0]!.rooms!.exchange = "neighborhood.phobos.room.p08_exchange";
+    const missing = missingPortRooms(auditStationPortBindings(extractStationBlueprint(doc), cat));
+    expect(missing.map((f) => f.roomId)).toEqual(["room.c01_berth_gallery", "room.c03_arrivals", "room.c15_maintenance"]);
+    expect(addPortRoom(doc, missing[0]!, 1)).toEqual({
+      doc,
+      roomId: "",
+      error: "Deck 1 has no free 20 by 10 m inside the hull.",
+    });
   });
 
   it("detects shared role rooms, strips extra port.dock markers when no gallery is set, and optimizes idempotently", () => {

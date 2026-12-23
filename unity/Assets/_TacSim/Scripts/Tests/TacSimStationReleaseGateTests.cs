@@ -142,6 +142,14 @@ namespace TacSim.Tests
             Assert.IsFalse(second.Healed);
             Assert.AreEqual(0, second.TotalActions);
 
+            // The author adds the two rooms, each with its button. Then the heal marks the dock and joins the exchange.
+            var withRooms = doc;
+            foreach (var missing in TacSimStationPortBindingAuditModel.MissingPortRooms(before.PortAccess.Audit))
+                withRooms = TacSimStationPortBindingAuditModel.AddPortRoom(withRooms, missing, 1, out _, out _);
+            var joined = TacSimStationReleaseGateModel.HealStationFull(withRooms, cat);
+            Assert.Greater(joined.PortAccessFixes, 0);
+            Assert.IsFalse(joined.ReportAfter.Findings.Exists(f => f.Pillar == "port"));
+
             // A text over the server's limit is the one fault of the prose that has one right answer.
             market["desc"] = JsonNode.FromString(new string('a', 9000));
             Assert.AreEqual("PROSE_LINT_ERROR True", ProseOf(TacSimStationReleaseGateModel.AnalyzeReleaseGate(healed.Doc, cat)));

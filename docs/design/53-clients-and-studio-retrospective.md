@@ -915,8 +915,8 @@ All finds no change, and no single heal does, but for the pin sync, which moves 
 The two station buttons that wrote room prose are withdrawn. The full station heal and the prose button cut a
 text that is over the server's limit. An empty or a short description and a banned word, which the server only
 warns of, are left to the author. The full heal also drops a blank detail keyword. No repair adds a room. The
-studio says when a station has no room, or lacks a room that its port names, and the author adds it with Add
-Room. The full heal still puts a stock value where the server refuses what is written: the kind, access, floor
+studio says when a station has no room, and the author adds one with Add Room. A room that the port names and the
+station lacks has its own button, which adds it under the id that the port names. The full heal still puts a stock value where the server refuses what is written: the kind, access, floor
 or size of a room, the names of an exit that has none, and the room of a counter whose room is gone.
 Each repair of one pack in a panel of the web shows its changes first, and the author accepts them. In Unity
 a repair button lists its changes before a press applies them.

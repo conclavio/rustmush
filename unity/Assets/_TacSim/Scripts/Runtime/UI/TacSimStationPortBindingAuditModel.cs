@@ -1,4 +1,4 @@
-// Cross-Pack Station Port-Role & Berth Gallery Binding Auditor + 1-Click Scaffolder.
+// Cross-Pack Station Port-Role & Berth Gallery Binding Auditor + repair.
 // Unity parity with web/src/lib/content/station-port-binding-audit.ts (PR 57).
 using System;
 using System.Collections.Generic;
@@ -218,6 +218,45 @@ namespace TacSim.UI
             rep.TotalRoles = rep.Roles.Count;
             rep.BindingScore = Math.Max(0, 100 - rep.ErrorCount * 18 - rep.WarningCount * 8);
             return rep;
+        }
+
+        /// <summary>
+        /// The rooms of this station that its port names and it lacks, each once. A room of another pack is not its own.
+        /// </summary>
+        public static List<StudioPortBindingFinding> MissingPortRooms(StudioStationPortBindingReport report)
+        {
+            var found = new List<StudioPortBindingFinding>();
+            foreach (var f in report.Findings)
+            {
+                bool missing = f.Code == "MISSING_BERTH_GALLERY_ROOM" || f.Code == "MISSING_PORT_ROLE_ROOM";
+                if (missing && f.RoomId.StartsWith("room.", StringComparison.Ordinal) && !found.Exists(o => o.RoomId == f.RoomId))
+                    found.Add(f);
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// Add one room of `MissingPortRooms` under the id that the port names, in the first free place of a deck. The
+        /// author asks for it by name: `Add Room` numbers its rooms, so the port would not find one of those. With no
+        /// free place, or no room left in the budget, nothing changes and `error` says why.
+        /// </summary>
+        public static JsonNode AddPortRoom(
+            JsonNode doc, StudioPortBindingFinding missing, int floorIndex, out string createdRoomId, out string error)
+        {
+            createdRoomId = error = string.Empty;
+            var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            if (bp == null || missing == null) return doc;
+            error = TacSimStationLayoutModel.RoomBudgetProblem(bp, 1);
+            if (error.Length > 0) return doc;
+            const int w = 20, h = 10;
+            if (!TacSimStationLayoutModel.FindSpot(doc, bp, bp.PrimaryStructureId, floorIndex, w, h, bp.MinX, bp.MinY, out double x, out double y))
+            {
+                error = $"Deck {floorIndex} has no free {w} by {h} m inside the hull.";
+                return doc;
+            }
+            return TacSimStationLayoutModel.AddRoom(
+                doc, TitleCase(missing.Role), floorIndex, (float)x, (float)y, (float)x + w, (float)y + h,
+                out createdRoomId, kind: string.Empty, id: missing.RoomId);
         }
 
         /// <summary>

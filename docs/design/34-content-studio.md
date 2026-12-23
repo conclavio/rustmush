@@ -58,7 +58,8 @@
 >     changes before a press applies them.
 >   - **No repair of a station writes a room, or the text of one.** It cuts a text that is over the server's
 >     limit. The author writes an empty description, replaces a banned word, and adds the first room of a station
->     or a room that its port names (`Add Room`). **Gap:** the full heal still puts a stock value in place of a
+>     (`Add Room`). A room that the port names and the station lacks has its own button, `Add room.<id>`,
+>     because the port finds a room by its id. **Gap:** the full heal still puts a stock value in place of a
 >     room's kind, access, floor or size that the server refuses, and it names an exit that has no name.
 > - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. They
 >   show a percentage and counts, with no letter, and no panel or report calls content ready.
