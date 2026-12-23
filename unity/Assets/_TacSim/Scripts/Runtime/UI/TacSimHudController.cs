@@ -6835,12 +6835,12 @@ namespace TacSim.UI
             bool isDryDv = sp != null && sp.HasDeltaV && sp.DeltaVMps <= 0;
             string drySuffix = isDryDv ? " | 0 dV" : string.Empty;
             bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
-            bool isInBubble = sp != null && sp.IsInActiveSpaceBubble();
             // The server takes a guidance mode in free flight only, so the four guidance buttons rest elsewhere.
-            string noGuidance = isInBubble ? "NO GUIDANCE IN BUBBLE"
-                : sp != null && sp.HasClusterMiningTelemetry ? "NO GUIDANCE AT CLUSTER"
-                : isDocked || (Overlays != null && Overlays.IsSpaceDecoupledSnapshot) ? string.Empty
-                : "DECOUPLE FOR GUIDANCE";
+            string flightMode = sp != null ? sp.FlightMode : string.Empty;
+            string noGuidance = flightMode == "bubble" ? "NO GUIDANCE IN BUBBLE"
+                : flightMode == "cluster" ? "NO GUIDANCE AT CLUSTER"
+                : flightMode == "passage" ? "DECOUPLE FOR GUIDANCE"
+                : string.Empty;
             string guidanceSuffix = noGuidance.Length > 0 ? $" | {noGuidance}" : string.Empty;
             _helmStatusLabel.text = isWrecked
                 ? $"{etaPrefix}HULL WRECKED | SYSTEMS OFFLINE"
@@ -6852,7 +6852,7 @@ namespace TacSim.UI
             bool seatCanMove = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "movement");
             bool seatCanSensors = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "sensors");
             bool helmMotionBlocked = isWrecked || isDocking || isDocked || !seatCanMove;
-            bool canGuide = !helmMotionBlocked && !isDryDv && noGuidance.Length == 0;
+            bool canGuide = !helmMotionBlocked && !isDryDv && flightMode == "free_flight";
 
             if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && pct > 0;
             if (_helmThrust35Btn != null) _helmThrust35Btn.interactable = !helmMotionBlocked && !isDryDv;
@@ -6862,7 +6862,7 @@ namespace TacSim.UI
             if (_helmRetroBtn != null) _helmRetroBtn.interactable = canGuide;
             if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = canGuide;
             if (_helmMatchBtn != null) _helmMatchBtn.interactable = canGuide;
-            if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
+            if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && flightMode != "bubble";
             if (_helmRunPicketBtn != null)
             {
                 _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv && (sp == null || sp.PicketOrdersOpen);
