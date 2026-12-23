@@ -7129,6 +7129,7 @@ namespace TacSim.World
             {
                 _clearListingsOnNextRow = true;
                 followUpCommands = new List<string> { "ui:refresh_trade" };
+                mutated = true;
             }
             // B-096: no feed is pushed when a locker opens, so ask for the frame that names its vault.
             else if (line.StartsWith("Your locker at ", StringComparison.Ordinal) &&

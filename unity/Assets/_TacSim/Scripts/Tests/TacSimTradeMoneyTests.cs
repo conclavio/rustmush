@@ -559,6 +559,14 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void APurchaseAsksForThePortsFrame()
+        {
+            // The coordinator runs the follow-up only for a line that changed something.
+            Assert.IsTrue(Trade().IngestServerLine("Agreed. Contract #12 carries it; your payment is escrowed and the goods arrive in a moment.", 1f, out var next));
+            CollectionAssert.AreEqual(new[] { "ui:refresh_trade" }, next);
+        }
+
+        [Test]
         public void ABuyBidReceivesIntoTheLockerAlone()
         {
             var sent = new List<string>();
