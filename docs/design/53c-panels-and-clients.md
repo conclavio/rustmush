@@ -121,15 +121,15 @@ touches the third and B-535 the seventh.
 
 | Fault | Where | Goes with |
 |---|---|---|
-| **`@vault/close` does not see goods.** A full locker or a ship's hold counts as empty. Two presses close it, then nothing in it can be moved or sold, and only staff can open it again | `vault_close:4461` in `crates/mush-economy/src/commands.rs` | CL.48a, as its first pull request |
+| **`@vault/close` does not see goods.** A full locker or a ship's hold counts as empty. Two presses close it, then nothing in it can be moved or sold, and only staff can open it again | `vault_close:4461` in `crates/mush-economy/src/commands.rs` | CL.48, as its first pull request, before CL.28c |
 | **`@op/join` refuses every player's ship.** It asks who controls the object, and a ship belongs to the owner of the content | `may_commit_unit:139` in `crates/mush-campaign/src/commands.rs`; `T/port/hull.rs:12` | Q-53-36, CL.45a |
-| **To activate an operation reserves money that nothing names,** neither the second press nor any command (against Q-53-7) | `render:181` in `crates/mush-campaign/src/render.rs` | CL.45a, CL.55 |
-| Unity writes DECLARED on every operation in the list, also on one that is running or over | `TacSimEconomyPanels.cs:10971` | CL.55 |
+| **To activate an operation reserves money that nothing names,** neither the second press nor any command (against Q-53-7) | `render:181` in `crates/mush-campaign/src/render.rs` | CL.45a, CL.55a |
+| Unity writes DECLARED on every operation in the list, also on one that is running or over | `TacSimEconomyPanels.cs:10971` | CL.55a |
 | A taken seat shows Activate to everybody to whom it was offered. After a restart of the server even the one who took it is refused, and each press pages staff | `seat_list:373`, `seat_activate:551` in `crates/mush-campaign/src/seatcmd.rs` | CL.45b, CL.58 |
 | Decline writes nothing, so the seat is back on the list with the next answer | `seat_decline:528`, the same file | CL.58 |
-| A guest can be let in or sent away only when they stand in the same room. Else the answer is "No such player." | `cmd_guest:2195` in `crates/mush-housing/src/commands.rs`; `match_object:35` in `crates/mush-core/src/matchit.rs` | CL.43 |
+| By a bare name, a guest can be let in or sent away only when they stand in the same room. Else the answer is "No such player." By `#123` or `*name` it works from anywhere | `cmd_guest:2195` in `crates/mush-housing/src/commands.rs`; `match_object:35` in `crates/mush-core/src/matchit.rs` | CL.43 |
 | Every normal home shows a "Notice", which is only the line about its funding. A home under review reads "You have no home" | `quartersAndRelay.ts:330`; `TacsimSquadModal.svelte:629` | CL.56 |
-| A passenger on the tour bus gets "Turn Back / Stop", and the server always refuses it | `TacsimSquadModal.svelte:1022`; `TacSimSocialAndMailModal.cs:2263` | CL.57 |
+| A passenger on the tour bus gets "Turn Back / Stop", and the server always refuses it | `TacsimSquadModal.svelte:1022`; `TacSimSocialAndMailModal.cs:2263` | CL.57a |
 | The relay card says "0 of 0" to everybody who is no official. The server told them no count | `TacsimSquadModal.svelte:930`; `TacSimSocialAndMailModal.cs:2511` | CL.59 |
 | A decided Isidis operation stays "Active" on the web and "LIVE OPERATION" in Unity, for months | `worldAffairs.ts:350`; `TacSimSceneAndIntelModal.cs:2248` | CL.60 |
 | The minutes left of a voyage are 24 times too many: the card adds IC seconds and calls them real | `buildCarrierJourneyAdvisor:16245` in `economy.ts`; `U:16498` | CL.53 |
@@ -230,14 +230,14 @@ means that the terminal shows the reply and takes no value from it.
 | 65 | Loaners after a loss | `E:12667` | `U:11031` | — | nothing: switched off (`deploy/instance/mushd.toml.tmpl:289`) | delete | CL.30 |
 | | **The small desks (Q-53-34)** | | | | | | |
 | 71 | Home and guests | `quartersAndRelay.ts:79` | `TacSimQuartersAndRelayParser.cs:78` | raw | `home` `homes`, `guest_of` | feed | CL.56 |
-| 72 | One's journey: by road, aboard a vehicle or a ship | `travelSeatsOrders.ts:229`, `:233-238` | `TacSimTravelSeatsOrdersParser.cs:107`, `:119-135` | raw | `atlas.travel` `journey` | feed | CL.57 |
-| 73 | The roads out of here, and setting out on one | `travelSeatsOrders.ts:230` | `TacSimTravelSeatsOrdersParser.cs:111` | — | nothing: no pack has a road that a player can take | delete, if Q-53-35 is ruled so | CL.57 |
-| 74 | Stakeout and interception | `travelSeatsOrders.ts:239-245` | `TacSimTravelSeatsOrdersParser.cs:139-159` | raw | `atlas.travel` `watch` | feed | CL.57 |
+| 72 | One's journey: by road, aboard a vehicle or a ship | `travelSeatsOrders.ts:229`, `:233-238` | `TacSimTravelSeatsOrdersParser.cs:107`, `:119-135` | raw | `atlas.travel` `journey` | feed | CL.57a |
+| 73 | The roads out of here, and setting out on one | `travelSeatsOrders.ts:230` | `TacSimTravelSeatsOrdersParser.cs:111` | — | nothing: no pack has a road that a player can take | delete, if Q-53-35 is ruled so | CL.57b |
+| 74 | Stakeout and interception | `travelSeatsOrders.ts:239-245` | `TacSimTravelSeatsOrdersParser.cs:139-159` | raw | `atlas.travel` `watch` | feed | CL.57a |
 | 75 | Seats of an operation, offered and driven | `travelSeatsOrders.ts:246-251` | `TacSimTravelSeatsOrdersParser.cs:163-175` | raw | `campaign` `seats` | feed | CL.58 |
 | 76 | Muster and roster lock | `relayFoundryAndMuster.ts:165-167` | `TacSimRelayFoundryAndMusterParser.cs:95-103` | prefilled rows | `campaign` `muster` | feed | CL.58 |
-| 77 | Declared operations | `economy.ts:10252` | `U:11464` | — | `campaign` `operations` | feed | CL.55 |
-| 78 | Order of battle | `economyLines.ts:3198-3203` | `U:11435-11444` | — | nothing: no pack authors a kind of formation, so nobody can make one, staff included | delete, if Q-53-35 is ruled so | CL.55 |
-| 79 | Sale of one object to a vendor | `economyLines.ts:2370` | `U:8977` | — | nothing: the server refuses it to everybody | delete, if Q-53-35 is ruled so | CL.55 |
+| 77 | Declared operations | `economy.ts:10252` | `U:11464` | — | `campaign` `operations` | feed | CL.55a |
+| 78 | Order of battle | `economyLines.ts:3198-3203` | `U:11435-11444` | — | nothing: no pack authors a kind of formation, so nobody can make one, staff included | delete, if Q-53-35 is ruled so | CL.55b |
+| 79 | Sale of one object to a vendor | `economyLines.ts:2370` | `U:8977` | — | nothing: the server refuses it to everybody | delete, if Q-53-35 is ruled so | CL.55b |
 | 80 | The Isidis operation | `worldAffairs.ts:149-156` | `TacSimWorldAffairsParser.cs:163-184` | a row that sends `+territory` | `port.network` `isidis_operation` | section | CL.60 |
 | 81 | Relay foundry | `relayFoundryAndMuster.ts:156-162` | `TacSimRelayFoundryAndMusterParser.cs:75-87` | raw | `port.network` `relay_foundry` | section | CL.59 |
 | 82 | The relief cruiser's program (`+relayfleet`) | `relayFoundryAndMuster.ts:163` | `TacSimRelayFoundryAndMusterParser.cs:91` | raw | `port.network` `relay_fleet` | section | CL.59 |
@@ -584,8 +584,12 @@ same store as the port feeds (CL.20).
 
 **A flag may cover less than the command checks, for two reasons only.** The rest of the check would build something or
 needs the act itself: `can_build`, `can_watch`, `can_replay`. Or the rest would give away what the command tells only to
-somebody who tries: `can_activate` and `can_lock` (§3.16). The table test names each of the five. The window shows the
-sentence when the server refuses all the same.
+somebody who tries: `can_activate` and `can_lock` (§3.16), `can_discover` (§3.18). The table test names each of the six.
+The window shows the sentence when the server refuses all the same.
+
+**A frame also speaks by what it stops saying, and by when the hint comes.** So a row that ends because of somebody
+else is held against the same question as a field: may this reader know that it happened? The order to wait for
+somebody (§3.15) and a covert theft report (§3.19) are the two cases found so far.
 
 ### 3.14 CL.43 — `home`
 
@@ -596,14 +600,15 @@ New file `crates/mush-housing/src/panel.rs`. The crate has `mush-proto` and `mus
 |---|---|---|---|
 | `homes`, where the reader is a tenant | `tenancy_id`, `property`, `status`, `tenants[]`, `guests[]`, `max_guests` | `cmd_home:1941`, `property_name:1797`; `live_tenancies_of_tenant:602` in `module.rs`; `MAX_GUESTS:38` in `record.rs` | every person with number and name, so that the button names the guest by number |
 | | `funding` {`kind`, `standing`, `contract_id`, `obligation_id`, `is_accepted`} | `assessment_word:1806`; `is_pending_lease:64` in `econ.rs` | the rent is a row of `port.finance` `obligations`. The level behind the word stays staff's |
-| | `inspection` {`who`, `when`}, `staff_asked_ic` | `render_tenancy:1825` | the second says that staff were asked to decide. Both clients drop that line today |
+| | `inspection` {`who`, `when`}, `is_with_staff` | `render_tenancy:1825` | the second says that staff were asked to decide. Both clients drop that line today. It has no date: `StoryWindow:557` in `record.rs` keeps the number of the rent period in which it opened, and no time |
 | | `can_admit_guest` | inside `cmd_guest:2195`; `add_guest:931` in `record.rs` | sending a guest away has no check of its own |
 | | `can_leave`, `leaving_ends_it_for_all` | `my_tenancy:2025`, `home_leave:2134`, `is_rent_payer:2096` | for the second press: moving out cannot be undone |
 | | `is_under_review` | `is_quarantined_tenancy:496` in `module.rs` | then only this, the number and the name are sent |
 | `guest_of` | the name of the place | `guest_line:424` | nothing about who lives there. A home under review is left out |
 
-- **`+guest` finds a player by name from anywhere,** as `page` does (`resolve_player:864` in
-  `crates/mush-core/src/world.rs`), in the same unit.
+- **`+guest` finds a player by their bare name from anywhere,** as `page` does, in the same unit. It asks
+  `resolve_player:864` in `crates/mush-core/src/world.rs` when `match_object` finds nobody, and not in its place: only
+  `match_object` reads `#123`, and that is what the button sends.
 - **`+home` prints `@tenancy/resolve` to staff alone.** Today it names that command to the tenant, who may not use it.
 - Staff and landlords read nothing more here. They have `@tenancy` and `@property`.
 
@@ -623,18 +628,24 @@ pushed. Functions are in `travel.rs` of that crate unless named.
 | | `can_cancel`, `turns_back` | inside `cmd_travel:134` in `travel_cmd.rs`; `abort:1997` | false for a passenger: the journey is the vehicle's. `turns_back` is true before the first checkpoint. After it, stopping leaves them on the road |
 | `watch` | `watching` {`checkpoint`, `ways[]`}, `can_end` | `watches:539`, `end_watch:2737` | |
 | | `checkpoints[]` {`name`, `ways[]`, `can_watch`} | `watchable:489` in `travel_cmd.rs`; `begin_watch:2817` | false while the reader watches one |
-| | `waiting_for`; `holding[]` {`id`, `name`, `at`, `since_utc`, `ends_utc`, `can_release`} | `intercepts:543`, `intercept_hold_started:558`; `intercept_release:821` in `travel_cmd.rs` | **no command reads these back,** so a client forgets them with a reload. A hold ends by itself after 600 s (`MAX_INTERCEPT_HOLD_REAL_S:81`). The help must say so too |
+| | `waiting_for`; `holding[]` {`id`, `name`, `at`, `by` `intercept` or `stakeout`, `ends_utc`, `can_release`} | `intercepts:543`. What is held has three sources: the journeys whose `HoldReason:209` names the reader, with the start in `intercept_hold_started:558`; and `held_by:497` with `held_since_real:499` of a bus at its stop. `intercept_release:821` in `travel_cmd.rs` | **no command reads these back,** so a client forgets them with a reload. A hold by `+intercept` ends by itself after 600 s (`MAX_INTERCEPT_HOLD_REAL_S:81`), on the road and at the stop. **A hold by a stakeout does not:** it lasts while somebody stays at the checkpoint (`sweep_patches:2604`), and `ends_utc` is null. The help must say both |
 | | `vehicle_here` {`id`, `name`, `can_hold`} | `vehicle_here:276`, `cmd_intercept:697` in `travel_cmd.rs` | |
 
 - **Three things that no frame may say:** where another traveler goes, that a hidden road exists, and whether the
   person one waits for is under way. The order to wait is repeated and nothing else.
+- **So the order to wait outlives the journey,** which is a change of this unit. Today `retire:2089` drops every order
+  to wait for somebody whose journey ends. A `waiting_for` that turns null would then say "they were traveling, and have
+  just stopped", and `+intercept` takes the full name of any player who is not hidden, wherever they are. From this unit
+  on the order ends by the one who waits: a release, another order, a step out of the room, a hold that lands, going
+  offline. Then it does what its own sentence says: "if it comes this way, you stop it."
 - The hooks of scenes, tactics and custody need a `Ctx`, so `can_watch` cannot ask them.
 - `+stakeout` takes the whole name of a checkpoint before a part of another's (`matches_name:124` in `travel_cmd.rs`).
 - **If Q-53-35 keeps the roads,** a third section is needed, `routes` {`place`, `mode`, `way`, `takes_utc_secs`,
   `leaves_from`, `can_depart`}, from `options_from:3393` and `route_real_s:3515`. Its test needs a pack with a road.
 
 **Test:** `crates/mush-atlas/tests/travel.rs`, on the tour of the starting lot: a passenger, a player who watches a
-checkpoint and holds the bus, and a stranger.
+checkpoint and holds the bus, which has no end, a player who blocks the bus at its stop, which has one, and a stranger.
+And B waits for A, and A arrives somewhere else: the `watch` of B and its revision stay as they were.
 
 ### 3.16 CL.45 — `campaign`
 
@@ -645,14 +656,15 @@ unless named.
 
 | Part | Field | Who knows it | Note |
 |---|---|---|---|
-| **a. `operations`** | `id`, `lens` `notice` or `plan`, `declarer`, `opens_ic`, `closes_ic`, `notice_ic` | `lens_for:119`, `render:181` in `render.rs`; `OperationDoc:1037` in `record.rs` | the lens decides which fields a reader gets |
-| | `state`, `objective`, `legal_targets[]`, `unit_count` | the same | for a reader of the plan |
+| **a. `operations`** | `id`, `lens` `notice` or `plan`, `opens_ic`, `closes_ic`, `notice_ic` | `lens_for:119`, `render:181` in `render.rs`; `OperationDoc:1037` in `record.rs` | the lens decides which fields a reader gets, but for the next one |
+| | `declarer`, or null | `announces_issuer:165` in `render.rs` | a reader of the plan gets it. **A reader of the notice gets it only when the operation is public or its terms say so,** and `op_declare:341` sets "no". Who comes for them is what a defender must not get for free. Null then, and the page says why |
+| | `state`, `objective`, `legal_targets[]`, `unit_count`, `stake_count`, `bond_state` `none`, `not_placed` or `reserved`, `paused_text`, `pending_count` | `render:181` in `render.rs` | for a reader of the plan, as `@op/full` prints them. `pending_count` is what is still outstanding while the operation is settled. The numbers of the bond's account and of its hold, which `@op/full` prints too, stay with `terms` |
 | | `units[]` | `may_commit_unit:139` | those that the reader commands. The others stay unnamed, as today |
 | | `terms`, with the bond's amount and who gets it | `apply_field:696`; `live_hold:115` in `bond.rs` | the declarer and staff. `@op/full` prints them too from then on |
-| | `can_amend`, `can_activate`, `can_join`, `can_withdraw`, `can_concede` | inside `op_terms:441`, `op_activate:890`, `op_join:985`, `op_withdraw:1113`, `op_resolve:1161`, beside `may_amend:113`, `may_roster:125` and `may_resolve:175` | |
+| | `can_amend`, `can_activate`, `can_join`, `can_withdraw`, `can_concede`, `can_drop` | inside `op_terms:441`, `op_activate:890`, `op_join:985`, `op_withdraw:1113`, `op_resolve:1161`, beside `may_amend:113`, `may_roster:125` and `may_resolve:175` | |
 | | header: `can_declare`, `live_count`, `max_live` | inside `op_declare:341`; `live_operations_for:303` in `store.rs` | |
 | **b. `seats`** | `operation_id`, `seat_id`, `unit_name`, `npc_name`, `station`, `mission_order`, `expires_ic` | `seat_list:373` | who is asked to consent reads what they consent to. `+seat/list` prints it too from then on |
-| | `state` `open`, `taken`, `yours` or `driving` | `audit_is:91` in `seatstate.rs`; `active_grant_of:805` | whose a taken seat is stays secret. This ends B-341 |
+| | `state` `open`, `taken`, `yours` or `driving` | `audit_is:91` in `seatstate.rs`; `active_grant_of:805` | whose a taken seat is stays secret. This ends B-341. The row that says `driving` is built from the reader's grant, and not from the list of offers |
 | | `can_accept`, `can_activate`, `can_leave` | inside `seat_accept:432`, `seat_activate:551`, `seat_leave:779`; `may_take_seat:133`, `roster_locked:543` | |
 | **b. `muster`,** with the parameter `operation` | `is_locked`, `vacancies`, `slots[]` {`unit`, `station`, `filled_by`}, `can_lock` | `cmd_muster:991`; `take_muster:196` in `seatstate.rs` | only the units that the reader commands |
 
@@ -660,22 +672,32 @@ unless named.
   knows: their own grant, its time, an open roster. That the unit is not at its place yet, or that somebody else holds
   the station, stays for the refusal. Asked for silently, the flag would tell when a hidden unit arrives. `can_lock`
   leaves out the check that two seats belong to one account, because it would tell who plays whom.
-- **A declarer can drop an operation that was never activated,** and `can_drop` says so. Today only staff can, and a
-  player with 32 of them is told to abandon one first (`op_resolve:1161`).
+- **A declarer can drop an operation that was never activated,** with `@op/resolve <id>=abort`, and `can_drop` says so.
+  Today `may_resolve:175` keeps that word for staff, and a player with 32 operations is told to abandon one first
+  (`op_declare:341`). Before the activation no money is reserved and no defender was told.
 - **`can_accept` is true again for a seat whose taker the server has forgotten.** That list is in memory and is lost
   with a restart.
-- **`seat_list` leaves out** an offer that has lapsed and an operation that is over. An offer stands 28 IC days and
-  not 7 (`SEAT_OFFER_TTL_SECS:44` in `seat.rs`): 7 IC days are 7 real hours.
+- **`seat_list` leaves out** an offer that has lapsed and an operation that is over, **but never the seat that the
+  reader drives.** `expire_grants:429` in `seatstate.rs` ends a lapsed offer's grant only while nobody drives on it. A
+  driven seat goes on, and its row is the only place with Leave. An offer stands 28 IC days and not 7
+  (`SEAT_OFFER_TTL_SECS:44` in `seat.rs`): 7 IC days are 7 real hours. The notice of an operation is as long, so a seat
+  that is offered at the declaration lapses about when the window opens.
 - **A captain's ship** (Q-53-36). `mush-campaign` cannot ask tacsim who commands her, so the composition root gives it
-  the rule, as it gives tacsim the operations (`crates/mush-composition/src/campaign_operations.rs`). This is a pull
-  request of its own, and the feed does not wait for it.
+  the rule, as it gives tacsim the operations (`crates/mush-composition/src/campaign_operations.rs`). **Three places
+  ask it,** those that ask `perm::controls` today: `may_commit_unit:139`; `may_seat:91` in `seatcmd.rs`, by which the
+  muster shows a unit; and the clause of `lens_for:119` for a unit that is committed. With the first alone the muster
+  stays empty, and a new captain of a committed ship cannot take her out, because `op_withdraw:1113` wants a reader of
+  the plan. `+seat/offer` asks `may_seat` of the NPC too, so it still takes an NPC that the player controls. This is a
+  pull request of its own, and the feed does not wait for it.
 - **If Q-53-35 keeps the order of battle,** a third section is needed, `formations`: the rows by
   `may_read_formation:1603`, the kinds that a pack authors, and why none can be made.
 - The Isidis operation is one of these records too. Both feeds send its number, so that a client can draw it once.
 
 **Test:** `crates/mush-campaign/tests/e7c9.rs` for a: the declarer, a side, a defender and a stranger each read what
-`@op/full` tells them. `e7c10.rs` for b: the driver, somebody else to whom the seat was offered, a restart, and a unit
-that is not at its place yet.
+`@op/full` tells them, but for the two numbers of the bond. The defender's operation does not announce its issuer, and
+their row names nobody. `e7c10.rs` for b: the driver, somebody else to whom the seat was offered, a restart, a unit
+that is not at its place yet, and an offer that lapses while its seat is driven: the row stays, with `can_leave`. For
+the captain's ship: she is committed, she stands in the muster, and her next captain withdraws her.
 
 ### 3.17 CL.46 — `build`
 
@@ -684,7 +706,7 @@ use `@gen`. Functions are in `proposal.rs` of that crate, or in `hydrate.rs` of 
 
 | Section | Field | Who knows it | Note |
 |---|---|---|---|
-| `proposals`, the reader's own. With the parameter `proposal_id`, one of them whole | `id`, `status`, `status_text`, `kind`, `brief`, `request_id` | `ProposalRec:295`, which `show_lines:1912` prints | `status_text` is why it failed or needs work. The list sends a preview of the brief |
+| `proposals`, the reader's own. With the parameter `proposal_id`, one of them whole | `id`, `status`, `status_text`, `kind`, `brief`, `request_id`, `cost_usd`, `rounds`, `model` | `ProposalRec:295`, which `show_lines:1912` prints | `status_text` is why it failed or needs work. The list sends a preview of the brief |
 | | `pack` {`id`, `version`, `entries[]`}, `changes[]`, `findings[]` {`text`, `is_blocking`} | the same | |
 | | `questions[]` {`number`, `text`, `answer`}, `feedback[]` | the same | |
 | | `can_answer`, `can_send_feedback`, `can_build`, `can_withdraw` | inside `answer:1418`, `feedback:1506`, `go:1626`, `withdraw:1558` | `can_build` says that it is ready. The ground can have changed since, and then the command still refuses |
@@ -700,17 +722,19 @@ of another player.
 
 ### 3.18 CL.47 — `port.network`: the relay foundry, the relief cruiser, the Isidis operation
 
-Two parts. `PortNetworkQuery:129` in `T/port_network_feed.rs` takes the read context, as `port.fleet` does, to read
-the foundry's book and the checks of a job.
+Two parts. Both need `PortNetworkQuery:129` in `T/port_network_feed.rs` to take the read context, as `port.fleet`
+does, to read the foundry's book and the checks of a job. That change goes first, in a small pull request that changes
+no frame, by whoever starts first.
 
 | Part | Field | Who knows it | Note |
 |---|---|---|---|
 | **a. `relay_foundry`** | `is_commissioned`, `is_ready`, `facility`, `place`, `owner` | `current:228`, `ready:242` in `T/relay_foundry.rs` | everybody |
 | | `blanks` {`stock_issued`, `received`, `issued`, `limit`, `fabricated`}, `can_issue_stock` | `book:580`, `installable:125`, and inside `command:1099`, in `T/relay_foundry.rs` | an official who stands there, by `authorized:262`. Null for everybody else |
-| | `pairs[]` {`order_id`, `state`, `can_collect`, `halves[]` {`id`, `place_name`, `is_aboard`, `can_load`, `can_unload`, `can_discover`}} | inside `collect:943`, `freight:1050`, `discover:1458` in `T/relay_foundry.rs` | the reader's own pairs, which no command shows them today, and a finished one that stands in their room |
+| | `pairs[]` {`order_id`, `state`, `can_collect`, `halves[]` {`id`, `place_name`, `is_aboard`, `can_load`, `can_unload`}} | inside `collect:943`, `freight:1050` in `T/relay_foundry.rs` | the reader's own pairs and nobody else's. No command shows them today |
+| | `mount_here` {`half_id`, `name`, `can_discover`}, or null | inside `discover:1458` in `T/relay_foundry.rs`; `look_at:151` in `crates/mush-core/src/commands/look.rs` | a half that stands installed in the reader's room, when `look` at its mount shows it to them. **Not a word about the other half,** where it is or whether it is up. `can_discover` does not say either that the pair is not complete: that stays for the refusal |
 | **a. `relay_fleet`** | `hull`, `steps_done`, `step_count`, `payments` {`made`, `needed`, `unit_minor`, `next_ic`}, `consent_given`, `is_refitted`, `is_mounted`, `is_relaying`, `repair_text` | `current:48`, `progress:25`, `mounted:506`, `active:526`, `clock_ok:129` in `T/relay_mobile.rs` | everybody. `next_ic` goes to those who act for the Fleet, and says that the next payment is authorized |
 | | `can_fund`, `can_consent`, `can_remove`; `refits[]` {`order_id`, `can_refit`} | inside `command:398` in `T/relay_mobile.rs`; `fit_mobile:1587`, `remove_mobile:1741` in `T/relay_foundry.rs` | |
-| **b. `isidis_operation`** | `operation` {`id`, `phase`, `declarer`, `defenders[]`, `opens_ic`, `closes_ic`, `outcome`}, `stake_text`, `holder` | `page:272`, `stake:133`, `holder_line:153` in `T/op_page.rs`; `status:111` in `T/isidis_op.rs` | everybody, as `+operation`. `phase` is `notice`, `open`, `settling` or `decided` |
+| **b. `isidis_operation`** | `operation` {`id`, `phase`, `declarer`, `defenders[]`, `declared_ic`, `opens_ic`, `closes_ic`, `outcome`}, `stake_text`, `holder` | `page:272`, `stake:133`, `holder_line:153` in `T/op_page.rs`; `status:111` in `T/isidis_op.rs` | everybody, as `+operation`. `phase` is `notice`, `open`, `settling` or `decided` |
 | | `tank_farm` {`good`, `level_t`, `read_ic_day`, `target_t`}, `clocks[]` {`title`, `side`, `filled`, `segments`} | `arm:305` in `T/stockpile.rs`; `review_clock:119`, `hold_clock:125` in `T/concession.rs` | the level is the one of the last reading, and the page calls it "now" |
 | | `work[]`, `bid` {`listing_id`, `remaining`, `unit_price_minor`, `venue`, `can_sell`} | `work_lines:215`, `bid_line:518` in `T/op_page.rs`; the rows and checks of CL.24; `bid_take:2657` in `crates/mush-market/src/trade.rs` | `work[]` has the form of `port.jobs` `board`, and that one gets `for_operation` |
 | | `past[]` {`id`, `declared_ic`, `outcome`} | `IsidisOp:64` in `T/isidis_op.rs` | 16 at most |
@@ -719,38 +743,58 @@ the foundry's book and the checks of a job.
 - **How many private pairs there are is a secret.** So `limit` goes with the officials' part. The commands give one
   answer to a number that does not exist and to a half that is somebody else's. Today the two differ
   (`discover:1458` in `T/relay_foundry.rs`), so numbers can be tried.
+- **Where the other half of a pair stands is a secret too.** No command tells it to a stranger, and `relays` leaves out
+  every private pair that the reader may not discover (`discoverable:136` in `crates/mush-propagation/src/access.rs`).
 
-**Test:** the tests in `T/relay_foundry.rs` for a, with an official, the owner of a pair and a stranger.
+**Test:** the tests in `T/relay_foundry.rs` for a, with an official, the owner of a pair and a stranger. The stranger
+stands at one end of a finished pair, and the other place is not in their frame.
 `domain_economy/op7_operation.rs` for b, through the notice, the window and the result.
 
 ### 3.19 CL.48 — assets, vaults and unit grants
 
 **First the fault, and it waits for nothing:** `@vault/close` refuses while goods lie in the vault, and it refuses a
 ship's hold, a locker and the escrow of an order to everybody but staff. `mush-economy` cannot see goods, so the rule
-comes in through a hook, as `MovePolicy:165` in `crates/mush-inventory/src/provider.rs` does.
+comes in through a hook, as `MovePolicy:165` in `crates/mush-inventory/src/provider.rs` does. It lands before CL.28c
+opens the same `commands.rs`, or as the first pull request of CL.28c.
 
-Then three parts. a and b are sections of `port.finance`, and c is one of `port.fleet`. Functions are in
-`crates/mush-economy/src/commands.rs` unless named.
+Then three parts. a and b are sections of `port.finance`, one after the other, because the gates of both come out of
+that one file. c is a section of `port.fleet`. Functions are in `crates/mush-economy/src/commands.rs` unless named.
 
 | Part | Field | Who knows it | Note |
 |---|---|---|---|
-| **a. `vaults`** | `vault_id`, `name`, `kind` `hold`, `locker`, `scrap`, `order_escrow`, `lost_ship` or `other`; `hull`, `owner`, `status`, `has_goods`, `objects[]` with `can_withdraw`, `can_close` | `vault_show:4357`, `may_view_vault:900`; `vaults_of:224` in `snapshot.rs`; in `T/port/`: `hold_vault:480` in `ship.rs`, `is_locker:142` in `locker.rs`, `is_scrap_vault:758` in `bay_work/scrap.rs`, `is_works_escrow:537` in `works.rs` | by the owner's index, without the closed ones. Every desk that asks for a vault offers this list, so nobody types a number |
-| | `where` of a lost ship; `can_recover` on a row of `lots` (CL.28d) | `sites:235` in `crates/mush-inventory/src/salvage.rs`; inside `salvage_recover:357` in `commands.rs` beside it | the command names the room where the game keeps lost ships, not where she is |
-| **b. `assets`** | `object`, `kind`, `owner`, `lifecycle`, `is_frozen`, `assignment` {`to`, `purpose`, `until_utc`}, `stolen`, `encumbrances[]` | `asset_show:3970`, `may_view_asset:546`, `visible_encumbrances:3757`, `may_view_stolen_report:3912`; `assets_of:174` in `snapshot.rs` | by the owner's index. `@asset/list` looks at the first 1,024 titles of the world, and then says "No assets." |
+| **a. `vaults`** | `vault_id`, `name`, `kind` `hold`, `locker`, `scrap`, `order_escrow`, `lost_ship` or `other`; `hull`, `owner`, `status`, `has_goods`, `objects[]` with `can_withdraw`, `can_close` | `vault_show:4357`, `may_view_vault:900`; `vaults_of:224` in `snapshot.rs`; in `T/port/`: `hold_vault:480` in `ship.rs`, `is_locker:142` in `locker.rs`, `is_scrap_vault:758` in `bay_work/scrap.rs`, `is_works_escrow:537` in `works.rs` | by the owner's index, without the closed ones. Every desk that asks for one of the reader's vaults offers this list, so nobody types a number. A contract can name a vault of the other party, and `deposit_into[]` below brings that one |
+| | `last_seen` of a lost ship | on the ground of a site, `ground_pose:850` in `T/surface/tow.rs`. Else the last point of her route that she reached: her journey stays in the book after it has failed (`get:770`, `cursor:486` in `crates/mush-sim/src/journey.rs`), and `waypoint_short:653` in `T/port/voyage.rs` names the point | the command names the room where the game keeps lost ships, not where she is. `sites:235` in `crates/mush-inventory/src/salvage.rs` knows only pairs of a ship and a vault |
+| | `can_recover` on a row of `lots` (CL.28d) | `sites:235`; inside `salvage_recover:357` in `commands.rs` beside it | by Q-53-37 |
+| **b. `assets`** | `object`, `kind`, `owner`, `lifecycle`, `is_frozen`, `assignment` {`to`, `purpose`, `until_utc`}, `stolen`, `encumbrance_count` | `asset_show:3970`, `asset_list:4089`, `may_view_asset:546`, `visible_encumbrances:3757`, `may_view_stolen_report:3912` | everybody who may see the asset, as the two commands tell them. Why it is frozen stays with staff |
+| | `encumbrances[]` {kind, to whom, amount, `contract_id`} | the part of `asset_show:3970` that staff read; `render_encumbrance:4062` | staff, and whoever acts for the owner. **New:** the command tells an owner only how many there are. From then on `@asset/show` prints them to the owner too. Nobody else reads what an owner owes, not even who has the thing on loan |
 | | `can_assign`, `can_unassign` | `authorize_asset:434` in `api.rs`, behind `asset_assign:3647` and `asset_unassign:3680` | the other acts by Q-53-38 |
+| | `can_deposit`, `deposit_into[]` {`vault_id`, `name`, `contract_id`} | `resolve_custody_ops:1782` in `engine.rs`, which asks `authorize_vault:550` in `api.rs` and `may_deposit:348` in `custody.rs`; then `container_move:205` there | the thing is in the reader's hands, or lies beside them and is theirs. A ship and a rig are refused: they are placed, not carried. A vault of the other party is in the list when a live contract asks for this thing there (`custody_lock:365` in `snapshot.rs`), with the contract and without its name |
 | **c. `unit_grants`** | `grant_id`, `capability`, `units[]`, `given_by`, `given_to`, `until_utc`, `is_expired`, `is_delegable`, `is_return_only`, `can_revoke` | `UnitAuthorityReader:114` in `crates/mush-org/src/unit_authority/reader.rs`, which a read context can ask; `name_of:536` in `T/port/coop.rs` | the giver, and the character it was given to. `@unitgrant/list` calls a grant "active" after its end |
 | | `can_lend[]` {`unit`, `capabilities[]`, `parent_id`} | the same; `loans:274` in `T/port/equipment.rs` | what the reader can lend now. No client sends `parent=`, so lending a rented rig to a hired person is refused every time |
 
+- **`assets` joins three sources,** and `may_view_asset:546` is asked of each row: the reader's own titles
+  (`assets_of:174` in `snapshot.rs`); what is assigned to them, by an index that this unit adds beside
+  `assets_by_owner:56`; and the titles of each organization in which they hold `asset.assign` or
+  `asset.title.transfer`. The owner's index alone would lose the row of a captain whose ship was assigned to them.
+  `@asset/list` looks at the first 1,024 titles of the world, and then says "No assets."
+- A gate that the command takes from a hook, such as a hull held in the bay, asks the same hook: the context of a query
+  holds the registry. It needs one small reader for a carry, as `can_perceive:651` in `crates/mush-core/src/module.rs`
+  is one for sight.
 - Staff get their own by right, and everything with `include_every_organization`, as accounts have it.
 - `@unitgrant/list` keeps its words: the bot reads them (`crates/mush-bot/src/mine/detachment.rs:333`).
 - The clients offer the permission "transfer or abandon title". Nothing in the game reads it, so it leaves the form.
 - An organization can let somebody work on its ship without a unit grant. So an empty list does not mean "no
-  permission", and the page says so.
+  permission", and the page says so. **Check Access stays, as a press.** The player picks a unit and a use, and the
+  server answers in one sentence for title, grant and organization together (the request `Authorize`, `reader.rs:52`).
+  The window shows the sentence as it came. As a field it would be six uses of every unit, for one question that is
+  rarely asked.
 - The pool ledger and the reservations of a vault get no field. They are only read, and `movable_qty` of `port.trade`
   already says how much is free.
 
 **Test:** `crates/mush-economy/tests/e3b2.rs` for the fault, with a locker full of goods. `port_feed_rules.rs` for a and
-b, with a pilot of the Co-op, an owner and an assignee. For c, `dt_unit_authority.rs` in
+b, with a pilot of the Co-op, an owner, an assignee who owns nothing, and an officer. The assignee reads the count of
+the claims and no creditor. A covert theft report changes neither their row nor their revision. A party to a contract
+finds the other party's vault in `deposit_into[]`. For c, `dt_unit_authority.rs` in
 `crates/mush-server/tests/split_boundary/`: a rented rig is lent to a hired person with the `parent_id` of the feed.
 
 ### 3.20 CL.49 — the last matches (`port.trade`, `simulator_history`)
@@ -771,7 +815,7 @@ It is a section of its own, because the web asks for `simulator` again on any li
 
 | Field | Who knows it |
 |---|---|
-| `voyage.legs[]` {`to_name`, `ic_secs`, `due_ic`, `is_done`} | `leg_secs:370`, `leg_due_at:517`, `cursor:486` in `crates/mush-sim/src/journey.rs`; `waypoint_label:1238` in `T/port/voyage.rs` |
+| `voyage.legs[]` {`to_name`, `ic_secs`, `due_ic`, `is_done`} | `leg_secs:370`, `leg_due_at:517`, `cursor:486` in `crates/mush-sim/src/journey.rs`; `waypoint_short:653` in `T/port/voyage.rs`, as the line of a passage names them |
 | `voyage.stopped_text` | `anomaly:496` in `journey.rs`, without the commands for staff that it names |
 
 Whoever reads the row of the ship reads them. That is more than `@journey` allows: it asks for a seat on the bridge
@@ -855,12 +899,12 @@ changed for this reader.
 | `port.network/envelopes` | an order arrives | the one who gets it, never the sender |
 | `party/parties`, `/invitations` | every write of a party | members and the invited |
 | `home/homes`, `/guest_of` | `put_tenancy:662` in `crates/mush-housing/src/module.rs`; `revalidate:259` in `quarantine.rs`, for a home that goes under review or comes back | the tenants, before and after; a guest only when their own row changes |
-| `atlas.travel/journey`, `/watch` | `persist:947`, `abort:1997`, `retire:2089` and `on_moved:2916` in `crates/mush-atlas/src/travel.rs`. A watch, a hold and an order to wait are written in about ten places there and in `travel_cmd.rs`: they first get two functions that write and mark | the traveler, or the players aboard; the one who watches, holds or waits, and nobody else |
+| `atlas.travel/journey`, `/watch` | `persist:947`, `abort:1997`, `retire:2089` and `on_moved:2916` in `crates/mush-atlas/src/travel.rs`. A watch, a hold and an order to wait are written in about ten places there and in `travel_cmd.rs`: they first get two functions that write and mark | the traveler, or the players aboard; the one who watches, holds or waits, and nobody else. **When a journey ends** (`abort`, `retire`), those who wait for its traveler get none: their order stays (§3.15) |
 | `campaign/operations`, `/seats` | `put_operation:982`, `put_seat_offer:1046`, `put_seat_grant:1066`, `put_muster:1103` in `crates/mush-campaign/src/store.rs` | each connected player whose own row reads differently after the write (`connected:1097` in `crates/mush-core/src/world.rs`). The public gets none for a public operation |
 | `build/proposals`, `/standing` | `persist:742`, `del_proposal_keys:785` in `crates/mush-worldgen/src/proposal.rs`; `request:724`, `update_request:988`, `add_strike:547`, `set_cap:521` in `crates/mush-atlas/src/hydrate.rs` | the author. Planning ends minutes after the press, and today no client learns of it |
-| `port.finance/assets` | `AssetTitleChanged`, which `emit_post_events:4202` in `crates/mush-economy/src/api.rs` sends | the owner and whoever it is assigned to |
+| `port.finance/assets` | `AssetTitleChanged`, which `emit_post_events:4202` in `crates/mush-economy/src/api.rs` sends for every change of an asset, a theft report too. It says neither which change nor to whom the thing was assigned before, so it gets both. `set_asset_frozen:1154` there sends nothing today, and needs it too | those who act for the owner, whoever it is or was assigned to, and the officers who may see it, each only when their own row reads differently after the write. A covert theft report changes nothing that the assignee reads, neither when it is filed nor when it is lifted, so they get no hint |
 | `port.finance/vaults` | `create_vault:1134`, `set_vault_status:1257`, `rehome_vault:1286` in `crates/mush-economy/src/api.rs`. They need an event of their own | who may view the vault |
-| `port.network/relay_foundry` | `save:271` in `T/relay_foundry.rs`; `ActionStateChanged` for its book | the one who acted, and the owner whom the receipt names |
+| `port.network/relay_foundry` | `save:271` in `T/relay_foundry.rs`; `ActionStateChanged` for its book | the one who acted, and the owner whom the receipt names. Somebody who only stands at a mount gets none |
 | `port.fleet/hulls`, for a voyage that stops | the two calls in `T/space/tick.rs:4452` and `:4580` | whoever may see the hull. The owner of her vaults gets one for `port.finance/vaults` too |
 
 `ActionStateChanged` already carries the keys of the records that changed (`crates/mush-core/src/module.rs:1021`), so
