@@ -490,6 +490,74 @@ async fn g12_two_fills_into_one_locker_are_each_asked_for_room() {
     );
 }
 
+/// **B-493: a person's bid buys no more than their store can hold.** A buyer bids for 30 t of metals
+/// into her 20 t locker. `port.finance` and the daily bulletin count 20 of them. With 15 t in the
+/// locker they still count 20, because what she keeps there is not told, and the preview refuses a
+/// seller of 15 t in the words of the sale.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b493_a_bid_counts_no_more_than_its_locker_can_hold() {
+    let mut rig = crate::driving_rig::stocked();
+    let exchange = station_room(&rig.tw, CERES, "room.c07_exchange");
+    let [(buyer, locker), (seller, theirs)] =
+        [("Buyer", 47), ("Seller", 48)].map(|(name, seed)| {
+            let who = with_account(&mut rig, name, seed);
+            teleport(&mut rig.tw, who, exchange);
+            let _ = run(&mut rig.tw, who, "+locker/open");
+            (who, locker_vault(&rig, who).expect("a locker"))
+        });
+    mint(&mut rig, buyer);
+    crate::driving_rig::seed_pool(&mut rig, theirs, "metals", 15, LotId(0xe1c8));
+    // More than any house bids.
+    let line = format!(
+        "+market/bid tacsim:metals qty=30 price=20000 into={}",
+        locker.0
+    );
+    let said = run(&mut rig.tw, buyer, &line);
+    assert!(said.contains(" is held from your account."), "{said}");
+    let queued = drain(&mut rig.tw);
+    land_all(&mut rig, &queued);
+    let bid = rig
+        .tw
+        .world()
+        .module_state::<mush_market::MarketStore>()
+        .and_then(|m| {
+            m.personal_listings_of(&mush_org::PrincipalId::Object(buyer))
+                .find(|l| l.source.is_wanted())
+                .map(|l| l.id)
+        })
+        .expect("the bid");
+    let counted = |rig: &mut crate::driving_rig::Rig| {
+        let feed = tacsim::port_finance_feed::PORT_FINANCE_FEED;
+        let asked = serde_json::json!({ "good": "metals", "sections": ["order_depth"] });
+        let frame = crate::support::pull_feed(&mut rig.tw, seller, feed, asked);
+        let best = &frame["order_depth"]["rows"][0]["bids"]["rows"][0];
+        assert_eq!(best["unit_price_minor"], 20_000, "{frame}");
+        let bulletin = tacsim::port::bulletin::build_snapshot(rig.tw.world());
+        let row = bulletin.entries.iter();
+        let row = row.filter(|row| row.venue == "ceres" && row.good == "metals");
+        let read_afar: Vec<u64> = row.map(|row| row.best_bid_qty).collect();
+        (
+            best["funded_qty"].as_u64(),
+            best["unfunded_qty"].as_u64(),
+            read_afar,
+        )
+    };
+    assert_eq!(counted(&mut rig), (Some(20), Some(10), vec![20]));
+    let preview = format!("+market/sell {}", bid.0);
+    let said = run(&mut rig.tw, seller, &preview);
+    assert!(said.contains("=all sells 15 for "), "{said}");
+
+    crate::driving_rig::seed_pool(&mut rig, locker, "metals", 15, LotId(0xe1c9));
+    assert_eq!(counted(&mut rig), (Some(20), Some(10), vec![20]));
+    for line in [preview.clone(), format!("{preview}=15")] {
+        let said = run(&mut rig.tw, seller, &line);
+        assert!(said.contains(" 5 t fits."), "{line}: {said}");
+        assert!(!said.contains(" sells "), "{line}: {said}");
+    }
+    let said = run(&mut rig.tw, seller, &format!("{preview}=5"));
+    assert!(said.contains("Sold "), "{said}");
+}
+
 /// **Doc 48e, exchange G4 (48c #2, 48d H-04; Q-48-8): a sale into a person's bid pays the
 /// venue's cut and levy.** A buyer bids 10 cr a tonne for 10 t of metals into her locker; a
 /// seller sells 10 t into it from his. Once the goods are in, the port authority has the 3%

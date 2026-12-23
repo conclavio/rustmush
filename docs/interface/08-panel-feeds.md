@@ -220,7 +220,8 @@ view of another port's board.
 - In `bids`, `funded_qty` is what the buyers take and can pay for now, and `unfunded_qty` is what they
   ask for beyond that. `best_bid_minor`, `spread_minor` and `cumulative_qty` count the first alone. A
   house pays for all its bids from one account, so a sale of one good can lower what it can pay for
-  another. Ask again after a sale.
+  another. Ask again after a sale. A person's bid counts no more than their store holds when it is
+  empty. The feed does not say what lies in it, so a sale may still be refused for room.
 
 ## Ids
 
