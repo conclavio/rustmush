@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 
 use crate::driving_rig::{
     HullRow, Rig, cid, drain, file_and_launch, fire, hold_pool, hold_vault_of, land_all,
-    land_quietly, port_map, run, seed_hold, seed_pool, station_room, stocked, sweep, teleport,
+    land_quietly, port_map, reboot_editing, run, seed_hold, seed_pool, station_room, stocked,
+    sweep, teleport,
 };
 use crate::hull_resale_ex2::{captain, exchange, mint, owner_of_her};
 
@@ -338,7 +339,8 @@ fn b041_a_bulletin_row_says_how_much_its_best_price_buys() {
 }
 
 /// **B-429: a day has one bulletin.** A day opens with a house good sold out. The house is restocked
-/// within the day, and the bulletin says so on the next one.
+/// within the day, and the bulletin says so on the next one. So also in a world whose saved bulletin
+/// says that the first stocking still runs, as an older server saved it at such a sell-out.
 #[test]
 fn b429_a_restock_within_the_day_leaves_the_bulletin_alone() {
     const MISSILE: &str = "ammo_missile";
@@ -362,6 +364,10 @@ fn b429_a_restock_within_the_day_leaves_the_bulletin_alone() {
         .expect("the house's shelf");
     let all = hold_pool(&mut rig.tw, shelf, MISSILE);
     buy(&mut rig, buyer, MISSILE, all);
+    let saved = tacsim::port::bulletin::BULLETIN_KEY;
+    let mut rig = reboot_editing(rig, saved, &[buyer], |board| {
+        board["bootstrap_complete"] = false.into();
+    });
     sweep(&mut rig.tw, 86_400);
     let opened = board(&rig);
     assert_eq!(opened.published_ic_day, 1);
