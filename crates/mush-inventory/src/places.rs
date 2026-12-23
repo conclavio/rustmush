@@ -11,13 +11,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mush_core::action_state::ModuleActionStateReadError;
+use mush_core::action_state::{ModuleActionStateReadError, StateFamilyId};
 use mush_core::module::WorldObserver;
-use mush_core::{Ctx, StateFamilyHandle, World, WorldEvent};
+use mush_core::{CanonicalHash, Ctx, ReservationBookId, StateFamilyHandle, World, WorldEvent};
 
 use crate::pool::InventoryFamilies;
 use crate::record::{EndpointRef, Lot, LotId};
-use crate::store::{BOOT_SCAN_PAGE, InventoryStore};
+use crate::store::{BOOT_SCAN_PAGE, InventoryStore, endpoint_of, parse_endpoint_text};
 
 /// Every lot by the endpoint it lies in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -108,6 +108,57 @@ impl WorldObserver for LotIndex {
             }
         }
     }
+}
+
+/// **The places whose goods a commit changed**, read from its announcement
+/// ([`WorldEvent::ActionStateChanged`], one for each family that it touched), for a module that shows
+/// what lies somewhere. It is empty for every other event.
+///
+/// The key of a pool is a hash, and no place can be read back from it. The pool's book has the same
+/// key and says whose it is, and every verb that writes one writes both. A lot says where it lies,
+/// and the census of a place is written whenever a lot comes there or goes.
+#[must_use]
+pub fn changed_places(
+    ctx: &Ctx<'_>,
+    families: &InventoryFamilies,
+    ev: &WorldEvent,
+) -> BTreeSet<EndpointRef> {
+    let WorldEvent::ActionStateChanged {
+        owner,
+        family,
+        keys,
+    } = ev
+    else {
+        return BTreeSet::new();
+    };
+    if owner != families.books.owner() {
+        return BTreeSet::new();
+    }
+    keys.iter()
+        .filter_map(|key| place_of(ctx, families, family, key))
+        .collect()
+}
+
+/// The place of the record of `family` under `key`.
+fn place_of(
+    ctx: &Ctx<'_>,
+    families: &InventoryFamilies,
+    family: &StateFamilyId,
+    key: &str,
+) -> Option<EndpointRef> {
+    if family == families.books.descriptor().id() {
+        let id = ReservationBookId(CanonicalHash::from_hex(key).ok()?);
+        let book = ctx.action_state(&families.books, &id).ok()??;
+        return endpoint_of(book.resource().subject.clone());
+    }
+    if family == families.lots.descriptor().id() {
+        let id = LotId(u64::from_str_radix(key, 16).ok()?);
+        let lot = ctx.action_state(&families.lots, &id).ok()??;
+        return Some(lot.endpoint());
+    }
+    (family == families.lot_census.descriptor().id())
+        .then(|| parse_endpoint_text(key))
+        .flatten()
 }
 
 /// **The lots at `endpoint`, in lot order, by the index**, for a reader that has no [`Ctx`].
