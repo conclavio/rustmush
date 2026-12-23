@@ -2107,10 +2107,11 @@ pub(crate) fn register(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn job() -> HaulJob {
+    /// A haul that waits at Ceres for a taker.
+    pub(crate) fn job() -> HaulJob {
         HaulJob {
             schema: HAUL_SCHEMA,
             contract: 7,

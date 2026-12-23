@@ -201,7 +201,9 @@ fn gate_json<E: std::fmt::Display>(act: &str, answer: Option<Result<(), E>>) -> 
 mod tests {
     use super::*;
     use crate::port::owned::Held;
+    use crate::port_feed_wire::merged;
     use crate::port_feed_wire::test_rig::{ask, wired_world};
+    use crate::services::{escort, haul};
     use crate::store::TacsimStore;
     use crate::surface::retrieval::RetrievalSlot;
 
@@ -220,6 +222,52 @@ mod tests {
             let frame = ask(&mut tw, alice, PORT_JOBS_FEED, args.clone());
             assert_eq!(frame.is_some(), answers, "{args}");
         }
+    }
+
+    /// The board is cut after it is ranked, and after a kind is asked for: what is posted last can be the
+    /// best, and an escort is found behind any number of hauls. The count is of all that there are.
+    #[test]
+    fn a_long_board_is_cut_from_the_end_of_its_ranks() {
+        let mut tw = wired_world();
+        let alice = tw.spawn_player("Alice");
+        let store = tw.world_mut().module_state_mut::<TacsimStore>();
+        let services = &mut store.expect("the store").services;
+        for contract in 1..=33_u32 {
+            let haul = haul::HaulJob {
+                contract: contract.into(),
+                fee_minor: i64::from(contract) * 10_000,
+                ..haul::tests::job()
+            };
+            let id = haul.contract;
+            services.hauls.insert(id, Held::Present(Box::new(haul)));
+            services.live_hauls.insert(id);
+        }
+        let escort = escort::tests::sample(34, escort::EscortStage::Posted);
+        services.escorts.insert(34, Held::Present(Box::new(escort)));
+        services.live_escorts.insert(34);
+        let mut board = |args: Value| {
+            let asked = merged(json!({ "sections": ["board"], "venue": "ceres" }), args);
+            let frame = ask(&mut tw, alice, PORT_JOBS_FEED, asked).expect("an answer");
+            let board = &frame["board"];
+            let rows = board["rows"].as_array().expect("rows").iter();
+            let jobs: Vec<Value> = rows.map(|row| row["job"].clone()).collect();
+            let of_all = ["total", "truncated", "more_posted"].map(|key| board[key].clone());
+            (jobs, json!(of_all))
+        };
+        let (jobs, of_all) = board(json!({}));
+        assert_eq!((jobs.len(), of_all), (32, json!([34, true, true])));
+        assert_eq!(jobs[0], "33", "the best pay, posted last");
+        assert!(!jobs.contains(&json!("34")), "the least pay: {jobs:?}");
+        let (jobs, of_all) = board(json!({ "kind": "haul" }));
+        assert_eq!((jobs.len(), of_all), (32, json!([33, true, true])));
+        let (jobs, of_all) = board(json!({ "kind": "escort" }));
+        assert_eq!(
+            (jobs, of_all),
+            (vec![json!("34")], json!([1, false, false]))
+        );
+        let events = tw.run(alice, "+market/jobs escort market=ceres");
+        let told = tw.seen_by(&events, alice).join("\n");
+        assert!(told.contains("+escort/accept 34 "), "{told}");
     }
 
     /// Nobody knows whose a job is that does not read, so everybody's list says that it is missing. The

@@ -1728,8 +1728,36 @@ pub fn services(w: &World, venue: &MarketId) -> Vec<mush_market::Service> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// An escort of a passage from Ceres, at `stage`.
+    pub(crate) fn sample(contract: u64, stage: EscortStage) -> EscortJob {
+        EscortJob {
+            schema: ESCORT_SCHEMA,
+            contract,
+            poster: ObjId(5),
+            poster_org: None,
+            haul: None,
+            protected: ObjId(10),
+            journey: Journey::Passage {
+                from: "ceres".into(),
+                to: "vesta".into(),
+            },
+            venue: "ceres".into(),
+            fee_minor: 5_000,
+            bond_minor: 0,
+            posted_ic: 1,
+            accept_by_ic: 100,
+            escort: None,
+            with: None,
+            accepted_ic: None,
+            due_ic: None,
+            watch: None,
+            why: None,
+            stage,
+        }
+    }
 
     /// **Doc 50b (P3): the launch grace carries into the proximity test.** At 24:1 the gap is
     /// [`TOGETHER_IC`]; at 3,600:1 it is the IC seconds [`LAUNCH_GRACE_WALL_S`] make.
@@ -1824,31 +1852,6 @@ mod tests {
             switches: Default::default(),
             module: Some(crate::NS.into()),
             typed_state: mush_core::ModuleActionState::unavailable(),
-        };
-
-        let sample = |contract: u64, stage: EscortStage| EscortJob {
-            schema: ESCORT_SCHEMA,
-            contract,
-            poster: ObjId(5),
-            poster_org: None,
-            haul: None,
-            protected: ObjId(10),
-            journey: Journey::Passage {
-                from: "ceres".into(),
-                to: "vesta".into(),
-            },
-            venue: "ceres".into(),
-            fee_minor: 5_000,
-            bond_minor: 0,
-            posted_ic: 1,
-            accept_by_ic: 100,
-            escort: None,
-            with: None,
-            accepted_ic: None,
-            due_ic: None,
-            watch: None,
-            why: None,
-            stage,
         };
 
         for id in 1..=(MAX_CLOSED_ESCORTS as u64 + 4) {

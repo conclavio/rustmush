@@ -20,8 +20,7 @@ use crate::record::{MAX_SERVICES_SHOWN, Service, ServiceKind, ServiceTerm};
 /// **The board seam** (doc 48 cut EX.5): what a composition's hosts answer for a venue's open
 /// services. Read-only; a host answers from its own records and never writes.
 pub trait ServiceBoard: Send + Sync {
-    /// The open services `venue`'s board shows, in the host's order, at most
-    /// [`MAX_SERVICES_SHOWN`] (the market truncates a longer answer).
+    /// Every open service on `venue`'s board, in the host's order. Whoever shows them cuts them.
     fn services(&self, w: &World, venue: &MarketId) -> Vec<Service>;
 }
 
@@ -55,9 +54,9 @@ pub const TERM_DAILY: &str = "paid by the IC day";
 /// More than the board shows.
 pub const JOBS_MORE: &str = "(More are posted than one board shows.)";
 
-/// **The open services on `venue`'s board** (doc 48 cut EX.5): the composition's board, at most
-/// [`MAX_SERVICES_SHOWN`], filtered to `kind` when one is named. Empty when no board is
-/// composed.
+/// **The open services on `venue`'s board** (doc 48 cut EX.5): all of the composition's board,
+/// filtered to `kind` when one is named. A reader shows [`MAX_SERVICES_SHOWN`] of them. Empty when
+/// no board is composed.
 #[must_use]
 pub fn services_at(w: &World, venue: &MarketId, kind: Option<ServiceKind>) -> Vec<Service> {
     let Some(board) = crate::module::service_board(w) else {
@@ -67,7 +66,6 @@ pub fn services_at(w: &World, venue: &MarketId, kind: Option<ServiceKind>) -> Ve
         .services(w, venue)
         .into_iter()
         .filter(|s| &s.venue == venue && kind.is_none_or(|k| s.kind == k))
-        .take(MAX_SERVICES_SHOWN + 1)
         .collect()
 }
 

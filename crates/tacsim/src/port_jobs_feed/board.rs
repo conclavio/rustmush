@@ -13,7 +13,7 @@ use super::kinds::{duties_json, escort_json, haul_json, person_json, retrieval_j
 use crate::detachment::crew::wages;
 use crate::port::coop::name_of;
 use crate::port::{passenger, survey};
-use crate::port_feed_wire::{NO_CAP, capped, marked, merged, port_of_venue_word, principal_json};
+use crate::port_feed_wire::{capped, marked, merged, port_of_venue_word, principal_json};
 use crate::port_trade_feed::format_price;
 use crate::services::{escort, haul};
 use crate::surface::retrieval;
@@ -31,7 +31,7 @@ struct Job {
 /// The board of `venue`: empty away from every market.
 ///
 /// The jobs that the reader can take come first, then those that pay the most for a tonne, then those
-/// that pay the most.
+/// that pay the most. The board is ranked whole and then cut.
 pub(super) fn build_board_json(
     hook: &HookReadContext<'_>,
     actor: ObjId,
@@ -39,10 +39,7 @@ pub(super) fn build_board_json(
     kind: Option<ServiceKind>,
 ) -> Value {
     let w = hook.world();
-    let mut services =
-        venue.map_or_else(Vec::new, |venue| mush_market::services_at(w, venue, kind));
-    let more_posted = services.len() > MAX_SERVICES_SHOWN;
-    services.truncate(MAX_SERVICES_SHOWN);
+    let services = venue.map_or_else(Vec::new, |venue| mush_market::services_at(w, venue, kind));
     let mut jobs: Vec<(Service, Job)> = services
         .into_iter()
         .filter_map(|service| {
@@ -62,7 +59,10 @@ pub(super) fn build_board_json(
     ]
     .into_iter()
     .any(|(of, dark)| dark && kind.is_none_or(|kind| kind == of));
-    let list = capped(jobs, NO_CAP, |(service, job)| row_json(w, &service, job));
+    let more_posted = jobs.len() > MAX_SERVICES_SHOWN;
+    let list = capped(jobs, MAX_SERVICES_SHOWN, |(service, job)| {
+        row_json(w, &service, job)
+    });
     let whose = port_of_venue_word(w, venue.map(MarketId::as_str));
     merged(
         marked(list, dark),
