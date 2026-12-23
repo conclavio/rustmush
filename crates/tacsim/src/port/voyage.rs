@@ -4424,6 +4424,9 @@ pub(crate) fn launch_step(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: u3
             &pending.to_venue,
             plan,
         );
+    } else {
+        // Doc 53 unit CL.8: her crew's last `space.cockpit` frame is one of the berth.
+        crate::space::commands::push_space_panels(ctx, hull);
     }
     state.filed_seen.remove(&hull.0);
     let name = name_of(ctx.w, hull);

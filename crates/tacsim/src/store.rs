@@ -3282,11 +3282,23 @@ pub(crate) fn put_tv_prefs(ctx: &mut Ctx<'_>, prefs: &crate::port::tv::TvPrefs) 
 /// is structurally unreachable; if it ever happened, it logs and writes a minimal
 /// `{schema, hull}` body so **the key still exists** — which loads as unreadable
 /// and refuses that hull's undock until staff repair it.
+///
+/// The plan of an organization's ship says who flies her, so the other members lose their helm to
+/// that pilot, or get it back, and with it the command of another ship that they are aboard. Their
+/// `space.cockpit` frame goes with it (doc 53 unit CL.8).
 pub(crate) fn put_voyage(ctx: &mut Ctx<'_>, voyage: &crate::port::voyage::Voyage) {
     let key = crate::port::voyage::voyage_key(voyage.hull);
+    let flyer = crate::port::owned::org_flyer(ctx.w, voyage.hull);
     if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
         store.voyage_keys.insert(key.clone());
         store.voyages.insert(voyage.hull, voyage.clone());
+    }
+    if crate::port::owned::org_flyer(ctx.w, voyage.hull) != flyer {
+        crate::space::commands::push_helm_panels(
+            ctx,
+            voyage.hull,
+            crate::port::owned::may_take_out,
+        );
     }
     let value = match serde_json::to_value(voyage) {
         Ok(value) => value,

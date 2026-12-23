@@ -212,6 +212,73 @@ pub fn is_cluster_pocket_id(id: &str) -> bool {
     matches!(id.trim().to_ascii_uppercase().as_str(), "A" | "B" | "C")
 }
 
+/// The bridge as `space.cockpit` gives it (doc 53 unit CL.8). No line of text sets any of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpaceBridge {
+    /// `docked`, `passage`, `free_flight`, `cluster`, `bubble` or `adrift`; empty before a frame.
+    pub mode: String,
+    /// The player's own station; `None` for a person who holds none.
+    pub seat: Option<String>,
+    pub guidance: Option<String>,
+    pub autopilot: Option<String>,
+    /// The derelict on the tow line, and the one in the collar, as `#42`.
+    pub tow: Option<String>,
+    pub clamp: Option<String>,
+}
+
+impl SpaceBridge {
+    fn decode(space: &Value) -> Self {
+        let word = |path: &str| {
+            space
+                .pointer(path)
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+        };
+        Self {
+            mode: word("/mode").unwrap_or_default(),
+            seat: word("/bridge/seat"),
+            guidance: word("/bridge/guidance"),
+            autopilot: word("/bridge/autopilot"),
+            tow: word("/tow/hull_id"),
+            clamp: word("/clamp/hull_id"),
+        }
+    }
+
+    /// Whether `+helm/guidance` takes no mode, because the ship does not fly free (B-007).
+    #[must_use]
+    pub fn takes_no_guidance(&self) -> bool {
+        !matches!(self.mode.as_str(), "" | "free_flight")
+    }
+
+    /// Who the player is on the bridge and what the ship is doing, or `None` before a frame.
+    #[must_use]
+    pub fn text(&self) -> Option<String> {
+        let mode = match self.mode.as_str() {
+            "docked" => "Docked",
+            "passage" => "Passage",
+            "free_flight" => "Free flight",
+            "cluster" => "At a cluster",
+            "bubble" => "In a bubble",
+            "adrift" => "Adrift",
+            _ => return None,
+        };
+        let mut text = format!("Seat:{}", self.seat.as_deref().unwrap_or("none"));
+        if let Some(hull) = &self.tow {
+            text.push_str(&format!("  Tow:{hull}"));
+        } else if let Some(hull) = &self.clamp {
+            text.push_str(&format!("  Clamp:{hull}"));
+        }
+        text.push_str(&format!("  {mode}"));
+        if let Some(guidance) = &self.guidance {
+            text.push_str(&format!(" ({guidance})"));
+        }
+        if let Some(to) = &self.autopilot {
+            text.push_str(&format!(" to {to}"));
+        }
+        Some(text)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpaceFireSnapshot {
     pub callsign: String,
@@ -226,8 +293,7 @@ pub struct SpaceFireSnapshot {
     /// Whether the server says the ship is out of the fight (`disabled`, or the word in
     /// `hull_status`). A ship can be at 43% and disabled, or at 0% and still working.
     pub disabled: Option<bool>,
-    /// Whether the ship flies free, which is where `+helm/guidance` takes a mode (B-007).
-    pub free_flight: Option<bool>,
+    pub bridge: SpaceBridge,
     pub heat_permille: Option<i64>,
     /// Every damaged subsystem, in a bubble or out (B-220), with the ms left on its patch: 0
     /// when the patch holds, `None` when no crew is on it.
@@ -308,7 +374,7 @@ impl SpaceFireSnapshot {
                     .and_then(Value::as_str)
                     .map(|word| word == "disabled")
             }),
-            free_flight: space.get("free_flight").and_then(Value::as_bool),
+            bridge: SpaceBridge::decode(space),
             heat_permille: space.get("heat_permille").and_then(Value::as_i64),
             damaged: decode_damage(space),
             delta_v_mps: space.get("delta_v_mps").and_then(Value::as_f64),
