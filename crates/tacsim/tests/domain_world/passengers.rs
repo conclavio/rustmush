@@ -1259,8 +1259,12 @@ fn the_plan_says_when_the_next_departure_is_due_and_where_each_step_runs() {
         assert_eq!(next["step_id"], steps[0]["id"], "{next}");
         (next["due_utc"].as_i64(), ports, plan)
     };
+
     let (due, ports, sent) = plan(&mut rig);
     let due = due.expect("the next departure is due");
+    // The hour is ahead, and she leaves no port before she docks.
+    assert_eq!(sent["next_due"]["state"], "waiting", "{sent}");
+    assert_eq!(sent["next_due"]["waits_for"], "docking", "{sent}");
     let now = rig.tw.world().now();
     assert_eq!(due.rem_euclid(86_400), 14 * 3_600);
     assert!(due > now && due <= now + 86_400, "{due} at {now}");
@@ -1273,10 +1277,9 @@ fn the_plan_says_when_the_next_departure_is_due_and_where_each_step_runs() {
         ]
     );
     let out = run(&mut rig.tw, captain, "+ship/orders");
-    assert!(
-        out.contains("Next due: order 1, departure for Stickney Yards, 14:00 UTC"),
-        "{out}"
-    );
+    let line =
+        "Next due: order 1 when the Passenger Moth docks at Ceres Freeport, not before 14:00 UTC";
+    assert!(out.contains(line), "{out}");
     for at in ["— next, at Ceres Freeport", "— pending, at Stickney Yards"] {
         assert!(out.contains(at), "{out}");
     }
@@ -1287,23 +1290,26 @@ fn the_plan_says_when_the_next_departure_is_due_and_where_each_step_runs() {
     let out = run(&mut rig.tw, captain, "+ship/orders");
     assert!(out.contains("Next due: nothing while"), "{out}");
 
-    // Without the departure the sale is next, and it waits until she docks.
-    for edit in ["del 1", "resume"] {
-        let _ = run(&mut rig.tw, captain, &format!("+ship/order {edit}"));
+    // Without the departure the sale is next, and it waits until she docks. So does a departure that
+    // has no hour.
+    for (edits, step) in [(["del 1", "resume"], 2), (["del 2", "depart stickney"], 3)] {
+        for edit in edits {
+            let _ = run(&mut rig.tw, captain, &format!("+ship/order {edit}"));
+        }
+        let (row, _) = fleet_row(&mut rig, captain, hull);
+        let next = &row["orders_plan"]["next_due"];
+        let text = format!("order {step} when the Passenger Moth docks at Ceres Freeport.");
+        assert_eq!(
+            *next,
+            json!({
+                "step_id": step,
+                "state": "waiting",
+                "due_utc": null,
+                "waits_for": "docking",
+                "text": text,
+            })
+        );
+        let out = run(&mut rig.tw, captain, "+ship/orders");
+        assert!(out.contains(&text), "{out}");
     }
-    let (row, _) = fleet_row(&mut rig, captain, hull);
-    let next = &row["orders_plan"]["next_due"];
-    let text = "order 2 when the Passenger Moth docks at Ceres Freeport.";
-    assert_eq!(
-        *next,
-        json!({
-            "step_id": 2,
-            "state": "waiting",
-            "due_utc": null,
-            "waits_for": "docking",
-            "text": text,
-        })
-    );
-    let out = run(&mut rig.tw, captain, "+ship/orders");
-    assert!(out.contains(text), "{out}");
 }

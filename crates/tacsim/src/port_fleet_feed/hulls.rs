@@ -260,6 +260,7 @@ fn build_next_due_json(w: &World, hull: ObjId, next: NextDue<'_>) -> Value {
     };
     let due = match next {
         NextDue::Departs { due, .. } => Some(due),
+        NextDue::Docking { not_before, .. } => not_before,
         _ => None,
     };
     json!({

@@ -1239,8 +1239,13 @@ pub(crate) enum NextDue<'a> {
     NextTick(u32),
     /// The order waits for the rig in `slot`, or for every rig, to park (doc 20 cut SM.11).
     Parking { id: u32, slot: Option<u8> },
-    /// The order runs when the ship docks, at `port` when that is known.
-    Docking { id: u32, port: Option<&'a RunsAt> },
+    /// The order runs when the ship docks, at `port` when that is known. `not_before` is the hour of
+    /// a departure, while it is ahead.
+    Docking {
+        id: u32,
+        port: Option<&'a RunsAt>,
+        not_before: Option<i64>,
+    },
 }
 
 impl NextDue<'_> {
@@ -1262,12 +1267,17 @@ impl NextDue<'_> {
             NextDue::Parking { id, slot } => {
                 format!("order {id}, waiting for {} to park.", await_which(slot))
             }
-            NextDue::Docking { id, port } => {
+            NextDue::Docking {
+                id,
+                port,
+                not_before,
+            } => {
                 let name = name_of(w, hull);
-                match port {
-                    Some(port) => format!("order {id} when the {name} docks at {}.", port.name),
-                    None => format!("order {id} when the {name} docks."),
-                }
+                let port = port.map_or_else(String::new, |port| format!(" at {}", port.name));
+                let hour = not_before.map_or_else(String::new, |due| {
+                    format!(", not before {}", render_due(w, due))
+                });
+                format!("order {id} when the {name} docks{port}{hour}.")
             }
         }
     }
@@ -1295,7 +1305,7 @@ pub(crate) fn next_due<'a>(
     }
     let hull = orders.hull;
     match (&order.what, berth_of(w, hull)) {
-        (What::Depart { to, .. }, _) => NextDue::Departs {
+        (What::Depart { to, .. }, Berth::Docked { .. }) => NextDue::Departs {
             id,
             to,
             due: depart_due(w, hull, order).unwrap_or_else(|| w.now()),
@@ -1304,14 +1314,16 @@ pub(crate) fn next_due<'a>(
             NextDue::NextTick(id)
         }
         (What::AwaitTv { slot, .. }, _) => NextDue::Parking { id, slot: *slot },
-        (What::Buy { .. } | What::Sell { .. }, Berth::UnderWay | Berth::Elsewhere) => {
-            NextDue::Docking {
-                id,
-                port: orders
-                    .position(id)
-                    .and_then(|index| ports.get(index)?.as_ref()),
-            }
-        }
+        (
+            What::Buy { .. } | What::Sell { .. } | What::Depart { .. },
+            Berth::UnderWay | Berth::Elsewhere,
+        ) => NextDue::Docking {
+            id,
+            port: orders
+                .position(id)
+                .and_then(|index| ports.get(index)?.as_ref()),
+            not_before: depart_due(w, hull, order).filter(|due| *due > w.now()),
+        },
     }
 }
 
