@@ -29109,7 +29109,7 @@ export interface SpaceCombatMountAndScreenPlan {
 export function buildSpaceCombatMountAndScreenPlanner(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): SpaceCombatMountAndScreenPlan {
-  const activeHullClass = (trade?.hullClass ?? "dray").trim().toLowerCase() || "dray";
+  const activeHullClass = shipUnitKey(trade) || "dray";
   const isWarship = activeHullClass === "corvette" || activeHullClass === "halcyon";
 
   const fits: SpaceCombatFitScreenRow[] = [
