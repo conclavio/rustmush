@@ -47,10 +47,13 @@
     }
   },
   "enabled": true,
+  "hull_refused_text": null,
   "hulls": {
     "record_unreadable": false,
     "rows": [
       {
+        "aboard": false,
+        "berth": "elsewhere",
         "berth_arrears": {
           "ports": [
             {
@@ -68,7 +71,6 @@
         "can_undock": false,
         "class": "Dray",
         "damage_summary": null,
-        "docked": false,
         "hull_id": "#3",
         "hull_name": "Salt Moth",
         "is_active": true,
@@ -108,12 +110,16 @@
               {
                 "attempt": 1,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 1,
+                "port": null,
+                "port_name": null,
                 "position": 1,
                 "refusals": 1,
                 "retry_utc": 160,
                 "state": "held",
                 "summary": "buy metal concentrate, 10 t, not over 4000/t",
+                "venue": null,
                 "what": {
                   "good": "metals",
                   "kind": "buy",
@@ -125,12 +131,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 2,
+                "port": null,
+                "port_name": null,
                 "position": 2,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "buy water ice, fill, if short hold",
+                "venue": null,
                 "what": {
                   "good": "volatiles",
                   "kind": "buy",
@@ -142,12 +152,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 3,
+                "port": null,
+                "port_name": null,
                 "position": 3,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "sell metal concentrate, all, not under 3000/t, if short skip",
+                "venue": null,
                 "what": {
                   "good": "metals",
                   "kind": "sell",
@@ -159,12 +173,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 4,
+                "port": null,
+                "port_name": null,
                 "position": 4,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "depart for Stickney Yards at 00:15 UTC today, throttle 800‰",
+                "venue": null,
                 "what": {
                   "crew_ids": [
                     "#12"
@@ -188,12 +206,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 5,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
                 "position": 5,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "depart for Stickney Yards daily at 19:30 UTC, until 1 h 0 min after, via luna, throttle 800‰",
+                "venue": "stickney",
                 "what": {
                   "crew_ids": [
                     "#12"
@@ -217,12 +239,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 6,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
                 "position": 6,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "await rig 1, at most 2 IC h",
+                "venue": "stickney",
                 "what": {
                   "kind": "await_tv",
                   "slot": 1,
@@ -232,12 +258,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 7,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
                 "position": 7,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "stop",
+                "venue": "stickney",
                 "what": {
                   "kind": "stop"
                 }
@@ -252,7 +282,7 @@
         "port": null,
         "port_name": null,
         "standing": "title",
-        "status_line": "Aboard the Salt Moth (SYN-01).",
+        "status_line": "Salt Moth (Dray): not at a berth.",
         "undock_blocked_text": "You undock from aboard the Salt Moth.",
         "unit": "tacsim.unit.dray",
         "venue": null,
@@ -283,12 +313,17 @@
     "rows": [
       {
         "accepted_ic": 100,
+        "board_blocked_text": "The passage must be booked and its fare reserved before boarding.",
+        "can_board": false,
+        "can_cancel": false,
+        "cancel_blocked_text": "Cancel before departure, alongside the original port.",
         "canceled_at_ic": null,
         "captain_id": "#2",
         "contract_id": 12,
         "deadline_ic": 90000,
         "delivered_at_ic": 2100,
         "fare_minor": 35000,
+        "fare_reserved": false,
         "fare_text": "35000",
         "from": {
           "port": "ceres_port",
@@ -305,6 +340,7 @@
         },
         "npc_id": "#4",
         "npc_name": "Leila",
+        "paid": false,
         "phase": "delivered",
         "remaining_deadline_ic_secs": 90000,
         "to": {

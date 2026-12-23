@@ -307,15 +307,15 @@ files named below exist already, unless the text says "new".
 | Change | Where | Why |
 |---|---|---|
 | A request that names no section gets the header alone | `Sections::asks` in `T/port_feed_wire.rs` | §2.3 |
-| `jobs` becomes `tickets`, and `include_closed_jobs` becomes `include_closed_tickets` | `T/port_operations_feed.rs` | a client author would take `jobs` for the job board |
-| `recipes` leaves `facilities` and becomes a section | `T/port_industry_feed.rs` | §1.2 |
-| `promoted_sites` leaves `salvage` and becomes a section, `open_fields` | `T/port_operations_feed.rs` | it is no salvage, and a client that asks only `active_fields` misses it |
+| `jobs` becomes `tickets`, and `include_closed_jobs` becomes `include_closed_tickets` | `T/port_operations_feed/` | a client author would take `jobs` for the job board |
+| `recipes` leaves `facilities` and becomes a section | `T/port_industry_feed/` | §1.2 |
+| `promoted_sites` leaves `salvage` and becomes a section, `open_fields` | `T/port_operations_feed/` | it is no salvage, and a client that asks only `active_fields` misses it |
 | The header repeats the parameters of the request, as `params` | `FeedFrame::open` | Unity and the terminal drop the request's id |
 | Written down: a new key or section does not raise the version | the feed page | a Unity build can be older than the server |
-| `port.trade` takes `sections` too. Without it, it still sends everything | `PortTradeParams`, `T/client_sync.rs:1763` | its clients exist |
+| `port.trade` takes `sections` too. Without it, it still sends everything | `PortTradeParams` in `T/port_trade_feed/mod.rs` | its clients exist |
 | `relay.board` is removed | `crates/mush-propagation/src/service.rs:1072` | it sends printed lines, and nobody reads it |
 | Panel requests get an allowance of their own, as large as today's: 10 a second, 30 at once **(provisional)** | `check_query_flood:1433` in `crates/mush-session/src/manager.rs` | §1.2. Not smaller: content packs come through the same door. After a login the web asks for more than 40 of them at about 11 a second, and a refused one waits 5 seconds |
-| The files of `port.fleet`, `port.industry`, `port.finance` and `port.operations` are split, one file for each section. `port.trade` leaves `client_sync.rs` in the same way | `T/port_*_feed.rs`, `T/client_sync.rs` | six units write in them at once. The frames do not change |
+| The files of the five port feeds are split, one file for each section, in a folder for each feed. `port.trade` leaves `client_sync.rs` in the same way | `T/port_*_feed/` | six units write in them at once. The frames do not change |
 
 **Test:** the samples test; and in `port_feed_rules.rs`, one that sends each feed an empty request and reads a
 header alone. In `mush-session`, one that uses up the panel allowance and then takes a typed line, and one that sends
@@ -400,13 +400,13 @@ beside it.
 | `scrap` and `bale_return` {`can`, `blocked_text`, credit} | `scrap:505`, `ready:63`, `buyer:393`, `return_bale:675` in `strip.rs`; `terms:99`, `sale_rows:190` in `scrap.rs` | **both show their figure only after the act today** |
 | `components[].can_strip`, `quote.jobs[].fits[]` | `strip:221` in `strip.rs`; `fit_order:1351` | |
 | `can_berth`, `stow_targets[]` | `berth:2628`, `stow:2723`, `free_bay_slot:3021`, `carrier_right:578` | |
-| `active_order` becomes `last_order` | `build_bay_order_json` in `T/port_industry_feed.rs` | what is left of B-528 |
+| `active_order` becomes `last_order` | `build_bay_order_json` in `T/port_industry_feed/bay.rs` | what is left of B-528 |
 | `refit[]` {`to`, `can`, `blocked_text`} in `port.fleet` `hulls` | `plan_refit:121` in `T/port/refit.rs` | about twelve checks; the clients make three |
 
 - **`+bay/order` takes a job's `id`.** Today it picks by kind or by part (`select:277` in `jobs.rs`), so two jobs on
   one mount cannot be told apart.
 - **The dear parts are built for one hull:** the one that `hull_id` names, or the first row.
-- **What `+bay` tells anybody goes into `TOLD_TO_ANYBODY:642`** in `T/port_industry_feed.rs`: condition, sections,
+- **What `+bay` tells anybody goes into `TOLD_TO_ANYBODY:122`** in `T/port_industry_feed/bay.rs`: condition, sections,
   components and scrapped.
 
 **Test:** `domain_field/bay_gc8.rs` and `domain_economy/yard_in9.rs`, with a ship that has lost armor and a jammed
@@ -520,8 +520,8 @@ would tell them. New sample file `party.json`.
 
 | Part | Field | Who knows it | Note |
 |---|---|---|---|
-| **a. Prices** | null for a side that nobody posts this week | `build_market_history_json` in `T/port_finance_feed.rs` | B-500 |
-| | `good` takes `tacsim:metals` too, and an unknown good is refused | `validate_good_filter:104` | B-534 |
+| **a. Prices** | null for a side that nobody posts this week | `build_market_history_json` in `T/port_finance_feed/market_history.rs` | B-500 |
+| | `good` takes `tacsim:metals` too, and an unknown good is refused | `validate_good_filter:99` in `T/port_finance_feed/mod.rs` | B-534 |
 | | `order_depth`: `last_trade_minor`, `traded_minor`, `window_utc_secs`, `band_low_minor`, `band_high_minor` | `projection:159` in `crates/mush-market/src/projection.rs` | `hidden_seller_orgs:157` must take a `World` |
 | | `net_unit_minor` of a bid, in `port.trade` too | `sale_fee_rows:192` in `fees.rs` | the clients hold the port's cuts as constants |
 | **a. `my_listings`** (new) | the reader's listings at every port and their organizations', with `expires_utc`, `private_to`, `can_withdraw`, `max_listings` | `personal_listings_of:490` in `store.rs`; `withdraw_own:1008` in `seller.rs` | `is_personal` in `port.trade` says that a person posted it, not that the reader did |
@@ -723,7 +723,7 @@ of another player.
 
 ### 3.18 CL.47 — `port.network`: the relay foundry, the relief cruiser, the Isidis operation
 
-Two parts. Both need `PortNetworkQuery:129` in `T/port_network_feed.rs` to take the read context, as `port.fleet`
+Two parts. Both need `PortNetworkQuery:129` in `T/port_network_feed/` to take the read context, as `port.fleet`
 does, to read the foundry's book and the checks of a job. That change goes first, in a small pull request that changes
 no frame, by whoever starts first.
 
@@ -1040,8 +1040,8 @@ not wait for them (§7.2).
 | Done when | a recorded voyage with its text removed gives the same strip: cleared, held, sealed, two legs, docked; and one that ends on a pad. **A guest, and somebody seated aboard who owns a docked ship elsewhere, see the flight of the ship they are in.** A ship that docks with her autopilot on shows no autopilot |
 
 **The strip shows the ship that a player is aboard, and not the one they command.** That is why it reads `port.trade`
-and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (`may_see:552` in
-`T/port_fleet_feed.rs`), and for somebody who flies in another's ship the first row can be their own at a berth.
+and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (`may_see:318` in
+`T/port_fleet_feed/hulls.rs`), and for somebody who flies in another's ship the first row can be their own at a berth.
 
 ### 5.6 CL.33 — the filed plan (part two)
 
@@ -1494,7 +1494,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.26** | Rigs, claims, salvage, fields, in four parts (§3.9) | a: `T/port/tv.rs`, `equipment.rs`. b: `claims.rs`, `licence.rs`, `site_map.rs`. c: `T/surface/claim.rs`, `house_sale.rs`. d: `T/field/standing.rs`, `commands.rs` | CL.17 |
 | **CL.27** | `party` (§3.10) | `crates/mush-party/` | CL.19a |
 | **CL.28** | Finance, in four parts (§3.11) | a: `crates/mush-market/src/` `projection.rs`, `history.rs`, `seller.rs`, `fees.rs`, `trade.rs`; the `listings` file of `port.trade`. b: `T/port/buyout.rs`, `recall.rs`. c: `crates/mush-economy/`. d: `crates/mush-inventory/` | CL.17; b, c and d on CL.18 |
-| **CL.29** | Network, the ticket and the scene (§3.12) | `crates/mush-propagation/`; `crates/mush-faction/`; `crates/mush-scenes/src/panel.rs`; `T/port_network_feed.rs`; the `tickets` file | CL.17 |
+| **CL.29** | Network, the ticket and the scene (§3.12) | `crates/mush-propagation/`; `crates/mush-faction/`; `crates/mush-scenes/src/panel.rs`; `T/port_network_feed/`; the `tickets` file | CL.17 |
 | **CL.30** | Subtraction (§5.3) | the trade files; the terminal's desk files | nothing: Q-53-30 and Q-53-31 are ruled |
 | **CL.31** | Exchange and history (§5.4) | the trade files; one lookup in each World window | the first half: CL.18, CL.19b, CL.20 and the first lines of CL.28a. The second: the rest of CL.28a, and CL.21 |
 | **CL.32** | Voyage strip (§5.5) | the trade files; the scene deck; the bridge with `TacSimMissionOverlays.cs` | CL.19b, CL.20, CL.21 |
@@ -1511,7 +1511,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.44** | `atlas.travel` (§3.15) | `travel.rs`, `travel_cmd.rs` and a new file in `crates/mush-atlas/src/` | CL.42 |
 | **CL.45** | `campaign`, in two parts (§3.16) | `crates/mush-campaign/`. The rule for a captain's ship: `crates/mush-composition/` | a: CL.42. b: CL.45a. The captain's ship: CL.45b, whose files it writes in, and Q-53-36 |
 | **CL.46** | `build` (§3.17) | `crates/mush-worldgen/`; `hydrate.rs` in `crates/mush-atlas/src/` | CL.42 |
-| **CL.47** | Foundry, relief cruiser and Isidis operation, in two parts (§3.18) | first, by itself: the query in `T/port_network_feed.rs`. a: `T/relay_foundry.rs`, `relay_mobile.rs`. b: `T/op_page.rs`; `trade.rs` of the market; one field in `T/port_jobs_feed.rs` | a: CL.29. b: CL.24, CL.28a, CL.29 |
+| **CL.47** | Foundry, relief cruiser and Isidis operation, in two parts (§3.18) | first, by itself: the query in `T/port_network_feed/`. a: `T/relay_foundry.rs`, `relay_mobile.rs`. b: `T/op_page.rs`; `trade.rs` of the market; one field in `T/port_jobs_feed.rs` | a: CL.29. b: CL.24, CL.28a, CL.29 |
 | **CL.48** | Vaults, assets and unit grants, in three parts (§3.19) | the fault: `vault_close` and its hook. a, b: `crates/mush-economy/`, and a new file of `port.finance` each; for a, `salvage.rs` in `crates/mush-inventory/src/`. c: a new file of `port.fleet` | the fault: nothing. a: CL.28c, CL.28d; its `can_recover` on Q-53-37. b: CL.48a. c: CL.26a |
 | **CL.49** | The last matches (§3.20) | `T/match_/replay.rs`; a new file of `port.trade` | CL.17 |
 | **CL.50** | The legs of a voyage (§3.21) | the `hulls` file | CL.21, CL.22, CL.25 |
