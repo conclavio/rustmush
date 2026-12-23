@@ -3001,21 +3001,26 @@ fn resolve_sibling_bytes(tacsim_store: Option<&TacsimStore>, sibling_path: &str)
     shipped.map(|d| d.bytes.to_owned())
 }
 
-/// Give each design of the running game its cab from `table`, as the next build does with the file.
+/// Give each design that `table` names its cab, as the next build does with the file.
 fn check_templates_apply(
     table: &BTreeMap<String, templates::CabTemplate>,
-    catalog: &Catalog,
+    store: &TacsimStore,
 ) -> Result<(), Vec<String>> {
+    let mut designs = store
+        .next_build_units()
+        .map_err(|err| vec![err.to_string()])?;
     let mut refusals = Vec::new();
-    for (design, stored) in &catalog.specs {
-        let mut spec = stored.clone();
-        // The cab that the running game's own table gave is not the design's.
-        if spec.logistics.as_ref().is_some_and(|l| l.derived_mass) {
-            spec.logistics = None;
-            spec.interior = None;
-        }
-        if let Err(err) = templates::apply(table, design, &mut spec) {
-            refusals.push(err.to_string());
+    for (template, cab) in table {
+        for design in &cab.applies {
+            let Some(spec) = designs.get_mut(design) else {
+                refusals.push(format!(
+                    "`{template}` was not compared with `{design}`, because the server has no such design: publish its unit pack first"
+                ));
+                continue;
+            };
+            if let Err(err) = templates::apply(table, design, spec) {
+                refusals.push(err.to_string());
+            }
         }
     }
     if refusals.is_empty() {
@@ -3023,6 +3028,17 @@ fn check_templates_apply(
     } else {
         Err(refusals)
     }
+}
+
+/// The doctrines whose script the server stores when it starts. An actor of the space cast with any other
+/// one does not sail.
+fn doctrines_stored_at_boot() -> Vec<&'static str> {
+    let stored = crate::minds::content::shipped_space_sources();
+    shipped_docs()
+        .into_iter()
+        .filter(|doc| doc.bytes == crate::minds::STANDARD_RHAI || stored.contains(&doc.bytes))
+        .filter_map(|doc| doc.repo_path.strip_prefix("minds/")?.strip_suffix(".rhai"))
+        .collect()
 }
 
 fn not_compared(id: &str, pin: &str, sibling_path: &str) -> String {
@@ -3194,11 +3210,15 @@ fn try_validate_encounter_table(
                 ));
             }
             let rhai_path = format!("minds/{doctrine}.rhai");
-            let Some(src) = resolve_sibling_bytes(store, &rhai_path) else {
-                return Err(not_compared(
-                    id,
-                    &format!("{actor}.doctrine_sha256"),
-                    &rhai_path,
+            let stored = doctrines_stored_at_boot();
+            let src = stored
+                .contains(&doctrine)
+                .then(|| resolve_sibling_bytes(store, &rhai_path))
+                .flatten();
+            let Some(src) = src else {
+                return Err(format!(
+                    "{id}: `{actor}.doctrine` is `{doctrine}`, and the server does not store `{rhai_path}` when it starts, so the {actor} would not sail. Use one of: {}. To use another script, first add it to `shipped_space_sources` in `crates/tacsim/src/minds/content.rs`",
+                    stored.join(", ")
                 ));
             };
             let bytes: [u8; 32] = Sha256::digest(src.as_bytes()).into();
@@ -3371,7 +3391,7 @@ fn validate_document(
         if id == "industry/cab_templates.json" || repo_path == "industry/cab_templates.json" {
             let table = parse_templates(&encoded).map_err(|e| vec![e.to_string()])?;
             if let Some(store) = ctx.w.module_state::<TacsimStore>() {
-                check_templates_apply(&table, store.definitions())?;
+                check_templates_apply(&table, store)?;
             }
             let digest = cab_templates_digest(&encoded)
                 .map_err(|e| vec![e.to_string()])?
@@ -6383,6 +6403,53 @@ mod tests {
         })
     }
 
+    /// 53a, B-438: a published unit pack waits for the next build, which is where the table counts.
+    #[test]
+    fn check_compares_the_cab_templates_with_a_design_that_waits_for_the_next_build()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let id = "industry/cab_templates.json";
+            let design = "tacsim.unit.strider";
+            let refusals_of = |ctx: &Ctx<'_>, template: &str| {
+                let mut table: Value = serde_json::from_str(CAB_TEMPLATES_JSON).unwrap_or_default();
+                if let Some(applies) = table["templates"][template]["applies"].as_array_mut() {
+                    applies.push(json!(design));
+                }
+                validate_and_sign(ctx, id, table, true)
+                    .err()
+                    .unwrap_or_default()
+            };
+            let before = refusals_of(ctx, "walker_cab");
+            check!(
+                before.len() == 1
+                    && before[0].contains(design)
+                    && before[0].contains("publish its unit pack first"),
+                "{before:?}"
+            );
+
+            let mut pack: Value = serde_json::from_str(BIPED_MK1_JSON)?;
+            pack["manifest"]["id"] = json!("tacsim.pack.strider");
+            let walker = pack["entries"]["tacsim.unit.biped_mk1"].take();
+            pack["entries"] = json!({ design: walker });
+            let InvokeResult::ContentStudio(ContentStudioResponse::Published { refusals, .. }) =
+                publish_document(ctx, "tacsim.pack.strider", pack, &[])
+            else {
+                return Err("expected Published for the new walker".into());
+            };
+            check_eq!(refusals, Vec::<String>::new());
+
+            check_eq!(refusals_of(ctx, "walker_cab"), Vec::<String>::new());
+            let armour = refusals_of(ctx, "armour_cab");
+            check!(
+                armour.len() == 1
+                    && armour[0].contains(design)
+                    && armour[0].contains("is not of the armour_cab template's class"),
+                "{armour:?}"
+            );
+            Ok(())
+        })
+    }
+
     #[test]
     fn check_refuses_a_house_manifest_without_the_length_of_its_script()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -6412,27 +6479,62 @@ mod tests {
         })
     }
 
+    /// 53a, B-438: the boot stores only the scripts of its own list, so an actor with another one does not
+    /// sail, also when the studio has the script and its digest is right.
     #[test]
-    fn check_refuses_a_picket_doctrine_whose_script_is_not_there()
+    fn check_refuses_a_picket_doctrine_that_the_boot_does_not_store()
     -> Result<(), Box<dyn std::error::Error>> {
         with_staff_studio_ctx(|ctx| {
+            let publish = |ctx: &mut Ctx<'_>, id: &str, text: &str| {
+                let result = publish_document(ctx, id, json!({ "source": text }), &[]);
+                match result {
+                    InvokeResult::ContentStudio(ContentStudioResponse::Published {
+                        refusals,
+                        ..
+                    }) if refusals.is_empty() => Ok(mush_roll::source_digest(text).to_hex()),
+                    other => Err(format!("{id}: {other:?}")),
+                }
+            };
+            let hunter = crate::minds::content::belt_raider_source();
+            let hunter = ("new_hunter", publish(ctx, "minds/new_hunter.rhai", hunter)?);
+            let house = include_str!("../content/minds/house/safe_conduct.rhai");
+            let house = (
+                "house/safe_conduct",
+                mush_roll::source_digest(house).to_hex(),
+            );
             let id = "space/picket_cast.json";
             let shipped: Value =
                 serde_json::from_str(include_str!("../content/space/picket_cast.json"))?;
-            for actor in ["corvette", "drone"] {
+            let refusals_of = |ctx: &Ctx<'_>, actor: &str, (doctrine, sha): &(&str, String)| {
                 let mut cast = shipped.clone();
-                cast[actor]["doctrine"] = json!("no_such_doctrine");
-                let refusals = validate_and_sign(ctx, id, cast, true)
+                cast[actor]["doctrine"] = json!(doctrine);
+                cast[actor]["doctrine_sha256"] = json!(sha);
+                validate_and_sign(ctx, id, cast, true)
                     .err()
-                    .ok_or_else(|| format!("{actor}: a digest of no script passed"))?;
-                check!(
-                    refusals.iter().any(|line| {
-                        line.contains(&format!("`{actor}.doctrine_sha256` was not compared"))
-                            && line.contains("minds/no_such_doctrine.rhai")
-                    }),
-                    "{refusals:?}"
-                );
+                    .unwrap_or_default()
+            };
+            for actor in ["corvette", "drone"] {
+                for doctrine in [&hunter, &house] {
+                    let refusals = refusals_of(ctx, actor, doctrine);
+                    check!(
+                        refusals.len() == 1
+                            && refusals[0].contains(&format!("the {actor} would not sail"))
+                            && refusals[0].contains("kirkwood_picket, belt_raider"),
+                        "{doctrine:?}: {refusals:?}"
+                    );
+                }
             }
+
+            // An edit of a script on the list is in the next build, and so is its new digest.
+            let edited = format!(
+                "{}\n// Edited.\n",
+                crate::minds::content::belt_raider_source()
+            );
+            let edited = (
+                "belt_raider",
+                publish(ctx, "minds/belt_raider.rhai", &edited)?,
+            );
+            check_eq!(refusals_of(ctx, "raider", &edited), Vec::<String>::new());
             Ok(())
         })
     }
