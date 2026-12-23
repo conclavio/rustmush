@@ -1,0 +1,347 @@
+//! **Doc 53c §3.19: a vault with goods in it does not close**, over the composed world.
+//!
+//! `@vault/close` saw the objects in a vault and not the goods, so two presses closed a full locker
+//! or a ship's hold, and only staff could open it again. Each story here has goods that the game
+//! put where they are: bought on the board, or carried there by a command.
+//!
+//! - A locker: its owner cannot close it, empty or not; staff cannot while a purchase is on its way
+//!   to it or lies in it, and can once it is empty.
+//! - A ship's hold: the same, and the propellant in her tank alone keeps it open, as does a sale
+//!   whose goods have not left it.
+//! - A person's own vault: a bid that buys into it keeps it open; then its owner closes it, and a
+//!   move that was asked for before the close leaves its goods where they were. A listing that sells
+//!   out of a vault is named.
+//! - An organization's storefront, and a facility's stores that belong to a person.
+//! - An order's escrow: while the bill is on its way, while it lies there, and while the order runs
+//!   with the escrow empty.
+//!
+//! The scrap vault is in `in8_mass_scrap`'s story, an organization's haul in `op3_hauls`'.
+
+use mush_core::{GOD, ObjId};
+use mush_economy::{EconomyStore, VaultId, VaultStatus};
+use mush_inventory::LotId;
+use mush_org::PrincipalId;
+use tacsim::port::vault_use::{
+    CLOSE_BID, CLOSE_COMING, CLOSE_ESCROW, CLOSE_HOLD, CLOSE_LEAVING, CLOSE_LISTING, CLOSE_LOCKER,
+    CLOSE_OWED, CLOSE_STORES,
+};
+
+use crate::driving_rig::{
+    Rig, cid, drain, hold_pool, hold_vault_of, land_all, land_quietly, port_map, run, seed_hold,
+    seed_lot, sweep,
+};
+use crate::hull_resale_ex2::{exchange, market, newest, owner_of_her};
+use crate::in5_production::{buy, fire_landing, storefront};
+
+const CERES: &str = "ceres_port";
+const HOUSE: &str = "freeport_exchange";
+const METALS: &str = "metals";
+
+fn status(rig: &Rig, vault: VaultId) -> VaultStatus {
+    rig.tw
+        .world()
+        .module_state::<EconomyStore>()
+        .and_then(|e| e.snapshot().vault(vault).map(|v| v.status))
+        .expect("the vault")
+}
+
+/// `who` is told `line`, and the vault stays open.
+pub(crate) fn stays_open(rig: &mut Rig, who: ObjId, vault: VaultId, line: &str) {
+    let out = run(&mut rig.tw, who, &format!("@vault/close {}", vault.0));
+    assert!(out.contains(line), "wanted `{line}`: {out}");
+    assert_eq!(status(rig, vault), VaultStatus::Active, "{out}");
+}
+
+/// Goods lie in the vault, and staff are told so.
+pub(crate) fn full(rig: &mut Rig, vault: VaultId) {
+    let line = mush_inventory::VAULT_HOLDS_GOODS.replace("{vault}", &vault.0.to_string());
+    stays_open(rig, GOD, vault, &line);
+}
+
+pub(crate) fn closes(rig: &mut Rig, who: ObjId, vault: VaultId) {
+    let out = run(&mut rig.tw, who, &format!("@vault/close {}", vault.0));
+    assert_eq!(status(rig, vault), VaultStatus::Closed, "{out}");
+}
+
+/// A person with an account and money, standing on Ceres' exchange.
+fn at_ceres(rig: &mut Rig, who: &str, seed: i64) -> ObjId {
+    let (person, _) = crate::pl5_escrow::buyer(rig, who, seed);
+    exchange(rig, person);
+    person
+}
+
+fn locker(rig: &mut Rig, who: ObjId) -> VaultId {
+    let out = run(&mut rig.tw, who, "+locker/open");
+    let venue = mush_market::MarketId::new("ceres").expect("Ceres");
+    tacsim::port::locker::locker_of(rig.tw.world(), who, &venue)
+        .map(|l| VaultId(l.vault))
+        .unwrap_or_else(|| panic!("a locker: {out}"))
+}
+
+fn move_goods(rig: &mut Rig, who: ObjId, good: &str, n: u64, from: VaultId, to: VaultId) {
+    let out = run(
+        &mut rig.tw,
+        who,
+        &format!("@inv/move {}/{good}:{n}={}", from.0, to.0),
+    );
+    let queued = drain(&mut rig.tw);
+    land_all(rig, &queued);
+    assert!(hold_pool(&mut rig.tw, to, good) >= n, "{out}");
+}
+
+/// A thing on Ceres' exchange that backs a vault of `owner`'s, made by staff.
+fn vault_on_the_exchange(rig: &mut Rig, name: &str, owner: ObjId) -> (ObjId, VaultId) {
+    let made = run(&mut rig.tw, GOD, &format!("@create {name}"));
+    let thing = made
+        .split("(#")
+        .nth(1)
+        .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|n| n.parse().ok())
+        .map(ObjId)
+        .unwrap_or_else(|| panic!("a thing: {made}"));
+    let room = crate::driving_rig::station_room(&rig.tw, CERES, "room.c07_exchange");
+    rig.tw
+        .world_mut()
+        .move_to(thing, room)
+        .expect("onto the exchange");
+    let out = run(
+        &mut rig.tw,
+        GOD,
+        &format!(
+            "@vault/create {name}=container:#{} owner=#{}",
+            thing.0, owner.0
+        ),
+    );
+    let vault = rig
+        .tw
+        .world()
+        .module_state::<EconomyStore>()
+        .and_then(|e| {
+            e.snapshot()
+                .vault_by_backing(&mush_economy::CustodyRef::Container(thing))
+                .map(|v| v.id)
+        })
+        .unwrap_or_else(|| panic!("a vault: {out}"));
+    (thing, vault)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cl48_a_locker_does_not_close_over_the_goods_bought_into_it() {
+    let mut rig = crate::driving_rig::stocked();
+    let walker = at_ceres(&mut rig, "Walker", 41);
+    let vault = locker(&mut rig, walker);
+    stays_open(&mut rig, walker, vault, CLOSE_LOCKER);
+
+    // Paid for, and not here yet: a closed locker would take nothing in.
+    let endpoint = mush_inventory::EndpointRef(storefront(&rig, CERES, HOUSE));
+    let listing = market(&rig)
+        .lot_listing_of(endpoint, &cid(METALS))
+        .expect("the exchange lists metals");
+    let _ = run(&mut rig.tw, walker, &format!("+market/quote {listing}=3"));
+    let quote = newest(&rig, walker).expect("a quote");
+    let accepted = run(&mut rig.tw, walker, &format!("+market/accept {quote}"));
+    let draw = drain(&mut rig.tw);
+    assert!(!draw.is_empty(), "{accepted}");
+    assert_eq!(hold_pool(&mut rig.tw, vault, METALS), 0);
+    let coming = CLOSE_COMING.replace("{quote}", &quote.to_string());
+    stays_open(&mut rig, GOD, vault, &coming);
+
+    land_all(&mut rig, &draw);
+    for _ in 0..30 {
+        if market(&rig)
+            .quote(quote)
+            .is_some_and(|q| q.drawn_at.is_some())
+        {
+            break;
+        }
+        fire_landing(&mut rig);
+    }
+    assert_eq!(hold_pool(&mut rig.tw, vault, METALS), 3);
+    full(&mut rig, vault);
+    stays_open(&mut rig, walker, vault, CLOSE_LOCKER);
+
+    // Emptied, staff close it.
+    let store = storefront(&rig, CERES, HOUSE);
+    move_goods(&mut rig, GOD, METALS, 3, vault, store);
+    closes(&mut rig, GOD, vault);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cl48_a_ships_hold_does_not_close_and_her_tank_is_in_it() {
+    let mut rig = crate::driving_rig::stocked();
+    let (owner, row) = owner_of_her(&mut rig, "Owner", 71, "Grey Tern");
+    exchange(&mut rig, owner);
+    let hold = hold_vault_of(&rig.tw, &row);
+    let hers = CLOSE_HOLD.replace("{name}", "Grey Tern");
+    stays_open(&mut rig, owner, hold, &hers);
+
+    let before = hold_pool(&mut rig.tw, hold, "propellant");
+    buy(&mut rig, owner, CERES, "occator", "propellant", 4);
+    let tank = hold_pool(&mut rig.tw, hold, "propellant");
+    assert_eq!(tank, before + 4);
+    stays_open(&mut rig, owner, hold, &hers);
+    full(&mut rig, hold);
+
+    // Sold, and not handed over yet.
+    let alloys = "structural_alloys";
+    seed_hold(&mut rig, &row, alloys, 1, 0x000c_1482);
+    let bid = port_map(&rig.tw, CERES).vendors[&cid(HOUSE)].bids[&cid(alloys)].listing;
+    let said = run(&mut rig.tw, owner, &format!("+market/sell {bid}=1"));
+    let sale = market(&rig)
+        .quotes_of_seller(&PrincipalId::Object(owner))
+        .map(|q| q.id)
+        .max()
+        .unwrap_or_else(|| panic!("a sale: {said}"));
+    let line = CLOSE_LEAVING.replace("{quote}", &sale.to_string());
+    stays_open(&mut rig, GOD, hold, &line);
+    for _ in 0..12 {
+        let queued = drain(&mut rig.tw);
+        land_quietly(&mut rig, &queued);
+        if market(&rig)
+            .quote(sale)
+            .is_some_and(|q| q.settled.is_some())
+        {
+            break;
+        }
+        sweep(&mut rig.tw, 31);
+    }
+
+    let vault = locker(&mut rig, owner);
+    move_goods(&mut rig, owner, "propellant", tank, hold, vault);
+    stays_open(&mut rig, owner, hold, &hers);
+    closes(&mut rig, GOD, hold);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cl48_a_persons_own_vault_closes_once_nothing_is_due_in_it() {
+    let mut rig = crate::driving_rig::stocked();
+    let keeper = at_ceres(&mut rig, "Keeper", 47);
+    let (_, vault) = vault_on_the_exchange(&mut rig, "strongbox", keeper);
+
+    // A bid that buys into it would find it closed.
+    let said = run(
+        &mut rig.tw,
+        keeper,
+        &format!(
+            "+market/bid tacsim:{METALS} qty=1 price=100 into={}",
+            vault.0
+        ),
+    );
+    assert!(said.contains(" is held from your account."), "{said}");
+    let queued = drain(&mut rig.tw);
+    land_all(&mut rig, &queued);
+    stays_open(&mut rig, keeper, vault, CLOSE_BID);
+    let bid = market(&rig)
+        .personal_listings_of(&PrincipalId::Object(keeper))
+        .find(|l| l.source.is_wanted())
+        .map(|l| l.id)
+        .expect("the bid");
+    let _ = run(&mut rig.tw, keeper, &format!("+market/withdraw {bid}"));
+
+    // A move asked for, and the vault closed before it lands: the goods stay where they were.
+    let from = locker(&mut rig, keeper);
+    buy(&mut rig, keeper, CERES, HOUSE, METALS, 2);
+    assert_eq!(hold_pool(&mut rig.tw, from, METALS), 2);
+    let _ = run(
+        &mut rig.tw,
+        keeper,
+        &format!("@inv/move {}/{METALS}:2={}", from.0, vault.0),
+    );
+    let queued = drain(&mut rig.tw);
+    assert_eq!(queued.len(), 1, "the move is asked for");
+    closes(&mut rig, keeper, vault);
+    land_quietly(&mut rig, &queued);
+    assert_eq!(
+        (
+            hold_pool(&mut rig.tw, from, METALS),
+            hold_pool(&mut rig.tw, vault, METALS)
+        ),
+        (2, 0)
+    );
+
+    // Goods that are for sale cannot be moved out: the refusal names the listing.
+    let part = LotId(0x000c_1481);
+    seed_lot(&mut rig, from, "tacsim.part.sensor.visual_mk1", 1, part);
+    let said = run(
+        &mut rig.tw,
+        keeper,
+        &format!("+market/post {part} price=500"),
+    );
+    let queued = drain(&mut rig.tw);
+    land_all(&mut rig, &queued);
+    let ask = market(&rig)
+        .personal_listings_of(&PrincipalId::Object(keeper))
+        .map(|l| l.id)
+        .next()
+        .unwrap_or_else(|| panic!("a listing: {said}"));
+    let line = CLOSE_LISTING.replace("{listing}", &ask.to_string());
+    stays_open(&mut rig, GOD, from, &line);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cl48_an_organizations_storefront_and_a_persons_facility_keep_their_vaults() {
+    let mut rig = crate::driving_rig::stocked();
+    // The lane stocks each house's storefront. An organization's vault is staff's to close: while
+    // it buys, its bid stands in the way, and a house that only sells has its stock.
+    let buying = storefront(&rig, CERES, HOUSE);
+    stays_open(&mut rig, GOD, buying, CLOSE_BID);
+    let selling = [CERES, "stickney_port"]
+        .iter()
+        .flat_map(|entry| port_map(&rig.tw, entry).vendors.into_values())
+        .find(|row| row.bids.is_empty())
+        .map(|row| VaultId(row.vault))
+        .expect("a house that only sells");
+    full(&mut rig, selling);
+
+    let miller = at_ceres(&mut rig, "Miller", 48);
+    let (mill, stores) = vault_on_the_exchange(&mut rig, "mill", miller);
+    for line in [
+        format!("@facility/open {}=1", mill.0),
+        format!("@facility/owner {}=#{}", mill.0, miller.0),
+    ] {
+        let out = run(&mut rig.tw, GOD, &line);
+        assert!(!out.contains("Usage"), "{line}: {out}");
+    }
+    stays_open(
+        &mut rig,
+        miller,
+        stores,
+        &CLOSE_STORES.replace("{name}", "mill"),
+    );
+    closes(&mut rig, GOD, stores);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cl48_an_orders_escrow_stays_open_until_the_order_is_over() {
+    use crate::in3_order_contract::{
+        booked, captain_with_a_bill, contract, order_of, settle, typed_in,
+    };
+
+    let (mut rig, captain, _) = captain_with_a_bill();
+    let id = booked(&mut rig, captain, "+works/order hauler_plant");
+    let escrow = VaultId(id);
+    stays_open(&mut rig, captain, escrow, CLOSE_ESCROW);
+
+    // Half the bill on its way from the hold, then in the escrow.
+    let deliver = format!("+works/deliver {id}=structural_alloys 24");
+    let out = run(&mut rig.tw, captain, &deliver);
+    assert!(contract(&rig, id).owed.is_some(), "{out}");
+    stays_open(&mut rig, GOD, escrow, CLOSE_OWED);
+    let _ = crate::in3_order_contract::pump(&mut rig);
+    settle(&mut rig, 1);
+    assert_eq!(hold_pool(&mut rig.tw, escrow, "structural_alloys"), 24);
+    full(&mut rig, escrow);
+
+    // The rest, and the order runs: the works has drawn the bill, the escrow is empty, and what
+    // the order makes will come into it.
+    let _ = typed_in(&mut rig, captain, &format!("+works/deliver {id}=all"), 3);
+    let order = order_of(&mut rig, id);
+    assert_eq!(
+        order.state(),
+        &mush_industry::WorkOrderState::Running,
+        "the order runs"
+    );
+    let line = tacsim::port::vault_use::CLOSE_ORDER.replace("{order}", &order.id().to_string());
+    stays_open(&mut rig, GOD, escrow, &line);
+    stays_open(&mut rig, captain, escrow, CLOSE_ESCROW);
+}

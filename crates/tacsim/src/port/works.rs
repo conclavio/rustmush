@@ -3341,6 +3341,29 @@ fn bind(ctx: &Ctx<'_>, c: &WorksContract) -> Result<Option<u64>, String> {
     )
 }
 
+/// **The work order that still delivers into `vault`**, if any (doc 53c §3.19): past its draft, whose
+/// submission asks for a live vault again, and not ended.
+///
+/// # Errors
+///
+/// As [`walk`]'s.
+pub(crate) fn open_order_into(
+    ctx: &impl Reads,
+    vault: VaultId,
+) -> Result<Option<WorkOrderId>, String> {
+    let (industry, _) =
+        handles(ctx.world()).ok_or_else(|| unread(ORDER_DARK, &"no industry cell"))?;
+    walk(
+        |after| ctx.page(&industry.work_orders, after, LOT_PAGE),
+        |order| {
+            (order.destination().endpoint() == EndpointRef(vault)
+                && order.state() != &WorkOrderState::Draft
+                && !order.state().is_terminal())
+            .then(|| order.id())
+        },
+    )
+}
+
 /// A cancelled or failed order's escrow back to the requester's docked hold (the house's to its
 /// stores); with nothing in it, the contract closes.
 fn return_bill(
