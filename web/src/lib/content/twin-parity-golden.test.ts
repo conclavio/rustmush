@@ -4404,20 +4404,16 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         },
       };
 
-      const cpCap = cpSec.dailyTokenCap as number;
       const cpBefore = analyzeCastTokenAndLoreBudget(
         extractNpcModels(dirtyCastDoc),
         extractLorePools(dirtyCastDoc),
         null,
-        cpCap,
       );
       expect(cpBefore.majorTokens).toBe(cpSec.beforeHeal.majorTokens);
       expect(cpBefore.minorTokens).toBe(cpSec.beforeHeal.minorTokens);
       expect(cpBefore.extraTokens).toBe(cpSec.beforeHeal.extraTokens);
       expect(cpBefore.totalDailyTokens).toBe(cpSec.beforeHeal.totalDailyTokens);
-      expect(cpBefore.budgetUtilizationPct).toBe(cpSec.beforeHeal.budgetUtilizationPct);
-      expect(cpBefore.overBudgetTokens).toBe(cpSec.beforeHeal.overBudgetTokens);
-      expect(cpBefore.isOverBudget).toBe(cpSec.beforeHeal.isOverBudget);
+      expect(cpBefore.serverDefaultNpcCount).toBe(cpSec.beforeHeal.serverDefaultNpcCount);
       expect(cpBefore.missingFallbackNpcIds).toEqual(cpSec.beforeHeal.missingFallbackNpcIds);
       expect(cpBefore.fallbackCoveragePct).toBe(cpSec.beforeHeal.fallbackCoveragePct);
       expect(cpBefore.orphanPoolTags).toEqual(cpSec.beforeHeal.orphanPoolTags);
@@ -8320,7 +8316,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         },
       };
 
-      const crgGb = analyzeCastPackReleaseGate(crgCastDoc, crgCat, 3000);
+      const crgGb = analyzeCastPackReleaseGate(crgCastDoc, crgCat);
       expect(crgGb.readinessScore).toBe(crgSec.gateBefore.readinessScore);
       expect(crgGb.grade).toBe(crgSec.gateBefore.grade);
       expect(crgGb.readyForRelease).toBe(crgSec.gateBefore.readyForRelease);

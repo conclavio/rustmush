@@ -63,24 +63,37 @@
   },
   "castReleaseGateAnd30DomainRollup": {
     "gateBefore": {
-      "autoFixableCount": 0
+      "autoFixableCount": 0,
+      "readinessScore": 31,
+      "warningCount": 10,
+      "pillarScores": [
+        0,
+        60,
+        40
+      ]
     },
     "rollupBefore": {
-      "totalAutoFixable": 0
+      "totalAutoFixable": 0,
+      "overallScore": 42,
+      "domains": [
+        "tacsim.cast.ceres_broken:cast:31",
+        "tacsim.relay.broken:relay_network:60"
+      ]
     },
     "rollupAfter": {
       "healedFilesCount": 0,
       "totalActions": 0,
-      "scoreAfter": 51,
+      "scoreAfter": 42,
       "gradeAfter": "D",
       "blockedFilesAfter": 2,
       "passingFilesAfter": 0,
       "totalErrorsAfter": 7,
       "totalWarningsAfter": 13,
-      "overallScoreAfter": 51,
+      "overallScoreAfter": 42,
       "overallGradeAfter": "D",
       "readyForReleaseAfter": false,
-      "healed": false
+      "healed": false,
+      "scoreBefore": 42
     }
   },
   "workspaceReleasePipelineAndQualityDelta": {
@@ -97,9 +110,12 @@
       "improvedCount": 0,
       "regressedCount": 2,
       "unchangedCount": 1,
-      "netScoreDelta": -58,
+      "netScoreDelta": -59,
       "netErrorDelta": 3,
       "hasRegressions": true
+    },
+    "deltaBefore": {
+      "netScoreDelta": -59
     }
   },
   "regionBiomeReadinessAnd31DomainRollup": {
@@ -1412,6 +1428,13 @@
       "readinessScoreAfter": 89,
       "gradeAfter": "B",
       "readyForReleaseAfter": false
+    }
+  },
+  "castPackHygieneAndTokenBudget": {
+    "beforeHeal": {
+      "serverDefaultNpcCount": 0,
+      "opsReadinessScore": 65,
+      "opsReadinessGrade": "C"
     }
   }
 }

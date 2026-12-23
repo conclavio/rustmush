@@ -183,16 +183,46 @@ describe("cast-pack-audit", () => {
       extractNpcModels(overloadedDoc),
       extractLorePools(overloadedDoc),
       null,
-      3000,
     );
-    expect(before.isOverBudget).toBe(true);
+    expect(before.totalDailyTokens).toBe(5000);
+    expect(before.serverDefaultNpcCount).toBe(0);
     expect(before.overCapCommandNpcIds).toEqual(["npc.overcap"]);
     expect(before.missingFallbackNpcIds).toEqual(["npc.overcap"]);
     expect(before.orphanPoolTags).toEqual(["orphan_whisper"]);
     expect(before.danglingTagCount).toBe(1);
   });
 
-  it("scores all 4 pillars, and finds no error in a shipped cast pack", () => {
+  it("invents no pack token cap and no tokens for an NPC that names none (B-399)", () => {
+    const entries = Object.fromEntries(
+      Array.from({ length: 20 }, (_, i) => [
+        `npc.hand_${i}`,
+        {
+          kind: "npc",
+          def: {
+            name: `Hand ${i}`,
+            tier: "minor",
+            tags: [],
+            profile: { enabled: true, persona: `Dock hand ${i}.`, speech_style: "Terse.", fallback: ["Busy."] },
+          },
+        },
+      ]),
+    );
+    const crowd: JsonValue = { manifest: { id: "tacsim.cast.crowd", version: 1, kind: "campaign_seed" }, entries };
+    const ceres = JSON.parse(
+      readFileSync(resolve(process.cwd(), "../crates/tacsim/content/cast/ceres_freeport.json"), "utf8"),
+    ) as JsonValue;
+    for (const doc of [crowd, ceres]) {
+      const gate = analyzeCastPackReleaseGate(doc, null);
+      expect(gate.budget.totalDailyTokens).toBe(0);
+      expect(gate.budget.serverDefaultNpcCount).toBe(extractNpcModels(doc).filter((n) => n.enabled).length);
+      expect(gate.budget).not.toHaveProperty("dailyTokenCap");
+      expect(gate.budget).not.toHaveProperty("budgetUtilizationPct");
+      expect(gate.findings.filter((f) => f.message.includes("token"))).toEqual([]);
+    }
+    expect(analyzeCastPackReleaseGate(crowd, null).budget.opsReadinessScore).toBe(100);
+  });
+
+  it("scores all 3 pillars, and finds no error in a shipped cast pack", () => {
     const cat = emptyCatalog();
     cat.stations.push({
       pack_id: "neighborhood.ceres_freeport",
@@ -259,7 +289,7 @@ describe("cast-pack-audit", () => {
     const before = analyzeCastPackReleaseGate(broken, cat);
     expect(before.readyForRelease).toBe(false);
     expect(before.errorCount).toBeGreaterThanOrEqual(3);
-    expect(before.pillars).toHaveLength(4);
+    expect(before.pillars).toHaveLength(3);
     expect(before.autoFixableCount).toBe(0);
 
     // Real shipped repository cast packs

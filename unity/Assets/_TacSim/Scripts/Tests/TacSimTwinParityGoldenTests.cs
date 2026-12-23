@@ -3577,16 +3577,13 @@ namespace TacSim.Tests
                     }
                 }");
 
-                long cpCap = cpSec.Long("dailyTokenCap", 6000L);
-                var cpBefore = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(dirtyCastDoc, null, cpCap);
+                var cpBefore = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(dirtyCastDoc, null);
                 var expB = cpSec["beforeHeal"];
                 Assert.AreEqual(expB.Long("majorTokens", -1L), cpBefore.MajorTokens);
                 Assert.AreEqual(expB.Long("minorTokens", -1L), cpBefore.MinorTokens);
                 Assert.AreEqual(expB.Long("extraTokens", -1L), cpBefore.ExtraTokens);
                 Assert.AreEqual(expB.Long("totalDailyTokens", -1L), cpBefore.TotalDailyTokens);
-                Assert.AreEqual(expB.Double("budgetUtilizationPct", -1), cpBefore.BudgetUtilizationPct, 0.01);
-                Assert.AreEqual(expB.Long("overBudgetTokens", -1L), cpBefore.OverBudgetTokens);
-                Assert.AreEqual(expB.Bool("isOverBudget", false), cpBefore.IsOverBudget);
+                Assert.AreEqual(expB.Int("serverDefaultNpcCount", -1), cpBefore.ServerDefaultNpcCount);
                 void AssertStrArr(JsonNode arrNode, List<string> actual)
                 {
                     var arr = arrNode.AsArray();
@@ -7060,7 +7057,7 @@ namespace TacSim.Tests
                 }");
 
                 var crgGbExp = crgSec["gateBefore"];
-                var crgGb = TacSimCastPackAuditModel.AnalyzeReleaseGate(crgCastDoc, crgCat, 3000L);
+                var crgGb = TacSimCastPackAuditModel.AnalyzeReleaseGate(crgCastDoc, crgCat);
                 Assert.AreEqual(crgGbExp.Int("readinessScore", -1), crgGb.ReadinessScore);
                 Assert.AreEqual(crgGbExp.Str("grade", ""), crgGb.Grade);
                 Assert.AreEqual(crgGbExp.Bool("readyForRelease", true), crgGb.ReadyForRelease);

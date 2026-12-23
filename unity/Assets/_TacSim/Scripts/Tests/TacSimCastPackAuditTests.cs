@@ -129,7 +129,22 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void QuestNpcView_ShowsTheTokenBudgetOfACast()
+        public void TokenBudget_GuessesNothingForAnNpcThatNamesNoTokens()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.cast.quiet"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": { ""npc.hand"": { ""kind"": ""npc"", ""def"": {
+                    ""name"": ""Hand"", ""tier"": ""major"", ""tags"": [],
+                    ""profile"": { ""enabled"": true, ""persona"": ""Dock hand."", ""fallback"": [""Busy.""] } } } }
+            }");
+            var rep = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(doc, null);
+            Assert.AreEqual(0L, rep.TotalDailyTokens);
+            Assert.AreEqual(1, rep.ServerDefaultNpcCount);
+            Assert.AreEqual(0L, TacSimCastPackAuditModel.Audit(doc, null).TotalDailyTokens);
+        }
+
+        [Test]
+        public void QuestNpcView_ShowsOnlyTheTokensThatACastNames()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.cast.view_heal"", ""version"": 1, ""kind"": ""campaign_seed"" },
@@ -162,12 +177,13 @@ namespace TacSim.Tests
                     },
                     _ => { },
                     () => { });
-                view.SetCastDailyTokenCap(3000L);
                 view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.view_heal", doc, "npc.captain", ContentStudioCatalog.Empty());
 
                 Assert.IsNotNull(view.LastCastBudgetReport);
-                Assert.IsTrue(view.LastCastBudgetReport.IsOverBudget);
-                StringAssert.Contains("Token Budget: 5000/3000 tok/day", view.TelemetryText);
+                Assert.AreEqual(5000L, view.LastCastBudgetReport.TotalDailyTokens);
+                // B-399: no pack cap and no guessed tokens; the server's default is per NPC.
+                StringAssert.Contains("Tokens named: 5000/day, 0 NPC(s) on the server's default", view.TelemetryText);
+                Assert.IsFalse(view.LastCastReleaseGate.Findings.Exists(f => f.Message.Contains("token")));
             }
             finally
             {
@@ -243,7 +259,7 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(view.LastCastReleaseGate);
                 Assert.IsFalse(view.LastCastReleaseGate.ReadyForRelease);
-                Assert.AreEqual(4, view.LastCastReleaseGate.Pillars.Count);
+                Assert.AreEqual(3, view.LastCastReleaseGate.Pillars.Count);
                 Assert.GreaterOrEqual(view.LastCastReleaseGate.ErrorCount, 3);
             }
             finally
