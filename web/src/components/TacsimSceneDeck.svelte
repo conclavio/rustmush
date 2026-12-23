@@ -106,6 +106,7 @@
     resolveSpaceBridgeHotkey,
     sortOrbitalContacts,
     spaceSeatHasChannel,
+    spaceSeatMaySend,
     summarizeCombinedTorpedoThreat,
     summarizeSpaceCombatEvents,
     summarizeBeamReadiness,
@@ -1538,6 +1539,16 @@
   const spaceCanMove = $derived(spaceSeatHasChannel(app.tacsim.spaceBridgeSeat, "movement"));
   const spaceCanSensors = $derived(spaceSeatHasChannel(app.tacsim.spaceBridgeSeat, "sensors"));
   const spaceCanFire = $derived(spaceSeatHasChannel(app.tacsim.spaceBridgeSeat, "fire"));
+  /** The next contact that this station may approach (a rock) or lock (a ship). */
+  function nextOrbitalTargetAfter(currentId: string | null, direction: 1 | -1) {
+    return pickNextOrbitalTarget(
+      app.picture.spaceHolotankData,
+      currentId,
+      direction,
+      spaceBurnDry || !spaceCanMove,
+      !spaceCanSensors,
+    );
+  }
   // Review B-210: Persist minimap radar zoom across orbital cruise unmount/remount transitions.
   let minimapRadarZoomIdx = $state<number>(1);
   const inActiveSpaceBubble = $derived(app.tacsim.spaceFlightMode === "bubble");
@@ -2414,18 +2425,13 @@
         tgt === document.documentElement ||
         (typeof tgt.closest === "function" &&
           Boolean(tgt.closest(".visor-canvas, .stage-wrap")));
-      if (interactiveFocused || !onVisorOrBody || !spaceCanSensors) return;
+      if (interactiveFocused || !onVisorOrBody) return;
       const currentId =
         app.tacsim.spaceFire.lockId ??
         app.tacsim.spaceFire.mining?.approachingRock ??
         app.tacsim.spaceFire.mining?.matchedRock ??
         lastCycledOrbitalId;
-      const next = pickNextOrbitalTarget(
-        app.picture.spaceHolotankData,
-        currentId,
-        ev.shiftKey ? -1 : 1,
-        spaceBurnDry,
-      );
+      const next = nextOrbitalTargetAfter(currentId, ev.shiftKey ? -1 : 1);
       if (!next) return;
       ev.preventDefault();
       lastCycledOrbitalId = next.target.id;
@@ -3839,11 +3845,13 @@
                     class:warn={!spaceHullWrecked && (emNorm === "ghost" || emNorm === "passive")}
                     class:active={!spaceHullWrecked && emNorm === "combat"}
                     aria-pressed={!spaceHullWrecked && emNorm === "combat"}
-                    disabled={spaceHullWrecked}
+                    disabled={spaceHullWrecked || !spaceCanSensors}
                     aria-label="ship emcon posture"
                     title={spaceHullWrecked
                       ? "Hull wrecked — EMCON offline"
-                      : `Cycle EMCON posture (+helm/emcon ${nextEmcon})`}
+                      : !spaceCanSensors
+                        ? "Requires Command, Tactical, or EW bridge station"
+                        : `Cycle EMCON posture (+helm/emcon ${nextEmcon})`}
                     onclick={() => {
                       if (!spaceHullWrecked) onCmd(`+helm/emcon ${nextEmcon}`);
                     }}
@@ -3877,10 +3885,12 @@
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceHullWrecked}
+                    disabled={spaceHullWrecked || !spaceCanSensors}
                     title={spaceHullWrecked
                       ? "Hull wrecked — EMCON offline"
-                      : spaceEmconAdvisory.actionCommand}
+                      : !spaceCanSensors
+                        ? "Requires Command, Tactical, or EW bridge station"
+                        : spaceEmconAdvisory.actionCommand}
                     onclick={() => {
                       if (!spaceHullWrecked) onCmd(spaceEmconAdvisory.actionCommand);
                     }}
@@ -3900,12 +3910,14 @@
                     class="qbtn"
                     class:active={!spaceHullWrecked && !dockingActive && spaceProgradeAlignment?.kind === "prograde"}
                     aria-pressed={!spaceHullWrecked && !dockingActive && spaceProgradeAlignment?.kind === "prograde"}
-                    disabled={spaceHullWrecked || dockingActive}
+                    disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
                     title={spaceHullWrecked
                       ? "Hull wrecked — attitude offline"
                       : dockingActive
                         ? "6-DOF docking approach active — abort dock first"
-                        : spaceProgradeSlewCmd}
+                        : !spaceCanMove
+                          ? "Requires Command or Helm bridge station"
+                          : spaceProgradeSlewCmd}
                     onclick={() => onCmd(spaceProgradeSlewCmd)}>Align Pro</button
                   >
                 {/if}
@@ -3915,12 +3927,14 @@
                     class="qbtn"
                     class:active={!spaceHullWrecked && !dockingActive && spaceProgradeAlignment?.kind === "retrograde"}
                     aria-pressed={!spaceHullWrecked && !dockingActive && spaceProgradeAlignment?.kind === "retrograde"}
-                    disabled={spaceHullWrecked || dockingActive}
+                    disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
                     title={spaceHullWrecked
                       ? "Hull wrecked — attitude offline"
                       : dockingActive
                         ? "6-DOF docking approach active — abort dock first"
-                        : spaceRetrogradeSlewCmd}
+                        : !spaceCanMove
+                          ? "Requires Command or Helm bridge station"
+                          : spaceRetrogradeSlewCmd}
                     onclick={() => onCmd(spaceRetrogradeSlewCmd)}>Flip Retro</button
                   >
                 {/if}
@@ -3953,17 +3967,20 @@
                         dockingActive &&
                         alert.actionCommand.startsWith("+helm/") &&
                         alert.actionCommand !== "+helm/thrust 0"}
+                      {@const alertSeatBlocked = !spaceSeatMaySend(app.tacsim.spaceBridgeSeat, alert.actionCommand)}
                       <button
                         type="button"
                         class="qbtn"
-                        disabled={spaceHullWrecked || alertDockBlocked || alertCutIdle}
+                        disabled={spaceHullWrecked || alertDockBlocked || alertSeatBlocked || alertCutIdle}
                         title={spaceHullWrecked
                           ? "Hull wrecked — systems offline"
                           : alertDockBlocked
                             ? "6-DOF docking approach active — abort dock first"
-                            : alertCutIdle
-                              ? "Throttle already at 0%"
-                              : alert.actionCommand}
+                            : alertSeatBlocked
+                              ? `Another bridge station controls ${alert.actionCommand}`
+                              : alertCutIdle
+                                ? "Throttle already at 0%"
+                                : alert.actionCommand}
                         onclick={() => {
                           if (!spaceHullWrecked && !alertDockBlocked) {
                             onCmd(alert.actionCommand!);
@@ -3996,12 +4013,14 @@
                     type="button"
                     class="qbtn"
                     aria-label="slew nose to locked target"
-                    disabled={spaceHullWrecked || dockingActive}
+                    disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
                     title={spaceHullWrecked
                       ? "Hull wrecked — attitude offline"
                       : dockingActive
                         ? "6-DOF docking approach active — abort dock first"
-                        : slewCmd}
+                        : !spaceCanMove
+                          ? "Requires Command or Helm bridge station"
+                          : slewCmd}
                     onclick={() => onCmd(slewCmd)}>Slew to Lock</button
                   >
                 {/if}
@@ -4020,20 +4039,26 @@
                     spaceFireSolution.actionCommand === "+helm/thrust 0" &&
                     app.tacsim.spaceFire.thrustPermille !== null &&
                     app.tacsim.spaceFire.thrustPermille <= 0}
+                  {@const solSeatBlocked = !spaceSeatMaySend(
+                    app.tacsim.spaceBridgeSeat,
+                    spaceFireSolution.actionCommand,
+                  )}
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceHullWrecked || dockingActive || (solNeedsDv && spaceBurnDry) || solCutIdle}
+                    disabled={spaceHullWrecked || dockingActive || solSeatBlocked || (solNeedsDv && spaceBurnDry) || solCutIdle}
                     data-dry-dv={!spaceHullWrecked && solNeedsDv && spaceBurnDry ? "true" : undefined}
                     title={spaceHullWrecked
                       ? "Hull wrecked — systems offline"
                       : dockingActive
                         ? "6-DOF docking approach active — abort dock first"
-                        : solNeedsDv && spaceBurnDry
-                          ? "Out of propellant (0 m/s dV)"
-                          : solCutIdle
-                            ? "Throttle already at 0%"
-                            : spaceFireSolution.actionCommand}
+                        : solSeatBlocked
+                          ? `Another bridge station controls ${spaceFireSolution.actionCommand}`
+                          : solNeedsDv && spaceBurnDry
+                            ? "Out of propellant (0 m/s dV)"
+                            : solCutIdle
+                              ? "Throttle already at 0%"
+                              : spaceFireSolution.actionCommand}
                     onclick={() => sendTacCmd(spaceFireSolution.actionCommand!)}
                     >{spaceFireSolution.actionLabel}</button
                   >
@@ -4425,19 +4450,12 @@
                     app.tacsim.spaceFire.mining?.approachingRock ??
                     app.tacsim.spaceFire.mining?.matchedRock ??
                     lastCycledOrbitalId}
-                  {@const nextOrbitalTarget = pickNextOrbitalTarget(
-                    app.picture.spaceHolotankData,
-                    curOrbitalId,
-                    1,
-                    spaceBurnDry,
-                  )}
+                  {@const nextOrbitalTarget = nextOrbitalTargetAfter(curOrbitalId, 1)}
                   {@const canCycleNextOrbital = Boolean(
                     !spaceHullWrecked &&
                       !dockingActive &&
-                      spaceCanSensors &&
                       nextOrbitalTarget &&
-                      (nextOrbitalTarget.target.id !== curOrbitalId ||
-                        orbitalHolotankSummary.contacts.filter((c) => !c.isRock || !spaceBurnDry).length > 1),
+                      (nextOrbitalTarget.target.id !== curOrbitalId || nextOrbitalTarget.total > 1),
                   )}
                   <button
                     type="button"
@@ -4449,18 +4467,13 @@
                       ? "Hull wrecked — sensors offline"
                       : dockingActive
                         ? "6-DOF docking approach active — abort dock first"
-                        : !spaceCanSensors
-                          ? "Requires Command, Tactical, or EW bridge station"
+                        : !spaceCanSensors && !spaceCanMove
+                          ? "Requires Command, Helm, Tactical, or EW bridge station"
                           : canCycleNextOrbital && nextOrbitalTarget
                             ? `Lock next: ${nextOrbitalTarget.target.label ?? nextOrbitalTarget.target.id} (Tab)`
                             : "No other orbital target to lock"}
                     onclick={() => {
-                      const next = pickNextOrbitalTarget(
-                        app.picture.spaceHolotankData,
-                        curOrbitalId,
-                        1,
-                        spaceBurnDry,
-                      );
+                      const next = nextOrbitalTargetAfter(curOrbitalId, 1);
                       if (!next) return;
                       lastCycledOrbitalId = next.target.id;
                       sendTacCmd(orbitalTargetCommand(next.target));
@@ -5293,16 +5306,18 @@
                         class="space-ev-pill clickable"
                         class:locked-ev={!spaceHullWrecked && evLocked}
                         aria-pressed={!spaceHullWrecked && evLocked}
-                        disabled={spaceHullWrecked || dockingActive || evLocked}
+                        disabled={spaceHullWrecked || dockingActive || !spaceCanSensors || evLocked}
                         data-tone={ev.tone}
                         data-target-id={ev.targetId}
                         title={spaceHullWrecked
                           ? "Hull wrecked — sensors offline"
                           : dockingActive
                             ? "6-DOF docking approach active — abort dock first"
-                            : evLocked
-                              ? `Already locked onto ${ev.targetId}`
-                              : `+tac/lock ${ev.targetId}`}
+                            : !spaceCanSensors
+                              ? "Requires Command, Tactical, or EW bridge station"
+                              : evLocked
+                                ? `Already locked onto ${ev.targetId}`
+                                : `+tac/lock ${ev.targetId}`}
                         aria-label={`Lock ${ev.targetId} from ${ev.tag} event`}
                         onclick={() => sendTacCmd(`+tac/lock ${ev.targetId}`)}
                         ><strong>{ev.tag}</strong> {ev.summary}</button

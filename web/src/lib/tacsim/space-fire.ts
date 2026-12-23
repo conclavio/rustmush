@@ -250,6 +250,18 @@ export function spaceSeatHasChannel(
 }
 
 /**
+ * Whether the station controls `command`, an order that an alert or a firing solution offers. Each has the
+ * channel that its handler in `crates/tacsim/src/space/commands.rs` asks for.
+ */
+export function spaceSeatMaySend(seat: string | null | undefined, command: string): boolean {
+  if (command === "+helm/coolant") {
+    return spaceSeatHasChannel(seat, "damage_control") || spaceSeatHasChannel(seat, "movement");
+  }
+  if (command.startsWith("+helm/repair")) return spaceSeatHasChannel(seat, "damage_control");
+  return spaceSeatHasChannel(seat, command.startsWith("+tac/") ? "fire" : "movement");
+}
+
+/**
  * Evaluates urgent ship-to-ship combat alert banners from live `space.cockpit` vitals and
  * mount states (hull breach, thermal overload, overheated/empty ordnance, low delta-v).
  */
@@ -1319,9 +1331,9 @@ export function pickNextOrbitalTarget(
   currentLockedId: string | null,
   direction: 1 | -1 = 1,
   excludeRocks = false,
+  excludeShips = false,
 ): { target: OrbitalCycleTarget; index: number; total: number } | null {
-  const rawTargets = extractOrbitalTargets(holotankData);
-  const targets = excludeRocks ? rawTargets.filter((t) => !t.isRock) : rawTargets;
+  const targets = extractOrbitalTargets(holotankData).filter((t) => !(t.isRock ? excludeRocks : excludeShips));
   const total = targets.length;
   if (total === 0) return null;
   const step = direction < 0 ? -1 : 1;

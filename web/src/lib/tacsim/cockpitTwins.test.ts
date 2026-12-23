@@ -219,6 +219,87 @@ describe("CL.8: the bridge", () => {
     }
     deck.unmount();
   });
+
+  it("sends the order of a button, or of the Tab key, only from a station that controls it", async () => {
+    const app = helmApp();
+    app.tacsim.ambient = { ...app.tacsim.ambient, docked: false };
+    const contact = (id: string, kind: string, relation: string, x_km: number) => ({ id, label: id, kind, relation, x_km, y_km: 0, z_km: 0 });
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        contact("raider.14.1", "ship", "hostile", 20),
+        contact("raider.14.2", "ship", "hostile", 10),
+        contact("A", "rock", "neutral", 2),
+      ],
+    };
+    app.tacsim.spaceCombatEvents = [{ seq: 1, kind: "beam", tone: "info", tag: "Beam", summary: "a hit", targetId: "raider.14.2" }];
+    const sit = (seat: string, burning: boolean) =>
+      app.tacsim.observeSpaceCockpit({
+        mode: "bubble",
+        bubble_active: true,
+        bridge: seat === "none" ? null : { seat, assigned: true, guidance: null, autopilot: null },
+        hull_pct: 90,
+        delta_v_mps: 500,
+        propellant_kg: 1_000,
+        speed_mps: 120,
+        yaw_deg: 135,
+        pitch_deg: 0,
+        prograde_bearing_deg: 90,
+        prograde_pitch_deg: 0,
+        thrust_permille: burning ? 500 : 0,
+        heat_permille: 900,
+        crits: ["drive"],
+        emcon: "passive",
+        pdc_mode: "AUTO",
+        fire: {
+          lock_id: "raider.14.1",
+          lock: { id: "raider.14.1", label: "Raider", range_m: 20_000, facet: "front" },
+          mounts: [{ id: "laser", family: "laser", mode: burning ? "offense" : "defense", state: burning ? "too_hot" : "ready", ready_in_ms: 0 }],
+        },
+      });
+    const onCmd = vi.fn();
+    sit("command", false);
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+    if (!screen.queryByRole("button", { name: "cycle next orbital target" })) {
+      await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
+    }
+    const [move, sense] = [["command", "helm"], ["command", "tactical", "ew"]];
+    const rows: [button: string, burning: boolean, order: string, seats: string[]][] = [
+      ["slew nose to locked target", false, "+helm/heading", move],
+      ["Align Pro", false, "+helm/heading", move],
+      ["Flip Retro", false, "+helm/heading", move],
+      ["ship emcon posture", false, "+helm/emcon", sense],
+      ["Combat Sensors", false, "+helm/emcon", sense],
+      ["Lock raider.14.2 from Beam event", false, "+tac/lock", sense],
+      ["Repair Main Drive", false, "+helm/repair", ["command", "engineering"]],
+      ["Vent Coolant", false, "+helm/coolant", ["command", "helm", "engineering"]],
+      ["Switch Offense", false, "+tac/pdc", ["command", "tactical"]],
+      ["Cut Thrust (0%)", true, "+helm/thrust", move],
+      ["Cut Thrust", true, "+helm/thrust", move],
+    ];
+    const verbs = () => onCmd.mock.calls.map(([line]) => (line as string).split(" ")[0]);
+    for (const seat of ["command", "helm", "tactical", "ew", "engineering", "flight_ops", "none"]) {
+      for (const [button, burning, order, seats] of rows) {
+        sit(seat, burning);
+        await tick();
+        onCmd.mockClear();
+        for (const one of screen.getAllByRole("button", { name: button })) one.click();
+        const want = seats.includes(seat) ? order : undefined;
+        expect([...new Set(verbs())], `${seat}: ${button}`).toEqual(want ? [want] : []);
+      }
+      // The next contact is one that the station can act on: a rock for the helm, a ship for the sensors.
+      const next = sense.includes(seat) ? [["+tac/lock raider.14.2"]] : seat === "helm" ? [["+helm/approach A"]] : [];
+      onCmd.mockClear();
+      screen.getByRole("button", { name: "cycle next orbital target" }).click();
+      expect(onCmd.mock.calls, `${seat}: Next Target`).toEqual(next);
+      onCmd.mockClear();
+      await fireEvent.keyDown(document.body, { key: "Tab" });
+      expect(onCmd.mock.calls, `${seat}: Tab`).toEqual(next);
+    }
+    deck.unmount();
+  });
 });
 
 describe("B-116: the customs banner", () => {
