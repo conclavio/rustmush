@@ -27,7 +27,9 @@ booking: the captain must accept the exact quote the service prints.
   +passage/cancel <npc>                Cancel when the current passage permits it.
 
 For example, ask Leila where she is headed, discuss the fare, and use the
-acceptance command printed with her quote. The service checks the captain and
+acceptance command printed with her quote. The talk window of a person marked
+`$` has a button that asks for the fare; in the full-screen TUI it is `p` on the
+Talk page of the port drawer. The service checks the captain and
 ship again when an action is submitted. Quoting, accepting and boarding are
 separate steps; check `+passage Leila` when unsure which has happened.
 
