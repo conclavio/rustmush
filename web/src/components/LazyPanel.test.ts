@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import type { Component } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import ContextActionBar from "./ContextActionBar.svelte";
 import LazyPanel from "./LazyPanel.svelte";
 import RichLine from "./RichLine.svelte";
 
@@ -118,5 +119,28 @@ describe("a window over the screen", () => {
     await waitFor(() => expect(desk()).not.toBeNull());
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the number keys from the action bar behind it, while it loads and after it failed", async () => {
+    const undock = vi.fn();
+    render(ContextActionBar, { props: { context: "Ship Deck", slots: [{ id: "depart", label: "Depart", onTrigger: undock }] } });
+    let fail = (): void => {};
+    const load = () =>
+      new Promise<{ default: typeof Desk }>((_, reject) => {
+        fail = () => reject(NOT_FETCHED);
+      });
+    const { rerender } = render(LazyPanel, {
+      props: { name: "this window", load, props, open: true, onClose: () => {} },
+    });
+    expect(screen.getByRole("status").textContent).toBe("Loading this window…");
+    await fireEvent.keyDown(window, { key: "1" });
+    fail();
+    await screen.findByRole("alert");
+    await fireEvent.keyDown(window, { key: "1" });
+    expect(undock).not.toHaveBeenCalled();
+
+    await rerender({ open: false });
+    await fireEvent.keyDown(window, { key: "1" });
+    expect(undock, "the bar has its keys back").toHaveBeenCalledTimes(1);
   });
 });

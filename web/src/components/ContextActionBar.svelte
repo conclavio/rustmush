@@ -104,7 +104,7 @@
     if (!enableHotkeys) return;
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (isEditableTarget(ev.target)) return;
-    if (document.querySelector(".tac-backdrop")) return;
+    if (document.querySelector('[role="dialog"], .tac-backdrop')) return;
     const digit = Number(ev.key);
     if (!Number.isInteger(digit) || digit < 1 || digit > 8) return;
     const slot = visibleSlots[digit - 1];
