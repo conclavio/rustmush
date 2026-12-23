@@ -855,6 +855,40 @@ fn coalescing_never_moves_the_too_old_boundary_and_leaves_the_backlog_alone() {
     );
 }
 
+/// Doc 53 unit CL.19a: a `panel.changed` frame holds every number of its reader, so a player
+/// whose link dropped needs the last one alone. The frame is the one that `mush-core` sends
+/// (`panel_changes`, whose tests hold it to the same words).
+#[test]
+fn a_resume_brings_the_last_panel_changed_and_no_older_one() {
+    let changed = |hulls: u64| OutputEvent::Panel {
+        feed: "panel.changed".into(),
+        kind: mush_proto::PanelFrameKind::Keyframe,
+        data: serde_json::json!({
+            "schema": { "id": "panel.changed", "version": 1, "retain": "latest" },
+            "started_utc": 1_000,
+            "revisions": { "port.fleet/hulls": hulls },
+        }),
+    };
+    let mgr = manager_with_ticking_clock(SessionConfig::default());
+    let (web, mut rx) = web_conn(1, 8);
+    let (sess, _) = mgr.attach(web, CharKey(9), "i".into());
+    mgr.send_event_to_char(CharKey(9), changed(1));
+    let seen = rx.try_recv().expect("the live frame").seq;
+
+    mgr.detach(ConnId(1), DetachReason::Lost);
+    mgr.send_event_to_char(CharKey(9), changed(2));
+    mgr.send_event_to_char(CharKey(9), sys("a line"));
+    mgr.send_event_to_char(CharKey(9), changed(3));
+
+    let missed: Vec<OutputEvent> = mgr
+        .replay_since(sess, seen)
+        .expect("the session is held")
+        .iter()
+        .map(|e| e.event.clone())
+        .collect();
+    assert_eq!(missed, [sys("a line"), changed(3)]);
+}
+
 /// A `Delta` of a retained feed (16b cut B.5 `T-61`): the marker rides the
 /// payload, the kind says it is history.
 fn retained_delta(feed: &str, n: u64) -> OutputEvent {
