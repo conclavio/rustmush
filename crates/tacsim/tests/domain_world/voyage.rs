@@ -4501,12 +4501,21 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
 
     // 1. Decouple from the corridor leg into 3D heliocentric free flight (`+helm/decouple`).
-    let dec_out = run(&mut rig.tw, pilot_actor, "+helm/decouple");
+    let free_flight = |rig: &mut Rig| {
+        let feed = tacsim::space::SPACE_COCKPIT_FEED;
+        query_space_panel(&mut rig.tw, pilot_actor, feed)["free_flight"].clone()
+    };
+    assert_eq!(free_flight(&mut rig), serde_json::json!(false));
+    let dec_events = rig.tw.run(pilot_actor, "+helm/decouple");
+    let dec_out = said(&rig.tw, &dec_events, pilot_actor);
     assert!(
         dec_out.contains("Decoupled from corridor leg")
             && dec_out.contains("3D heliocentric free flight"),
         "decouple output: {dec_out}"
     );
+    // Review 53a B-007: the crew's cockpits hear at once that a guidance mode is taken now.
+    let frame = last_cockpit_frame(&dec_events, pilot_actor).expect("a frame as she decouples");
+    assert_eq!(frame["free_flight"], serde_json::json!(true), "{frame}");
     {
         let jbook = rig
             .tw
@@ -4594,11 +4603,15 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     // 4. Recouple onto a planned corridor passage via `+helm/autopilot stickney` (`D-35-6`)
     //    using the prepaid unflown fuel credit from the decoupled corridor leg (`35b` §5 #14) —
     //    no second `seed_pool` required!
-    let auto_out = run(&mut rig.tw, pilot_actor, "+helm/autopilot stickney");
+    let auto_events = rig.tw.run(pilot_actor, "+helm/autopilot stickney");
+    let auto_out = said(&rig.tw, &auto_events, pilot_actor);
     assert!(
         auto_out.contains("Autopilot engaged for Stickney Yards (`stickney_yards`)"),
         "autopilot output: {auto_out}"
     );
+    // Review 53a B-007: and at once that none is taken on the passage.
+    let frame = last_cockpit_frame(&auto_events, pilot_actor).expect("a frame as she recouples");
+    assert_eq!(frame["free_flight"], serde_json::json!(false), "{frame}");
     for s in drain(&mut rig.tw) {
         land(&mut rig, &s).expect("autopilot passage burn lands on hull vault");
     }
@@ -6368,6 +6381,15 @@ fn sfr9_authority_closeout_gates_docking_removes_cluster_teleport_stops_1s_burn_
         "Usage: +helm/dock tape <session_id> <rle_tape>",
         "mandatory <session_id> enforced on +helm/dock tape"
     );
+
+    // Review 53a B-118: every docking frame carries the seconds the server still gives.
+    for (spent, left) in [(0, 60), (20, 40)] {
+        rig.tw.set_now(rig.tw.world().now() + spent);
+        let events = rig.tw.run(pilot, "+helm/status");
+        let frame = last_space_frame(&events, pilot, tacsim::space::SPACE_DOCKING_FEED)
+            .expect("a docking frame");
+        assert_eq!(frame["seconds_left"], serde_json::json!(left), "{frame}");
+    }
 
     // Leave the docking session open past `DOCKING_SESSION_TIMEOUT_WALL_S` (`60 s`) and verify
     // `space_tick` automatically aborts it, debits RCS propellant, and unpauses the hull:
@@ -13468,12 +13490,21 @@ fn last_cockpit_frame(
     events: &[(mush_core::Audience, OutputEvent)],
     who: ObjId,
 ) -> Option<serde_json::Value> {
+    last_space_frame(events, who, tacsim::space::SPACE_COCKPIT_FEED)
+}
+
+/// The last `wanted` frame that `events` sent to `who`.
+fn last_space_frame(
+    events: &[(mush_core::Audience, OutputEvent)],
+    who: ObjId,
+    wanted: &str,
+) -> Option<serde_json::Value> {
     events
         .iter()
         .rev()
         .find_map(|(audience, event)| match (audience, event) {
             (mush_core::Audience::Actor(actor), OutputEvent::Panel { feed, data, .. })
-                if *actor == who && feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED =>
+                if *actor == who && feed.as_str() == wanted =>
             {
                 Some(data.clone())
             }

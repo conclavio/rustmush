@@ -2163,10 +2163,13 @@ fn cmd_stations(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 ""
             };
             // Name the unit (the crew member knows their own billet) but never its
-            // location.
+            // location. The number goes with it: from inside a cab or a bridge the
+            // unit's name matches nothing in the room, so `+focus` and `@station`
+            // find it by number alone (53a B-080).
             lines.push(format!(
-                "  {} — `{station}` ({role}){mark}",
-                display_name(ctx.w, unit)
+                "  {} (#{}) — `{station}` ({role}){mark}",
+                display_name(ctx.w, unit),
+                unit.0
             ));
         }
     }

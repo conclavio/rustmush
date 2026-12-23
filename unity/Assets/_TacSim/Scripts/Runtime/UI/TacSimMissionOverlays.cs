@@ -1071,6 +1071,14 @@ namespace TacSim.UI
             if (changed) RefreshSpaceFlightState();
         }
 
+        /// <summary>The cockpit frame says whether the ship flies free, to all the crew and after a reconnect.</summary>
+        public void ObserveSpaceFreeFlight(bool free)
+        {
+            if (_spaceDecoupled == free) return;
+            _spaceDecoupled = free;
+            RefreshSpaceFlightState();
+        }
+
         /// <summary>A docked ship flies neither free nor under guidance or autopilot.</summary>
         public void ObserveSpaceShipDocked()
         {
@@ -5410,8 +5418,14 @@ namespace TacSim.UI
                     }
                     if (decoySec > 0)
                         engParts.Add($"<color=#66EEFF><b>ECM ACTIVE {decoySec}s</b></color>");
+                    if (!_space.BubbleActionsAllowed)
+                        engParts.Add("COOLANT, DECOY: COMBAT BUBBLE ONLY");
                     if (_spaceEngineeringText != null)
+                    {
                         _spaceEngineeringText.text = string.Join("  ·  ", engParts);
+                        // Outside a bubble the repair button is away, and the text takes its place.
+                        _spaceEngineeringText.rectTransform.offsetMax = new Vector2(_space.BubbleActionsAllowed ? -248f : -160f, -1f);
+                    }
 
                     var repairable = _space.RepairableSubsystems();
                     if (repairable.Count > 0)
@@ -5441,7 +5455,7 @@ namespace TacSim.UI
                         _spaceCoolantBtn.interactable = canCoolNow;
                     }
                     if (_spaceCoolantLabel != null)
-                        _spaceCoolantLabel.text = _space.HeatPermille >= 750 ? "BLOWDOWN!" : "COOLANT";
+                        _spaceCoolantLabel.text = _space.BubbleActionsAllowed && _space.HeatPermille >= 750 ? "BLOWDOWN!" : "COOLANT";
                     if (_spaceCoolantBg != null)
                         _spaceCoolantBg.color = canCoolNow && _space.HeatPermille >= 750
                             ? new Color(0.62f, 0.24f, 0.12f, 0.96f)

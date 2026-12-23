@@ -521,7 +521,7 @@ namespace TacSim.UI
             {
                 _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Advice score {LastCharterPackReadiness.ReadinessScore}% · Coverage {LastCharterCoverageYield.CharterReadinessScore}%): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
                 if (LastCatalogCharterPortfolio != null)
-                    _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary;
+                    _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary + TacSimGunCatalogModel.SuiteScopeNote;
             }
 
             int count = Math.Min(dag.Nodes.Count, MaxGraphTiles);
@@ -633,7 +633,7 @@ namespace TacSim.UI
             {
                 _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Advice score {LastCharterPackReadiness.ReadinessScore}% · Coverage {LastCharterCoverageYield.CharterReadinessScore}%): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
                 if (LastCatalogCharterPortfolio != null)
-                    _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary;
+                    _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary + TacSimGunCatalogModel.SuiteScopeNote;
             }
 
             int count = Math.Min(npcs.Count, MaxGraphTiles);

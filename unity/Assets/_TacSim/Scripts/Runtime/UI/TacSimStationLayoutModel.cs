@@ -434,6 +434,8 @@ namespace TacSim.UI
         public const int MaxAtlasNameBytes = 128;
         public const int MaxAtlasShortDescBytes = 256;
         public const int MaxAtlasTextBytes = 8192;
+        /// <summary>One examine detail of a room: `MAX_DETAIL_BYTES` in `crates/mush-atlas/src/apply.rs`.</summary>
+        public const int MaxAtlasDetailBytes = 2048;
 
         private static bool IsValidAtlasRoomKind(string kind) =>
             string.Equals(kind, "indoor", StringComparison.Ordinal) ||

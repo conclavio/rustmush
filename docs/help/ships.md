@@ -99,7 +99,8 @@ plan's departure refuse a tank short of the burn or a locker short of the stores
 in the same words as ever. Pass the throttle yourself (`throttle=` on either).
 Titan's lanes fit the tank only throttled (`help trade`).
 
-  +chart                  the sky now from the port you stand at: every body's
+  +chart                  the sky now from the port where your ship is docked, or
+                          else from the port you stand at: every body's
                           distance, longitude and latitude, the light lag, and
                           each port's passage now (this load, empty, and the
                           direct chord beside the listed route)

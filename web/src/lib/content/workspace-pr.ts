@@ -2,6 +2,7 @@
 // same-origin `/api/content-studio/*` PR client, and offline PR bundle export
 // (Content Studio PR 4).
 import type { JsonValue } from "../proto";
+import { sha256HexUtf8 } from "./mind-envelope-studio";
 import { historicalSnapshotPath, newPackRegistrationSnippet } from "./store";
 
 export interface StagedWorkspaceFile {
@@ -308,7 +309,7 @@ export function buildStagedPrFiles(
   return out;
 }
 
-/** Build the `/api/content-studio/preflight` payload list, including any preserved historical `-vN` snapshots. */
+/** What {@link buildPreflightPrFilesAsync} gives, for a caller that cannot wait. */
 export function buildPreflightPrFiles(
   files: ReadonlyArray<StagedWorkspaceFile>,
 ): PreflightPrFile[] {
@@ -316,8 +317,8 @@ export function buildPreflightPrFiles(
   for (const f of files) {
     out.push({
       path: fullRepoPath(f.repoPath),
-      baseline_content: f.baselineDoc
-        ? formatStagedFileContent(f.repoPath, f.baselineDoc)
+      baseline_sha256: f.baselineDoc
+        ? sha256HexUtf8(formatBaselineForHash(f.repoPath, f.baselineDoc))
         : undefined,
       content: formatStagedFileContent(f.repoPath, f.currentDoc),
     });
@@ -1083,22 +1084,18 @@ function shellSingleQuote(raw: string): string {
 }
 
 /**
- * JavaScript for the offline apply scripts: `textOf(f)` is what to write for an entry of `FILES`. A file
- * that repeats the values of one in the checkout, as a kept `-vN` copy does, takes its text. The browser
- * reads `10.0` as `10`, and the digest inside the old version is over the `10.0`.
- *
- * It stands inside `node -e "..."`, so it holds no double quote, dollar sign, backtick or `!`. Unity's
- * `TacSimReleaseDossierModel.OfflineTextOfJs` is the same text.
+ * What applies the bundle named after it to the checkout named after that. It changes only the edited
+ * lines, and it stops before it writes when a file there is not the one that the edit started from.
+ * Unity's `TacSimContentPrCoordinator.ApplyBundleProgram` is the same text.
  */
-export const OFFLINE_TEXT_OF_JS =
-  "const sorted=(k,v)=>v&&typeof v==='object'&&Array.isArray(v)===false?Object.fromEntries(Object.keys(v).sort().map(n=>[n,v[n]])):v,reading=t=>{try{return JSON.stringify(JSON.parse(t),sorted)}catch{return t}},here=new Map(FILES.filter(f=>fs.existsSync(f.path)).map(f=>fs.readFileSync(f.path,'utf8')).map(t=>[reading(t),t])),textOf=f=>here.get(reading(f.content))??f.content;";
+export const APPLY_BUNDLE_PROGRAM = "cargo run -q -p mush-net-web --bin apply-content-bundle --";
 
-/** What an author must know of every offline route: it has no server that edits the text in place. */
-export const OFFLINE_WHOLE_FILES_NOTE =
-  "It writes each edited file whole, in the studio's layout, so its diff is larger than the edit.";
+/** What applies a downloaded bundle at the root of a checkout. */
+export const OFFLINE_APPLY_COMMAND = `${APPLY_BUNDLE_PROGRAM} content-studio-pr-bundle.json .`;
 
+/** The bundle holds `files` as `/api/content-studio/pr` takes them, so each needs its baseline. */
 export function buildOfflinePrBundle(
-  files: Array<{ path: string; content: string }>,
+  files: readonly PreflightPrFile[],
   opts: { branchSlug: string; title: string; body: string; baseBranch: string },
 ): { bundleJson: string; applyScript: string } {
   const slug =
@@ -1121,15 +1118,17 @@ export function buildOfflinePrBundle(
   const safeTitle = shellSingleQuote(bundle.title.replace(/\r\n|\r|\n/g, " "));
   const safeBody = shellSingleQuote(bundle.body);
   const safePaths = files.map((f) => shellSingleQuote(f.path)).join(" ");
-  const applyScript = [
-    `# Apply downloaded content-studio-pr-bundle.json and open a GitHub PR`,
-    `git checkout -b ${safeBranch} ${safeBase}`,
-    `node -e "const fs=require('fs'),p=require('path'),FILES=JSON.parse(fs.readFileSync('content-studio-pr-bundle.json','utf8')).files;${OFFLINE_TEXT_OF_JS}for(const f of FILES){fs.mkdirSync(p.dirname(f.path),{recursive:true});fs.writeFileSync(f.path,textOf(f));}"`,
+  // Each step needs the one before it: nothing may be pushed when the bundle is refused. The time makes
+  // the branch a new one, so the commands can be run again after that.
+  const steps = [
+    `git checkout -b ${safeBranch}-$(date +%s) ${safeBase}`,
+    OFFLINE_APPLY_COMMAND,
     `git add -- ${safePaths}`,
     `git commit -m ${safeTitle}`,
-    `git push -u origin ${safeBranch}`,
-    `gh pr create --base ${safeBase} --head ${safeBranch} --title ${safeTitle} --body ${safeBody}`,
-  ].join("\n");
+    `git push -u origin HEAD`,
+    `gh pr create --base ${safeBase} --title ${safeTitle} --body ${safeBody}`,
+  ];
+  const applyScript = `# Apply downloaded content-studio-pr-bundle.json and open a GitHub PR. Run in Git Bash or another POSIX shell.\n${steps.join(" &&\n")}`;
   return {
     bundleJson: `${JSON.stringify(bundle, null, 2)}\n`,
     applyScript,

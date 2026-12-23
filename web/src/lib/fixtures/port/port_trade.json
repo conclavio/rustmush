@@ -93,7 +93,8 @@
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 80000,
-      "vendor_name": "Freeport Works"
+      "vendor_name": "Freeport Works",
+      "wanted_qty": null
     },
     {
       "available_qty": 240,
@@ -109,7 +110,8 @@
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 6000,
-      "vendor_name": "Freeport Works"
+      "vendor_name": "Freeport Works",
+      "wanted_qty": null
     },
     {
       "available_qty": 120,
@@ -125,7 +127,8 @@
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 150000,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": null
     },
     {
       "available_qty": 800,
@@ -141,7 +144,8 @@
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 15000,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": null
     },
     {
       "available_qty": 400,
@@ -157,7 +161,8 @@
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 2500,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": null
     },
     {
       "available_qty": 4800,
@@ -173,7 +178,8 @@
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 1200,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": null
     },
     {
       "available_qty": 2600,
@@ -189,7 +195,8 @@
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 1000,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": null
     },
     {
       "available_qty": 5000,
@@ -205,7 +212,8 @@
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 4000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": null
     },
     {
       "available_qty": 9600,
@@ -221,7 +229,8 @@
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 10000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": null
     },
     {
       "available_qty": 4000,
@@ -237,10 +246,11 @@
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 20000,
-      "vendor_name": "Freeport Exchange"
+      "vendor_name": "Freeport Exchange",
+      "wanted_qty": null
     },
     {
-      "available_qty": 5400,
+      "available_qty": 5166,
       "funded": true,
       "good": "industrial_parts",
       "good_label": "yard fittings, crated",
@@ -253,7 +263,8 @@
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 60000,
-      "vendor_name": "Belt Carriers' Cooperative"
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": 5400
     },
     {
       "available_qty": 4,
@@ -269,7 +280,8 @@
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1800000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -285,7 +297,8 @@
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1560000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -301,7 +314,8 @@
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1320000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -317,7 +331,8 @@
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 300000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -333,7 +348,8 @@
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1200000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -349,7 +365,8 @@
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1440000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -365,7 +382,8 @@
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1080000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -381,7 +399,8 @@
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 540000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     },
     {
       "available_qty": 4,
@@ -397,7 +416,8 @@
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 150000,
-      "vendor_name": "Occator Water & Propellant"
+      "vendor_name": "Occator Water & Propellant",
+      "wanted_qty": 4
     }
   ],
   "locker": {
@@ -662,9 +682,9 @@
           "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 60000,
-          "best_bid_qty": 5400,
+          "best_bid_qty": 5166,
           "best_bid_text": "600.00cr",
-          "bid_qty": 5400,
+          "bid_qty": 5166,
           "is_current_port": true,
           "port_id": "ceres",
           "port_name": "Ceres Freeport",
@@ -766,9 +786,9 @@
           "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 28000,
-          "best_bid_qty": 4000,
+          "best_bid_qty": 2142,
           "best_bid_text": "280.00cr",
-          "bid_qty": 4000,
+          "bid_qty": 2142,
           "is_current_port": false,
           "port_id": "stickney",
           "port_name": "Stickney Yards",
@@ -1522,9 +1542,9 @@
           "best_ask_qty": 0,
           "best_ask_text": null,
           "best_bid_minor": 20000,
-          "best_bid_qty": 9600,
+          "best_bid_qty": 3000,
           "best_bid_text": "200.00cr",
-          "bid_qty": 9600,
+          "bid_qty": 3000,
           "is_current_port": false,
           "port_id": "stickney",
           "port_name": "Stickney Yards",

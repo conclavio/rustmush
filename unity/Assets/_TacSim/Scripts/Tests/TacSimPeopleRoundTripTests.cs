@@ -232,6 +232,35 @@ namespace TacSim.Tests
             Assert.AreEqual("npc.nadia old ceres stickney", Wire("npc.nadia"));
         }
 
+        /// <summary>B-193: the catalog lists the names of a running station as the game folds them.</summary>
+        [Test]
+        public void AutoWire_LeavesAFilledInDetailAsTheAuthorWroteIt()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            var hall = new StudioRoomEntry { Id = "room.c07_exchange", Name = "Exchange Hall" };
+            hall.Details.AddRange(new[] { "price_board", "sample_tap" });
+            var station = new StudioStationEntry { PackId = Freeport };
+            station.Rooms.Add(hall);
+            catalog.Stations.Add(station);
+            string Wire(string detail, string room = "room.c07_exchange")
+            {
+                var quest = new StudioQuestModel { EntryId = "quest.a", Npc = "npc.akintola", NpcPack = Freeport };
+                quest.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_1", RoomPack = Freeport, RoomEntry = room, Detail = detail,
+                    Objective = new StudioQuestObjective { Kind = "observation" },
+                });
+                int changed = TacSimContentStudioModel.AutoWireQuestCheckpoints(quest, catalog);
+                return $"{changed} {quest.Checkpoints[0].Detail}";
+            }
+            Assert.AreEqual("0 sample tap", Wire("sample tap"));
+            // The audit reports an unknown one, and the author mends it.
+            Assert.AreEqual("0 sample tab", Wire("sample tab"));
+            Assert.AreEqual("1 price_board", Wire(" "));
+            Assert.AreEqual("1 Sample Tap", Wire("Sample Tap", "room.gone"));
+            Assert.AreEqual("1 price_board", Wire("sample tab", "room.gone"));
+        }
+
         [Test]
         public void Catalog_ReadsTheRouteOfATraveler()
         {

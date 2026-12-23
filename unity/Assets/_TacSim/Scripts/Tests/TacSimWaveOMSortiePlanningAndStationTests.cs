@@ -63,8 +63,8 @@ namespace TacSim.Tests
                 "Inspect launch: +sortie/preflight 1:3",
                 "Release: +sortie/deactivate 1:3",
                 "Your billets:",
-                "  Occator Rig #88 — `helm` (operator) [FOCUSED]",
-                "You are driving `helm` on Occator Rig #88."
+                "  Occator Rig (#88) — `helm` (operator) [FOCUSED]",
+                "You are driving `helm` on Occator Rig (#88)."
             });
 
             Assert.IsTrue(desk.HasData);
@@ -80,7 +80,7 @@ namespace TacSim.Tests
             Assert.AreEqual("+sortie/deactivate 1:3", desk.ActiveRoster.DeactivateCommand);
             Assert.AreEqual(1, desk.Billets.Count);
             Assert.IsTrue(desk.Billets[0].Focused);
-            Assert.AreEqual("88", desk.DrivingUnitId);
+            Assert.AreEqual("Occator Rig (#88)", desk.DrivingUnit);
             Assert.AreEqual("helm", desk.DrivingStation);
         }
 
@@ -136,7 +136,7 @@ namespace TacSim.Tests
                     "+sortie/decline 42:1:2:abcdef1234",
                     "Prepared detachment for draft 1, activation revision 3 (source draft revision 2, duty Mining).",
                     "Release: +sortie/deactivate 1:3",
-                    "You are driving `helm` on Occator Rig #88."
+                    "You are driving `helm` on Occator Rig (#88)."
                 });
 
                 Assert.IsTrue(panels.HasSortieConsentFences);

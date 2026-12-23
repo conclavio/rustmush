@@ -1101,6 +1101,7 @@ namespace TacSim.UI
                 {
                     long rev = res.Long("revision", 1);
                     string dig = res.Str("digest", string.Empty);
+                    ResolveActiveHud()?.ObserveMindSaved(rev, dig);
                     if (dig.Length > 12) dig = dig.Substring(0, 12);
 
                     bool matchesActiveDraft =

@@ -586,7 +586,7 @@ export function analyzeStorefrontBundleEconomics(
     grade,
     clientAuditsClean,
     findings,
-    summary: `Storefront Grade ${grade} ${readinessScore}% · Stock ${inventoryValueMajor} Cr · Bid Exposure ${totalBidExposureMajor} Cr · Coverage ${bidCoveragePct}% · ${errorCount}e/${warningCount}w`,
+    summary: `Storefront ${readinessScore}% · Stock ${inventoryValueMajor} Cr · Bid Exposure ${totalBidExposureMajor} Cr · Coverage ${bidCoveragePct}% · ${errorCount}e/${warningCount}w`,
   };
 }
 
@@ -697,7 +697,7 @@ export function autoTuneStorefrontBundleSpec(
     beforeReport,
     afterReport,
     summary: changed
-      ? `Auto-tuned storefront bundle (${totalActions} action(s): Grade ${beforeReport.grade} ${beforeReport.readinessScore}% -> Grade ${afterReport.grade} ${afterReport.readinessScore}%, capital ${tuned.capitalMajor} Cr).`
+      ? `Auto-tuned storefront bundle (${totalActions} action(s): ${beforeReport.readinessScore}% -> ${afterReport.readinessScore}%, capital ${tuned.capitalMajor} Cr).`
       : "Storefront bundle economics and bindings are already optimal.",
   };
 }

@@ -226,6 +226,8 @@ pub struct SpaceFireSnapshot {
     /// Whether the server says the ship is out of the fight (`disabled`, or the word in
     /// `hull_status`). A ship can be at 43% and disabled, or at 0% and still working.
     pub disabled: Option<bool>,
+    /// Whether the ship flies free, which is where `+helm/guidance` takes a mode (B-007).
+    pub free_flight: Option<bool>,
     pub heat_permille: Option<i64>,
     /// Every damaged subsystem, in a bubble or out (B-220), with the ms left on its patch: 0
     /// when the patch holds, `None` when no crew is on it.
@@ -306,6 +308,7 @@ impl SpaceFireSnapshot {
                     .and_then(Value::as_str)
                     .map(|word| word == "disabled")
             }),
+            free_flight: space.get("free_flight").and_then(Value::as_bool),
             heat_permille: space.get("heat_permille").and_then(Value::as_i64),
             damaged: decode_damage(space),
             delta_v_mps: space.get("delta_v_mps").and_then(Value::as_f64),

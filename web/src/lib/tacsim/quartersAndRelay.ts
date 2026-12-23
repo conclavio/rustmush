@@ -84,8 +84,9 @@ const RELAY_LINK_RE = /^([^;]+);\s+your\s+class\s+([^;]+);\s+service\s+([A-Za-z]
 const RELAY_RECEIPT_RE = /^(\S+)\s+(\S+)\s+([^:]+):\s+(.+?);\s+(\d+)\s+units\.$/i;
 
 const SAFE_ACTOR_RE = /^[#A-Za-z0-9][A-Za-z0-9 .,'_-]{0,47}$/;
-const SAFE_UNIT_RE = /^[#A-Za-z0-9][A-Za-z0-9 .,'_-]{0,47}$/;
-const SAFE_STATION_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
+/** A unit's number: alone, or after its name as `+stations` prints it. */
+const UNIT_NUMBER_RE = /^#?(\d+)$|\(#(\d+)\)$/;
+const SAFE_STATION_RE = /^[A-Za-z0-9_.-]{1,32}$/;
 
 export function buildGuestAddCommand(rawPlayer: string, tenancyId?: string | null): string | null {
   const who = (rawPlayer ?? "").trim();
@@ -109,11 +110,15 @@ export function buildHomeLeaveCommand(tenancyId?: string | null): string {
   return tid ? `+home/leave #${tid}` : "+home/leave";
 }
 
-export function buildFocusCommand(unitName: string, stationId: string): string | null {
-  const unit = (unitName ?? "").trim();
+/**
+ * A command on one station of a unit, by the unit's number. From inside a cab or a bridge its name matches nothing in
+ * the room, so the server finds it by number alone (53a B-080).
+ */
+export function buildStationCommand(verb: string, unit: string, stationId: string): string | null {
+  const found = UNIT_NUMBER_RE.exec((unit ?? "").trim());
   const st = (stationId ?? "").trim();
-  if (!SAFE_UNIT_RE.test(unit) || !SAFE_STATION_RE.test(st)) return null;
-  return `+focus ${unit}/${st}`;
+  if (!found || !SAFE_STATION_RE.test(st)) return null;
+  return `${verb} #${found[1] ?? found[2]}/${st}`;
 }
 
 export function buildReleaseFocusCommand(isProxySeat: boolean): string {

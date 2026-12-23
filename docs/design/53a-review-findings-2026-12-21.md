@@ -280,6 +280,9 @@ Checked by running the web advice function in node. The server and Unity code we
 **Fix.** In a fight, offer a heading order toward the target plus thrust. Enable the guidance
 buttons by free-flight state, not by target lock, in both clients.
 
+**Left.** Q-53-15 rules that `intercept` and `match` work against the lock in a fight. Unit CL.8 brings
+them, and the advice gets its button back then. Until then it is a label with no button.
+
 **Where.** [space-fire.ts:3553](../../web/src/lib/tacsim/space-fire.ts#L3553),
 [TacsimSceneDeck.svelte:4546](../../web/src/components/TacsimSceneDeck.svelte#L4546),
 [TacSimSpaceCombatTactics.cs:1215](../../unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceCombatTactics.cs#L1215),
@@ -5225,7 +5228,8 @@ wanted later, send one row per line that names no recipient.
   `bid_take`, divides the available money by the price. Workaround: `+market/sell <listing>` shows
   what a bid would really take. Checked by reading. **Fix:** Work out the units a buyer can pay for
   as `bid_take` does, from available money or escrow divided by price and capped at the quantity.
-  Share one account's money across all of its bids.
+  Share one account's money across all of its bids. **Left:** Each bid still counts the whole account,
+  which is true for any one sale.
   [port_finance_feed.rs:488](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L488),
   [commands.rs:460](../../crates/mush-market/src/commands.rs#L460),
   [trade.rs:2635](../../crates/mush-market/src/trade.rs#L2635)
