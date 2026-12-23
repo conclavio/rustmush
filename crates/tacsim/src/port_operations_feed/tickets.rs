@@ -92,6 +92,21 @@ mod tests {
                 .as_str()
                 .is_some_and(|t| t.contains("Bob private request"))
         );
+
+        // **B-558**: a closed ticket is sent to its own, and only when they ask for it.
+        let closed = alice_tickets[0]["id"].clone();
+        let _ = tw.run(ObjId(1), &format!("+job/approve {closed}=done"));
+        for (reader, asked, sent) in [(alice, false, 0), (alice, true, 1), (bob, true, 1)] {
+            let args = json!({ "sections": ["tickets"], "include_closed_tickets": asked });
+            let frame = pull(&mut tw, reader, args).ok_or("the feed answers")?;
+            let list = rows(&frame["tickets"])?;
+            check_eq!((reader, asked, list.len()), (reader, asked, sent));
+            let hers = list.iter().any(|row| row["id"] == closed);
+            check_eq!(
+                (reader, asked, hers),
+                (reader, asked, reader == alice && asked)
+            );
+        }
         Ok(())
     }
 
