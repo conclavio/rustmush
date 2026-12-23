@@ -27154,7 +27154,7 @@ export function buildSpaceInterdictionThreatAdvisor(
   for (const line of cargoLines) {
     if (line.qty <= 0) continue;
     const slug = line.good.replace(/^tacsim:/i, "").trim().toLowerCase();
-    const unitVal = priceLookup.get(slug) ?? WAVE_PP_CATALOG_REF_MINOR[slug] ?? 20_000;
+    const unitVal = priceLookup.get(slug) ?? refPriceMinor(slug) ?? 20_000;
     stowedCargoValueMinor += unitVal * line.qty;
   }
 

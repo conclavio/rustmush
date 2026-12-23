@@ -521,6 +521,11 @@
     app.tacsim.logAsk(cmd);
     (onSilentCmd ?? sendCmd)(cmd);
   }
+  /** Reads what the open tab shows. The tab shows the answer, so the log leaves it out. */
+  function fillTab(cmd: string): void {
+    twice.disarm();
+    (onSilentCmd ?? sendCmd)(cmd);
+  }
 
   /** Keeps the newest line of a log in view. */
   function followTail(node: HTMLElement, _lines: readonly string[]) {
@@ -1093,14 +1098,14 @@
   function handleWithdrawSingleListing(withdrawCmd: string): void {
     if (!twice.press(withdrawCmd, FORFEITS_LISTING_FEE)) return;
     onCmd(withdrawCmd);
-    runQuery("+market/mine");
+    fillTab("+market/mine");
   }
   const withdrawAllStaleCmds = $derived(stalePersonalListings.map((item) => item.withdrawCommand));
   function handleWithdrawAllStaleListings(): void {
     if (stalePersonalListings.length < 2) return;
     if (!twice.press(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)) return;
     // Review B-86: Pace multi-command withdrawals one per server receipt (server holds 1 pending action per actor).
-    dispatchPacedBatch(withdrawAllStaleCmds, () => runQuery("+market/mine"));
+    dispatchPacedBatch(withdrawAllStaleCmds, () => fillTab("+market/mine"));
   }
   const openQuotesAudit = $derived.by(() => {
     const openQuotes = parsedPersonalMarket.quotes.filter((q) => q.isOpen);
@@ -1134,7 +1139,7 @@
     dispatchPacedBatch(
       acceptAllQuotesCmds,
       () => {
-        runQuery("+market/orders");
+        fillTab("+market/orders");
         app.tacsim.requestPortTrade();
       },
     );
@@ -2339,7 +2344,7 @@
   function fileSailingRun(cmds: readonly string[]): void {
     // Review B-171: never file part of a run because too few slots are left.
     if (cmds.length === 0 || parsedSailingPlan.remainingSlots < cmds.length) return;
-    dispatchPacedBatch(cmds, () => runQuery("+ship/orders"));
+    dispatchPacedBatch(cmds, () => fillTab("+ship/orders"));
   }
   function queueTopRoundTripLoop(): void {
     if (!topRoundTripLoop || portSailBlocked || !topRoundTripLoop.startsAtCurrentPort) return;
@@ -3136,7 +3141,7 @@
                 if (questHistoryCode) {
                   historyGood = questHistoryCode;
                 }
-                runQuery(formatMarketHistoryCommand(historyGood));
+                fillTab(formatMarketHistoryCommand(historyGood));
               }}
             >
               24-Week History
@@ -3147,7 +3152,7 @@
               class:active={modal === "trade" && tradeSubView === "jobs"}
               onclick={() => {
                 openTrade("jobs");
-                runQuery("+market/jobs");
+                fillTab("+market/jobs");
               }}
             >
               Jobs & Crew
@@ -3158,7 +3163,7 @@
               class:active={modal === "trade" && tradeSubView === "industry"}
               onclick={() => {
                 openTrade("industry");
-                runQuery("+works");
+                fillTab("+works");
               }}
             >
               Works & Yard
@@ -3169,7 +3174,7 @@
               class:active={modal === "sailing"}
               onclick={() => {
                 app.tacsim.activeModal = "sailing";
-                runQuery("+ship/orders");
+                fillTab("+ship/orders");
               }}
             >
               Sailing Plan & Route
@@ -18643,7 +18648,7 @@
               class="sys-jump-btn"
               onclick={() => {
                 openTrade("industry");
-                runQuery("+works");
+                fillTab("+works");
               }}
             >
               Works &amp; Shipyard
@@ -18653,7 +18658,7 @@
               class="sys-jump-btn"
               onclick={() => {
                 openTrade("jobs");
-                runQuery("+market/jobs");
+                fillTab("+market/jobs");
               }}
             >
               Crew Roster
@@ -19207,7 +19212,7 @@
                       class="buybtn sm"
                       onclick={() => {
                         openTrade("industry");
-                        runQuery("+works");
+                        fillTab("+works");
                       }}
                     >
                       Open Works

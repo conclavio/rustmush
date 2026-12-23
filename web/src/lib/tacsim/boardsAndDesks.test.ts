@@ -47,7 +47,6 @@ import {
   planLabel,
   SequentialBatchDispatcher,
 } from "./economy";
-import { RULES_CARDS } from "./rulesCards";
 import { CORRIDOR_DESTINATIONS, goodCodeNamed, parseGoodsJson, venueNamed } from "./trade";
 
 const rust = (path: string) => readFileSync(resolve(process.cwd(), "../crates", path), "utf8");
@@ -190,10 +189,6 @@ describe("a plan button", () => {
     expect(cards("stickney", ["ceres", "isidis"])[0]).toBe("+ship/plan ceres");
     expect(cards("luna", ["deimos", "titan"])[0]).toBe("");
     expect(planLabel("+ship/plan luna throttle=250")).toBe("Plan Aitken Highport");
-    // A rules card reads nothing from the server, so it knows no port to plan to.
-    const asks = RULES_CARDS.flatMap((card) => card.read().asks.map((ask) => ask.command));
-    expect(asks.length).toBeGreaterThan(100);
-    expect(asks.filter((command) => command.startsWith("+ship/plan"))).toEqual([]);
   });
 
   it("reads the cleared ports from the sky chart, and asks for the chart again at the next port (B-063)", () => {

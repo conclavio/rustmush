@@ -22923,7 +22923,7 @@ namespace TacSim.UI
                     long unitVal = 20000L;
                     if (!priceLookup.TryGetValue(slug, out unitVal))
                     {
-                        if (!WavePPCatalogRefMinor.TryGetValue(slug, out unitVal)) unitVal = 20000L;
+                        unitVal = RefPriceMinor(slug) ?? 20000L;
                     }
                     stowedVal += unitVal * lot.Quantity;
                 }

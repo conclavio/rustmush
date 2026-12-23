@@ -1648,7 +1648,7 @@ export class TacsimPortStore {
     // A save is checked by a worker first, so its answer can come after the time that a question waits.
     if (serverLine && MIND_SAVED_RE.test(trimmed)) {
       this.mindSaved(line);
-      markConsumed(pJourneyWorkshop);
+      if (pJourneyWorkshop) markConsumed(pJourneyWorkshop);
     } else if (pJourneyWorkshop) {
       const jw = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, line);
       if (jw !== null) {
