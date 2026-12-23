@@ -474,6 +474,10 @@ impl WorldDeskState {
                         out.commands.push(act.command.to_string());
                     }
                 }
+                // The answer goes on at the end of the log: show it, not the page that was read.
+                if !out.commands.is_empty() {
+                    self.log_scroll = 0;
+                }
             }
             _ => {}
         }
@@ -719,6 +723,28 @@ mod tests {
         let shown: Vec<&str> = desk.log_lines.iter().map(String::as_str).collect();
         assert!(shown.len() > page.len(), "the lines are longer than a row");
         assert_eq!(shown.join(" "), page.join(" "));
+    }
+
+    /// A place that the player scrolled back to holds only until the next command.
+    #[test]
+    fn the_answer_to_a_row_shows_after_reading_back() {
+        // A row that is sent at once, and one whose first press asks for the price.
+        for (tab, row) in [(WorldDeskTab::SceneIntel, 3), (WorldDeskTab::Compliance, 3)] {
+            let mut desk = WorldDeskState::default();
+            let _ = desk.open_on(tab);
+            for n in 0..200 {
+                desk.observe_sys_line(&format!("Event {n}"));
+            }
+            for _ in 0..30 {
+                let _ = desk.handle_key(Key::PgUp);
+            }
+            desk.cursor = row;
+            while desk.handle_key(Key::Enter).commands.is_empty() {
+                assert!(desk.log_scroll > 0, "{tab:?}: nothing was asked yet");
+            }
+            desk.observe_sys_line("The answer");
+            assert_eq!(desk.log_scroll, 0, "{tab:?} row {row}");
+        }
     }
 
     #[test]
