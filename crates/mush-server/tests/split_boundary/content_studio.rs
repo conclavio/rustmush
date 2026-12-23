@@ -410,8 +410,9 @@ async fn content_studio_publish_and_npc_relocation_survive_restart() {
         })
         .expect("Read tacsim.crew.ceres");
 
-    // Bump version to 2 and move npc.ilya_mendes from room.c10_slack_line to room.c15_maintenance
-    doc["manifest"]["version"] = json!(3);
+    // The next version, with npc.ilya_mendes moved from room.c10_slack_line to room.c15_maintenance
+    let next = doc["manifest"]["version"].as_u64().expect("a version") + 1;
+    doc["manifest"]["version"] = json!(next);
     doc["entries"]["npc.ilya_mendes"]["def"]["room"] = json!("room.c15_maintenance");
     doc["entries"]["npc.ilya_mendes"]["def"]["profile"]["speech_style"] =
         json!("Short, clipped maintenance shorthand.");
@@ -443,12 +444,12 @@ async fn content_studio_publish_and_npc_relocation_survive_restart() {
                     }),
             } => {
                 assert!(refusals.is_empty(), "publish refusals: {refusals:?}");
-                assert_eq!(version, 3);
+                assert_eq!(u64::from(version), next);
                 Some(summary)
             }
             _ => None,
         })
-        .expect("Publish tacsim.crew.ceres@3");
+        .expect("Publish tacsim.crew.ceres");
     assert!(pub_summary.contains("1 relocated"), "{pub_summary}");
 
     // Flush to persistent store
@@ -477,9 +478,9 @@ async fn content_studio_publish_and_npc_relocation_survive_restart() {
     let crew_cid = CanonicalId::new("tacsim.crew.ceres").unwrap();
     let applied = cs.latches.applied(&crew_cid).expect("crew latch");
     assert_eq!(
-        applied.version(),
-        3,
-        "latched version 3 must survive restart without downgrade"
+        u64::from(applied.version()),
+        next,
+        "the latched version must survive restart without downgrade"
     );
 
     let ilya_cid = CanonicalId::new("npc.ilya_mendes").unwrap();
