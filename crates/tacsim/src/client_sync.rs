@@ -1769,7 +1769,7 @@ struct PortTradeParams {
 }
 
 /// The sections of `port.trade` a client may ask for by name.
-const TRADE_SECTIONS: [&str; 7] = [
+pub(crate) const TRADE_SECTIONS: [&str; 7] = [
     "listings",
     "open_quotes",
     "market_bulletins",
@@ -2273,6 +2273,7 @@ fn build_port_trade_frame(
     frame.put("enabled", json!(true));
     if named {
         frame.put("params", params.clone());
+        frame.put_revisions(w, actor, PORT_TRADE_FEED, Some("balance"));
     }
     frame.put("venue", json!(venue_word));
     frame.put("port_name", json!(port_label));

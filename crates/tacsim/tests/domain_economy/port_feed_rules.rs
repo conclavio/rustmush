@@ -393,7 +393,9 @@ fn an_empty_request_gets_the_header_alone() {
         "params",
         "port",
         "port_name",
+        "revisions",
         "schema",
+        "started_utc",
         "venue",
     ];
     for (feed, more) in [
@@ -466,7 +468,9 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
         "enabled",
         "params",
         "port_name",
+        "revisions",
         "schema",
+        "started_utc",
         "venue",
     ];
     for (section, sent) in [
@@ -486,7 +490,8 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
         let mut all = [&header[..], sent].concat();
         all.sort_unstable();
         assert_eq!(keys(&frame), all, "{section}");
-        for key in all.into_iter().filter(|key| *key != "params") {
+        let asked_alone = ["params", "revisions", "started_utc"];
+        for key in all.into_iter().filter(|key| !asked_alone.contains(key)) {
             assert_eq!(frame[key], whole[key], "{section}: {key}");
         }
     }
