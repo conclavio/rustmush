@@ -109,6 +109,7 @@ import {
   type PortTradeSnapshot,
   type TradeStateDelta,
 } from "../tacsim/trade";
+import { isHelpPage } from "../tacsim/tradeHelp";
 import {
   accumulateSpaceCombatTally,
   decodeSpaceFireFeed,
@@ -600,6 +601,8 @@ export class TacsimPortStore {
   focusedNpc = $state<{ id: string; name: string; bio: string; isNpc: boolean } | null>(null);
   detailModal = $state<{ title: string; body: string } | null>(null);
   modalLog = $state<string[]>([]);
+  /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
+  helpPage = $state.raw<{ title: string; body: string } | null>(null);
   /** The latest whole `+market/history` reply (heading plus every week row). */
   marketHistoryLines = $state<string[]>([]);
   /** Latest `+market/depth` order-book ladder & 7d trade tape reply lines. */
@@ -929,6 +932,7 @@ export class TacsimPortStore {
     this.focusedNpc = null;
     this.detailModal = null;
     this.modalLog = [];
+    this.helpPage = null;
     this.marketHistoryLines = [];
     this.marketDepthLines = [];
     this.jobBoardLines = [];
@@ -1400,6 +1404,12 @@ export class TacsimPortStore {
     // still fills the panels that list such words; their rows are told by those opening words.
     if (playerText === "whole") {
       if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
+      return { consumedBySilentQuery: false };
+    }
+    // No desk reads a help page, and it is no line of the log.
+    if (serverLine && (this.activeModal === "trade" || this.activeModal === "sailing") && isHelpPage(line)) {
+      this.helpPage = { title: this.modalLog.at(-1) ?? "", body: trimmed };
+      this.modalLog = this.modalLog.slice(0, -1);
       return { consumedBySilentQuery: false };
     }
     const pending = (fam: PendingSysParserFamily): PendingSysQuery | null =>
@@ -2493,6 +2503,7 @@ export class TacsimPortStore {
 
   closeModal(): void {
     this.activeModal = null;
+    this.helpPage = null;
   }
 
   sitAtBridgeHelm(): void {

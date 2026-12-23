@@ -8,7 +8,6 @@
   import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
   import TacsimSquadModal from "./TacsimSquadModal.svelte";
-  import RulesReference from "./RulesReference.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
@@ -34,6 +33,7 @@
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import { featureSwitches } from "$lib/tacsim/featureSwitches";
+  import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
     auditIndustryOrder,
     buildArbitrageLoopCommands,
@@ -302,7 +302,6 @@
     buildGovernedCoreDieChainAdvisor,
     buildGroundMunitionsRefitAdvisor,
     buildGroundWeaponMountCraftAdvisor,
-    buildBerthLockerAndImportDutyAdvisor,
     buildHeavyRecoveryFleetAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHullResaleReadinessAdvisor,
@@ -327,7 +326,6 @@
     buildSlackLineCrewDirectory,
     buildSpaceCombatMountAndScreenPlanner,
     buildSpaceRcsAndMagazineAtlas,
-    buildSpacecraftHullComparisonMatrix,
     buildWorkshopLaborTariffSchedule,
     buildMiningYieldAdvisor,
     buildModuleCraftVsBuyAdvisor,
@@ -527,7 +525,7 @@
     else sendNow(cmd);
   }
 
-  type TradeSubView = "book" | "history" | "jobs" | "industry";
+  type TradeSubView = Exclude<TradeTab, "sailing">;
 
   let modalEl: HTMLDivElement | undefined = $state();
   let npcSayDraft = $state("");
@@ -677,7 +675,6 @@
   let opWithdrawUnitDraft = $state<string>("");
   // Wave OQ: Live Refining Margins, Corridor Hazard Trade Advisor & Bay Triage Presets
   let profitAdvisorOpen = $state<boolean>(false);
-  let rulesOpen = $state<boolean>(false);
   // Wave OR: Multi-Stage Ore Haul Pipeline & Shipyard/Refit BOM Procurement Readiness Calculator
   let bomRecipeIdDraft = $state<string>("tv_prospector");
   let bomBatchesDraft = $state<string>("1");
@@ -1592,6 +1589,7 @@
   );
 
   const modal = $derived(app.tacsim.activeModal);
+  const helpPage = $derived(TRADE_HELP_PAGES[modal === "sailing" ? "sailing" : tradeSubView]);
   const trade = $derived(app.tacsim.trade);
   const st = $derived(trade.stowage);
   // Wave NX: Lot Inspector, Listing Detail / Vendor Directory, Buy Bid Escrow & Direct Locker Sell
@@ -2488,9 +2486,6 @@
   const liveSlackLineCrew = $derived(
     buildSlackLineCrewDirectory(app.tacsim.trade),
   );
-  const liveSpacecraftHullComparison = $derived(
-    buildSpacecraftHullComparisonMatrix(app.tacsim.trade),
-  );
   const liveSpaceCombatScreen = $derived(
     buildSpaceCombatMountAndScreenPlanner(app.tacsim.trade),
   );
@@ -2514,9 +2509,6 @@
   );
   const liveSpaceRcsAndMagazines = $derived(
     buildSpaceRcsAndMagazineAtlas(app.tacsim.trade),
-  );
-  const liveBerthLockerDuty = $derived(
-    buildBerthLockerAndImportDutyAdvisor(app.tacsim.trade),
   );
   $effect(() => {
     // Another part of the desk is on screen: what waited for a second press there is dropped.
@@ -3083,9 +3075,21 @@
             <button type="button" class="ghost" onclick={() => app.tacsim.requestPortTrade()}>
               Refresh
             </button>
+            <button type="button" class="ghost" onclick={() => onCmd(`help ${helpPage}`)}>
+              Help: {helpPage}
+            </button>
             <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
           </div>
         </header>
+        {#if app.tacsim.helpPage}
+          <section class="help-page" aria-label="help page">
+            <div class="card-section-head">
+              <h4>{app.tacsim.helpPage.title}</h4>
+              <button type="button" class="ghost sm" onclick={() => (app.tacsim.helpPage = null)}>Close Help</button>
+            </div>
+            <pre>{app.tacsim.helpPage.body}</pre>
+          </section>
+        {/if}
 
         <div class="gauges">
           <div
@@ -7131,9 +7135,6 @@
               >
                 Smelt &amp; Route Advisor
               </button>
-              <button type="button" class="ghost sm" onclick={() => (rulesOpen = !rulesOpen)}>
-                Rules Reference
-              </button>
             </div>
 
             {#if wreckLedgerOpen || parsedWreckAndLedger.hasData}
@@ -9610,10 +9611,6 @@
                   <p class="muted">No declared operations visible.</p>
                 {/if}
               </section>
-            {/if}
-
-            {#if rulesOpen}
-              <RulesReference onQuery={runQuery} onClose={() => (rulesOpen = false)} />
             {/if}
 
             {#if profitAdvisorOpen}
@@ -12998,30 +12995,6 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Spacecraft Hull &amp; Landing-Gravity Capability Matrix</h4>
-                  <div class="act-row">
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpacecraftHullComparison.checkShipCommand)}>
-                      Ship Specs
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpacecraftHullComparison.quoteCorvetteCommand)}>
-                      Quote Corvette
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpacecraftHullComparison.checkChartCommand)}>
-                      Chart
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="spacecraft hull and landing-gravity capability matrix">
-                  <div class="order-card-head">
-                    <strong>Spacecraft Capabilities</strong>
-                    <span class="badge" data-tone="ok">
-                      {liveSpacecraftHullComparison.statusLabel}
-                    </span>
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpacecraftHullComparison.advisoryNote}</p>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Space Combat Mount Performance &amp; Point-Defense Screen Planner</h4>
                   <div class="act-row">
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceCombatScreen.checkShipCommand)}>
@@ -13211,30 +13184,6 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceRcsAndMagazines.advisoryNote}</p>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Port Berth Fees, Locker Storage &amp; Import Duty Schedule</h4>
-                  <div class="act-row">
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBerthLockerDuty.checkMarketCommand)}>
-                      Market
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBerthLockerDuty.checkShipCommand)}>
-                      Ship
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBerthLockerDuty.checkVendorsCommand)}>
-                      Vendors
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="port berth fees locker storage and import duty schedule">
-                  <div class="order-card-head">
-                    <strong>Port Tariff &amp; Storage Rules</strong>
-                    <span class="badge" data-tone="ok">
-                      {liveBerthLockerDuty.statusLabel}
-                    </span>
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBerthLockerDuty.advisoryNote}</p>
                 </div>
 
               </section>
@@ -19706,11 +19655,9 @@
   .desk > :global(*) {
     min-height: 0;
   }
-  .desk > .modal-log {
-    flex: none;
-  }
 
   .modal-log {
+    flex: none;
     background: #070d16;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -19720,6 +19667,24 @@
     color: #b8d8f0;
     max-height: 7.5rem;
     overflow-y: auto;
+  }
+
+  .help-page {
+    flex: none;
+  }
+  .help-page pre {
+    margin: 0;
+    max-height: 45vh;
+    overflow-y: auto;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #070d16;
+    color: #b8d8f0;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .quest-banner {

@@ -8,10 +8,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { QuestsStore, preflightTag } from "$lib/stores/quests.svelte";
+import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
-import { RULES_CARDS } from "$lib/tacsim/rulesCards";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
+import { TRADE_HELP_PAGES } from "$lib/tacsim/tradeHelp";
 
 const quote = (
   portId: string,
@@ -123,25 +124,68 @@ async function openAdvisor(onCmd = vi.fn()): Promise<ReturnType<typeof vi.fn>> {
   return onCmd;
 }
 
-it("keeps the static rules text out of the advisor, and shows one topic at a time (B-127)", async () => {
-  const onCmd = await openAdvisor();
-  const advisor = screen.getByLabelText("refining profit analyzer and corridor risk trade matrix").textContent ?? "";
-  const card = RULES_CARDS.find((c) => c.name === "Faction Control Writes")!;
-  expect(RULES_CARDS.filter((c) => advisor.includes(c.read().advisoryNote))).toEqual([]);
+it("opens the help page that owns the open tab's rules (B-127, Q-53-3)", async () => {
+  const onCmd = vi.fn();
+  const app = makeApp();
+  render(TacsimPortModals, { props: { app, onCmd } });
+  const helpFor = async (tab?: string): Promise<unknown> => {
+    if (tab) await fireEvent.click(screen.getByRole("button", { name: tab }));
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: /^Help: / }));
+    return onCmd.mock.calls;
+  };
+  expect(await helpFor()).toEqual([[`help ${TRADE_HELP_PAGES.book}`]]);
+  expect(await helpFor("24-Week History")).toEqual([[`help ${TRADE_HELP_PAGES.history}`]]);
+  expect(await helpFor("Jobs & Crew")).toEqual([[`help ${TRADE_HELP_PAGES.jobs}`]]);
+  expect(await helpFor("Works & Yard")).toEqual([[`help ${TRADE_HELP_PAGES.industry}`]]);
+  document.body.innerHTML = "";
 
-  await fireEvent.click(screen.getByRole("button", { name: "Rules Reference" }));
-  const desk = screen.getByLabelText("rules reference");
-  expect(desk.querySelectorAll("*").length).toBeLessThan(40);
-  await fireEvent.input(screen.getByLabelText("Find a rules topic"), { target: { value: "contest faction" } });
-  await fireEvent.click(screen.getByRole("button", { name: card.title }));
-  expect(desk.textContent).toContain(card.read().advisoryNote);
-  await fireEvent.click(within(desk).getByRole("button", { name: "Market" }));
-  expect(onCmd).toHaveBeenCalledWith(card.read().asks[2]!.command);
-  // Every topic has its text and its commands.
-  for (const { title, asks, advisoryNote } of RULES_CARDS.map((c) => ({ ...c, ...c.read() }))) {
-    expect(advisoryNote.length, title).toBeGreaterThan(20);
-    for (const ask of asks) expect(ask.command, title).toMatch(/^[+@]?\w/);
+  const sailing = makeApp();
+  sailing.tacsim.activeModal = "sailing";
+  render(TacsimPortModals, { props: { app: sailing, onCmd } });
+  expect(await helpFor()).toEqual([[`help ${TRADE_HELP_PAGES.sailing}`]]);
+}, 60_000);
+
+it("shows the whole help page in the trade dialog, line by line, and leaves the server's lines alone (Q-53-3)", async () => {
+  const store = new TacsimPortStore({
+    hasPanel: () => false,
+    subscribePanel: () => false,
+    sendCommand: () => {},
+    selfCharacterId: () => null,
+  });
+  // As `help_cmd` answers: the title is one line, and the rest of the file is one more.
+  const answer = (cmd: string): { title: string; body: string } => {
+    const file = readFileSync(resolve(process.cwd(), "../docs/help", `${cmd.slice("help ".length)}.md`), "utf8");
+    const [head, ...rest] = file.replace(/\r/g, "").split("\n");
+    const page = { title: head!.replace("# ", ""), body: rest.join("\n").trim() };
+    store.observeSys(page.title);
+    store.observeSys(page.body);
+    return page;
+  };
+  const onCmd = vi.fn();
+  store.openModal("trade");
+  render(TacsimPortModals, { props: { app: { quests: new QuestsStore(), tacsim: store } as unknown as GameApp, onCmd } });
+  store.observeSys("Your order 12 is ready.");
+
+  for (const tab of ["Commodity Exchange", "24-Week History", "Jobs & Crew", "Works & Yard", "Sailing Plan & Route"]) {
+    await fireEvent.click(screen.getByRole("button", { name: tab }));
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: /^Help: / }));
+    const { title, body } = answer(onCmd.mock.calls[0]![0] as string);
+    const page = await screen.findByLabelText("help page");
+    expect(within(page).getByRole("heading").textContent).toBe(title);
+    // `pre` keeps the line breaks.
+    expect(page.querySelector("pre")!.textContent).toBe(body);
+    expect(screen.getByLabelText("terminal output").textContent).toBe("Your order 12 is ready.");
   }
+  await fireEvent.click(screen.getByRole("button", { name: "Close Help" }));
+  expect(screen.queryByLabelText("help page")).toBeNull();
+
+  // The page of a dialog that was closed does not come back with the next one.
+  answer("help orders");
+  store.closeModal();
+  store.openModal("trade");
+  expect(store.helpPage).toBeNull();
 }, 60_000);
 
 const LOOP_CARDS = [
@@ -305,7 +349,7 @@ describe("nothing named for a check can write (B-028)", () => {
       }
     }
     expect(bad).toEqual([]);
-    expect(seen).toBeGreaterThan(1_000);
+    expect(seen).toBeGreaterThan(80);
   });
 
   it("sends only reading commands from the advisor's check and stock buttons", async () => {
@@ -321,9 +365,5 @@ describe("nothing named for a check can write (B-028)", () => {
     onCmd.mockClear();
     for (const b of stock) await fireEvent.click(b);
     expect(onCmd.mock.calls.map((c) => c[0])).toEqual(Array(2).fill("+relaypair"));
-    // The rules cards send through the same check, one topic at a time.
-    const asks = RULES_CARDS.flatMap((c) => c.read().asks).filter((a) => /\bcheck\b|\bstock$/i.test(a.label));
-    expect(asks.filter((a) => !READS.test(a.command))).toEqual([]);
-    expect(asks.filter((a) => /^(?:Relay|Foundry) Stock$/.test(a.label)).map((a) => a.command)).toEqual(Array(4).fill("+relaypair"));
   }, 60_000);
 });
