@@ -117,13 +117,12 @@ describe("relay-conduct-studio", () => {
 
     const relay = shipped("relays/service-v1.json");
     expect(healRelayConductSuite(relay, "relay_service").doc).toBe(relay);
-    // The server takes a government twice, a slow window and an early deferred class.
+    // The server takes a government twice and an early deferred class.
     const kept: Array<[at: string[], value: JsonValue]> = [
       [["billing", "governments"], [
         { port: "ghost_port", institution: "a", government: "A" },
         { port: "ghost_port", institution: "a", government: "A" },
       ]],
-      [["policy", "window_duration_s"], 60],
       [["policy", "deferred_min_s"], 30],
       // Refused, but only the author can write these.
       [["billing", "governments"], []],
@@ -136,6 +135,18 @@ describe("relay-conduct-studio", () => {
       expect(rep.autoFixableCount, at.join(".")).toBe(0);
       expect(healRelayConductSuite(doc, "relay_service").doc, at.join(".")).toBe(doc);
     }
+  });
+
+  it("finds no congestion in a long standard delay, which is one wait before sending (B-402)", () => {
+    const shipped = JSON.parse(
+      readFileSync(path.resolve(__dirname, "../../../../crates/tacsim/content/relays/service-v1.json"), "utf8"),
+    ) as { policy: Record<string, number> };
+    shipped.policy.standard_delay_s = 600;
+    shipped.policy.window_duration_s = 60;
+    const doc = shipped as unknown as JsonValue;
+    const rep = analyzeRelayConductSuiteReadiness(doc, "relay_service");
+    expect(rep.findings.map((f) => f.code)).not.toContain("RELAY_QUEUE_CONGESTED");
+    expect(healRelayConductSuite(doc, "relay_service").doc).toBe(doc);
   });
 
   it("flags and writes back non-positive relay tariffs", () => {

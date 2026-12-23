@@ -156,7 +156,7 @@ describe("ContentStudio shell routing, workspace sync, and shortcuts", () => {
             looks: [],
             models: [],
             interfaces: ["hire"],
-            command_refs: ["+crew"],
+            command_refs: ["+sortie"],
             space_clusters: [],
             outer_bodies: [],
             packs: [

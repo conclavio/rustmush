@@ -33,6 +33,9 @@ namespace TacSim.UI
         public string Family = string.Empty;
         /// <summary>The modes a laser row works in.</summary>
         public readonly List<string> LaserModes = new List<string>();
+        /// <summary>The rounds a rotary or spinal mount fires at once, and the time to its next burst. 0 for the others.</summary>
+        public double BurstRounds;
+        public double CycleMs;
     }
 
     /// <summary>What one gun does with the ammunition it names.</summary>
@@ -163,6 +166,11 @@ namespace TacSim.UI
             var modes = family == "laser" ? block["laser"]["modes"] : null;
             foreach (string word in new[] { "offence", "defence" })
                 if (modes != null && modes.IsObject && modes[word].IsObject) row.LaserModes.Add(word);
+            if (family == "point_defence" || family == "spinal")
+            {
+                row.BurstRounds = family == "spinal" ? 1.0 : Num(block[family]["burst_rounds"]);
+                row.CycleMs = Num(block[family]["cycle_ms"]);
+            }
             return row;
         }
 

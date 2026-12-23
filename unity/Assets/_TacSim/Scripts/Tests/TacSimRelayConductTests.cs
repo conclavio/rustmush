@@ -94,7 +94,6 @@ namespace TacSim.Tests
             var kept = new[]
             {
                 (at: "billing.governments", value: "[{\"port\": \"ghost_port\", \"institution\": \"a\", \"government\": \"A\"}, {\"port\": \"ghost_port\", \"institution\": \"a\", \"government\": \"A\"}]"),
-                (at: "policy.window_duration_s", value: "60"),
                 (at: "policy.deferred_min_s", value: "30"),
                 (at: "billing.governments", value: "[]"),
                 (at: "scandal_title", value: "\" \""),
@@ -225,7 +224,8 @@ namespace TacSim.Tests
                 view.Refresh(brokenRelay, string.Empty, catalog);
                 Assert.IsNotNull(view.LastRelayConductReadiness);
                 Assert.AreEqual("relay_service", view.LastRelayConductReadiness.SuiteKind);
-                Assert.IsTrue(view.LastRelayConductReadiness.BaselineCongested);
+                Assert.IsFalse(view.LastRelayConductReadiness.Findings.Exists(f => f.Code == "RELAY_QUEUE_CONGESTED"));
+                StringAssert.DoesNotContain("Congested", view.TelemetryText);
 
                 // 2) Proving Conduct
                 var brokenConduct = JsonNode.Parse(@"{

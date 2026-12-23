@@ -206,11 +206,13 @@ namespace TacSim.UI
                     string name = s.Str("name", string.Empty);
                     int x = s.Int("x", 0);
                     int y = s.Int("y", 0);
-                    if (name.Trim().Length < 2 || Encoding.UTF8.GetByteCount(name) > MaxSpotNameBytes)
-                        report.Diagnostics.Add($"[SPOT_NAME_INVALID] Key spot '{name}' must be 2..{MaxSpotNameBytes} UTF-8 bytes.");
+                    // A twin is reported below; every other reason is read here.
+                    string problem = SpotNameProblem(name, Array.Empty<string>());
+                    if (problem != null)
+                        report.Diagnostics.Add($"[SPOT_NAME_INVALID] Key spot '{name}': {problem}.");
                     if (!string.IsNullOrEmpty(name))
                     {
-                        if (spotPos.ContainsKey(name))
+                        if (new List<string>(spotPos.Keys).Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
                             report.Diagnostics.Add($"[DUPLICATE_SPOT_NAME] Key spot '{name}' is declared twice.");
                         spotPos[name] = (x, y);
                     }
@@ -706,22 +708,43 @@ namespace TacSim.UI
             return next;
         }
 
+        /// <summary>Why the server refuses a key spot's name beside the earlier ones, or null (check_spot_name and
+        /// is_designator_shaped, crates/tacsim/src/definitions/arena.rs). R and B are the teams' letters.</summary>
+        public static string SpotNameProblem(string name, IEnumerable<string> earlier)
+        {
+            name = name ?? string.Empty;
+            int bytes = Encoding.UTF8.GetByteCount(name);
+            if (bytes < 2 || bytes > MaxSpotNameBytes) return $"a spot's name is 2 to {MaxSpotNameBytes} bytes";
+            foreach (char c in name)
+                if (c < ' ' || c > '~') return "a spot's name is printable ASCII";
+            if (name.Trim() != name || name.Trim().Length == 0) return "a spot's name neither starts nor ends with a space";
+            foreach (string other in earlier)
+                if (string.Equals(other, name, StringComparison.OrdinalIgnoreCase))
+                    return $"a spot's name is its own whatever the case; {other} is taken";
+            if (System.Text.RegularExpressions.Regex.IsMatch(name, "^([RrBb][A-Za-z]+|[Xx][0-9]+)$"))
+                return "a spot's name may not read as a contact's designator";
+            return null;
+        }
+
+        /// <summary>Why this arena cannot take a new key spot of this name, or null.</summary>
+        public static string NewSpotProblem(JsonNode doc, string name)
+        {
+            if (!TryLocateArena(doc, out _, out JsonNode def)) return null;
+            var names = new List<string>();
+            var spots = def["key_spots"].AsArray();
+            for (int i = 0; spots != null && i < spots.Count; i++)
+                if (spots[i].IsObject) names.Add(spots[i].Str("name", string.Empty));
+            return SpotNameProblem((name ?? string.Empty).Trim(), names);
+        }
+
         public static JsonNode AddKeySpot(JsonNode doc, string name, int x, int y)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(name)) return doc;
             string cleanName = name.Trim();
-            if (cleanName.Length < 2 || Encoding.UTF8.GetByteCount(cleanName) > MaxSpotNameBytes) return doc;
             if (!TryLocateArena(doc, out _, out JsonNode probeDef)) return doc;
             var probeSpots = probeDef["key_spots"].AsArray();
-            if (probeSpots != null)
-            {
-                if (probeSpots.Count >= MaxKeySpots) return doc;
-                for (int i = 0; i < probeSpots.Count; i++)
-                {
-                    if (probeSpots[i].IsObject && string.Equals(probeSpots[i].Str("name", string.Empty), cleanName, StringComparison.Ordinal))
-                        return doc;
-                }
-            }
+            if (probeSpots != null && probeSpots.Count >= MaxKeySpots) return doc;
+            if (NewSpotProblem(doc, cleanName) != null) return doc;
 
             var next = doc.Clone();
             TryLocateArena(next, out _, out JsonNode def);
@@ -907,6 +930,9 @@ namespace TacSim.UI
                     targetSpot = probeSpots[0].Str("name", string.Empty).Trim();
             }
             if (string.IsNullOrEmpty(targetSpot)) return doc;
+            // The server refuses a mode word declared twice.
+            var probeModes = probeDef["modes"].AsArray();
+            if (probeModes != null && probeModes.Exists(m => m.IsObject && m.Str("mode", string.Empty) == "hold")) return doc;
 
             var next = doc.Clone();
             TryLocateArena(next, out _, out JsonNode def);

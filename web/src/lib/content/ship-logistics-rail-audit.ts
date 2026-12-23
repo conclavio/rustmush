@@ -1,7 +1,7 @@
 // Ship Gravity-Well Landing Clearance, Corridor Brachistochrone Range & Payload Rail Auditor
 // (doc 18 §4.2, doc 19 cut A.2, `crates/tacsim/src/definitions/logistics.rs`).
 import type { JsonValue } from "../proto";
-import { MAX_BERTHS, setUnitBerths } from "./unit-ship-editor";
+import { CERES_PHOBOS_AU, MAX_BERTHS, setUnitBerths } from "./unit-ship-editor";
 
 export const MAX_OCCUPANT_ALLOWANCE_KG = 1_000;
 export const AU_METERS = 149_597_870_700;
@@ -35,7 +35,7 @@ export const CORRIDOR_BENCHMARK_LEGS: ReadonlyArray<CorridorLegSpec> = [
   { id: "ceres_kirkwood", label: "Ceres -> Kirkwood", distanceAu: 0.08 },
   { id: "ceres_vesta", label: "Ceres -> Vesta", distanceAu: 0.40 },
   { id: "phobos_luna", label: "Phobos -> Luna", distanceAu: 0.52 },
-  { id: "ceres_phobos", label: "Ceres -> Phobos", distanceAu: 1.30 },
+  { id: "ceres_phobos", label: "Ceres -> Phobos", distanceAu: CERES_PHOBOS_AU },
 ];
 
 export type ShipLogisticsFindingCode =

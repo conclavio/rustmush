@@ -95,6 +95,28 @@ namespace TacSim.Tests
             Assert.AreEqual(0, second.LinksRepaired);
         }
 
+        // B-385: the relay foundry's own product is no market good.
+        [Test]
+        public void AuditCrossPackRefs_TakesTheRelayPairForTheFoundrysOwnProduct()
+        {
+            List<string> Findings(string id, string input)
+            {
+                var goods = TacSimStationTestGround.Shipped("market/goods.json");
+                var doc = TacSimStationTestGround.Shipped("relays/manufacture-v1.json");
+                doc["manifest"]["id"] = JsonNode.FromString(id);
+                doc["entries"]["private_pair"]["def"]["inputs"][0]["commodity"] = JsonNode.FromString(input);
+                return TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(new List<StagedContentFile>
+                {
+                    new StagedContentFile { Id = "tacsim.market.goods", RepoPath = "market/goods.json", BaselinePrettyJson = goods.ToJson(), CurrentDoc = goods },
+                    new StagedContentFile { Id = id, RepoPath = "relays/manufacture-v1.json", CurrentDoc = doc },
+                }, null).Findings.ConvertAll(f => $"{f.Code} {f.TargetRef}");
+            }
+
+            CollectionAssert.IsEmpty(Findings("tacsim.relay.manufacture", "relay_blank"));
+            CollectionAssert.AreEqual(new[] { "INDUSTRY_UNKNOWN_GOOD relay_blanc" }, Findings("tacsim.relay.manufacture", "relay_blanc"));
+            CollectionAssert.AreEqual(new[] { "INDUSTRY_UNKNOWN_GOOD relay_pair" }, Findings("tacsim.industry.other", "relay_blank"));
+        }
+
         // ---- B-160: the sync follows a known rename and never guesses ----
 
         private const string Quests = "tacsim.quests.first_steps";

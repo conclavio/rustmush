@@ -67,7 +67,8 @@ namespace TacSim.UI
         public static StudioSensorEwReport Analyze(JsonNode def)
         {
             var rep = new StudioSensorEwReport();
-            if (def == null || !def.IsObject) return rep;
+            // An entry with no definition is checked as an empty one, as on the web.
+            if (def == null || !def.IsObject) def = JsonNode.NewObject();
             rep.Label = def.Str("label", "Sensor");
 
             bool hasJam = def["jamming"].IsObject;
