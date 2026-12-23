@@ -60,8 +60,6 @@ namespace TacSim.Tests
             Assert.AreEqual("36.2d", vesta.TransitFromCeresLabel);
 
             Assert.AreEqual("+chart/ground", atlas.CheckGroundChartCommand);
-            Assert.AreEqual("+ship/plan commons", atlas.PlanCommonsCommand);
-            Assert.AreEqual("+ship/plan occator", atlas.PlanOccatorCommand);
         }
 
         [Test]
@@ -112,8 +110,6 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("site_tenure_chart", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("site_tenure_commons", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("site_tenure_occator", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("slack_crew_offers", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("slack_crew_plans", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("slack_crew_tv", string.Empty));
@@ -122,8 +118,6 @@ namespace TacSim.Tests
                     new[]
                     {
                         "+chart/ground",
-                        "+ship/plan commons",
-                        "+ship/plan occator",
                         "+sortie/crew",
                         "+sortie/plans",
                         "+tv"

@@ -6928,7 +6928,7 @@ namespace TacSim.Core
                     bool prevUnderWayFeed = TradeState != null && TradeState.HasActiveVoyage;
                     bool prevDockedFeed = _hullIsDocked;
                     TradeState?.ApplyPortTradeFeed(data, appendPage: append);
-                    if (_ws != null && _ws.HasAdvertisedPanel("sky.chart") && TradeState != null && TradeState.WantsSkyChart())
+                    if (_ws != null && _ws.HasAdvertisedPanel("sky.chart") && TradeState != null && TradeState.WantsSkyChart(_lastRoomView?.Id))
                         _ws.SendPanelSubscribe("sky.chart");
                     if (TradeState != null && TradeState.LastTradeDeltas != null && TradeState.LastTradeDeltas.Count > 0 && !append)
                     {

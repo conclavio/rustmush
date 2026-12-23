@@ -44,7 +44,6 @@ namespace TacSim.Tests
             Assert.IsTrue(gauges.FullFlagsEveryBindingMeasure);
             Assert.AreEqual(3, gauges.Rules.Count);
             Assert.AreEqual("+ship", gauges.CheckShipCommand);
-            Assert.AreEqual("+ship/plan ceres", gauges.CheckShipPlanCommand);
             Assert.AreEqual("+market", gauges.CheckMarketCommand);
         }
 
@@ -86,7 +85,6 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ship_gauges_ship", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ship_gauges_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ship_gauges_market", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("public_traffic_credit", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("public_traffic_ship", string.Empty));
@@ -96,7 +94,6 @@ namespace TacSim.Tests
                     new[]
                     {
                         "+ship",
-                        "+ship/plan ceres",
                         "+market",
                         "+credit",
                         "+ship",

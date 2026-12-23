@@ -27,8 +27,8 @@ namespace TacSim.Tests
 
             Assert.IsTrue(state.IngestOutput(
                 "Your billets:\n" +
-                "  Phoenix — `helm` (pilot) [FOCUSED]\n" +
-                "  Rig 1 — `drill` (operator)\n" +
+                "  Phoenix (#77) — `helm` (pilot) [FOCUSED]\n" +
+                "  Rig 1 (#88) — `drill` (operator)\n" +
                 "  Escort 2 — `gunnery` (seat: you are directing Mitya) [FOCUSED]"));
             Assert.AreEqual(3, state.Snapshot.Billets.Count);
             Assert.IsTrue(state.Snapshot.Billets[0].IsFocused);
@@ -50,7 +50,8 @@ namespace TacSim.Tests
             // Command validation & silent query classification
             Assert.AreEqual("+guest add Ilse home=#14", TacSimQuartersAndRelayState.BuildGuestAddCommand("Ilse", "14"));
             Assert.AreEqual(string.Empty, TacSimQuartersAndRelayState.BuildGuestAddCommand("Bad\n@shutdown", "14"));
-            Assert.AreEqual("+focus Rig 1/drill", TacSimQuartersAndRelayState.BuildFocusCommand("Rig 1", "drill"));
+            Assert.AreEqual("+focus #88/drill", TacSimEconomyParsers.FormatStationFocusCommand(state.Snapshot.Billets[1].UnitName, "drill"), "B-080");
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatStationFocusCommand("Rig 1", "drill"), "B-080: a name alone finds nothing from inside the unit");
             Assert.AreEqual("+focus/release", TacSimQuartersAndRelayState.BuildReleaseFocusCommand(false));
             Assert.AreEqual("+seat/leave", TacSimQuartersAndRelayState.BuildReleaseFocusCommand(true));
 
@@ -86,7 +87,7 @@ namespace TacSim.Tests
 
                 hud.SocialModal.IngestMailReadOutput(
                     "Tenancy #14 — Berth Suite 4B (property #3) · active\n  tenants: Nadia\n  guests: Leila\n" +
-                    "Your billets:\n  Phoenix — `helm` (pilot) [FOCUSED]\n  Rig 1 — `drill` (operator)\n" +
+                    "Your billets:\n  Phoenix (#77) — `helm` (pilot) [FOCUSED]\n  Rig 1 (#88) — `drill` (operator)\n" +
                     "Relay board v2: explicit operator grants.\nOnline; your class standard; service Served; ceres-stickney rev 4",
                     string.Empty);
 
@@ -99,7 +100,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.SocialModal.ClickBilletActionForTests(0));
                 Assert.IsTrue(hud.SocialModal.ClickBilletActionForTests(1));
                 CollectionAssert.Contains(sent, "+focus/release");
-                CollectionAssert.Contains(sent, "+focus Rig 1/drill");
+                CollectionAssert.Contains(sent, "+focus #88/drill");
 
                 // Move Out requires 2-step armed confirmation
                 sent.Clear();

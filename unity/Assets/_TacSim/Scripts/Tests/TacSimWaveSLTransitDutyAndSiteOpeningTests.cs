@@ -43,7 +43,6 @@ namespace TacSim.Tests
             Assert.IsTrue(duty.TermsPinnedAtPassageFiling);
             Assert.IsTrue(duty.LawfulCargoNeverSeizedForDuty);
             Assert.AreEqual(3, duty.Rules.Count);
-            Assert.AreEqual("+ship/plan ceres", duty.CheckShipPlanCommand);
             Assert.AreEqual("+chart", duty.CheckChartCommand);
             Assert.AreEqual("+market", duty.CheckMarketCommand);
         }
@@ -88,7 +87,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("site_opening_rules_ready", panels.LatestSiteOpeningSpoilRules.Status);
 
                 emitted.Clear();
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("transit_duty_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("transit_duty_chart", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("transit_duty_market", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("site_open_chart", string.Empty));
@@ -98,7 +96,6 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(
                     new[]
                     {
-                        "+ship/plan ceres",
                         "+chart",
                         "+market",
                         "+chart/ground",

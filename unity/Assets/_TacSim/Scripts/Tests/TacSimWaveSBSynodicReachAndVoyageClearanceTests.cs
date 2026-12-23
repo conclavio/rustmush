@@ -46,7 +46,6 @@ namespace TacSim.Tests
             Assert.AreEqual(3, reach.Rules.Count);
             Assert.AreEqual("+market", reach.CheckMarketCommand);
             Assert.AreEqual("+chart", reach.CheckChartCommand);
-            Assert.AreEqual("+ship/plan ceres", reach.CheckShipPlanCommand);
         }
 
         [Test]
@@ -62,7 +61,6 @@ namespace TacSim.Tests
             Assert.IsTrue(voy.BurnSequenceNeverReused);
             Assert.AreEqual(3, voy.Rules.Count);
             Assert.AreEqual("+ship", voy.CheckShipCommand);
-            Assert.AreEqual("+ship/plan ceres", voy.CheckShipPlanCommand);
             Assert.AreEqual("+chart", voy.CheckChartCommand);
         }
 
@@ -90,9 +88,7 @@ namespace TacSim.Tests
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("synodic_reach_market", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("synodic_reach_chart", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("synodic_reach_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("voyage_clearance_ship", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("voyage_clearance_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("voyage_clearance_chart", string.Empty));
 
                 CollectionAssert.AreEqual(
@@ -100,9 +96,7 @@ namespace TacSim.Tests
                     {
                         "+market",
                         "+chart",
-                        "+ship/plan ceres",
                         "+ship",
-                        "+ship/plan ceres",
                         "+chart"
                     },
                     emitted);

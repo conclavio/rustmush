@@ -1427,12 +1427,16 @@ namespace TacSim.World
             foreach (var route in chart.Routes) _chartVenues.Add(route.Venue);
         }
 
-        /// <summary>The chart is a pull feed, so an arrival asks for it again. Each port asks once.</summary>
-        public bool WantsSkyChart()
+        /// <summary>
+        /// The chart is a pull feed, so an arrival asks for it again. So does another <paramref name="room"/>, for a chart that
+        /// never came or is of another port. Each port and room asks once.
+        /// </summary>
+        public bool WantsSkyChart(string room)
         {
             string here = PlanningPort;
-            if (here.Length == 0 || here == _chartPort || here == _chartAskedFor) return false;
-            _chartAskedFor = here;
+            string asking = $"{here} {room}";
+            if (here.Length == 0 || here == _chartPort || asking == _chartAskedFor) return false;
+            _chartAskedFor = asking;
             return true;
         }
 

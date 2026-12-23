@@ -4296,6 +4296,9 @@ namespace TacSim.UI
         public string ActionNotice = string.Empty;
         public bool HasDamage;
         public bool HasShortAmmo;
+
+        /// <summary>Whether this is the reading of one hull. The receipt of an order or a berth is a report of none.</summary>
+        public bool IsInspection => HullRef.Length > 0 && (ConditionState.Length > 0 || Sections.Count > 0 || NothingNeedsDoing);
     }
 
     public sealed class ParsedCoreInHand
@@ -7180,6 +7183,7 @@ namespace TacSim.UI
                     {
                         assetMap.Clear();
                         assetOrder.Clear();
+                        desk.AssetsRead = true;
                         desk.AssetsNextAfter = string.Empty;
                         desk.LatestNotice = s;
                         continue;
@@ -7354,6 +7358,7 @@ namespace TacSim.UI
             }
 
             for (int i = 0; i < assetOrder.Count; i++) desk.Assets.Add(assetMap[assetOrder[i]]);
+            desk.AssetsRead |= desk.Assets.Count > 0;
             for (int i = 0; i < vaultOrder.Count; i++) desk.Vaults.Add(vaultMap[vaultOrder[i]]);
             for (int i = 0; i < grantOrder.Count; i++) desk.UnitGrants.Add(grantMap[grantOrder[i]]);
             desk.HasData = desk.Assets.Count > 0 ||
@@ -8637,15 +8642,16 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// A command on one station of a unit. `+stations` prints the unit's name alone, and the server takes the
-        /// name where it takes the number. A name with a mark that the command itself uses can not be sent.
+        /// A command on one station of a unit, by the unit's number: alone, or after its name as `+stations` prints it.
+        /// From inside a cab or a bridge the name matches nothing in the room, so the server finds the unit by number
+        /// alone (53a B-080).
         /// </summary>
         private static string FormatStationCommand(string verb, string unit, string station)
         {
-            string name = Regex.Replace((unit ?? string.Empty).Trim(), @"^#?(\d+)$", "#$1");
+            var number = Regex.Match((unit ?? string.Empty).Trim(), @"^#?(\d+)$|\(#(\d+)\)$");
             string st = (station ?? string.Empty).Trim();
-            if (!Regex.IsMatch(name, @"^[^/=\r\n]{1,64}$") || !RxSafeStationName.IsMatch(st)) return string.Empty;
-            return $"{verb} {name}/{st}";
+            if (!number.Success || !RxSafeStationName.IsMatch(st)) return string.Empty;
+            return $"{verb} #{number.Groups[1].Value}{number.Groups[2].Value}/{st}";
         }
 
         public static string FormatStationFocusCommand(string unit, string station) => FormatStationCommand("+focus", unit, station);
@@ -15920,12 +15926,16 @@ namespace TacSim.UI
                     long exposure = qty * unitMinor;
                     // Null for a titled object, which is sold by its own name and has no good's book.
                     string goodId = trade?.GoodCodeNamed(item.ItemName);
+                    // The server lists what is on sale at every port, and only the board here is read (53a B-083).
+                    string at = TacSimTradeAndShipState.ResolveCanonicalVenuePortId(item.Venue);
+                    bool onBoardHere = at.Length > 0 && at == TacSimTradeAndShipState.ResolveCanonicalVenuePortId(trade?.ActiveVenue);
+                    if (!onBoardHere) plan.NotComparedCount++;
 
                     if (!item.IsBid) plan.TotalAskInventoryMinor += exposure;
                     else plan.TotalEscrowedBidMinor += exposure;
 
                     long? bestComp = null;
-                    if (trade?.Listings != null)
+                    if (onBoardHere && trade?.Listings != null)
                     {
                         for (int ti = 0; ti < trade.Listings.Count; ti++)
                         {
@@ -15946,8 +15956,8 @@ namespace TacSim.UI
                         }
                     }
 
-                    string status = "competitive";
-                    string statusLabel = "Top of Book";
+                    string status = onBoardHere ? "competitive" : "not_compared";
+                    string statusLabel = onBoardHere ? "Top of Book" : "Not Compared";
                     long gap = 0L;
                     long? suggested = null;
 
@@ -15983,15 +15993,15 @@ namespace TacSim.UI
                         Status = status,
                         StatusLabel = statusLabel,
                         WithdrawCommand = !string.IsNullOrEmpty(item.WithdrawCommand) ? item.WithdrawCommand : $"+market/withdraw {item.ListingId}",
-                        DepthCommand = !string.IsNullOrEmpty(goodId) ? $"+market/depth tacsim:{goodId}" : $"+market/show {item.ListingId}"
+                        DepthCommand = !string.IsNullOrEmpty(goodId) ? FormatMarketDepthCommand(goodId, onBoardHere ? null : at) : $"+market/show {item.ListingId}"
                     });
                 }
             }
 
             plan.Rows.Sort((a, b) =>
             {
-                int aBad = a.Status != "competitive" ? 1 : 0;
-                int bBad = b.Status != "competitive" ? 1 : 0;
+                int aBad = a.SuggestedPriceMinor.HasValue ? 1 : 0;
+                int bBad = b.SuggestedPriceMinor.HasValue ? 1 : 0;
                 if (aBad != bBad) return bBad.CompareTo(aBad);
                 return b.TotalExposureMinor.CompareTo(a.TotalExposureMinor);
             });
@@ -16615,8 +16625,8 @@ namespace TacSim.UI
         private static string NormalizeSpreadPortKey(string rawPortId, string rawPortName = null)
         {
             string raw = (!string.IsNullOrWhiteSpace(rawPortId) ? rawPortId : rawPortName ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(raw)) return string.Empty;
-            if (CorridorVenueWordSet.Contains(raw)) return raw;
+            string named = TacSimTradeAndShipState.VenueNamed(raw, out _);
+            if (named.Length > 0) return named;
             string[] parts = raw.Split(new[] { ' ', '/', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length > 0 && CorridorVenueWordSet.Contains(parts[0])) return parts[0];
             return raw;
@@ -18372,6 +18382,19 @@ namespace TacSim.UI
             return plan;
         }
 
+        /// <summary>
+        /// The lowest ask for <paramref name="slug"/> at this port. A ship's rooms have no exchange, so aboard it is what
+        /// the bulletin gives for the port where the ship is docked.
+        /// </summary>
+        private static long? AskAtThisPort(TacSimTradeAndShipState trade, string slug)
+        {
+            long? ask = LowestLocalAskForGood(trade, slug);
+            if (ask.HasValue || trade == null || trade.ActiveVenue.Length > 0) return ask;
+            string here = NormalizeSpreadPortKey(trade.ShipDockedPort);
+            var quoted = trade.GetBulletinQuotesForGood(slug)?.Find(q => here.Length > 0 && NormalizeSpreadPortKey(q.PortId, q.PortName) == here);
+            return quoted?.BestAskMinor > 0L ? quoted.BestAskMinor : null;
+        }
+
         public static FuelBunkeringPlan BuildFuelBunkeringAdvisor(TacSimTradeAndShipState trade)
         {
             int fuelMaxT = (trade != null && trade.TankLimitTonnes > 0) ? trade.TankLimitTonnes : 80;
@@ -18382,9 +18405,12 @@ namespace TacSim.UI
             int storesCur = trade != null ? Math.Max(0, Math.Min(storesMax, trade.StoresCrewDays)) : 0;
             int storesMiss = Math.Max(0, storesMax - storesCur);
 
-            // Null means that nobody sells it here: there is no price to weigh and nothing to order (53a B-075).
-            long? fuelHere = LowestLocalAskForGood(trade, "propellant");
-            long? storesHere = LowestLocalAskForGood(trade, "provisions");
+            // Null means that there is no price to weigh and nothing to order (53a B-075). At an exchange nobody sells it;
+            // aboard, the exchange is not read.
+            long? fuelHere = AskAtThisPort(trade, "propellant");
+            long? storesHere = AskAtThisPort(trade, "provisions");
+            bool atExchange = !string.IsNullOrEmpty(trade?.ActiveVenue);
+            const string notRead = "The prices here are not read: only a port's exchange shows them.";
             var fuelElsewhere = OtherPortsSelling(trade, "propellant");
             var cheaper = fuelHere.HasValue && fuelElsewhere.Count > 0 && fuelElsewhere[0].AskMinor < fuelHere.Value ? fuelElsewhere[0] : null;
             int markupPct = cheaper != null
@@ -18399,8 +18425,10 @@ namespace TacSim.UI
             string storesNote = storesMiss == 0
                 ? string.Empty
                 : (storesHere.HasValue
-                    ? $" Stores need {storesMiss} crew-days ({FormatMinorCreditsCompact(storesMiss * storesHere.Value)})."
-                    : " " + NotHere("No stores are sold here.", WhereSold(trade, OtherPortsSelling(trade, "provisions")), "day"));
+                    ? $"Stores need {storesMiss} crew-days ({FormatMinorCreditsCompact(storesMiss * storesHere.Value)})."
+                    : (atExchange
+                        ? NotHere("No stores are sold here.", WhereSold(trade, OtherPortsSelling(trade, "provisions")), "day")
+                        : notRead));
 
             string verdict;
             string verdictLabel;
@@ -18413,6 +18441,12 @@ namespace TacSim.UI
                 verdict = storesMiss == 0 ? "tanks_full" : "stores_short";
                 verdictLabel = storesMiss == 0 ? "Tanks Full (100%)" : "Tank Full, Stores Short";
                 fuelNote = $"The tank is full ({fuelCurT}/{fuelMaxT}t){(storesMiss == 0 ? $", and so are the stores ({storesCur}/{storesMax}d)" : string.Empty)}.";
+            }
+            else if (!fuelHere.HasValue && !atExchange)
+            {
+                verdict = "not_read";
+                verdictLabel = "Prices Not Read";
+                fuelNote = notRead;
             }
             else if (!fuelHere.HasValue)
             {
@@ -18441,6 +18475,11 @@ namespace TacSim.UI
                 fuelNote = $"Local propellant {FormatMinorCreditsCompact(fuelHere.Value)}/t (+{markupPct}% vs {cheaper.PortName}) — fill {fuelMissT}t ({FormatMinorCreditsCompact(fuelMissT * fuelHere.Value)}).";
             }
 
+            string buyFuel = buyFuelQty > 0 ? $"+market/buy propellant {buyFuelQty}" : string.Empty;
+            string buyStores = storesHere.HasValue && storesMiss > 0 ? $"+market/buy provisions {storesMiss}" : string.Empty;
+            var notes = new List<string> { fuelNote };
+            if (storesNote.Length > 0 && storesNote != fuelNote) notes.Add(storesNote);
+            if (!atExchange && buyFuel.Length + buyStores.Length > 0) notes.Add("The exchange that sells it is ashore.");
             return new FuelBunkeringPlan
             {
                 FuelCurrentT = fuelCurT,
@@ -18453,9 +18492,9 @@ namespace TacSim.UI
                 FuelFillSavingsMinor = savings,
                 Verdict = verdict,
                 VerdictLabel = verdictLabel,
-                AdvisoryNote = fuelNote + storesNote,
-                BuyFuelCommand = buyFuelQty > 0 ? $"+market/buy propellant {buyFuelQty}" : string.Empty,
-                BuyStoresCommand = storesHere.HasValue && storesMiss > 0 ? $"+market/buy provisions {storesMiss}" : string.Empty,
+                AdvisoryNote = string.Join(" ", notes),
+                BuyFuelCommand = atExchange ? buyFuel : string.Empty,
+                BuyStoresCommand = atExchange ? buyStores : string.Empty,
                 PlanCheapestFuelPortCommand = PlanTo(trade, fuelPort?.PortId)
             };
         }
@@ -19396,7 +19435,7 @@ namespace TacSim.UI
             new VendorOreIntakeSpec("strategic_ore", "Strategic Ore", "Freeport Exchange", 12, 2, 60000L, string.Empty, string.Empty, string.Empty, 0, 0)
         };
 
-        /// <summary>The ore card at a port that is not Ceres: each ore's best known bid, and where it is.</summary>
+        /// <summary>The ore card where the Ceres board is not read: each ore's best known bid, and where it is.</summary>
         private static VendorOreIntakeSaturationPlan OreSoldElsewhere(
             TacSimTradeAndShipState trade, VendorOreIntakeSaturationPlan plan, Dictionary<string, int> heldOre)
         {
@@ -19488,8 +19527,9 @@ namespace TacSim.UI
                 }
             }
 
-            // The specs are the Ceres buyers. Another port's missing bid is no full intake of theirs (53a B-068).
-            if (NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort) != "ceres")
+            // The specs are the Ceres buyers. A missing bid is a full intake of theirs only where their board is read: at
+            // that exchange, and not at another port nor in a ship docked at Ceres (53a B-068).
+            if (TacSimTradeAndShipState.ResolveCanonicalVenuePortId(trade?.ActiveVenue) != "ceres")
                 return OreSoldElsewhere(trade, plan, heldOre);
 
             int overflowCount = 0;
@@ -24241,8 +24281,6 @@ namespace TacSim.UI
                 StatusLabel = "7 Sites · Occator 12x +1 Prosp (5k Bond) · Isidis 5% Duty",
                 AdvisoryNote = "7 mining sites: Freeport Commons (1h, free, all 16 blocks 40% pre-worked); Kerwan/Ahuna/Juling/Urvara (1h, unworked open; 2.5k license 168+28d, 2k stake + 2k term); Occator Rim (12 blocks with +1 prospectivity need Pallas Syndicate 5k bond, F/G/J/K held by Occator); Rheasilvia (Vesta unworked commons, 36.2d!). Customs: strategic_ore needs freeport_prospecting at Ceres; Isidis charges 5% import duty on Belt ores/volatiles/propellant.",
                 CheckGroundChartCommand = "+chart/ground",
-                PlanCommonsCommand = "+ship/plan commons",
-                PlanOccatorCommand = "+ship/plan occator"
             };
 
             plan.Sites.Add(new MiningSiteTenureRow { SiteId = "commons", Label = "Freeport Commons", DefaultTenure = "commons", TransitFromCeresLabel = "1.0h", PreWorkedPermille = 400, HeldBlockCount = 0, BonusProspectivityBlockCount = 0, PaperBondMinor = 0L, PaperIssuer = null, Summary = "Commons tenure (no claim needed), but all 16 blocks (A–P) start 40% pre-worked." });
@@ -26037,7 +26075,6 @@ namespace TacSim.UI
                 AdvisoryNote = "Passage planning solves each leg over 5 orbital intercept passes, curving chords inside 0.3 AU around the Sun as a fuel/time detour (never closing routes) and freezing the full plan at burn. Thrust-limited Flip drives fly faster when lighter and round rocket-equation burn up to whole tonnes; corridor throttle floors at 25% (250 permille) while outer-system expeditions unlock 18% (180 permille) for 80 t Dray Neptune range.",
                 CheckShipCommand = "+ship",
                 CheckChartCommand = "+chart",
-                CheckShipPlanCommand = "+ship/plan ceres"
             };
             plan.Rules.Add(new PassagePhysicsRuleRow { Id = "intercept_and_keepout", Label = "5-Pass Orbital Intercept & 0.3 AU Solar Keep-Out", ValueText = "5 intercept passes · 0.3 AU solar detour (never closed)", Detail = "Each leg solves target intercept in 5 fixed-point passes; chords crossing within 0.3 AU of the Sun (inside Mercury's 0.39 AU orbit) arc around the keep-out zone as a distance cost rather than blocking the corridor." });
             plan.Rules.Add(new PassagePhysicsRuleRow { Id = "flip_vs_coast_laws", Label = "Flip Brachistochrone vs Coast Drive Laws", ValueText = "Flip scales with load & sky · fuel rounds up to whole tonnes", Detail = "Thrust-limited Flip hulls fly t = 2*sqrt(d/a) (lighter holds accelerate faster and rocket-equation fuel shifts with planetary alignment), whereas Coast hulls fly fixed cruise speed with distance-free mass burn." });
@@ -26714,7 +26751,6 @@ namespace TacSim.UI
                 AdvisoryNote = "Port demand bids rise when orbital passage exceeds the synodic median (2,000 IC-day / 400-sample scan) by min(cap, k * (now/median - 1)) floored to whole credits (default k=300‰, cap=500‰). Bids re-price only when re-posted on expiry, existing quotes stay frozen, and zero credits are ever minted.",
                 CheckMarketCommand = "+market",
                 CheckChartCommand = "+chart",
-                CheckShipPlanCommand = "+ship/plan ceres"
             };
             plan.Rules.Add(new SynodicReachRuleRow { Id = "reach_premium_formula", Label = "Synodic Reach Premium Formula & Default 300‰ / 500‰ Bounds", ValueText = "min(cap, k * (now / median - 1)) · default k=300‰, cap=500‰ · floor cr", Detail = "When least supplier passage exceeds a port's synodic median reach, bids pay authored * (1000 + premium) / 1000 floored to whole major credits (default slope 300 permille, cap 500 permille = +50%; zero below median)." });
             plan.Rules.Add(new SynodicReachRuleRow { Id = "synodic_scan_budget", Label = "2,000-Day / 400-Sample Synodic Median Scan Window", ValueText = "Up to 2,000 IC days · max 400 samples · cached per IC day bucket", Detail = "Each destination computes its supplier reach median across the synodic season capped at 2,000 IC days and 400 sample points (e.g., Ceres-Mars's 1,162-day season sampled every 3 days)." });
@@ -26736,7 +26772,6 @@ namespace TacSim.UI
                 StatusLabel = "Pure Dry-Run Plan · Pending Goods Hold Lock · 24-Fire Grace (~2 m) · Frozen Legs",
                 AdvisoryNote = "+ship/plan is a write-nothing dry run; +ship/undock validates every departure refusal (including unsettled inbound or leaving sale cargo) before filing tacsim:voyage and one monotonic tacsim_port_burn. The port tick launches with leg times frozen at depart_ic under a 24-fire (~2 m) grace and verification watch.",
                 CheckShipCommand = "+ship",
-                CheckShipPlanCommand = "+ship/plan ceres",
                 CheckChartCommand = "+chart"
             };
             plan.Rules.Add(new VoyageClearanceRuleRow { Id = "dry_run_plan_and_atomic_undock", Label = "Write-Nothing +ship/plan & Pre-Validated +ship/undock Burn", ValueText = "+ship/plan writes nothing · +ship/undock checks every refusal first", Detail = "+ship/plan is a pure dry run showing hold slacks, binding measure, burn, stores, and IC/real ETA; +ship/undock checks depart_ineligible before writing tacsim:voyage and submitting one tacsim_port_burn." });
@@ -26898,7 +26933,6 @@ namespace TacSim.UI
                 StatusLabel = "5 Room Instruments · 3 Compartments · Truncated Loads (Never Rounded Up) · Dark on Error",
                 AdvisoryNote = "Ship room gauges read live vault contents across 5 room instruments (Load cells, Manifest slate, Displays, Locker tally, Tank gauges) and 3 compartments (multi-good cargo hold; single-good tank and stores locker). Loads truncate to whole tonnes and 0.1 m3 (never rounded up), flag every binding measure on FULL, and fail closed as dark on read error.",
                 CheckShipCommand = "+ship",
-                CheckShipPlanCommand = "+ship/plan ceres",
                 CheckMarketCommand = "+market"
             };
             plan.Rules.Add(new ShipGaugesRuleRow { Id = "five_room_instruments", Label = "5 Live Room Instruments & 3 Stowage Compartment Classes", ValueText = "Hold/Load cells · Passage/Manifest · Bridge/Displays · Crew/Locker · Eng/Tank", Detail = "Each hull room renders live vault loads directly under its instrument (Load cells, Manifest slate, Displays, Locker tally, Tank gauges) across multi-good cargo hold and single-good propellant tank and provisions locker." });
@@ -26963,7 +26997,6 @@ namespace TacSim.UI
                 StatusLabel = "1,000 kg/Unit Propellant · Server-Recomputed Burn · Atomic Matter-First Ticket",
                 AdvisoryNote = "Departure clearance recomputes live hold payload, propellant burn (in 1,000 kg tonnes), and crew provisions server-side from the filed passage plan—blocking client-supplied transit times, overloaded hulls, short tanks, or digest mismatches. Propellant and provisions debit atomically before inserting the transit ticket.",
                 CheckShipCommand = "+ship",
-                CheckShipPlanCommand = "+ship/plan ceres",
                 CheckChartCommand = "+chart"
             };
             plan.Rules.Add(new DepartureBurnRuleRow { Id = "server_side_burn_recompute", Label = "Server-Recomputed Payload, Burn & Crew Provisions", ValueText = "1,000 kg per propellant unit · live hold mass · digest checked", Detail = "Departure clearance tallies every cargo hold lot live on the server, rounds reaction mass to whole 1,000 kg units from the burn table, and refuses overloaded hulls, short tanks, short lockers, or stale quote digests." });
@@ -27170,7 +27203,6 @@ namespace TacSim.UI
                 Status = "transit_duty_rules_ready",
                 StatusLabel = "Catalog Baseline Value · Pinned at Filing · 28d Grace Debt · Never Seizes Lawful Cargo",
                 AdvisoryNote = "Kirkwood transit duty assesses every non-consumable hold good (pools and lots, haul-held or not) at catalog reference baseline (600 cr/t for strategic ore) under terms pinned at passage filing, never below the transit floor (empty hold pays zero). Short accounts post a 28-IC-day grace debt across 3 debit tiers without ever seizing lawful cargo.",
-                CheckShipPlanCommand = "+ship/plan ceres",
                 CheckChartCommand = "+chart",
                 CheckMarketCommand = "+market"
             };
@@ -38313,6 +38345,8 @@ namespace TacSim.UI
     {
         public int ListingCount;
         public int UndercutCount;
+        /// <summary>Listings at a port whose board is not the one read here.</summary>
+        public int NotComparedCount;
         public int OpenQuoteCount;
         public long TotalAskInventoryMinor;
         public long TotalEscrowedBidMinor;
@@ -38627,6 +38661,8 @@ namespace TacSim.UI
     public sealed class ParsedFleetCustodyDesk
     {
         public bool HasData;
+        /// <summary>Whether the asset list is among the lines. No row then means no asset.</summary>
+        public bool AssetsRead;
         public string AssetsNextAfter = string.Empty;
         public string GrantsNextAfter = string.Empty;
         public string PermissionCheckNotice = string.Empty;
@@ -40907,8 +40943,6 @@ namespace TacSim.UI
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckGroundChartCommand = "+chart/ground";
-        public string PlanCommonsCommand = "+ship/plan commons";
-        public string PlanOccatorCommand = "+ship/plan occator";
     }
 
     public sealed class SlackLineCrewOfferRow
@@ -42675,7 +42709,6 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
-        public string CheckShipPlanCommand = "+ship/plan ceres";
     }
 
     public sealed class FieldWithdrawRuleRow
@@ -43378,7 +43411,6 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckMarketCommand = "+market";
         public string CheckChartCommand = "+chart";
-        public string CheckShipPlanCommand = "+ship/plan ceres";
     }
 
     public sealed class VoyageClearanceRuleRow
@@ -43402,7 +43434,6 @@ namespace TacSim.UI
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckShipCommand = "+ship";
-        public string CheckShipPlanCommand = "+ship/plan ceres";
         public string CheckChartCommand = "+chart";
     }
 
@@ -43570,7 +43601,6 @@ namespace TacSim.UI
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckShipCommand = "+ship";
-        public string CheckShipPlanCommand = "+ship/plan ceres";
         public string CheckMarketCommand = "+market";
     }
 
@@ -43641,7 +43671,6 @@ namespace TacSim.UI
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckShipCommand = "+ship";
-        public string CheckShipPlanCommand = "+ship/plan ceres";
         public string CheckChartCommand = "+chart";
     }
 
@@ -43866,7 +43895,6 @@ namespace TacSim.UI
         public string Status = "transit_duty_rules_ready";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
-        public string CheckShipPlanCommand = "+ship/plan ceres";
         public string CheckChartCommand = "+chart";
         public string CheckMarketCommand = "+market";
     }

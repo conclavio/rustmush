@@ -1148,7 +1148,7 @@ namespace TacSim.UI
                 {
                     string cmd = slot.BoundFocused
                         ? TacSimQuartersAndRelayState.BuildReleaseFocusCommand(slot.BoundProxy)
-                        : TacSimQuartersAndRelayState.BuildFocusCommand(slot.BoundUnit, slot.BoundStation);
+                        : TacSimEconomyParsers.FormatStationFocusCommand(slot.BoundUnit, slot.BoundStation);
                     if (!string.IsNullOrEmpty(cmd))
                     {
                         OnCommandRequested?.Invoke(cmd);

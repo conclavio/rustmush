@@ -1157,8 +1157,6 @@ namespace TacSim.UI
         public CoopFleetAndVestaCompetitionPlan LatestCoopFleetAndVesta { get; private set; }
         // Wave QL: Surface Mining Site Tenure, Block Prospectivity & Customs Duty Atlas + Slack Line Persistent Crew Directory
         private Button _siteTenureChartBtn;
-        private Button _siteTenureCommonsBtn;
-        private Button _siteTenureOccatorBtn;
         private Button _slackCrewOffersBtn;
         private Button _slackCrewPlansBtn;
         private Button _slackCrewTvBtn;
@@ -1412,7 +1410,6 @@ namespace TacSim.UI
         private Button _yardCommMarketBtn;
         private Button _passagePlanShipBtn;
         private Button _passagePlanChartBtn;
-        private Button _passagePlanCeresBtn;
         public YardCommissionPipelinePlan LatestYardCommissionPipeline { get; private set; }
         public PassagePlannerPhysicsPlan LatestPassagePlannerPhysics { get; private set; }
         // Wave RO: Combat Field Ramp Withdrawal & Absent Postures + Tycho Mutual Underwriting Terms
@@ -1535,9 +1532,7 @@ namespace TacSim.UI
         // Wave SB (PR 111): Synodic Reach Demand-Side Bid Premium + Voyage Clearance & Launch Arm Rules
         private Button _synodicReachMarketBtn;
         private Button _synodicReachChartBtn;
-        private Button _synodicReachPlanBtn;
         private Button _voyageClearanceShipBtn;
-        private Button _voyageClearancePlanBtn;
         private Button _voyageClearanceChartBtn;
         public SynodicReachBidPremiumPlan LatestSynodicReachBidPremium { get; private set; }
         public VoyageClearanceAndLaunchRulesPlan LatestVoyageClearanceAndLaunchRules { get; private set; }
@@ -1570,7 +1565,6 @@ namespace TacSim.UI
         public StorefrontHaulSquaringPlan LatestStorefrontHaulSquaring { get; private set; }
         // Wave SF (PR 115): Ship Room Gauges & Truncated Capacity + Public Berth Boards & Pilot Wallet Semantics
         private Button _shipGaugesShipBtn;
-        private Button _shipGaugesPlanBtn;
         private Button _shipGaugesMarketBtn;
         private Button _publicTrafficCreditBtn;
         private Button _publicTrafficShipBtn;
@@ -1582,7 +1576,6 @@ namespace TacSim.UI
         private Button _designBillWorksBtn;
         private Button _designBillMarketBtn;
         private Button _burnBundleShipBtn;
-        private Button _burnBundlePlanBtn;
         private Button _burnBundleChartBtn;
         public HullDesignBillRulesPlan LatestHullDesignBillRules { get; private set; }
         public DepartureBurnBundleRulesPlan LatestDepartureBurnBundleRules { get; private set; }
@@ -1623,7 +1616,6 @@ namespace TacSim.UI
         public RigMindDispatchRulesPlan LatestRigMindDispatchRules { get; private set; }
         public RigExcursionRulesPlan LatestRigExcursionRules { get; private set; }
         // Wave SL (PR 121): Kirkwood Transit Duty Valuation & Grace + Surface Site Opening Plan & Spoil Heaps
-        private Button _transitDutyPlanBtn;
         private Button _transitDutyChartBtn;
         private Button _transitDutyMarketBtn;
         private Button _siteOpenChartBtn;
@@ -4912,8 +4904,6 @@ namespace TacSim.UI
                 "vesta_coop_market" => _vestaCoopMarketBtn,
                 "vesta_coop_chart" => _vestaCoopChartBtn,
                 "site_tenure_chart" => _siteTenureChartBtn,
-                "site_tenure_commons" => _siteTenureCommonsBtn,
-                "site_tenure_occator" => _siteTenureOccatorBtn,
                 "slack_crew_offers" => _slackCrewOffersBtn,
                 "slack_crew_plans" => _slackCrewPlansBtn,
                 "slack_crew_tv" => _slackCrewTvBtn,
@@ -5083,7 +5073,6 @@ namespace TacSim.UI
                 "yard_comm_market" => _yardCommMarketBtn,
                 "passage_plan_ship" => _passagePlanShipBtn,
                 "passage_plan_chart" => _passagePlanChartBtn,
-                "passage_plan_ceres" => _passagePlanCeresBtn,
                 "field_withdraw_chart" => _fieldWithdrawChartBtn,
                 "field_withdraw_crew" => _fieldWithdrawCrewBtn,
                 "field_withdraw_tv" => _fieldWithdrawTvBtn,
@@ -5164,9 +5153,7 @@ namespace TacSim.UI
                 "space_backup_core" => _spaceBackupCoreBtn,
                 "synodic_reach_market" => _synodicReachMarketBtn,
                 "synodic_reach_chart" => _synodicReachChartBtn,
-                "synodic_reach_plan" => _synodicReachPlanBtn,
                 "voyage_clearance_ship" => _voyageClearanceShipBtn,
-                "voyage_clearance_plan" => _voyageClearancePlanBtn,
                 "voyage_clearance_chart" => _voyageClearanceChartBtn,
                 "house_sweep_salvage" => _houseSweepSalvageBtn,
                 "house_sweep_chart" => _houseSweepChartBtn,
@@ -5187,7 +5174,6 @@ namespace TacSim.UI
                 "haul_square_vendors" => _haulSquareVendorsBtn,
                 "haul_square_ship" => _haulSquareShipBtn,
                 "ship_gauges_ship" => _shipGaugesShipBtn,
-                "ship_gauges_plan" => _shipGaugesPlanBtn,
                 "ship_gauges_market" => _shipGaugesMarketBtn,
                 "public_traffic_credit" => _publicTrafficCreditBtn,
                 "public_traffic_ship" => _publicTrafficShipBtn,
@@ -5196,7 +5182,6 @@ namespace TacSim.UI
                 "design_bill_works" => _designBillWorksBtn,
                 "design_bill_market" => _designBillMarketBtn,
                 "burn_bundle_ship" => _burnBundleShipBtn,
-                "burn_bundle_plan" => _burnBundlePlanBtn,
                 "burn_bundle_chart" => _burnBundleChartBtn,
                 "desk_bind_survey" => _deskBindSurveyBtn,
                 "desk_bind_coop" => _deskBindCoopBtn,
@@ -5222,7 +5207,6 @@ namespace TacSim.UI
                 "rig_excur_tv" => _rigExcurTvBtn,
                 "rig_excur_chart" => _rigExcurChartBtn,
                 "rig_excur_crew" => _rigExcurCrewBtn,
-                "transit_duty_plan" => _transitDutyPlanBtn,
                 "transit_duty_chart" => _transitDutyChartBtn,
                 "transit_duty_market" => _transitDutyMarketBtn,
                 "site_open_chart" => _siteOpenChartBtn,
@@ -8145,8 +8129,6 @@ namespace TacSim.UI
             LatestMiningSiteTenure = null;
             LatestSlackLineCrew = null;
             _siteTenureChartBtn = null;
-            _siteTenureCommonsBtn = null;
-            _siteTenureOccatorBtn = null;
             _slackCrewOffersBtn = null;
             _slackCrewPlansBtn = null;
             _slackCrewTvBtn = null;
@@ -8372,7 +8354,6 @@ namespace TacSim.UI
             _yardCommMarketBtn = null;
             _passagePlanShipBtn = null;
             _passagePlanChartBtn = null;
-            _passagePlanCeresBtn = null;
             LatestFieldRampWithdrawal = null;
             LatestTychoUnderwritingTerms = null;
             _fieldWithdrawChartBtn = null;
@@ -8481,9 +8462,7 @@ namespace TacSim.UI
             LatestVoyageClearanceAndLaunchRules = null;
             _synodicReachMarketBtn = null;
             _synodicReachChartBtn = null;
-            _synodicReachPlanBtn = null;
             _voyageClearanceShipBtn = null;
-            _voyageClearancePlanBtn = null;
             _voyageClearanceChartBtn = null;
             LatestRecoveryHouseSweepRules = null;
             LatestRecoveryHouseResaleRules = null;
@@ -8512,7 +8491,6 @@ namespace TacSim.UI
             LatestShipRoomGaugesRules = null;
             LatestPublicTrafficAndWalletRules = null;
             _shipGaugesShipBtn = null;
-            _shipGaugesPlanBtn = null;
             _shipGaugesMarketBtn = null;
             _publicTrafficCreditBtn = null;
             _publicTrafficShipBtn = null;
@@ -8523,7 +8501,6 @@ namespace TacSim.UI
             _designBillWorksBtn = null;
             _designBillMarketBtn = null;
             _burnBundleShipBtn = null;
-            _burnBundlePlanBtn = null;
             _burnBundleChartBtn = null;
             LatestPublicDeskAffiliations = null;
             LatestVendorStorefrontVaultRules = null;
@@ -8559,7 +8536,6 @@ namespace TacSim.UI
             _rigExcurCrewBtn = null;
             LatestKirkwoodTransitDutyRules = null;
             LatestSiteOpeningSpoilRules = null;
-            _transitDutyPlanBtn = null;
             _transitDutyChartBtn = null;
             _transitDutyMarketBtn = null;
             _siteOpenChartBtn = null;
@@ -10327,6 +10303,7 @@ namespace TacSim.UI
             if (_woRestampPolicyInput != null) _woRestampPolicyInput.text = string.Empty;
             LatestFleetCustody = new ParsedFleetCustodyDesk();
             _keptBay.Forget();
+            _keptAssets.Forget();
             _keptMind.Forget();
             _keptLoaner.Forget();
             HistoryReply.ForgetAsked();
@@ -13661,6 +13638,7 @@ namespace TacSim.UI
             LatestTreasuryDesk = treasuryDesk;
             TreasuryDeskSummarySnapshot = string.Empty;
             LatestFleetCustody = custodyDesk;
+            _keptAssets.See(custodyDesk, custodyDesk.AssetsRead, TradeTerminalTab.History);
             FleetCustodySummarySnapshot = string.Empty;
             _custodyVaultCloseBtns.Clear();
             _custodyVaultWithdrawBtns.Clear();
@@ -14796,11 +14774,13 @@ namespace TacSim.UI
 
         /// <summary>
         /// The last report of one kind, and when it came. Each command clears the tab's lines and the report with them, and
-        /// nothing is repaired by that (53a B-098).
+        /// nothing is repaired by that (53a B-098). A tab that is opened again draws its old lines again, so a report counts
+        /// as new only when it comes into a tab that did not show one.
         /// </summary>
         private sealed class KeptReport<T> where T : class
         {
-            private bool _shown;
+            private readonly HashSet<TradeTerminalTab> _showing = new HashSet<TradeTerminalTab>();
+            private TradeTerminalTab _from;
             private float _readAt;
 
             public T Report { get; private set; }
@@ -14814,24 +14794,30 @@ namespace TacSim.UI
                 }
             }
 
-            public void See(T report, bool hasReport)
+            public void See(T report, bool hasReport, TradeTerminalTab tab = TradeTerminalTab.Industry)
             {
-                if (hasReport)
+                if (!hasReport)
                 {
-                    if (!_shown) _readAt = Time.unscaledTime;
-                    Report = report;
+                    _showing.Remove(tab);
+                    return;
                 }
-                _shown = hasReport;
+                if (_showing.Add(tab))
+                {
+                    _readAt = Time.unscaledTime;
+                    _from = tab;
+                }
+                if (_from == tab) Report = report;
             }
 
             public void Forget()
             {
                 Report = null;
-                _shown = false;
+                _showing.Clear();
             }
         }
 
         private readonly KeptReport<ParsedBayReport> _keptBay = new KeptReport<ParsedBayReport>();
+        private readonly KeptReport<ParsedFleetCustodyDesk> _keptAssets = new KeptReport<ParsedFleetCustodyDesk>();
         private readonly KeptReport<ParsedWreckAndLedgerDesk> _keptMind = new KeptReport<ParsedWreckAndLedgerDesk>();
         private readonly KeptReport<ParsedRecoveryAndContactsDesk> _keptLoaner = new KeptReport<ParsedRecoveryAndContactsDesk>();
 
@@ -14872,7 +14858,9 @@ namespace TacSim.UI
             LatestExtractionDesk = extDesk;
             ExtractionDeskSummarySnapshot = string.Empty;
             LatestWreckAndLedger = wrkDesk;
-            _keptBay.See(bay, bay.HasReport);
+            _keptBay.See(bay, bay.IsInspection);
+            var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
+            _keptAssets.See(custodyDesk, custodyDesk.AssetsRead);
             _keptMind.See(wrkDesk, wrkDesk.ShipMind.State != "unknown");
             WreckAndLedgerSummarySnapshot = string.Empty;
             LatestAutonomyDesk = autoDesk;
@@ -15263,8 +15251,6 @@ namespace TacSim.UI
             LatestMiningSiteTenure = null;
             LatestSlackLineCrew = null;
             _siteTenureChartBtn = null;
-            _siteTenureCommonsBtn = null;
-            _siteTenureOccatorBtn = null;
             _slackCrewOffersBtn = null;
             _slackCrewPlansBtn = null;
             _slackCrewTvBtn = null;
@@ -15490,7 +15476,6 @@ namespace TacSim.UI
             _yardCommMarketBtn = null;
             _passagePlanShipBtn = null;
             _passagePlanChartBtn = null;
-            _passagePlanCeresBtn = null;
             LatestFieldRampWithdrawal = null;
             LatestTychoUnderwritingTerms = null;
             _fieldWithdrawChartBtn = null;
@@ -15599,9 +15584,7 @@ namespace TacSim.UI
             LatestVoyageClearanceAndLaunchRules = null;
             _synodicReachMarketBtn = null;
             _synodicReachChartBtn = null;
-            _synodicReachPlanBtn = null;
             _voyageClearanceShipBtn = null;
-            _voyageClearancePlanBtn = null;
             _voyageClearanceChartBtn = null;
             LatestRecoveryHouseSweepRules = null;
             LatestRecoveryHouseResaleRules = null;
@@ -15630,7 +15613,6 @@ namespace TacSim.UI
             LatestShipRoomGaugesRules = null;
             LatestPublicTrafficAndWalletRules = null;
             _shipGaugesShipBtn = null;
-            _shipGaugesPlanBtn = null;
             _shipGaugesMarketBtn = null;
             _publicTrafficCreditBtn = null;
             _publicTrafficShipBtn = null;
@@ -15641,7 +15623,6 @@ namespace TacSim.UI
             _designBillWorksBtn = null;
             _designBillMarketBtn = null;
             _burnBundleShipBtn = null;
-            _burnBundlePlanBtn = null;
             _burnBundleChartBtn = null;
             LatestPublicDeskAffiliations = null;
             LatestVendorStorefrontVaultRules = null;
@@ -15677,7 +15658,6 @@ namespace TacSim.UI
             _rigExcurCrewBtn = null;
             LatestKirkwoodTransitDutyRules = null;
             LatestSiteOpeningSpoilRules = null;
-            _transitDutyPlanBtn = null;
             _transitDutyChartBtn = null;
             _transitDutyMarketBtn = null;
             _siteOpenChartBtn = null;
@@ -19762,11 +19742,13 @@ namespace TacSim.UI
                     }
                 }
 
+                // A report of another hull says nothing about this one.
+                bool sameHull = refitHull == "ship" || _keptBay.Report?.HullRef.TrimStart('#') == refitHull.TrimStart('#');
                 LatestFleetBayReadiness = TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(
-                    LatestFleetCustody, _keptBay.Report, _keptMind.Report, _keptLoaner.Report, refitHull);
+                    _keptAssets.Report, sameHull ? _keptBay.Report : null, _keptMind.Report, _keptLoaner.Report, refitHull);
                 var fbr = LatestFleetBayReadiness;
                 var fbrc = CreateCardRow(_industryOrderCardsRoot, "FleetBayReadinessCard", fbr.Verdict == "fleet_ready" ? new Color(0.08f, 0.28f, 0.22f, 0.96f) : new Color(0.32f, 0.16f, 0.14f, 0.96f), 40f);
-                var fbrl = CreateText(fbrc.transform, $"[FLEET {(fbr.ReadinessScorePct.HasValue ? $"{fbr.ReadinessScorePct}% · " : string.Empty)}{fbr.VerdictLabel}] {(fbr.BayInspected ? $"Bay {_keptBay.Age} · " : string.Empty)}Assets {fbr.TotalAssets} ({fbr.FrozenAssetCount} frz) · Vaults {fbr.ActiveVaultCount} · {fbr.ShipMindSummary}{(_keptMind.Report != null ? $" ({_keptMind.Age})" : string.Empty)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                var fbrl = CreateText(fbrc.transform, $"[FLEET {(fbr.ReadinessScorePct.HasValue ? $"{fbr.ReadinessScorePct}% · " : string.Empty)}{fbr.VerdictLabel}] {(fbr.BayInspected ? $"Bay {_keptBay.Age} · " : string.Empty)}{(_keptAssets.Report != null ? $"Assets {fbr.TotalAssets} ({fbr.FrozenAssetCount} frz), {_keptAssets.Age}" : "Assets not read")} · {fbr.ShipMindSummary}{(_keptMind.Report != null ? $" ({_keptMind.Age})" : string.Empty)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(fbrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-396f, -2f));
                 string fAssCmd = fbr.RefreshAssetsCommand;
                 string fBayCmd = fbr.InspectBayCommand;
@@ -19810,7 +19792,7 @@ namespace TacSim.UI
                 LatestPersonalOrderBook = TacSimEconomyParsers.BuildPersonalOrderBookAdvisor(_lastPersonalMarketDesk, tradeForIndustry);
                 var pob = LatestPersonalOrderBook;
                 var pobc = CreateCardRow(_industryOrderCardsRoot, "PersonalBookHeadCard", pob.UndercutCount > 0 ? new Color(0.32f, 0.18f, 0.14f, 0.96f) : new Color(0.10f, 0.22f, 0.28f, 0.96f), 40f);
-                var pobl = CreateText(pobc.transform, $"[MY BOOK {pob.ListingCount}] {(pob.UndercutCount > 0 ? $"{pob.UndercutCount} undercut/outbid" : "All top of book")} · Asks {TacSimEconomyParsers.FormatMinorCreditsCompact(pob.TotalAskInventoryMinor)} · Bid Escrow {TacSimEconomyParsers.FormatMinorCreditsCompact(pob.TotalEscrowedBidMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                var pobl = CreateText(pobc.transform, $"[MY BOOK {pob.ListingCount}] {(pob.UndercutCount > 0 ? $"{pob.UndercutCount} undercut/outbid" : pob.NotComparedCount > 0 ? $"{pob.NotComparedCount} not compared" : "All top of book")} · Asks {TacSimEconomyParsers.FormatMinorCreditsCompact(pob.TotalAskInventoryMinor)} · Bid Escrow {TacSimEconomyParsers.FormatMinorCreditsCompact(pob.TotalEscrowedBidMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(pobl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
                 string pmCmd = pob.RefreshMineCommand;
                 string poCmd = pob.RefreshOrdersCommand;
@@ -21085,14 +21067,8 @@ namespace TacSim.UI
                 var mstl = CreateText(mstc.transform, $"[SITE TENURE: {mst.StatusLabel}] {mst.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(mstl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                 string mstChartCmd = mst.CheckGroundChartCommand;
-                string mstCommonsCmd = mst.PlanCommonsCommand;
-                string mstOccatorCmd = mst.PlanOccatorCommand;
                 _siteTenureChartBtn = CreateButton(mstc.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mstChartCmd));
                 SetRect(_siteTenureChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
-                _siteTenureCommonsBtn = CreateButton(mstc.transform, "COMMONS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mstCommonsCmd));
-                SetRect(_siteTenureCommonsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
-                _siteTenureOccatorBtn = CreateButton(mstc.transform, "OCCATOR", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mstOccatorCmd));
-                SetRect(_siteTenureOccatorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
 
                 LatestSlackLineCrew = TacSimEconomyParsers.BuildSlackLineCrewDirectory(tradeForIndustry);
                 var slc = LatestSlackLineCrew;
@@ -21966,13 +21942,10 @@ namespace TacSim.UI
                 SetRect(ppplRn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                 string pppShipCmdRn = pppRn.CheckShipCommand;
                 string pppChartCmdRn = pppRn.CheckChartCommand;
-                string pppPlanCmdRn = pppRn.CheckShipPlanCommand;
                 _passagePlanShipBtn = CreateButton(pppcRn.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pppShipCmdRn));
                 SetRect(_passagePlanShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
                 _passagePlanChartBtn = CreateButton(pppcRn.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pppChartCmdRn));
                 SetRect(_passagePlanChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
-                _passagePlanCeresBtn = CreateButton(pppcRn.transform, "PLAN CERES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pppPlanCmdRn));
-                SetRect(_passagePlanCeresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
 
                 // Wave RO: Combat Field Ramp Withdrawal & Absent Postures + Tycho Mutual Underwriting Terms
                 LatestFieldRampWithdrawal = TacSimEconomyParsers.BuildFieldRampWithdrawalAdvisor(tradeForIndustry);
@@ -22385,13 +22358,10 @@ namespace TacSim.UI
                 SetRect(srplSb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                 string srpMarketCmdSb = srpSb.CheckMarketCommand;
                 string srpChartCmdSb = srpSb.CheckChartCommand;
-                string srpPlanCmdSb = srpSb.CheckShipPlanCommand;
                 _synodicReachMarketBtn = CreateButton(srpcSb.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(srpMarketCmdSb));
                 SetRect(_synodicReachMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
                 _synodicReachChartBtn = CreateButton(srpcSb.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srpChartCmdSb));
                 SetRect(_synodicReachChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
-                _synodicReachPlanBtn = CreateButton(srpcSb.transform, "PLAN CERES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srpPlanCmdSb));
-                SetRect(_synodicReachPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
 
                 LatestVoyageClearanceAndLaunchRules = TacSimEconomyParsers.BuildVoyageClearanceAndLaunchRulesAdvisor(tradeForIndustry);
                 var vclSb = LatestVoyageClearanceAndLaunchRules;
@@ -22399,12 +22369,9 @@ namespace TacSim.UI
                 var vcllSb = CreateText(vclcSb.transform, $"[VOYAGE CLEARANCE: {vclSb.StatusLabel}] {vclSb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(vcllSb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                 string vclShipCmdSb = vclSb.CheckShipCommand;
-                string vclPlanCmdSb = vclSb.CheckShipPlanCommand;
                 string vclChartCmdSb = vclSb.CheckChartCommand;
                 _voyageClearanceShipBtn = CreateButton(vclcSb.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(vclShipCmdSb));
                 SetRect(_voyageClearanceShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
-                _voyageClearancePlanBtn = CreateButton(vclcSb.transform, "PLAN CERES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vclPlanCmdSb));
-                SetRect(_voyageClearancePlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _voyageClearanceChartBtn = CreateButton(vclcSb.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vclChartCmdSb));
                 SetRect(_voyageClearanceChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
 
@@ -22508,12 +22475,9 @@ namespace TacSim.UI
                 var srglSf = CreateText(srgcSf.transform, $"[SHIP GAUGES: {srgSf.StatusLabel}] {srgSf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(srglSf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                 string srgShipCmdSf = srgSf.CheckShipCommand;
-                string srgPlanCmdSf = srgSf.CheckShipPlanCommand;
                 string srgMarketCmdSf = srgSf.CheckMarketCommand;
                 _shipGaugesShipBtn = CreateButton(srgcSf.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(srgShipCmdSf));
                 SetRect(_shipGaugesShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
-                _shipGaugesPlanBtn = CreateButton(srgcSf.transform, "PLAN CERES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srgPlanCmdSf));
-                SetRect(_shipGaugesPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _shipGaugesMarketBtn = CreateButton(srgcSf.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srgMarketCmdSf));
                 SetRect(_shipGaugesMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
 
@@ -22554,12 +22518,9 @@ namespace TacSim.UI
                 var dbblSg = CreateText(dbbcSg.transform, $"[DEPARTURE BURN: {dbbSg.StatusLabel}] {dbbSg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(dbblSg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                 string dbbShipCmdSg = dbbSg.CheckShipCommand;
-                string dbbPlanCmdSg = dbbSg.CheckShipPlanCommand;
                 string dbbChartCmdSg = dbbSg.CheckChartCommand;
                 _burnBundleShipBtn = CreateButton(dbbcSg.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(dbbShipCmdSg));
                 SetRect(_burnBundleShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
-                _burnBundlePlanBtn = CreateButton(dbbcSg.transform, "PLAN CERES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dbbPlanCmdSg));
-                SetRect(_burnBundlePlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _burnBundleChartBtn = CreateButton(dbbcSg.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dbbChartCmdSg));
                 SetRect(_burnBundleChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
 
@@ -22693,11 +22654,8 @@ namespace TacSim.UI
                 var ktdcSl = CreateCardRow(_industryOrderCardsRoot, "KirkwoodTransitDutyCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
                 var ktdlSl = CreateText(ktdcSl.transform, $"[TRANSIT DUTY: {ktdSl.StatusLabel}] {ktdSl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(ktdlSl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
-                string ktdPlanCmdSl = ktdSl.CheckShipPlanCommand;
                 string ktdChartCmdSl = ktdSl.CheckChartCommand;
                 string ktdMarketCmdSl = ktdSl.CheckMarketCommand;
-                _transitDutyPlanBtn = CreateButton(ktdcSl.transform, "PLAN CERES", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ktdPlanCmdSl));
-                SetRect(_transitDutyPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
                 _transitDutyChartBtn = CreateButton(ktdcSl.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ktdChartCmdSl));
                 SetRect(_transitDutyChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _transitDutyMarketBtn = CreateButton(ktdcSl.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ktdMarketCmdSl));

@@ -107,6 +107,21 @@ namespace TacSim.Tests
             return trade;
         }
 
+        /// <summary>The state in a room of a ship docked at `venue`: no venue, no listings, and no quote is of this port.</summary>
+        private static TacSimTradeAndShipState Aboard(string venue, string ship = "", string bulletins = "")
+        {
+            var trade = new TacSimTradeAndShipState();
+            trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{
+                ""enabled"": true, ""venue"": null, ""port_name"": null, ""aboard_docked_port"": ""{ShippedLane.Ports[venue].Name}"",
+                ""balance_minor"": 100000000, ""balance_text"": ""1.00cr"", ""listings"": [],
+                ""ship"": {{ ""hull_id"": ""#77"", ""docked"": true, ""port"": ""{ShippedLane.Ports[venue].Entry}"", ""stowage"": {{
+                    ""vault_id"": 41, ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000,
+                    ""items"": [], ""supplies"": [] {ship} }} }},
+                ""market_bulletins"": {{ ""published_ic_day"": 0, ""by_good"": {{ {bulletins} }} }}
+            }}"));
+            return trade;
+        }
+
         private static string Ask(int id, string good, int qty, long price) => $@"{{ ""id"": {id}, ""side"": ""ask"", ""good"": ""{good}"",
             ""good_label"": ""{good}"", ""available_qty"": {qty}, ""unit_price_minor"": {price}, ""funded"": true }}";
 
@@ -207,6 +222,36 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void NoButtonOfTheAdvisorPlansToAPortThatThisOneDoesNotClearFor()
+        {
+            foreach (string at in new[] { "ceres", "stickney", "luna", "occator" })
+            {
+                var sent = new List<string>();
+                var hud = Hud(sent, At(at).Charted());
+                hud.EconomyPanels.SetProfitAdvisorOpen(true);
+                foreach (var button in hud.EconomyPanels.IndustryTabBody.GetComponentsInChildren<Button>(true).ToList())
+                    if (button != null) button.onClick.Invoke();
+                foreach (string cmd in sent.Where(line => line.StartsWith("+ship/plan ")))
+                    CollectionAssert.Contains(ShippedLane.Ports[at].Clears, cmd.Split(' ')[1], $"B-063: {at}: {cmd}");
+                Object.DestroyImmediate(_root);
+            }
+        }
+
+        [Test]
+        public void AStationIsNamedByItsUnitsNumber()
+        {
+            string commands = ShippedLane.Rust("mush-sim/src/commands.rs"), station = ShippedLane.Rust("mush-sim/src/station.rs");
+            string row = One(commands, @"""  (\{\} \(#\{\}\) — `\{station\}` \(\{role\}\)\{mark\})""")
+                .Replace("{} (#{})", "Slack Water (#77)").Replace("{station}", "helm").Replace("{role}", "operator").Replace("{mark}", string.Empty);
+            string driving = One(station, @"""(You are driving `\{station\}` on \{\} \(#\{\}\)\.)""")
+                .Replace("{station}", "helm").Replace("{} (#{})", "Slack Water (#77)");
+            var desk = TacSimEconomyParsers.ParseSortiePlanningAndStationLines(new[] { "Your billets:", "  " + row, driving });
+            Assert.AreEqual(("+focus #77/helm", "@station/release #77/helm", "@station/cancel #77/helm"),
+                (desk.Billets[0].FocusCommand, desk.Billets[0].ReleaseCommand, desk.Billets[0].CancelCommand), "B-080");
+            Assert.AreEqual("@station/release #77/helm", TacSimEconomyParsers.FormatStationReleaseCommand(desk.DrivingUnit, desk.DrivingStation), "B-080");
+        }
+
+        [Test]
         public void TheNextPortAsksForTheSkyChartAgain()
         {
             _root = new GameObject("ChartRoot");
@@ -241,7 +286,15 @@ namespace TacSim.Tests
             Assert.IsFalse(coord.TradeState.ClearsFor("stickney"), "B-063");
             Assert.AreEqual(1, Asked(), "B-063");
             Panel("port.trade", Docked("luna"));
-            Assert.AreEqual(0, Asked(), "one question for each port");
+            Assert.AreEqual(0, Asked(), "one question for each port and room");
+            // That question was lost. Another room asks again.
+            ws.InjectSyntheticEnvelope(TacSim.Net.MushProtocol.ParseEnvelope(
+                $@"{{""seq"":{++seq},""ts"":1,""t"":""room"",""d"":{{""id"":""#900"",""name"":""Berth Gallery"",""desc"":"""",""exits"":[],""contents"":[]}}}}"));
+            ws.PumpMainThread();
+            Asked();
+            Panel("port.trade", Docked("luna"));
+            Panel("port.trade", Docked("luna"));
+            Assert.AreEqual(1, Asked(), "B-063");
             Panel("sky.chart", ChartOf("luna"));
             Assert.IsTrue(coord.TradeState.ClearsFor("titan"), "B-063");
 
@@ -262,6 +315,9 @@ namespace TacSim.Tests
             Assert.AreEqual("86t Metal Ore: no bid is known.",
                 TacSimEconomyParsers.BuildVendorOreIntakeSaturationAdvisor(WithHold(At("kerwan"), 86)).AdvisoryNote);
             Assert.AreEqual("overflow_blocked", TacSimEconomyParsers.BuildVendorOreIntakeSaturationAdvisor(WithHold(At("ceres"), 86)).Status);
+            // Aboard a ship docked at Ceres their board is not read, so a missing bid says nothing there either.
+            var home = TacSimEconomyParsers.BuildVendorOreIntakeSaturationAdvisor(WithHold(Aboard("ceres", bulletins: $@"""metal_ore"": [{ore}]"), 86));
+            Assert.AreEqual(("sold_elsewhere", 0, "86t Metal Ore: Ceres Freeport pays 70cr/t for 240t."), (home.Status, home.OverflowCount, home.AdvisoryNote), "B-068");
         }
 
         private static TacSimTradeAndShipState WithHold(TacSimTradeAndShipState trade, int ore)
@@ -287,6 +343,25 @@ namespace TacSim.Tests
             Assert.AreEqual(("stores_short", "", "+market/buy provisions 120"), (full.Verdict, full.BuyFuelCommand, full.BuyStoresCommand), "B-075");
             Assert.AreEqual("The tank is full (80/80t). Stores need 120 crew-days (1,200cr).", full.AdvisoryNote);
             Assert.AreEqual("+market/buy propellant 80", TacSimEconomyParsers.BuildFuelBunkeringAdvisor(At("ceres", empty, asks)).BuyFuelCommand);
+        }
+
+        [Test]
+        public void AboardTheFuelCardReadsTheDockedPortsOwnBulletin()
+        {
+            string empty = @", ""tank_kg"": 0, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120";
+            foreach (string venue in new[] { "ceres", "luna" })
+            {
+                string board = $@"""propellant"": [{Quote(venue, "ask", 4000L, 90)}, {Quote("stickney", "ask", 4100L, 90)}], ""provisions"": [{Quote(venue, "ask", 1000L, 90)}]";
+                var sold = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Aboard(venue, empty, board).Charted());
+                // Buying needs the exchange, and a ship's rooms have none.
+                Assert.AreEqual(("bunker_now", "", "", ""),
+                    (sold.Verdict, sold.BuyFuelCommand, sold.BuyStoresCommand, sold.PlanCheapestFuelPortCommand), $"B-075: {venue}");
+                StringAssert.Contains("Cheap local propellant (40cr/t)", sold.AdvisoryNote, "B-075");
+                StringAssert.Contains("The exchange that sells it is ashore.", sold.AdvisoryNote, "B-075");
+            }
+            var unread = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Aboard("luna", empty, $@"""propellant"": [{Quote("deimos", "ask", 3000L, 90)}]").Charted());
+            Assert.AreEqual(("not_read", "", "The prices here are not read: only a port's exchange shows them."),
+                (unread.Verdict, unread.PlanCheapestFuelPortCommand, unread.AdvisoryNote), "B-075");
         }
 
         [Test]
@@ -348,6 +423,15 @@ namespace TacSim.Tests
             var metals = book.Rows.Find(row => row.ListingId == "5");
             Assert.AreEqual(("undercut", "+market/depth tacsim:metals"), (metals.Status, metals.DepthCommand), "B-083");
             Assert.AreEqual("+market/show 6", book.Rows.Find(row => row.ListingId == "6").DepthCommand, "B-083");
+
+            // The list has the player's listings at every port. Another port's is not weighed against the board here.
+            var away = TacSimEconomyParsers.BuildPersonalOrderBookAdvisor(TacSimEconomyParsers.ParsePersonalMarketLines(new[]
+            {
+                "Your listings:", "#5 metal concentrate — 20 × 200.00cr [stickney]"
+            }), trade);
+            Assert.AreEqual((0, 1), (away.UndercutCount, away.NotComparedCount), "B-083");
+            Assert.AreEqual(("Not Compared", (long?)null, "+market/depth tacsim:metals market=stickney"),
+                (away.Rows[0].StatusLabel, away.Rows[0].SuggestedPriceMinor, away.Rows[0].DepthCommand), "B-083");
         }
 
         private static string Heading(string good) => One(History, @"HISTORY_HEAD: &str = ""([^""]+)""").Replace("{good}", good).Replace("{n}", "2");
@@ -415,11 +499,36 @@ namespace TacSim.Tests
             // The next command clears the tab's lines. It repairs nothing.
             panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
             StringAssert.Contains("[FLEET 65% · Bay Work Needed]", Card(), "B-098");
+            // Nor does the receipt of the order for the repair, which the server prints after `+bay/order`.
+            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +bay/order #77=armor", "Order 5 taken in the workshop: repair armor. 480.00cr, in 4h00 IC time." });
+            StringAssert.Contains("[FLEET 65% · Bay Work Needed]", Card(), "B-098");
+            // Another hull's report says nothing about this one.
+            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "Lark (#80) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing." });
+            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
+            StringAssert.Contains("[FLEET Bay Not Inspected]", Card(), "B-098");
             panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
             {
                 "Phoenix (#77) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing."
             });
             StringAssert.Contains("[FLEET 100% · Fleet Ready]", Card(), "B-098");
+
+            // The asset list comes in either tab, and a frozen asset stays frozen at the next command.
+            StringAssert.Contains("Assets not read", Card(), "B-098");
+            string[] frozen = { "> @asset/list", "#412 M/V Kestrel — org:house_kestrel [Active] FROZEN" };
+            string[] free = { "> @asset/list", "#412 M/V Kestrel — org:house_kestrel [Active]" };
+            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
+            panels.IngestTabEchoLines(TradeTerminalTab.History, new[] { "> +debts" });
+            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
+            StringAssert.Contains("Asset Frozen", Card(), "B-098");
+            StringAssert.Contains("Assets 1 (1 frz), read just now", Card(), "B-098");
+            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
+            panels.IngestTabEchoLines(TradeTerminalTab.Industry, free);
+            StringAssert.Contains("Fleet Ready", Card(), "B-098");
+            // The other tab draws its old lines again when it is opened, and they are not the newest.
+            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
+            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
+            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
+            StringAssert.Contains("Assets 1 (0 frz)", Card(), "B-098");
             panels.ResetSessionState();
             panels.SetProfitAdvisorOpen(true);
             StringAssert.Contains("[FLEET Bay Not Inspected]", Card(), "B-098");

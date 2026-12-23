@@ -67,7 +67,6 @@ namespace TacSim.Tests
             Assert.AreEqual(3, pass.Rules.Count);
             Assert.AreEqual("+ship", pass.CheckShipCommand);
             Assert.AreEqual("+chart", pass.CheckChartCommand);
-            Assert.AreEqual("+ship/plan ceres", pass.CheckShipPlanCommand);
         }
 
         [Test]
@@ -97,7 +96,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("yard_comm_market", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("passage_plan_ship", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("passage_plan_chart", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("passage_plan_ceres", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
@@ -107,7 +105,6 @@ namespace TacSim.Tests
                         "+market",
                         "+ship",
                         "+chart",
-                        "+ship/plan ceres"
                     },
                     emitted);
 

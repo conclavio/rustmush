@@ -60,7 +60,6 @@ namespace TacSim.Tests
             Assert.IsTrue(burn.MatterDebitedBeforeTicketInsert);
             Assert.AreEqual(3, burn.Rules.Count);
             Assert.AreEqual("+ship", burn.CheckShipCommand);
-            Assert.AreEqual("+ship/plan ceres", burn.CheckShipPlanCommand);
             Assert.AreEqual("+chart", burn.CheckChartCommand);
         }
 
@@ -90,7 +89,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("design_bill_works", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("design_bill_market", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("burn_bundle_ship", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("burn_bundle_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("burn_bundle_chart", string.Empty));
 
                 CollectionAssert.AreEqual(
@@ -100,7 +98,6 @@ namespace TacSim.Tests
                         "+works",
                         "+market",
                         "+ship",
-                        "+ship/plan ceres",
                         "+chart"
                     },
                     emitted);
