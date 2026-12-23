@@ -49,6 +49,15 @@ namespace TacSim.Tests
             => $"{{\"key\":\"{key}\",\"title\":\"{title}\",\"next_step\":\"{nextStep}\",\"checkpoints\":[{{\"id\":\"one\"," +
                $"\"title\":\"{title}\",\"instructions\":\"{instructions}\",\"checked\":false,\"live_ready\":false}}]}}";
 
+        /// <summary>The passage is done and paid, and Ma records it at Ceres.</summary>
+        private const string PaidPassage =
+            "{\"key\":\"" + SafePassage + "\",\"title\":\"See her safely there\"," +
+            "\"next_step\":\"Record this step at The Slack Line, Ceres Freeport (+quest/check)\"," +
+            "\"next_room_entry\":\"room.c10_slack_line\",\"next_room_name\":\"The Slack Line\"," +
+            "\"checkpoints\":[{\"id\":\"paid_arrival\",\"title\":\"Bring Nadia to Stickney and settle the fare\"," +
+            "\"instructions\":\"Read +ship/plan stickney and prepare your ship. Then return to Ma in the Slack Line.\"," +
+            "\"room_entry\":\"room.c10_slack_line\",\"checked\":false,\"live_ready\":true}]}";
+
         private static Button Named(GameObject root, string label)
             => root.GetComponentsInChildren<Button>(true)
                 .Single(b => b.gameObject.activeSelf && b.GetComponentInChildren<Text>()?.text == label);
@@ -71,13 +80,7 @@ namespace TacSim.Tests
         public void B568_ACaptainWhosePassageIsDoneAndPaidIsSentHomeToRecordIt()
         {
             var hud = Hud();
-            hud.QuestJournal.ApplyQuestsPanel(Panel(
-                "{\"key\":\"" + SafePassage + "\",\"title\":\"See her safely there\"," +
-                "\"next_step\":\"Record this step at The Slack Line, Ceres Freeport (+quest/check)\"," +
-                "\"next_room_entry\":\"room.c10_slack_line\",\"next_room_name\":\"The Slack Line\"," +
-                "\"checkpoints\":[{\"id\":\"paid_arrival\",\"title\":\"Bring Nadia to Stickney and settle the fare\"," +
-                "\"instructions\":\"Read +ship/plan stickney and prepare your ship. Then return to Ma in the Slack Line.\"," +
-                "\"room_entry\":\"room.c10_slack_line\",\"checked\":false,\"live_ready\":true}]}"));
+            hud.QuestJournal.ApplyQuestsPanel(Panel(PaidPassage));
             var quest = hud.QuestJournal.GetTrackedActiveQuest();
             Assert.IsTrue(hud.QuestJournal.TryGetActiveDestinationPort(out var port));
             Assert.AreEqual("ceres", port.PortId);
@@ -118,6 +121,39 @@ namespace TacSim.Tests
             hud.RefreshContextualQuickActions("room.c06_clearing", isSeatedAtHelm: false);
             StringAssert.StartsWith("[Q] ->", hud.GetQuickActionLabelForTests(0));
             Assert.IsNull(Mark());
+        }
+
+        [Test]
+        public void B564_TheDesksOfAHaulAndOfAPassageHaveTheMarkOnlyWhereTheQuestNeedsThem()
+        {
+            _root = new GameObject("QuestDeskRoot");
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var hud = coord.Hud;
+            bool Marked(string pack, string room)
+            {
+                if (coord.StationWorld.LoadedPackId != pack) coord.StationWorld.BuildStation(null, pack);
+                hud.RefreshContextualQuickActions(room, isSeatedAtHelm: false);
+                return coord.StationWorld.transform.Find("QuestDeskMark") != null;
+            }
+            // The way to the next room can stand before the room's own buttons.
+            bool Shows(string label) => Enumerable.Range(0, 9).Any(i => hud.GetQuickActionLabelForTests(i) == label);
+            const string ceres = "neighborhood.ceres_freeport", stickney = "neighborhood.stickney_yards";
+
+            // The metals of the tour are sold at the Receiving Counter.
+            hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(
+                "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "Metals Down the Corridor",
+                "Buy 60 tonnes of metals at Ceres and deliver them to Stickney Yards",
+                "+market/buy metals 60 go, +ship/plan stickney, +market/sell")));
+            Assert.IsTrue(Marked(stickney, "room.p07_receiving"));
+            Assert.IsTrue(Shows("[Q] Visual Trade Board"));
+
+            // The captain sails home to record the passage, and is not told to sail once they are there.
+            hud.QuestJournal.ApplyQuestsPanel(Panel(PaidPassage));
+            Assert.IsTrue(Marked(stickney, "room.p05_harbourmaster"));
+            Assert.IsTrue(Shows("[Q] Sailing & Route Plan"));
+            Assert.IsFalse(Marked(ceres, "room.c14_dockmaster"));
+            Assert.IsTrue(Shows("Sailing & Route Plan"));
         }
 
         [Test]
