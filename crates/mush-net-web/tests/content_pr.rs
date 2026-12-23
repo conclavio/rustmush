@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use common::{MockWebHooks, spawn_server, test_config};
 use mush_net_web::{AppliedBundle, apply_content_bundle};
-use mush_storykit::within;
+use mush_storykit::{STEP_TIMEOUT, wait_until, within};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -1707,6 +1707,26 @@ async fn content_pr_checks_the_token_before_the_body_and_ends_a_slow_body() {
             );
         }
     }
+}
+
+/// 53a, B-437: a start removes the worktree that a stopped server left. The module's own test says which
+/// ones stay.
+#[tokio::test]
+async fn content_pr_removes_a_leftover_worktree_at_a_start() {
+    let repo = TempGitRepo::create();
+    // No system gives a process this id.
+    let left = std::env::temp_dir().join(format!(
+        "rustmush-cs-pr-{}-1-start-of-{}",
+        u32::MAX,
+        std::process::id()
+    ));
+    let left_name = left.to_string_lossy().into_owned();
+    run_git(&repo.dir, &["worktree", "add", "--detach", &left_name]);
+    studio_server(&repo, false).await;
+    wait_until(STEP_TIMEOUT, "the leftover's removal", async || {
+        !left.exists() && !run_git(&repo.dir, &["worktree", "list"]).contains("start-of-")
+    })
+    .await;
 }
 
 /// Apply the bundle that a studio client gives out for `files` to the folder of `repo`.

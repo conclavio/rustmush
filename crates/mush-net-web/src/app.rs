@@ -426,6 +426,7 @@ pub async fn serve_with_shutdown_bound_on(
         max_keepalive_requests: config.max_keepalive_requests,
         max_conn_age: Duration::from_millis(config.max_http_conn_age_ms),
     };
+    crate::content_pr::spawn_leftover_sweep(&config);
     let (app, limiter_gc) = build(hooks, config);
 
     // Rate-limiter GC: drop per-IP buckets that have fully replenished.

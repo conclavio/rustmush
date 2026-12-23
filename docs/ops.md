@@ -3718,7 +3718,8 @@ again. Preflight and status read the
 checkout directly; preflight and `/pr` first fetch the base branch from `origin`, if there is one.
 
 The token is checked before the body is read, and a body that takes longer than `[web] request_timeout_ms` (30
-seconds) is refused.
+seconds) is refused. When the server stops in the middle of a `/pr` request, the temporary worktree stays
+behind. The next start removes the worktrees of this kind that belong to the checkout and whose process is gone.
 
 | Route | What it does |
 |---|---|

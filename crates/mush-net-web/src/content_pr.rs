@@ -23,8 +23,9 @@
 //!   `crates/tacsim/content/` and `crates/mush-pixel/looks/` with `.json` or
 //!   `.rhai` extensions, no traversal (`..`), no backslashes, no symlinks, and
 //!   valid JSON syntax for every `.json` file.
-//! - **Isolated worktree with guaranteed cleanup**: every request runs inside a
-//!   dedicated temporary `git worktree` removed unconditionally on exit.
+//! - **Isolated worktree**: every request runs inside a temporary `git worktree` of its own, which is
+//!   removed when the request ends. A server that stops before that leaves it behind, and the next
+//!   start removes it ([`spawn_leftover_sweep`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -41,6 +42,7 @@ use sha2::{Digest as _, Sha256};
 use tokio::process::Command;
 
 use crate::app::AppState;
+use crate::config::WebConfig;
 use crate::content_text::{client_canonical_json, patch_json_text, replace_json_string};
 
 pub(crate) mod bundle;
@@ -74,6 +76,9 @@ const ALLOWED_PREFIXES: [&str; 2] = ["crates/tacsim/content/", "crates/mush-pixe
 const ALLOWED_EXTENSIONS: [&str; 2] = [".json", ".rhai"];
 
 static NEXT_WORKTREE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// The start of a worktree folder's name. The id of the process that made it comes next.
+const WORKTREE_PREFIX: &str = "rustmush-cs-pr-";
 
 #[derive(Deserialize)]
 pub(crate) struct SubmitContentPrReq {
@@ -234,9 +239,8 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-fn configured_repo_dir(state: &AppState) -> Option<PathBuf> {
-    state
-        .config
+fn configured_repo_dir(config: &WebConfig) -> Option<PathBuf> {
+    config
         .content_studio_repo_dir
         .clone()
         .or_else(|| {
@@ -247,9 +251,8 @@ fn configured_repo_dir(state: &AppState) -> Option<PathBuf> {
         .filter(|p| !p.as_os_str().is_empty())
 }
 
-fn configured_pr_token(state: &AppState) -> Option<String> {
-    state
-        .config
+fn configured_pr_token(config: &WebConfig) -> Option<String> {
+    config
         .content_studio_pr_token
         .clone()
         .or_else(|| std::env::var("RUSTMUSH_CONTENT_PR_TOKEN").ok())
@@ -261,13 +264,13 @@ fn authorize_request(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<PathBuf, (StatusCode, &'static str)> {
-    let Some(repo_dir) = configured_repo_dir(state) else {
+    let Some(repo_dir) = configured_repo_dir(&state.config) else {
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
             "Content Studio source-tree PR coordinator is not enabled on this server.",
         ));
     };
-    let Some(expected_token) = configured_pr_token(state) else {
+    let Some(expected_token) = configured_pr_token(&state.config) else {
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
             "Content Studio PR token is not configured on this server.",
@@ -625,7 +628,8 @@ async fn gh_is_available(repo_dir: &Path) -> bool {
 async fn cleanup_worktree(repo_dir: &Path, worktree_dir: &Path) {
     let wt_str = worktree_dir.to_string_lossy().to_string();
     let mut cmd = Command::new("git");
-    cmd.args(["worktree", "remove", "--force", &wt_str])
+    // The second `--force` is for a worktree that git was still making: it is locked.
+    cmd.args(["worktree", "remove", "--force", "--force", &wt_str])
         .current_dir(repo_dir)
         .env("GIT_TERMINAL_PROMPT", "0")
         .kill_on_drop(true);
@@ -633,12 +637,72 @@ async fn cleanup_worktree(repo_dir: &Path, worktree_dir: &Path) {
     let _ = tokio::fs::remove_dir_all(worktree_dir).await;
 }
 
+/// The ids of the processes that run, or `None` when the system does not say.
+async fn running_processes() -> Option<BTreeSet<u32>> {
+    let mut cmd = if cfg!(windows) {
+        let mut cmd = Command::new("tasklist");
+        cmd.args(["/FO", "CSV", "/NH"]);
+        cmd
+    } else {
+        let mut cmd = Command::new("ps");
+        cmd.args(["-A", "-o", "pid="]);
+        cmd
+    };
+    let output = tokio::time::timeout(LOCAL_GIT_TIMEOUT, cmd.kill_on_drop(true).output())
+        .await
+        .ok()?
+        .ok()?;
+    // `tasklist` writes `"name","id",…`, and `ps` only the id.
+    let column = usize::from(cfg!(windows));
+    let running: BTreeSet<u32> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.split("\",\"").nth(column)?.trim().parse().ok())
+        .collect();
+    // A list without this process is not the whole list.
+    running.contains(&std::process::id()).then_some(running)
+}
+
+/// Remove the worktrees that a stopped server left. They are those that the checkout knows under the
+/// name that [`submit_content_pr`] gives, and whose process is gone: another server may be at work in
+/// the same checkout.
+async fn remove_leftover_worktrees(repo_dir: PathBuf) {
+    let listed = run_git(&repo_dir, &["worktree", "list", "--porcelain"])
+        .await
+        .unwrap_or_default();
+    let ours: Vec<(u32, &Path)> = listed
+        .lines()
+        .filter_map(|line| {
+            let path = Path::new(line.strip_prefix("worktree ")?);
+            let name = path.file_name()?.to_str()?.strip_prefix(WORKTREE_PREFIX)?;
+            Some((name.split('-').next()?.parse().ok()?, path))
+        })
+        .collect();
+    if ours.is_empty() {
+        return;
+    }
+    let Some(running) = running_processes().await else {
+        return;
+    };
+    for (_, path) in ours.iter().filter(|(pid, _)| !running.contains(pid)) {
+        tracing::info!(path = %path.display(), "content-studio: removing a leftover worktree");
+        cleanup_worktree(&repo_dir, path).await;
+    }
+}
+
+/// At a start with the service on, remove what a stopped server left behind.
+pub(crate) fn spawn_leftover_sweep(config: &WebConfig) {
+    if let (Some(repo_dir), Some(_)) = (configured_repo_dir(config), configured_pr_token(config)) {
+        tokio::spawn(remove_leftover_worktrees(repo_dir));
+    }
+}
+
 /// `GET /api/content-studio/repo-status` — reports whether source-tree PR
 /// coordination is enabled, the base branch/SHA, allowlisted prefixes, and
 /// existing `content-studio/*` branches.
 pub(crate) async fn repo_status(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let allowlist: Vec<String> = ALLOWED_PREFIXES.iter().map(|s| (*s).to_owned()).collect();
-    if configured_repo_dir(&state).is_none() || configured_pr_token(&state).is_none() {
+    if configured_repo_dir(&state.config).is_none() || configured_pr_token(&state.config).is_none()
+    {
         return (
             StatusCode::OK,
             Json(RepoStatusResp {
@@ -813,7 +877,8 @@ pub(crate) async fn submit_content_pr(
 
     // Provision an unpredictable isolated temporary worktree so the host checkout is never dirtied (B-146).
     let pid = std::process::id();
-    let worktree_dir = std::env::temp_dir().join(format!("rustmush-cs-pr-{pid}-{seq}-{rand_tag}"));
+    let worktree_dir =
+        std::env::temp_dir().join(format!("{WORKTREE_PREFIX}{pid}-{seq}-{rand_tag}"));
     let push_enabled = state.config.content_studio_pr_push;
     let dry_run = req.dry_run;
 
@@ -1917,6 +1982,67 @@ mod tests {
         let mut cmd = Command::new("git");
         cmd.args(args);
         cmd
+    }
+
+    /// 53a, B-437: only a worktree that this service made in this checkout goes, and only when its process
+    /// is gone.
+    #[tokio::test]
+    async fn only_the_worktrees_of_gone_processes_are_leftovers() {
+        let folder = mush_storykit::scratch_dir("mush-net-web", "leftovers").expect("a folder");
+        let repo = folder.join("repo");
+        std::fs::create_dir(&repo).expect("a checkout");
+        for args in [
+            &["init", "-b", "main"][..],
+            &[
+                "-c",
+                "user.name=Test Author",
+                "-c",
+                "user.email=test@rustmush.local",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "start",
+            ],
+        ] {
+            run_git(&repo, args).await.expect("git");
+        }
+        // No system gives a process this id.
+        let gone = u32::MAX;
+        let name = |pid: u32, tag: &str| format!("{WORKTREE_PREFIX}{pid}-1-{tag}");
+        let [stopped, half_made, no_folder] =
+            ["stopped", "half-made", "no-folder"].map(|tag| folder.join(name(gone, tag)));
+        let at_work = folder.join(name(std::process::id(), "at-work"));
+        let by_hand = folder.join(format!("by-hand-{gone}"));
+        for path in [&stopped, &half_made, &no_folder, &at_work, &by_hand] {
+            let path = path.to_string_lossy();
+            run_git(&repo, &["worktree", "add", "--detach", &path])
+                .await
+                .expect("a worktree");
+        }
+        // Git holds a lock on a worktree while it makes it.
+        run_git(&repo, &["worktree", "lock", &half_made.to_string_lossy()])
+            .await
+            .expect("a lock");
+        std::fs::remove_dir_all(&no_folder).expect("a cleared temporary folder");
+        let of_another_checkout = folder.join(name(gone, "elsewhere"));
+        std::fs::create_dir(&of_another_checkout).expect("a folder");
+
+        remove_leftover_worktrees(repo.clone()).await;
+
+        let listed = run_git(&repo, &["worktree", "list"]).await.expect("a list");
+        for (path, stays) in [
+            (&stopped, false),
+            (&half_made, false),
+            (&no_folder, false),
+            (&at_work, true),
+            (&by_hand, true),
+        ] {
+            let tag = path.file_name().expect("a name").to_string_lossy();
+            assert_eq!(path.exists(), stays, "{tag}");
+            assert_eq!(listed.contains(&*tag), stays, "{tag} in {listed}");
+        }
+        assert!(of_another_checkout.exists());
+        std::fs::remove_dir_all(&folder).expect("clean up");
     }
 
     /// 53a, B-225: whatever becomes of `gh`, the caller gets a reason and not a failed request.
