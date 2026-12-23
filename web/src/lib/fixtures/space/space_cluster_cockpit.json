@@ -39,7 +39,11 @@
   "bridge": {
     "assigned": false,
     "autopilot": null,
+    "can_intercept": false,
+    "can_match": false,
     "guidance": null,
+    "intercept_blocked_text": "Guidance modes require decoupled free flight (+helm/decouple first), or a lock in an encounter.",
+    "match_blocked_text": "Guidance modes require decoupled free flight (+helm/decouple first), or a lock in an encounter.",
     "seat": "command"
   },
   "bubble_active": false,

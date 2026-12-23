@@ -4684,9 +4684,26 @@ fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
             "seat": seat, "assigned": assigned, "guidance": guidance, "autopilot": autopilot
         })
     };
+    // Unit CL.8b: free flight takes both orders against a target, and no other mode here does.
+    let without_gates = |frame: &Value| {
+        let mut bridge = frame["bridge"].clone();
+        if let Some(keys) = bridge.as_object_mut() {
+            for act in ["intercept", "match"] {
+                let can = keys.remove(&format!("can_{act}"));
+                let why = keys.remove(&format!("{act}_blocked_text"));
+                assert_eq!(can, Some(json!(frame["mode"] == "free_flight")), "{act}");
+                assert_eq!(
+                    why.is_some_and(|why| why.is_null()),
+                    can == Some(json!(true))
+                );
+            }
+        }
+        bridge
+    };
     let told = |events: &[(Audience, OutputEvent)], who: ObjId, mode: &str, bridge: &Value| {
         let frame = last_cockpit_frame(events, who).expect("a frame without asking");
-        assert_eq!((&frame["mode"], &frame["bridge"]), (&json!(mode), bridge));
+        assert_eq!(frame["mode"], json!(mode));
+        assert_eq!(without_gates(&frame), *bridge);
     };
 
     // At the berth a captain with no station has the command, and nothing to vacate.
@@ -4694,7 +4711,7 @@ fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
     for (who, seat) in [(captain, &by_right), (mate, &Value::Null)] {
         let frame = query_space_panel(&mut rig.tw, who, tacsim::space::SPACE_COCKPIT_FEED);
         assert_eq!(frame["mode"], json!("docked"));
-        assert_eq!(frame["bridge"], *seat);
+        assert_eq!(without_gates(&frame), *seat);
         assert_eq!(
             (&frame["tow"], &frame["clamp"]),
             (&Value::Null, &Value::Null)
@@ -4785,6 +4802,255 @@ fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
     let title = format!("@asset/transfer #{}=#{}", hull.0, captain.0);
     let events = rig.tw.run(GOD, &title);
     told(&events, captain, "docked", &by_right);
+}
+
+/// **Doc 53 unit CL.8b (Q-53-15): in an encounter the server steers against the lock.**
+///
+/// A captain, a gunner and a guest meet an interdictor. The frame says to each reader whether they
+/// may order `intercept` and `match`, in the words with which the command refuses. An intercept
+/// survives a restart. It ends with one line when the gunner lets the lock go, and when the captain
+/// burns by hand. `match` then heaves her to, and the interdictor lets her go.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn cl8b_guidance_steers_against_the_lock_until_it_ends() {
+    use serde_json::{Value, json};
+    let roster = Roster {
+        seed_lane: Some(lane_with_interdicted_kirkwood()),
+        ..Roster::default()
+    };
+    let mut rig = stocked_with(roster);
+    let (captain, row) = chartered(&mut rig, "Captain", 1);
+    let hull = ObjId(row.hull);
+    load(&mut rig, &row, 53, 19);
+    set_rate(&mut rig.tw, 3_600);
+    board(&mut rig, captain);
+    let airlock = tacsim::port::ship::hull_view(rig.tw.world(), hull)
+        .and_then(|view| view.airlock())
+        .expect("her airlock");
+    let gunner = rig.tw.spawn_player("Gunner");
+    let guest = rig.tw.spawn_player("Guest");
+    teleport(&mut rig.tw, gunner, airlock);
+    teleport(&mut rig.tw, guest, airlock);
+    let _ = run(&mut rig.tw, captain, "+helm/station tactical=Gunner");
+    let gates = |frame: &Value| {
+        ["intercept", "match"].map(|act| {
+            let bridge = &frame["bridge"];
+            let why = bridge[format!("{act}_blocked_text")]
+                .as_str()
+                .map(str::to_owned);
+            assert_eq!(bridge[format!("can_{act}")], json!(why.is_none()), "{act}");
+            why
+        })
+    };
+    // What the frame says, and what the command answers to the same person at the same moment.
+    let refused = |rig: &mut Rig, who: ObjId, why: &str| {
+        let frame = query_space_panel(&mut rig.tw, who, tacsim::space::SPACE_COCKPIT_FEED);
+        for (act, told) in ["intercept", "match"].into_iter().zip(gates(&frame)) {
+            let told = told.expect("a reason");
+            assert!(told.contains(why), "{told}");
+            assert_eq!(
+                run(&mut rig.tw, who, &format!("+helm/guidance {act}")).trim(),
+                told
+            );
+        }
+    };
+    let second = |rig: &mut Rig| {
+        let now = rig.tw.world().now().saturating_add(1);
+        rig.tw.set_now(now);
+        let events = rig.tw.fire_due(now.saturating_mul(1_000));
+        let submits = drain_space_and_industry(&mut rig.tw);
+        land_quietly(rig, &submits);
+        events
+    };
+    let guidance = |events: &[(Audience, OutputEvent)], who: ObjId| {
+        last_cockpit_frame(events, who).expect("a frame without asking")["bridge"]["guidance"]
+            .clone()
+    };
+    let thrust = |rig: &Rig| {
+        at_the_interdictor(&rig.tw, hull)
+            .expect("her bubble")
+            .thrust
+    };
+
+    refused(&mut rig, captain, "or a lock in an encounter");
+    let pending = undock_and_burn(&mut rig, captain, hull);
+    let _ = fire_quietly(&mut rig);
+    refused(&mut rig, captain, "require decoupled free flight");
+    let boundary = pending.plan.depart_ic + i64::from(pending.plan.legs[0].secs);
+    let _ = to_ic(&mut rig, boundary);
+    let _ = second(&mut rig);
+    let _ = second(&mut rig);
+
+    // No lock, no guidance. A gunner has no helm, with a lock or without.
+    refused(&mut rig, captain, "a locked contact that your sensors hold");
+    let other = run(&mut rig.tw, captain, "+helm/guidance prograde");
+    assert!(
+        other.contains("takes `intercept`, `match` and `manual`"),
+        "{other}"
+    );
+    let lock = "+tac/lock Interdictor Picket";
+    let events = rig.tw.run(gunner, lock);
+    let frame = last_cockpit_frame(&events, captain).expect("a frame at the lock");
+    assert_eq!(gates(&frame), [None, None], "{frame}");
+    assert_eq!(frame["bridge"]["guidance"], json!("manual"));
+    refused(&mut rig, gunner, "does not control the movement channel");
+
+    // She steers from the next second on, and a restart changes nothing of it.
+    let events = rig.tw.run(captain, "+helm/guidance intercept");
+    assert_eq!(guidance(&events, captain), json!("intercept"));
+    assert_eq!(thrust(&rig), [0, 0, 0]);
+    let events = second(&mut rig);
+    assert_eq!(guidance(&events, captain), json!("intercept"));
+    assert_ne!(thrust(&rig), [0, 0, 0], "the server burns for her pilot");
+    let status = run(&mut rig.tw, captain, "+helm/status");
+    assert!(status.contains("guidance=INTERCEPT"), "{status}");
+    rig = reboot_with(rig, roster);
+    let drift = |rig: &Rig| at_the_interdictor(&rig.tw, hull).expect("her bubble").drift;
+    let before = drift(&rig);
+    let _ = second(&mut rig);
+    let frame = query_space_panel(&mut rig.tw, captain, tacsim::space::SPACE_COCKPIT_FEED);
+    assert_eq!(frame["bridge"]["guidance"], json!("intercept"), "{frame}");
+    assert_ne!(thrust(&rig), [0, 0, 0]);
+    assert_ne!(drift(&rig), before, "she is steered on after the restart");
+
+    // The gunner lets the lock go. The bridge hears one line of it, and the guest none.
+    let _ = run(&mut rig.tw, gunner, "+tac/lock off");
+    let events = second(&mut rig);
+    let line = "[HELM] Guidance `intercept` has ended: the lock is lost. The drive is cut.";
+    for (who, times) in [(captain, 1), (gunner, 1), (guest, 0)] {
+        assert_eq!(said(&rig.tw, &events, who).matches(line).count(), times);
+    }
+    assert_eq!(guidance(&events, captain), json!("manual"));
+    assert_eq!(thrust(&rig), [0, 0, 0]);
+
+    // The pilot's own burn ends it too, and stands. So do the nose and `manual`, with no burn.
+    for (order, burns) in [
+        ("+helm/thrust 300 astern", true),
+        ("+helm/heading 90", false),
+        ("+helm/guidance manual", false),
+    ] {
+        let _ = run(&mut rig.tw, gunner, lock);
+        let _ = run(&mut rig.tw, captain, "+helm/guidance intercept");
+        let _ = second(&mut rig);
+        assert_ne!(thrust(&rig), [0, 0, 0]);
+        let events = rig.tw.run(captain, order);
+        let line = "[HELM] Guidance `intercept` has ended: the pilot has the helm.";
+        for who in [captain, gunner] {
+            let heard = said(&rig.tw, &events, who);
+            assert_eq!(heard.matches(line).count(), 1, "{order}: {heard}");
+        }
+        assert_eq!(guidance(&events, captain), json!("manual"), "{order}");
+        assert_eq!(thrust(&rig) != [0, 0, 0], burns, "{order}");
+    }
+
+    // The same burn as a mind that heaves her to: the interdictor lets her go.
+    let _ = run(&mut rig.tw, captain, "+helm/guidance match");
+    let gone = (0..180).any(|_| {
+        let _ = second(&mut rig);
+        at_the_interdictor(&rig.tw, hull).is_none_or(|there| there.stood_down)
+    });
+    assert!(
+        gone,
+        "`match` never brought her to rest against the interdictor"
+    );
+}
+
+/// **Doc 53 unit CL.8b (Q-53-15): the helm is told ways relative to the ship**, in free flight and
+/// in an encounter, for a burn and for the throttle. A word that is no way moves nothing.
+#[test]
+fn cl8b_the_helm_is_told_ways_relative_to_the_ship() {
+    let mut rig = stocked_with(Roster {
+        seed_lane: Some(lane_with_interdicted_kirkwood()),
+        ..Roster::default()
+    });
+    let (captain, row) = chartered(&mut rig, "Captain", 1);
+    let hull = ObjId(row.hull);
+    load(&mut rig, &row, 54, 60);
+    set_rate(&mut rig.tw, 3_600);
+    board(&mut rig, captain);
+    let pending = undock_and_burn(&mut rig, captain, hull);
+    let _ = fire_quietly(&mut rig);
+    let _ = to_ic(&mut rig, pending.plan.depart_ic + 21_600);
+    let _ = run(&mut rig.tw, captain, "+helm/decouple");
+    let say = |rig: &mut Rig, order: &str| {
+        let out = run(&mut rig.tw, captain, order);
+        let submits = drain_space_and_industry(&mut rig.tw);
+        land_quietly(rig, &submits);
+        out
+    };
+    for (heading, way, sign) in [
+        ("90", "port", ""),
+        ("90", "starboard", "-"),
+        ("180", "ahead", "-"),
+    ] {
+        let _ = say(&mut rig, &format!("+helm/heading {heading}"));
+        let burn = say(&mut rig, &format!("+helm/burn 1,{way} 10 force"));
+        assert!(
+            burn.contains(&format!("engaged: ({sign}1.000, 0.000, 0.000) m/s²")),
+            "{burn}"
+        );
+        let thrust = say(&mut rig, &format!("+helm/thrust 100,{way} force"));
+        assert!(
+            thrust.contains(&format!("burn=({sign}1000, 0, 0)")),
+            "{thrust}"
+        );
+    }
+    // Each order of the push buttons of the web and of Unity is one that the server takes.
+    let rows: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../../web/src/lib/fixtures/space/maneuver_orders.json"
+    ))
+    .expect("the table of the push buttons");
+    let push = |rig: &mut Rig, free: bool| {
+        let told = if free {
+            "Timed burn engaged"
+        } else {
+            "Helm thrust set"
+        };
+        for row in rows
+            .iter()
+            .filter(|row| (row["free_flight"] == true) == free)
+        {
+            let order = row["order"].as_str().expect("an order");
+            let out = say(rig, &format!("{order} force"));
+            assert!(out.contains(told), "{row}: {out}");
+        }
+    };
+    push(&mut rig, true);
+    let before = say(&mut rig, "+helm/status");
+    for order in [
+        "+helm/thrust 100,sideways",
+        "+helm/thrust 100,1,0",
+        "+helm/burn 1,sideways 10",
+    ] {
+        let refused = say(&mut rig, order);
+        assert!(
+            refused.contains("ahead, astern") || refused.contains("ahead|astern"),
+            "{refused}"
+        );
+    }
+    assert_eq!(say(&mut rig, "+helm/status"), before);
+
+    // Back on her passage and into the encounter: her own attitude there turns the words.
+    let auto = say(&mut rig, "+helm/autopilot stickney");
+    assert!(auto.contains("Autopilot engaged"), "{auto}");
+    for _ in 0..40 {
+        if at_the_interdictor(&rig.tw, hull).is_some() {
+            break;
+        }
+        let on = ic_now(&rig.tw) + 21_600;
+        let _ = to_ic(&mut rig, on);
+    }
+    let _ = say(&mut rig, "+helm/heading 90");
+    let _ = say(&mut rig, "+helm/roll 180");
+    let thrust = say(&mut rig, "+helm/thrust 100,starboard force");
+    assert!(thrust.contains("burn=(1000, 0, 0)"), "{thrust}");
+    let there = at_the_interdictor(&rig.tw, hull).expect("the encounter");
+    assert!(
+        there.thrust[0] > 0 && there.thrust[1..] == [0, 0],
+        "{:?}",
+        there.thrust
+    );
+    push(&mut rig, false);
 }
 
 /// **Doc 53 unit CL.8a: a person commands one ship of all that they may fly, so a change of one

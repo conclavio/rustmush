@@ -66,7 +66,7 @@ use super::bubble::{
     BubbleInputCommand, BubbleInputTape, EmconPosture, HullStatus, LocalSpaceBubble,
     SpaceCombatEvent, SpaceShipState,
 };
-use super::view::{drive_mmps2, helm_direction};
+use super::view::{drive_mmps2, held_lock, helm_direction};
 use super::weapons::isqrt_i128;
 use crate::arena::intents::{IntentKind, MotorGoal};
 use crate::arena::state::ContactId;
@@ -217,6 +217,17 @@ impl Seat {
         lock: false,
         burn: BurnRule::Never,
         into_reserve: true,
+        quietest: EmconPosture::Standard,
+        work: false,
+    };
+
+    /// A crew's own guidance order (doc 53 Q-53-15; [`super::guidance`]): it burns inside her
+    /// return reserve, and neither locks nor shoots.
+    pub const GUIDANCE: Seat = Seat {
+        fire: FireRule::Never,
+        lock: false,
+        burn: BurnRule::Free,
+        into_reserve: false,
         quietest: EmconPosture::Standard,
         work: false,
     };
@@ -542,25 +553,13 @@ pub fn apply_intents_answering(
         } else {
             let direction = match heading {
                 Some(word) => Some(helm_direction(word, 1_000_000)),
-                None => ship
-                    .locked_target_id
-                    .as_deref()
-                    .and_then(|locked| bubble.ships.get(locked))
-                    .filter(|target| {
-                        target.id != ship.id
-                            && super::commands::is_bubble_ship_detected(
-                                ship,
-                                target,
-                                bubble.ic_timestamp_s,
-                            )
-                    })
-                    .map(|target| {
-                        [
-                            target.pos_m[0].saturating_sub(ship.pos_m[0]),
-                            target.pos_m[1].saturating_sub(ship.pos_m[1]),
-                            target.pos_m[2].saturating_sub(ship.pos_m[2]),
-                        ]
-                    }),
+                None => held_lock(bubble, ship).map(|target| {
+                    [
+                        target.pos_m[0].saturating_sub(ship.pos_m[0]),
+                        target.pos_m[1].saturating_sub(ship.pos_m[1]),
+                        target.pos_m[2].saturating_sub(ship.pos_m[2]),
+                    ]
+                }),
             };
             direction
                 .and_then(|direction| burn_along(direction, cms2, drive_mmps2(ship)))
