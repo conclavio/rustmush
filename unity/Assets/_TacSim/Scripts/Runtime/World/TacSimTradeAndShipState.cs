@@ -3614,10 +3614,13 @@ namespace TacSim.World
             return total;
         }
 
-        private long ResolveWorksInputUnitPriceMinor(string goodSlug)
+        /// <summary>
+        /// The prices for a works input, in the order that a buyer takes them: the asks here, then the other ports' best asks,
+        /// and past them, with no limit, the best bid in the bulletins or the reference price (53a B-041).
+        /// </summary>
+        private List<PricedUnits> WorksInputLevels(string goodSlug)
         {
-            if (string.IsNullOrWhiteSpace(goodSlug)) return 0L;
-            long bestAsk = 0L;
+            var levels = new List<PricedUnits>();
             if (Listings != null)
             {
                 for (int i = 0; i < Listings.Count; i++)
@@ -3628,35 +3631,32 @@ namespace TacSim.World
                     if (price <= 0) continue;
                     string g = CanonicalCargoGoodSlug(row.GoodCode);
                     if (string.IsNullOrEmpty(g)) g = CanonicalCargoGoodSlug(row.ItemName);
-                    if (string.Equals(g, goodSlug, StringComparison.Ordinal) && (bestAsk == 0L || price < bestAsk))
-                        bestAsk = price;
+                    if (string.Equals(g, goodSlug, StringComparison.Ordinal)) levels.Add(new PricedUnits(price, row.Quantity));
                 }
             }
-            if (bestAsk > 0L) return bestAsk;
+            levels.Sort((a, b) => a.UnitMinor.CompareTo(b.UnitMinor));
 
-            var quotes = GetBulletinQuotesForGood(goodSlug);
-            if (quotes != null)
+            bool soldHere = levels.Count > 0;
+            long bestBulletinBid = 0L;
+            var posted = new List<PricedUnits>();
+            foreach (var q in GetBulletinQuotesForGood(goodSlug) ?? new List<PortBulletinQuote>())
             {
-                long bestBulletinBid = 0L;
-                for (int i = 0; i < quotes.Count; i++)
-                {
-                    var q = quotes[i];
-                    if (q == null) continue;
-                    if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0 && q.AskQuantity > 0)
-                    {
-                        if (bestAsk == 0L || q.BestAskMinor.Value < bestAsk)
-                            bestAsk = q.BestAskMinor.Value;
-                    }
-                    if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0 && q.BidQuantity > 0)
-                    {
-                        if (q.BestBidMinor.Value > bestBulletinBid)
-                            bestBulletinBid = q.BestBidMinor.Value;
-                    }
-                }
-                if (bestAsk > 0L) return bestAsk;
-                if (bestBulletinBid > 0L) return bestBulletinBid;
+                if (q == null) continue;
+                if (q.BestAskMinor > 0L && q.AskQuantity > 0 && !(q.IsCurrentPort && soldHere))
+                    posted.Add(new PricedUnits(q.BestAskMinor.Value, q.AskQuantity));
+                if (q.BidQuantity > 0) bestBulletinBid = Math.Max(bestBulletinBid, q.BestBidMinor ?? 0L);
             }
+            posted.Sort((a, b) => a.UnitMinor.CompareTo(b.UnitMinor));
+            levels.AddRange(posted);
+            levels.Add(new PricedUnits(bestBulletinBid > 0L ? bestBulletinBid : WorksInputReferenceMinor(goodSlug), int.MaxValue));
+            return levels;
+        }
 
+        private long ResolveWorksInputUnitPriceMinor(string goodSlug) =>
+            string.IsNullOrWhiteSpace(goodSlug) ? 0L : WorksInputLevels(goodSlug)[0].UnitMinor;
+
+        private static long WorksInputReferenceMinor(string goodSlug)
+        {
             switch (goodSlug)
             {
                 case "metal_ore": return 7000L;
@@ -3749,7 +3749,13 @@ namespace TacSim.World
                 var def = CanonicalWorksRefiningRecipes[i];
                 if (!string.Equals(def.id, key, StringComparison.Ordinal)) continue;
 
-                long inputTotal = 0L;
+                long InputsFor(int batches)
+                {
+                    long total = 0L;
+                    foreach (var (slug, qty) in def.inputs) total += PricedUnits.PriceFromBook(WorksInputLevels(slug), qty * batches, out _);
+                    return total;
+                }
+                long inputTotal = InputsFor(1);
                 bool allReady = true;
                 bool anyInHold = false;
                 int minBatches = int.MaxValue;
@@ -3757,8 +3763,6 @@ namespace TacSim.World
                 for (int k = 0; k < def.inputs.Length; k++)
                 {
                     var inp = def.inputs[k];
-                    long unit = ResolveWorksInputUnitPriceMinor(inp.slug);
-                    inputTotal += unit * inp.qty;
                     int held = GetHoldQuantityForSlug(inp.slug);
                     if (held > 0) anyInHold = true;
                     int batchesForInput = inp.qty > 0 ? Math.Max(0, held / inp.qty) : 0;
@@ -3800,7 +3804,7 @@ namespace TacSim.World
                     HasPartialInputsInHold = anyInHold && !allReady,
                     HoldReadinessText = holdTxt,
                     MaxCraftableBatches = maxBatches,
-                    MaxBatchValueAddMinor = outUnit > 0L ? maxOutTotal - inputTotal * maxBatches : 0L,
+                    MaxBatchValueAddMinor = outUnit > 0L ? maxOutTotal - InputsFor(maxBatches) : 0L,
                     MaxBatchOutputValueMinor = maxOutTotal
                 };
                 return true;

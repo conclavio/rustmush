@@ -6,24 +6,37 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  analyzeRefiningMargins,
   buildBidVsAskNetProceedsAdvisor,
   buildCorridorPassengerDirectoryAdvisor,
+  buildCrewPayrollBurnAdvisor,
   buildExportFaucetDemandSinkAdvisor,
   buildFuelBunkeringAdvisor,
   buildGovernedCoreDieChainAdvisor,
+  buildGroundMunitionsRefitAdvisor,
+  buildGroundWeaponMountCraftAdvisor,
   buildHeavyRecoveryFleetAdvisor,
   buildHullResaleReadinessAdvisor,
   buildHullSelfSmeltAdvisor,
+  buildIndustryQueueTracker,
   buildJobAndTradeStackPlan,
   buildModuleCraftVsBuyAdvisor,
   buildOrbitalClusterMiningPlanner,
+  buildOreHaulPipelinePlan,
+  buildPassengerBerthEconomicsAdvisor,
   buildPolityCustomsDutyAdvisor,
+  buildPowerPlantWorksAdvisor,
   buildProcessMillFeedstockAdvisor,
+  buildRecipeProcurementPlan,
   buildRelayTrunkCoverageAtlas,
   buildRigLeaseVsBuildAdvisor,
+  buildSalvagePortfolioAdvisor,
+  buildSensorEwRefitAdvisor,
   buildShipyardHullCommissionScheduler,
+  buildSpaceOrdnanceReadinessAdvisor,
   buildSupplyChainBottleneckAdvisor,
   buildSurfaceMiningSiteDirectoryAdvisor,
+  buildTwoStageRelayChainPlanner,
   buildWorkshopLaborScheduleAdvisor,
   buildWorkshopLaborTariffSchedule,
   buildWorkshopTariffAuditor,
@@ -32,6 +45,7 @@ import {
   parseCoopStatementLines,
   parseIndustryOrderLines,
   parseJobBoardLines,
+  parseSalvageDeskLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
 import {
@@ -39,6 +53,7 @@ import {
   emptyPortTradeSnapshot,
   evaluateOrbitalOreHoldReturn,
   evaluateSailingPlanPnl,
+  evaluateWorksRecipeMargin,
   oreSaleMinor,
   personalListingFeeMinor,
   resolveSpectralOreMarket,
@@ -453,7 +468,6 @@ describe("the cargo mix beside a haul", () => {
 
 describe("the fuel card", () => {
   it("offers nothing to a player with no ship (B-276)", () => {
-    const frame = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/port/port_trade.json"), "utf8")) as Record<string, unknown>;
     const ask = { id: 9, side: "ask", good: "propellant", good_label: "reaction mass", available_qty: 90, unit_price_minor: 4_000, funded: true };
     const card = (ship: unknown) =>
       buildFuelBunkeringAdvisor(decodePortTradeFeed({ ...FRAME, venue: "ceres", listings: [ask], ship }, new Map(), emptyPortTradeSnapshot()));
@@ -544,6 +558,112 @@ describe("one cheap listing (B-041)", () => {
     const dray = buildShipyardHullCommissionScheduler(trade).rows.find((row) => row.hullId === "dray")!;
     expect(dray.bomCostMinor).toBe(bill(dray.alloysQty, dray.partsQty));
     expect(buildHeavyRecoveryFleetAdvisor(trade).tychoCrawlerBomMinor).toBeGreaterThan(5_000_000);
+  });
+
+  it("does not price the bill of any works card", () => {
+    // The only alloys here are a tonne at 1 cr. The next port has 2 t at 450 cr, and the rest is at the reference price.
+    const trade: Trade = {
+      venueId: "ceres", creditsMinor: 100_000,
+      asks: [ask("structural_alloys", 1, 100)],
+      marketBulletins: { byGood: { structural_alloys: [askQuote("stickney", 45_000, 2)] } },
+    };
+    const ref = (good: string) => GOODS.find((g) => g.id === good)!.reference_major * 100;
+    const alloys = (qty: number) => 100 + Math.min(2, qty - 1) * 45_000 + Math.max(0, qty - 3) * ref("structural_alloys");
+    const parts = ref("industrial_parts");
+    const boards = ref("instrument_boards");
+
+    const plan = buildRecipeProcurementPlan(trade, "fittings", 1)!;
+    expect(plan.ingredients[0]).toMatchObject({ goodId: "structural_alloys", shortfallQty: 5, estimatedBuyCostMinor: alloys(5) });
+    expect(plan).toMatchObject({ estimatedShortfallCostMinor: alloys(5) + ref("carbon_ore"), affordable: false, allLocallyBuyable: false });
+    const orders = parseIndustryOrderLines(["The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."]).orders;
+    expect(buildIndustryQueueTracker(orders, trade).totalEstimatedShortfallCostMinor).toBe(alloys(5));
+
+    const hauler = buildPowerPlantWorksAdvisor(trade).rows.find((row) => row.recipeId === "plant_hauler")!;
+    expect(hauler.bomCostMinor).toBe(alloys(25) + 8 * parts + 2 * ref("carbon_ore"));
+    const cannon = buildGroundWeaponMountCraftAdvisor(trade).rows.find((row) => row.recipeId === "mount_105")!;
+    expect(cannon.bomCostMinor).toBe(alloys(3) + parts);
+    expect(buildTwoStageRelayChainPlanner(trade)).toMatchObject({
+      stage1BlankBomMinor: alloys(2) + boards, stage2AdditionalBomMinor: 2 * boards, totalChainBomMinor: alloys(2) + 3 * boards,
+    });
+    const sale = parseSalvageDeskLines(["Hulls for sale by the recovery houses:", "#951 Escort Mk1, restored by Ceres Recovery at Ceres: 2,500.00cr."]);
+    expect(buildSalvagePortfolioAdvisor(sale, trade).forSaleDeals[0]!.estNewBuildMaterialMinor).toBe(alloys(3) + parts);
+    const pods = buildSensorEwRefitAdvisor({ venueId: "ceres", asks: [ask("strategic_ore", 1, 100)] }).rows.find((row) => row.shortId === "ecm_mk1")!;
+    expect(pods.batchBomMinor).toBe(100 + 2 * ref("strategic_ore") + 2 * boards + 2 * parts);
+  });
+
+  it("does not price a works recipe, or the inputs of a refining batch", () => {
+    const fittings = { id: "fittings", inputsSummary: "5 structural_alloys + 1 carbon_ore", outputSummary: "5 industrial_parts" };
+    type Margin = NonNullable<Parameters<typeof evaluateWorksRecipeMargin>[1]>;
+    const board = (...asks: ReturnType<typeof ask>[]) =>
+      ({ venueId: "ceres", bids: [], asks: asks.map((row) => ({ ...row, side: "ask" })), marketBulletins: { byGood: {} } }) as unknown as Margin;
+    const carbon = ask("carbon_ore", 90, 5_000);
+    const beside = board(ask("structural_alloys", 1, 100), ask("structural_alloys", 7_000, 45_000), carbon);
+    expect(evaluateWorksRecipeMargin(fittings, beside, null)!.inputValueMinor).toBe(100 + 4 * 45_000 + 5_000);
+    const alone = evaluateWorksRecipeMargin(fittings, board(ask("structural_alloys", 1, 100), carbon), null)!;
+    expect(alone.inputValueMinor).toBeGreaterThan(100 + 4 * 30_000);
+    // Two batches in the hold take the cheap tonne once.
+    const hold = holdOf({ structural_alloys: 10, carbon_ore: 2 }) as unknown as Parameters<typeof evaluateWorksRecipeMargin>[2];
+    const two = evaluateWorksRecipeMargin(fittings, beside, hold)!;
+    expect(two.maxBatchOutputValueMinor - two.maxBatchValueAddMinor).toBe(100 + 9 * 45_000 + 2 * 5_000);
+
+    const alloys = (...asks: ReturnType<typeof ask>[]) =>
+      analyzeRefiningMargins({ venueId: "ceres", asks }).find((row) => row.recipeId === "structural_alloys")!.buyInputCostMinor;
+    expect(alloys(ask("metals", 1, 100), ask("metals", 90, 20_000))).toBe(100 + 4 * 20_000);
+    expect(alloys(ask("metals", 1, 100))).toBeNull();
+  });
+
+  it("does not price a full load of ammunition", () => {
+    const ref = (good: string) => GOODS.find((g) => g.id === good)!.reference_major * 100;
+    const trade: Trade = { venueId: "ceres", hullUnit: "tacsim.unit.dray", asks: [ask("pd_box", 1, 100), ask("ammo_he_105", 1, 100)] };
+    const boxes = buildSpaceOrdnanceReadinessAdvisor(trade).lines.find((line) => line.goodSlug === "pd_box")!;
+    expect(boxes.missingUnits).toBeGreaterThan(1);
+    expect(boxes.missingBuyCostMinor).toBe(100 + (boxes.missingUnits - 1) * ref("pd_box"));
+    const without = buildGroundMunitionsRefitAdvisor({ venueId: "ceres" });
+    expect(buildGroundMunitionsRefitAdvisor(trade).lineTankFullLoadMarketMinor).toBe(without.lineTankFullLoadMarketMinor - ref("ammo_he_105") + 100);
+  });
+
+  it("does not price the stores of a passage, or the carbon of a fittings run", () => {
+    const stores: Trade = { venueId: "ceres", asks: [ask("provisions", 1, 100), ask("provisions", 90, 1_000)] };
+    expect(buildCorridorPassengerDirectoryAdvisor(stores).localTraveler!.provisionsCostMinor).toBe(100 + 11 * 1_000);
+    const fare = buildPassengerBerthEconomicsAdvisor(stores).localTraveler!;
+    expect(fare.extraProvisionsCostMinor).toBe(100 + (fare.estTripDays - 1) * 1_000);
+    const crew = [{}, {}] as unknown as NonNullable<Parameters<typeof buildCrewPayrollBurnAdvisor>[0]>["crew"];
+    expect(buildCrewPayrollBurnAdvisor({ crew } as Parameters<typeof buildCrewPayrollBurnAdvisor>[0], stores).dailyProvisionsCostMinor).toBe(100 + 2 * 1_000);
+
+    // 25 t of metals make 20 t of alloys, and those take 4 t of carbon ore.
+    const run = (...asks: ReturnType<typeof ask>[]) =>
+      buildOreHaulPipelinePlan({
+        venueId: "ceres", asks, stowage: { cargoLines: [{ good: "metals", qty: 25 }] },
+        bids: [{ listingId: 1, goodId: "industrial_parts", unitPriceMinor: 48_000, quantity: 100, funded: true }],
+      }).find((row) => row.id === "metals_fittings_chain")!.stage2ValueMinor;
+    expect(run(ask("carbon_ore", 1, 100), ask("carbon_ore", 90, 5_000))).toBe(20 * 48_000 - 100 - 3 * 5_000);
+  });
+
+  it("does not cover the shortfall of an order", () => {
+    const card = (trade: Trade) =>
+      buildSupplyChainBottleneckAdvisor(
+        { venueId: "ceres", clearedVenues: ["stickney"], ...trade },
+        parseIndustryOrderLines(["The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."]),
+      );
+    const here = { ...askQuote("ceres", 100, 1), isCurrentPort: true };
+    const beside = card({
+      asks: [ask("structural_alloys", 1, 100), ask("structural_alloys", 7_000, 45_000)],
+      marketBulletins: { byGood: { structural_alloys: [here, askQuote("stickney", 45_000, 900)] } },
+    });
+    expect(beside.totalLocalProcurementMinor).toBe(100 + 4 * 45_000);
+    // The first order is for the tonne at 1 cr, and the cost above counts it.
+    expect(beside.materials[0]).toMatchObject({ coverageStatus: "buy_local", coverageLabel: "Buy 5t Local", actionCommand: "+market/buy structural_alloys 1" });
+    const alone = card({
+      asks: [ask("structural_alloys", 1, 100)],
+      marketBulletins: { byGood: { structural_alloys: [here, askQuote("stickney", 45_000, 900)] } },
+    });
+    expect(alone.totalLocalProcurementMinor).toBe(100);
+    expect(alone.materials[0]).toMatchObject({
+      coverageStatus: "source_remote", coverageLabel: "1t Local, Rest @ stickney", localFillQty: 1, actionCommand: "+ship/plan stickney",
+    });
+    // The port here is no place to sail to.
+    const none = card({ asks: [ask("structural_alloys", 1, 100)], marketBulletins: { byGood: { structural_alloys: [here] } } });
+    expect(none.materials[0]!.coverageLabel).toBe("1t Local, Check Depth");
   });
 
   it("goes on to the other ports, and to the reference price past what they have", () => {

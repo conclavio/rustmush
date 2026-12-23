@@ -437,6 +437,119 @@ namespace TacSim.Tests
                 TacSimEconomyParsers.BuildRigLeaseVsBuildAdvisor(thin).ProspectorRow.BuildFinishedBomMinor, "B-041");
         }
 
+        private static long Reference(string good) =>
+            Content("market/goods.json")["goods"].AsArray().Single(g => g.Str("id") == good).Long("reference_major") * 100L;
+
+        [Test]
+        public void OneCheapListingDoesNotPriceTheBillOfAnyWorksCard()
+        {
+            // The only alloys here are a tonne at 1 cr. The next port has 2 t at 450 cr, and the rest is at the reference price.
+            var trade = Trade(
+                listings: Listing(1, "ask", "structural_alloys", 1, 100L),
+                bulletins: $@"""structural_alloys"": [{AskAt("stickney", 45000L, 2)}]",
+                balance: @"""balance_minor"": 100000, ""balance_text"": ""1000.00cr"",");
+            long Alloys(int qty) => 100L + System.Math.Min(2, qty - 1) * 45000L + System.Math.Max(0, qty - 3) * Reference("structural_alloys");
+            long parts = Reference("industrial_parts");
+            long boards = Reference("instrument_boards");
+
+            var plan = TacSimEconomyParsers.BuildRecipeProcurementPlan(trade, "fittings");
+            Assert.AreEqual(("structural_alloys", 5, (long?)Alloys(5)),
+                (plan.Ingredients[0].GoodId, plan.Ingredients[0].ShortfallQty, plan.Ingredients[0].EstimatedBuyCostMinor), "B-041");
+            Assert.AreEqual(((long?)(Alloys(5) + Reference("carbon_ore")), false, false),
+                (plan.EstimatedShortfallCostMinor, plan.Affordable, plan.AllLocallyBuyable), "B-041");
+            var orders = TacSimEconomyParsers.ParseIndustryOrderLines(
+                new[] { "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys." }, out _);
+            Assert.AreEqual(Alloys(5), TacSimEconomyParsers.BuildIndustryQueueTracker(orders, trade).TotalEstimatedShortfallCostMinor, "B-041");
+
+            Assert.AreEqual(Alloys(25) + 8L * parts + 2L * Reference("carbon_ore"),
+                TacSimEconomyParsers.BuildPowerPlantWorksAdvisor(trade).Rows.Single(row => row.RecipeId == "plant_hauler").BomCostMinor, "B-041");
+            Assert.AreEqual(Alloys(3) + parts,
+                TacSimEconomyParsers.BuildGroundWeaponMountCraftAdvisor(trade).Rows.Single(row => row.RecipeId == "mount_105").BomCostMinor, "B-041");
+            var relay = TacSimEconomyParsers.BuildTwoStageRelayChainPlanner(trade);
+            Assert.AreEqual((Alloys(2) + boards, 2L * boards, Alloys(2) + 3L * boards),
+                (relay.Stage1BlankBomMinor, relay.Stage2AdditionalBomMinor, relay.TotalChainBomMinor), "B-041");
+            var sale = TacSimEconomyParsers.ParseSalvageDeskLines(new[]
+            {
+                "Hulls for sale by the recovery houses:", "#951 Escort Mk1, restored by Ceres Recovery at Ceres: 2,500.00cr."
+            });
+            Assert.AreEqual(Alloys(3) + parts, TacSimEconomyParsers.BuildSalvagePortfolioAdvisor(sale, trade).ForSaleDeals[0].EstNewBuildMaterialMinor, "B-041");
+            var pods = TacSimEconomyParsers.BuildSensorEwRefitAdvisor(Trade(listings: Listing(1, "ask", "strategic_ore", 1, 100L)));
+            Assert.AreEqual(100L + 2L * Reference("strategic_ore") + 2L * boards + 2L * parts, pods.Rows.Single(row => row.ShortId == "ecm_mk1").BatchBomMinor, "B-041");
+        }
+
+        [Test]
+        public void OneCheapListingDoesNotPriceARecipeARefiningBatchOrALoadOfAmmunition()
+        {
+            string carbon = Listing(3, "ask", "carbon_ore", 90, 5000L);
+            string tonne = Listing(1, "ask", "structural_alloys", 1, 100L);
+            TacSimTradeAndShipState.WorksRecipeMarginSummary Fittings(string listings, string hold = "")
+            {
+                Assert.IsTrue(Trade(hold: hold, listings: listings).TryEvaluateWorksRecipeMargin("fittings", out var margin));
+                return margin;
+            }
+            string beside = tonne + "," + Listing(2, "ask", "structural_alloys", 7000, 45000L) + "," + carbon;
+            Assert.AreEqual(100L + 4L * 45000L + 5000L, Fittings(beside).InputValueMinor, "B-041");
+            Assert.Greater(Fittings(tonne + "," + carbon).InputValueMinor, 100L + 4L * 30000L, "B-041");
+            // Two batches in the hold take the cheap tonne once.
+            var two = Fittings(beside, Lot("structural_alloys", 10) + "," + Lot("carbon_ore", 2));
+            Assert.AreEqual(100L + 9L * 45000L + 2L * 5000L, two.MaxBatchOutputValueMinor - two.MaxBatchValueAddMinor, "B-041");
+
+            long? Metals(string listings) =>
+                TacSimEconomyParsers.AnalyzeRefiningMargins(Trade(listings: listings)).Single(row => row.RecipeId == "structural_alloys").BuyInputCostMinor;
+            string metal = Listing(1, "ask", "metals", 1, 100L);
+            Assert.AreEqual(100L + 4L * 20000L, Metals(metal + "," + Listing(2, "ask", "metals", 90, 20000L)), "B-041");
+            Assert.IsNull(Metals(metal), "B-041");
+
+            var ammo = Trade(listings: Listing(1, "ask", "pd_box", 1, 100L) + "," + Listing(2, "ask", "ammo_he_105", 1, 100L), more: @"""unit"": ""tacsim.unit.dray"",");
+            var boxes = TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(ammo).Lines.Single(line => line.GoodSlug == "pd_box");
+            Assert.Greater(boxes.MissingUnits, 1);
+            Assert.AreEqual(100L + (boxes.MissingUnits - 1) * Reference("pd_box"), boxes.MissingBuyCostMinor, "B-041");
+            Assert.AreEqual(
+                TacSimEconomyParsers.BuildGroundMunitionsRefitAdvisor(Trade()).LineTankFullLoadMarketMinor - Reference("ammo_he_105") + 100L,
+                TacSimEconomyParsers.BuildGroundMunitionsRefitAdvisor(ammo).LineTankFullLoadMarketMinor, "B-041");
+        }
+
+        [Test]
+        public void OneCheapListingDoesNotPriceTheStoresOfAPassageOrTheCarbonOfAFittingsRun()
+        {
+            var stores = Trade(listings: Listing(1, "ask", "provisions", 1, 100L) + "," + Listing(2, "ask", "provisions", 90, 1000L));
+            Assert.AreEqual(100L + 11L * 1000L, TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(stores).LocalTraveler.ProvisionsCostMinor, "B-041");
+            var fare = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(stores).LocalTraveler;
+            Assert.AreEqual(100L + (fare.EstTripDays - 1) * 1000L, fare.ExtraProvisionsCostMinor, "B-041");
+            var crew = new[] { new ParsedActiveCrewCard(), new ParsedActiveCrewCard() };
+            Assert.AreEqual(100L + 2L * 1000L, TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(crew, null, stores).DailyProvisionsCostMinor, "B-041");
+
+            // 25 t of metals make 20 t of alloys, and those take 4 t of carbon ore.
+            var run = TacSimEconomyParsers.BuildOreHaulPipelinePlan(Trade(hold: Lot("metals", 25), listings: string.Join(",",
+                Listing(1, "ask", "carbon_ore", 1, 100L), Listing(2, "ask", "carbon_ore", 90, 5000L), Listing(3, "bid", "industrial_parts", 100, 48000L))));
+            Assert.AreEqual(20L * 48000L - 100L - 3L * 5000L, run.Single(row => row.Id == "metals_fittings_chain").Stage2ValueMinor, "B-041");
+        }
+
+        [Test]
+        public void OneCheapListingDoesNotCoverTheShortfallOfAnOrder()
+        {
+            string here = AskAt("ceres", 100L, 1).Replace("false", "true");
+            SupplyChainBottleneckPlan Card(string listings, string quotes)
+            {
+                var trade = Trade(listings: listings, bulletins: $@"""structural_alloys"": [{quotes}]").Charted();
+                return TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(trade, TacSimEconomyParsers.ParseIndustryOrderLines(
+                    new[] { "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys." }, out _));
+            }
+            string tonne = Listing(1, "ask", "structural_alloys", 1, 100L);
+            string both = here + "," + AskAt("stickney", 45000L, 900);
+            var beside = Card(tonne + "," + Listing(2, "ask", "structural_alloys", 7000, 45000L), both);
+            Assert.AreEqual(100L + 4L * 45000L, beside.TotalLocalProcurementMinor, "B-041");
+            // The first order is for the tonne at 1 cr, and the cost above counts it.
+            Assert.AreEqual(("buy_local", "Buy 5t Local", "+market/buy structural_alloys 1"),
+                (beside.Materials[0].CoverageStatus, beside.Materials[0].CoverageLabel, beside.Materials[0].ActionCommand), "B-041");
+            var alone = Card(tonne, both);
+            Assert.AreEqual((100L, "source_remote", "1t Local, Rest @ stickney", 1, "+ship/plan stickney"), (
+                alone.TotalLocalProcurementMinor, alone.Materials[0].CoverageStatus, alone.Materials[0].CoverageLabel,
+                alone.Materials[0].LocalFillQty, alone.Materials[0].ActionCommand), "B-041");
+            // The port here is no place to sail to.
+            Assert.AreEqual("1t Local, Check Depth", Card(tonne, here).Materials[0].CoverageLabel, "B-041");
+        }
+
         [Test]
         public void OneCheapListingDoesNotPriceADaysTradeOrFillTheTank()
         {

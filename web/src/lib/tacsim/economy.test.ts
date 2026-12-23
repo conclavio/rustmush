@@ -5803,16 +5803,16 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(plants.topPerWuRecipeId).toBe("plant_light");
 
     const light = plants.rows.find((r) => r.recipeId === "plant_light")!;
-    expect(light.bomCostMinor).toBe(44_500); // 400 + 45 = 445cr
+    expect(light.bomCostMinor).toBe(45_000); // 400 + 50 = 450cr
     expect(light.sellableQty).toBe(4); // the port buys 4 of the 5
     expect(light.batchBuybackMinor).toBe(1_200_000); // 4 * 3,000cr = 12,000cr
-    expect(light.batchOverInputsMinor).toBe(1_155_500); // 11,555cr before the works fee
-    expect(light.overInputsPerWuMinor).toBe(19_258); // ~192.58cr/WU
+    expect(light.batchOverInputsMinor).toBe(1_155_000); // 11,550cr before the works fee
+    expect(light.overInputsPerWuMinor).toBe(19_250); // 192.50cr/WU
 
     const hauler = plants.rows.find((r) => r.recipeId === "plant_hauler")!;
-    expect(hauler.bomCostMinor).toBe(1_329_000); // 25*40k + 8*40k + 2*4.5k = 13,290cr
-    expect(hauler.batchOverInputsMinor).toBe(471_000); // 18,000 - 13,290 = 4,710cr before the works fee
-    expect(hauler.overInputsPerWuMinor).toBe(981); // ~9.81cr/WU
+    expect(hauler.bomCostMinor).toBe(1_330_000); // 25*40k + 8*40k + 2*5k = 13,300cr
+    expect(hauler.batchOverInputsMinor).toBe(470_000); // 18,000 - 13,300 = 4,700cr before the works fee
+    expect(hauler.overInputsPerWuMinor).toBe(979); // ~9.79cr/WU
     expect(plants.quoteTopPlantCommand).toBe("+works/quote plant_light");
     expect(plants.quoteVehiclePlantCommand).toBe("+works/quote plant_vehicle");
     expect(plants.checkBayCommand).toBe("+bay ship");

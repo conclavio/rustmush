@@ -13775,32 +13775,6 @@ function bestSaleForGood(
   return best;
 }
 
-function lowestLocalAskForGood(
-  trade: TradeAnalyzerSnapshotLike | null | undefined,
-  goodSlug: string,
-): number | null {
-  const target = normalizeGoodSlug(goodSlug);
-  let lowest = Number.POSITIVE_INFINITY;
-  for (const ask of trade?.asks ?? []) {
-    if (normalizeGoodSlug(ask.goodId) !== target) continue;
-    if (ask.quantity > 0 && ask.unitPriceMinor > 0 && ask.unitPriceMinor < lowest) {
-      lowest = ask.unitPriceMinor;
-    }
-  }
-  const byGood = trade?.marketBulletins?.byGood;
-  if (byGood) {
-    for (const [k, quotes] of Object.entries(byGood)) {
-      if (normalizeGoodSlug(k) !== target) continue;
-      for (const q of quotes ?? []) {
-        if (q.isCurrentPort && q.bestAskMinor !== null && q.bestAskMinor > 0 && q.bestAskMinor < lowest) {
-          lowest = q.bestAskMinor;
-        }
-      }
-    }
-  }
-  return Number.isFinite(lowest) ? lowest : null;
-}
-
 export function formatMinorCreditsCompact(minor: number): string {
   const sign = minor < 0 ? "-" : "";
   const abs = Math.abs(minor);
@@ -13832,9 +13806,9 @@ export function analyzeRefiningMargins(
       if (rawBid) sellRawTotal += rawBid.valueMinor;
       else hasAllRawBids = false;
 
-      const askUnit = lowestLocalAskForGood(trade, ing.good);
-      if (askUnit !== null) buyInputTotal += askUnit * ing.qty;
-      else hasAllAsks = false;
+      const buy = priceFromBook(asksHere(trade, ing.good), ing.qty);
+      buyInputTotal += buy.totalMinor;
+      if (buy.filledQty < ing.qty) hasAllAsks = false;
     }
 
     if (!Number.isFinite(stowedBatches)) stowedBatches = 0;
@@ -14492,11 +14466,9 @@ export function buildOreHaulPipelinePlan(
           auxVolumeLiters = auxNeeded * unitVolumeLiters(spec.stage2.auxGood);
           const stowedAux = stowed.get(spec.stage2.auxGood) ?? 0;
           stage2AuxInputNote = `+ ${auxNeeded} ${spec.stage2.auxGood} (${Math.min(stowedAux, auxNeeded)}/${auxNeeded} stowed)`;
-          const auxAsk = lowestLocalAskForGood(trade, spec.stage2.auxGood);
-          const auxBid = bestSaleForGood(trade, spec.stage2.auxGood, auxNeeded);
-          const auxUnit = auxAsk ?? auxBid?.unitMinor ?? null;
-          if (auxUnit !== null) auxCostMinor = auxUnit * auxNeeded;
-          else auxPriceKnown = false;
+          const auxCost = costOfNeed(trade, spec.stage2.auxGood, auxNeeded);
+          auxCostMinor = auxCost ?? 0;
+          auxPriceKnown = auxCost !== null;
         }
 
         const s2OutBid = bestSaleForGood(trade, spec.stage2.outGood, stage2OutputQty);
@@ -14620,7 +14592,6 @@ export interface RecipeProcurementIngredient {
   stowedQty: number;
   shortfallQty: number;
   bestAskListingId: number | null;
-  bestAskUnitMinor: number | null;
   localAvailableQty: number;
   fullySuppliedLocally: boolean;
   estimatedBuyCostMinor: number | null;
@@ -14701,32 +14672,10 @@ export function buildRecipeProcurementPlan(
     let localAvailableQty = 0;
     for (const a of matchingAsks) localAvailableQty += Math.max(0, Math.trunc(a.quantity));
     const bestAsk = matchingAsks[0] ?? null;
-    const fallbackAskUnit = bestAsk ? bestAsk.unitPriceMinor : lowestLocalAskForGood(trade, ing.goodId);
     const fullySuppliedLocally = shortfallQty === 0 || localAvailableQty >= shortfallQty;
     if (!fullySuppliedLocally) allLocallyBuyable = false;
 
-    let estimatedBuyCostMinor: number | null = 0;
-    if (shortfallQty > 0) {
-      if (matchingAsks.length > 0) {
-        let remaining = shortfallQty;
-        let cost = 0;
-        for (const ask of matchingAsks) {
-          const take = Math.min(remaining, Math.max(0, Math.trunc(ask.quantity)));
-          cost += take * ask.unitPriceMinor;
-          remaining -= take;
-          if (remaining <= 0) break;
-        }
-        if (remaining > 0 && bestAsk) {
-          cost += remaining * bestAsk.unitPriceMinor;
-        }
-        estimatedBuyCostMinor = cost;
-      } else if (fallbackAskUnit !== null) {
-        estimatedBuyCostMinor = fallbackAskUnit * shortfallQty;
-      } else {
-        estimatedBuyCostMinor = null;
-      }
-    }
-
+    const estimatedBuyCostMinor = costOfNeed(trade, ing.goodId, shortfallQty);
     if (estimatedBuyCostMinor === null) shortfallCostKnown = false;
     else shortfallCostSum += estimatedBuyCostMinor;
 
@@ -14744,7 +14693,6 @@ export function buildRecipeProcurementPlan(
       stowedQty,
       shortfallQty,
       bestAskListingId,
-      bestAskUnitMinor: fallbackAskUnit,
       localAvailableQty,
       fullySuppliedLocally,
       estimatedBuyCostMinor,
@@ -14890,7 +14838,6 @@ export interface CoopBuyoutForecast {
   buyoutCommand: string | null;
 }
 
-const DEFAULT_PROVISIONS_UNIT_MINOR = 1_000; // 10cr/crew_day reference from goods.json
 
 function clampLegQuantity(
   goodSlug: string,
@@ -16236,7 +16183,6 @@ export interface IndustryQueueMaterialShortfall {
   stowedQty: number;
   netShortfallQty: number;
   bestAskListingId: number | null;
-  bestAskUnitMinor: number | null;
   localAvailableQty: number;
   estimatedBuyCostMinor: number | null;
   quoteQty: number;
@@ -16391,28 +16337,7 @@ export function buildIndustryQueueTracker(
     for (const a of matchingAsks) localAvailableQty += Math.max(0, Math.trunc(a.quantity));
     const bestAsk = matchingAsks[0] ?? null;
     const bestAskListingId = bestAsk?.listingId && bestAsk.listingId > 0 ? bestAsk.listingId : null;
-    const bestAskUnitMinor = bestAsk ? bestAsk.unitPriceMinor : lowestLocalAskForGood(trade, slug);
-
-    let estimatedBuyCostMinor: number | null = 0;
-    if (netShortfallQty > 0) {
-      if (matchingAsks.length > 0) {
-        let rem = netShortfallQty;
-        let sum = 0;
-        for (const a of matchingAsks) {
-          const take = Math.min(rem, Math.max(0, Math.trunc(a.quantity)));
-          sum += take * a.unitPriceMinor;
-          rem -= take;
-          if (rem <= 0) break;
-        }
-        if (rem > 0 && bestAsk) sum += rem * bestAsk.unitPriceMinor;
-        estimatedBuyCostMinor = sum;
-      } else if (bestAskUnitMinor !== null) {
-        estimatedBuyCostMinor = bestAskUnitMinor * netShortfallQty;
-      } else {
-        estimatedBuyCostMinor = null;
-      }
-    }
-
+    const estimatedBuyCostMinor = costOfNeed(trade, slug, netShortfallQty);
     if (estimatedBuyCostMinor === null) costKnown = false;
     else costSum += estimatedBuyCostMinor;
 
@@ -16427,7 +16352,6 @@ export function buildIndustryQueueTracker(
       stowedQty,
       netShortfallQty,
       bestAskListingId,
-      bestAskUnitMinor,
       localAvailableQty,
       estimatedBuyCostMinor,
       quoteQty,
@@ -17399,9 +17323,6 @@ export function buildSalvagePortfolioAdvisor(
     return b.contestCount - a.contestCount;
   });
 
-  const alloyRefMinor = lowestLocalAskForGood(trade, "structural_alloys") ?? 40_000;
-  const partsRefMinor = lowestLocalAskForGood(trade, "industrial_parts") ?? 40_000;
-
   let affordableDealCount = 0;
   const forSaleDeals: RestoredHullDealRow[] = [];
 
@@ -17413,18 +17334,8 @@ export function buildSalvagePortfolioAdvisor(
     const matchedYard = matchYardRecipeForHullName(h.hullName);
     let estNewBuildMaterialMinor: number | null = null;
     if (matchedYard) {
-      const inputs = parseRecipeInputsSummary(matchedYard.inputsSummary);
-      let matCost = 0;
-      for (const ing of inputs) {
-        const unit =
-          ing.goodId === "structural_alloys"
-            ? alloyRefMinor
-            : ing.goodId === "industrial_parts"
-              ? partsRefMinor
-              : lowestLocalAskForGood(trade, ing.goodId) ?? 40_000;
-        matCost += unit * ing.qtyPerBatch;
-      }
-      estNewBuildMaterialMinor = matCost;
+      const costs = parseRecipeInputsSummary(matchedYard.inputsSummary).map((ing) => costOfNeed(trade, ing.goodId, ing.qtyPerBatch));
+      estNewBuildMaterialMinor = costs.reduce((sum, cost) => (sum === null || cost === null ? null : sum + cost), 0);
     }
 
     forSaleDeals.push({
@@ -18095,8 +18006,7 @@ export function buildCrewPayrollBurnAdvisor(
   }
 
   const totalSoulsAboard = 1 + crew.length + activePassengerCount;
-  const provAskUnit = lowestLocalAskForGood(trade, "provisions") ?? DEFAULT_PROVISIONS_UNIT_MINOR;
-  const dailyProvisionsCostMinor = totalSoulsAboard * provAskUnit;
+  const dailyProvisionsCostMinor = costOfNeed(trade, "provisions", totalSoulsAboard);
   const dailyOperatingBurnMinor = dailyCrewWageMinor + dailyProvisionsCostMinor;
 
   const haveProvisionsDays = Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0));
@@ -19605,12 +19515,9 @@ export interface SupplyChainMaterialRow {
   onHandTotalQty: number;
   shortfallQty: number;
   sources: string[];
-  localAskMinor: number | null;
-  localAskQty: number;
+  /** What the asks here have of the shortfall, and what that costs. */
+  localFillQty: number;
   estLocalFillCostMinor: number | null;
-  cheapestSystemPortId: string | null;
-  cheapestSystemPortName: string | null;
-  cheapestSystemAskMinor: number | null;
   coverageStatus: SupplyChainCoverageStatus;
   coverageLabel: string;
   actionLabel: string | null;
@@ -19703,20 +19610,7 @@ export function buildSupplyChainBottleneckAdvisor(
     lockerMap.set(slug, (lockerMap.get(slug) ?? 0) + Math.trunc(c.qty));
   }
 
-  const localAskMap = new Map<string, { priceMinor: number; qty: number }>();
-  for (const ask of trade?.asks ?? []) {
-    const slug = (ask.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
-    if (!slug || ask.unitPriceMinor <= 0 || ask.quantity <= 0) continue;
-    const prev = localAskMap.get(slug);
-    if (!prev || ask.unitPriceMinor < prev.priceMinor) {
-      localAskMap.set(slug, { priceMinor: ask.unitPriceMinor, qty: Math.trunc(ask.quantity) });
-    } else if (ask.unitPriceMinor === prev.priceMinor) {
-      prev.qty += Math.trunc(ask.quantity);
-    }
-  }
-
   const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
-  const byGood = trade?.marketBulletins?.byGood;
 
   const materials: SupplyChainMaterialRow[] = [];
   let coveredCount = 0;
@@ -19730,25 +19624,12 @@ export function buildSupplyChainBottleneckAdvisor(
     const onHandTotalQty = holdQty + lockerQty;
     const shortfallQty = Math.max(0, req.requiredQty - onHandTotalQty);
 
-    const localAsk = localAskMap.get(slug) ?? null;
-    const localAskMinor = localAsk ? localAsk.priceMinor : null;
-    const localAskQty = localAsk ? localAsk.qty : 0;
-    const estLocalFillCostMinor =
-      shortfallQty > 0 && localAskMinor !== null ? shortfallQty * localAskMinor : null;
-
-    let cheapestSystemPortId: string | null = null;
-    let cheapestSystemPortName: string | null = null;
-    let cheapestSystemAskMinor: number | null = null;
-    const bQuotes = byGood?.[slug] ?? byGood?.[`tacsim:${slug}`] ?? [];
-    for (const q of bQuotes) {
-      const a = typeof q.bestAskMinor === "number" && q.bestAskMinor > 0 ? q.bestAskMinor : null;
-      if (a === null) continue;
-      if (cheapestSystemAskMinor === null || a < cheapestSystemAskMinor) {
-        cheapestSystemAskMinor = a;
-        cheapestSystemPortId = normalizeSpreadPortKey(q.portId, q.portName) || null;
-        cheapestSystemPortName = (q.portName || q.portId || "").trim() || cheapestSystemPortId;
-      }
-    }
+    const localAsks = asksHere(trade, slug);
+    const { filledQty: localFillQty, totalMinor: localFillMinor } = priceFromBook(localAsks, shortfallQty);
+    const estLocalFillCostMinor = localFillQty > 0 ? localFillMinor : null;
+    // The rest comes from the cheapest other port that has it all, else from the cheapest.
+    const others = otherPortsSelling(trade, slug).filter((q) => CORRIDOR_VENUE_WORD_SET.has(q.portId));
+    const source = others.find((q) => q.qty >= shortfallQty - localFillQty) ?? others[0] ?? null;
 
     let coverageStatus: SupplyChainCoverageStatus;
     let coverageLabel: string;
@@ -19774,24 +19655,27 @@ export function buildSupplyChainBottleneckAdvisor(
         actionLabel = "Check Locker";
         actionCommand = "+locker";
       }
-    } else if (localAskMinor !== null && localAskQty >= shortfallQty) {
+    } else if (localFillQty >= shortfallQty) {
       coverageStatus = "buy_local";
       coverageLabel = `Buy ${shortfallQty}t Local`;
       shortfallMaterialCount += 1;
-      totalLocalProcurementMinor += estLocalFillCostMinor ?? 0;
-      actionLabel = `Quote ${shortfallQty}t`;
-      actionCommand = `+market/buy ${slug} ${shortfallQty}`;
-    } else if (cheapestSystemPortId && CORRIDOR_VENUE_WORD_SET.has(cheapestSystemPortId)) {
+      totalLocalProcurementMinor += localFillMinor;
+      // One order takes one seller. The first is for the cheapest listing, so that the cost above holds.
+      const firstQty = Math.min(shortfallQty, localAsks[0]!.qty);
+      actionLabel = `Quote ${firstQty}t`;
+      actionCommand = trade?.venueId ? `+market/buy ${slug} ${firstQty}` : null;
+    } else if (source) {
       coverageStatus = "source_remote";
-      coverageLabel = `Source @ ${cheapestSystemPortName || cheapestSystemPortId}`;
+      coverageLabel = `${localFillQty > 0 ? `${localFillQty}t Local, Rest` : "Source"} @ ${source.portName}`;
       shortfallMaterialCount += 1;
-      if (estLocalFillCostMinor !== null) totalLocalProcurementMinor += estLocalFillCostMinor;
-      actionLabel = `Plan -> ${cheapestSystemPortName || cheapestSystemPortId}`;
-      actionCommand = planTo(trade, cheapestSystemPortId) || null;
+      totalLocalProcurementMinor += localFillMinor;
+      actionLabel = `Plan -> ${source.portName}`;
+      actionCommand = planTo(trade, source.portId) || null;
     } else {
       coverageStatus = "mine_or_craft";
-      coverageLabel = isRawOre ? "Mine Ore" : "Check Depth";
+      coverageLabel = `${localFillQty > 0 ? `${localFillQty}t Local, ` : ""}${isRawOre ? "Mine Ore" : "Check Depth"}`;
       shortfallMaterialCount += 1;
+      totalLocalProcurementMinor += localFillMinor;
       if (isRawOre) {
         actionLabel = "Scan Deposits";
         actionCommand = "@deposit/list";
@@ -19809,12 +19693,8 @@ export function buildSupplyChainBottleneckAdvisor(
       onHandTotalQty,
       shortfallQty,
       sources: req.sources,
-      localAskMinor,
-      localAskQty,
+      localFillQty,
       estLocalFillCostMinor,
-      cheapestSystemPortId,
-      cheapestSystemPortName,
-      cheapestSystemAskMinor,
       coverageStatus,
       coverageLabel,
       actionLabel,
@@ -19866,7 +19746,7 @@ export function buildSupplyChainBottleneckAdvisor(
     } else {
       status = "procurement_needed";
       statusLabel = `${shortfallMaterialCount} Shortfall(s)`;
-      advisoryNote = `${shortfallMaterialCount} material(s) short across hold + locker${totalLocalProcurementMinor > 0 ? ` (~${formatMinorCreditsCompact(totalLocalProcurementMinor)} to buy locally)` : ""}.`;
+      advisoryNote = `${shortfallMaterialCount} material(s) short across hold + locker${totalLocalProcurementMinor > 0 ? ` (~${formatMinorCreditsCompact(totalLocalProcurementMinor)} to buy what is sold here)` : ""}.`;
     }
   }
 
@@ -21003,10 +20883,17 @@ function asksHere(trade: TradeAnalyzerSnapshotLike | null | undefined, slug: str
     .map((q) => ({ unitMinor: q.bestAskMinor!, qty: q.askQty }));
 }
 
-/** What `qty` units cost, down the asks here, then the other ports' best asks, and past them at the reference price (53a B-041). */
-function costOfNeed(trade: TradeAnalyzerSnapshotLike | null | undefined, slug: PricedGood, qty: number): number {
-  const rest = { unitMinor: GOOD_REF_MINOR[slug], qty: Number.POSITIVE_INFINITY };
-  return priceFromBook([...asksHere(trade, slug), ...otherPortsSelling(trade, slug), rest], qty).totalMinor;
+/**
+ * What `qty` units cost, down the asks here, then the other ports' best asks, and past them at the reference price (53a
+ * B-041). Null when the asks fall short and the good has no reference price.
+ */
+function costOfNeed(trade: TradeAnalyzerSnapshotLike | null | undefined, slug: PricedGood, qty: number): number;
+function costOfNeed(trade: TradeAnalyzerSnapshotLike | null | undefined, slug: string, qty: number): number | null;
+function costOfNeed(trade: TradeAnalyzerSnapshotLike | null | undefined, slug: string, qty: number): number | null {
+  const refMinor = refPriceMinor(slug);
+  const rest = refMinor === null ? [] : [{ unitMinor: refMinor, qty: Number.POSITIVE_INFINITY }];
+  const { filledQty, totalMinor } = priceFromBook([...asksHere(trade, slug), ...otherPortsSelling(trade, slug), ...rest], qty);
+  return filledQty >= qty ? totalMinor : null;
 }
 
 /** What each of `qty` units costs down the cheapest known asks at any port, or null when none is known (53a B-041). */
@@ -23014,10 +22901,12 @@ const WAVE_PQ_SPACE_FIT_SPECS: Readonly<Record<string, SpaceFitOrdnanceSpec>> = 
   },
 };
 
-const SPACE_ORDNANCE_REF_MINOR: Readonly<Record<string, { refMinor: number; batchUnits: number; wu: number; label: string }>> = {
-  pd_box: { refMinor: 25_000, batchUnits: 24, wu: 122, label: "PD Rotary Boxes (500 rds)" },
-  spinal_round: { refMinor: 60_000, batchUnits: 10, wu: 122, label: "Spinal Gun Rounds" },
-  torpedo: { refMinor: 400_000, batchUnits: 2, wu: 168, label: "Strike Torpedoes" },
+type SpaceOrdnanceGood = "pd_box" | "spinal_round" | "torpedo";
+
+const SPACE_ORDNANCE_BATCHES: Readonly<Record<SpaceOrdnanceGood, { batchUnits: number; wu: number; label: string }>> = {
+  pd_box: { batchUnits: 24, wu: 122, label: "PD Rotary Boxes (500 rds)" },
+  spinal_round: { batchUnits: 10, wu: 122, label: "Spinal Gun Rounds" },
+  torpedo: { batchUnits: 2, wu: 168, label: "Strike Torpedoes" },
 };
 
 export interface SpaceOrdnanceLineRow {
@@ -23026,7 +22915,6 @@ export interface SpaceOrdnanceLineRow {
   fullLoadUnits: number;
   stowedUnits: number;
   missingUnits: number;
-  unitAskMinor: number;
   missingBuyCostMinor: number;
   worksBatchUnits: number;
   worksBatchWu: number;
@@ -23076,17 +22964,7 @@ export function buildSpaceOrdnanceReadinessAdvisor(
   const sharedBatchInputMinor =
     costOfNeed(trade, "structural_alloys", 1) + costOfNeed(trade, "carbon_ore", 1) + costOfNeed(trade, "volatiles", 1);
 
-  const resolveOrdnanceAsk = (slug: string): number => {
-    let best: number | null = null;
-    for (const a of trade?.asks ?? []) {
-      if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
-      const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
-      if (s === slug && (best === null || a.unitPriceMinor < best)) best = a.unitPriceMinor;
-    }
-    return best ?? SPACE_ORDNANCE_REF_MINOR[slug]!.refMinor;
-  };
-
-  const reqEntries: { slug: string; fullUnits: number }[] = [
+  const reqEntries: { slug: SpaceOrdnanceGood; fullUnits: number }[] = [
     { slug: "pd_box", fullUnits: fit.fullPdBoxes },
     { slug: "spinal_round", fullUnits: fit.fullSpinalRounds },
     { slug: "torpedo", fullUnits: fit.fullTorpedoes },
@@ -23100,12 +22978,11 @@ export function buildSpaceOrdnanceReadinessAdvisor(
 
   for (const req of reqEntries) {
     if (req.fullUnits <= 0) continue;
-    const meta = SPACE_ORDNANCE_REF_MINOR[req.slug]!;
+    const meta = SPACE_ORDNANCE_BATCHES[req.slug];
     const have = stowed.get(req.slug) ?? 0;
     const missing = Math.max(0, req.fullUnits - have);
-    const unitAsk = resolveOrdnanceAsk(req.slug);
-    const fullCost = req.fullUnits * unitAsk;
-    const missCost = missing * unitAsk;
+    const fullCost = costOfNeed(trade, req.slug, req.fullUnits);
+    const missCost = costOfNeed(trade, req.slug, missing);
 
     fullReloadBuyCostMinor += fullCost;
     missingReloadBuyCostMinor += missCost;
@@ -23118,7 +22995,6 @@ export function buildSpaceOrdnanceReadinessAdvisor(
       fullLoadUnits: req.fullUnits,
       stowedUnits: have,
       missingUnits: missing,
-      unitAskMinor: unitAsk,
       missingBuyCostMinor: missCost,
       worksBatchUnits: meta.batchUnits,
       worksBatchWu: meta.wu,
@@ -24830,7 +24706,6 @@ export interface PassengerBerthEconomicsPlan {
   storesCrewDaysAboard: number;
   requiredTwoSoulDays: number;
   missingProvisionsDays: number;
-  provisionsUnitMinor: number;
   rows: PassengerFareRow[];
   localTraveler: PassengerFareRow | null;
   status: "local_traveler_ready" | "top_up_provisions" | "no_local_traveler";
@@ -24854,16 +24729,8 @@ export function buildPassengerBerthEconomicsAdvisor(
     }
   }
 
-  let provAsk: number | null = null;
-  for (const a of trade?.asks ?? []) {
-    if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
-    const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
-    if (s === "provisions" && (provAsk === null || a.unitPriceMinor < provAsk)) provAsk = a.unitPriceMinor;
-  }
-  const provisionsUnitMinor = provAsk ?? 1_000;
-
   const rows: PassengerFareRow[] = WAVE_PV_CORRIDOR_PASSENGERS.map((p) => {
-    const extraProv = p.estTripDays * provisionsUnitMinor;
+    const extraProv = costOfNeed(trade, "provisions", p.estTripDays);
     return {
       id: p.id,
       name: p.name,
@@ -24908,7 +24775,6 @@ export function buildPassengerBerthEconomicsAdvisor(
     storesCrewDaysAboard,
     requiredTwoSoulDays,
     missingProvisionsDays,
-    provisionsUnitMinor,
     rows,
     localTraveler,
     status,
@@ -25384,7 +25250,6 @@ interface GroundAmmoGoodSpec {
   label: string;
   worksRecipeId: "ap_30" | "ball_762" | "he_105" | "missile";
   batchOutputUnits: number;
-  refMinor: number;
   unitMassKg: number;
   unitVolumeL: number;
 }
@@ -25396,7 +25261,6 @@ const WAVE_PX_GROUND_AMMO_SPECS: readonly GroundAmmoGoodSpec[] = [
     label: "30 mm AP rounds",
     worksRecipeId: "ap_30",
     batchOutputUnits: 500,
-    refMinor: 1_200,
     unitMassKg: 1,
     unitVolumeL: 1,
   },
@@ -25405,7 +25269,6 @@ const WAVE_PX_GROUND_AMMO_SPECS: readonly GroundAmmoGoodSpec[] = [
     label: "7.62 mm ball, boxed",
     worksRecipeId: "ball_762",
     batchOutputUnits: 240,
-    refMinor: 2_500,
     unitMassKg: 3,
     unitVolumeL: 3,
   },
@@ -25414,7 +25277,6 @@ const WAVE_PX_GROUND_AMMO_SPECS: readonly GroundAmmoGoodSpec[] = [
     label: "105 mm HE rounds",
     worksRecipeId: "he_105",
     batchOutputUnits: 40,
-    refMinor: 15_000,
     unitMassKg: 21,
     unitVolumeL: 30,
   },
@@ -25423,7 +25285,6 @@ const WAVE_PX_GROUND_AMMO_SPECS: readonly GroundAmmoGoodSpec[] = [
     label: "Anti-armor missiles",
     worksRecipeId: "missile",
     batchOutputUnits: 4,
-    refMinor: 150_000,
     unitMassKg: 50,
     unitVolumeL: 100,
   },
@@ -25450,7 +25311,6 @@ export interface GroundAmmoCraftRow {
   label: string;
   worksRecipeId: "ap_30" | "ball_762" | "he_105" | "missile";
   batchOutputUnits: number;
-  marketUnitAskMinor: number;
   marketBatchValueMinor: number;
   worksBatchBomMinor: number;
   worksUnitBomMinor: number;
@@ -25501,28 +25361,15 @@ export function buildGroundMunitionsRefitAdvisor(
     if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
   }
 
-  const resolveAskWithFallback = (goodSlug: string, fallbackMinor: number): number => {
-    let best: number | null = null;
-    for (const a of trade?.asks ?? []) {
-      if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
-      const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
-      if (s === goodSlug && (best === null || a.unitPriceMinor < best)) best = a.unitPriceMinor;
-    }
-    return best ?? fallbackMinor;
-  };
-
   // Every ground ammo Works recipe uses 1 structural_alloys + 1 carbon_ore + 1 volatiles (122 WU)
-  const alloysAsk = resolveAskWithFallback("structural_alloys", 40_000);
-  const carbonOreAsk = resolveAskWithFallback("carbon_ore", 5_000);
-  const volatilesAsk = resolveAskWithFallback("volatiles", 10_000);
-  const worksBatchBomMinor = alloysAsk + carbonOreAsk + volatilesAsk;
+  const worksBatchBomMinor =
+    costOfNeed(trade, "structural_alloys", 1) + costOfNeed(trade, "carbon_ore", 1) + costOfNeed(trade, "volatiles", 1);
 
   const ammoBySlug = new Map<string, GroundAmmoCraftRow>();
   let totalStowedGroundAmmoUnits = 0;
 
   const ammoRows: GroundAmmoCraftRow[] = WAVE_PX_GROUND_AMMO_SPECS.map((spec) => {
-    const marketUnitAskMinor = resolveAskWithFallback(spec.goodSlug, spec.refMinor);
-    const marketBatchValueMinor = marketUnitAskMinor * spec.batchOutputUnits;
+    const marketBatchValueMinor = costOfNeed(trade, spec.goodSlug, spec.batchOutputUnits);
     const worksUnitBomMinor = Math.ceil(worksBatchBomMinor / spec.batchOutputUnits);
     const batchSavingsMinor = marketBatchValueMinor - worksBatchBomMinor;
     const stowedUnits = stowed.get(spec.goodSlug) ?? 0;
@@ -25532,7 +25379,6 @@ export function buildGroundMunitionsRefitAdvisor(
       label: spec.label,
       worksRecipeId: spec.worksRecipeId,
       batchOutputUnits: spec.batchOutputUnits,
-      marketUnitAskMinor,
       marketBatchValueMinor,
       worksBatchBomMinor,
       worksUnitBomMinor,
@@ -25556,10 +25402,10 @@ export function buildGroundMunitionsRefitAdvisor(
 
   const chassisRows: GroundChassisMunitionsRow[] = WAVE_PX_GROUND_CHASSIS_LOADS.map((ch) => {
     const fullLoadMarketMinor =
-      ch.ap30Qty * ap30Row.marketUnitAskMinor +
-      ch.ball762Boxes * ballRow.marketUnitAskMinor +
-      ch.he105Qty * he105Row.marketUnitAskMinor +
-      ch.missileQty * missileRow.marketUnitAskMinor;
+      costOfNeed(trade, "ammo_ap_30", ch.ap30Qty) +
+      costOfNeed(trade, "ammo_ball_762", ch.ball762Boxes) +
+      costOfNeed(trade, "ammo_he_105", ch.he105Qty) +
+      costOfNeed(trade, "ammo_missile", ch.missileQty);
     const fullLoadWorksBomMinor =
       ch.ap30Qty * ap30Row.worksUnitBomMinor +
       ch.ball762Boxes * ballRow.worksUnitBomMinor +
@@ -26132,25 +25978,14 @@ export function buildSensorEwRefitAdvisor(
     if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
   }
 
-  const resolveInputAsk = (slug: string, fallback: number): number => {
-    let best: number | null = null;
-    for (const a of trade?.asks ?? []) {
-      if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
-      const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
-      if (s === slug && (best === null || a.unitPriceMinor < best)) best = a.unitPriceMinor;
-    }
-    return best ?? fallback;
-  };
-
-  const stratAsk = resolveInputAsk("strategic_ore", 60_000);
-  const boardsAsk = resolveInputAsk("instrument_boards", 90_000);
-  const partsAsk = resolveInputAsk("industrial_parts", 40_000);
-
   let totalStowedPods = 0;
   let stowedBuybackValueMinor = 0;
 
   const rows: SensorEwPodRow[] = WAVE_PY_SENSOR_EW_PODS.map((p) => {
-    const batchBomMinor = p.strategicOreQty * stratAsk + p.boardsQty * boardsAsk + p.partsQty * partsAsk;
+    const batchBomMinor =
+      costOfNeed(trade, "strategic_ore", p.strategicOreQty) +
+      costOfNeed(trade, "instrument_boards", p.boardsQty) +
+      costOfNeed(trade, "industrial_parts", p.partsQty);
     const unitCraftBomMinor = Math.ceil(batchBomMinor / p.batchOutputUnits);
     const batchBuybackMarginMinor = p.vendorBuybackMinor * p.batchOutputUnits - batchBomMinor;
     const stowedQty = stowed.get(p.partId) ?? 0;
@@ -27646,9 +27481,6 @@ export interface WeaponMountCraftRow {
 }
 
 export interface GroundWeaponMountCraftPlan {
-  alloysAskMinor: number;
-  partsAskMinor: number;
-  boardsAskMinor: number;
   beamArmorMultiplierPct: number;
   beamInternalMultiplierPct: number;
   laserHeatPerShot: number;
@@ -27668,24 +27500,11 @@ export interface GroundWeaponMountCraftPlan {
 export function buildGroundWeaponMountCraftAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): GroundWeaponMountCraftPlan {
-  const resolveAsk = (slug: string, fallback: number): number => {
-    let best: number | null = null;
-    for (const l of trade?.asks ?? []) {
-      if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
-      if (l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase() === slug) {
-        if (best === null || l.unitPriceMinor < best) best = l.unitPriceMinor;
-      }
-    }
-    return best ?? fallback;
-  };
-
-
-  const alloysAskMinor = resolveAsk("structural_alloys", 40_000);
-  const partsAskMinor = resolveAsk("industrial_parts", 40_000);
-  const boardsAskMinor = resolveAsk("instrument_boards", 90_000);
-
   const rows: WeaponMountCraftRow[] = WAVE_QD_WEAPON_MOUNTS.map((m) => {
-    const bomCostMinor = m.alloysQty * alloysAskMinor + m.partsQty * partsAskMinor + m.boardsQty * boardsAskMinor;
+    const bomCostMinor =
+      costOfNeed(trade, "structural_alloys", m.alloysQty) +
+      costOfNeed(trade, "industrial_parts", m.partsQty) +
+      costOfNeed(trade, "instrument_boards", m.boardsQty);
     const sale = portPartSale(trade, m.partId, m.vendorBuybackMinor, m.outputQty);
     const { buybackUnitMinor, sellableQty, batchBuybackMinor } = sale;
     const batchOverInputsMinor = batchBuybackMinor - bomCostMinor;
@@ -27715,9 +27534,6 @@ export function buildGroundWeaponMountCraftAdvisor(
   const bestNet = rows.reduce((a, b) => (b.batchOverInputsMinor > a.batchOverInputsMinor ? b : a), rows[0]!);
 
   return {
-    alloysAskMinor,
-    partsAskMinor,
-    boardsAskMinor,
     beamArmorMultiplierPct: 20,
     beamInternalMultiplierPct: 100,
     laserHeatPerShot: 20,
@@ -27946,8 +27762,6 @@ export interface RelayNetworkNodeRow {
 export interface TwoStageRelayChainPlan {
   localPortId: string;
   atLunaFoundry: boolean;
-  alloysAskMinor: number;
-  boardsAskMinor: number;
   stage1BlankWorkUnits: number;
   stage1BlankBomMinor: number;
   stage1StowageRestriction: string;
@@ -27976,25 +27790,11 @@ export function buildTwoStageRelayChainPlanner(
   const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
   const atLunaFoundry = localPortId === "luna";
 
-  const resolveAsk = (slug: string, fallback: number): number => {
-    let best: number | null = null;
-    for (const l of trade?.asks ?? []) {
-      if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
-      if (l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase() === slug) {
-        if (best === null || l.unitPriceMinor < best) best = l.unitPriceMinor;
-      }
-    }
-    return best ?? fallback;
-  };
-
-  const alloysAskMinor = resolveAsk("structural_alloys", 40_000);
-  const boardsAskMinor = resolveAsk("instrument_boards", 90_000);
-
   // Stage 1: relay_blank = 2 structural_alloys + 1 instrument_boards (48 WU, stow.kit — non-haulable!)
-  const stage1BlankBomMinor = 2 * alloysAskMinor + 1 * boardsAskMinor;
-  // Stage 2: private_pair = 1 relay_blank + 2 instrument_boards (120 WU)
-  const stage2AdditionalBomMinor = 2 * boardsAskMinor;
-  const totalChainBomMinor = stage1BlankBomMinor + stage2AdditionalBomMinor; // 2 alloys + 3 boards = 3,500cr
+  const stage1BlankBomMinor = costOfNeed(trade, "structural_alloys", 2) + costOfNeed(trade, "instrument_boards", 1);
+  // Stage 2: private_pair = 1 relay_blank + 2 instrument_boards (120 WU), bought after the first
+  const totalChainBomMinor = costOfNeed(trade, "structural_alloys", 2) + costOfNeed(trade, "instrument_boards", 3);
+  const stage2AdditionalBomMinor = totalChainBomMinor - stage1BlankBomMinor;
   const totalChainWorkUnits = 48 + 120; // 168 WU = 7.0d IC
 
   const retailStandardDayMinor = 2_500;
@@ -28012,8 +27812,6 @@ export function buildTwoStageRelayChainPlanner(
   return {
     localPortId,
     atLunaFoundry,
-    alloysAskMinor,
-    boardsAskMinor,
     stage1BlankWorkUnits: 48,
     stage1BlankBomMinor,
     stage1StowageRestriction: "stow.kit (1,200 kg / 1,500 L) — no ship hold carries relay blanks; fabricate both stages at Luna Foundry.",
@@ -28136,9 +27934,6 @@ export interface PowerPlantWorksRow {
 }
 
 export interface PowerPlantWorksEconomicsPlan {
-  alloysAskMinor: number;
-  partsAskMinor: number;
-  carbonOreAskMinor: number;
   nonBuildablePlantCount: number;
   topPerWuRecipeId: string;
   topPerWuMinor: number;
@@ -28153,25 +27948,11 @@ export interface PowerPlantWorksEconomicsPlan {
 export function buildPowerPlantWorksAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): PowerPlantWorksEconomicsPlan {
-  const resolveAsk = (slug: string, fallback: number): number => {
-    let best: number | null = null;
-    for (const l of trade?.asks ?? []) {
-      if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
-      if (l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase() === slug) {
-        if (best === null || l.unitPriceMinor < best) best = l.unitPriceMinor;
-      }
-    }
-    return best ?? fallback;
-  };
-
-
-  const alloysAskMinor = resolveAsk("structural_alloys", 40_000);
-  const partsAskMinor = resolveAsk("industrial_parts", 40_000);
-  const carbonOreAskMinor = resolveAsk("carbon_ore", 4_500);
-
   const rows: PowerPlantWorksRow[] = WAVE_QF_POWER_PLANTS.map((p) => {
     const bomCostMinor =
-      p.alloysQty * alloysAskMinor + p.partsQty * partsAskMinor + p.carbonOreQty * carbonOreAskMinor;
+      costOfNeed(trade, "structural_alloys", p.alloysQty) +
+      costOfNeed(trade, "industrial_parts", p.partsQty) +
+      costOfNeed(trade, "carbon_ore", p.carbonOreQty);
     const sale = portPartSale(trade, p.partId, p.vendorBuybackMinor, p.outputQty);
     const { buybackUnitMinor, sellableQty, batchBuybackMinor } = sale;
     const batchOverInputsMinor = batchBuybackMinor - bomCostMinor;
@@ -28198,9 +27979,6 @@ export function buildPowerPlantWorksAdvisor(
   const haulerRow = rows.find((r) => r.recipeId === "plant_hauler")!;
 
   return {
-    alloysAskMinor,
-    partsAskMinor,
-    carbonOreAskMinor,
     nonBuildablePlantCount: 2, // capital_mk1 (60t), station_mk1 (8t)
     topPerWuRecipeId: bestWu.recipeId,
     topPerWuMinor: bestWu.overInputsPerWuMinor,
@@ -28404,7 +28182,6 @@ export interface CorridorPassengerOpportunityRow {
 
 export interface CorridorPassengerDirectoryPlan {
   localPortId: string;
-  provisionsAskMinor: number;
   directTransitDays: number;
   roundTripOpeningNetMinor: number;
   roundTripMaxNetMinor: number;
@@ -28423,17 +28200,9 @@ export function buildCorridorPassengerDirectoryAdvisor(
 ): CorridorPassengerDirectoryPlan {
   const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
 
-  let provAsk = 1_000; // 10cr/crew-day fallback
-  for (const l of trade?.asks ?? []) {
-    if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
-    if (l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase() === "provisions") {
-      if (l.unitPriceMinor < provAsk) provAsk = l.unitPriceMinor;
-    }
-  }
-
   // The leg is 952,534 s, and the server charges stores for each whole IC day begun (`passage.rs`, `crew_days`).
   const directTransitDays = 12;
-  const provCostMinor = directTransitDays * provAsk;
+  const provCostMinor = costOfNeed(trade, "provisions", directTransitDays);
 
   const travelers: CorridorPassengerOpportunityRow[] = [
     {
@@ -28475,7 +28244,6 @@ export function buildCorridorPassengerDirectoryAdvisor(
 
   return {
     localPortId,
-    provisionsAskMinor: provAsk,
     directTransitDays,
     roundTripOpeningNetMinor,
     roundTripMaxNetMinor,

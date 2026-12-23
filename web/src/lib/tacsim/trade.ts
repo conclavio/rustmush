@@ -4762,35 +4762,36 @@ const WORKS_OUTPUT_REF_SELL: Record<string, { minor: number; port: string }> = {
   instrument_boards: { minor: 85_000, port: "Ceres Freeport" },
 };
 
+/**
+ * The prices for a works input, in the order that a buyer takes them: the asks here, then the other ports' best asks, and
+ * past them, with no limit, the best bid in the bulletins or the reference price (53a B-041).
+ */
+function worksInputLevels(
+  slug: string,
+  trade: Pick<PortTradeSnapshot, "asks" | "marketBulletins"> | null | undefined,
+): PricedUnits[] {
+  const cheapestFirst = (a: PricedUnits, b: PricedUnits): number => a.unitMinor - b.unitMinor;
+  const here = (trade?.asks ?? [])
+    .filter((row) => row?.side === "ask" && row.quantity > 0 && row.unitPriceMinor > 0)
+    .filter((row) => (canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName)) === slug)
+    .map((row) => ({ unitMinor: row.unitPriceMinor, qty: row.quantity }))
+    .sort(cheapestFirst);
+  const quotes =
+    trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`] ?? [];
+  const posted = quotes
+    .filter((q) => (q?.bestAskMinor ?? 0) > 0 && q.askQty > 0 && !(q.isCurrentPort && here.length > 0))
+    .map((q) => ({ unitMinor: q.bestAskMinor!, qty: q.askQty }))
+    .sort(cheapestFirst);
+  const bestBid = Math.max(0, ...quotes.filter((q) => q && q.bidQty > 0).map((q) => q.bestBidMinor ?? 0));
+  const rest = { unitMinor: bestBid || (WORKS_INPUT_REF_MINOR[slug] ?? 0), qty: Number.POSITIVE_INFINITY };
+  return [...here, ...posted, rest];
+}
+
 function resolveWorksInputUnitMinor(
   slug: string,
   trade: Pick<PortTradeSnapshot, "asks" | "marketBulletins"> | null | undefined,
 ): number {
-  let bestAsk = 0;
-  for (const row of trade?.asks ?? []) {
-    if (!row || row.side !== "ask" || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
-    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
-    if (g === slug && (bestAsk === 0 || row.unitPriceMinor < bestAsk)) {
-      bestAsk = row.unitPriceMinor;
-    }
-  }
-  if (bestAsk > 0) return bestAsk;
-
-  const quotes =
-    trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
-  let bestBid = 0;
-  for (const q of quotes ?? []) {
-    if (!q) continue;
-    if (q.bestAskMinor !== null && q.bestAskMinor > 0 && q.askQty > 0) {
-      if (bestAsk === 0 || q.bestAskMinor < bestAsk) bestAsk = q.bestAskMinor;
-    }
-    if (q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
-      if (q.bestBidMinor > bestBid) bestBid = q.bestBidMinor;
-    }
-  }
-  if (bestAsk > 0) return bestAsk;
-  if (bestBid > 0) return bestBid;
-  return WORKS_INPUT_REF_MINOR[slug] ?? 0;
+  return worksInputLevels(slug, trade)[0]!.unitMinor;
 }
 
 /** The bid that pays the most for `qty` units of `slug`: a port's in the bulletin, else one here. */
@@ -4855,12 +4856,11 @@ export function evaluateWorksRecipeMargin(
     heldBySlug.set(slug, (heldBySlug.get(slug) ?? 0) + line.qty);
   }
 
-  let inputValueMinor = 0;
+  const inputs: Array<{ slug: string; qty: number }> = [];
   let allReady = Boolean(stowage);
   let anyInHold = false;
   let minBatches = Number.POSITIVE_INFINITY;
   let firstShortfall: string | null = null;
-  let parsedInputs = 0;
 
   for (const p of parts) {
     const m = p.match(/^(\d+)\s+([a-z0-9_]+)$/i);
@@ -4868,8 +4868,7 @@ export function evaluateWorksRecipeMargin(
     const qty = Number(m[1]);
     const slug = canonicalCargoGoodSlug(m[2]!) || m[2]!.toLowerCase();
     if (!Number.isFinite(qty) || qty <= 0 || !slug) continue;
-    parsedInputs++;
-    inputValueMinor += qty * resolveWorksInputUnitMinor(slug, trade);
+    inputs.push({ slug, qty });
     const held = heldBySlug.get(slug) ?? 0;
     if (held > 0) anyInHold = true;
     const batchesForInput = Math.max(0, Math.floor(held / qty));
@@ -4881,9 +4880,12 @@ export function evaluateWorksRecipeMargin(
       }
     }
   }
-  if (parsedInputs === 0) return null;
+  if (inputs.length === 0) return null;
   const maxCraftableBatches =
     stowage && Number.isFinite(minBatches) ? Math.min(100, Math.max(0, Math.floor(minBatches))) : 0;
+  const inputsFor = (batches: number): number =>
+    inputs.reduce((sum, { slug, qty }) => sum + priceFromBook(worksInputLevels(slug, trade), qty * batches).totalMinor, 0);
+  const inputValueMinor = inputsFor(1);
 
   let outputValueMinor = 0;
   let maxBatchOutputValueMinor = 0;
@@ -4920,7 +4922,7 @@ export function evaluateWorksRecipeMargin(
     holdProgressText: allReady ? "Inputs Ready" : firstShortfall,
     maxCraftableBatches,
     maxBatchValueAddMinor: hasOutputValuation
-      ? maxBatchOutputValueMinor - inputValueMinor * maxCraftableBatches
+      ? maxBatchOutputValueMinor - inputsFor(maxCraftableBatches)
       : 0,
     maxBatchOutputValueMinor,
   };
