@@ -117,22 +117,107 @@ describe("CL.8: the bridge", () => {
       tacsim.spaceGuidanceMode,
       tacsim.spaceAutopilotDest,
       tacsim.spaceTowTarget,
+      tacsim.spaceTowContact,
       tacsim.spaceClampedDerelict,
     ];
     const fight = sample("space_cockpit.json");
-    const hulk = { hull_id: "#42", name: "Drifter" };
+    const hulk = { hull_id: "#42", name: "Drifter", contact_id: "picket.14.1" };
     tacsim.observeSpaceCockpit({ ...fight, tow: hulk, clamp: hulk });
-    expect(bridge()).toEqual(["bubble", "tactical", true, null, null, "#42", "#42"]);
+    expect(bridge()).toEqual(["bubble", "tactical", true, null, null, "#42", "picket.14.1", "picket.14.1"]);
     tacsim.observeSpaceCockpit(sample("space_cluster_cockpit.json"));
-    expect(bridge()).toEqual(["cluster", "command", false, null, null, null, null]);
+    expect(bridge()).toEqual(["cluster", "command", false, null, null, null, null, null]);
     tacsim.observeSpaceCockpit({
       ...fight,
       mode: "free_flight",
       bridge: { seat: "helm", assigned: true, guidance: "intercept", autopilot: "Ceres Halo (ceres_halo)" },
     });
-    expect(bridge()).toEqual(["free_flight", "helm", true, "intercept", "Ceres Halo (ceres_halo)", null, null]);
+    expect(bridge()).toEqual(["free_flight", "helm", true, "intercept", "Ceres Halo (ceres_halo)", null, null, null]);
     tacsim.observeSpaceCockpit({ active: false });
-    expect(bridge()).toEqual([null, null, false, null, null, null, null]);
+    expect(bridge()).toEqual([null, null, false, null, null, null, null, null]);
+  });
+
+  // The server refuses each of these orders at a station without the channel (`NO_BRIDGE_STATION`).
+  it("gives the palette, the keys and the contacts only the orders of the station", async () => {
+    const app = helmApp();
+    app.tacsim.ambient = { ...app.tacsim.ambient, docked: false };
+    const contact = (id: string, kind: string, relation: string, x_km: number) => ({ id, label: id, kind, relation, x_km, y_km: 0, z_km: 0 });
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, ax_mps2: 9 },
+        contact("raider.14.1", "ship", "hostile", 20),
+        contact("raider.14.2", "ship", "hostile", 10),
+        contact("picket.14.1", "derelict", "neutral", 1),
+        contact("A", "rock", "neutral", 2),
+      ],
+    };
+    const hulk = { hull_id: "#42", name: "Drifter", contact_id: "picket.14.1" };
+    const sit = (seat: string | null) =>
+      app.tacsim.observeSpaceCockpit({
+        mode: "bubble",
+        bridge: seat && { seat, assigned: true, guidance: null, autopilot: null },
+        hull_pct: 90,
+        delta_v_mps: 500,
+        speed_mps: 120,
+        prograde_bearing_deg: 90,
+        prograde_pitch_deg: 0,
+        thrust_permille: 500,
+        emcon: "combat",
+        pdc_mode: "AUTO",
+        tow: hulk,
+        clamp: hulk,
+        fire: {
+          lock_id: "raider.14.1",
+          lock: { id: "raider.14.1", label: "Raider", range_m: 20_000, facet: "front" },
+          mounts: [{ id: "laser", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
+        },
+      });
+    const verbs = (lines: string[]) => [...new Set(lines.map((line) => line.split(" ")[0]!))].sort();
+    const palette = () =>
+      verbs(
+        ["+helm/", "+tac/"].flatMap((family) => {
+          app.paletteQuery(`/${family}`);
+          return app.paletteEntries.map((e) => e.insert).filter((line) => line.startsWith(family));
+        }),
+      );
+    const keys = () =>
+      verbs(
+        [" ", "r", "p", "k", "x", "u", "b", "o", "y", "g"].flatMap(
+          (key) =>
+            resolveSpaceBridgeHotkey(key, app.tacsim.spaceFire, 1, null, false, false, null, app.tacsim.spaceBridgeSeat)
+              ?.commands ?? [],
+        ),
+      );
+    const move = ["+helm/approach", "+helm/decouple", "+helm/heading", "+helm/thrust"];
+    const orders = {
+      none: { palette: ["+helm/station"], keys: [] },
+      helm: { palette: [...move, "+helm/station", "+helm/tow"].sort(), keys: move },
+      ew: {
+        palette: ["+helm/emcon", "+helm/station", "+tac/lock", "+tac/scan"],
+        keys: ["+helm/emcon", "+tac/scan"],
+      },
+      tactical: {
+        palette: ["+helm/emcon", "+helm/station", "+tac/beam", "+tac/lock", "+tac/pdc", "+tac/railgun", "+tac/scan", "+tac/torp"],
+        keys: ["+helm/emcon", "+tac/beam", "+tac/pdc", "+tac/scan"],
+      },
+    };
+    sit("command");
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+    if (!screen.queryByRole("button", { name: /^Yaw \+15°/ })) {
+      await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
+      await tick();
+    }
+    const live = (name: RegExp) => !(screen.getByRole("button", { name }) as HTMLButtonElement).disabled;
+    for (const [seat, want] of Object.entries(orders)) {
+      sit(seat === "none" ? null : seat);
+      await tick();
+      expect({ palette: palette(), keys: keys() }, seat).toEqual(want);
+      const [moves, senses] = [seat === "helm", seat === "ew" || seat === "tactical"];
+      expect([live(/^cut burn thrust to zero/), live(/^Yaw \+15°/), live(/^A\b/)], seat).toEqual([moves, moves, moves]);
+      expect([live(/^Lock Hostile/), live(/^picket\.14\.1/)], seat).toEqual([senses, senses]);
+    }
+    deck.unmount();
   });
 });
 

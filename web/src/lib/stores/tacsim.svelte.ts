@@ -753,7 +753,9 @@ export class TacsimPortStore {
   spaceGuidanceMode = $state<string | null>(null);
   /** The derelict on the tow line, as `#42`. */
   spaceTowTarget = $state<string | null>(null);
-  /** The derelict in the collar, which `+helm/tow` needs (B-30). */
+  /** The same derelict's id among the contacts, which is another word; null when none of them is hers. */
+  spaceTowContact = $state<string | null>(null);
+  /** The contact in the collar, by its id. `+helm/tow` takes no other (B-30). */
   spaceClampedDerelict = $state<string | null>(null);
   /** The place the ship flies to by itself. */
   spaceAutopilotDest = $state<string | null>(null);
@@ -1012,6 +1014,7 @@ export class TacsimPortStore {
     this.spaceFlightMode = null;
     this.spaceGuidanceMode = null;
     this.spaceTowTarget = null;
+    this.spaceTowContact = null;
     this.spaceClampedDerelict = null;
     this.spaceAutopilotDest = null;
     this.spaceBridgeSeat = null;
@@ -2122,8 +2125,10 @@ export class TacsimPortStore {
     this.spaceSeatAssigned = bridge?.["assigned"] === true;
     this.spaceGuidanceMode = word(bridge?.["guidance"]);
     this.spaceAutopilotDest = word(bridge?.["autopilot"]);
-    this.spaceTowTarget = word(asObj(frame?.["tow"])?.["hull_id"]);
-    this.spaceClampedDerelict = word(asObj(frame?.["clamp"])?.["hull_id"]);
+    const tow = asObj(frame?.["tow"]);
+    this.spaceTowTarget = word(tow?.["hull_id"]);
+    this.spaceTowContact = word(tow?.["contact_id"]);
+    this.spaceClampedDerelict = word(asObj(frame?.["clamp"])?.["contact_id"]);
   }
 
   observeContentFeed(data: unknown): void {

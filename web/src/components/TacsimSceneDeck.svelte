@@ -92,7 +92,6 @@
     isSpaceDockingActive,
     isSpaceHullDisabled,
     nextSpaceEmconPosture,
-    normalizeSpaceHullToken,
     orbitalTargetCommand,
     pickBestBallisticFlightMs,
     pickBestReadySpaceMountId,
@@ -2447,6 +2446,7 @@
         lockedOrbitalNonThreat,
         dockingActive,
         orbitalCollar,
+        app.tacsim.spaceBridgeSeat,
       );
       if (action && action.commands.length > 0) {
         ev.preventDefault();
@@ -3583,15 +3583,8 @@
               {@const derelictLocked =
                 (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").toLowerCase() ===
                 nearestDerelictOrbital.id.toLowerCase()}
-              {@const derelictNorm = normalizeSpaceHullToken(nearestDerelictOrbital.id)}
-              {@const derelictTowed =
-                Boolean(app.tacsim.spaceTowTarget) &&
-                derelictNorm.length > 0 &&
-                normalizeSpaceHullToken(app.tacsim.spaceTowTarget) === derelictNorm}
-              {@const derelictClamped =
-                Boolean(app.tacsim.spaceClampedDerelict) &&
-                derelictNorm.length > 0 &&
-                normalizeSpaceHullToken(app.tacsim.spaceClampedDerelict) === derelictNorm}
+              {@const derelictTowed = app.tacsim.spaceTowContact === nearestDerelictOrbital.id}
+              {@const derelictClamped = app.tacsim.spaceClampedDerelict === nearestDerelictOrbital.id}
               <div class="salvage-opportunity-bar" aria-label="salvageable derelict opportunity">
                 <span
                   >Derelict Adrift: {nearestDerelictOrbital.label}{#if nearestDerelictOrbital.rangeKm !== null}
@@ -3706,7 +3699,8 @@
                       type="button"
                       class="qbtn danger"
                       aria-label="cut thrust to cool ship"
-                      title="+helm/thrust 0"
+                      disabled={!spaceCanMove}
+                      title={spaceCanMove ? "+helm/thrust 0" : "Requires Command or Helm bridge station"}
                       onclick={() => onCmd("+helm/thrust 0")}>Cool (0%)</button
                     >
                   {/if}
@@ -3782,12 +3776,14 @@
                     type="button"
                     class="qbtn"
                     aria-label="cut burn thrust to zero"
-                    disabled={spaceHullWrecked || burnCutIdle}
+                    disabled={spaceHullWrecked || burnCutIdle || !spaceCanMove}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
-                      : burnCutIdle
-                        ? "Throttle already at 0%"
-                        : "+helm/thrust 0"}
+                      : !spaceCanMove
+                        ? "Requires Command or Helm bridge station"
+                        : burnCutIdle
+                          ? "Throttle already at 0%"
+                          : "+helm/thrust 0"}
                     onclick={() => {
                       if (!spaceHullWrecked) {
                         onCmd("+helm/thrust 0");
@@ -4794,45 +4790,53 @@
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceHullWrecked || dockingActive}
+                  disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
                   title={spaceHullWrecked
                     ? "Hull wrecked — attitude thrusters offline"
                     : dockingActive
                       ? "6-DOF docking approach active — abort dock first"
-                      : undefined}
+                      : !spaceCanMove
+                        ? "Requires Command or Helm bridge station"
+                        : undefined}
                   onclick={() => slewSpaceAttitude(-15, 0)}>Yaw -15°</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceHullWrecked || dockingActive}
+                  disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
                   title={spaceHullWrecked
                     ? "Hull wrecked — attitude thrusters offline"
                     : dockingActive
                       ? "6-DOF docking approach active — abort dock first"
-                      : undefined}
+                      : !spaceCanMove
+                        ? "Requires Command or Helm bridge station"
+                        : undefined}
                   onclick={() => slewSpaceAttitude(15, 0)}>Yaw +15°</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceHullWrecked || dockingActive}
+                  disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
                   title={spaceHullWrecked
                     ? "Hull wrecked — attitude thrusters offline"
                     : dockingActive
                       ? "6-DOF docking approach active — abort dock first"
-                      : undefined}
+                      : !spaceCanMove
+                        ? "Requires Command or Helm bridge station"
+                        : undefined}
                   onclick={() => slewSpaceAttitude(0, -10)}>Pitch -10°</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceHullWrecked || dockingActive}
+                  disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
                   title={spaceHullWrecked
                     ? "Hull wrecked — attitude thrusters offline"
                     : dockingActive
                       ? "6-DOF docking approach active — abort dock first"
-                      : undefined}
+                      : !spaceCanMove
+                        ? "Requires Command or Helm bridge station"
+                        : undefined}
                   onclick={() => slewSpaceAttitude(0, 10)}>Pitch +10°</button
                 >
                 <button
@@ -4840,12 +4844,14 @@
                   class="qbtn"
                   class:active={!spaceHullWrecked && !dockingActive && isSpaceAttitudeZero}
                   aria-pressed={!spaceHullWrecked && !dockingActive && isSpaceAttitudeZero}
-                  disabled={spaceHullWrecked || dockingActive}
+                  disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
                   title={spaceHullWrecked
                     ? "Hull wrecked — attitude thrusters offline"
                     : dockingActive
                       ? "6-DOF docking approach active — abort dock first"
-                      : undefined}
+                      : !spaceCanMove
+                        ? "Requires Command or Helm bridge station"
+                        : undefined}
                   onclick={() => slewSpaceAttitude(0, 0, true)}>Zero</button
                 >
               </div>
@@ -4882,11 +4888,7 @@
                   {@const towTarget = lockedOrbitalKnownNonDerelict
                     ? (nearestDerelictOrbital?.id ?? null)
                     : lockTarget}
-                  {@const towClamped =
-                    Boolean(app.tacsim.spaceClampedDerelict) &&
-                    (!towTarget ||
-                      normalizeSpaceHullToken(app.tacsim.spaceClampedDerelict) ===
-                        normalizeSpaceHullToken(towTarget))}
+                  {@const towClamped = app.tacsim.spaceClampedDerelict === towTarget}
                   <button
                     type="button"
                     class="qbtn"
@@ -5032,14 +5034,16 @@
                     class="qbtn danger"
                     class:active={!spaceHullWrecked && nearestHostileLocked}
                     aria-pressed={!spaceHullWrecked && nearestHostileLocked}
-                    disabled={spaceHullWrecked || dockingActive || nearestHostileLocked}
+                    disabled={spaceHullWrecked || dockingActive || nearestHostileLocked || !spaceCanSensors}
                     title={spaceHullWrecked
                       ? "Hull wrecked — sensors offline"
                       : dockingActive
                         ? "6-DOF docking approach active — abort dock first"
-                        : nearestHostileLocked
-                          ? "Already locked on nearest hostile"
-                          : `+tac/lock ${nearestHostileOrbital.id}`}
+                        : !spaceCanSensors
+                          ? "Requires Command, Tactical, or EW bridge station"
+                          : nearestHostileLocked
+                            ? "Already locked on nearest hostile"
+                            : `+tac/lock ${nearestHostileOrbital.id}`}
                     onclick={() => sendTacCmd(`+tac/lock ${nearestHostileOrbital.id}`)}
                     >Lock Hostile ({nearestHostileOrbital.label})</button
                   >
@@ -5070,7 +5074,11 @@
                     class:hostile={ct.isHostile && !ct.isDerelict}
                     class:friendly={ct.isFriendly}
                     class:derelict={ct.isDerelict === true}
-                    disabled={spaceHullWrecked || dockingActive || (ct.isRock && spaceBurnDry) || (!ct.isRock && isLocked)}
+                    disabled={spaceHullWrecked ||
+                      dockingActive ||
+                      !(ct.isRock ? spaceCanMove : spaceCanSensors) ||
+                      (ct.isRock && spaceBurnDry) ||
+                      (!ct.isRock && isLocked)}
                     data-dry-dv={!spaceHullWrecked && ct.isRock && spaceBurnDry ? "true" : undefined}
                     data-in-pdc={!spaceHullWrecked && !dockingActive && inPdc ? "true" : undefined}
                     data-lock-tone={isLocked
@@ -5084,15 +5092,19 @@
                       ? "Hull wrecked — sensors offline"
                       : dockingActive
                         ? "6-DOF docking approach active — abort dock first"
-                        : ct.isRock && spaceBurnDry
-                          ? "Out of propellant (0 m/s dV)"
-                          : !ct.isRock && isLocked
-                            ? `Already locked onto ${ct.label}`
-                            : undefined}
+                        : ct.isRock && !spaceCanMove
+                          ? "Requires Command or Helm bridge station"
+                          : !ct.isRock && !spaceCanSensors
+                            ? "Requires Command, Tactical, or EW bridge station"
+                            : ct.isRock && spaceBurnDry
+                              ? "Out of propellant (0 m/s dV)"
+                              : !ct.isRock && isLocked
+                                ? `Already locked onto ${ct.label}`
+                                : undefined}
                     onclick={() =>
                       sendTacCmd(ct.isRock ? `+helm/approach ${ct.id}` : `+tac/lock ${ct.id}`)}
                   >
-                    <span>{ct.label}{#if ct.isDerelict}{" "}[Derelict]{:else if ct.isFriendly}{" "}[Ally]{/if}{#if ct.isDerelict && Boolean(app.tacsim.spaceTowTarget) && normalizeSpaceHullToken(app.tacsim.spaceTowTarget) === normalizeSpaceHullToken(ct.id) && normalizeSpaceHullToken(ct.id).length > 0}{" "}[Towed]{/if}</span>
+                    <span>{ct.label}{#if ct.isDerelict}{" "}[Derelict]{:else if ct.isFriendly}{" "}[Ally]{/if}{#if app.tacsim.spaceTowContact === ct.id}{" "}[Towed]{/if}</span>
                     {#if ct.rangeKm !== null}
                       <span class="ct-range">{ct.rangeKm} km</span>
                     {/if}

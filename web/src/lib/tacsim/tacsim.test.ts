@@ -10732,7 +10732,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock_id: "#42",
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
-      tow: { hull_id: "#42", name: "Drifter" },
+      tow: { hull_id: "#42", name: "Drifter", contact_id: "#42" },
     });
     await tick();
     const lockDerelictBtn = screen.getByRole("button", { name: "Lock Derelict" });
@@ -11658,7 +11658,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         mounts: [{ id: "laser_gv", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
       },
     });
-    app.tacsim.spaceTowTarget = "hulk_gv";
+    app.tacsim.spaceTowTarget = "#55";
+    app.tacsim.spaceTowContact = "hulk_gv";
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -11723,6 +11724,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       },
     });
     app.tacsim.spaceTowTarget = "#812";
+    app.tacsim.spaceTowContact = "812";
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -12396,10 +12398,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       contacts: [
         { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
         { id: "raider_hq", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
-        { id: "#42", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 8, y_km: 0, z_km: 0 },
+        { id: "picket.14.1", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 8, y_km: 0, z_km: 0 },
       ],
     };
-    const hulk = { hull_id: "#42", name: "Drifter" };
+    // The bubble's word for a hull is not her number, so the frame names both.
+    const hulk = { hull_id: "#42", name: "Drifter", contact_id: "picket.14.1" };
     const feed = (tow: object | null, clamp: object | null): void =>
       app.tacsim.observeSpaceCockpit({
         seated: true,
@@ -12427,6 +12430,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const oppTowBtn = screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement;
     expect(bridgeTowBtn.disabled).toBe(true);
     expect(oppTowBtn.disabled).toBe(true);
+    expect(oppTowBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByLabelText("orbital contact selector").textContent).toContain("Drifter [Derelict] [Towed]");
 
     feed(null, null);
     await tick();
@@ -17124,7 +17129,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "pdc_1", family: "point_defence", state: "ready" },
         ],
       },
-      tow: { hull_id: "#42", name: "Hulk 42" },
+      tow: { hull_id: "#42", name: "Hulk 42", contact_id: "hull.42" },
     });
 
     const onCmd = vi.fn();
@@ -17135,7 +17140,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const stdBtn = screen.getByRole("button", { name: "Standard" }) as HTMLButtonElement;
     expect(stdBtn.getAttribute("aria-pressed")).toBe("true");
 
-    // B-31: `#42` tow matches `hull.42` contact pill and displays [Towed]
+    // B-31: the contact on the tow line shows [Towed]
     const hulkPill = screen.getByRole("button", { name: /Hulk 42/i });
     expect(hulkPill.textContent).toContain("[Towed]");
 

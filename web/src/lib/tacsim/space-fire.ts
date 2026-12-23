@@ -232,17 +232,6 @@ export function isSpaceDockingActive(
 }
 
 /**
- * Review B-31: Normalizes tow/contact hull identifiers (`#42`, `hull.42`, `ship.42`)
- * so server prose refs match holotank contact IDs.
- */
-export function normalizeSpaceHullToken(raw: string | null | undefined): string {
-  return (raw ?? "")
-    .trim()
-    .replace(/^(#|hull\.|ship\.)/i, "")
-    .toLowerCase();
-}
-
-/**
  * Review B-30: Mirrors `BridgeRole::channel_names` in `crates/tacsim/src/space/commands.rs`. The
  * station `none` controls nothing. Before a frame says which one the player holds (`null`/`""`), all are open.
  */
@@ -3324,6 +3313,7 @@ export function resolveSpaceBridgeHotkey(
   lockedIsNonThreat = false,
   dockingActive = false,
   collar?: Pick<OrbitalMiningCollarState, "rockId" | "matched"> | null,
+  seat?: string | null,
 ): SpaceBridgeHotkeyAction | null {
   if (isSpaceHullDisabled(snap)) {
     return null;
@@ -3331,6 +3321,12 @@ export function resolveSpaceBridgeHotkey(
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const dryDv = snap.deltaVMps !== null && snap.deltaVMps <= 0;
   const low = key.toLowerCase();
+  const channel = ["r", "k"].includes(low)
+    ? "sensors"
+    : [" ", "f1", "t", "f2", "f", "f3", "p", "g"].includes(low)
+      ? "fire"
+      : "movement";
+  if (!spaceSeatHasChannel(seat, channel)) return null;
   if (key === " " || low === "f1") {
     if (dockingActive || lockedIsNonThreat || summarizeBeamReadiness(snap.mounts).isBlocked) return null;
     return { commands: [lockId ? `+tac/beam ${lockId}` : "+tac/beam"], isTactical: true };
