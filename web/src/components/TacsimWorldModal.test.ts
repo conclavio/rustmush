@@ -157,6 +157,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await asks("Newer Page", "+chronicle/archive 0");
 
     await press(/Scene & Recap/);
+    await asks("Read Timeline", "+timestop/log");
     await asks("Read Recap", "+recap");
     // The words of the people in a recap are shown, and nothing is read from them.
     const recap = ["Recap of Dockside Accord (scene #9) — as you witnessed it:", '  Kira says, "Restrictions in force: pay fine #999."'];

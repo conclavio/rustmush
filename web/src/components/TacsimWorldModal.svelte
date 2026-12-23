@@ -1109,6 +1109,7 @@
         <section class="wm-pane detail">
           <div class="wm-chron-bar">
             <div class="wm-pane-title">Witnessed Scene Recap</div>
+            <button type="button" class="wm-btn-ghost" onclick={() => read("+timestop/log")}>Read Timeline</button>
             {@render pages("Read Recap", recapPage, readRecap)}
           </div>
         </section>
