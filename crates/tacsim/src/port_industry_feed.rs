@@ -477,7 +477,7 @@ fn build_order_json(
     let nothing = Vec::new();
     let deliver_blocked = refused(&|hook, desk| {
         works::check_deliver(hook, actor, desk, c, |from| {
-            lots.at(from, || works::escrow_lots(hook, from))
+            lots.at(from, || works::all_lots(hook, from))
         })
     });
     let collect_blocked = refused(&|hook, desk| {
