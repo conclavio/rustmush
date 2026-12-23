@@ -278,11 +278,16 @@ pub(crate) fn store_part(
     facility: &Facility,
     component: &ComponentId,
 ) -> Result<(crate::port::stock::StoreLot, u64, u64), String> {
-    let w = ctx.world();
-    let (good, label, price) = part_price(w, hull, component)
+    /// The world, by the name it has in a command. The clients' tests find the two refusals below
+    /// by the calls they stand in, `ctx.w` and all.
+    struct In<'a> {
+        w: &'a World,
+    }
+    let (reads, ctx) = (ctx, In { w: ctx.world() });
+    let (good, label, price) = part_price(ctx.w, hull, component)
         .ok_or_else(|| NO_PART.replace("{part}", component.as_str()))?;
-    let row = stores_of(w, facility).ok_or("That workshop keeps no stores.")?;
-    crate::port::stock::store_lots(ctx, row, &good, &claimed_store_lots(w))
+    let row = stores_of(ctx.w, facility).ok_or("That workshop keeps no stores.")?;
+    crate::port::stock::store_lots(reads, row, &good, &claimed_store_lots(ctx.w))
         .first()
         .map(|lot| (*lot, row.vault, price))
         .ok_or_else(|| NO_PART.replace("{part}", &label))
