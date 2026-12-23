@@ -38,6 +38,14 @@ namespace TacSim.UI
     /// </summary>
     public static class TacSimSemanticDiffModel
     {
+        /// <summary>Every change that a repair would make, for its button to show first. Empty when it makes none.</summary>
+        internal static string ListChanges(JsonNode beforeDoc, JsonNode afterDoc)
+        {
+            var changes = new List<string>();
+            foreach (var change in Compute(beforeDoc, afterDoc, int.MaxValue).Changes) changes.Add(change.Summary);
+            return string.Join("; ", changes);
+        }
+
         public static StudioSemanticDiffReport Compute(JsonNode beforeDoc, JsonNode afterDoc, int maxChanges = 80)
         {
             var report = new StudioSemanticDiffReport();

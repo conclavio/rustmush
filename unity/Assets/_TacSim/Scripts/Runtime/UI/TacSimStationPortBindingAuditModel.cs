@@ -220,6 +220,10 @@ namespace TacSim.UI
             return rep;
         }
 
+        /// <summary>
+        /// Tag the berth gallery as the dock, and join each public port room that no way leads to. A port room that
+        /// the station does not have is the author's to add: no repair here writes a room (Q-53-21 of doc 53).
+        /// </summary>
         public static JsonNode Repair(
             JsonNode doc,
             StationBlueprint blueprint,
@@ -236,13 +240,6 @@ namespace TacSim.UI
             if (entriesObj == null) return doc;
 
             int count = 0;
-            int defaultDeck = blueprint.Decks.Count > 1 ? blueprint.Decks[1].Index : (blueprint.Decks.Count > 0 ? blueprint.Decks[0].Index : 1);
-            int freightDeck = defaultDeck;
-            for (int i = 0; i < blueprint.Decks.Count; i++)
-            {
-                if (blueprint.Decks[i].Index == 0) { freightDeck = 0; break; }
-            }
-
             // The room that the audit measures from: with another one, the finding would stay.
             string anchorRoomId = string.Empty;
             for (int i = 0; i < rep.Roles.Count; i++)
@@ -270,85 +267,9 @@ namespace TacSim.UI
                 entriesObj = cloned["entries"].AsObject();
             }
 
-            void ScaffoldRoom(string roomId, string role, bool isGallery)
-            {
-                if (entriesObj.ContainsKey(roomId)) return;
-                bool isStaff = role == "spine";
-                int deck = (role == "dockmaster" || role == "spine") ? freightDeck : defaultDeck;
-                // Beside the room it opens from, inside the hull. With no free place the finding stays open.
-                var cur = TacSimStationLayoutModel.ParseBlueprint(cloned);
-                var beside = cur.Rooms.Find(r => r.Id == anchorRoomId);
-                bool placed = TacSimStationLayoutModel.FindSpot(
-                    cloned, cur, blueprint.PrimaryStructureId, deck, 25, 20,
-                    beside != null ? Math.Round((double)beside.X1, 2) : 0,
-                    beside != null ? Math.Round((double)beside.Y0, 2) : 0,
-                    out double spotX, out double spotY);
-                if (!placed || TacSimStationLayoutModel.RoomBudgetProblem(cur, 1).Length > 0) return;
-                string label = isGallery ? "Visiting Berth Gallery" : (TitleCase(role) + " Hall");
-
-                var def = JsonNode.NewObject();
-                var defObj = def.AsObject();
-                defObj["name"] = JsonNode.FromString(label);
-                defObj["short_desc"] = JsonNode.FromString($"Station {label.ToLowerInvariant()} serving {rep.MatchedPortVenue}.");
-                defObj["desc"] = JsonNode.FromString($"The {label.ToLowerInvariant()} for {rep.MatchedPortVenue}, fitted with station signage, utility bulkheads, and portside access controls.");
-                defObj["kind"] = JsonNode.FromString("indoor");
-                defObj["site"] = JsonNode.FromString(string.IsNullOrEmpty(blueprint.PrimarySiteId) ? "site.hub" : blueprint.PrimarySiteId);
-
-                var floorArr = JsonNode.NewArray();
-                floorArr.AsArray().Add(JsonNode.FromString(string.IsNullOrEmpty(blueprint.PrimaryStructureId) ? "structure.hub" : blueprint.PrimaryStructureId));
-                floorArr.AsArray().Add(JsonNode.FromLong(deck));
-                var surface = JsonNode.NewObject();
-                surface.AsObject()["floor"] = floorArr;
-                defObj["surface"] = surface;
-
-                var p0 = JsonNode.NewArray();
-                p0.AsArray().Add(JsonNode.FromDouble(spotX));
-                p0.AsArray().Add(JsonNode.FromDouble(spotY));
-                var p1 = JsonNode.NewArray();
-                p1.AsArray().Add(JsonNode.FromDouble(spotX + 25));
-                p1.AsArray().Add(JsonNode.FromDouble(spotY + 20));
-                var rectArr = JsonNode.NewArray();
-                rectArr.AsArray().Add(p0);
-                rectArr.AsArray().Add(p1);
-                var fp = JsonNode.NewObject();
-                fp.AsObject()["rect"] = rectArr;
-                defObj["footprint"] = fp;
-
-                var details = JsonNode.NewObject();
-                details.AsObject()["signage"] = JsonNode.FromString($"Posted port directory plaque for the {label.ToLowerInvariant()}.");
-                defObj["details"] = details;
-
-                if (isGallery)
-                {
-                    var markers = JsonNode.NewArray();
-                    markers.AsArray().Add(JsonNode.FromString("port.dock"));
-                    defObj["markers"] = markers;
-                }
-                if (isStaff) defObj["access"] = JsonNode.FromString("restricted");
-
-                var roomEntry = JsonNode.NewObject();
-                roomEntry.AsObject()["kind"] = JsonNode.FromString("room");
-                roomEntry.AsObject()["def"] = def;
-                entriesObj[roomId] = roomEntry;
-                count++;
-
-                if (string.IsNullOrEmpty(anchorRoomId))
-                {
-                    anchorRoomId = roomId;
-                }
-                else if (anchorRoomId != roomId)
-                {
-                    LinkFromAnchor(roomId, label);
-                }
-            }
-
             if (!string.IsNullOrEmpty(rep.GalleryRoomId))
             {
-                if (!entriesObj.ContainsKey(rep.GalleryRoomId))
-                {
-                    ScaffoldRoom(rep.GalleryRoomId, "gallery", true);
-                }
-                else if (!rep.GalleryHasDockMarker)
+                if (rep.GalleryExists && !rep.GalleryHasDockMarker)
                 {
                     var gDef = entriesObj[rep.GalleryRoomId]["def"].AsObject();
                     if (gDef != null)
@@ -398,11 +319,7 @@ namespace TacSim.UI
             for (int i = 0; i < rep.Roles.Count; i++)
             {
                 var row = rep.Roles[i];
-                if (!row.Exists)
-                {
-                    ScaffoldRoom(row.RoomId, row.Role, row.RoomId == rep.GalleryRoomId);
-                }
-                else if (!row.Reachable && !row.IsStaffOnly && !string.IsNullOrEmpty(anchorRoomId) && !ReachedFromAnchor(row.RoomId))
+                if (row.Exists && !row.Reachable && !row.IsStaffOnly && !string.IsNullOrEmpty(anchorRoomId) && !ReachedFromAnchor(row.RoomId))
                 {
                     LinkFromAnchor(row.RoomId, TitleCase(row.Role));
                     count++;
@@ -679,7 +596,7 @@ namespace TacSim.UI
             };
             if (doc == null || blueprint == null || !before.MatchedPort || !before.NeedsOptimization) return doc;
 
-            // Stage 1: scaffold missing gallery/role rooms, tag dock marker, link unreachable public roles.
+            // Stage 1: tag dock marker, link unreachable public roles.
             var afterBase = Repair(doc, blueprint, catalog, out int baseFixes);
             result.BaseBindingFixes = baseFixes;
             var cloned = baseFixes > 0 ? afterBase.Clone() : doc.Clone();
@@ -689,8 +606,10 @@ namespace TacSim.UI
             var midBp = TacSimStationLayoutModel.ParseBlueprint(cloned);
             var mid = AnalyzeAccessReadiness(midBp, catalog);
 
-            // Stage 2: strip stray port.dock markers from non-gallery rooms.
-            for (int i = 0; i < mid.ExtraDockMarkerRoomIds.Count; i++)
+            // Stage 2: strip stray port.dock markers from non-gallery rooms. While the gallery that the port names
+            // is not here, no marker is stray: it may be the only dock.
+            bool galleryMissing = !string.IsNullOrEmpty(mid.Audit.GalleryRoomId) && !mid.Audit.GalleryExists;
+            for (int i = 0; !galleryMissing && i < mid.ExtraDockMarkerRoomIds.Count; i++)
             {
                 string roomId = mid.ExtraDockMarkerRoomIds[i];
                 if (!entriesObj.TryGetValue(roomId, out var rEntry) || !rEntry["def"].IsObject) continue;

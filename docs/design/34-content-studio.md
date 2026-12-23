@@ -50,11 +50,16 @@
 >   - The repair buttons of one panel keep the same rule. A unit's hit tables, a ship's interior, an arena's roads,
 >     the core prices, the mining tools and the resource codes keep every value that the server takes, and every name
 >     that it does not know. No heal adds a hatch or a road. The gap above is the exception.
->   - Other repair buttons of the panels stay. On the web most show the change first, those of units, ships, hulls
->     and sensors and the pin sync of the dependency graph among them. The buttons for guns, ship fits, space mounts,
->     resolution tables, rounds, cores, plants, stations and sprite sheets still apply at once. So does the pin sync
->     inside `Auto-Fix Ready Issues`. In Unity's component view the first press lists the
->     changes and the second applies them. `Sync Unit` in Unity's look view still applies at once.
+>   - Other repair buttons of the panels stay. On the web each shows its changes first, and the author accepts
+>     them. That is so for units, ships, hulls, sensors, guns, ship fits, space mounts, resolution tables, rounds,
+>     cores, plants, stations, dolls and sprite sheets, and for the pin sync of the dependency graph. Three
+>     buttons for the whole workspace still apply at once: `Auto-Fix Ready Issues`, `Sync Cross-Pack Refs` and
+>     `Reconcile Staged Drift`. In Unity's component view and look view a repair button lists its
+>     changes before a press applies them.
+>   - **No repair of a station writes a room, or the text of one.** It cuts a text that is over the server's
+>     limit. The author writes an empty description, replaces a banned word, and adds the first room of a station
+>     or a room that its port names (`Add Room`). **Gap:** the full heal still puts a stock value in place of a
+>     room's kind, access, floor or size that the server refuses, and it names an exit that has no name.
 > - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. They
 >   show a percentage and counts, with no letter, and no panel or report calls content ready.
 > - **A clone gets fresh entry ids.** The clone tool renames the entry ids, the references to them and the

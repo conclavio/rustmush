@@ -72,7 +72,7 @@ describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
     expect(queryByTestId("space-fit-heal-pack-btn")).toBeTruthy();
   });
 
-  it("flags unbalanced RCS damping, balances to 50%, upgrades hauler screen, and pins the mounts pack in one click", async () => {
+  it("flags unbalanced RCS damping, balances to 50%, upgrades hauler screen, and pins the mounts pack", async () => {
     const onChange = vi.fn();
     const { getByRole, getByTestId, getByText } = render(CatalogStudio, {
       props: {
@@ -93,6 +93,8 @@ describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
 
     await fireEvent.click(getByTestId("space-fit-heal-pack-btn"));
+    expect(onChange).toHaveBeenCalledTimes(2);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(3);
     const healedDoc = onChange.mock.calls[2]![0] as JsonValue;
     const after = analyzeSpaceFitPackReadiness(healedDoc);

@@ -34,6 +34,7 @@
     type ResolutionCurvePresetId,
   } from "$lib/content/ballistics-power-studio";
   import { isGroundWeaponPackDoc } from "$lib/content/ground-weapon-audit";
+  import HealButton from "./HealButton.svelte";
 
   let {
     kind,
@@ -108,12 +109,6 @@
     supportSuiteCopyNote = "Generated Support Matrix (.md)";
   }
 
-  function handleHealPack(): void {
-    if (!documentJson || !onChangeDoc) return;
-    const healed = healBallisticsPowerPack(documentJson);
-    if (healed.changed) onChangeDoc(healed.doc);
-  }
-
   function updateKnot(idx: number, field: 0 | 1, val: number): void {
     if (!resolution) return;
     const nextCurve = resolution.knots.map((k, i): [number, number] =>
@@ -148,16 +143,6 @@
   function patchErrorTerm(key: string, val: number): void {
     const weight = Math.max(0, Math.min(MAX_ERROR_WEIGHT, Math.round(val)));
     onPatch({ error_terms: mergeErrorTerms(def.error_terms, { [key]: weight }) });
-  }
-
-  function handleNormalizeResolution(): void {
-    const res = normalizeResolutionCurve(def);
-    if (res.fixedCount > 0) onPatch(res.patch);
-  }
-
-  function handleNormalizePlant(): void {
-    const res = normalizePowerPlant(def);
-    if (res.fixedCount > 0) onPatch(res.patch);
   }
 
   function handleApplyAmmoPreset(presetId: AmmunitionPresetId): void {
@@ -197,15 +182,15 @@
             Plants: {packReadiness.coveredPlantTiers.length}/6 tiers
           </span>
         {/if}
-        {#if onChangeDoc && packReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="bp-fix-btn"
+        {#if documentJson && onChangeDoc && packReadiness.autoFixableCount > 0}
+          <HealButton
             data-testid="ballistics-power-heal-btn"
-            onclick={handleHealPack}
+            doc={documentJson}
+            heal={() => healBallisticsPowerPack(documentJson!).doc}
+            onAccept={onChangeDoc}
           >
             Heal Pack ({packReadiness.autoFixableCount})
-          </button>
+          </HealButton>
         {/if}
       </div>
     </div>
@@ -337,9 +322,13 @@
           <div class="bp-warn">Warning: {w}</div>
         {/each}
         {#if normalizeResolutionCurve(def).fixedCount > 0}
-          <button type="button" class="bp-fix-btn" onclick={handleNormalizeResolution}>
+          <HealButton
+            doc={def as JsonValue}
+            heal={() => ({ ...def, ...normalizeResolutionCurve(def).patch }) as JsonValue}
+            onAccept={() => onPatch(normalizeResolutionCurve(def).patch)}
+          >
             Normalize Hit Curve &amp; Bounds
-          </button>
+          </HealButton>
         {/if}
       </div>
     {/if}
@@ -676,9 +665,13 @@
         {#each plant.warnings as w, idx (idx)}
           <div class="bp-warn">Warning: {w}</div>
         {/each}
-        <button type="button" class="bp-fix-btn" onclick={handleNormalizePlant}>
+        <HealButton
+          doc={def as JsonValue}
+          heal={() => ({ ...def, ...normalizePowerPlant(def).patch }) as JsonValue}
+          onAccept={() => onPatch(normalizePowerPlant(def).patch)}
+        >
           Normalize Plant Lifecycle
-        </button>
+        </HealButton>
       </div>
     {/if}
   </div>

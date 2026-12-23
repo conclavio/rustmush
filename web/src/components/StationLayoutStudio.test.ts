@@ -766,30 +766,38 @@ describe("StationLayoutStudio component", () => {
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Rebalanced 1 NPC(s)"));
   });
 
-  it("auto-sanitizes banned theme prose cliches in one click and leaves a short description", async () => {
+  it("cuts overlong room prose once the author accepts, and keeps a banned term", async () => {
     const doc = makeStationDoc() as {
       entries: Record<string, { def: { desc: string; short_desc: string } }>;
     };
     doc.entries["room.c01_berth"]!.def.desc = "You see a warp ship docked on gravity plating.";
+    doc.entries["room.c03_arrivals"]!.def.short_desc = "A".repeat(270);
 
     const onChange = vi.fn();
-    const { getByRole, getByTestId, rerender } = render(StationLayoutStudio, {
-      props: { documentJson: doc as unknown as JsonValue, catalog: null, rpc: null, onChange },
+    const onStatus = vi.fn();
+    const { getByRole, getByTestId, queryByTestId, rerender } = render(StationLayoutStudio, {
+      props: { documentJson: doc as unknown as JsonValue, catalog: null, rpc: null, onChange, onStatus },
     });
 
     await fireEvent.click(getByRole("button", { name: /Prose /i }));
-    await fireEvent.click(getByTestId("station-prose-sanitize-btn"));
+    await fireEvent.click(getByTestId("station-prose-cut-btn"));
+    // The change is shown first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    expect(getByTestId("heal-preview").textContent).toContain("short_desc");
+    expect(getByTestId("heal-preview").textContent).not.toContain("warp");
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith("Cut 1 overlong text(s) in 1 room(s).");
     const fixedDoc = onChange.mock.calls[0]![0] as {
-      entries: Record<string, { def: { desc: string } }>;
+      entries: Record<string, { def: { desc: string; short_desc: string } }>;
     };
-    expect(fixedDoc.entries["room.c01_berth"]!.def.desc).toBe(
-      "Ahead lies a brachistochrone burn ship docked on spin-deck flooring.",
-    );
+    expect(fixedDoc.entries["room.c03_arrivals"]!.def.short_desc).toBe("A".repeat(256));
+    // The server only warns of a banned term, so the author finds the word (B-055).
+    expect(fixedDoc.entries["room.c01_berth"]!.def.desc).toBe("You see a warp ship docked on gravity plating.");
 
-    await rerender({ documentJson: fixedDoc as unknown as JsonValue, catalog: null, rpc: null, onChange });
-    expect(fixedDoc.entries["room.c03_arrivals"]!.def.desc).toBe("Customs desk.");
-    expect(getByRole("button", { name: /Prose 94%/i })).toBeTruthy();
+    await rerender({ documentJson: fixedDoc as unknown as JsonValue, catalog: null, rpc: null, onChange, onStatus });
+    expect(getByRole("button", { name: /^Prose \d+%/ })).toBeTruthy();
+    expect(queryByTestId("station-prose-cut-btn")).toBeNull();
   });
 
   it("renders structural resilience choke/bridge drawer and wires a redundant bypass corridor in one click", async () => {
@@ -843,11 +851,11 @@ describe("StationLayoutStudio component", () => {
     expect(getByTestId("station-resilience-pill").textContent).toContain("0 chokes");
   });
 
-  it("renders unified Station Release Gate pill, drawer, and heals multi-pillar defects in one click", async () => {
+  it("renders unified Station Release Gate pill, drawer, and heals multi-pillar defects once the author accepts", async () => {
     const doc = makeStationDoc() as {
       entries: Record<string, { kind: string; def: Record<string, unknown> }>;
     };
-    doc.entries["room.c01_berth"]!.def.desc = "You see warp freighters on gravity plating.";
+    doc.entries["room.c01_berth"]!.def.desc = "Freighters lie along the berth, and hoses run over the deck. ".repeat(300);
     doc.entries["room.c01_berth"]!.def.details = {};
     doc.entries["room.orphan_bay"] = {
       kind: "room",
@@ -880,7 +888,14 @@ describe("StationLayoutStudio component", () => {
     const drawer = getByTestId("station-release-gate-drawer");
     expect(drawer.textContent).toContain("errors found");
 
-    await fireEvent.click(getByTestId("station-heal-full-btn"));
+    // Both full heals show their changes first, and apply nothing until the author accepts (Q-53-21).
+    for (const id of ["station-drawer-heal-full-btn", "station-heal-full-btn"]) {
+      await fireEvent.click(getByTestId(id));
+      expect(onChange).not.toHaveBeenCalled();
+      expect(getByTestId("heal-preview").textContent).toContain("room.c01_berth");
+      if (id === "station-drawer-heal-full-btn") await fireEvent.click(getByTestId("heal-cancel-btn"));
+    }
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Healed station"));
 
@@ -893,10 +908,10 @@ describe("StationLayoutStudio component", () => {
     expect(healedDoc).toMatchObject({ entries: { "room.orphan_bay": { def: { desc: "Tiny." } } } });
     await fireEvent.click(getByRole("button", { name: /^Prose \d+%/ }));
     expect(getByText(/description is very short \(5 chars\)/)).toBeTruthy();
-    expect(queryByTestId("station-prose-sanitize-btn")).toBeNull();
+    expect(queryByTestId("station-prose-cut-btn")).toBeNull();
   });
 
-  it("renders multi-deck geometry health pill and packs overlapping decks in one click", async () => {
+  it("renders multi-deck geometry health pill and packs overlapping decks once the author accepts", async () => {
     const doc = makeStationDoc() as {
       entries: Record<string, { kind: string; def: Record<string, unknown> }>;
     };
@@ -936,6 +951,8 @@ describe("StationLayoutStudio component", () => {
 
     expect(getByTestId("station-geometry-pill").textContent).toContain("Geo ");
     await fireEvent.click(getByTestId("station-geometry-repair-btn"));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Repaired station geometry"));
 

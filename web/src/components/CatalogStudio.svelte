@@ -1046,18 +1046,14 @@
                     {/if}
                   </span>
                   {#if documentJson && weaponPackReadiness.autoFixableCount > 0}
-                    <button
-                      type="button"
-                      class="mini-btn"
+                    <HealButton
                       data-testid="weapon-heal-arsenal-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const res = healGroundWeaponPack(documentJson, [], gunCatalog);
-                        if (res.changed) onChange(res.doc);
-                      }}
+                      doc={documentJson}
+                      heal={() => healGroundWeaponPack(documentJson!, [], gunCatalog).doc}
+                      onAccept={onChange}
                     >
                       Heal Weapon Arsenal ({weaponPackReadiness.autoFixableCount})
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
               {/if}
@@ -1087,20 +1083,13 @@
                   Combat Cadence &amp; Loader Audit: {weaponAudit.healthScore}% · {weaponAudit.engagedPulsesPerCycle} pulses/cycle · {weaponAudit.arenaDiagonalPct}% arena reach{#if weaponAudit.sustainedFireMin !== null} · {weaponAudit.sustainedFireMin} min load ({weaponAudit.standardLoadRounds} rds){/if}
                 </strong>
                 {#if documentJson && weaponAudit.errorCount > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const { doc: fixed, fixedCount } = normalizeGroundWeaponBounds(
-                        documentJson,
-                        activeRuleEntry.id,
-                      );
-                      if (fixedCount > 0) onChange(fixed);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => normalizeGroundWeaponBounds(documentJson!, activeRuleEntry.id).doc}
+                    onAccept={onChange}
                   >
                     Normalize Weapon Bounds
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
               <div class="band-list">
@@ -1721,18 +1710,14 @@
                     {/if}
                   </span>
                   {#if documentJson && mountPackReadiness.autoFixableCount > 0}
-                    <button
-                      type="button"
-                      class="mini-btn"
+                    <HealButton
                       data-testid="space-mount-heal-pack-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const res = healSpaceMountPack(documentJson);
-                        if (res.changed) onChange(res.doc);
-                      }}
+                      doc={documentJson}
+                      heal={() => healSpaceMountPack(documentJson!).doc}
+                      onAccept={onChange}
                     >
                       Heal Ordnance Pack ({mountPackReadiness.autoFixableCount})
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
               {/if}
@@ -1762,20 +1747,13 @@
                   Doc 49 Engagement Envelope ({mountBallistics.sustainedDpm} sustained dmg/min · Max {mountBallistics.maxRangeKm} km)
                 </strong>
                 {#if documentJson && mountBallistics.errorCount > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const { doc: fixed, fixedCount } = normalizeSpaceMountBounds(
-                        documentJson,
-                        activeRuleEntry.id,
-                      );
-                      if (fixedCount > 0) onChange(fixed);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => normalizeSpaceMountBounds(documentJson!, activeRuleEntry.id).doc}
+                    onAccept={onChange}
                   >
                     Normalize Mount Bounds
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
               <div class="mind-chip-row" aria-label="Space mount archetype presets">
@@ -2346,19 +2324,15 @@
                         · Missing requires: tacsim.pack.space_mounts
                       {/if}
                     </span>
-                    {#if spaceFitPackReadiness.autoFixableCount > 0}
-                      <button
-                        type="button"
-                        class="mini-btn"
+                    {#if documentJson && spaceFitPackReadiness.autoFixableCount > 0}
+                      <HealButton
                         data-testid="space-fit-heal-pack-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = healSpaceFitPack(documentJson, unitsCatalog, gunCatalog);
-                          if (res.changed) onChange(res.doc);
-                        }}
+                        doc={documentJson}
+                        heal={() => healSpaceFitPack(documentJson!, unitsCatalog, gunCatalog).doc}
+                        onAccept={onChange}
                       >
                         Heal Fleet Fits ({spaceFitPackReadiness.autoFixableCount})
-                      </button>
+                      </HealButton>
                     {/if}
                   </div>
                 {/if}
@@ -2412,20 +2386,14 @@
                         Flip Laser to Defense
                       </button>
                     {/if}
-                    {#if fitAudit.findings.some((f) => f.severity === "error")}
-                      <button
-                        type="button"
-                        class="mini-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = repairSpaceFit(documentJson, activeRuleEntry.id, gunCatalog);
-                          if (res.fixedCount > 0) {
-                            onChange(res.doc);
-                          }
-                        }}
+                    {#if documentJson && fitAudit.findings.some((f) => f.severity === "error")}
+                      <HealButton
+                        doc={documentJson}
+                        heal={() => repairSpaceFit(documentJson!, activeRuleEntry.id, gunCatalog).doc}
+                        onAccept={onChange}
                       >
                         Heal Space Fit
-                      </button>
+                      </HealButton>
                     {/if}
                   </div>
                 </div>

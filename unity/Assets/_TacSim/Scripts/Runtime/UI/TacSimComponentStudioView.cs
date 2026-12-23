@@ -299,12 +299,7 @@ namespace TacSim.UI
             }
         }
 
-        private string ChangesTo(JsonNode next)
-        {
-            var changes = new List<string>();
-            foreach (var change in TacSimSemanticDiffModel.Compute(_doc, next).Changes) changes.Add(change.Summary);
-            return string.Join("; ", changes);
-        }
+        private string ChangesTo(JsonNode next) => TacSimSemanticDiffModel.ListChanges(_doc, next);
 
         /// <summary>The first catalog good in neither the inputs nor the outputs of a recipe, or null.</summary>
         private string FirstUnusedRecipeGood(JsonNode def)

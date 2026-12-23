@@ -43,6 +43,8 @@ describe("CatalogStudio Space Mount Ballistics & Engagement Envelope (PR 52)", (
     expect(getByTestId("space-mount-pack-readiness-bar").textContent).toMatch(/Ordnance advice score \d+%/);
 
     await fireEvent.click(getByRole("button", { name: /Normalize Mount Bounds/i }));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = (onChange.mock.calls[0]?.[0] ?? {}) as Record<
       string,
@@ -53,6 +55,8 @@ describe("CatalogStudio Space Mount Ballistics & Engagement Envelope (PR 52)", (
     expect((laser?.modes as Record<string, Record<string, number>>)?.offence?.cycle_ms).toBe(5000);
 
     await fireEvent.click(getByTestId("space-mount-heal-pack-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(2);
     const healedDoc = onChange.mock.calls[1]![0] as JsonValue;
     const after = analyzeSpaceMountPackReadiness(healedDoc);

@@ -1,4 +1,4 @@
-// Unified Station Release Gate Scorecard & 1-Click 5-Stage Full Station Healer
+// Unified Station Release Gate Scorecard & Full Station Healer
 // (Content Studio PR 217 — Engine #99).
 // Composes layout schema validation, walkability/evacuation, theme prose linting,
 // room examine details readiness, port-role access readiness, and structural
@@ -11,7 +11,6 @@ import {
   MAX_ATLAS_NAME_BYTES,
   rectEdgeDistanceM,
   rectsShareEdge,
-  findStationSpot,
   validateStationBlueprint,
   type StationBlueprint,
   type StationRoomNode,
@@ -28,7 +27,7 @@ import {
   type StationWalkabilityReport,
 } from "./station-walkability";
 import {
-  autoSanitizeStationProse,
+  cutLongStationProse,
   lintStationProse,
   type StationProseLintReport,
 } from "./station-prose-linter";
@@ -113,7 +112,6 @@ export interface StationReleaseGateReport {
 export interface StationReleaseGateHealResult {
   doc: JsonValue;
   healed: boolean;
-  bootstrappedEmptyStation: boolean;
   layoutSchemaFixes: number;
   portAccessFixes: number;
   walkabilityFixes: number;
@@ -171,6 +169,13 @@ function countDetailErrors(r: StationDetailReadinessReport): number {
   return r.missingRoomProseCount + r.emptyKeywordCount + r.overflowDetailCount;
 }
 
+function countPortFaults(r: StationPortAccessReadinessReport): { errors: number; warnings: number } {
+  return {
+    errors: r.audit.errorCount + (r.galleryReachableFromArrivals ? 0 : 1),
+    warnings: r.audit.warningCount + r.extraDockMarkerRoomIds.length + r.crossDeckDoorExitIds.length,
+  };
+}
+
 /** Layout errors that no other pillar of the gate reports. */
 function filterOwnedLayoutErrors(
   issues: readonly StationValidationIssue[],
@@ -217,13 +222,13 @@ function resolveNextPriorityAction(
   const has = (code: StationReleaseGateFindingCode): boolean =>
     findings.some((f) => f.code === code);
   if (has("EMPTY_STATION_LAYOUT")) {
-    return "Bootstrap starter berth room and dock layout";
+    return "Add the first room with Add Room. The repairs write no room";
   }
   if (has("LAYOUT_SCHEMA_ERROR")) {
     return "Repair station layout schema and portal geometry errors";
   }
   if (has("PORT_BINDING_ERROR")) {
-    return "Restore missing berth gallery, dock markers, or port role bindings";
+    return "Mend the port bindings. A port room that is not here is yours to add";
   }
   if (has("UNREACHABLE_ROOMS")) {
     return "Bridge unreachable rooms back into the walkable station graph";
@@ -232,7 +237,7 @@ function resolveNextPriorityAction(
     return "Install emergency bulkhead escape hatches for trapped public rooms";
   }
   if (has("PROSE_LINT_ERROR")) {
-    return "Mend what the prose audit names. An empty description is yours to write";
+    return "Mend what the prose audit names. An empty description and a banned term are yours to write";
   }
   if (has("DETAIL_READINESS_ERROR")) {
     return "Repair missing room prose, blank detail keywords, or detail byte overflows";
@@ -291,8 +296,8 @@ export function analyzeStationReleaseGate(
       code: "EMPTY_STATION_LAYOUT",
       focusId: "",
       count: 1,
-      autoFixable: true,
-      message: "Station pack defines zero rooms; bootstrap a starter berth layout before shipping.",
+      autoFixable: false,
+      message: "This station has no room. The author adds the first one with Add Room.",
     };
     const findings: StationReleaseGateFinding[] = [emptyFinding];
     return {
@@ -315,7 +320,7 @@ export function analyzeStationReleaseGate(
       layoutErrorCount: 1,
       errorCount: 1,
       warningCount: 0,
-      autoFixableCount: 1,
+      autoFixableCount: 0,
       readinessScore: 0,
       readyForRelease: false,
       nextPriorityAction: resolveNextPriorityAction(findings),
@@ -421,8 +426,8 @@ export function analyzeStationReleaseGate(
       code: "PROSE_LINT_ERROR",
       focusId: proseErrors[0]!.roomId,
       count: proseErrors.length,
-      // An empty description is the author's to write.
-      autoFixable: autoSanitizeStationProse(doc).totalFixes > 0,
+      // An empty description and a banned term are the author's to write.
+      autoFixable: cutLongStationProse(doc).totalFixes > 0,
       message: `${proseErrors.length} blocking theme prose error(s) (banned terms, empty desc, or byte overflow).`,
     });
   }
@@ -476,8 +481,16 @@ export function analyzeStationReleaseGate(
 
   // 5. Port Binding & Access Readiness (when matched to a lane port)
   if (portAccess.matchedPort) {
-    const portErrorCount =
-      portAccess.audit.errorCount + (portAccess.galleryReachableFromArrivals ? 0 : 1);
+    const { errors: portErrorCount, warnings: portWarningCount } = countPortFaults(portAccess);
+    const mended = countPortFaults(
+      analyzeStationPortAccessReadiness(
+        extractStationBlueprint(optimizeStationPortAccess(doc, bp, catalog).doc),
+        catalog,
+      ),
+    );
+    const missingRooms = portAccess.audit.findings
+      .filter((f) => f.code === "MISSING_BERTH_GALLERY_ROOM" || f.code === "MISSING_PORT_ROLE_ROOM")
+      .map((f) => f.roomId);
     if (portErrorCount > 0) {
       const firstErr = portAccess.audit.findings.find((f) => f.severity === "error");
       findings.push({
@@ -486,14 +499,14 @@ export function analyzeStationReleaseGate(
         code: "PORT_BINDING_ERROR",
         focusId: firstErr?.roomId ?? portAccess.audit.galleryRoomId,
         count: portErrorCount,
-        autoFixable: true,
-        message: `${portErrorCount} port binding/berth access error(s) for "${portAccess.audit.matchedPortId}".`,
+        autoFixable: mended.errors < portErrorCount,
+        message:
+          `${portErrorCount} port binding/berth access error(s) for "${portAccess.audit.matchedPortId}".` +
+          (missingRooms.length > 0
+            ? ` Not in this station, and yours to add: ${[...new Set(missingRooms)].join(", ")}.`
+            : ""),
       });
     }
-    const portWarningCount =
-      portAccess.audit.warningCount +
-      portAccess.extraDockMarkerRoomIds.length +
-      portAccess.crossDeckDoorExitIds.length;
     if (portWarningCount > 0) {
       const firstWarn = portAccess.audit.findings.find((f) => f.severity === "warning");
       const focusId =
@@ -507,7 +520,7 @@ export function analyzeStationReleaseGate(
         code: "PORT_ACCESS_WARNING",
         focusId,
         count: portWarningCount,
-        autoFixable: true,
+        autoFixable: mended.warnings < portWarningCount,
         message: `${portWarningCount} port access warning(s) (stray dock markers, unreachable role, or horizontal cross-deck portal).`,
       });
     }
@@ -582,46 +595,6 @@ export function analyzeStationReleaseGate(
     detailReadiness,
     portAccess,
   };
-}
-
-function bootstrapStarterStationRoom(doc: JsonValue): { doc: JsonValue; bootstrapped: boolean } {
-  const bp = extractStationBlueprint(doc);
-  if (!bp || bp.rooms.length > 0) return { doc, bootstrapped: false };
-  const deck = {
-    structureId: bp.primaryStructureId,
-    floorIndex: bp.decks.find((d) => d.structureId === bp.primaryStructureId)?.index ?? 0,
-  };
-  const spot = findStationSpot(doc, bp, deck, { w: 30, h: 25 }, [100, 100]);
-  if (!spot) return { doc, bootstrapped: false };
-  const root =
-    doc && typeof doc === "object" && !Array.isArray(doc)
-      ? (JSON.parse(JSON.stringify(doc)) as Record<string, unknown>)
-      : ({} as Record<string, unknown>);
-  const entries = asObj(root.entries) ?? {};
-  root.entries = entries;
-
-  const stationLabel = bp.name.trim() || "Station";
-  const def: Record<string, unknown> = {
-    name: "Berth Concourse",
-    short_desc: `Pressurized arrival berth concourse serving ${stationLabel}.`,
-    desc: `Bolted deck plates and cargo guide rails span the ${stationLabel} berth concourse beside the main docking seal and customs desk.`,
-    kind: bp.primaryStructureId ? "indoor" : "outdoor",
-    access: "public",
-    surface: bp.primaryStructureId ? { floor: [deck.structureId, deck.floorIndex] } : "ground",
-    footprint: {
-      rect: [
-        spot,
-        [spot[0] + 30, spot[1] + 25],
-      ],
-    },
-    markers: ["port.dock"],
-    details: {
-      "berth manifest": `Stamped cargo chits and arrival timestamps pinned beside the ${stationLabel} docking pressure seal.`,
-    },
-  };
-  if (bp.primarySiteId) def.site = bp.primarySiteId;
-  entries["room.berth_concourse"] = { kind: "room", def };
-  return { doc: root as JsonValue, bootstrapped: true };
 }
 
 function repairStationLayoutSchema(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
@@ -812,12 +785,13 @@ function repairStationLayoutSchema(doc: JsonValue): { doc: JsonValue; fixedCount
 }
 
 /**
- * 1-click deterministic, strictly idempotent 5-stage full station healer:
- * Stage 1: Empty station bootstrap & layout schema pre-repair
+ * Deterministic, strictly idempotent 5-stage full station healer. It writes no room and no words:
+ * those are the author's (Q-53-21 of doc 53).
+ * Stage 1: Layout schema pre-repair
  * Stage 2: Port binding & berth access optimization (when matched to a lane port)
  * Stage 3: Walkability repair (asymmetric exits, orphans, overlaps) & trapped evacuation hatches
  * Stage 4: Post-topology layout schema & portal geometry polish (access, portal.at, distance_m)
- * Stage 5: Theme prose sanitization, blank detail keywords & overlong detail text
+ * Stage 5: Overlong prose and detail text & blank detail keywords
  */
 export function healStationReleaseGateFull(
   doc: JsonValue,
@@ -825,7 +799,6 @@ export function healStationReleaseGateFull(
 ): StationReleaseGateHealResult {
   const reportBefore = analyzeStationReleaseGate(doc, catalog);
   let curDoc = doc;
-  let bootstrappedEmptyStation = false;
   let layoutSchemaFixes = 0;
   let portAccessFixes = 0;
   let walkabilityFixes = 0;
@@ -833,12 +806,7 @@ export function healStationReleaseGateFull(
   let proseFixes = 0;
   let detailFixes = 0;
 
-  // Stage 1: Bootstrap empty station + layout schema pre-repair
-  const bootRes = bootstrapStarterStationRoom(curDoc);
-  if (bootRes.bootstrapped) {
-    curDoc = bootRes.doc;
-    bootstrappedEmptyStation = true;
-  }
+  // Stage 1: Layout schema pre-repair
   const preSchema = repairStationLayoutSchema(curDoc);
   if (preSchema.fixedCount > 0) {
     curDoc = preSchema.doc;
@@ -891,8 +859,8 @@ export function healStationReleaseGateFull(
     }
   }
 
-  // Stage 5: Theme prose sanitization, then what the loader refuses in the examine details
-  const proseRes = autoSanitizeStationProse(curDoc);
+  // Stage 5: What the loader refuses in the room prose and the examine details
+  const proseRes = cutLongStationProse(curDoc);
   if (proseRes.totalFixes > 0) {
     curDoc = proseRes.doc;
     proseFixes += proseRes.totalFixes;
@@ -902,7 +870,6 @@ export function healStationReleaseGateFull(
   detailFixes += detRes.totalFixes;
 
   const totalActions =
-    (bootstrappedEmptyStation ? 1 : 0) +
     layoutSchemaFixes +
     portAccessFixes +
     walkabilityFixes +
@@ -917,7 +884,6 @@ export function healStationReleaseGateFull(
     return {
       doc,
       healed: false,
-      bootstrappedEmptyStation: false,
       layoutSchemaFixes: 0,
       portAccessFixes: 0,
       walkabilityFixes: 0,
@@ -934,7 +900,6 @@ export function healStationReleaseGateFull(
   }
 
   const parts: string[] = [];
-  if (bootstrappedEmptyStation) parts.push("bootstrapped starter berth");
   if (layoutSchemaFixes > 0) parts.push(`${layoutSchemaFixes} layout/portal fix(es)`);
   if (portAccessFixes > 0) parts.push(`${portAccessFixes} port access fix(es)`);
   if (walkabilityFixes > 0) parts.push(`${walkabilityFixes} walkability fix(es)`);
@@ -945,7 +910,6 @@ export function healStationReleaseGateFull(
   return {
     doc: curDoc,
     healed: true,
-    bootstrappedEmptyStation,
     layoutSchemaFixes,
     portAccessFixes,
     walkabilityFixes,

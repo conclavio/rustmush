@@ -2558,7 +2558,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(expFA.Int("fleetBalanceScore", -1), ftAudAfter.FleetBalanceScore);
             }
 
-            // Station Theme Prose 1-Click Auto-Sanitizer & Cliche Replacer (engine #55)
+            // The cut of overlong station prose. A banned term and an empty text are the author's (B-055)
             {
                 var psSec = fx["stationProseAutoSanitizer"];
                 string longShort = new string('A', 270);
@@ -2603,10 +2603,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(psSec.Int("beforeProseScore", -1), psBefore.ProseScore);
                 Assert.AreEqual(psSec.Int("beforeFindingCount", -1), psBefore.Findings.Count);
 
-                var psSanDoc = TacSimStationProseLinterModel.AutoSanitizeStationProse(dirtyPsDoc, out var psRes);
+                var psSanDoc = TacSimStationProseLinterModel.CutLongStationProse(dirtyPsDoc, out var psRes);
                 Assert.AreEqual(psSec.Int("roomsTouched", -1), psRes.RoomsTouched);
-                Assert.AreEqual(psSec.Int("termsReplaced", -1), psRes.TermsReplaced);
-                Assert.AreEqual(psSec.Int("truncatedCount", -1), psRes.TruncatedCount);
                 Assert.AreEqual(psSec.Int("totalFixes", -1), psRes.TotalFixes);
 
                 var psAfter = TacSimStationProseLinterModel.LintStationProse(TacSimStationLayoutModel.ParseBlueprint(psSanDoc));
@@ -6368,7 +6366,6 @@ namespace TacSim.Tests
                 var srgAExp = srgSec["brokenAfter"];
                 var srgH = TacSimStationReleaseGateModel.HealStationFull(srgBrokenDoc, srgCat);
                 Assert.AreEqual(srgAExp.Bool("healed", false), srgH.Healed);
-                Assert.AreEqual(srgAExp.Bool("bootstrappedEmptyStation", true), srgH.BootstrappedEmptyStation);
                 Assert.AreEqual(srgAExp.Int("layoutSchemaFixes", -1), srgH.LayoutSchemaFixes);
                 Assert.AreEqual(srgAExp.Int("portAccessFixes", -1), srgH.PortAccessFixes);
                 Assert.AreEqual(srgAExp.Int("walkabilityFixes", -1), srgH.WalkabilityFixes);
@@ -6413,7 +6410,6 @@ namespace TacSim.Tests
                 var srgEaExp = srgSec["emptyAfter"];
                 var srgEH = TacSimStationReleaseGateModel.HealStationFull(srgEmptyDoc, null);
                 Assert.AreEqual(srgEaExp.Bool("healed", false), srgEH.Healed);
-                Assert.AreEqual(srgEaExp.Bool("bootstrappedEmptyStation", false), srgEH.BootstrappedEmptyStation);
                 Assert.AreEqual(srgEaExp.Int("totalActions", -1), srgEH.TotalActions);
                 Assert.AreEqual(srgEaExp.Int("roomCountAfter", -1), srgEH.ReportAfter.RoomCount);
                 Assert.AreEqual(srgEaExp.Int("readinessScoreAfter", -1), srgEH.ReportAfter.ReadinessScore);

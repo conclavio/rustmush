@@ -37,6 +37,7 @@ namespace TacSim.UI
         private readonly List<GameObject> _cellNodes = new List<GameObject>();
 
         private JsonNode _activeDoc;
+        private string _listedSync;
         private ContentStudioCatalog _catalog;
         private StudioUnitLookModel _look;
         private StudioSpriteSheetModel _sheet;
@@ -100,7 +101,7 @@ namespace TacSim.UI
             AddToolbarButton(barGo.transform, "Upright", 0.20f, 0.39f, () => ApplyStarterTemplate("upright"));
             AddToolbarButton(barGo.transform, "Mirror X", 0.40f, 0.59f, ToggleMirrorHorizontal);
             AddToolbarButton(barGo.transform, "Prune Legend", 0.60f, 0.79f, TriggerPruneLegend);
-            AddToolbarButton(barGo.transform, "Sync Unit", 0.80f, 1.00f, TriggerSyncLookToBoundUnits);
+            AddToolbarButton(barGo.transform, "Sync Unit", 0.80f, 1.00f, PressSyncUnit);
 
             // Paint tools, and a swatch for each glyph of the legend
             var paletteGo = new GameObject("LookPalette");
@@ -296,6 +297,32 @@ namespace TacSim.UI
             if (_look == null || _look.Doll == null) return;
             int removed = TacSimLookStudioModel.PruneUnusedLegend(_look.Doll);
             Commit($"Pruned {removed} unused legend glyph(s).");
+        }
+
+        /// <summary>
+        /// A press of the sync button. The first press lists the changes in the summary, and the second applies
+        /// them, as the repair buttons of the component view do.
+        /// </summary>
+        public void PressSyncUnit()
+        {
+            if (_look == null || _catalog == null || _catalog.Units.Count == 0) return;
+            var next = TacSimLookStudioModel.Parse(_activeDoc);
+            string changes = TacSimLookStudioModel.SyncLookToBoundUnits(next, _catalog.Units) > 0
+                ? TacSimSemanticDiffModel.ListChanges(_activeDoc, TacSimLookStudioModel.ApplyToDoc(_activeDoc, next))
+                : string.Empty;
+            if (changes.Length == 0)
+            {
+                _summaryText.text += "\nThis repair changes nothing.";
+            }
+            else if (_listedSync != changes)
+            {
+                _listedSync = changes;
+                _summaryText.text = $"This repair would change: {changes}\nPress again to apply.";
+            }
+            else
+            {
+                TriggerSyncLookToBoundUnits();
+            }
         }
 
         public void TriggerSyncLookToBoundUnits()
@@ -833,6 +860,7 @@ namespace TacSim.UI
 
         private void RenderSummary()
         {
+            _listedSync = null;
             MarkActiveTools();
             if (_look == null)
             {

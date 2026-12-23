@@ -389,7 +389,7 @@ import {
   analyzeStationPortAccessReadiness,
   optimizeStationPortAccess,
 } from "./station-port-binding-audit";
-import { autoSanitizeStationProse, lintStationProse } from "./station-prose-linter";
+import { cutLongStationProse, lintStationProse } from "./station-prose-linter";
 import {
   addEmergencyBulkheadEscape,
   analyzeStationEvacuation,
@@ -3360,7 +3360,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(armAfter.spreadRatio).toBe(ftSec.afterNormalize.armourSpreadRatio);
     expect(ftAfter.fleetBalanceScore).toBe(ftSec.afterNormalize.fleetBalanceScore);
 
-    // Station Theme Prose 1-Click Auto-Sanitizer & Cliche Replacer (engine #55)
+    // The cut of overlong station prose. A banned term and an empty text are the author's (B-055)
     const psSec = FIXTURE.stationProseAutoSanitizer;
     const dirtyProseDoc: JsonValue = {
       manifest: { id: "neighborhood.prose_test", version: 1, kind: "neighborhood" },
@@ -3411,10 +3411,8 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(psLintBefore.proseScore).toBe(psSec.beforeProseScore);
     expect(psLintBefore.findings).toHaveLength(psSec.beforeFindingCount);
 
-    const psRes = autoSanitizeStationProse(dirtyProseDoc);
+    const psRes = cutLongStationProse(dirtyProseDoc);
     expect(psRes.roomsTouched).toBe(psSec.roomsTouched);
-    expect(psRes.termsReplaced).toBe(psSec.termsReplaced);
-    expect(psRes.truncatedCount).toBe(psSec.truncatedCount);
     expect(psRes.totalFixes).toBe(psSec.totalFixes);
 
     const psLintAfter = lintStationProse(extractStationBlueprint(psRes.doc));
@@ -7614,7 +7612,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const srgH = healStationReleaseGateFull(srgBrokenDoc, srgCat);
       expect(srgH.healed).toBe(srgSec.brokenAfter.healed);
-      expect(srgH.bootstrappedEmptyStation).toBe(srgSec.brokenAfter.bootstrappedEmptyStation);
       expect(srgH.layoutSchemaFixes).toBe(srgSec.brokenAfter.layoutSchemaFixes);
       expect(srgH.portAccessFixes).toBe(srgSec.brokenAfter.portAccessFixes);
       expect(srgH.walkabilityFixes).toBe(srgSec.brokenAfter.walkabilityFixes);
@@ -7659,7 +7656,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const srgEH = healStationReleaseGateFull(srgEmptyDoc, null);
       expect(srgEH.healed).toBe(srgSec.emptyAfter.healed);
-      expect(srgEH.bootstrappedEmptyStation).toBe(srgSec.emptyAfter.bootstrappedEmptyStation);
       expect(srgEH.totalActions).toBe(srgSec.emptyAfter.totalActions);
       expect(srgEH.reportAfter.roomCount).toBe(srgSec.emptyAfter.roomCountAfter);
       expect(srgEH.reportAfter.readinessScore).toBe(srgSec.emptyAfter.readinessScoreAfter);

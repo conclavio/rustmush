@@ -105,7 +105,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnalyzeAndHealBrokenStationMendsAllButTheMissingWordsIdempotently()
+        public void AnalyzeAndHealBrokenStationMendsAllButTheWordsAndTheMissingRoomsIdempotently()
         {
             var doc = MakeBrokenStationDoc();
             var cat = MakeBrokenPortCatalog();
@@ -117,33 +117,41 @@ namespace TacSim.Tests
             var healed = TacSimStationReleaseGateModel.HealStationFull(doc, cat);
             Assert.IsTrue(healed.Healed);
             Assert.Greater(healed.LayoutSchemaFixes, 0);
-            Assert.Greater(healed.PortAccessFixes, 0);
             Assert.Greater(healed.WalkabilityFixes, 0);
-            Assert.Greater(healed.ProseFixes, 0);
             Assert.Greater(healed.DetailFixes, 0);
-            // The market's description is short and it has no short description. Those are the author's to write (B-055).
+            // The arrivals hall uses banned terms, the market's description is short and it has no short description,
+            // and the port names two rooms that are not here. All of that is the author's to write (B-055).
             var left = healed.ReportAfter.Findings.FindAll(f => f.Severity == "error");
-            Assert.AreEqual(1, left.Count);
-            Assert.AreEqual("DETAIL_READINESS_ERROR room.overlap_shop False", $"{left[0].Code} {left[0].FocusId} {left[0].AutoFixable}");
+            Assert.AreEqual(
+                "PROSE_LINT_ERROR room.arrivals False, DETAIL_READINESS_ERROR room.overlap_shop False, PORT_BINDING_ERROR room.berth_gallery False",
+                string.Join(", ", left.Select(f => $"{f.Code} {f.FocusId} {f.AutoFixable}")));
+            StringAssert.Contains("yours to add: room.berth_gallery, room.exchange.", left[2].Message);
+            Assert.AreEqual(before.RoomCount, healed.ReportAfter.RoomCount);
+            var arrivals = healed.Doc["entries"]["room.arrivals"]["def"];
+            Assert.AreEqual("You see warp travelers crossing gravity plating.", arrivals.Str("desc", string.Empty));
+            Assert.AreEqual("port.dock", arrivals["markers"][0].AsString(string.Empty));
 
             var market = healed.Doc["entries"]["room.overlap_shop"]["def"];
             Assert.AreEqual("Tiny.", market.Str("desc", string.Empty));
             string ProseOf(StudioStationReleaseGateReport report) => string.Join(", ",
                 report.Findings.Where(f => f.Pillar == "prose").Select(f => $"{f.Code} {f.AutoFixable}"));
-            Assert.AreEqual("PROSE_LINT_ERROR True, PROSE_LINT_WARNING False", ProseOf(before));
-            Assert.AreEqual("PROSE_LINT_WARNING False", ProseOf(healed.ReportAfter));
+            Assert.AreEqual("PROSE_LINT_ERROR False, PROSE_LINT_WARNING False", ProseOf(before));
+            Assert.AreEqual("PROSE_LINT_ERROR False, PROSE_LINT_WARNING False", ProseOf(healed.ReportAfter));
 
             var second = TacSimStationReleaseGateModel.HealStationFull(healed.Doc, cat);
             Assert.IsFalse(second.Healed);
             Assert.AreEqual(0, second.TotalActions);
 
-            market["desc"] = JsonNode.FromString(string.Empty);
-            Assert.AreEqual("PROSE_LINT_ERROR False", ProseOf(TacSimStationReleaseGateModel.AnalyzeReleaseGate(healed.Doc, cat)));
-            Assert.IsFalse(TacSimStationReleaseGateModel.HealStationFull(healed.Doc, cat).Healed);
+            // A text over the server's limit is the one fault of the prose that has one right answer.
+            market["desc"] = JsonNode.FromString(new string('a', 9000));
+            Assert.AreEqual("PROSE_LINT_ERROR True", ProseOf(TacSimStationReleaseGateModel.AnalyzeReleaseGate(healed.Doc, cat)));
+            var cut = TacSimStationReleaseGateModel.HealStationFull(healed.Doc, cat);
+            Assert.AreEqual(1, cut.ProseFixes);
+            Assert.AreEqual(1, cut.TotalActions);
         }
 
         [Test]
-        public void EmptyStationBootstrapsTo100Percent()
+        public void AStationWithNoRoomSaysSoAndLeavesTheFirstOneToTheAuthor()
         {
             var emptyDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.blank_outpost"", ""version"": 1, ""kind"": ""neighborhood"" },
@@ -158,14 +166,13 @@ namespace TacSim.Tests
             Assert.AreEqual(0, before.ReadinessScore);
             Assert.IsFalse(before.ReadyForRelease);
 
+            StringAssert.Contains("has no room", before.Findings[0].Message);
+            StringAssert.Contains("Add Room", before.NextPriorityAction);
+            Assert.AreEqual(0, before.AutoFixableCount);
+
             var healed = TacSimStationReleaseGateModel.HealStationFull(emptyDoc, null);
-            Assert.IsTrue(healed.Healed);
-            Assert.IsTrue(healed.BootstrappedEmptyStation);
-            Assert.AreEqual(1, healed.ReportAfter.RoomCount);
-            Assert.AreEqual(100, healed.ReportAfter.ReadinessScore);
-            StringAssert.Contains("The server's Check decides", healed.ReportAfter.NextPriorityAction);
-            Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
-            Assert.IsFalse(TacSimStationReleaseGateModel.HealStationFull(healed.Doc, null).Healed);
+            Assert.IsFalse(healed.Healed);
+            Assert.AreSame(emptyDoc, healed.Doc);
         }
 
         [Test]
@@ -198,7 +205,7 @@ namespace TacSim.Tests
                 Assert.That(committedNote, Does.Match(@"advice score \d+% -> \d+%\.$"));
 
                 view.Refresh(committedDoc, cat);
-                Assert.AreEqual(1, view.LastReleaseGateReport.ErrorCount);
+                Assert.AreEqual(3, view.LastReleaseGateReport.ErrorCount);
                 // B-154: the scores are advice, with no letter and no claim that a station is ready.
                 string shown = string.Join("\n", host.GetComponentsInChildren<Text>(true).Select(t => t.text));
                 Assert.That(shown, Does.Contain("Station advice ("));

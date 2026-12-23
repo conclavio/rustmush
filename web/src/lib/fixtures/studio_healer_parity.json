@@ -1382,35 +1382,61 @@
   "stationPortAccessReadinessAndOptimizer": {
     "afterOptimize": {
       "crossDeckPortalsFixed": 1,
-      "totalFixes": 6
+      "totalFixes": 4,
+      "baseBindingFixes": 1,
+      "avgHopsFromBerthAfter": 1.5,
+      "crossDeckRoleCountAfter": 1,
+      "errorCountAfter": 2,
+      "readinessScoreAfter": 64
     }
   },
   "stationReleaseGateAndFullHealer": {
     "brokenBefore": {
-      "autoFixableCount": 9
+      "autoFixableCount": 6
     },
     "brokenAfter": {
       "layoutSchemaFixes": 8,
-      "totalActions": 21,
+      "totalActions": 13,
       "layoutScoreAfter": 80,
-      "errorCountAfter": 2,
-      "readinessScoreAfter": 89,
+      "errorCountAfter": 4,
+      "readinessScoreAfter": 74,
       "readyForReleaseAfter": false,
       "detailFixes": 1,
       "detailScoreAfter": 69,
-      "warningCountAfter": 2,
-      "proseFixes": 3,
-      "proseScoreAfter": 94
+      "warningCountAfter": 3,
+      "proseFixes": 0,
+      "proseScoreAfter": 52,
+      "bootstrappedEmptyStation": "(removed)",
+      "portAccessFixes": 0,
+      "walkabilityFixes": 4,
+      "roomCountAfter": 3,
+      "portAccessScoreAfter": 56
+    },
+    "emptyBefore": {
+      "autoFixableCount": 0
+    },
+    "emptyAfter": {
+      "healed": false,
+      "bootstrappedEmptyStation": "(removed)",
+      "totalActions": 0,
+      "roomCountAfter": 0,
+      "readinessScoreAfter": 0,
+      "readyForReleaseAfter": false
     }
   },
   "stationProseAutoSanitizer": {
-    "roomsTouched": 2,
+    "roomsTouched": 1,
     "stubsFilled": "(removed)",
     "shortExpanded": "(removed)",
-    "totalFixes": 11,
-    "afterProseScore": 80,
-    "afterFindingCount": 2,
-    "r2DescAfter": ""
+    "totalFixes": 1,
+    "afterProseScore": 0,
+    "afterFindingCount": 12,
+    "r2DescAfter": "",
+    "termsReplaced": "(removed)",
+    "truncatedCount": "(removed)",
+    "r1ShortDescAfter": "You see warp ships on gravity plating.",
+    "r1DescAfter": "You see a warp drive beside an android near alien cargo and FTL relays.",
+    "r1ConsoleAfter": "The teleport pad opens hyperspace lanes."
   },
   "castPackHygieneAndTokenBudget": {
     "beforeHeal": {

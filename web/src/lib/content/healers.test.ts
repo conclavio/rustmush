@@ -29,8 +29,11 @@ import { healShipFlightLogistics } from "./ship-logistics-rail-audit";
 import { healSpaceFitPack } from "./space-fit-audit";
 import { healSpaceMountPack } from "./space-mount-ballistics";
 import { healStationDetails } from "./station-detail-audit";
-import { autoSanitizeStationProse } from "./station-prose-linter";
+import { extractStationBlueprint } from "./station-layout-editor";
+import { optimizeStationPortAccess, repairStationPortBindings } from "./station-port-binding-audit";
+import { cutLongStationProse } from "./station-prose-linter";
 import { healStationReleaseGateFull } from "./station-release-gate";
+import { repairAllWalkabilityIssues } from "./station-walkability";
 import { healUnitHardpointLoadout } from "./unit-hardpoint-audit";
 import { healUnitReleaseGateFull } from "./unit-release-gate";
 import { healUnitVulnerabilityIntegrity } from "./unit-vulnerability";
@@ -103,7 +106,16 @@ const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
   healQuestPackIntegrity: { domains: ["quest"], run: (doc, f) => healQuestPackIntegrity(doc, LIVE, f.id).doc },
   healStationReleaseGateFull: { domains: ["station"], run: (doc) => healStationReleaseGateFull(doc, LIVE).doc },
   healStationDetails: { domains: ["station"], run: (doc) => healStationDetails(doc).doc },
-  autoSanitizeStationProse: { domains: ["station"], run: (doc) => autoSanitizeStationProse(doc).doc },
+  repairStationPortBindings: {
+    domains: ["station"],
+    run: (doc) => repairStationPortBindings(doc, extractStationBlueprint(doc), LIVE).doc,
+  },
+  optimizeStationPortAccess: {
+    domains: ["station"],
+    run: (doc) => optimizeStationPortAccess(doc, extractStationBlueprint(doc), LIVE).doc,
+  },
+  repairAllWalkabilityIssues: { domains: ["station"], run: (doc) => repairAllWalkabilityIssues(doc).doc },
+  cutLongStationProse: { domains: ["station"], run: (doc) => cutLongStationProse(doc).doc },
   healUnitReleaseGateFull: { domains: ["unit"], run: (doc) => healUnitReleaseGateFull(doc).doc },
   healUnitHardpointLoadout: { domains: ["unit"], run: (doc) => healUnitHardpointLoadout(doc).doc },
   healUnitVulnerabilityIntegrity: { domains: ["unit"], run: (doc) => healUnitVulnerabilityIntegrity(doc).doc },
@@ -231,6 +243,15 @@ const interior = (d: any) => d.entries["tacsim.unit.dray"].def.interior;
 const roads = (d: any) => Object.values<any>(d.entries).find((e: any) => e.kind === "arena").def.waypoints;
 /** The same, in packs that Heal All leaves out and that only a button of their own panel repairs. */
 const LEFT_ALONE_BY_A_BUTTON: Array<[string, (doc: any) => void]> = [
+  // The server only warns of a banned term, and a station with no room is the author's to fill (B-055).
+  ["atlas/neighborhood.ceres_freeport.json", (d) => {
+    const { def } = Object.values<any>(d.entries).find((e: any) => e.kind === "room");
+    def.desc = `${def.desc} You see a warp ship on the gravity plating.`;
+    def.details = { ...def.details, "old poster": "An android waves at an alien." };
+  }],
+  ["atlas/neighborhood.ceres_freeport.json", (d) => {
+    for (const [id, e] of Object.entries<any>(d.entries)) if (["room", "exit", "item"].includes(e.kind)) delete d.entries[id];
+  }],
   ["units/line_tank.json", (d) => { front(d).sections[0].section = "huull"; }],
   ["units/line_tank.json", (d) => {
     front(d).sections[0].section = "huull";
@@ -341,7 +362,7 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
     const modules = import.meta.glob("./*.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
     const names = Object.entries(modules)
       .filter(([file]) => !file.endsWith(".test.ts"))
-      .flatMap(([, source]) => [...source.matchAll(/^export function ((?:heal|normalize|autoSanitize)\w+)\(/gm)].map((m) => m[1]!));
+      .flatMap(([, source]) => [...source.matchAll(/^export function ((?:heal|normalize|cutLong)\w+)\(/gm)].map((m) => m[1]!));
     const elsewhere = [
       "healWorkspaceStagedPacks",
       // One entry of a pack that a healer above mends whole.

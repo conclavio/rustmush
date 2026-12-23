@@ -202,12 +202,12 @@ namespace TacSim.UI
             return TacSimStationOccupancyModel.ApplyRebalanceToCastDoc(castDoc, LastOccupancyRebalancePlan, out appliedMoves);
         }
 
-        public int TriggerAutoSanitizeProse()
+        public int TriggerCutLongProse()
         {
             if (_doc == null) return 0;
-            var sanitized = TacSimStationProseLinterModel.AutoSanitizeStationProse(_doc, out var res);
+            var cut = TacSimStationProseLinterModel.CutLongStationProse(_doc, out var res);
             if (res.TotalFixes > 0)
-                _onCommitDoc?.Invoke(sanitized, $"Sanitized {res.TotalFixes} theme prose issue(s) across {res.RoomsTouched} room(s).");
+                _onCommitDoc?.Invoke(cut, $"Cut {res.TotalFixes} overlong text(s) in {res.RoomsTouched} room(s).");
             return res.TotalFixes;
         }
 

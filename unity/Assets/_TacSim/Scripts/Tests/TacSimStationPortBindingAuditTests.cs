@@ -28,7 +28,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void FlagsMissingDockMarkerAndMissingRoleRoomsThenRepairsTo100()
+        public void FlagsMissingDockMarkerAndMissingRoleRoomsAndRepairsTheMarkerOnly()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 1, ""kind"": ""campaign_seed"" },
@@ -74,14 +74,15 @@ namespace TacSim.Tests
             Assert.AreEqual(3, before.ErrorCount);
 
             var fixedDoc = TacSimStationPortBindingAuditModel.Repair(doc, bp, cat, out int fixedCount);
-            Assert.AreEqual(3, fixedCount);
+            Assert.AreEqual(1, fixedCount);
 
             var afterBp = TacSimStationLayoutModel.ParseBlueprint(fixedDoc);
             var after = TacSimStationPortBindingAuditModel.Audit(afterBp, cat);
-            Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual(0, after.WarningCount);
-            Assert.AreEqual(100, after.BindingScore);
             Assert.IsTrue(after.GalleryHasDockMarker);
+            // A port room that the station lacks is the author's to add (Q-53-21, B-055).
+            Assert.AreEqual(2, after.Findings.Count);
+            Assert.IsTrue(after.Findings.TrueForAll(f => f.Code == "MISSING_PORT_ROLE_ROOM"));
+            Assert.AreEqual(bp.Rooms.Count, afterBp.Rooms.Count);
 
             TacSimStationPortBindingAuditModel.Repair(fixedDoc, afterBp, cat, out int noopCount);
             Assert.AreEqual(0, noopCount);
@@ -119,17 +120,26 @@ namespace TacSim.Tests
             var ndAfter = TacSimStationPortBindingAuditModel.Audit(TacSimStationLayoutModel.ParseBlueprint(ndFixed), catNoGallery);
             Assert.AreEqual(100, ndAfter.BindingScore);
 
-            // Scaffolding into a 0-room station promotes first scaffolded room to anchor and passes prose lint
+            // A station with no room gets none.
             var emptyStation = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
                 ""entries"": { ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 1, ""name"": ""Public"", ""z_offset_m"": 6, ""height_m"": 4 }] } } }
             }");
-            var scFixed = TacSimStationPortBindingAuditModel.Repair(emptyStation, TacSimStationLayoutModel.ParseBlueprint(emptyStation), cat, out int scCount);
-            Assert.AreEqual(4, scCount);
-            var scBp = TacSimStationLayoutModel.ParseBlueprint(scFixed);
-            var scAudit = TacSimStationPortBindingAuditModel.Audit(scBp, cat);
-            Assert.AreEqual(100, scAudit.BindingScore);
-            Assert.AreEqual(0, TacSimStationProseLinterModel.LintStationProse(scBp).Findings.Count);
+            Assert.AreSame(emptyStation, TacSimStationPortBindingAuditModel.Repair(
+                emptyStation, TacSimStationLayoutModel.ParseBlueprint(emptyStation), cat, out int emptyCount));
+            Assert.AreEqual(0, emptyCount);
+
+            // The port names a gallery that is not here. The dock marker that is here may be the only one, so it stays.
+            var noGallery = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 1, ""name"": ""Public"", ""z_offset_m"": 6, ""height_m"": 4 }] } },
+                    ""room.c03_arrivals"": { ""kind"": ""room"", ""def"": { ""name"": ""Arrivals"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[0,0],[20,20]] } } }
+                }
+            }");
+            TacSimStationPortBindingAuditModel.OptimizePortAccess(
+                noGallery, TacSimStationLayoutModel.ParseBlueprint(noGallery), cat, out var kept);
+            Assert.AreEqual(0, kept.TotalFixes);
         }
 
         [Test]
@@ -191,6 +201,14 @@ namespace TacSim.Tests
                             ""markers"": [""port.dock""],
                             ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[25, 0], [45, 20]] }
                         }
+                    },
+                    ""room.c07_exchange"": {
+                        ""kind"": ""room"",
+                        ""def"": { ""name"": ""Exchange"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[25, 0], [45, 20]] } }
+                    },
+                    ""room.c15_maintenance"": {
+                        ""kind"": ""room"",
+                        ""def"": { ""name"": ""Spine"", ""access"": ""restricted"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[60, 0], [80, 20]] } }
                     }
                 }
             }");
@@ -222,14 +240,13 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, res.ExtraDockMarkersStripped);
                 Assert.AreEqual(1, res.GalleryLinksAdded);
                 Assert.IsNotNull(committedDoc);
-                // B-379: the ways that this makes are ones that the server can read. One climbs to the spine
+                // B-379: the ways that this makes are ones that the server can read. One climbs to the exchange
                 // on the freight deck, at a marked place.
                 Assert.AreEqual(0, res.CrossDeckPortalsFixed);
                 var made = TacSimStationLayoutModel.ParseBlueprint(committedDoc);
-                var climb = made.Exits.Find(e => e.To == "room.c15_maintenance");
+                var climb = made.Exits.Find(e => e.To == "room.c07_exchange");
                 Assert.IsTrue(climb.HasPortalAt);
                 Assert.AreNotEqual("door", climb.PortalMode);
-                Assert.AreEqual("staff", committedDoc["entries"][climb.Id]["def"].Str("lock", string.Empty));
                 Assert.IsFalse(TacSimStationLayoutModel.Validate(made).Exists(i => i.Code == "cross_deck_missing_portal_at" || i.Code == "non_touching_missing_portal_distance"));
                 StringAssert.Contains("Optimized port access", committedMsg);
 

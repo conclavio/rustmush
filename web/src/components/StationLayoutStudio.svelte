@@ -60,7 +60,7 @@
     type StationWalkabilityReport,
   } from "$lib/content/station-walkability";
   import {
-    autoSanitizeStationProse,
+    cutLongStationProse,
     lintStationProse,
     type StationProseLintReport,
   } from "$lib/content/station-prose-linter";
@@ -105,6 +105,7 @@
     type StationPortfolioPackInput,
     type StationReleaseGateReport,
   } from "$lib/content/station-release-gate";
+  import HealButton from "./HealButton.svelte";
 
   type CanvasTool = "select" | "add-room" | "connect-exit";
   type InspectorTab = "layout" | "npcs" | "storefronts";
@@ -271,6 +272,15 @@
     analyzeStationPortAccessReadiness(blueprint, catalog),
   );
   const portBindingAudit = $derived<StationPortBindingReport>(portAccessReadiness.audit);
+  // What each repair of an open drawer would write. A room that the port names and the station lacks is
+  // the author's to add, so a repair may have nothing to offer.
+  const portBindingRepair = $derived(
+    showPortBindingAudit && documentJson ? repairStationPortBindings(documentJson, blueprint, catalog) : null,
+  );
+  const portAccessRepair = $derived(
+    showPortBindingAudit && documentJson ? optimizeStationPortAccess(documentJson, blueprint, catalog) : null,
+  );
+  const proseCut = $derived(showProseLinter && documentJson ? cutLongStationProse(documentJson) : null);
   const overlays = $derived<StationOverlays | null>(
     blueprint ? buildStationOverlays(blueprint, catalog, castDoc, laneDoc) : null,
   );
@@ -1169,17 +1179,15 @@
     onStatus?.(`Auto-arranged ${res.movedCount} room(s) on Deck ${activeDeck} with zero overlaps.`);
   }
 
-  function handleAutoPackAllDecks(): void {
-    if (!documentJson) return;
-    const res = autoPackAndRepairStationGeometry(documentJson);
-    if (!res.changed) {
-      onStatus?.(`All station decks pass spatial geometry & lift alignment (${res.afterReport.geometryScore}%).`);
-      return;
-    }
-    onChange(res.doc);
-    onStatus?.(
-      `Repaired station geometry (${res.fixesApplied} fix(es): ${res.packedDecks} deck(s) packed, ${res.addedLiftExits} lift(s), ${res.alignedShafts} shaft(s) -> ${res.afterReport.geometryScore}%).`,
-    );
+  /** A repair that the author looked at and accepted (Q-53-21 of doc 53). */
+  function acceptRepair(next: JsonValue, note: string): void {
+    onChange(next);
+    onStatus?.(note);
+  }
+
+  function geometryRepairNote(): string {
+    const res = autoPackAndRepairStationGeometry(documentJson!);
+    return `Repaired station geometry (${res.fixesApplied} fix(es): ${res.packedDecks} deck(s) packed, ${res.addedLiftExits} lift(s), ${res.alignedShafts} shaft(s) -> ${res.afterReport.geometryScore}%).`;
   }
 
   function handleStampWing(): void {
@@ -1320,14 +1328,15 @@
           >
             Geo {geometryAudit.geometryScore}%
           </span>
-          {#if geometryAudit.autoFixableCount > 0}
-            <button
-              type="button"
+          {#if geometryAudit.autoFixableCount > 0 && documentJson}
+            <HealButton
               data-testid="station-geometry-repair-btn"
-              onclick={handleAutoPackAllDecks}
+              doc={documentJson}
+              heal={() => autoPackAndRepairStationGeometry(documentJson!).doc}
+              onAccept={(next) => acceptRepair(next, geometryRepairNote())}
             >
               Pack &amp; Align All ({geometryAudit.autoFixableCount})
-            </button>
+            </HealButton>
           {/if}
         {/if}
         <select aria-label="Wing template" bind:value={wingTemplateKind}>
@@ -1444,21 +1453,14 @@
             Station advice ({releaseGate.readinessScore}% · {releaseGate.errorCount} err · {releaseGate.warningCount} warn)
           </button>
           {#if releaseGate.autoFixableCount > 0 && documentJson}
-            <button
-              type="button"
-              class="walk-fix-btn"
+            <HealButton
               data-testid="station-heal-full-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = healStationReleaseGateFull(documentJson, catalog);
-                if (res.healed) {
-                  onChange(res.doc);
-                  onStatus?.(res.summary);
-                }
-              }}
+              doc={documentJson}
+              heal={() => healStationReleaseGateFull(documentJson!, catalog).doc}
+              onAccept={(next) => acceptRepair(next, healStationReleaseGateFull(documentJson!, catalog).summary)}
             >
               Heal Station Full ({releaseGate.autoFixableCount})
-            </button>
+            </HealButton>
           {/if}
         {/if}
         <span class="walk-score" class:warn={walkability.walkabilityScore < 90}>
@@ -1566,46 +1568,28 @@
           </span>
         {/if}
         {#if walkability.walkabilityScore < 100 && documentJson}
-          <button
-            type="button"
-            class="walk-fix-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const { doc: healed, fixedCount } = repairAllWalkabilityIssues(
-                documentJson,
-                walkability.startRoomId,
-              );
-              if (fixedCount > 0) {
-                onChange(healed);
-                onStatus?.(`Healed station walkability (${fixedCount} fix(es)).`);
-              }
-            }}
+          <HealButton
+            doc={documentJson}
+            heal={() => repairAllWalkabilityIssues(documentJson!, walkability.startRoomId).doc}
+            onAccept={(next) =>
+              acceptRepair(
+                next,
+                `Healed station walkability (${repairAllWalkabilityIssues(documentJson!, walkability.startRoomId).fixedCount} fix(es)).`,
+              )}
           >
             Heal All Walkability
-          </button>
+          </HealButton>
         {/if}
         {#if walkability.asymmetricExits.length > 0 && documentJson}
           {@const asym = walkability.asymmetricExits[0]!}
-          <button
-            type="button"
-            class="walk-fix-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              onChange(
-                repairMissingReturnExit(
-                  documentJson,
-                  asym.fromRoomId,
-                  asym.toRoomId,
-                  asym.suggestedReturnName,
-                ),
-              );
-              onStatus?.(
-                `Added return exit '${asym.suggestedReturnName}' from ${asym.toRoomId} to ${asym.fromRoomId}.`,
-              );
-            }}
+          <HealButton
+            doc={documentJson}
+            heal={() => repairMissingReturnExit(documentJson!, asym.fromRoomId, asym.toRoomId, asym.suggestedReturnName)}
+            onAccept={(next) =>
+              acceptRepair(next, `Added return exit '${asym.suggestedReturnName}' from ${asym.toRoomId} to ${asym.fromRoomId}.`)}
           >
             Fix 1-Way Exit ({asym.toRoomId} -> {asym.fromRoomId})
-          </button>
+          </HealButton>
         {/if}
       </div>
     {/if}
@@ -1617,21 +1601,14 @@
             Station advice: {releaseGate.readinessScore}% · {releaseGate.errorCount === 0 ? "no error found here" : "errors found"} · Layout {releaseGate.layoutScore}% · Topology {releaseGate.topologyScore}% · Prose {releaseGate.proseScore}% · Details {releaseGate.detailScore}% · Port {releaseGate.portAccessScore}% · Resilience {releaseGate.resilienceScore}%
           </strong>
           {#if releaseGate.autoFixableCount > 0 && documentJson}
-            <button
-              type="button"
-              class="walk-fix-btn"
+            <HealButton
               data-testid="station-drawer-heal-full-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = healStationReleaseGateFull(documentJson, catalog);
-                if (res.healed) {
-                  onChange(res.doc);
-                  onStatus?.(res.summary);
-                }
-              }}
+              doc={documentJson}
+              heal={() => healStationReleaseGateFull(documentJson!, catalog).doc}
+              onAccept={(next) => acceptRepair(next, healStationReleaseGateFull(documentJson!, catalog).summary)}
             >
               Run 5-Stage Station Healer ({releaseGate.autoFixableCount})
-            </button>
+            </HealButton>
           {/if}
         </div>
         <div class="muted" data-testid="station-release-gate-next">
@@ -1892,44 +1869,28 @@
             Port Role &amp; Berth Gallery Bindings: {portBindingAudit.matchedPortVenue} ({portBindingAudit.boundRoles}/{portBindingAudit.totalRoles} roles · {portBindingAudit.vendorCount} vendors · Dock {portBindingAudit.galleryHasDockMarker ? "tagged" : "missing"})
           </strong>
           <div class="btn-row">
-            {#if portAccessReadiness.needsOptimization && documentJson && blueprint}
-              <button
-                type="button"
-                class="walk-fix-btn"
+            {#if portAccessRepair?.optimized && documentJson}
+              <HealButton
                 data-testid="station-optimize-port-access-btn"
-                onclick={() => {
-                  if (!documentJson || !blueprint) return;
-                  const res = optimizeStationPortAccess(documentJson, blueprint, catalog);
-                  if (res.optimized) {
-                    onChange(res.doc);
-                    onStatus?.(res.summary);
-                  }
-                }}
+                doc={documentJson}
+                heal={() => portAccessRepair!.doc}
+                onAccept={(next) => acceptRepair(next, portAccessRepair!.summary)}
               >
                 Optimize Port Access
-              </button>
+              </HealButton>
             {/if}
-            {#if portBindingAudit.findings.length > 0 && documentJson && blueprint}
-              <button
-                type="button"
-                class="walk-fix-btn"
-                onclick={() => {
-                  if (!documentJson || !blueprint) return;
-                  const { doc: fixed, fixedCount } = repairStationPortBindings(
-                    documentJson,
-                    blueprint,
-                    catalog,
-                  );
-                  if (fixedCount > 0) {
-                    onChange(fixed);
-                    onStatus?.(
-                      `Repaired ${fixedCount} port role / berth gallery binding(s) for ${portBindingAudit.matchedPortId}.`,
-                    );
-                  }
-                }}
+            {#if portBindingRepair && portBindingRepair.fixedCount > 0 && documentJson}
+              <HealButton
+                doc={documentJson}
+                heal={() => portBindingRepair!.doc}
+                onAccept={(next) =>
+                  acceptRepair(
+                    next,
+                    `Repaired ${portBindingRepair!.fixedCount} port role / berth gallery binding(s) for ${portBindingAudit.matchedPortId}.`,
+                  )}
               >
-                Repair Port Bindings ({portBindingAudit.findings.length})
-              </button>
+                Repair Port Bindings ({portBindingRepair.fixedCount})
+              </HealButton>
             {/if}
           </div>
         </div>
@@ -2084,24 +2045,16 @@
           <strong>
             Theme Prose Linter ({proseLint.roomsChecked} rooms, {proseLint.detailsChecked} details · Score {proseLint.proseScore}%)
           </strong>
-          {#if documentJson && autoSanitizeStationProse(documentJson).totalFixes > 0}
-            <button
-              type="button"
-              class="mini-btn"
-              data-testid="station-prose-sanitize-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = autoSanitizeStationProse(documentJson);
-                if (res.totalFixes > 0) {
-                  onChange(res.doc);
-                  onStatus?.(
-                    `Sanitized ${res.totalFixes} theme prose issue(s) across ${res.roomsTouched} room(s).`,
-                  );
-                }
-              }}
+          {#if documentJson && proseCut && proseCut.totalFixes > 0}
+            <HealButton
+              data-testid="station-prose-cut-btn"
+              doc={documentJson}
+              heal={() => proseCut!.doc}
+              onAccept={(next) =>
+                acceptRepair(next, `Cut ${proseCut!.totalFixes} overlong text(s) in ${proseCut!.roomsTouched} room(s).`)}
             >
-              Auto-Sanitize Prose
-            </button>
+              Cut Overlong Text ({proseCut.totalFixes})
+            </HealButton>
           {/if}
         </div>
         {#if proseLint.findings.length === 0}

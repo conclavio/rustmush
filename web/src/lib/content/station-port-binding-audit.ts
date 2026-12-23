@@ -1,13 +1,12 @@
-// Cross-Pack Station Port-Role & Berth Gallery Binding Auditor + 1-Click Scaffolder.
+// Cross-Pack Station Port-Role & Berth Gallery Binding Auditor + repair.
 // Verifies that every `port.rooms` role and `port.gallery` declared in `lane/ceres_phobos.json`
-// resolves to a real, reachable room (and that the berth gallery carries `port.dock`).
+// resolves to a real, reachable room (and that the berth gallery carries `port.dock`). A port room that the
+// station does not have is the author's to add: no repair here writes a room (Q-53-21 of doc 53).
 import type { JsonValue } from "../proto";
 import type { CatalogData, PortCatalogEntry } from "./store";
 import {
   addStationExit,
   extractStationBlueprint,
-  findStationSpot,
-  roomBudgetProblem,
   type StationBlueprint,
 } from "./station-layout-editor";
 
@@ -272,6 +271,7 @@ function titleCaseRole(role: string): string {
     .join(" ");
 }
 
+/** Tag the berth gallery as the dock, and join each public port room that no way leads to. */
 export function repairStationPortBindings(
   doc: JsonValue,
   blueprint: StationBlueprint | null,
@@ -288,10 +288,8 @@ export function repairStationPortBindings(
   if (!entries) return { doc, fixedCount: 0 };
 
   let fixedCount = 0;
-  const defaultDeck = blueprint.decks[1]?.index ?? blueprint.decks[0]?.index ?? 1;
-  const freightDeck = blueprint.decks.some((d) => d.index === 0) ? 0 : defaultDeck;
   // The room that the audit measures from: with another one, the finding would stay.
-  let anchorRoomId =
+  const anchorRoomId =
     report.roles.find((r) => r.role === "arrivals" && r.exists)?.roomId ??
     (report.galleryExists ? report.galleryRoomId : blueprint.rooms[0]?.id) ??
     "";
@@ -315,56 +313,9 @@ export function repairStationPortBindings(
     entries = asRecord(cloned.entries);
   }
 
-  function scaffoldRoom(roomId: string, role: string, isGallery: boolean): void {
-    if (entries![roomId]) return;
-    const isStaff = role === "spine";
-    const deck = role === "dockmaster" || role === "spine" ? freightDeck : defaultDeck;
-    // Beside the room it opens from, inside the hull. With no free place the finding stays open.
-    const cur = extractStationBlueprint(cloned as JsonValue)!;
-    const beside = cur.rooms.find((r) => r.id === anchorRoomId)?.rect;
-    const spot = findStationSpot(
-      cloned as JsonValue,
-      cur,
-      { structureId: blueprint!.primaryStructureId, floorIndex: deck },
-      { w: 25, h: 20 },
-      beside ? [beside[2], beside[1]] : [0, 0],
-    );
-    if (!spot || roomBudgetProblem(cur, 1)) return;
-    const label = isGallery ? "Visiting Berth Gallery" : `${titleCaseRole(role)} Hall`;
-    const def: Record<string, unknown> = {
-      name: label,
-      short_desc: `Station ${label.toLowerCase()} serving ${report.matchedPortVenue}.`,
-      desc: `The ${label.toLowerCase()} for ${report.matchedPortVenue}, fitted with station signage, utility bulkheads, and portside access controls.`,
-      kind: "indoor",
-      site: blueprint!.primarySiteId || "site.hub",
-      surface: { floor: [blueprint!.primaryStructureId || "structure.hub", deck] },
-      footprint: {
-        rect: [
-          spot,
-          [spot[0] + 25, spot[1] + 20],
-        ],
-      },
-      details: {
-        signage: `Posted port directory plaque for the ${label.toLowerCase()}.`,
-      },
-    };
-    if (isGallery) def.markers = ["port.dock"];
-    if (isStaff) def.access = "restricted";
-    entries![roomId] = { kind: "room", def };
-    fixedCount++;
-
-    if (!anchorRoomId) {
-      anchorRoomId = roomId;
-    } else if (anchorRoomId !== roomId) {
-      linkFromAnchor(roomId, label);
-    }
-  }
-
-  // 1. Ensure berth gallery exists & carries "port.dock"
+  // 1. The berth gallery carries "port.dock"
   if (report.galleryRoomId) {
-    if (!entries[report.galleryRoomId]) {
-      scaffoldRoom(report.galleryRoomId, "gallery", true);
-    } else if (!report.galleryHasDockMarker) {
+    if (report.galleryExists && !report.galleryHasDockMarker) {
       const gEntry = asRecord(entries[report.galleryRoomId]);
       const gDef = asRecord(gEntry?.def);
       if (gDef) {
@@ -390,11 +341,9 @@ export function repairStationPortBindings(
     }
   }
 
-  // 2. Scaffold missing port role rooms
+  // 2. A way to each public role room that has none
   for (const row of report.roles) {
-    if (!row.exists) {
-      scaffoldRoom(row.roomId, row.role, row.roomId === report.galleryRoomId);
-    } else if (!row.reachable && !row.isStaffOnly && anchorRoomId && !reachedFromAnchor(row.roomId)) {
+    if (row.exists && !row.reachable && !row.isStaffOnly && anchorRoomId && !reachedFromAnchor(row.roomId)) {
       linkFromAnchor(row.roomId, titleCaseRole(row.role));
       fixedCount++;
     }
@@ -652,7 +601,7 @@ export function optimizeStationPortAccess(
     return noop("Station port roles, berth gallery access, and cross-deck portals are already optimal.");
   }
 
-  // Stage 1: scaffold missing gallery/role rooms, tag dock marker, link unreachable public roles.
+  // Stage 1: tag dock marker, link unreachable public roles.
   const baseRes = repairStationPortBindings(doc, blueprint, catalog);
   const baseBindingFixes = baseRes.fixedCount;
   let cloned = JSON.parse(
@@ -668,8 +617,10 @@ export function optimizeStationPortAccess(
   const midBp = extractStationBlueprint(cloned as JsonValue);
   const mid = analyzeStationPortAccessReadiness(midBp, catalog);
 
-  // Stage 2: strip stray port.dock markers from non-gallery rooms.
-  for (const roomId of mid.extraDockMarkerRoomIds) {
+  // Stage 2: strip stray port.dock markers from non-gallery rooms. While the gallery that the port names is
+  // not here, no marker is stray: it may be the only dock.
+  const galleryMissing = mid.audit.galleryRoomId !== "" && !mid.audit.galleryExists;
+  for (const roomId of galleryMissing ? [] : mid.extraDockMarkerRoomIds) {
     const rEntry = asRecord(entries[roomId]);
     const rDef = asRecord(rEntry?.def);
     if (!rDef || !Array.isArray(rDef.markers)) continue;

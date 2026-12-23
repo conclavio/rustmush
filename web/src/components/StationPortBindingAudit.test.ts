@@ -6,7 +6,7 @@ import type { JsonValue } from "$lib/proto";
 import { emptyCatalog } from "$lib/content/store";
 
 describe("StationLayoutStudio Port Role & Berth Gallery Audit", () => {
-  it("opens Port Roles drawer, flags missing dock marker and missing role room, and repairs on click", async () => {
+  it("opens Port Roles drawer, flags missing dock marker and missing role room, and repairs the marker once the author accepts", async () => {
     const doc: JsonValue = {
       manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "campaign_seed" },
       entries: {
@@ -65,11 +65,15 @@ describe("StationLayoutStudio Port Role & Berth Gallery Audit", () => {
     expect(drawer.textContent).toContain("GALLERY_MISSING_DOCK_MARKER");
     expect(drawer.textContent).toContain("MISSING_PORT_ROLE_ROOM");
 
-    await fireEvent.click(screen.getByRole("button", { name: /Repair Port Bindings/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /Repair Port Bindings \(1\)/i }));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0]?.[0] as Record<string, unknown>;
     const entries = updated.entries as Record<string, Record<string, unknown>>;
-    expect(entries["room.c07_exchange"]).toBeTruthy();
+    // No repair writes the room that the station lacks. The drawer names it, and the author adds it (B-055).
+    expect(entries["room.c07_exchange"]).toBeUndefined();
+    expect(drawer.textContent).toContain('missing room "room.c07_exchange"');
     const galleryDef = entries["room.c01_berth_gallery"]?.def as Record<string, unknown>;
     expect(galleryDef.markers).toContain("port.dock");
   });
@@ -129,6 +133,8 @@ describe("StationLayoutStudio Port Role & Berth Gallery Audit", () => {
     expect(bar.textContent).toContain("Extra Docks: room.c03_arrivals");
 
     await fireEvent.click(screen.getByTestId("station-optimize-port-access-btn"));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Optimized port access"));
     const updated = onChange.mock.calls[0]?.[0] as {
