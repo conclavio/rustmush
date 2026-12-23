@@ -14,11 +14,12 @@ import { SvelteMap } from "svelte/reactivity";
 
 import type { OutputEvent } from "../proto";
 import { plainText } from "../render";
+import { PORT_TRADE_FEED } from "../tacsim/trade";
 
 export const PANEL_CHANGED_FEED = "panel.changed";
 
-/** The one version of these feeds that this client reads. */
-const VERSION = 1;
+/** The version of each feed that this client reads. */
+const versionOf = (feed: string): number => (feed === PORT_TRADE_FEED ? 2 : 1);
 /** How long the store collects sections before it asks (provisional). */
 export const GATHER_MS = 250;
 /** How long it waits for an answer. */
@@ -118,9 +119,12 @@ export class PortFeedStore {
    * has passed, and for a Refresh button.
    */
   refresh(feed: string, sections: readonly string[]): void {
-    for (const slot of this.#slots.values()) {
-      if (slot.feed === feed && sections.includes(slot.section)) this.#outdated(slot);
-    }
+    // An effect may call this. If it read the views here, each answer would run it again.
+    untrack(() => {
+      for (const slot of this.#slots.values()) {
+        if (slot.feed === feed && sections.includes(slot.section)) this.#outdated(slot);
+      }
+    });
   }
 
   /** The answer to request `id`: a frame, or the server's line of refusal. */
@@ -134,7 +138,7 @@ export class PortFeedStore {
     const frame = event.t === "panel" ? asObj(event.d.data) : null;
     const schema = asObj(frame?.["schema"]);
     if (frame === null || schema?.["id"] !== ask.feed) return;
-    if (schema["version"] !== VERSION) {
+    if (schema["version"] !== versionOf(ask.feed)) {
       const text = "This page is older than the game. Reload it to read this.";
       this.#fail(ask, { state: "refused", text });
       return;
@@ -155,7 +159,7 @@ export class PortFeedStore {
     const schema = asObj(frame?.["schema"]);
     const started = frame?.["started_utc"];
     const revisions = asObj(frame?.["revisions"]);
-    if (schema?.["id"] !== PANEL_CHANGED_FEED || schema["version"] !== VERSION) return;
+    if (schema?.["id"] !== PANEL_CHANGED_FEED || schema["version"] !== versionOf(PANEL_CHANGED_FEED)) return;
     if (typeof started !== "number" || revisions === null) return;
     if (this.#startedUtc !== null && this.#startedUtc !== started) this.clear();
     this.#startedUtc = started;

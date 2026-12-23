@@ -14,6 +14,7 @@ type Frame = Record<string, unknown>;
 /** How long an answer takes, unless a test makes it longer. */
 export const LATENCY_MS = 20;
 const STARTED_UTC = 1_797_967_200;
+const TRADE_SECTIONS = ["listings", "open_quotes", "market_bulletins", "ship", "locker", "berth", "simulator"];
 
 /** One sample file, such as `port_fleet.json`. */
 export function sample(file: string): Frame {
@@ -33,12 +34,16 @@ export class RecordedServer implements WebSocketLike {
   /** Every request for a port feed. */
   readonly asked: { feed: string; params: Frame }[] = [];
   /** What each feed answers with: a frame with every section that a request may name. */
-  readonly frames: Record<string, Frame> = Object.fromEntries(
-    ["industry", "finance", "fleet", "operations", "network"].map((name) => [
-      `port.${name}`,
-      sample(`port_${name}.json`),
-    ]),
-  );
+  readonly frames: Record<string, Frame> = {
+    ...Object.fromEntries(
+      ["industry", "finance", "fleet", "operations", "network"].map((name) => [
+        `port.${name}`,
+        sample(`port_${name}.json`),
+      ]),
+    ),
+    // This sample answers a request that named no section, so it does not say which it has.
+    "port.trade": { ...sample("port_trade.json"), params: { sections: TRADE_SECTIONS } },
+  };
   latencyMs = LATENCY_MS;
   /** Leave requests without an answer. */
   silent = false;

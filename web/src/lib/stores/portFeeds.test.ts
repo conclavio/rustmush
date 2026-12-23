@@ -408,6 +408,14 @@ describe("a window", () => {
     expect(server.commands).toEqual([]);
   });
 
+  it("asks once when a time on the screen has passed", async () => {
+    const { rerender } = open(["hulls"]);
+    await pass(ANSWERED_MS);
+    await rerender({ due: true });
+    for (let answer = 0; answer < 5; answer += 1) await pass(ANSWERED_MS);
+    expect(server.asked).toHaveLength(2);
+  });
+
   it("says that nobody answered, and shows no empty list", async () => {
     server.silent = true;
     open(["passengers"]);
