@@ -118,5 +118,38 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(catalog);
             }
         }
+
+        // B-573
+        [Test]
+        public void ARouteFromAMoonStartsAtItsPlanetAndIsDrawnOnce()
+        {
+            const string leg = @"[{""from"":""phobos"",""to"":""ceres""}]";
+            string Body(string id, double x, string more) =>
+                $@"{{""id"":""{id}"",""r_au"":{x},""x_au"":{x},""y_au"":0,""z_au"":0{more}}}";
+            string Route(string port, string body, string legs) =>
+                $@"{{""to"":""{port}"",""venue"":""{port}"",""body"":""{body}"",""legs"":{legs}}}";
+            string json = @"{""vantage"":{""port"":""Stickney Yards"",""body"":""phobos""},""scale"":{""kind"":""log"",""au_max"":10,""r0_au"":0.3},""bodies"":["
+                + string.Join(",", Body("mars", 1.5, ""), Body("phobos", 1.5, @",""parent"":""mars"",""here"":true"), Body("ceres", -2.7, ""))
+                + @"],""routes"":[" + string.Join(",", Route("freeport", "ceres", leg), Route("occator", "ceres", leg),
+                    Route("deimos", "mars", @"[{""from"":""phobos"",""to"":""mars""}]")) + "]}";
+            var chart = TacSimSolarChartFrame.FromJson(JsonNode.Parse(json));
+
+            var ship = _root.AddComponent<ShipInteriorController>();
+            ship.BuildInterior(null);
+            ship.ApplySolarChartFrame(chart);
+
+            List<Transform> beams = _root.GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith("HoloRoute_")).ToList();
+            Assert.AreEqual(1, beams.Count, "one line, from Mars to Ceres");
+            Vector3 mars = chart.ProjectBodyToBridgeHoloTank(chart.FindBody("mars"), 0.68f, 0.28f);
+            Vector3 ceres = chart.ProjectBodyToBridgeHoloTank(chart.FindBody("ceres"), 0.68f, 0.28f);
+            Assert.AreEqual(0f, ((mars + ceres) * 0.5f - beams[0].localPosition).magnitude, 0.001f);
+            Assert.AreEqual((ceres - mars).magnitude, beams[0].localScale.z, 0.001f);
+
+            // Under way from the moon, the arc starts at the planet too.
+            ship.ApplyVoyageTransitToHolotank(true, "stickney", "freeport", 0.5f);
+            Vector3 first = Part("HoloTransitArcSeg_0").localPosition;
+            Assert.Less((first - mars).magnitude, (first - ceres).magnitude);
+            Assert.Less((first - mars).magnitude, 0.2f);
+        }
     }
 }

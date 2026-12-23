@@ -2957,16 +2957,7 @@ namespace TacSim.World
                 string candidateBody = qRoute != null && !string.IsNullOrEmpty(qRoute.Body)
                     ? qRoute.Body
                     : QuestDestinationPortId;
-                questPrimaryBodyId = candidateBody;
-                for (int i = 0; i < chart.Bodies.Count; i++)
-                {
-                    if (string.Equals(chart.Bodies[i].Id, candidateBody, StringComparison.OrdinalIgnoreCase) &&
-                        !string.IsNullOrEmpty(chart.Bodies[i].ParentId))
-                    {
-                        questPrimaryBodyId = chart.Bodies[i].ParentId;
-                        break;
-                    }
-                }
+                questPrimaryBodyId = PrimaryBodyId(chart, candidateBody);
             }
 
             // Glowing central Sun + translucent corona shell + main asteroid belt micro-specks (children of Sun so top-level counts stay invariant!)
@@ -3111,14 +3102,18 @@ namespace TacSim.World
                 moonGo.GetComponent<MeshRenderer>().sharedMaterial = m.Here ? hereMat : moonMat;
             }
 
-            // Route beams between cleared corridor bodies
+            // Route beams between cleared corridor bodies, one for each pair: the ports of a body share its legs
+            var beamsDrawn = new HashSet<(string, string)>();
             for (int i = 0; i < chart.Routes.Count; i++)
             {
                 var r = chart.Routes[i];
                 for (int k = 0; k < r.Legs.Count; k++)
                 {
-                    if (bodyPositions.TryGetValue(r.Legs[k].From, out Vector3 a) &&
-                        bodyPositions.TryGetValue(r.Legs[k].To, out Vector3 b))
+                    string from = PrimaryBodyId(chart, r.Legs[k].From);
+                    string to = PrimaryBodyId(chart, r.Legs[k].To);
+                    if (bodyPositions.TryGetValue(from, out Vector3 a) &&
+                        bodyPositions.TryGetValue(to, out Vector3 b) &&
+                        beamsDrawn.Add((from, to)))
                     {
                         Vector3 diff = b - a;
                         float len = diff.magnitude;
@@ -3142,6 +3137,13 @@ namespace TacSim.World
             }
         }
 
+        /// <summary>The body that the tank places for this one: a moon stands at its planet.</summary>
+        private static string PrimaryBodyId(TacSimSolarChartFrame chart, string bodyId)
+        {
+            string parent = chart.FindBody(bodyId)?.ParentId;
+            return string.IsNullOrEmpty(parent) ? bodyId : parent;
+        }
+
         private static Vector3 ResolveHoloBodyPosition(
             TacSimSolarChartFrame chart,
             Dictionary<string, Vector3> bodyPositions,
@@ -3152,28 +3154,17 @@ namespace TacSim.World
             if (!string.IsNullOrWhiteSpace(portOrBody))
             {
                 string key = portOrBody.Trim();
-                if (bodyPositions.TryGetValue(key, out Vector3 direct))
+                if (bodyPositions.TryGetValue(PrimaryBodyId(chart, key), out Vector3 direct))
                     return direct;
                 var route = chart.FindRouteForBodyOrPort(key);
-                if (route != null && !string.IsNullOrEmpty(route.Body))
-                {
-                    if (bodyPositions.TryGetValue(route.Body, out Vector3 rPos))
-                        return rPos;
-                    for (int i = 0; i < chart.Bodies.Count; i++)
-                    {
-                        if (string.Equals(chart.Bodies[i].Id, route.Body, StringComparison.OrdinalIgnoreCase) &&
-                            !string.IsNullOrEmpty(chart.Bodies[i].ParentId) &&
-                            bodyPositions.TryGetValue(chart.Bodies[i].ParentId, out Vector3 pPos))
-                        {
-                            return pPos;
-                        }
-                    }
-                }
+                if (route != null && !string.IsNullOrEmpty(route.Body) &&
+                    bodyPositions.TryGetValue(PrimaryBodyId(chart, route.Body), out Vector3 rPos))
+                    return rPos;
             }
             if (fallbackHere)
             {
                 var hereBody = chart.FindHereBody();
-                if (hereBody != null && bodyPositions.TryGetValue(hereBody.Id, out Vector3 hPos))
+                if (hereBody != null && bodyPositions.TryGetValue(PrimaryBodyId(chart, hereBody.Id), out Vector3 hPos))
                     return hPos;
             }
             return defaultPos;
