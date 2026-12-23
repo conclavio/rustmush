@@ -9,10 +9,12 @@ import {
   newCrewTerms,
   newPassengerTerms,
   nextUniqueEntryId,
+  venueOfStation,
   type LorePoolEditorModel,
   type NpcEditorModel,
 } from "./npc-editor";
-import type { QuestEditorModel } from "./quest-editor";
+import { extractQuestModels, type QuestEditorModel } from "./quest-editor";
+import type { CatalogData, PackSummary } from "./store";
 
 export interface NpcPromptPreview {
   assembledPrompt: string;
@@ -569,18 +571,44 @@ function inferDefaultRoomPack(doc: JsonValue | null): string {
   return "neighborhood.ceres_freeport";
 }
 
+/**
+ * The room that a new person or a new quest step of this pack starts in: one that the pack's own people
+ * or quests use, else the first room of the station that the pack belongs to or requires. The room is
+ * empty when the catalog does not know the station, and the author picks one.
+ */
+export function defaultRoomOf(
+  doc: JsonValue | null,
+  stations: CatalogData["stations"],
+): { roomPack: string; room: string } {
+  const npc = extractNpcModels(doc).find((n) => n.roomPack && n.room);
+  if (npc) return { roomPack: npc.roomPack, room: npc.room };
+  const step = extractQuestModels(doc).flatMap((q) => q.checkpoints).find((c) => c.roomPack && c.roomEntry);
+  if (step) return { roomPack: step.roomPack, room: step.roomEntry };
+  const manifest = (doc as { manifest?: { id?: unknown; requires?: unknown } } | null)?.manifest;
+  const required = Array.isArray(manifest?.requires) ? (manifest.requires as Array<{ id?: unknown } | null>) : [];
+  const named = [manifest?.id, ...required.map((r) => r?.id)]
+    .map((id) => String(id ?? "").trim().replace(/^tacsim\.cast\./, "neighborhood."))
+    .find((id) => id.startsWith("neighborhood."));
+  const roomPack = named ?? stations[0]?.pack_id ?? "";
+  return { roomPack, room: stations.find((s) => s.pack_id === roomPack)?.rooms[0]?.id ?? "" };
+}
+
 /** Create a complete, byte-budget-clean, guardrail-verified NPC from a canonical archetype preset. */
 export function createNpcFromRolePreset(
   doc: JsonValue,
   presetId: NpcRolePresetId | string,
   roomPack?: string,
   room?: string,
+  packs: readonly PackSummary[] = [],
+  ports: CatalogData["ports"] = [],
 ): { doc: JsonValue; model: NpcEditorModel; entryId: string } {
   const preset =
     NPC_ROLE_PRESETS.find((p) => p.id === presetId) ?? NPC_ROLE_PRESETS[0]!;
   const { slug, entryId } = nextUniqueEntryId(doc, "npc", preset.baseSlug);
   const resolvedRoomPack = roomPack?.trim() || inferDefaultRoomPack(doc);
-  const resolvedRoom = room?.trim() || "room.c04_concourse";
+  // An empty room is one that the author picks. Only a missing one has a stand-in.
+  const resolvedRoom = room?.trim() ?? "room.c04_concourse";
+  const port = venueOfStation(ports, resolvedRoomPack);
 
   const model: NpcEditorModel = {
     slug,
@@ -608,7 +636,7 @@ export function createNpcFromRolePreset(
     crewTerms:
       preset.role === "crew"
         ? {
-            ...newCrewTerms(entryId),
+            ...newCrewTerms(entryId, port),
             duties: ["recovery", "mining"],
             entryKey: `crew.${slug}`,
             entryKind: "crew_offer",
@@ -618,7 +646,7 @@ export function createNpcFromRolePreset(
     passengerTerms:
       preset.role === "passenger"
         ? {
-            ...newPassengerTerms(entryId),
+            ...newPassengerTerms(entryId, port),
             opening_fare_minor: 48_000,
             max_fare_minor: 62_000,
             funding_minor: 75_000,
@@ -628,7 +656,7 @@ export function createNpcFromRolePreset(
   };
 
   return {
-    doc: applyNpcModelToDoc(doc, model),
+    doc: applyNpcModelToDoc(doc, model, packs),
     model,
     entryId,
   };

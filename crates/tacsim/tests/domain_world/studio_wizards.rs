@@ -170,11 +170,7 @@ fn every_offered_wizard_passes_check_and_publish() {
                     panic!("{what}: not a check result");
                 };
                 refused.extend(refusals.iter().map(|r| format!("{what}: check: {r}")));
-                // A manifest pins the bytes of the envelope's file, and the live shelf keeps the
-                // envelope without the file's last newline. So a published envelope makes the server
-                // refuse its manifest, and a doctrine goes out by pull request only. Its digests are
-                // held by `a_doctrine_pins_the_bytes_of_its_exported_files`.
-                if !refusals.is_empty() || wizard == "mind" {
+                if !refusals.is_empty() {
                     continue;
                 }
                 let ContentStudioResponse::Published { refusals, .. } = ask(
@@ -226,6 +222,54 @@ fn a_doctrine_pins_the_bytes_of_its_exported_files() {
     }
 }
 
+/// A manifest pins the files that a pull request writes for its envelope and its script, so all three
+/// can also be published live, with the manifest last. An envelope that changes after that needs a new
+/// pin.
+#[test]
+fn a_doctrine_is_published_live_with_its_manifest_last() {
+    let mind = golden(&support_dir().join("mind.json"));
+    let (mut tw, staff) = world();
+    for case in mind["cases"].as_array().expect("cases") {
+        let [script, envelope, manifest] = case["files"].as_array().expect("files").as_slice()
+        else {
+            panic!("a doctrine is three files");
+        };
+        let mut edited = envelope.clone();
+        edited["doc"]["schema"]["sections"][0]["label"] = serde_json::json!("Edited");
+        let mut answers = Vec::new();
+        for file in [envelope, script, manifest, &edited, manifest] {
+            let content = content(&mut tw, staff, file);
+            let ContentStudioResponse::Published {
+                refusals, summary, ..
+            } = ask(
+                &mut tw,
+                staff,
+                ContentStudioRequest::Publish {
+                    id: file["id"].as_str().expect("an id").to_owned(),
+                    content,
+                    relocate_npcs: Vec::new(),
+                },
+            )
+            else {
+                panic!("not a publish result");
+            };
+            if refusals.is_empty() {
+                assert!(
+                    summary.starts_with("Stored for the next build"),
+                    "{summary}"
+                );
+            }
+            answers.push(refusals);
+        }
+        let stale = answers.pop().expect("the last answer");
+        assert_eq!(answers, vec![Vec::<String>::new(); 4], "{}", case["name"]);
+        assert!(
+            matches!(stale.as_slice(), [one] if one.contains("envelope_sha256")),
+            "{stale:?}"
+        );
+    }
+}
+
 /// Check applies nothing, so a new station waits for its region and a cast for its station. The
 /// wizard's summary gives the order to publish them in.
 #[test]
@@ -253,12 +297,13 @@ fn a_station_waits_for_its_published_region() {
         panic!("a station is three files");
     };
     assert!(region.is_empty(), "{region:?}");
-    assert!(
-        matches!(station.as_slice(), [one] if one.contains("requires region.vesta_outpost@1")),
-        "{station:?}"
-    );
-    assert!(
-        matches!(cast.as_slice(), [one] if one.contains("requires neighborhood.vesta_outpost@1")),
-        "{cast:?}"
-    );
+    // The station checks of `@atlas/pack` also name each reference to the pack that is not there.
+    let waits_for = |lines: &[String], pack: &str| {
+        lines
+            .iter()
+            .any(|l| l.contains(&format!("requires {pack}@1")))
+            && lines.iter().all(|l| l.contains("vesta_outpost"))
+    };
+    assert!(waits_for(station, "region.vesta_outpost"), "{station:?}");
+    assert!(waits_for(cast, "neighborhood.vesta_outpost"), "{cast:?}");
 }

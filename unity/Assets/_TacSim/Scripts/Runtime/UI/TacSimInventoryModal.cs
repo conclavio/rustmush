@@ -1599,13 +1599,12 @@ namespace TacSim.UI
                 {
                     InspectorRefiningSummarySnapshot = refOpp.SummaryText;
                     csb.Append("\n");
-                    string refCol = refOpp.ValueAddMinor > 0 ? "#66FF99" : "#FFCC66";
-                    csb.AppendFormat("<color={0}><b>{1}</b></color>", refCol, MushProtocol.EscapeUnityRichText(refOpp.SummaryText));
+                    csb.AppendFormat("<color=#FFCC66><b>{0}</b></color>", MushProtocol.EscapeUnityRichText(refOpp.SummaryText));
                     if (_inspectorOpenWorksBtn != null && refOpp.ValueAddMinor > 0)
                     {
                         _inspectorOpenWorksBtn.gameObject.SetActive(true);
                         if (_inspectorOpenWorksBtnLbl != null)
-                            _inspectorOpenWorksBtnLbl.text = $"WORKS (+{Math.Round(refOpp.ValueAddMinor / 100.0):0}cr)";
+                            _inspectorOpenWorksBtnLbl.text = "WORKS";
                     }
                 }
                 _inspectorCostBasisText.text = csb.ToString();

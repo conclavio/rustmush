@@ -256,7 +256,7 @@ describe("npc-editor (Cut CS.1)", () => {
     catalog.ports = [
       {
         id: "ceres_port",
-        venue: "Ceres Freeport",
+        venue: "ceres",
         location: "ceres_freeport",
         area: "neighborhood.ceres_freeport",
         rooms: { hiring: "room.c10_slack_line" },
@@ -265,7 +265,7 @@ describe("npc-editor (Cut CS.1)", () => {
       },
       {
         id: "stickney_port",
-        venue: "Stickney Yards",
+        venue: "stickney",
         location: "stickney_yards",
         area: "neighborhood.stickney_yards",
         rooms: { hiring: "room.p10_shift_board" },
@@ -295,9 +295,33 @@ describe("npc-editor (Cut CS.1)", () => {
     const relocated = relocateNpcToPort(npc!, "stickney_port", catalog);
     expect(relocated.roomPack).toBe("neighborhood.stickney_yards");
     expect(relocated.room).toBe("room.p10_shift_board");
-    expect(relocated.crewTerms?.port).toBe("stickney_port");
+    // The server matches a port by its venue, never by its entry id (B-015).
+    expect(relocated.crewTerms?.port).toBe("stickney");
+    const passenger = relocateNpcToPort(
+      {
+        ...npc!,
+        crewTerms: null,
+        passengerTerms: newPassengerTerms(npc!.entryId),
+      },
+      "stickney_port",
+      catalog,
+    );
+    expect(passenger.passengerTerms?.origin).toBe("stickney");
+    expect(passenger.passengerTerms?.destination).toBe("ceres");
 
-    const updatedDoc = applyNpcModelToDoc(SAMPLE_CREW_DOC, relocated) as Record<
+    catalog.packs = [
+      {
+        id: "neighborhood.stickney_yards",
+        repo_path: "atlas/neighborhood.stickney_yards.json",
+        family: "corridor",
+        kind: "neighborhood",
+        version: 4,
+        entry_count: 1,
+        latched_version: 5,
+        retired: false,
+      },
+    ];
+    const updatedDoc = applyNpcModelToDoc(SAMPLE_CREW_DOC, relocated, catalog.packs) as Record<
       string,
       unknown
     >;

@@ -13,7 +13,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWavePROrbitalClusterMiningAndPlantCoreTests
     {
-        private static TacSimTradeAndShipState BuildWavePRTradeFixture()
+        private static TacSimTradeAndShipState BuildWavePRTradeFixture(string unit = "dray_p")
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -31,7 +31,7 @@ namespace TacSim.Tests
                 ""ship"": {
                     ""hull_id"": ""#77"",
                     ""hull_name"": ""Vanguard"",
-                    ""hull_class"": ""dray_p"",
+                    ""unit"": ""tacsim.unit.UNIT"",
                     ""docked"": true,
                     ""port"": ""ceres"",
                     ""stowage"": {
@@ -46,7 +46,7 @@ namespace TacSim.Tests
                         ]
                     }
                 }
-            }"));
+            }".Replace("UNIT", unit)));
             return trade;
         }
 
@@ -71,7 +71,7 @@ namespace TacSim.Tests
             Assert.AreEqual("+mine", orb.MineStatusCommand);
             Assert.AreEqual("+mine/ping", orb.MinePingCommand);
 
-            var stdDray = TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(trade, "dray");
+            var stdDray = TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(BuildWavePRTradeFixture("dray"));
             Assert.IsFalse(stdDray.IsProspectorHull);
             Assert.AreEqual("need_dray_p_refit", stdDray.Status);
         }
@@ -84,7 +84,7 @@ namespace TacSim.Tests
 
             Assert.AreEqual(4, plan.PlantRows.Count);
             Assert.AreEqual(3, plan.CoreTiers.Count);
-            Assert.AreEqual("craft_ready_now", plan.Status);
+            Assert.AreEqual("inputs_ready", plan.Status);
             Assert.AreEqual(3, plan.CraftableNowCount);
             Assert.IsNotNull(plan.TopPlantCraftRow);
             Assert.AreEqual("plant_light", plan.TopPlantCraftRow.RecipeId);
@@ -114,7 +114,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(panels.LatestOrbitalClusterMining);
                 Assert.AreEqual("prospector_ready", panels.LatestOrbitalClusterMining.Status);
                 Assert.IsNotNull(panels.LatestRefitPlantAndCore);
-                Assert.AreEqual("craft_ready_now", panels.LatestRefitPlantAndCore.Status);
+                Assert.AreEqual("inputs_ready", panels.LatestRefitPlantAndCore.Status);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("orbital_mine_status", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("orbital_mine_ping", string.Empty));

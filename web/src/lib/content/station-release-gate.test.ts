@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import type { CatalogData, PortCatalogEntry } from "./store";
+import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import {
   analyzeStationReleaseGate,
   auditCatalogStationPortfolioMatrix,
@@ -117,15 +118,6 @@ function makeBrokenStationDoc(): JsonValue {
           from: "room.arrivals",
           to: "room.overlap_shop",
           names: ["east"],
-          portal: { mode: "door" },
-        },
-      },
-      "exit.dangling": {
-        kind: "exit",
-        def: {
-          from: "room.arrivals",
-          to: "room.ghost_chamber",
-          names: ["north", "south"],
           portal: { mode: "door" },
         },
       },
@@ -407,5 +399,25 @@ describe("station-release-gate", () => {
     expect(empty.portfolioScore).toBe(0);
     expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_STATION_PORTFOLIO"]);
+  });
+
+  it("B-380: the healer keeps an exit to Limbo, one with the pack's own prefix and one to a room that is not there", () => {
+    const doc = makeBrokenStationDoc() as { entries: Record<string, { kind: string; def: Record<string, unknown> }> };
+    const exit = (to: string) => ({ kind: "exit", def: { from: "room.arrivals", to, names: ["way", "back"], portal: { mode: "door" } } });
+    const kept = {
+      "exit.limbo": exit("limbo"),
+      "exit.prefixed": { kind: "exit", def: { ...exit("neighborhood.broken_freeport.room.overlap_shop").def, names: ["shop", "hall"] } },
+      "exit.dangling": exit("room.ghost_chamber"),
+    };
+    doc.entries["room.overlap_shop"]!.def.footprint = { rect: [[40, 15], [70, 40]] };
+    Object.assign(doc.entries, kept);
+    const dangling = (d: JsonValue): Array<string | undefined> =>
+      validateStationBlueprint(extractStationBlueprint(d)!).filter((i) => i.code === "dangling_exit").map((i) => i.focusId);
+    expect(dangling(doc as unknown as JsonValue)).toEqual(["exit.dangling"]);
+
+    const healed = healStationReleaseGateFull(doc as unknown as JsonValue, makeBrokenPortCatalog());
+    expect(healed.doc).toMatchObject({ entries: kept });
+    expect(dangling(healed.doc)).toEqual(["exit.dangling"]);
+    expect(healed.reportAfter.autoFixableCount).toBe(0);
   });
 });

@@ -270,7 +270,7 @@ namespace TacSim.UI
         {
             "regolith", "rock", "ice", "sand", "ground", "rubble",
             "paved", "grass", "road", "floor", "platform", "water",
-            "water_deep", "woods_light", "woods_heavy", "void",
+            "water_deep", "woods_light", "woods_heavy", "wall", "door", "void",
         };
 
         private static bool IsValidSurface(string surface)

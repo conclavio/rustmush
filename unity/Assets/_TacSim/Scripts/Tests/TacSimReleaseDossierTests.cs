@@ -157,5 +157,34 @@ namespace TacSim.Tests
             Assert.IsFalse(neutral.HasChanges);
             Assert.AreEqual("neutral", neutral.RevisionVerdict);
         }
+
+        [TestCase("industry/recipes-v2.json", false, "")]
+        [TestCase("passengers/stickney.json", true, "crates/tacsim/content/passengers/stickney_v1.json")]
+        public void B397_TheKeptCopiesAreTheOldSnapshotsWhateverTheFilesAreCalled(string repoPath, bool keep, string expected)
+        {
+            JsonNode Doc(int version) => JsonNode.Parse($@"{{""manifest"":{{""id"":""p"",""version"":{version}}},""entries"":{{}}}}");
+            var staged = new StagedContentFile
+            {
+                Id = "p",
+                RepoPath = repoPath,
+                BaselinePrettyJson = Doc(1).ToPrettyJson(),
+                CurrentDoc = Doc(2),
+                IsChecked = true,
+                LatchedVersion = 1,
+                PreserveHistorical = keep,
+            };
+            var dossier = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(new List<StagedContentFile> { staged }, null);
+            Assert.AreEqual(expected, string.Join(",", dossier.Files.FindAll(f => f.IsHistoricalSnapshot).ConvertAll(f => f.Path)));
+            Assert.AreEqual(keep ? 1 : 0, dossier.HistoricalSnapshotsCount);
+        }
+
+        [Test]
+        public void B418_SmallDecimalsHaveTheChecksumThatTheWebGivesThem()
+        {
+            var doc = JsonNode.Parse(@"{""manifest"":{""id"":""p"",""version"":1},""entries"":{""n"":[0.000062695,10.0,-1.5e-7,2e22]}}");
+            var staged = new StagedContentFile { Id = "p", RepoPath = "lane/p.json", CurrentDoc = doc };
+            var dossier = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(new List<StagedContentFile> { staged }, null);
+            Assert.AreEqual("d4148ca5", dossier.Files[0].Fnv1a32);
+        }
     }
 }

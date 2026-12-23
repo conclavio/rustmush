@@ -194,8 +194,8 @@ namespace TacSim.Tests
             Assert.AreEqual(36000L, ret.RefinedUpliftMinor);
             Assert.AreEqual("metals", ret.RecommendedWorksRecipeId);
             Assert.AreEqual(2, ret.RecommendedWorksBatches);
-            Assert.AreEqual("Mill +360cr @ Works (2x metals)", ret.RecommendedWorksSummary);
-            Assert.AreEqual("+works/order metals 2", ret.RecommendedWorksCommand);
+            Assert.AreEqual("Mill +360cr before works fee @ Works (2x metals)", ret.RecommendedWorksSummary);
+            Assert.AreEqual("+works/quote metals 2", ret.RecommendedWorksCommand);
         }
     }
 }

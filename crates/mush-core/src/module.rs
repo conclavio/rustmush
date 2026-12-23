@@ -1331,6 +1331,13 @@ pub trait InterfaceAbilityProvider: Send + Sync {
         None
     }
 
+    /// Whether another part of the game gave this NPC the service, beside what
+    /// the NPC's own source authors. A quest pack does that to the giver that it
+    /// names. A new text of the NPC then leaves the service with it.
+    fn serves_through(&self, _world: &World, _npc: ObjId) -> bool {
+        false
+    }
+
     /// Invoke `name` with `input` for `call`.
     ///
     /// # Errors

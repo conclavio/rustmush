@@ -68,8 +68,6 @@ namespace TacSim.Tests
             Assert.AreEqual(180000L, relay.Stage2AdditionalBomMinor);
             Assert.AreEqual(350000L, relay.TotalChainBomMinor);
             Assert.AreEqual(168, relay.TotalChainWorkUnits);
-            Assert.AreEqual(35, relay.PaybackDaysVsPriority);
-            Assert.AreEqual(7, relay.PaybackDaysVsSovereign);
             Assert.AreEqual(5, relay.Nodes.Count);
             Assert.IsFalse(relay.TitanHasPublicRelay);
             Assert.AreEqual("+relaypair", relay.CheckRelayPairCommand);

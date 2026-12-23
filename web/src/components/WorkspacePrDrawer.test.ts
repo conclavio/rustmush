@@ -285,6 +285,49 @@ describe("WorkspacePrDrawer component", () => {
     ]);
   });
 
+  it("says which file the preflight refused, and why", async () => {
+    const path = "crates/tacsim/content/cast/dep.json";
+    const detail = "Pins station.new@1, but the base branch has no such pack.";
+    const doc = { manifest: { id: "tacsim.cast.dep", version: 1 }, entries: {} };
+    const { getByRole, findByText } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles: [
+          {
+            id: "tacsim.cast.dep",
+            repoPath: "cast/dep.json",
+            baselineDoc: null,
+            currentDoc: doc,
+            checked: true,
+            digest: "abcdef0123456789",
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+        ],
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+        preflightFn: async () => ({
+          ok: true as const,
+          data: {
+            ok: false,
+            base_branch: "main",
+            base_sha: "1a2b3c4d5e6f",
+            has_conflicts: false,
+            has_errors: true,
+            files: [{ path, status: "invalid" as const, upstream_exists: false, detail }],
+            studio_branches: [],
+          },
+        }),
+      },
+    });
+    await fireEvent.click(getByRole("button", { name: "Preflight Drift Check" }));
+    expect(await findByText(`Preflight refused ${path}: ${detail}`)).toBeTruthy();
+    expect((getByRole("button", { name: "Create Branch & Open PR" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("filters staged cascade packs, focuses preferredSelectedId, and filters unified diff by changes-only and search query", async () => {
     const { getByRole, getByLabelText, getByTestId } = render(WorkspacePrDrawer, {
       props: {

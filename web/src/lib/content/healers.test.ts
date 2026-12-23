@@ -309,6 +309,11 @@ const LEFT_ALONE_BY_A_BUTTON: Array<[string, (doc: any) => void]> = [
   }],
   ["resources.json", (d) => { d.resources[0].code = "ALLOYS"; }],
   ["resources.json", (d) => { d.resources[0].code = d.resources[1].code; }],
+  ["atlas/neighborhood.ceres_freeport.json", (d) => { d.entries["exit.c05_c16"].def.to = "room.c16_authorty"; }],
+  ["atlas/neighborhood.ceres_freeport.json", (d) => { d.entries["exit.c05_c16"].def.to = "limbo"; }],
+  ["atlas/neighborhood.ceres_freeport.json", (d) => {
+    d.entries["exit.c05_c16"].def.to = "neighborhood.ceres_freeport.room.c16_authority";
+  }],
 ];
 /** The heals that put stock content or a mounted section in place of an unknown name. Heal All leaves them out. */
 const NAMES_STILL_REPLACED: Record<string, string[]> = {
@@ -460,7 +465,10 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
     expect(syncStagedRequiresVersions([file], PACKS).updates).toEqual([]);
     expect(syncStagedRequiresVersions([file], []).updates).toEqual([]);
     const { version } = requires[1];
+    // The base branch may hold a newer version than the server was built with.
     requires[1].version = version + 7;
+    expect(syncStagedRequiresVersions([file], PACKS).updates).toEqual([]);
+    requires[1].version = version - 1;
     const synced = syncStagedRequiresVersions([file], PACKS).updates[0]!.nextDoc as any;
     requires[1].version = version;
     expect(synced).toEqual(file.currentDoc);
