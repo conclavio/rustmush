@@ -459,6 +459,7 @@ namespace TacSim.UI
             if (!ReferenceEquals(scene, _sceneSeen))
             {
                 _sceneSeen = scene;
+                // Without a frame the scene of the last one goes. What the room itself said of a scene stays.
                 bool drop = scene.Data == null && _scene != null && _scene.HasFullKeyframe;
                 if (drop || (scene.Data != null && !scene.Old)) ApplyScenesPanel(scene.Data ?? JsonNode.Null);
                 else RefreshSceneUi();

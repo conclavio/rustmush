@@ -2464,8 +2464,9 @@ namespace TacSim.UI
                 slot.BoundEnvelopeId = e.Str("id");
                 string state = TacSimFeedWords.Capital(TacSimFeedWords.Of(e, "state"));
                 string dir = e.Str("direction") == "outgoing" ? "OUT" : e.Str("direction") == "incoming" ? "IN" : TacSimFeedWords.Unknown;
-                // Only what arrived and has no answer yet can be answered. Whether it goes now is the server's gate.
-                bool waits = dir == "IN" && e.Str("state") == "delivered";
+                // Only what arrived and has no answer yet can be answered; the server never says so of the player's own order.
+                // Whether the answer can go now is the server's gate.
+                bool waits = e.Str("state") == "delivered";
                 var ack = PortGateButton.From(e, "can_acknowledge");
                 slot.AckBtn.gameObject.SetActive(waits && ack.Offered);
                 slot.AckBtn.interactable = ack.Interactable;

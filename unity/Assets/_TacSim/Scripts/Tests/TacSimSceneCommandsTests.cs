@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace TacSim.Tests
 {
-    public sealed class TacSimSceneAndNpcIntelTests
+    public sealed class TacSimSceneCommandsTests
     {
         [Test]
         public void CommandBuildersAndSilentQueryRulesAreSafe()
