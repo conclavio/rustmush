@@ -6,6 +6,7 @@
 // (`tacsim::design`, the `unit_design` invoke) and the look by the picture
 // module (`mush_pixel::design`); nothing here decides whether a design holds.
 import { newPackRegistrationSnippet } from "../content/store";
+import { sensorRole } from "../content/unit-ship-editor";
 import type { JsonValue } from "../proto";
 import { computeSha256Hex, formatBaselineForHash, type SubmitContentPrRequest } from "../content/workspace-pr";
 
@@ -210,12 +211,14 @@ export function setWeapon(d: Draft, component: string, weapon: string): Draft {
   return n;
 }
 
-/** The draft with sensor component `component` fitting `sensor`. */
+/** The draft with sensor component `component` fitting `sensor`, with the thermal channel of that sight. */
 export function setSensor(d: Draft, component: string, sensor: string): Draft {
   const n = clone(d);
   for (const c of componentsOf(n)) {
     const role = c.role as JsonObject | undefined;
-    if (c.id === component && role?.kind === "sensor") role.sensor = sensor;
+    if (c.id === component && role?.kind === "sensor" && role.sensor !== sensor) {
+      c.role = sensorRole(sensor) as JsonObject;
+    }
   }
   return n;
 }
