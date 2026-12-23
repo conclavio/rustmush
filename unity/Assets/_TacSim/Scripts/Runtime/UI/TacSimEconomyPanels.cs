@@ -4881,7 +4881,7 @@ namespace TacSim.UI
                 sb.Append($"Ask <b>{ctx.LiveAskMinor / 100m:0.00}cr</b>");
                 if (ctx.LiveAskVsAvgPct.HasValue)
                 {
-                    int pct = (int)Math.Round(ctx.LiveAskVsAvgPct.Value);
+                    int pct = TacSimTradeAndShipState.RoundHalfUpInt(ctx.LiveAskVsAvgPct.Value);
                     string col = pct <= -5 ? "#55EEAA" : (pct >= 5 ? "#FF9977" : "#AADDFF");
                     string sign = pct > 0 ? "+" : string.Empty;
                     sb.Append($" <color={col}>({sign}{pct}% vs 24w)</color>");
@@ -4896,7 +4896,7 @@ namespace TacSim.UI
                 sb.Append($"Bid <b>{ctx.LiveBidMinor / 100m:0.00}cr</b>");
                 if (ctx.LiveBidVsAvgPct.HasValue)
                 {
-                    int pct = (int)Math.Round(ctx.LiveBidVsAvgPct.Value);
+                    int pct = TacSimTradeAndShipState.RoundHalfUpInt(ctx.LiveBidVsAvgPct.Value);
                     string col = pct >= 5 ? "#55EEAA" : (pct <= -5 ? "#FF9977" : "#AADDFF");
                     string sign = pct > 0 ? "+" : string.Empty;
                     sb.Append($" <color={col}>({sign}{pct}% vs 24w)</color>");

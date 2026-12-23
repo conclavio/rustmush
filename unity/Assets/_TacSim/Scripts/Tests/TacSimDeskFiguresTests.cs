@@ -443,6 +443,28 @@ namespace TacSim.Tests
             Assert.AreEqual((50, 120000L), (cheaper.LocalFuelMarkupPct, cheaper.FuelFillSavingsMinor), "B-041");
         }
 
+        [Test]
+        public void AFigureAtAnExactHalfRoundsAsItDoesOnTheWeb()
+        {
+            // JavaScript's Math.round takes a half up, below zero too.
+            Assert.AreEqual((63, 3, -2, -3), (
+                TacSimTradeAndShipState.RoundHalfUpInt(62.5), TacSimTradeAndShipState.RoundHalfUpInt(2.5),
+                TacSimTradeAndShipState.RoundHalfUpInt(-2.5), TacSimTradeAndShipState.RoundHalfUpInt(-2.51)), "B-231");
+            var bay = TacSimEconomyParsers.ParseBayLines(new[]
+            {
+                "Line Tank (#44) stands in a workshop.", "  hull      damaged    125/200", "      cannon    intact  125/200 rounds"
+            });
+            Assert.AreEqual((63, 63), (bay.Sections[0].Pct, bay.Components[0].AmmoPct), "B-231");
+
+            // A bare Math.Round takes a half to the even number, which is one less than the web shows for 62.5.
+            foreach (string path in new[] { "UI/TacSimEconomyParsers.cs", "Net/MushProtocol.cs" })
+            {
+                string source = System.IO.File.ReadAllText(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/" + path));
+                var bare = source.Split('\n').Where(line => Regex.IsMatch(line, @"\bMath\.Round\(") && !line.Contains("MidpointRounding.AwayFromZero"));
+                Assert.IsEmpty(bare, $"B-231: {path} rounds with TacSimTradeAndShipState.RoundHalfUp");
+            }
+        }
+
         private static BidVsAskNetProceedsRow BidVsAsk(bool charter, int hold, int locker) =>
             TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(
                 Trade(

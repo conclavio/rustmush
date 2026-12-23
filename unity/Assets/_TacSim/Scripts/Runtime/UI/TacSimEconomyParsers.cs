@@ -1210,9 +1210,9 @@ namespace TacSim.UI
                         double.TryParse(bm.Groups[1].Value.Replace(",", string.Empty), NumberStyles.Float, CultureInfo.InvariantCulture, out double bondVal) &&
                         bondVal > 0.0)
                     {
-                        econ.BondMinor = (long)Math.Round(bondVal * 100.0);
+                        econ.BondMinor = TacSimTradeAndShipState.RoundHalfUp(bondVal * 100.0);
                         if (econ.PayMajor > 0.0)
-                            econ.BondRoiPct = (int)Math.Round((econ.PayMajor * 100.0) / bondVal);
+                            econ.BondRoiPct = TacSimTradeAndShipState.RoundHalfUpInt((econ.PayMajor * 100.0) / bondVal);
                         if (balanceKnown)
                         {
                             econ.HasBondCheck = true;
@@ -1271,7 +1271,7 @@ namespace TacSim.UI
                 string noun = synergyCount == 1 ? "contract" : "contracts";
                 string portPart = !string.IsNullOrEmpty(synergyPortLabel) ? $" -> {synergyPortLabel}" : string.Empty;
                 string payPart = synergyPayTotal > 0.0
-                    ? string.Format(CultureInfo.InvariantCulture, " (+{0:0}cr stackable)", Math.Round(synergyPayTotal))
+                    ? string.Format(CultureInfo.InvariantCulture, " (+{0:0}cr stackable)", TacSimTradeAndShipState.RoundHalfUp(synergyPayTotal))
                     : string.Empty;
                 synergySummary = $"[ROUTE SYNERGY] {synergyCount} {noun}{portPart}{payPart}";
             }
@@ -1914,7 +1914,7 @@ namespace TacSim.UI
                 else if (st.BuyoutMinor > 0)
                 {
                     double pct = (Math.Max(0L, st.CashAvailableMinor) * 100.0) / st.BuyoutMinor;
-                    st.ProgressPct = (int)Math.Max(0, Math.Min(100, Math.Round(pct)));
+                    st.ProgressPct = (int)Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUp(pct)));
                     st.ShortfallMinor = Math.Max(0L, st.BuyoutMinor - st.CashAvailableMinor);
                     st.CanBuyout = st.CharterStatus == "in_force" && st.HasCashAccount && st.CashAvailableMinor >= st.BuyoutMinor;
                 }
@@ -3078,7 +3078,7 @@ namespace TacSim.UI
                             double.TryParse(eqM.Groups[1].Value.Replace(",", string.Empty), NumberStyles.Float, CultureInfo.InvariantCulture, out double totCr) &&
                             totCr > 0.0)
                         {
-                            totalMinor = (long)Math.Round(totCr * 100.0);
+                            totalMinor = TacSimTradeAndShipState.RoundHalfUp(totCr * 100.0);
                         }
                         var qCard = new ParsedOpenQuoteCard
                         {
@@ -3480,7 +3480,7 @@ namespace TacSim.UI
                         HasAmmo = true,
                         AmmoCurrent = cur,
                         AmmoMax = max,
-                        AmmoPct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)))
+                        AmmoPct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(cur * 100.0 / max)))
                     });
                     continue;
                 }
@@ -3502,7 +3502,7 @@ namespace TacSim.UI
                         Condition = cond,
                         Current = cur,
                         Max = max,
-                        Pct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)))
+                        Pct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(cur * 100.0 / max)))
                     });
                     continue;
                 }
@@ -3518,7 +3518,7 @@ namespace TacSim.UI
                         int.TryParse(compInd.Groups[3].Value, out cur);
                         int.TryParse(compInd.Groups[4].Value, out max);
                         max = Math.Max(1, max);
-                        pct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)));
+                        pct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(cur * 100.0 / max)));
                     }
                     rep.Components.Add(new ParsedBayComponent
                     {
@@ -5246,7 +5246,7 @@ namespace TacSim.UI
                             UntilText = cr.Groups[3].Value.Trim(),
                             WorkedT = worked,
                             FloorT = floor,
-                            WorkedPct = Math.Max(0, Math.Min(100, (int)Math.Round(worked * 100.0 / floor))),
+                            WorkedPct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(worked * 100.0 / floor))),
                             CanRenew = worked >= floor,
                             PlotCommand = $"+ship/plan {venueKey}",
                             RenewCommand = $"+claim/renew {slug} {blk} go",
@@ -5491,7 +5491,7 @@ namespace TacSim.UI
                         for (int li = 0; li < book.Levels.Count; li++)
                         {
                             book.Levels[li].SharePct = maxQty > 0
-                                ? Math.Max(8, (int)Math.Round((book.Levels[li].Quantity * 100.0) / maxQty))
+                                ? Math.Max(8, TacSimTradeAndShipState.RoundHalfUpInt((book.Levels[li].Quantity * 100.0) / maxQty))
                                 : 100;
                         }
                         if (book.Levels.Count == 0)
@@ -11955,7 +11955,7 @@ namespace TacSim.UI
                 long? buyInput = hasAllAsks ? (long?)buyInputTotal : null;
                 long? smeltDelta = (outputValue.HasValue && sellRaw.HasValue) ? (long?)(outputValue.Value - sellRaw.Value) : null;
                 long? buyDelta = (outputValue.HasValue && buyInput.HasValue) ? (long?)(outputValue.Value - buyInput.Value) : null;
-                long? perWu = smeltDelta.HasValue ? (long?)Math.Round((double)smeltDelta.Value / Math.Max(1, chain.WorkUnits)) : null;
+                long? perWu = smeltDelta.HasValue ? (long?)TacSimTradeAndShipState.RoundHalfUp((double)smeltDelta.Value / Math.Max(1, chain.WorkUnits)) : null;
 
                 string verdict = "no_quote";
                 if (smeltDelta.HasValue) verdict = smeltDelta.Value > 0L ? "ask_fee" : "sell_raw";
@@ -12260,7 +12260,7 @@ namespace TacSim.UI
                         trade, slug, ask.AskMinor, Math.Min(ask.Qty, q.BidQuantity), hold.FreeKg, hold.FreeL, creditsMinor).Qty;
                     if (recQty <= 0) continue;
                     long tripProfit = unitMargin * recQty;
-                    int roiPct = (int)Math.Round((unitMargin * 100.0) / Math.Max(1L, ask.AskMinor));
+                    int roiPct = TacSimTradeAndShipState.RoundHalfUpInt((unitMargin * 100.0) / Math.Max(1L, ask.AskMinor));
                     var risk = ResolveCorridorRisk(originHub, destHub);
 
                     opps.Add(new CorridorTradeOpportunity
@@ -12718,7 +12718,7 @@ namespace TacSim.UI
 
             plan.TotalRequiredUnits = totalReq;
             plan.TotalCoveredUnits = totalCov;
-            plan.ReadinessPct = totalReq > 0 ? Math.Min(100, (int)Math.Round(totalCov * 100.0 / totalReq)) : 100;
+            plan.ReadinessPct = totalReq > 0 ? Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(totalCov * 100.0 / totalReq)) : 100;
             plan.AllStowed = allStowed;
             plan.AllLocallyBuyable = allLocal;
             plan.EstimatedShortfallCostMinor = costKnown ? (long?)costSum : null;
@@ -12800,8 +12800,8 @@ namespace TacSim.UI
             long usedKg = trade.HoldMassKg > 0L ? trade.HoldMassKg : trade.HoldMassTonnes * 1000L;
             long maxL = trade.HoldVolumeLimitL > 0L
                 ? trade.HoldVolumeLimitL
-                : (trade.HoldVolumeLimitM3 > 0f ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 120000L);
-            long usedL = trade.HoldVolumeL > 0L ? trade.HoldVolumeL : (long)Math.Round(trade.HoldVolumeM3 * 1000f);
+                : (trade.HoldVolumeLimitM3 > 0f ? TacSimTradeAndShipState.RoundHalfUp(trade.HoldVolumeLimitM3 * 1000f) : 120000L);
+            long usedL = trade.HoldVolumeL > 0L ? trade.HoldVolumeL : TacSimTradeAndShipState.RoundHalfUp(trade.HoldVolumeM3 * 1000f);
             return (maxKg, maxL, Math.Max(0L, maxKg - usedKg), Math.Max(0L, maxL - usedL));
         }
 
@@ -13020,7 +13020,7 @@ namespace TacSim.UI
                 ? Math.Max(0L, buyoutMinor - availCash)
                 : 0L;
             int pct = (hasCharter && buyoutMinor > 0L)
-                ? (status == "bought_out" ? 100 : Math.Min(100, (int)Math.Round(Math.Min(availCash, buyoutMinor) * 100.0 / buyoutMinor)))
+                ? (status == "bought_out" ? 100 : Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(Math.Min(availCash, buyoutMinor) * 100.0 / buyoutMinor)))
                 : 0;
             bool ready = hasCharter && status == "in_force" && buyoutMinor > 0L && shortfall == 0L;
 
@@ -13268,7 +13268,7 @@ namespace TacSim.UI
                     if (matched != null)
                     {
                         long baseVal = TryBestBidUnit(trade, matched.PartId, out long liveBid) ? liveBid : matched.ReferenceMinor;
-                        estVal = destroyed ? 0L : (damaged ? (long)Math.Round(baseVal * 0.4) : baseVal);
+                        estVal = destroyed ? 0L : (damaged ? TacSimTradeAndShipState.RoundHalfUp(baseVal * 0.4) : baseVal);
                     }
                     bool intact = !destroyed && !bay.IsScrapped;
                     if (intact)
@@ -13302,12 +13302,12 @@ namespace TacSim.UI
             if (bay != null && bay.BaleAlloysKg > 0)
             {
                 long alloyUnit = TryBestBidUnit(trade, "structural_alloys", out long u) ? u : 40000L;
-                baleVal += (long)Math.Round((bay.BaleAlloysKg / 1000.0) * alloyUnit);
+                baleVal += TacSimTradeAndShipState.RoundHalfUp((bay.BaleAlloysKg / 1000.0) * alloyUnit);
             }
             if (bay != null && bay.BaleFittingsKg > 0)
             {
                 long fitUnit = TryBestBidUnit(trade, "industrial_parts", out long u) ? u : 40000L;
-                baleVal += (long)Math.Round((bay.BaleFittingsKg / 1000.0) * fitUnit);
+                baleVal += TacSimTradeAndShipState.RoundHalfUp((bay.BaleFittingsKg / 1000.0) * fitUnit);
             }
             plan.TotalBaleMetalsValueMinor = baleVal;
 
@@ -13318,7 +13318,7 @@ namespace TacSim.UI
                 // Work with no price makes the repair dearer, so it can turn the first verdict and not the second. A part
                 // that is left out makes the hardware dearer, so it can turn the second and not the first.
                 var noPrice = BayWorkWithNoPrice(bay);
-                bool cheap = repairCost < (long)Math.Round(intactPartsVal * 0.8);
+                bool cheap = repairCost < TacSimTradeAndShipState.RoundHalfUp(intactPartsVal * 0.8);
                 if (cheap && noPrice.Count == 0)
                 {
                     plan.Verdict = "repair";
@@ -13860,8 +13860,8 @@ namespace TacSim.UI
             long massLimitKg = (trade != null && trade.PortLockerMassLimitKg > 0L) ? trade.PortLockerMassLimitKg : 20000L;
             long volL = trade != null ? Math.Max(0L, trade.PortLockerVolumeL) : 0L;
             long volLimitL = (trade != null && trade.PortLockerVolumeLimitL > 0L) ? trade.PortLockerVolumeLimitL : 40000L;
-            int massPct = Math.Min(100, (int)Math.Round(massKg * 100.0 / massLimitKg));
-            int volPct = Math.Min(100, (int)Math.Round(volL * 100.0 / volLimitL));
+            int massPct = Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(massKg * 100.0 / massLimitKg));
+            int volPct = Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(volL * 100.0 / volLimitL));
             int utilPct = Math.Max(massPct, volPct);
             string binding = volPct > massPct ? "Volume" : "Mass";
 
@@ -13883,12 +13883,12 @@ namespace TacSim.UI
                     if (r.LockerQty <= 0 || r.TotalQty <= 0) continue;
                     double frac = (double)r.LockerQty / r.TotalQty;
                     long up = Math.Max(0L, r.BestValueMinor - r.LocalValueMinor);
-                    lockerUplift += (long)Math.Round(up * frac);
+                    lockerUplift += TacSimTradeAndShipState.RoundHalfUp(up * frac);
                 }
             }
 
             int monthlyDragPct = (dailyRent > 0L && totalLockerVal > 0L)
-                ? (int)Math.Round(dailyRent * 30.0 * 100.0 / totalLockerVal)
+                ? TacSimTradeAndShipState.RoundHalfUpInt(dailyRent * 30.0 * 100.0 / totalLockerVal)
                 : 0;
             int? breakEvenDays = (dailyRent > 0L && lockerUplift > 0L)
                 ? (int?)(lockerUplift / dailyRent)
@@ -14208,14 +14208,14 @@ namespace TacSim.UI
                 var ask = kv.Value;
                 if (!bidByGood.TryGetValue(slug, out var bid) || ask.LowestMinor <= bid.HighestMinor) continue;
                 long spread = ask.LowestMinor - bid.HighestMinor;
-                int spreadPct = (int)Math.Round(spread * 100.0 / Math.Max(1L, bid.HighestMinor));
+                int spreadPct = TacSimTradeAndShipState.RoundHalfUpInt(spread * 100.0 / Math.Max(1L, bid.HighestMinor));
                 long tick = spread >= 400L ? 100L : Math.Max(1L, spread / 4L);
                 long sugBid = bid.HighestMinor + tick;
                 long sugAsk = ask.LowestMinor - tick;
                 if (sugAsk <= sugBid) continue;
 
                 long flipMargin = sugAsk - sugBid;
-                int flipRoi = (int)Math.Round(flipMargin * 100.0 / Math.Max(1L, sugBid));
+                int flipRoi = TacSimTradeAndShipState.RoundHalfUpInt(flipMargin * 100.0 / Math.Max(1L, sugBid));
                 stowed.TryGetValue(slug, out int stowedQty);
                 int affordQty = creditsMinor.HasValue ? AffordableUnits(creditsMinor, sugBid) : 10;
                 int recBidQty = Math.Min(25, Math.Min(freeMassT, affordQty));
@@ -14617,8 +14617,8 @@ namespace TacSim.UI
                 AvailableCreditsMinor = creditsMinor.HasValue ? availCredits : 0L,
                 UsedMassKg = (long)bestTrial.MassT * 1000L,
                 UsedVolumeL = bestTrial.VolL,
-                MassUtilizationPct = freeMassKg > 0L ? Math.Min(100, (int)Math.Round(bestTrial.MassT * 1000.0 * 100.0 / freeMassKg)) : 0,
-                VolumeUtilizationPct = freeVolL > 0L ? Math.Min(100, (int)Math.Round(bestTrial.VolL * 100.0 / freeVolL)) : 0,
+                MassUtilizationPct = freeMassKg > 0L ? Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(bestTrial.MassT * 1000.0 * 100.0 / freeMassKg)) : 0,
+                VolumeUtilizationPct = freeVolL > 0L ? Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(bestTrial.VolL * 100.0 / freeVolL)) : 0,
                 TotalSpendMinor = bestTrial.Spend,
                 TotalExpectedProfitMinor = bestTrial.Profit,
                 SingleGoodBestProfitMinor = singleBestProfit,
@@ -14767,7 +14767,7 @@ namespace TacSim.UI
                         Id = f.Id,
                         MaxSlots = maxS,
                         AvailableSlots = availS,
-                        UtilizationPct = maxS > 0 ? Math.Min(100, (int)Math.Round(usedS * 100.0 / maxS)) : 0,
+                        UtilizationPct = maxS > 0 ? Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(usedS * 100.0 / maxS)) : 0,
                         MarginPermille = f.MarginPermille,
                         CustomersText = f.CustomersText,
                         Owner = f.Owner,
@@ -14845,7 +14845,7 @@ namespace TacSim.UI
             plan.FacilityCount = plan.RankedFacilities.Count;
             plan.TotalSlots = totalSlots;
             plan.AvailableSlots = availSlots;
-            plan.SaturationPct = totalSlots > 0 ? Math.Min(100, (int)Math.Round(usedTotal * 100.0 / totalSlots)) : 0;
+            plan.SaturationPct = totalSlots > 0 ? Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(usedTotal * 100.0 / totalSlots)) : 0;
             plan.BestFacilityId = bestOpen != null ? bestOpen.Id : string.Empty;
             plan.BestFacilityMarginPermille = bestOpen != null ? bestOpen.MarginPermille : null;
             return plan;
@@ -15400,7 +15400,7 @@ namespace TacSim.UI
                 double minM = minAsk * 100.0;
                 double maxM = maxAsk * 100.0;
                 bandPct = maxM > minM
-                    ? Math.Max(0, Math.Min(100, (int)Math.Round((refAskMinor.Value - minM) * 100.0 / (maxM - minM))))
+                    ? Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt((refAskMinor.Value - minM) * 100.0 / (maxM - minM))))
                     : 50;
             }
 
@@ -16569,13 +16569,13 @@ namespace TacSim.UI
                 // Nothing on the client can clear a departure, so a planned journey is never shown as ready.
                 status = "planned_unchecked";
                 statusLabel = "Planned — Check Supplies";
-                note = $"Planned route {routeId} ({remLegs} leg(s), ~{Math.Round(remSecs / 60.0)}m real). Fuel and stores are not checked here: run +ship/plan before you commit.";
+                note = $"Planned route {routeId} ({remLegs} leg(s), ~{TacSimTradeAndShipState.RoundHalfUp(remSecs / 60.0)}m real). Fuel and stores are not checked here: run +ship/plan before you commit.";
             }
             else if ((journeys != null && journeys.Count > 0) || (detail != null && !detail.IsPlanned))
             {
                 status = "en_route";
                 statusLabel = $"In Transit ({cursor}/{totalLegs})";
-                note = $"{(string.IsNullOrEmpty(carrier) ? "Carrier" : carrier)} on {(string.IsNullOrEmpty(routeId) ? "route" : routeId)} — {remLegs} leg(s) remaining (~{Math.Round(remSecs / 60.0)}m).";
+                note = $"{(string.IsNullOrEmpty(carrier) ? "Carrier" : carrier)} on {(string.IsNullOrEmpty(routeId) ? "route" : routeId)} — {remLegs} leg(s) remaining (~{TacSimTradeAndShipState.RoundHalfUp(remSecs / 60.0)}m).";
             }
 
             return new CarrierJourneyAdvisorPlan
@@ -16647,7 +16647,7 @@ namespace TacSim.UI
             long cargoMaxKg = (trade != null && trade.HoldMassLimitTonnes > 0) ? trade.HoldMassLimitTonnes * 1000L : 60000L;
             long cargoMaxL = (trade != null && trade.HoldVolumeLimitL > 0L)
                 ? trade.HoldVolumeLimitL
-                : ((trade != null && trade.HoldVolumeLimitM3 > 0f) ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 80000L);
+                : ((trade != null && trade.HoldVolumeLimitM3 > 0f) ? TacSimTradeAndShipState.RoundHalfUp(trade.HoldVolumeLimitM3 * 1000f) : 80000L);
 
             if (trade != null && trade.BulletinByGood != null)
             {
@@ -17847,7 +17847,7 @@ namespace TacSim.UI
             long cargoMaxKg = (trade != null && trade.HoldMassLimitTonnes > 0) ? trade.HoldMassLimitTonnes * 1000L : 60000L;
             long cargoMaxL = (trade != null && trade.HoldVolumeLimitL > 0L)
                 ? trade.HoldVolumeLimitL
-                : ((trade != null && trade.HoldVolumeLimitM3 > 0f) ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 80000L);
+                : ((trade != null && trade.HoldVolumeLimitM3 > 0f) ? TacSimTradeAndShipState.RoundHalfUp(trade.HoldVolumeLimitM3 * 1000f) : 80000L);
             int unitVolL = GoodPackedVolumeLitersPerTonne.TryGetValue(slug, out int v) ? v : 1000;
             int targetQty = Math.Max(1, Math.Min((int)(cargoMaxKg / 1000L), (int)(cargoMaxL / Math.Max(1, unitVolL))));
 
@@ -22285,7 +22285,7 @@ namespace TacSim.UI
             {
                 plan.Status = "empty_pairing_ready";
                 plan.StatusLabel = $"Hold {holdNeutralLPerT} L/t · Pair {retSplit.DenseTonnes}t/{retSplit.BulkyTonnes}t";
-                plan.AdvisoryNote = $"{holdCapTonnes}t/{Math.Round(capL / 1000.0)}m3 hold ({holdNeutralLPerT} L/t neutral): solo industrial_parts cubes out at {retSplit.SoloBulkyMaxTonnes}t & boards at {lunaSplit.SoloBulkyMaxTonnes}t. Pair {retSplit.DenseTonnes}t alloys + {retSplit.BulkyTonnes}t parts (Stickney->Ceres) or {outSplit.DenseTonnes}t metals + {outSplit.BulkyTonnes}t volatiles (Ceres->Stickney) for 100% mass & volume!";
+                plan.AdvisoryNote = $"{holdCapTonnes}t/{TacSimTradeAndShipState.RoundHalfUp(capL / 1000.0)}m3 hold ({holdNeutralLPerT} L/t neutral): solo industrial_parts cubes out at {retSplit.SoloBulkyMaxTonnes}t & boards at {lunaSplit.SoloBulkyMaxTonnes}t. Pair {retSplit.DenseTonnes}t alloys + {retSplit.BulkyTonnes}t parts (Stickney->Ceres) or {outSplit.DenseTonnes}t metals + {outSplit.BulkyTonnes}t volatiles (Ceres->Stickney) for 100% mass & volume!";
             }
 
             return plan;
@@ -22890,7 +22890,7 @@ namespace TacSim.UI
                 }
             }
 
-            int savedTenths = (int)Math.Round((WaveQCKirkwoodTotalSecs - WaveQCDirectRouteSecs) * 10.0 / 3600.0);
+            int savedTenths = TacSimTradeAndShipState.RoundHalfUpInt((WaveQCKirkwoodTotalSecs - WaveQCDirectRouteSecs) * 10.0 / 3600.0);
             string savedStr = (savedTenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
 
             const string haulerRule = "Dray starts with both dual-mode lasers in offense: 2 rotary PD alone leak 1 torpedo in 2 (180 dmg). Switch at least 1 laser to defense (45 km / 4s cycle) to stop a twin salvo.";
@@ -23057,7 +23057,7 @@ namespace TacSim.UI
                     AlloysQty = h.AlloysQty,
                     PartsQty = h.PartsQty,
                     WorkUnits = h.WorkUnits,
-                    LeadTimeDaysTenths = (int)Math.Round(h.WorkUnits * 10.0 / 24.0),
+                    LeadTimeDaysTenths = TacSimTradeAndShipState.RoundHalfUpInt(h.WorkUnits * 10.0 / 24.0),
                     BomCostMinor = bom,
                     LocalYardEligible = eligible,
                     HoldCanSupply = holdAlloys >= h.AlloysQty && holdParts >= h.PartsQty,
@@ -23160,7 +23160,7 @@ namespace TacSim.UI
                 long bom = m.AlloysQty * alloysAsk + m.PartsQty * partsAsk + m.BoardsQty * boardsAsk;
                 long batchBid = PortPartSaleMinor(trade, m.PartId, m.VendorBuybackMinor, m.OutputQty, out long unitBid, out int sellableQty);
                 long overInputs = batchBid - bom;
-                long perWu = (long)Math.Round(overInputs / (double)m.WorkUnits);
+                long perWu = TacSimTradeAndShipState.RoundHalfUp(overInputs / (double)m.WorkUnits);
                 var row = new WeaponMountCraftRow
                 {
                     RecipeId = m.RecipeId,
@@ -23223,8 +23223,8 @@ namespace TacSim.UI
                 StoresCrewDays = storesDays,
                 DrayLockerMaxCrewDays = drayMaxDays,
                 LocalCeresSurfaceHopSeconds = 3600,
-                VestaTransitDaysTenths = (int)Math.Round(3127945 * 10.0 / 86400.0),
-                TitanReturnSavingsDaysTenths = (int)Math.Round((6803208 - 6477235) * 10.0 / 86400.0),
+                VestaTransitDaysTenths = TacSimTradeAndShipState.RoundHalfUpInt(3127945 * 10.0 / 86400.0),
+                TitanReturnSavingsDaysTenths = TacSimTradeAndShipState.RoundHalfUpInt((6803208 - 6477235) * 10.0 / 86400.0),
                 CheckChartCommand = "+chart",
                 PlanCoreLegCommand = PlanTo(trade, "stickney", "ceres"),
                 CheckShipCommand = "+ship"
@@ -23245,7 +23245,7 @@ namespace TacSim.UI
                     FromPort = c.FromPort,
                     ToPort = c.ToPort,
                     BaseSeconds = c.BaseSeconds,
-                    TransitDaysTenths = (int)Math.Round(c.BaseSeconds * 10.0 / 86400.0),
+                    TransitDaysTenths = TacSimTradeAndShipState.RoundHalfUpInt(c.BaseSeconds * 10.0 / 86400.0),
                     SoloProvisionsNeededDays = soloDays,
                     TwoCrewProvisionsNeededDays = twoCrewDays,
                     Hazard = c.Hazard,
@@ -23395,7 +23395,7 @@ namespace TacSim.UI
                 long bom = p.AlloysQty * alloysAsk + p.PartsQty * partsAsk + p.CarbonOreQty * carbonAsk;
                 long batchBid = PortPartSaleMinor(trade, p.PartId, p.VendorBuybackMinor, p.OutputQty, out long unitBid, out int sellableQty);
                 long overInputs = batchBid - bom;
-                long perWu = (long)Math.Round(overInputs / (double)p.WorkUnits);
+                long perWu = TacSimTradeAndShipState.RoundHalfUp(overInputs / (double)p.WorkUnits);
                 var row = new PowerPlantWorksRow
                 {
                     RecipeId = p.RecipeId,
@@ -23474,7 +23474,7 @@ namespace TacSim.UI
             {
                 var o = WaveQGSpaceOrdnance[i];
                 long batchRef = o.ReferenceMinor * o.OutputQty;
-                long craftedUnit = (long)Math.Round(sharedBom / (double)o.OutputQty);
+                long craftedUnit = TacSimTradeAndShipState.RoundHalfUp(sharedBom / (double)o.OutputQty);
                 plan.Rows.Add(new SpaceOrdnanceWorksRow
                 {
                     RecipeId = o.RecipeId,
@@ -23498,15 +23498,15 @@ namespace TacSim.UI
             var spRow = plan.Rows[1];
             var tpRow = plan.Rows[2];
             plan.DrayFullPdVendorMinor = pdRow.DrayReloadUnits * pdRow.ReferenceUnitMinor;
-            plan.DrayFullPdCraftedMinor = (long)Math.Round(pdRow.DrayReloadUnits * (double)sharedBom / pdRow.OutputQty);
+            plan.DrayFullPdCraftedMinor = TacSimTradeAndShipState.RoundHalfUp(pdRow.DrayReloadUnits * (double)sharedBom / pdRow.OutputQty);
             plan.CorvetteFullReloadVendorMinor =
                 pdRow.CorvetteReloadUnits * pdRow.ReferenceUnitMinor +
                 spRow.CorvetteReloadUnits * spRow.ReferenceUnitMinor +
                 tpRow.CorvetteReloadUnits * tpRow.ReferenceUnitMinor;
             plan.CorvetteFullReloadCraftedMinor =
-                (long)Math.Round(pdRow.CorvetteReloadUnits * (double)sharedBom / pdRow.OutputQty) +
-                (long)Math.Round(spRow.CorvetteReloadUnits * (double)sharedBom / spRow.OutputQty) +
-                (long)Math.Round(tpRow.CorvetteReloadUnits * (double)sharedBom / tpRow.OutputQty);
+                TacSimTradeAndShipState.RoundHalfUp(pdRow.CorvetteReloadUnits * (double)sharedBom / pdRow.OutputQty) +
+                TacSimTradeAndShipState.RoundHalfUp(spRow.CorvetteReloadUnits * (double)sharedBom / spRow.OutputQty) +
+                TacSimTradeAndShipState.RoundHalfUp(tpRow.CorvetteReloadUnits * (double)sharedBom / tpRow.OutputQty);
 
             plan.AdvisoryNote = $"All 3 space ordnance batches share a {FormatMinorCreditsCompact(sharedBom)} BOM (1 alloy + 1 carbon_ore + 1 volatile) {BeforeWorksFee}: pd_box makes 24 boxes ({FormatMinorCreditsCompact(pdRow.BatchRefValueMinor)} ref, 3 full Dray reloads), spinal_round makes 10 ({FormatMinorCreditsCompact(spRow.BatchRefValueMinor)} ref), torpedo makes 2 ({FormatMinorCreditsCompact(tpRow.BatchRefValueMinor)} ref). Dray full PD rearm: {FormatMinorCreditsCompact(plan.DrayFullPdVendorMinor)} vendor vs {FormatMinorCreditsCompact(plan.DrayFullPdCraftedMinor)} of inputs. The quote has the fee.";
             return plan;
@@ -23699,7 +23699,7 @@ namespace TacSim.UI
                 GrossMarginMinor = 1160000L,
                 PureSingleGoodBestMinor = 940000L,
                 MixBonusMinor = 220000L,
-                MarginPerIcDayMinor = (long)Math.Round((1160000.0 * 10.0) / 84.0),
+                MarginPerIcDayMinor = TacSimTradeAndShipState.RoundHalfUp((1160000.0 * 10.0) / 84.0),
                 BuyerOrgSummary = "Syrtis Bonded (1,600 cap / 26/d boards, 2,400 cap / 40/d alloys)"
             });
             plan.Legs.Add(new OuterSystemArbitrageLegRow
@@ -23713,7 +23713,7 @@ namespace TacSim.UI
                 GrossMarginMinor = 4560000L,
                 PureSingleGoodBestMinor = 3600000L,
                 MixBonusMinor = 960000L,
-                MarginPerIcDayMinor = (long)Math.Round((4560000.0 * 10.0) / 787.0),
+                MarginPerIcDayMinor = TacSimTradeAndShipState.RoundHalfUp((4560000.0 * 10.0) / 787.0),
                 BuyerOrgSummary = "Selk Townships (480 cap / 8/d boards @ 1,500cr, 720 cap / 12/d alloys @ 760cr)"
             });
             plan.Legs.Add(new OuterSystemArbitrageLegRow
@@ -23727,7 +23727,7 @@ namespace TacSim.UI
                 GrossMarginMinor = 1450000L,
                 PureSingleGoodBestMinor = 1300000L,
                 MixBonusMinor = 150000L,
-                MarginPerIcDayMinor = (long)Math.Round((1450000.0 * 10.0) / 750.0),
+                MarginPerIcDayMinor = TacSimTradeAndShipState.RoundHalfUp((1450000.0 * 10.0) / 750.0),
                 BuyerOrgSummary = "Strategic Reserve (900 cap volatiles @ 190cr, 300 cap carbon @ 380cr; saves 3.8d vs Luna)"
             });
             plan.Legs.Add(new OuterSystemArbitrageLegRow
@@ -23741,7 +23741,7 @@ namespace TacSim.UI
                 GrossMarginMinor = 1487500L,
                 PureSingleGoodBestMinor = 1317500L,
                 MixBonusMinor = 170000L,
-                MarginPerIcDayMinor = (long)Math.Round((1487500.0 * 10.0) / 787.0),
+                MarginPerIcDayMinor = TacSimTradeAndShipState.RoundHalfUp((1487500.0 * 10.0) / 787.0),
                 BuyerOrgSummary = "Habitat Board (4,100 cap volatiles @ 195cr, 300 cap carbon @ 380cr)"
             });
             plan.Legs.Add(new OuterSystemArbitrageLegRow
@@ -23755,7 +23755,7 @@ namespace TacSim.UI
                 GrossMarginMinor = 160000L,
                 PureSingleGoodBestMinor = 160000L,
                 MixBonusMinor = 0L,
-                MarginPerIcDayMinor = (long)Math.Round((160000.0 * 10.0) / 110.0),
+                MarginPerIcDayMinor = TacSimTradeAndShipState.RoundHalfUp((160000.0 * 10.0) / 110.0),
                 BuyerOrgSummary = "Republic Customs 200t @ 56cr (Isidis ops) or Isidis Tank Farm 2,000t @ 50cr (42s shuttle)"
             });
 

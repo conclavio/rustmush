@@ -451,12 +451,12 @@ namespace TacSim.World
         public string ShipDockedPort { get; private set; } = string.Empty;
         public ulong? NextAfterListingId { get; private set; }
 
-        // Review B-88: Shared half-up (away from zero) rounding helpers matching JS `Math.round()`
-        // on non-negative values so Unity and Web agree on every `.50` midpoint credit/percent.
+        // Review B-88: Shared half-up rounding helpers matching JS `Math.round()`, below zero too (53a B-231),
+        // so Unity and Web agree on every `.50` midpoint credit/percent.
         public static long RoundHalfUp(double value)
         {
             if (double.IsNaN(value) || double.IsInfinity(value)) return 0L;
-            return (long)Math.Round(value, MidpointRounding.AwayFromZero);
+            return (long)(value < 0.0 ? Math.Floor(value + 0.5) : Math.Round(value, MidpointRounding.AwayFromZero));
         }
 
         public static long RoundHalfUp(decimal value)
@@ -464,11 +464,7 @@ namespace TacSim.World
             return (long)Math.Round(value, MidpointRounding.AwayFromZero);
         }
 
-        public static int RoundHalfUpInt(double value)
-        {
-            if (double.IsNaN(value) || double.IsInfinity(value)) return 0;
-            return (int)Math.Round(value, MidpointRounding.AwayFromZero);
-        }
+        public static int RoundHalfUpInt(double value) => (int)RoundHalfUp(value);
 
         // Review B-78 / B-82 / B-83: Authoritative server proceeds & Port Locker constants
         // (`crates/tacsim/src/port/proceeds.rs:92-109`, `crates/mush-market/src/fees.rs:29-33`,
