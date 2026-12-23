@@ -1759,7 +1759,7 @@ namespace TacSim.UI
                     }
                 }
             }
-            string holdOwner = isSpectator ? "NEUTRAL" : (_arena?.ActiveHoldZoneVisualOwner ?? "NEUTRAL");
+            string holdOwner = _arena?.ActiveHoldZoneVisualOwner ?? "NEUTRAL";
             Color32 holdRingCol = holdOwner == "RED"
                 ? new Color32(248, 74, 66, 255)
                 : (holdOwner == "BLUE"

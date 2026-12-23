@@ -2293,6 +2293,8 @@ namespace TacSim.Arena
                 PlayerRig.Root.SetActive(false);
             var hold = ActiveReplayDoc.HoldSpot;
             PlaceObjectiveBeacon(hold != null, hold?.CellX ?? 0, hold?.CellY ?? 0, ActiveReplayDoc.HoldRadiusCells, hold?.Letter);
+            // The live match may have left its last color on the zone. A tape does not say who holds it.
+            PaintHoldZone("NEUTRAL");
 
             int n = ActiveReplayDoc.Roster.Count;
             for (int i = 0; i < n; i++)
@@ -4496,6 +4498,35 @@ namespace TacSim.Arena
             }
         }
 
+        private void PaintHoldZone(string owner)
+        {
+            ActiveHoldZoneVisualOwner = owner;
+
+            Color holdColor;
+            switch (owner)
+            {
+                case "RED":
+                    holdColor = new Color(0.98f, 0.26f, 0.22f);
+                    break;
+                case "BLUE":
+                    holdColor = new Color(0.24f, 0.64f, 1.0f);
+                    break;
+                case "CONTESTED":
+                    holdColor = new Color(1.0f, 0.86f, 0.20f);
+                    break;
+                default:
+                    holdColor = new Color(0.98f, 0.78f, 0.26f);
+                    break;
+            }
+
+            if (_dynamicObjectiveRingRenderer != null)
+                _dynamicObjectiveRingRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"DynamicObjRing_{owner}", new Color(holdColor.r, holdColor.g, holdColor.b, owner == "NEUTRAL" ? 0.22f : 0.30f));
+            if (_dynamicObjectivePillarRenderer != null)
+                _dynamicObjectivePillarRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"DynamicObjPillar_{owner}", new Color(holdColor.r, holdColor.g, holdColor.b, 0.48f));
+            if (_dynamicObjectiveLabel != null)
+                _dynamicObjectiveLabel.color = holdColor;
+        }
+
         private void SyncKeySpotBeaconsAndHoldZoneTint(Vector3 ownPos)
         {
             if (TerrainGrid == null || State == null) return;
@@ -4541,24 +4572,7 @@ namespace TacSim.Arena
                 else if (blueIn > 0) owner = "BLUE";
             }
 
-            ActiveHoldZoneVisualOwner = owner;
-
-            Color holdColor;
-            switch (owner)
-            {
-                case "RED":
-                    holdColor = new Color(0.98f, 0.26f, 0.22f);
-                    break;
-                case "BLUE":
-                    holdColor = new Color(0.24f, 0.64f, 1.0f);
-                    break;
-                case "CONTESTED":
-                    holdColor = new Color(1.0f, 0.86f, 0.20f);
-                    break;
-                default:
-                    holdColor = new Color(0.98f, 0.78f, 0.26f);
-                    break;
-            }
+            PaintHoldZone(owner);
 
             string ownerSuffix = owner != "NEUTRAL" ? $" [{owner}]" : string.Empty;
 
@@ -4580,17 +4594,12 @@ namespace TacSim.Arena
                 float dx = holdCenterWorld.x - ownPos.x;
                 float dz = holdCenterWorld.z - ownPos.z;
                 int distM = Mathf.RoundToInt(Mathf.Sqrt(dx * dx + dz * dz));
-                if (_dynamicObjectiveRingRenderer != null)
-                    _dynamicObjectiveRingRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"DynamicObjRing_{owner}", new Color(holdColor.r, holdColor.g, holdColor.b, owner == "NEUTRAL" ? 0.22f : 0.30f));
-                if (_dynamicObjectivePillarRenderer != null)
-                    _dynamicObjectivePillarRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"DynamicObjPillar_{owner}", new Color(holdColor.r, holdColor.g, holdColor.b, 0.48f));
                 if (_dynamicObjectiveLabel != null)
                 {
                     string baseTxt = !string.IsNullOrEmpty(State.ObjectiveLetter)
                         ? $"[{State.ObjectiveLetter}] HOLD ZONE"
                         : "HOLD OBJECTIVE";
                     _dynamicObjectiveLabel.text = $"{baseTxt} · {distM}m{ownerSuffix}";
-                    _dynamicObjectiveLabel.color = holdColor;
                 }
             }
         }

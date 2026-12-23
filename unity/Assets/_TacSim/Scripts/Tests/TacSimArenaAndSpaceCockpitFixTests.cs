@@ -1055,7 +1055,10 @@ namespace TacSim.Tests
         /// <summary>The arena as a pilot has it: the ground, then the frame that a real server wrote.</summary>
         private OocArenaController LiveArena()
         {
-            var arena = _root.AddComponent<OocArenaController>();
+            // The HUD and the arena each clear the children of their own object.
+            var go = new GameObject("Arena");
+            go.transform.SetParent(_root.transform, false);
+            var arena = go.AddComponent<OocArenaController>();
             arena.BuildArenaTerrain(TacSimAssetCatalog.LoadOrDefault(), TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
             arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame()));
             return arena;
@@ -1135,6 +1138,39 @@ namespace TacSim.Tests
             Shows(true);
             Watch("skirmish");
             Shows(false);
+        }
+
+        [Test]
+        public void B468_AReplayOfTheHoldMatchJustPlayedStartsWithANeutralZone()
+        {
+            var hud = BuildHud(null, null);
+            var arena = LiveArena();
+            hud.Minimap.BindWorldSources(null, null, null, null, arena);
+            void ZoneIs(string owner)
+            {
+                var zone = _root.GetComponentsInChildren<Transform>(true).Single(t => t.name == "DynamicObjectiveZone");
+                foreach (var part in zone.GetComponentsInChildren<MeshRenderer>(true).Where(r => r.name.StartsWith("Objective")))
+                    StringAssert.EndsWith("_" + owner, part.sharedMaterial.name, part.name);
+                hud.Minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsTrue(arena.IsDynamicObjectiveRingVisible);
+                Assert.AreEqual(owner, hud.Minimap.LastArenaMinimapHoldOwner);
+            }
+            Color LabelColor() => _root.GetComponentsInChildren<TMPro.TextMeshPro>(true).Single(t => t.text.Contains("HOLD ZONE")).color;
+
+            var blue = arena.State.Contacts.Single(c => c.Party == "B");
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame().Replace(@"""objective"": null",
+                $@"""objective"": {{ ""cell"": [{blue.CellX}, {blue.CellY}], ""letter"": ""B"", ""radius_cells"": 1 }}")));
+            arena.SyncArenaTacticalVisuals();
+            ZoneIs("BLUE");
+            Color blueLabel = LabelColor();
+
+            arena.ExitArena();
+            arena.OnRequestArenaMapSubscribe += () => Assert.Fail("The ground of this match is there already");
+            arena.HandleReplayPanelFrame(JsonNode.Parse(WebFixture("replay", "replay.json")
+                .Replace(@"""fixture_yard""", @"""tacsim.arena.proving_ground""").Replace(@"""mode"": ""skirmish""", @"""mode"": ""hold""")));
+            Assert.AreEqual(arena.State.MatchId, arena.ActiveReplayDoc.MatchId);
+            ZoneIs("NEUTRAL");
+            Assert.AreNotEqual(blueLabel, LabelColor());
         }
     }
 }
