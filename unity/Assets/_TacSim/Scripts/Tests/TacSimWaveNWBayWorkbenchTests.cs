@@ -100,6 +100,7 @@ namespace TacSim.Tests
 
                 hud.EconomyPanels.SetBayFitInputsForTests("laser_mount", "tacsim.part.weapon.laser_mk1");
                 Assert.IsTrue(hud.EconomyPanels.TriggerBayFitPartForTests());
+                Assert.IsTrue(hud.EconomyPanels.TriggerBayFitPartForTests());
                 Assert.AreEqual("+bay/fit #99=laser_mount tacsim.part.weapon.laser_mk1", emitted[emitted.Count - 1]);
 
                 emitted.Clear();

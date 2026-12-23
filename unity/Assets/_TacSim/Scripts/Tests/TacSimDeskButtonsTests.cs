@@ -83,11 +83,11 @@ namespace TacSim.Tests
             return trade;
         }
 
-        private static JsonNode Feed(string venue, string more = "", string listings = "") => JsonNode.Parse($@"{{
+        private static JsonNode Feed(string venue, string more = "", string listings = "", string items = "") => JsonNode.Parse($@"{{
             ""enabled"": true, ""venue"": ""{venue}"", ""credits_minor"": 10000000, ""balance_text"": ""100,000.00cr"" {more},
             ""listings"": [{listings}],
             ""ship"": {{ ""hull_id"": ""#77"", ""hull_name"": ""Lark"", ""docked"": true, ""port"": ""{ShippedLane.Ports[venue].Entry}"",
-                ""stowage"": {{ ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""items"": [] }} }}
+                ""stowage"": {{ ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""items"": [{items}] }} }}
         }}");
 
         [Test]
@@ -225,7 +225,7 @@ namespace TacSim.Tests
         {
             @"""DISCHARGE""", @"""REINSTATE""", @"""ATTEST""", @"$""RELEASE #{e}""", @"""FILE CLAIM""", @"""BOOK QUOTED""", @"""TAKE ASK""",
             @"""CANCEL BAY""", @"""REARM""", @"""BAY REARM""", @"""ARMOR""", @"""FULL SVC""", @"""RENEW""", @"$""MILL {qCnt}x""",
-            @"$""BUY {sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}""", "payLbl", "cpLbl", "c.PrimaryLabel"
+            @"$""BUY {sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}""", @"""FIT""", @"""FIT PART""", "payLbl", "cpLbl", "c.PrimaryLabel"
         };
 
         [Test]
@@ -243,6 +243,64 @@ namespace TacSim.Tests
                 Assert.IsTrue(TacSimEconomyParsers.BindsPlayer(command), command);
             foreach (string command in new[] { "+passage/offer Leila", "+sortie/board #802", "page Mara=", "+haul/accept 42" })
                 Assert.IsFalse(TacSimEconomyParsers.BindsPlayer(command), command);
+        }
+
+        /// <summary>The same for the commands: whatever its label, no card of the bay and the works takes an order on one press.</summary>
+        [Test]
+        public void NoCardOfTheBayTakesAnOrderOnOnePress()
+        {
+            var trade = new TacSimTradeAndShipState();
+            trade.ApplyPortTradeFeed(Feed("stickney", items: @"{ ""good"": ""tacsim.part.sensor.thermal_mk1"", ""label"": ""Thermal sight"", ""qty"": 1, ""unit"": ""each"", ""mass_kg"": 1200 }"));
+            var panels = Open(TradeTerminalTab.Industry, trade,
+                "Lark (#77) stands in a workshop.", "Condition: damaged.", "hull  damaged  120/400", "      thermal_sensor  destroyed",
+                "armor hull  500.00cr  1h00", "replace thermal_sensor  900.00cr  2h00", "rearm hull.cannon (4 rounds, 4 shells)  30.00cr  0h30", "all  1,430.00cr  3h30");
+            panels.SetProfitAdvisorOpen(true);
+            panels.SetBayFitInputsForTests("thermal_sensor", "0123456789abcdef");
+            _sent.Clear();
+            var cards = Find("FIT PART").transform.parent.parent.GetComponentsInChildren<Button>(true);
+            var labels = cards.Select(b => b.GetComponentInChildren<Text>(true)?.text).ToArray();
+            CollectionAssert.IsSubsetOf(new[] { "FIT", "FIT PART", "REARM", "ARMOR", "FULL SVC" }, labels);
+            foreach (var card in cards)
+            {
+                TacSimSecondPress.DropWaiting();
+                if (card.interactable) card.onClick.Invoke();
+            }
+            CollectionAssert.IsNotEmpty(_sent);
+            CollectionAssert.IsEmpty(_sent.Where(c => Regex.IsMatch(c, @"^\+bay/(order|fit) |^\+(works|yard)/(order|buy) |\sgo$")), "B-267");
+        }
+
+        [Test]
+        public void AVolumeAndADayCount_HaveTheirDecimal()
+        {
+            // A digit from 1 to 9 in a format is printed as it stands: 32.4 days read 321d.
+            string runtime = Path.Combine(Path.GetDirectoryName(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUnitDesignerView.cs")), "..");
+            foreach (string file in Directory.GetFiles(runtime, "*.cs", SearchOption.AllDirectories))
+                Assert.IsFalse(Regex.IsMatch(File.ReadAllText(file), @":[#0,]*\.[#0]*[1-9]\d*\}"), $"B-269: {Path.GetFileName(file)}");
+        }
+
+        [Test]
+        public void ADryRunOfALaneRoute_OffersNoDeparture()
+        {
+            string end = One("mush-sim/src/commands.rs", @"""(Nothing was written\. \{end\})""");
+            string why = One("tacsim/src/port/voyage.rs", @"LANE_UNPLANNED: &str =\s*""([^""]+)""").Replace("{route}", "ceres_stickney");
+            const string Planned = "Planned journey #0 for Lark on route `staff_hop` — Cruising, leg 0/2.";
+            var panels = Open(TradeTerminalTab.Industry, Trade(), Planned, end.Replace("{end}", "@journey/depart #77=staff_hop commits it."));
+            Assert.IsNotNull(Find("COMMIT GO"));
+            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { Planned.Replace("staff_hop", "ceres_stickney"), end.Replace("{end}", why) });
+            Assert.IsTrue(Shows("[PLANNED DRY-RUN] Lark on `ceres_stickney`"));
+            Assert.IsNull(Find("COMMIT GO"), "B-242");
+            Assert.IsTrue(Shows(why), "the tab says why");
+        }
+
+        [Test]
+        public void EachContractKeepsTheConditionTypedForIt()
+        {
+            string[] contracts = { @"#12 ""Tow"" — active (2 parties)", @"#31 ""Lease"" — active (2 parties)" };
+            var panels = Open(TradeTerminalTab.History, Trade(), contracts);
+            InputField[] Boxes() => _root.GetComponentsInChildren<InputField>(true).Where(i => i.gameObject.name == "Input_Cond #").ToArray();
+            Boxes()[0].text = "2";
+            panels.IngestTabEchoLines(TradeTerminalTab.History, contracts);
+            CollectionAssert.AreEqual(new[] { "2", "" }, Boxes().Select(b => b.text), "B-270");
         }
 
         [Test]

@@ -8296,7 +8296,7 @@ namespace TacSim.UI
                     SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-310f, 4f), new Vector2(-250f, -4f));
                     _treasuryContractAcceptBtns[cid] = accBtn;
 
-                    var condition = CreateCardInput(card.transform, "Cond #", string.Empty);
+                    var condition = CreateCardInput(card.transform, "Cond #", string.Empty, $"Cond #{cid}");
                     SetRect(condition.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-246f, 4f), new Vector2(-198f, -4f));
                     var attBtn = CreateConfirmButton(card.transform, "ATTEST", "CONFIRM", new Color(0.22f, 0.42f, 0.56f), null,
                         () => int.TryParse(condition.text, NumberStyles.None, CultureInfo.InvariantCulture, out int n)
@@ -9831,14 +9831,11 @@ namespace TacSim.UI
                 {
                     _bayFitSlotInput = CreateCardInput(ddRow.transform, "Slot", string.Empty);
                     _bayFitPartInput = CreateCardInput(ddRow.transform, "Part/Lot", string.Empty);
-                    _bayFitPartBtn = CreateButton(ddRow.transform, "FIT PART", new Color(0.16f, 0.46f, 0.40f), () =>
-                    {
-                        string fCmd = TacSimEconomyParsers.BuildBayFitCommand(
+                    _bayFitPartBtn = CreateConfirmButton(ddRow.transform, "FIT PART", "CONFIRM", new Color(0.16f, 0.46f, 0.40f), null,
+                        () => TacSimEconomyParsers.BuildBayFitCommand(
                             bayTarget,
                             _bayFitSlotInput != null ? _bayFitSlotInput.text : string.Empty,
-                            _bayFitPartInput != null ? _bayFitPartInput.text : string.Empty);
-                        if (!string.IsNullOrEmpty(fCmd)) _emitCommand?.Invoke(fCmd);
-                    });
+                            _bayFitPartInput != null ? _bayFitPartInput.text : string.Empty));
                 }
                 // Wave OT: Strip-vs-Repair Hardware Appraisal card
                 LatestBayStripVsRepairPlan = TacSimEconomyParsers.BuildBayStripVsRepairPlan(bay, tradeForIndustry, bayTarget);
@@ -11226,7 +11223,7 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(rp.FitCommand))
                     {
                         string fCmd = rp.FitCommand;
-                        var fBtn = CreateButton(rpc.transform, "FIT", new Color(0.14f, 0.50f, 0.36f), () => _emitCommand?.Invoke(fCmd));
+                        var fBtn = CreateConfirmButton(rpc.transform, "FIT", "CONFIRM", new Color(0.14f, 0.50f, 0.36f), null, () => fCmd);
                         SetRect(fBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-274f, 4f), new Vector2(-194f, -4f));
                         _refitPartFitBtns[pid] = fBtn;
                     }
@@ -13423,11 +13420,13 @@ namespace TacSim.UI
         /// <summary>What the player typed into the boxes of the cards, which are drawn again when their data changes.</summary>
         private readonly Dictionary<string, string> _typedOnCards = new Dictionary<string, string>();
 
-        private InputField CreateCardInput(Transform parent, string placeholder, string defaultVal)
+        /// <summary>Boxes with one placeholder on many cards each need a <paramref name="key"/> of their own.</summary>
+        private InputField CreateCardInput(Transform parent, string placeholder, string defaultVal, string key = null)
         {
+            key ??= placeholder;
             var input = CreateMiniInput(parent, placeholder, defaultVal);
-            if (_typedOnCards.TryGetValue(placeholder, out string typed)) input.text = typed;
-            input.onValueChanged.AddListener(text => _typedOnCards[placeholder] = text);
+            if (_typedOnCards.TryGetValue(key, out string typed)) input.text = typed;
+            input.onValueChanged.AddListener(text => _typedOnCards[key] = text);
             return input;
         }
 

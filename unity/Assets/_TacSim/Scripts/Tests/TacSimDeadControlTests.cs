@@ -316,6 +316,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("[x] SEL", Label(Part(hud, "BayJob_1").GetComponentInChildren<Button>()), "B-100: the pick is lost");
                 sent.Clear();
                 Click(hud, "FIT PART");
+                Click(hud, "CONFIRM");
                 CollectionAssert.AreEqual(new[] { "+bay/fit #77=plant 0123456789abcdef" }, sent, "B-100: the boxes are empty");
 
                 coord.Hud.AppendModalResponseLine("Phoenix (#77) stands in a workshop.\n  mend reactor                           650.00cr  3h30\n  unjam autocannon                       150.00cr  0h30");
