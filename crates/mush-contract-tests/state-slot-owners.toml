@@ -207,7 +207,7 @@ owner = "propagation"
 reason = "Q-53-2 port.network in-source test: puts envelopes in chosen states into a test world, to pin what the sender and the recipient of an order may each read before an acknowledgement. The feed itself only reads; production envelopes are written only by the propagation module."
 
 [[site]]
-path = "crates/tacsim/src/port_finance_feed.rs"
+path = "crates/tacsim/src/port_finance_feed/coop.rs"
 accessor = "World::module_state_mut"
 slot = "AccountOracle"
 owner = "sim"
