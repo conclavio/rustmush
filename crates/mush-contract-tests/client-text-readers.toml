@@ -6,10 +6,10 @@
 # matches. So this list only gets shorter. A new window reads a feed: docs/interface/08-panel-feeds.md.
 #
 # `[readers."<file>"]` holds the readers of a file. On the web, a line that is named by one word is a
-# family of replies, a member of `PendingSysParserFamily`. The others look at every line, or read
-# words inside a frame of data. `units` names more than one unit when each deletes a part; the last
-# one deletes the function. `tests` is how many text tests of a shared function belong to the line.
-# "round 2" is the second round of 53c, Q-53-34.
+# family of replies, a member of `PendingSysParserFamily`. The others look at every line, read words
+# inside a frame of data, or read a value out of the words that a parser kept. `units` names more than
+# one unit when each deletes a part; the last one deletes the function. `tests` is how many text tests
+# of a shared function belong to the line. "round 2" is the second round of 53c, Q-53-34.
 #
 # `[hidden."<file>"]` holds the commands that a window sends by itself and whose reply is kept out of
 # the log, by the unit that ends it.
@@ -55,6 +55,10 @@ sortiePlanning = { functions = ["foldSortiePlanningAndStationLines", "parseSorti
 treasuryDesk = { functions = ["foldTreasuryGovernanceLines", "parseTreasuryGovernanceLines"], units = ["CL.39"] }
 wreckAndLedger = { functions = ["foldWreckAndLedgerLines", "parseWreckAndLedgerLines"], units = ["CL.36", "round 2"] }
 "the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
+"which bay jobs a preset orders, by the words of their names" = { functions = ["buildBayTriagePlan", "classifyRefitCashflowTier"], units = ["CL.30"] }
+"the bay's planner cards" = { functions = ["evaluateCoopDrydockReadiness", "partForSlot", "buildBayStripVsRepairPlan", "buildWorkshopTariffAuditor", "buildWorkshopLaborScheduleAdvisor"], units = ["CL.35"] }
+"whether an order can still be canceled" = { functions = ["isIndustryOrderCancelPastHalf"], units = ["CL.36"] }
+"a job's rank, its load, and the hull in its command" = { functions = ["evaluateAndRankJobBoardCards", "buildJobAndTradeStackPlan", "resolveJobCommandWithHull"], units = ["CL.37"] }
 
 [readers."web/src/lib/tacsim/worldAffairs.ts"]
 worldAffairs = { functions = ["foldWorldAffairsOutput"], units = ["CL.37", "CL.40", "round 2"] }
@@ -91,14 +95,15 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 "the space log" = { functions = ["parsePicketEvent", "parseSpaceCombatEvent"], units = ["CL.8"] }
 
 [readers."web/src/lib/tacsim/trade.ts"]
-"what a sailing plan earns" = { functions = ["evaluateSailingPlanPnl"], units = ["CL.33"] }
-"the words of the quarry's frames" = { functions = ["parseGroundPassageBurnTonnes", "classifyGroundYieldGrade", "resolveSurfaceReadingOreMarket"], units = ["CL.38b"] }
+"the price of the player's own listing" = { functions = ["evaluatePersonalListingBookAudit"], units = ["CL.31"] }
+"what a sailing plan earns, and where it ends" = { functions = ["evaluateSailingPlanPnl", "resolveSailingPlanTerminalPortId"], units = ["CL.33"] }
+"the words of the quarry's frames" = { functions = ["parseGroundPassageBurnTonnes", "classifyGroundYieldGrade", "resolveGroundSiteOreFamily", "resolveSurfaceReadingOreMarket"], units = ["CL.38b"] }
 
 [readers."web/src/lib/quarry.ts"]
-"the words of the quarry's frames" = { functions = ["parseGroundPassage", "classifySoundingYieldGrade", "parseRigHopperLoad", "isSiteRigAway"], units = ["CL.38b"] }
+"the words of the quarry's frames" = { functions = ["parseGroundPassage", "classifySoundingYieldGrade", "filterGroundSites", "parseRigHopperLoad", "isSiteRigAway"], units = ["CL.38b"] }
 
 [readers."web/src/components/QuarryScreen.svelte"]
-"the words of the quarry's frames" = { functions = ["parseHopperText"], units = ["CL.38b"] }
+"the words of the quarry's frames" = { functions = ["parseHopperText", "surfacePipeline"], units = ["CL.38b"] }
 
 [readers."web/src/lib/stores/tacsim.svelte.ts"]
 "which family may read a reply" = { functions = ["classifyPendingParserFamilies"], units = ["CL.41"] }
@@ -193,10 +198,16 @@ treasuryDesk = { functions = ["ParseTreasuryGovernanceLines"], units = ["CL.39"]
 wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36", "round 2"] }
 "a row of the job board is no offer" = { functions = ["IsJobListingLine", "IsUnofferedJobLine"], units = ["CL.10"] }
 "the pace of a batch" = { functions = ["ObserveServerLine", "NotifyReceipt", "IsServerRefusalLine"], units = ["CL.41"] }
+"which bay jobs a preset orders, by the words of their names" = { functions = ["BuildBayTriagePlan", "ClassifyRefitCashflowTier"], units = ["CL.30"] }
+"the bay's planner cards" = { functions = ["EvaluateCoopDrydockReadiness", "PartForSlot", "BuildBayStripVsRepairPlan", "BuildWorkshopTariffAuditor", "BuildWorkshopLaborScheduleAdvisor"], units = ["CL.35"] }
+"whether an order can still be canceled" = { functions = ["IsIndustryOrderCancelPastHalf"], units = ["CL.36"] }
+"a job's rank, its load, and the hull in its command" = { functions = ["EvaluateAndRankJobCards", "BuildJobAndTradeStackPlan", "ResolveJobCommandWithHull"], units = ["CL.37"] }
 "the words of the quarry's frames" = { functions = ["ClassifySoundingYieldGrade"], units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs"]
 marketHistory = { functions = ["Ingest", "ParseMarketHistoryLines"], units = ["CL.31"] }
+"the client's own echo: an order at the yard or at the works" = { functions = ["RebuildIndustryOrderCards"], units = ["CL.36"] }
+"a survey's id in any line of the Jobs tab" = { functions = ["IngestTabEchoLines"], units = ["CL.37"] }
 "the way in to the trade tabs" = { functions = ["IngestEchoLines", "IngestTabEchoLines"], units = ["CL.41"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimWorldAffairsParser.cs"]
@@ -227,6 +238,7 @@ fieldAndRigs = { functions = ["IngestOutput", "IsUnsolicitedFieldPushLine"], uni
 worldgenBuilder = { functions = ["IngestOutput"], units = ["round 2"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSceneAndIntelModal.cs"]
+"the detail of a contact" = { functions = ["IngestServerOutputScoped"], units = ["CL.40"] }
 "the way in to the World window's readers" = { functions = ["IngestServerOutput", "IngestServerOutputScoped", "IngestRecapLineOnly"], units = ["round 2"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSocialAndMailModal.cs"]
@@ -241,6 +253,7 @@ worldgenBuilder = { functions = ["IngestOutput"], units = ["round 2"] }
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMissionOverlays.cs"]
 "guidance, autopilot, seat, free flight, clamp and tow" = { functions = ["ObserveSpaceSysLine"], tests = 12, units = ["CL.8"] }
 simHistory = { functions = ["IngestSimHistoryOutput"], units = ["round 2"] }
+"the words of the quarry's frames" = { functions = ["RefreshSurfacePipelineStrip"], units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceCombatTactics.cs"]
 "the space log" = { functions = ["TryParsePicketEvent", "TryParseSpaceCombatEvent"], units = ["CL.8"] }
@@ -253,16 +266,17 @@ simHistory = { functions = ["IngestSimHistoryOutput"], units = ["round 2"] }
 "which lines the log always shows" = { functions = ["ShouldAlwaysShowInComms"], units = ["CL.41"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimGroundChartModal.cs"]
-"the words of the quarry's frames" = { functions = ["TryParsePassageTelemetry"], units = ["CL.38b"] }
+"the words of the quarry's frames" = { functions = ["TryParsePassageTelemetry", "ResolveSiteOreFamily", "MatchesSiteFilter"], units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/Surface/SurfaceMiningController.cs"]
-"the words of the quarry's frames" = { functions = ["TryParseHopperTonnes", "ClassifyReadingYieldGrade"], units = ["CL.38b"] }
+"the words of the quarry's frames" = { functions = ["TryParseHopperTonnes", "ClassifyReadingYieldGrade", "ApplySiteMapFrame"], units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/World/StationWorldController.cs"]
 "the berth board of a room" = { functions = ["ExtractBerthBoardHullNames"], units = ["CL.31"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/World/TacSimTradeAndShipState.cs"]
-"what a sailing plan earns" = { functions = ["TryEvaluateSailingPlanPnl"], units = ["CL.33"] }
+"the price of the player's own listing" = { functions = ["TryEvaluatePersonalListingAudit"], units = ["CL.31"] }
+"what a sailing plan earns, and where it ends" = { functions = ["TryEvaluateSailingPlanPnl", "ResolveSailingPlanTerminalPortId"], units = ["CL.33"] }
 "a hull at a port" = { functions = ["IsHullAtPortLine"], units = ["CL.32"] }
 "the way in to the desks" = { functions = ["IngestServerLine"], units = ["CL.41"] }
 "listings, and a purchase that lands" = { functions = ["IngestServerLineScoped"], tests = 4, units = ["CL.31"] }
