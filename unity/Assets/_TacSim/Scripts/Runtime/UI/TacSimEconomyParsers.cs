@@ -11853,7 +11853,8 @@ namespace TacSim.UI
             long listBidMinor,
             int outputQty,
             out long unitMinor,
-            out int sellableQty)
+            out int sellableQty,
+            out bool bidHere)
         {
             long postedMinor = 0L;
             if (trade?.Listings != null)
@@ -11865,7 +11866,8 @@ namespace TacSim.UI
                 }
             }
             var levels = LocalBidLevels(trade, partId);
-            if (postedMinor == 0L) levels.Add(new PricedUnits(listBidMinor, PartBuybackCap));
+            bidHere = postedMinor > 0L;
+            if (!bidHere) levels.Add(new PricedUnits(listBidMinor, PartBuybackCap));
             unitMinor = levels.Count > 0 ? levels[0].UnitMinor : postedMinor;
             return PricedUnits.PriceFromBook(levels, outputQty, out sellableQty);
         }
@@ -18329,8 +18331,9 @@ namespace TacSim.UI
                 // No port buys a core module.
                 long buyback = 0L;
                 int sellable = 0;
+                bool bidHere = false;
                 long batchSale = sp.HasBuyback
-                    ? PortPartSaleMinor(trade, sp.OutPart, TacSimTradeAndShipState.RoundHalfUp(retail * 0.6), sp.OutQty, out buyback, out sellable)
+                    ? PortPartSaleMinor(trade, sp.OutPart, TacSimTradeAndShipState.RoundHalfUp(retail * 0.6), sp.OutQty, out buyback, out sellable, out bidHere)
                     : 0L;
                 long batchRetailMargin = retail * sp.OutQty - inCost;
                 long batchBuybackMargin = batchSale - inCost;
@@ -18349,6 +18352,7 @@ namespace TacSim.UI
                     RetailPartValueMinor = retail,
                     DockmasterBuybackUnitMinor = buyback,
                     SellableQty = sellable,
+                    BidHere = bidHere,
                     BatchRetailMarginMinor = batchRetailMargin,
                     BatchBuybackMarginMinor = batchBuybackMargin,
                     MarginPerWuMinor = perWu,
@@ -18381,8 +18385,9 @@ namespace TacSim.UI
             plan.TopBuybackModule = topMod;
             plan.TopCraftableNow = topCraft;
 
-            string Sells(ModuleCraftVsBuyRow r) =>
-                $"The Dockmaster buys {r.SellableQty} of {r.OutputQty} now{(r.SellableQty < r.OutputQty ? ", then 1 an IC day" : string.Empty)}.";
+            string Sells(ModuleCraftVsBuyRow r) => !r.BidHere
+                ? $"The Dockmasters at Ceres and Stickney each buy up to {PartBuybackCap}, then 1 an IC day."
+                : $"The Dockmaster buys {r.SellableQty} of {r.OutputQty} now{(r.SellableQty < r.OutputQty ? ", then 1 an IC day" : string.Empty)}.";
 
             if (topCraft != null)
             {
@@ -21397,6 +21402,9 @@ namespace TacSim.UI
             return 0;
         }
 
+        /// <summary>The label of a card on the port here, in flight and in the rooms of no port: the server names none (53a B-233, B-239).</summary>
+        private const string NoPortHere = "No Port Here";
+
         private const string NoWorkshopHere = "There is no workshop here. Stickney works at 1.00x of the base tariff and Ceres at 1.20x.";
 
         public static PortServicesAndReleaseFeePlan BuildPortServicesAndReleaseFeeAdvisor(
@@ -22448,7 +22456,6 @@ namespace TacSim.UI
             ParsedBayReport bayReport = null)
         {
             string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
-            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
             int mult = WorkshopMultiplierAt(localPortId);
 
             long ScaleLocal(long baseMinor) =>
@@ -22535,7 +22542,7 @@ namespace TacSim.UI
             if (mult == 0)
             {
                 plan.Status = "no_workshop";
-                plan.StatusLabel = "No Workshop Here";
+                plan.StatusLabel = localPortId.Length > 0 ? "No Workshop Here" : NoPortHere;
                 plan.AdvisoryNote = NoWorkshopHere + (baseLabor > 0L
                     ? $" The labor on the hull damage is about {FormatMinorCreditsCompact(baseLabor)} at Stickney."
                     : string.Empty);
@@ -23195,8 +23202,9 @@ namespace TacSim.UI
             for (int i = 0; i < WaveQDWeaponMounts.Length; i++)
             {
                 var m = WaveQDWeaponMounts[i];
-                long bom = m.AlloysQty * alloysAsk + m.PartsQty * partsAsk + m.BoardsQty * boardsAsk;
-                long batchBid = PortPartSaleMinor(trade, m.PartId, m.VendorBuybackMinor, m.OutputQty, out long unitBid, out int sellableQty);
+                long bom = CostOfNeed(trade, "structural_alloys", m.AlloysQty)
+                    + CostOfNeed(trade, "industrial_parts", m.PartsQty) + CostOfNeed(trade, "instrument_boards", m.BoardsQty);
+                long batchBid = PortPartSaleMinor(trade, m.PartId, m.VendorBuybackMinor, m.OutputQty, out long unitBid, out int sellableQty, out _);
                 long overInputs = batchBid - bom;
                 long perWu = TacSimTradeAndShipState.RoundHalfUp(overInputs / (double)m.WorkUnits);
                 var row = new WeaponMountCraftRow
@@ -23430,8 +23438,9 @@ namespace TacSim.UI
             for (int i = 0; i < WaveQFPowerPlants.Length; i++)
             {
                 var p = WaveQFPowerPlants[i];
-                long bom = p.AlloysQty * alloysAsk + p.PartsQty * partsAsk + p.CarbonOreQty * carbonAsk;
-                long batchBid = PortPartSaleMinor(trade, p.PartId, p.VendorBuybackMinor, p.OutputQty, out long unitBid, out int sellableQty);
+                long bom = CostOfNeed(trade, "structural_alloys", p.AlloysQty)
+                    + CostOfNeed(trade, "industrial_parts", p.PartsQty) + CostOfNeed(trade, "carbon_ore", p.CarbonOreQty);
+                long batchBid = PortPartSaleMinor(trade, p.PartId, p.VendorBuybackMinor, p.OutputQty, out long unitBid, out int sellableQty, out _);
                 long overInputs = batchBid - bom;
                 long perWu = TacSimTradeAndShipState.RoundHalfUp(overInputs / (double)p.WorkUnits);
                 var row = new PowerPlantWorksRow
@@ -24090,10 +24099,7 @@ namespace TacSim.UI
 
         public static WorkshopLaborTariffPlan BuildWorkshopLaborTariffSchedule(TacSimTradeAndShipState trade)
         {
-            string localPortId = NormalizeCorridorHubId(
-                !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue :
-                (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort : "ceres"));
-            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
+            string localPortId = NormalizeCorridorHubId(!string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue : trade?.ShipDockedPort);
             int mult = WorkshopMultiplierAt(localPortId);
             int localRefit = (400 * mult) / 1000;
             bool isBase = mult <= 1000;
@@ -24109,7 +24115,7 @@ namespace TacSim.UI
                 LocalRefitCostCr = localRefit,
                 Status = mult == 0 ? "no_workshop" : (isBase ? "base_rate_workshop" : "premium_rate_workshop"),
                 StatusLabel = mult == 0
-                    ? "No Workshop Here"
+                    ? localPortId.Length > 0 ? "No Workshop Here" : NoPortHere
                     : isBase
                         ? "Stickney 1.0x Base Labor (400 cr Refit / 800 cr Rebuild)"
                         : $"Port {mult / 1000.0:0.0}x Labor ({localRefit} cr Refit vs 400 cr Stickney)",
@@ -24136,10 +24142,7 @@ namespace TacSim.UI
 
         public static RelayTrunkCoveragePlan BuildRelayTrunkCoverageAtlas(TacSimTradeAndShipState trade)
         {
-            string localPortId = NormalizeCorridorHubId(
-                !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue :
-                (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort : "ceres"));
-            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
+            string localPortId = NormalizeCorridorHubId(!string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue : trade?.ShipDockedPort);
             bool covered = RelayCoveredPorts.Contains(localPortId);
 
             var plan = new RelayTrunkCoveragePlan
@@ -24153,10 +24156,10 @@ namespace TacSim.UI
                 BlankWorkUnits = 48,
                 PrivatePairWorkUnits = 120,
                 IsLocalPortCovered = covered,
-                Status = covered ? "covered_by_fixed_trunk" : "dark_port_private_relay_needed",
+                Status = covered ? "covered_by_fixed_trunk" : localPortId.Length > 0 ? "dark_port_private_relay_needed" : "no_port",
                 StatusLabel = covered
                     ? "Fixed Malapert Trunk Live · 4 Pairs / 57 Rooms (8 u/s = 1,024 B/s)"
-                    : "Dark Port (Zero Fixed Trunk) · Private Entangled Pair Required",
+                    : localPortId.Length == 0 ? NoPortHere : "Dark Port (Zero Fixed Trunk) · Private Entangled Pair Required",
                 AdvisoryNote = covered
                     ? "Malapert Exchange runs 4 hub-and-spoke trunk pairs from Luna (luna_ceres, luna_phobos, luna_kirkwood, luna_mercury) at 8 u/s (1,024 B/s) across 57 rooms — note Phobos covers both Stickney and Deimos. Titan, Isidis and the mining sites are dark and need a private relay pair (48 WU blank + 120 WU pair)."
                     : "Ligeia Terminal (Titan), Isidis Concession (Mars) and the mining sites have no fixed Malapert trunk coverage. Manufacture a private entangled pair at Luna (relay_blank 48 WU: 2 alloys + 1 board; private_pair 120 WU: 1 blank + 2 boards) for instant outer-system links.",
@@ -26562,6 +26565,8 @@ namespace TacSim.UI
         public long DockmasterBuybackUnitMinor;
         /// <summary>How many of the batch the port buys now. The rest sell at 1 an IC day (53a B-236).</summary>
         public int SellableQty;
+        /// <summary>Whether a bid for the part is on the board read here. Without one, the figures are of a port that buys it.</summary>
+        public bool BidHere;
         public long BatchRetailMarginMinor;
         public long BatchBuybackMarginMinor;
         public long MarginPerWuMinor;

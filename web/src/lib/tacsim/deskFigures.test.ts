@@ -79,6 +79,8 @@ const portAt = (venue: string): ShippedPort => PORTS.find((port) => port.venue =
 const bidsAt = (venue: string, good: string): ShippedBid[] =>
   (portAt(venue).vendors ?? []).flatMap((vendor) => vendor.bids ?? []).filter((bid) => bid.good === good);
 
+const FRAME = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/port/port_trade.json"), "utf8")) as Record<string, unknown>;
+
 /** One haul on the job board, in the server's own words, against a hold with `kg` and `liters` free. */
 const haul = (label: string, qty: number, kg: number, liters: number) =>
   evaluateAndRankJobBoardCards({
@@ -149,6 +151,22 @@ describe("the workshop cards", () => {
     const schedule = buildWorkshopLaborScheduleAdvisor({ venueId: "ceres" }, bay);
     expect(schedule).toMatchObject({ damagedComponentsCount: 1, estimatedLocalLaborMinor: 24_000 });
     expect(buildWorkshopTariffAuditor(bay).damagedComponentsCount).toBe(1);
+  });
+});
+
+describe("the cards on the port here", () => {
+  it("name no trunk and no rate where there is no port (B-232, B-233, B-239)", () => {
+    // In flight the server sends no venue and no docked port.
+    const flight = decodePortTradeFeed(
+      { ...FRAME, venue: null, port_name: null, aboard_docked_port: null, listings: [] }, new Map(), emptyPortTradeSnapshot(),
+    );
+    for (const trade of [flight, null]) {
+      const relay = buildRelayTrunkCoverageAtlas(trade);
+      expect(relay).toMatchObject({ localPortId: "", isLocalPortCovered: false, status: "no_port", statusLabel: "No Port Here" });
+      for (const card of [buildWorkshopLaborTariffSchedule(trade), buildWorkshopLaborScheduleAdvisor(trade)]) {
+        expect(card).toMatchObject({ localPortId: "", localMultiplierPermille: 0, status: "no_workshop", statusLabel: "No Port Here" });
+      }
+    }
   });
 });
 
@@ -338,13 +356,19 @@ describe("the part craft card", () => {
     const pods = rows().rows.find((row) => row.recipeId === "pod_ecm")!;
     expect(pods).toMatchObject({ outputQty: 10, sellableQty: bid.intake, dockmasterBuybackUnitMinor: bid.price_major * 100 });
     expect(pods.batchBuybackMarginMinor).toBe(bid.intake * bid.price_major * 100 - pods.inputCostMinor);
-    const live = rows([{ listingId: 1, goodId: "tacsim.part.sensor.ecm_mk1", unitPriceMinor: 1_440_000, quantity: 2, funded: true }]);
-    expect(live.rows.find((row) => row.recipeId === "pod_ecm")!.sellableQty).toBe(2);
+    const live = (quantity: number) =>
+      rows([{ listingId: 1, goodId: "tacsim.part.sensor.ecm_mk1", unitPriceMinor: bid.price_major * 100, quantity, funded: true }]);
+    expect(live(2).rows.find((row) => row.recipeId === "pod_ecm")!.sellableQty).toBe(2);
     expect(bid.refresh!.per_ic_day).toBe(1);
-    const top = rows().topBuybackModule!;
-    expect(rows().advisoryNote).toContain(
-      `The Dockmaster buys ${top.sellableQty} of ${top.outputQty} now${top.sellableQty < top.outputQty ? ", then 1 an IC day" : ""}.`,
-    );
+    expect(live(bid.intake).advisoryNote).toContain(`The Dockmaster buys ${bid.intake} of 10 now, then 1 an IC day.`);
+  });
+
+  it("says that a Dockmaster buys here only when a bid is on the board (B-236)", () => {
+    const buyers = PORTS.filter((port) => bidsAt(port.venue, "tacsim.part.sensor.ecm_mk1").length > 0).map((port) => port.venue);
+    expect(buyers).toEqual(["ceres", "stickney"]);
+    const luna = buildModuleCraftVsBuyAdvisor({ venueId: "luna", bids: [] });
+    expect(luna.advisoryNote).toContain(`The Dockmasters at Ceres and Stickney each buy up to ${bid.intake}, then 1 an IC day.`);
+    expect(luna.advisoryNote).not.toContain("now");
   });
 
   it("gives a core module no buyback, since no port buys one (B-236)", () => {
@@ -432,9 +456,9 @@ describe("the fuel card", () => {
     const frame = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/port/port_trade.json"), "utf8")) as Record<string, unknown>;
     const ask = { id: 9, side: "ask", good: "propellant", good_label: "reaction mass", available_qty: 90, unit_price_minor: 4_000, funded: true };
     const card = (ship: unknown) =>
-      buildFuelBunkeringAdvisor(decodePortTradeFeed({ ...frame, venue: "ceres", listings: [ask], ship }, new Map(), emptyPortTradeSnapshot()));
+      buildFuelBunkeringAdvisor(decodePortTradeFeed({ ...FRAME, venue: "ceres", listings: [ask], ship }, new Map(), emptyPortTradeSnapshot()));
     expect(card(null)).toMatchObject({ verdict: "no_ship", verdictLabel: "No Ship Here", fuelMissingT: 0, buyFuelCommand: null, buyStoresCommand: null });
-    expect(card(frame["ship"]).verdict).not.toBe("no_ship");
+    expect(card(FRAME["ship"]).verdict).not.toBe("no_ship");
     // Before the first frame the ship is not known to be missing.
     expect(buildFuelBunkeringAdvisor(emptyPortTradeSnapshot()).verdict).not.toBe("no_ship");
   });

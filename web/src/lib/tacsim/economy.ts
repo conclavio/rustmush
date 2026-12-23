@@ -21291,6 +21291,8 @@ export interface ModuleCraftVsBuyRow {
   dockmasterBuybackUnitMinor: number;
   /** How many of the batch the port buys now. The rest sell at 1 an IC day (53a B-236). */
   sellableQty: number;
+  /** Whether a bid for the part is on the board read here. Without one, the figures are of a port that buys it. */
+  bidHere: boolean;
   batchRetailMarginMinor: number;
   batchBuybackMarginMinor: number;
   marginPerWuMinor: number;
@@ -21336,7 +21338,7 @@ export function buildModuleCraftVsBuyAdvisor(
     const retailPartValueMinor = sp.retailRefMinor;
     const sale = sp.hasDockmasterBuyback
       ? portPartSale(trade, sp.outputPartId, Math.round(retailPartValueMinor * 0.6), sp.outputQty)
-      : { buybackUnitMinor: 0, sellableQty: 0, batchBuybackMinor: 0 };
+      : { buybackUnitMinor: 0, sellableQty: 0, bidHere: false, batchBuybackMinor: 0 };
     const batchRetailMarginMinor = retailPartValueMinor * sp.outputQty - inputCostMinor;
     const batchBuybackMarginMinor = sale.batchBuybackMinor - inputCostMinor;
     const marginPerWuMinor = Math.round(batchBuybackMarginMinor / Math.max(1, sp.workUnits));
@@ -21353,6 +21355,7 @@ export function buildModuleCraftVsBuyAdvisor(
       retailPartValueMinor,
       dockmasterBuybackUnitMinor: sale.buybackUnitMinor,
       sellableQty: sale.sellableQty,
+      bidHere: sale.bidHere,
       batchRetailMarginMinor,
       batchBuybackMarginMinor,
       marginPerWuMinor,
@@ -21372,7 +21375,9 @@ export function buildModuleCraftVsBuyAdvisor(
     rows.find((r) => r.batchBuybackMarginMinor > 0 && r.stowedCraftableBatches > 0) ?? null;
 
   const sells = (r: ModuleCraftVsBuyRow): string =>
-    `The Dockmaster buys ${r.sellableQty} of ${r.outputQty} now${r.sellableQty < r.outputQty ? ", then 1 an IC day" : ""}.`;
+    !r.bidHere
+      ? `The Dockmasters at Ceres and Stickney each buy up to ${PART_BUYBACK_CAP}, then 1 an IC day.`
+      : `The Dockmaster buys ${r.sellableQty} of ${r.outputQty} now${r.sellableQty < r.outputQty ? ", then 1 an IC day" : ""}.`;
 
   let status: ModuleCraftVsBuyPlan["status"] = "none";
   let statusLabel = "No Margin";
@@ -25242,6 +25247,9 @@ function workshopMultiplierAt(portId: string): number {
   return WAVE_PW_PORT_SERVICES.find((p) => p.portId === portId)?.workshopMultiplierPermille ?? 0;
 }
 
+/** The label of a card on the port here, in flight and in the rooms of no port: the server names none (53a B-233, B-239). */
+const NO_PORT_HERE = "No Port Here";
+
 const NO_WORKSHOP_HERE = "There is no workshop here. Stickney works at 1.00x of the base tariff and Ceres at 1.20x.";
 
 export interface PortServiceTariffRow {
@@ -26587,7 +26595,7 @@ export function buildWorkshopLaborScheduleAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   bayReport?: ParsedBayReport | null,
 ): WorkshopLaborSchedulePlan {
-  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName) || "ceres";
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
   const localMultiplierPermille = workshopMultiplierAt(localPortId);
   const hasWorkshop = localMultiplierPermille > 0;
 
@@ -26686,7 +26694,7 @@ export function buildWorkshopLaborScheduleAdvisor(
       : "tariff_reference_ready";
   const multStr = `${(localMultiplierPermille / 1000).toFixed(2)}x`;
   const statusLabel = !hasWorkshop
-    ? "No Workshop Here"
+    ? localPortId ? "No Workshop Here" : NO_PORT_HERE
     : hasDamage
       ? `Est. Labor ${formatMinorCreditsCompact(estimatedLocalLaborMinor)} (${(estimatedTurnaroundIcMinutes / 60).toFixed(1)}h)`
       : `Tariff ${multStr} (100cr/h Base)`;
@@ -27600,7 +27608,7 @@ function portPartSale(
   partId: string,
   listBidMinor: number,
   outputQty: number,
-): { buybackUnitMinor: number; sellableQty: number; batchBuybackMinor: number } {
+): { buybackUnitMinor: number; sellableQty: number; bidHere: boolean; batchBuybackMinor: number } {
   const posted = (trade?.bids ?? [])
     .filter((b) => b.unitPriceMinor > 0 && normalizeGoodSlug(b.goodId) === normalizeGoodSlug(partId))
     .map((b) => b.unitPriceMinor);
@@ -27610,6 +27618,7 @@ function portPartSale(
   return {
     buybackUnitMinor: levels[0]?.unitMinor ?? Math.max(...posted),
     sellableQty: filledQty,
+    bidHere: posted.length > 0,
     batchBuybackMinor: totalMinor,
   };
 }
@@ -29558,7 +29567,7 @@ export interface WorkshopLaborTariffPlan {
 export function buildWorkshopLaborTariffSchedule(
   trade?: TradeAnalyzerSnapshotLike | null,
 ): WorkshopLaborTariffPlan {
-  const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
+  const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName);
   const localMultiplierPermille = workshopMultiplierAt(localPortId);
   const hasWorkshop = localMultiplierPermille > 0;
   const localRefitCostCr = Math.round((400 * localMultiplierPermille) / 1000);
@@ -29583,7 +29592,7 @@ export function buildWorkshopLaborTariffSchedule(
     operations,
     status: !hasWorkshop ? "no_workshop" : isBaseRate ? "base_rate_workshop" : "premium_rate_workshop",
     statusLabel: !hasWorkshop
-      ? "No Workshop Here"
+      ? localPortId ? "No Workshop Here" : NO_PORT_HERE
       : isBaseRate
         ? "Stickney 1.0x Base Labor (400 cr Refit / 800 cr Rebuild)"
         : `Port ${(localMultiplierPermille / 1000).toFixed(1)}x Labor (${localRefitCostCr} cr Refit vs 400 cr Stickney)`,
@@ -29618,7 +29627,7 @@ export interface RelayTrunkCoveragePlan {
   readonly privatePairWorkUnits: number;
   readonly isLocalPortCovered: boolean;
   readonly nodes: readonly RelayTrunkNodeRow[];
-  readonly status: "covered_by_fixed_trunk" | "dark_port_private_relay_needed";
+  readonly status: "covered_by_fixed_trunk" | "dark_port_private_relay_needed" | "no_port";
   readonly statusLabel: string;
   readonly advisoryNote: string;
   readonly checkRelayPairCommand: string;
@@ -29632,7 +29641,7 @@ const RELAY_COVERED_PORTS: ReadonlySet<string> = new Set(["ceres", "stickney", "
 export function buildRelayTrunkCoverageAtlas(
   trade?: TradeAnalyzerSnapshotLike | null,
 ): RelayTrunkCoveragePlan {
-  const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
+  const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName);
   const isLocalPortCovered = RELAY_COVERED_PORTS.has(localPortId);
 
   const nodes: readonly RelayTrunkNodeRow[] = [
@@ -29655,10 +29664,10 @@ export function buildRelayTrunkCoverageAtlas(
     privatePairWorkUnits: 120,
     isLocalPortCovered,
     nodes,
-    status: isLocalPortCovered ? "covered_by_fixed_trunk" : "dark_port_private_relay_needed",
+    status: isLocalPortCovered ? "covered_by_fixed_trunk" : localPortId ? "dark_port_private_relay_needed" : "no_port",
     statusLabel: isLocalPortCovered
       ? "Fixed Malapert Trunk Live · 4 Pairs / 57 Rooms (8 u/s = 1,024 B/s)"
-      : "Dark Port (Zero Fixed Trunk) · Private Entangled Pair Required",
+      : !localPortId ? NO_PORT_HERE : "Dark Port (Zero Fixed Trunk) · Private Entangled Pair Required",
     advisoryNote: isLocalPortCovered
       ? "Malapert Exchange runs 4 hub-and-spoke trunk pairs from Luna (luna_ceres, luna_phobos, luna_kirkwood, luna_mercury) at 8 u/s (1,024 B/s) across 57 rooms — note Phobos covers both Stickney and Deimos. Titan, Isidis and the mining sites are dark and need a private relay pair (48 WU blank + 120 WU pair)."
       : "Ligeia Terminal (Titan), Isidis Concession (Mars) and the mining sites have no fixed Malapert trunk coverage. Manufacture a private entangled pair at Luna (relay_blank 48 WU: 2 alloys + 1 board; private_pair 120 WU: 1 blank + 2 boards) for instant outer-system links.",

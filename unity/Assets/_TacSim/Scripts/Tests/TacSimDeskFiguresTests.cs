@@ -133,6 +133,24 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ThereIsNoTrunkAndNoRateWhereThereIsNoPort()
+        {
+            // In flight the server sends no venue and no docked port.
+            var flight = new TacSimTradeAndShipState();
+            flight.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": null, ""port_name"": null, ""aboard_docked_port"": null,
+                ""listings"": [], ""ship"": { ""hull_id"": ""#91"", ""docked"": false, ""port"": null } }"));
+            foreach (var trade in new[] { flight, null })
+            {
+                var relay = TacSimEconomyParsers.BuildRelayTrunkCoverageAtlas(trade);
+                Assert.AreEqual(("", false, "no_port", "No Port Here"), (relay.LocalPortId, relay.IsLocalPortCovered, relay.Status, relay.StatusLabel), "B-233");
+                var tariff = TacSimEconomyParsers.BuildWorkshopLaborTariffSchedule(trade);
+                Assert.AreEqual(("", 0, "no_workshop", "No Port Here"), (tariff.LocalPortId, tariff.LocalMultiplierPermille, tariff.Status, tariff.StatusLabel), "B-232");
+                var schedule = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(trade);
+                Assert.AreEqual(("", 0, "no_workshop", "No Port Here"), (schedule.LocalPortId, schedule.LocalMultiplierPermille, schedule.Status, schedule.StatusLabel), "B-239");
+            }
+        }
+
+        [Test]
         public void AJammedPartIsBilledAsARepairOnBothCards()
         {
             var bay = TacSimEconomyParsers.ParseBayLines(JammedBay);
@@ -570,13 +588,16 @@ namespace TacSim.Tests
             long price = bid.Long("price_major") * 100L;
             Assert.AreEqual((10, bid.Int("intake"), price), (pods.OutputQty, pods.SellableQty, pods.DockmasterBuybackUnitMinor), "B-236");
             Assert.AreEqual(bid.Int("intake") * price - pods.InputCostMinor, pods.BatchBuybackMarginMinor, "B-236");
-            var live = TacSimEconomyParsers.BuildModuleCraftVsBuyAdvisor(Trade(listings: Listing(1, "bid", ecm, 2, price)));
-            Assert.AreEqual(2, live.Rows.Single(row => row.RecipeId == "pod_ecm").SellableQty, "B-236");
+            ModuleCraftVsBuyPlan Live(int qty) => TacSimEconomyParsers.BuildModuleCraftVsBuyAdvisor(Trade(listings: Listing(1, "bid", ecm, qty, price)));
+            Assert.AreEqual(2, Live(2).Rows.Single(row => row.RecipeId == "pod_ecm").SellableQty, "B-236");
             Assert.AreEqual(1, bid["refresh"].Int("per_ic_day"));
-            var top = card.TopBuybackModule;
-            StringAssert.Contains(
-                $"The Dockmaster buys {top.SellableQty} of {top.OutputQty} now{(top.SellableQty < top.OutputQty ? ", then 1 an IC day" : "")}.",
-                card.AdvisoryNote, "B-236");
+            StringAssert.Contains($"The Dockmaster buys {bid.Int("intake")} of 10 now, then 1 an IC day.", Live(bid.Int("intake")).AdvisoryNote, "B-236");
+
+            // Luna has a Dockmaster and no bid for parts.
+            CollectionAssert.AreEquivalent(new[] { "ceres", "stickney" }, Ports.Where(port => Rows(port.Value, "bids").Any(row => row.Str("good") == ecm)).Select(port => port.Key));
+            string luna = TacSimEconomyParsers.BuildModuleCraftVsBuyAdvisor(Trade("luna")).AdvisoryNote;
+            StringAssert.Contains($"The Dockmasters at Ceres and Stickney each buy up to {bid.Int("intake")}, then 1 an IC day.", luna, "B-236");
+            StringAssert.DoesNotContain(" now", luna, "B-236");
 
             // No port buys a core module.
             var cores = card.Rows.Where(row => row.Family == "core").ToList();

@@ -13274,7 +13274,7 @@ namespace TacSim.UI
 
                 LatestRelayTrunkCoverage = TacSimEconomyParsers.BuildRelayTrunkCoverageAtlas(tradeForIndustry);
                 var rntQx = LatestRelayTrunkCoverage;
-                var rntcQx = CreateCardRow(_industryOrderCardsRoot, "RelayTrunkCoverageCard", rntQx.Status == "dark_port_private_relay_needed" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var rntcQx = CreateCardRow(_industryOrderCardsRoot, "RelayTrunkCoverageCard", rntQx.Status != "covered_by_fixed_trunk" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
                 var rntlQx = CreateText(rntcQx.transform, $"[RELAY TRUNKS: {rntQx.StatusLabel}] {rntQx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(rntlQx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                 string rntPairCmdQx = rntQx.CheckRelayPairCommand;

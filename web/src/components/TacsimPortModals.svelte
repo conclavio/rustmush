@@ -13363,7 +13363,7 @@
                 <div class="order-card" aria-label="malapert relay trunk network and station room coverage atlas">
                   <div class="order-card-head">
                     <strong>Relay Trunk Coverage</strong>
-                    <span class="badge" data-tone={liveRelayTrunkCoverage.status === "dark_port_private_relay_needed" ? "warn" : "ok"}>
+                    <span class="badge" data-tone={liveRelayTrunkCoverage.status === "covered_by_fixed_trunk" ? "ok" : "warn"}>
                       {liveRelayTrunkCoverage.statusLabel}
                     </span>
                   </div>
