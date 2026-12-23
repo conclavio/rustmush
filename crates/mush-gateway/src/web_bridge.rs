@@ -1010,9 +1010,17 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
                     SmolStr::new_static("mind.market"),
                     serde_json::json!({ "after": after }),
                 ),
-                Query::MindMarket(MindMarketRequest::Holdings { section, after }) => (
+                Query::MindMarket(MindMarketRequest::Holdings {
+                    section,
+                    after,
+                    organization,
+                }) => (
                     SmolStr::new_static("mind.holdings"),
-                    serde_json::json!({ "section": section, "after": after }),
+                    serde_json::json!({
+                        "section": section,
+                        "after": after,
+                        "organization": organization,
+                    }),
                 ),
                 Query::PanelSubscribe { feed, params } => {
                     if !self.has_panel(feed.as_str()) {

@@ -83,6 +83,7 @@ fn client_command_strategy() -> impl Strategy<Value = ClientCommand> {
                     mush_proto::MindHoldingsSection::Owner
                 },
                 after,
+                organization: None,
             })
         }),
         any::<Option<String>>().prop_map(|folder| Query::MailList { folder }),

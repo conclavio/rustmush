@@ -18,4 +18,9 @@ section: MindHoldingsSection,
 /**
  * The previous page's cursor; absent is the first page.
  */
-after: number | null, };
+after: number | null,
+/**
+ * The organization whose holdings they are, by number, for one who acts for it; absent is
+ * the actor's own (doc 53 unit CL.23).
+ */
+organization?: number, };

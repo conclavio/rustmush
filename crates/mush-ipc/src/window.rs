@@ -363,8 +363,8 @@ mod tests {
         );
         assert_eq!(
             EmissionGate::new(LinkVersion::unknown()).admit(msg.clone()),
-            None,
-            "unannounced link defaults to window floor (14)"
+            Some(msg.clone()),
+            "an unannounced link counts as the window's floor, 15 since version 16"
         );
         assert_eq!(
             EmissionGate::new(LinkVersion::announced(15)).admit(msg.clone()),

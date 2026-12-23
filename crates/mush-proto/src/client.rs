@@ -152,6 +152,11 @@ pub enum MindMarketRequest {
         section: MindHoldingsSection,
         /// The previous page's cursor; absent is the first page.
         after: Option<u64>,
+        /// The organization whose holdings they are, by number, for one who acts for it; absent is
+        /// the actor's own (doc 53 unit CL.23).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        organization: Option<u64>,
     },
 }
 

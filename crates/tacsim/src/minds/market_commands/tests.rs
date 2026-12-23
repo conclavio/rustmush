@@ -1499,31 +1499,52 @@ fn typed_actions_build_the_line_selections() -> TestResult {
     let code = || ListingCode::try_from("0a1b2c3d").map_err(|e| e.to_string());
     let cases: Vec<(A, Selection)> = vec![
         (
-            A::Quote { code: code()? },
+            A::Quote {
+                code: code()?,
+                organization: None,
+            },
             Selection::Quote(parse_buy("0a1b2c3d")?),
         ),
         (
-            A::Pay { code: code()? },
+            A::Pay {
+                code: code()?,
+                organization: None,
+            },
             Selection::Pay(parse_buy("0a1b2c3d")?),
         ),
         (
-            A::Complete { code: code()? },
+            A::Complete {
+                code: code()?,
+                organization: None,
+            },
             Selection::Complete(parse_buy("0a1b2c3d")?),
         ),
         (
-            A::Refund { code: code()? },
+            A::Refund {
+                code: code()?,
+                organization: None,
+            },
             Selection::Refund(parse_buy("0a1b2c3d")?),
         ),
         (
-            A::Renew { licence: 41 },
+            A::Renew {
+                licence: 41,
+                organization: None,
+            },
             Selection::Renew(parse_renew("41", Renew::Status)?),
         ),
         (
-            A::RenewPay { licence: 41 },
+            A::RenewPay {
+                licence: 41,
+                organization: None,
+            },
             Selection::Renew(parse_renew("41", Renew::Pay)?),
         ),
         (
-            A::RenewDecline { licence: 41 },
+            A::RenewDecline {
+                licence: 41,
+                organization: None,
+            },
             Selection::Renew(parse_renew("41", Renew::Decline)?),
         ),
         (
@@ -1608,6 +1629,40 @@ fn typed_actions_build_the_line_selections() -> TestResult {
         (
             A::Withdraw { filed: 3 },
             Selection::Withdraw(parse_withdraw("3")?),
+        ),
+        // Doc 53 unit CL.23: for an organization, and the two that the exchange lacked.
+        (
+            A::Pay {
+                code: code()?,
+                organization: Some(9),
+            },
+            Selection::Pay(parse_buy("0a1b2c3d org=9")?),
+        ),
+        (
+            A::RenewPay {
+                licence: 41,
+                organization: Some(9),
+            },
+            Selection::Renew(parse_renew("41 org=9", Renew::Pay)?),
+        ),
+        (
+            A::Attest {
+                filed: 3,
+                organization: Some(9),
+            },
+            Selection::Attest {
+                filed: 3,
+                org: Some("9".into()),
+            },
+        ),
+        (
+            A::Fork {
+                licence: 12,
+                name: " Old Line ".into(),
+            },
+            fork_arguments("12= Old Line ")
+                .map(|(licence, name)| Selection::Fork { licence, name })
+                .ok_or("a fork")?,
         ),
     ];
     for (action, expected) in cases {
@@ -1951,6 +2006,10 @@ fn listing_code_agrees_with_the_markets_is_code() -> TestResult {
     use mush_market::mind_commands::{CODE_CHARACTERS, is_code};
     use mush_proto::{LISTING_CODE_CHARACTERS, ListingCode};
     check_eq!(LISTING_CODE_CHARACTERS, CODE_CHARACTERS);
+    check_eq!(
+        mush_proto::MAX_MIND_CLAIM_HULLS,
+        mush_roll::commerce::registry_inspection::MAX_CLAIM_HULLS
+    );
     for text in [
         "",
         "0",
@@ -2003,10 +2062,10 @@ fn market_panels_project_no_private_field() -> TestResult {
     use super::market::{Shown, detail_text};
     use super::query::{
         ListingFacts, OwnerFacts, PaidFacts, QuoteFacts, closed_market, holdings_keyframe,
-        market_keyframe, own_strip, owner_row, paid_row,
+        market_keyframe, own_strip, owner_row, paid_row, renewal_offer,
     };
     use mush_core::CommitToken;
-    use mush_market::mind_commands::{ListingForm, Protocol};
+    use mush_market::mind_commands::{ListingForm, Protocol, RenewalOfferView};
     use mush_proto::MindHoldingsSection;
     use mush_roll::commerce::CharterId;
     use mush_roll::commerce::command_reader::{OwnerPhase, RenewalMark};
@@ -2072,11 +2131,24 @@ fn market_panels_project_no_private_field() -> TestResult {
     let owner_frame = holdings_keyframe(
         true,
         MindHoldingsSection::Owner,
-        vec![owner_row(&owner)],
+        vec![owner_row(&owner, false)],
         Some(owner.charter),
     );
-    let paid_frame =
-        holdings_keyframe(true, MindHoldingsSection::Paid, vec![paid_row(&paid)], None);
+    let waits = renewal_offer(
+        &RenewalOfferView {
+            operation,
+            price_minor: 1_250,
+            term_seconds: 90 * 86_400,
+            expires_ic: 9_000,
+        },
+        1_000,
+    );
+    let paid_frame = holdings_keyframe(
+        true,
+        MindHoldingsSection::Paid,
+        vec![paid_row(&paid, false, Some(waits))],
+        None,
+    );
     let publication_text = listing.publication.to_string();
     let operation_text = paid
         .renewal_operation
@@ -2132,7 +2204,7 @@ fn market_panels_project_no_private_field() -> TestResult {
     charter_forbidden.push(&owner_charter);
     mush_contract_tests::assert_projection_text_clean(
         "mind.holdings owner row",
-        &owner_row(&owner).to_string(),
+        &owner_row(&owner, false).to_string(),
         &charter_forbidden,
     );
     let mut non_owner_charter_forbidden = non_owner_forbidden.clone();
@@ -2188,16 +2260,19 @@ fn market_panels_project_no_private_field() -> TestResult {
                 "kind": "owner", "filed": 41, "owner_licence": 7_000_003,
                 "name": "Sentinel Line Of Exc",
                 "dependent": false, "phase": {"state": "active", "days_left": 88},
-                "selling": false, "actions": ["publish", "withdraw", "charter"],
+                "selling": false, "actions": ["publish", "withdraw", "charter", "attest"],
             }],
             "after": 7_000_002,
         })
     );
     // Regression U-C06: absent/zero owner_licence serializes as null while preserving `filed`.
-    let no_licence_row = owner_row(&OwnerFacts {
-        owner_licence: 0,
-        ..owner.clone()
-    });
+    let no_licence_row = owner_row(
+        &OwnerFacts {
+            owner_licence: 0,
+            ..owner.clone()
+        },
+        false,
+    );
     check_eq!(no_licence_row.get("filed"), Some(&serde_json::json!(41)));
     check_eq!(
         no_licence_row.get("owner_licence"),
@@ -2213,6 +2288,10 @@ fn market_panels_project_no_private_field() -> TestResult {
                 "form": "open-resale", "transferable": true,
                 "phase": {"state": "grace", "days_left": 2}, "revoked": false,
                 "selling": false, "renewal": "offered",
+                "renewal_offer": {
+                    "price_minor": "1250", "price_text": crate::launch::credits(1_250),
+                    "term_days": 90, "expires_ic": 9_000, "expires_in_ic_seconds": 8_000,
+                },
                 "actions": ["renew_pay", "renew_decline", "resell"],
             }],
             "after": null,
@@ -2220,14 +2299,26 @@ fn market_panels_project_no_private_field() -> TestResult {
     );
     // The provisional action predicates.
     check_eq!(
-        owner_row(&OwnerFacts {
-            selling: true,
-            phase: OwnerPhase::Lapsed,
-            ..owner.clone()
-        })
+        owner_row(
+            &OwnerFacts {
+                selling: true,
+                phase: OwnerPhase::Lapsed,
+                ..owner.clone()
+            },
+            false
+        )
         .get("actions")
         .cloned(),
-        Some(serde_json::json!(["publish", "withdraw"]))
+        Some(serde_json::json!(["publish", "withdraw", "attest"]))
+    );
+    // Doc 53 unit CL.23: an organization's row has only what the line takes an `org=` for.
+    check_eq!(
+        owner_row(&owner, true).get("actions").cloned(),
+        Some(serde_json::json!(["attest"]))
+    );
+    check_eq!(
+        paid_row(&paid, true, None).get("actions").cloned(),
+        Some(serde_json::json!(["renew_pay", "renew_decline"]))
     );
     for (renewal, transferable, revoked, selling, actions) in [
         (
@@ -2255,13 +2346,17 @@ fn market_panels_project_no_private_field() -> TestResult {
             serde_json::json!(["renew_pay", "renew_decline"]),
         ),
     ] {
-        let row = paid_row(&PaidFacts {
-            renewal,
-            transferable,
-            revoked,
-            selling,
-            ..paid.clone()
-        });
+        let row = paid_row(
+            &PaidFacts {
+                renewal,
+                transferable,
+                revoked,
+                selling,
+                ..paid.clone()
+            },
+            false,
+            None,
+        );
         check_eq!(row.get("actions").cloned(), Some(actions), "{row}");
     }
     // A 21-listing page: 20 rows and the reader's cursor on the 20th.
@@ -2371,6 +2466,13 @@ fn panel_params_refuse_malformed_requests_and_non_players() -> TestResult {
         holdings(tw.world(), player, &json!({"section": "paid", "after": 7})).ok(),
         Some((MindHoldingsSection::Paid, Some(7)))
     );
+    let of_an_organization = json!({"section": "owner", "organization": 9});
+    check_eq!(
+        params::<HoldingsParams>(tw.world(), player, &of_an_organization)
+            .ok()
+            .and_then(|p| p.organization),
+        Some(9)
+    );
     // Malformed requests.
     let long = "x".repeat(300);
     for value in [
@@ -2384,6 +2486,7 @@ fn panel_params_refuse_malformed_requests_and_non_players() -> TestResult {
     for value in [
         json!({"section": "all", "after": null}),
         json!({"section": "owner", "after": -1}),
+        json!({"section": "owner", "organization": "Guild"}),
         json!({"after": null}),
         Value::Null,
     ] {

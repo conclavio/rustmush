@@ -20,8 +20,9 @@ use mush_ipc::{
     RelaySpeak, RequestUid, ServiceReq, ServiceResp, ToGateway, ToServer, WireInbound,
 };
 use mush_proto::{
-    ActionStatusId, InvokeRequest, MindRequest, NarrativeKind, OutputEvent, PanelFrameKind,
-    ProjectedActionReceipt, ProjectedActionResult, ProjectedActionStatus, RespondChoice, RichText,
+    ActionStatusId, InvokeRequest, MarketAction, MindRequest, NarrativeKind, OutputEvent,
+    PanelFrameKind, ProjectedActionReceipt, ProjectedActionResult, ProjectedActionStatus,
+    RespondChoice, RichText,
 };
 
 /// The closed module request the `Invoke` samples carry.
@@ -122,6 +123,28 @@ pub fn every_to_server() -> Vec<ToServer> {
         ToServer::Inbound(WireInbound::BareDown {
             conn: 9,
             actor: ObjId(2),
+        }),
+        // Version 16 (doc 53 unit CL.23): what the mind requests gained, after them for the same
+        // reason.
+        ToServer::Inbound(WireInbound::Invoke {
+            conn: 9,
+            actor: ObjId(7),
+            id: 46,
+            request: InvokeRequest::Mind(MindRequest::Market {
+                action: MarketAction::Attest {
+                    filed: 3,
+                    organization: Some(9),
+                },
+            }),
+        }),
+        ToServer::Inbound(WireInbound::Invoke {
+            conn: 9,
+            actor: ObjId(7),
+            id: 47,
+            request: InvokeRequest::Mind(MindRequest::Claim {
+                hulls: vec![77, 91],
+                text: "They fly like mine.".into(),
+            }),
         }),
         ToServer::Input(command.clone()),
         ToServer::Input(GatewayRequest::new(
