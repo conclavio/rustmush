@@ -528,7 +528,7 @@ fn build_commands_json(
         Some(refusal.to_string())
     });
     let undock_blocked = refused.or_else(|| {
-        let book = || ctx.map_or(Err(String::new()), passenger_store::list_in);
+        let book = || ctx.map_or(Err(String::new()), passenger_store::list);
         let refusal = voyage::clearance_open(w, actor, hull, book).err()?;
         Some(refusal.line)
     });

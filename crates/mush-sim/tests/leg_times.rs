@@ -614,7 +614,7 @@ fn ic9_depart_ineligible_is_departs_own_refusal() {
         let before = book(tw).clone();
         let mark = log.len();
         let (pair, events) = with_ctx(tw, log, |ctx| {
-            let dry = mush_sim::depart_ineligible(ctx, fx.hull, &route);
+            let dry = mush_sim::depart_ineligible(ctx.w, fx.hull, &route);
             let wet = mush_sim::depart(ctx, fx.hull, route.clone(), Some(vec![10, 20]), 1_000);
             (dry, wet)
         });
@@ -663,7 +663,7 @@ fn ic9_depart_ineligible_is_departs_own_refusal() {
     let mut tw2 = tw2;
     let mut log2 = Vec::new();
     let (none, _) = with_ctx(&mut tw2, &mut log2, |ctx| {
-        mush_sim::depart_ineligible(ctx, fx2.hull, &corridor(&fx2))
+        mush_sim::depart_ineligible(ctx.w, fx2.hull, &corridor(&fx2))
     });
     assert_eq!(none, None);
 }

@@ -83,7 +83,7 @@ pub(super) fn build_passengers_json(
     // One bad receipt fails the whole book, as it does for `+passage`, so every reader is told the
     // same and nobody learns whose it is.
     let book = ctx.and_then(|hook| {
-        passenger_store::list_in(hook)
+        passenger_store::list(hook)
             .inspect_err(|error| {
                 tracing::warn!(%error, "tacsim: the passenger book cannot be read");
             })

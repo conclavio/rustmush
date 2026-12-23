@@ -28,7 +28,8 @@ use crate::transition::{Transition, move_carrier_subtree, run};
 use mush_core::matchit::{is_nearby, match_object_visible};
 use mush_core::{
     ArgShape, CanonicalId, ChannelId, ClockRef, ClockStamp, CmdError, CommandCompatibility,
-    CommandSpec, Ctx, Flags, ModError, ObjId, ObjKind, Powers, Registrar, Role, match_object, perm,
+    CommandSpec, Ctx, Flags, ModError, ObjId, ObjKind, Powers, Registrar, Role, World,
+    match_object, perm,
 };
 use smol_str::SmolStr;
 
@@ -59,8 +60,12 @@ pub(crate) fn info(ctx: &mut Ctx<'_>, msg: impl Into<String>) {
 }
 
 pub(crate) fn st<'a>(ctx: &'a Ctx<'_>) -> &'a SpatialState {
-    ctx.w
-        .module_state::<SpatialState>()
+    spatial(ctx.w)
+}
+
+/// [`st`] of a world that is only read.
+fn spatial(w: &World) -> &SpatialState {
+    w.module_state::<SpatialState>()
         .expect("sim state slot installed at registration")
 }
 
@@ -2450,15 +2455,19 @@ const STAFF_DRIVE_CLASS: &str = "manual";
 const JOURNEY_NONE: &str = "No journey.";
 
 fn jb<'a>(ctx: &'a Ctx<'_>) -> &'a JourneyBook {
-    ctx.w
-        .module_state::<JourneyBook>()
+    journeys(ctx.w)
+}
+
+/// [`jb`] of a world that is only read.
+fn journeys(w: &World) -> &JourneyBook {
+    w.module_state::<JourneyBook>()
         .expect("journey book slot installed at registration")
 }
 
 /// The object a carrier's current placement hangs on — the route's origin
 /// endpoint. A carrier that is nowhere has no journey to plan.
-fn origin_anchor(ctx: &Ctx<'_>, carrier: ObjId) -> Result<ObjId, CmdError> {
-    let s = st(ctx);
+fn origin_anchor(w: &World, carrier: ObjId) -> Result<ObjId, CmdError> {
+    let s = spatial(w);
     match s.parent_of(carrier) {
         SpatialParent::Direct { domain, .. } => s
             .domains
@@ -2475,8 +2484,8 @@ fn origin_anchor(ctx: &Ctx<'_>, carrier: ObjId) -> Result<ObjId, CmdError> {
 
 /// The placement a carrier comes to rest at when it reaches `place`: a live
 /// domain's direct placement, or an interior space.
-fn arrival_parent(ctx: &Ctx<'_>, place: ObjId) -> Result<SpatialParent, CmdError> {
-    let s = st(ctx);
+fn arrival_parent(w: &World, place: ObjId) -> Result<SpatialParent, CmdError> {
+    let s = spatial(w);
     if let Some(d) = s.domain_of_host(place) {
         if d.status != DomainStatus::Active {
             return Err(CmdError::msg(format!(
@@ -2504,15 +2513,13 @@ fn arrival_parent(ctx: &Ctx<'_>, place: ObjId) -> Result<SpatialParent, CmdError
         // means "not wired", never "no", like every other optional-module read
         // in the crate. Docking into a vault wants a real deposit act, which is
         // a write across that edge and therefore a later cut's.
-        if ctx
-            .w
-            .module_state::<mush_economy::EconomyStore>()
+        if w.module_state::<mush_economy::EconomyStore>()
             .is_some_and(|store| store.snapshot().is_vault_backing(place))
         {
             return Err(CmdError::msg(format!(
                 "{} backs a custody vault; a journey cannot dock into one (a deposit is an \
                  economy act, not a placement).",
-                display_name(ctx.w, place)
+                display_name(w, place)
             )));
         }
         return Ok(SpatialParent::Interior {
@@ -2601,7 +2608,7 @@ fn build_route(
                 ROUTE_NOT_FROM_HERE.to_owned()
             }));
         }
-        let parent = arrival_parent(ctx, to)?;
+        let parent = arrival_parent(ctx.w, to)?;
         return Ok((authored, parent));
     }
     // A bare id the catalog cannot answer for. For staff that is a usage error;
@@ -2642,7 +2649,7 @@ fn build_route(
         last = Some(place);
     }
     let destination = last.ok_or_else(|| CmdError::msg("A journey needs at least one leg."))?;
-    let parent = arrival_parent(ctx, destination)?;
+    let parent = arrival_parent(ctx.w, destination)?;
     let drive_class = CanonicalId::new(STAFF_DRIVE_CLASS)
         .map_err(|e| CmdError::msg(format!("bad drive class: {e}")))?;
     let route = RouteDef::new(id, (origin, destination), legs, drive_class, 0)
@@ -2672,30 +2679,30 @@ pub const MANUAL_ROUTE_STAFF_ONLY: &str =
 /// same two checks run here, at `/plan`, `/depart` and `/divert`, so an
 /// unreachable destination never departs (E7 cut 6 fold, C1(b)).
 fn refuse_unreachable_destination(
-    ctx: &Ctx<'_>,
+    w: &World,
     carrier: ObjId,
     destination: &SpatialParent,
 ) -> Result<(), CmdError> {
     let anchor = match destination {
-        SpatialParent::Direct { domain, .. } => st(ctx).domains.get(domain).map(|d| d.host),
+        SpatialParent::Direct { domain, .. } => spatial(w).domains.get(domain).map(|d| d.host),
         SpatialParent::Interior { space, .. } => Some(*space),
         SpatialParent::Attached { host, .. } => Some(*host),
         SpatialParent::Unplaced => None,
     };
     let Some(anchor) = anchor else { return Ok(()) };
-    if anchor == carrier || st(ctx).subtree(carrier).contains(&anchor) {
+    if anchor == carrier || spatial(w).subtree(carrier).contains(&anchor) {
         return Err(CmdError::msg(format!(
             "{} carries {} — a carrier cannot come to rest inside its own hold, at any depth.",
-            display_name(ctx.w, carrier),
-            display_name(ctx.w, anchor)
+            display_name(w, carrier),
+            display_name(w, anchor)
         )));
     }
-    if let Some(root) = mush_sim_under_way_root_of(ctx, anchor) {
+    if let Some(root) = mush_sim_under_way_root_of(w, anchor) {
         return Err(CmdError::msg(format!(
             "{} is aboard {}, which is under way; nothing crosses a carrier's boundary \
              mid-journey, so a journey cannot end there.",
-            display_name(ctx.w, anchor),
-            display_name(ctx.w, root)
+            display_name(w, anchor),
+            display_name(w, root)
         )));
     }
     Ok(())
@@ -2703,23 +2710,23 @@ fn refuse_unreachable_destination(
 
 /// The under-way carrier root `obj` rides, if any — the one predicate the seal
 /// uses, read from the command path.
-fn mush_sim_under_way_root_of(ctx: &Ctx<'_>, obj: ObjId) -> Option<ObjId> {
-    crate::journey::under_way_root_of(st(ctx), jb(ctx), obj)
+fn mush_sim_under_way_root_of(w: &World, obj: ObjId) -> Option<ObjId> {
+    crate::journey::under_way_root_of(spatial(w), journeys(w), obj)
 }
 
 /// Why a carrier may not set out. One predicate, shared by `/plan`, `/depart`
 /// and `/divert`, so the dry run and the commit can never disagree.
-fn journey_ineligible(ctx: &Ctx<'_>, carrier: ObjId) -> Option<String> {
-    journey_ineligible_inner(ctx, carrier, false)
+fn journey_ineligible(w: &World, carrier: ObjId) -> Option<String> {
+    journey_ineligible_inner(w, carrier, false)
 }
 
 fn journey_ineligible_inner(
-    ctx: &Ctx<'_>,
+    w: &World,
     carrier: ObjId,
     allow_root_field_mark: bool,
 ) -> Option<String> {
-    let name = display_name(ctx.w, carrier);
-    match ctx.w.get(carrier) {
+    let name = display_name(w, carrier);
+    match w.get(carrier) {
         None => return Some("No such object.".into()),
         Some(o) if o.flags.contains(Flags::GOING) => {
             return Some(format!("{name} is being destroyed."));
@@ -2733,23 +2740,23 @@ fn journey_ineligible_inner(
     }
     if mush_core::BehaviorId::new("sim.participant")
         .ok()
-        .is_none_or(|participant| !ctx.w.has_behavior(carrier, &participant))
+        .is_none_or(|participant| !w.has_behavior(carrier, &participant))
     {
         return Some(format!("{name} cannot fly a route."));
     }
     {
-        let s = st(ctx);
+        let s = spatial(w);
         if s.spaces.contains_key(&carrier) || s.domain_of_host(carrier).is_some() {
             return Some(format!("{name} cannot fly a route."));
         }
         if matches!(
             s.parent_of(carrier),
-            SpatialParent::Interior { space, .. } if crate::is_vault_backing(ctx.w, space)
+            SpatialParent::Interior { space, .. } if crate::is_vault_backing(w, space)
         ) {
             return Some(format!("{name} cannot depart from inside a vault."));
         }
     }
-    if jb(ctx).under_way(carrier) {
+    if journeys(w).under_way(carrier) {
         return Some(format!(
             "{name} is already under way (@journey/divert to re-plan it)."
         ));
@@ -2758,19 +2765,19 @@ fn journey_ineligible_inner(
     // this, any `sim.participant` inside a cruising carrier's subtree could be
     // given a journey of its own and leave the sealed subtree mid-leg — the
     // exact act `@spatial/place` refuses with `CarrierSealed`.
-    if let Some(root) = mush_sim_under_way_root_of(ctx, carrier)
+    if let Some(root) = mush_sim_under_way_root_of(w, carrier)
         && root != carrier
     {
         return Some(format!(
             "{name} is aboard {}, which is under way; nothing crosses a carrier's boundary \
              mid-journey.",
-            display_name(ctx.w, root)
+            display_name(w, root)
         ));
     }
     // The census (E7 cut 6 fold, B8): the `cjourney:` key space is bounded, and
     // the bound is checked before the record exists, not after.
-    if jb(ctx).journeys.len() >= crate::journey::MAX_CARRIER_JOURNEYS
-        && !jb(ctx).journeys.contains_key(&carrier)
+    if journeys(w).journeys.len() >= crate::journey::MAX_CARRIER_JOURNEYS
+        && !journeys(w).journeys.contains_key(&carrier)
     {
         return Some(format!(
             "This world already holds {} carrier journeys ({name} would be one too many); close \
@@ -2778,7 +2785,7 @@ fn journey_ineligible_inner(
             crate::journey::MAX_CARRIER_JOURNEYS
         ));
     }
-    let s = st(ctx);
+    let s = spatial(w);
     if s.held_placement(carrier).is_some() {
         return Some(format!(
             "{name} has a held unreadable placement; staff must repair it first."
@@ -2793,18 +2800,18 @@ fn journey_ineligible_inner(
     // descendant). Actual departure (`depart`) always runs with
     // `allow_root_field_mark = false` once the field host has checked the carrier in.
     let root_excused = allow_root_field_mark
-        && crate::deployed::mark_of(ctx.w, carrier).is_some_and(|mark| mark.field.is_some());
-    if !root_excused && let Err(deployed) = crate::deployed::refuse_if_deployed(ctx.w, carrier) {
+        && crate::deployed::mark_of(w, carrier).is_some_and(|mark| mark.field.is_some());
+    if !root_excused && let Err(deployed) = crate::deployed::refuse_if_deployed(w, carrier) {
         return Some(deployed.to_string());
     }
-    if let Some(why) = crate::ic_exclusion::forbids_journey(ctx.w, carrier) {
+    if let Some(why) = crate::ic_exclusion::forbids_journey(w, carrier) {
         return Some(why);
     }
     for node in s.subtree(carrier) {
         if node == carrier && root_excused {
             continue;
         }
-        if let Err(deployed) = crate::deployed::refuse_if_deployed(ctx.w, node) {
+        if let Err(deployed) = crate::deployed::refuse_if_deployed(w, node) {
             return Some(deployed.to_string());
         }
     }
@@ -2922,13 +2929,13 @@ fn journey_plan(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         info(ctx, JOURNEY_NONE);
         return Ok(());
     }
-    if let Some(why) = journey_ineligible(ctx, carrier) {
+    if let Some(why) = journey_ineligible(ctx.w, carrier) {
         return Err(CmdError::msg(why));
     }
     let spec = rhs_required(ctx, "@journey/plan <carrier>=<route id> <place>[:secs] …")?;
-    let origin = origin_anchor(ctx, carrier)?;
+    let origin = origin_anchor(ctx.w, carrier)?;
     let (route, destination) = build_route(ctx, origin, &spec)?;
-    refuse_unreachable_destination(ctx, carrier, &destination)?;
+    refuse_unreachable_destination(ctx.w, carrier, &destination)?;
     let now = ctx.w.world_ic_now();
     let probe = CarrierJourney::new(
         JourneyId(0),
@@ -3056,11 +3063,11 @@ fn journey_depart(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if !may_command_departure(ctx, carrier) {
         return Err(denied());
     }
-    if let Some(why) = journey_ineligible(ctx, carrier) {
+    if let Some(why) = journey_ineligible(ctx.w, carrier) {
         return Err(CmdError::msg(why));
     }
     let spec = rhs_required(ctx, "@journey/depart <carrier>=<route id> <place>[:secs] …")?;
-    let origin = origin_anchor(ctx, carrier)?;
+    let origin = origin_anchor(ctx.w, carrier)?;
     let (route, destination) = build_route(ctx, origin, &spec)?;
     // Doc 18 cut IC9 (lead ruling L32): the composition's carrier hooks see the
     // RESOLVED route, for every actor, staff included — a game layer refuses a
@@ -3072,7 +3079,7 @@ fn journey_depart(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     {
         return Err(CmdError::msg(why));
     }
-    refuse_unreachable_destination(ctx, carrier, &destination)?;
+    refuse_unreachable_destination(ctx.w, carrier, &destination)?;
     let now = ctx.w.world_ic_now();
     let legs = route.legs().len();
     let departure = depart(ctx, carrier, route, None, now.at)?;
@@ -3118,8 +3125,8 @@ pub struct Departure {
 /// (a carrier never comes to rest inside its own subtree or aboard another
 /// carrier under way). `None` means `depart` will not refuse on any of them.
 #[must_use]
-pub fn depart_ineligible(ctx: &Ctx<'_>, carrier: ObjId, route: &RouteDef) -> Option<String> {
-    depart_ineligible_inner(ctx, carrier, route, false)
+pub fn depart_ineligible(w: &World, carrier: ObjId, route: &RouteDef) -> Option<String> {
+    depart_ineligible_inner(w, carrier, route, false)
 }
 
 /// Pre-exit dry run for a carrier whose live departure will first ask its
@@ -3132,33 +3139,33 @@ pub fn depart_ineligible(ctx: &Ctx<'_>, carrier: ObjId, route: &RouteDef) -> Opt
 /// ([`depart`]) always enforces strict [`depart_ineligible`] after check-in.
 #[must_use]
 pub fn depart_ineligible_after_field_exit(
-    ctx: &Ctx<'_>,
+    w: &World,
     carrier: ObjId,
     route: &RouteDef,
 ) -> Option<String> {
-    depart_ineligible_inner(ctx, carrier, route, true)
+    depart_ineligible_inner(w, carrier, route, true)
 }
 
 fn depart_ineligible_inner(
-    ctx: &Ctx<'_>,
+    w: &World,
     carrier: ObjId,
     route: &RouteDef,
     allow_root_field_mark: bool,
 ) -> Option<String> {
-    if let Some(why) = journey_ineligible_inner(ctx, carrier, allow_root_field_mark) {
+    if let Some(why) = journey_ineligible_inner(w, carrier, allow_root_field_mark) {
         return Some(why);
     }
     let (from, to) = route.endpoints();
-    match origin_anchor(ctx, carrier) {
+    match origin_anchor(w, carrier) {
         Ok(origin) if origin == from => {}
         Ok(_) => return Some(ROUTE_NOT_FROM_HERE.to_owned()),
         Err(e) => return Some(e.to_string()),
     }
-    let parent = match arrival_parent(ctx, to) {
+    let parent = match arrival_parent(w, to) {
         Ok(parent) => parent,
         Err(e) => return Some(e.to_string()),
     };
-    refuse_unreachable_destination(ctx, carrier, &parent)
+    refuse_unreachable_destination(w, carrier, &parent)
         .err()
         .map(|e| e.to_string())
 }
@@ -3191,10 +3198,10 @@ pub fn depart(
     leg_s: Option<Vec<u32>>,
     departed_at: i64,
 ) -> Result<Departure, CmdError> {
-    if let Some(why) = depart_ineligible(ctx, carrier, &route) {
+    if let Some(why) = depart_ineligible(ctx.w, carrier, &route) {
         return Err(CmdError::msg(why));
     }
-    let destination = arrival_parent(ctx, route.endpoints().1)?;
+    let destination = arrival_parent(ctx.w, route.endpoints().1)?;
     let now = ctx.w.world_ic_now();
     if departed_at > now.at {
         return Err(CmdError::msg("A journey cannot depart in the future."));
@@ -3337,7 +3344,7 @@ fn journey_divert(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // original origin endpoint: it has not landed, it has only changed its mind.
     let origin = current.route().endpoints().0;
     let (route, destination) = build_route(ctx, origin, &spec)?;
-    refuse_unreachable_destination(ctx, carrier, &destination)?;
+    refuse_unreachable_destination(ctx.w, carrier, &destination)?;
     let to = route.id().clone();
     let now = ctx.w.world_ic_now();
     let record = CarrierJourney::new(

@@ -503,8 +503,13 @@ pub fn hold_vault(w: &World, view: &HullView<'_>) -> Option<VaultId> {
 /// # Errors
 ///
 /// [`PoolReadError`], as [`crate::port_tick::read_held`]'s: a hold that will not read is never 0.
-pub fn hold_reading(ctx: &Ctx<'_>, hull: ObjId, good: &CanonicalId) -> Result<u64, PoolReadError> {
-    let Some(vault) = hull_view(ctx.w, hull).and_then(|view| hold_vault(ctx.w, &view)) else {
+pub fn hold_reading(
+    ctx: &impl Reads,
+    hull: ObjId,
+    good: &CanonicalId,
+) -> Result<u64, PoolReadError> {
+    let Some(vault) = hull_view(ctx.world(), hull).and_then(|view| hold_vault(ctx.world(), &view))
+    else {
         return Ok(0);
     };
     crate::port_tick::read_held(ctx, EndpointRef(vault), good)

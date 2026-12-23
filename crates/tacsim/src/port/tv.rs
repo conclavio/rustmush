@@ -67,6 +67,7 @@ use crate::port::def::{LeaseGate, VehiclesDef};
 use crate::port::ship::{Berth, HullView, berth_of, hull_view};
 use crate::port::vehicle::RigRows;
 use crate::port::vehicle::{RigInBay, hopper_of, occator_lease_on, rigs_in_bay};
+use crate::port_tick::Reads;
 use crate::store::{TacsimStore, put_tv_lease};
 
 /// The verb.
@@ -1429,12 +1430,12 @@ fn hopper_goods(
 /// pool read through [`crate::port_tick::read_pool`]. `Err` when the rig has no
 /// hopper or a pool will not read.
 fn hopper_load(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     tv: ObjId,
     pool_unit: Option<&CanonicalId>,
 ) -> Result<(u64, u64), String> {
-    hopper_load_with(ctx.w, tv, pool_unit, &|endpoint, good| {
-        crate::port_tick::read_pool(ctx, endpoint, good)
+    hopper_load_with(ctx.world(), tv, pool_unit, &|endpoint, good| {
+        ctx.pool(endpoint, good)
     })
 }
 
@@ -1607,8 +1608,8 @@ pub(crate) fn hopper_goods_of(w: &World, tv: ObjId) -> Option<(Vec<CanonicalId>,
 /// # Errors
 ///
 /// The rig has no hopper, or a pool will not read.
-pub(crate) fn hopper_load_of(ctx: &Ctx<'_>, tv: ObjId) -> Result<(u64, u64), String> {
-    let unit = pool_unit(ctx.w);
+pub(crate) fn hopper_load_of(ctx: &impl Reads, tv: ObjId) -> Result<(u64, u64), String> {
+    let unit = pool_unit(ctx.world());
     hopper_load(ctx, tv, unit.as_ref())
 }
 
@@ -5906,12 +5907,15 @@ pub(crate) enum RigFlight {
 ///
 /// The record will not read, or disagrees with its own key (the families rule: readers
 /// re-check the key). Every caller fails closed on it.
-pub(crate) fn rig_flight(ctx: &Ctx<'_>, tv: ObjId) -> Result<RigFlight, String> {
-    let Some(handles) = ctx.w.module_state::<crate::port::families::PortHandles>() else {
+pub(crate) fn rig_flight(ctx: &impl Reads, tv: ObjId) -> Result<RigFlight, String> {
+    let Some(handles) = ctx
+        .world()
+        .module_state::<crate::port::families::PortHandles>()
+    else {
         return Ok(RigFlight::Idle);
     };
     let found = ctx
-        .action_state(
+        .record(
             &handles.families.excursions,
             &crate::surface::excursion::RigKey(tv),
         )
@@ -5938,7 +5942,7 @@ pub(crate) fn rig_flight(ctx: &Ctx<'_>, tv: ObjId) -> Result<RigFlight, String> 
     // outranks the open excursion it drills from (the SM.7 lead's pre-commit round, item 2); doc
     // 20 cut SM.11: a live plan of the rig's lessee is read between the two.
     // Doc 20 cut SM.12b: the one lessee reader (a yard rig's is its dispatcher).
-    let lessee = crate::port::yard::rig_lease(ctx.w, tv).map(|lease| lease.pilot);
+    let lessee = crate::port::yard::rig_lease(ctx.world(), tv).map(|lease| lease.pilot);
     let planning = lessee
         .and_then(|lessee| record.live_plan_for(lessee))
         .map(|plan| plan.no);
@@ -5956,7 +5960,7 @@ pub(crate) fn rig_flight(ctx: &Ctx<'_>, tv: ObjId) -> Result<RigFlight, String> 
             (None, None, Some(no), _) => RigFlight::Planning {
                 no,
                 in_bay: matches!(
-                    crate::surface::act::where_is(ctx.w, tv),
+                    crate::surface::act::where_is(ctx.world(), tv),
                     crate::surface::act::Where::Bay { .. }
                 ),
             },
