@@ -12,6 +12,7 @@ import {
   optimizeStationPortAccess,
   repairStationPortBindings,
 } from "./station-port-binding-audit";
+import { healStationReleaseGateFull } from "./station-release-gate";
 
 function makeSampleCatalog() {
   const cat = emptyCatalog();
@@ -243,9 +244,15 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
         const added = addPortRoom(cut, missing[0]!, bp.rooms.find((r) => r.id === roomId)!.floorIndex);
         expect(added, ref).toMatchObject({ roomId });
         const joined = optimizeStationPortAccess(added.doc, extractStationBlueprint(added.doc), cat).doc;
-        const after = extractStationBlueprint(joined);
+        const after = extractStationBlueprint(joined)!;
         expect(auditStationPortBindings(after, cat).findings, ref).toEqual([]);
-        expect(validateStationBlueprint(after!).filter((i) => i.focusId === roomId), ref).toEqual([]);
+        const isSpine = ref === port.rooms?.spine;
+        expect(after.rooms.find((r) => r.id === roomId)!.access === "restricted", ref).toBe(isSpine);
+        // The spine is the staff room of the stock clerk. No repair opens a way into it, and the author is told so.
+        const issues = validateStationBlueprint(after).filter((i) => i.focusId === roomId);
+        expect(issues.map((i) => i.code), ref).toEqual(isSpine ? ["unreachable_room"] : []);
+        const healed = extractStationBlueprint(healStationReleaseGateFull(joined, cat).doc)!;
+        if (isSpine) expect(healed.exits.filter((e) => e.from === roomId || e.to === roomId), ref).toEqual([]);
       }
     }
   });

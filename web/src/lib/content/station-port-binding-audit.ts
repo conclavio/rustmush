@@ -288,7 +288,8 @@ export function missingPortRooms(report: StationPortBindingReport): PortBindingF
 /**
  * Add one room of `missingPortRooms` under the id that the port names, in the first free place of a deck. The
  * author asks for it by name: `Add Room` numbers its rooms, so the port would not find one of those. With no free
- * place, or no room left in the budget, nothing changes and `error` says why.
+ * place, or no room left in the budget, nothing changes and `error` says why. The spine holds the port's stock
+ * clerk, so it is a staff room, and the repair below opens no public way into it.
  */
 export function addPortRoom(
   doc: JsonValue,
@@ -308,6 +309,7 @@ export function addPortRoom(
   return addStationRoom(doc, {
     id: missing.roomId,
     name: titleCaseRole(missing.role),
+    access: missing.role === "spine" ? "restricted" : undefined,
     floorIndex,
     rect: [spot[0], spot[1], spot[0] + w, spot[1] + h],
   });

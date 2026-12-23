@@ -173,6 +173,12 @@ namespace TacSim.Tests
                 Assert.AreEqual(
                     "room.c01_berth_gallery, room.c03_arrivals, room.c07_exchange, room.c15_maintenance",
                     string.Join(", ", TacSimStationLayoutModel.ParseBlueprint(doc).Rooms.Select(r => r.Id).OrderBy(id => id)));
+                // The spine is the staff room of the stock clerk: the repair opens no unlocked way into it.
+                Assert.AreEqual("room.c15_maintenance", TacSimStationLayoutModel.ParseBlueprint(doc).Rooms.Single(r => r.Access == "restricted").Id);
+                view.TriggerOptimizePortAccess();
+                Assert.IsFalse(TacSimStationLayoutModel.ParseBlueprint(doc).Exits.Exists(e => e.To == "room.c15_maintenance"));
+                view.Refresh(doc, cat);
+                Assert.IsFalse(view.LastPortBindingReport.Findings.Exists(f => f.Code == "UNREACHABLE_PORT_ROLE_ROOM"));
                 // The room of another pack is that pack's to add.
                 Assert.AreEqual("neighborhood.phobos.room.p05_registry",
                     view.LastPortBindingReport.Findings.Single(f => f.Code == "MISSING_PORT_ROLE_ROOM").RoomId);

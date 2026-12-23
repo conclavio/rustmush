@@ -238,7 +238,8 @@ namespace TacSim.UI
         /// <summary>
         /// Add one room of `MissingPortRooms` under the id that the port names, in the first free place of a deck. The
         /// author asks for it by name: `Add Room` numbers its rooms, so the port would not find one of those. With no
-        /// free place, or no room left in the budget, nothing changes and `error` says why.
+        /// free place, or no room left in the budget, nothing changes and `error` says why. The spine holds the port's
+        /// stock clerk, so it is a staff room, and the repair below opens no public way into it.
         /// </summary>
         public static JsonNode AddPortRoom(
             JsonNode doc, StudioPortBindingFinding missing, int floorIndex, out string createdRoomId, out string error)
@@ -256,7 +257,7 @@ namespace TacSim.UI
             }
             return TacSimStationLayoutModel.AddRoom(
                 doc, TitleCase(missing.Role), floorIndex, (float)x, (float)y, (float)x + w, (float)y + h,
-                out createdRoomId, kind: string.Empty, id: missing.RoomId);
+                out createdRoomId, kind: string.Empty, access: missing.Role == "spine" ? "restricted" : string.Empty, id: missing.RoomId);
         }
 
         /// <summary>
