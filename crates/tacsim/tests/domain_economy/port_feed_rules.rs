@@ -25,7 +25,7 @@ fn finance(rig: &mut Rig, who: ObjId) -> Value {
         rig,
         who,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
-        json!({}),
+        json!({ "sections": ["market_history", "order_depth"] }),
     )
 }
 
@@ -338,7 +338,10 @@ fn a_passenger_reads_neither_the_hull_nor_her_bay() {
         mush_sim::commands::assign_station(ctx, hull, &station, mate).expect("the seat");
     });
     for (who, reads) in [(captain, true), (mate, true), (passenger, false)] {
-        let asked = json!({ "hull_id": hull.to_string() });
+        let asked = json!({
+            "sections": ["hulls", "passengers", "crew_status"],
+            "hull_id": hull.to_string(),
+        });
         let fleet = pull(
             &mut rig,
             who,
@@ -350,7 +353,7 @@ fn a_passenger_reads_neither_the_hull_nor_her_bay() {
             &mut rig,
             who,
             tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
-            json!({}),
+            json!({ "sections": ["facilities", "recipes", "orders", "bay"] }),
         );
         assert_eq!(industry["bay"]["total"], u64::from(reads), "{industry}");
         if !reads {
@@ -358,5 +361,66 @@ fn a_passenger_reads_neither_the_hull_nor_her_bay() {
                 assert!(!frame.to_string().contains("Quiet Finch"), "{frame}");
             }
         }
+    }
+}
+
+/// The keys of `frame`, by name.
+fn keys(frame: &Value) -> Vec<&str> {
+    let fields = frame.as_object().expect("a frame");
+    fields.keys().map(String::as_str).collect()
+}
+
+/// A captain at the Exchange at Ceres, with a ship of their own docked there.
+fn captain_at_the_exchange(rig: &mut Rig) -> ObjId {
+    let (captain, _) = prospector(rig, "Captain", 301, "Quiet Finch");
+    let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    let world = rig.tw.world_mut();
+    world.move_to(captain, exchange).expect("a room");
+    captain
+}
+
+/// **A request that names no section gets the header alone** (doc 53c §3.1), from each of the five
+/// feeds, for somebody who has a ship and a market to read of.
+#[test]
+fn an_empty_request_gets_the_header_alone() {
+    let mut rig = stocked();
+    let captain = captain_at_the_exchange(&mut rig);
+    let header = [
+        "aboard_docked_port_name",
+        "enabled",
+        "now_ic",
+        "now_utc",
+        "params",
+        "port",
+        "port_name",
+        "schema",
+        "venue",
+    ];
+    for (feed, more) in [
+        (
+            tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
+            &[
+                "max_open_contracts",
+                "open_contract_count",
+                "storage_grace_ic_days",
+            ][..],
+        ),
+        (
+            tacsim::port_finance_feed::PORT_FINANCE_FEED,
+            &["history_period_ic_secs", "history_window_periods"],
+        ),
+        (
+            tacsim::port_fleet_feed::PORT_FLEET_FEED,
+            &["active_hull_id", "commanded_hull_id"],
+        ),
+        (tacsim::port_operations_feed::PORT_OPERATIONS_FEED, &[]),
+        (tacsim::port_network_feed::PORT_NETWORK_FEED, &[]),
+    ] {
+        let mut all = [&header[..], more].concat();
+        all.sort_unstable();
+        let frame = pull(&mut rig, captain, feed, json!({}));
+        assert_eq!(keys(&frame), all, "{feed}");
+        assert_eq!(frame["params"], json!({}), "{feed}");
+        assert_eq!(frame["port"], "ceres_port", "{feed}");
     }
 }

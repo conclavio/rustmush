@@ -33,12 +33,12 @@
           "inflight": {
             "attempt": 1,
             "contract_id": null,
-            "issued_ic": 292547,
+            "issued_ic": 292607,
             "line": null,
             "qty": 0,
             "quote_id": null,
             "restaged": 0,
-            "staged_utc": 292547,
+            "staged_utc": 292607,
             "step_id": 1,
             "ticket": "430:2",
             "want": 0
@@ -109,22 +109,22 @@
           "pending": {
             "attempt": 1,
             "carried_rig_count": 0,
-            "filed_ic": 292547,
-            "filed_utc": 292547,
+            "filed_ic": 292607,
+            "filed_utc": 292607,
             "left_behind_count": 0,
             "occupants": 2,
-            "payload_kg": 108784,
+            "payload_kg": 128784,
             "pilot_id": "#893",
             "plan": {
-              "burn_t": 40,
+              "burn_t": 41,
               "crew_days": 8,
-              "depart_ic": 292547,
+              "depart_ic": 292607,
               "landed_crew_days": 0,
               "law": "flip",
               "leg_count": 1,
               "route": "stickney_ceres_direct",
               "throttle_permille": 1000,
-              "total_ic_secs": 269713
+              "total_ic_secs": 277338
             },
             "seq": 2,
             "step_id": 1,
@@ -141,8 +141,15 @@
     "total": 1,
     "truncated": false
   },
-  "now_ic": 292547,
-  "now_utc": 292547,
+  "now_ic": 292607,
+  "now_utc": 292607,
+  "params": {
+    "sections": [
+      "hulls",
+      "passengers",
+      "crew_status"
+    ]
+  },
   "passengers": {
     "record_unreadable": false,
     "rows": [
@@ -167,7 +174,7 @@
         "npc_id": "#801",
         "npc_name": "Leila Mensah-Kovács",
         "phase": "aboard",
-        "remaining_deadline_ic_secs": 31535874,
+        "remaining_deadline_ic_secs": 31535814,
         "to": {
           "port": "ceres_port",
           "port_name": "Ceres Freeport",

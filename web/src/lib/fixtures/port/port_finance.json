@@ -106,7 +106,6 @@
     "status": "active"
   },
   "enabled": true,
-  "good_filter": null,
   "history_period_ic_secs": 604800,
   "history_window_periods": 24,
   "market_history": {
@@ -724,8 +723,8 @@
     "total": 29,
     "truncated": false
   },
-  "now_ic": 292529,
-  "now_utc": 292529,
+  "now_ic": 292541,
+  "now_utc": 292541,
   "obligations": {
     "rows": [
       {
@@ -1691,6 +1690,17 @@
     ],
     "total": 29,
     "truncated": false
+  },
+  "params": {
+    "sections": [
+      "credit",
+      "accounts",
+      "coop",
+      "obligations",
+      "contracts",
+      "market_history",
+      "order_depth"
+    ]
   },
   "port": "stickney_port",
   "port_name": "Stickney Yards",

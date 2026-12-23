@@ -27,16 +27,22 @@ pub(crate) const MAX_PREVIEW_BYTES: usize = 512;
 /// The cap of a list that is cut only when its frame is too large.
 pub(crate) const NO_CAP: usize = usize::MAX;
 
-/// **The sections a client asked for**: all of them when it named none.
+/// **The sections a client asked for.** A request that names none gets the header alone, so that a
+/// new section makes no older request dearer.
 #[derive(Debug, Default, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct Sections(Option<Vec<String>>);
 
 impl Sections {
     fn asks(&self, name: &str) -> bool {
-        self.0
-            .as_ref()
-            .is_none_or(|names| names.iter().any(|asked| asked == name))
+        self.0.iter().flatten().any(|asked| asked == name)
+    }
+
+    /// The same, or all of `known` when the list is left out.
+    #[cfg(test)]
+    pub(crate) fn or_all(self, known: &[&str]) -> Self {
+        let all = || known.iter().map(|name| (*name).to_owned()).collect();
+        Self(Some(self.0.unwrap_or_else(all)))
     }
 
     /// Refuse a name the feed does not have, as an unknown parameter is refused: a client that
@@ -197,13 +203,23 @@ impl<'a> FeedFrame<'a> {
     }
 }
 
-/// Send `data`, with its longest lists cut if it is too large. `err_msg` is for a frame that is too
-/// large with every list empty.
+/// Send `data`, the answer to `params`, with its longest lists cut if it is too large. `err_msg` is
+/// for a frame that is too large with every list empty.
+///
+/// The request goes back in the header, because not every client keeps the id that ties an answer to
+/// it, and the same feed can be asked for in two ways at once.
 pub(crate) fn panel_reply(
     feed: &'static str,
+    params: &Value,
     mut data: Value,
     err_msg: &str,
 ) -> Result<OutputEvent, RichText> {
+    if data["enabled"] == json!(true) {
+        data["params"] = match params {
+            Value::Null => json!({}),
+            asked => asked.clone(),
+        };
+    }
     if !fit_frame(&mut data, MAX_FEED_FRAME_BYTES) {
         return Err(RichText::plain(err_msg));
     }
@@ -570,8 +586,29 @@ pub(crate) mod test_rig {
         })
     }
 
-    /// `feed` as `actor`'s client pulls it, or nothing when the query is refused.
+    /// `feed` as a client pulls it that wants all of it: every section, unless `args` names some.
     pub(crate) fn pull(
+        tw: &mut TestWorld,
+        actor: ObjId,
+        feed: &'static str,
+        mut args: Value,
+    ) -> Option<Value> {
+        let every: &[&str] = match feed {
+            "port.industry" => &crate::port_industry_feed::SECTIONS,
+            "port.finance" => &crate::port_finance_feed::SECTIONS,
+            "port.fleet" => &crate::port_fleet_feed::SECTIONS,
+            "port.operations" => &crate::port_operations_feed::SECTIONS,
+            "port.network" => &crate::port_network_feed::SECTIONS,
+            _ => return ask(tw, actor, feed, args),
+        };
+        if let Some(asked) = args.as_object_mut() {
+            asked.entry("sections").or_insert_with(|| json!(every));
+        }
+        ask(tw, actor, feed, args)
+    }
+
+    /// `feed` as `actor`'s client asks for it with `args`, or nothing when the query is refused.
+    pub(crate) fn ask(
         tw: &mut TestWorld,
         actor: ObjId,
         feed: &'static str,
@@ -715,7 +752,7 @@ pub(crate) mod test_rig {
 
 #[cfg(test)]
 mod tests {
-    use super::test_rig::{name_faults, pull, wired_world};
+    use super::test_rig::{ask, name_faults, wired_world};
     use super::*;
     use std::collections::BTreeSet;
 
@@ -810,14 +847,14 @@ mod tests {
         Ok(())
     }
 
-    /// The five feeds by the live path. Each sends every section by default, one alone when asked,
-    /// none for an empty list, and refuses a name it does not have.
+    /// The five feeds by the live path. Each sends its header alone until sections are named, then
+    /// those and no other, and refuses a name it does not have. The answer repeats the request.
     #[test]
     fn a_client_can_ask_for_named_sections_only() -> TestResult {
         let mut tw = wired_world();
         let alice = tw.spawn_player("Alice");
         for (feed, sections) in [
-            ("port.industry", "facilities orders bay"),
+            ("port.industry", "facilities recipes orders bay"),
             (
                 "port.finance",
                 "credit accounts coop obligations contracts market_history order_depth",
@@ -825,7 +862,7 @@ mod tests {
             ("port.fleet", "hulls passengers crew_status"),
             (
                 "port.operations",
-                "license rigs claims salvage active_fields jobs",
+                "license rigs claims salvage open_fields active_fields tickets",
             ),
             (
                 "port.network",
@@ -833,7 +870,12 @@ mod tests {
             ),
         ] {
             let mut keys = |args: Value| -> Result<BTreeSet<String>, String> {
-                let frame = pull(&mut tw, alice, feed, args).ok_or(format!("{feed} answers"))?;
+                let frame =
+                    ask(&mut tw, alice, feed, args.clone()).ok_or(format!("{feed} answers"))?;
+                let asked = if args.is_null() { json!({}) } else { args };
+                if frame["params"] != asked {
+                    return Err(format!("{feed}: {} for {asked}", frame["params"]));
+                }
                 let faults = name_faults(&frame);
                 if !faults.is_empty() {
                     return Err(format!("{feed}: {faults:?}"));
@@ -843,12 +885,17 @@ mod tests {
             };
             let named: BTreeSet<String> = sections.split_whitespace().map(str::to_owned).collect();
             let header = keys(json!({ "sections": [] }))?;
-            for always in ["schema", "enabled", "now_ic", "now_utc", "port", "venue"] {
+            for always in [
+                "schema", "enabled", "params", "now_ic", "now_utc", "port", "venue",
+            ] {
                 check!(header.contains(always), "{feed} sends {always}");
             }
             check!(header.is_disjoint(&named), "{feed}: {header:?}");
+            for none in [json!({}), json!({ "sections": null }), Value::Null] {
+                check_eq!((feed, keys(none)?), (feed, header.clone()));
+            }
             let all: BTreeSet<String> = header.union(&named).cloned().collect();
-            check_eq!((feed, keys(json!({}))?), (feed, all));
+            check_eq!((feed, keys(json!({ "sections": named }))?), (feed, all));
             for name in &named {
                 let mut one = header.clone();
                 one.insert(name.clone());

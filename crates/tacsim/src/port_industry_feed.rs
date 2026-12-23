@@ -51,7 +51,7 @@ pub const PORT_INDUSTRY_FEED: &str = "port.industry";
 pub const PORT_INDUSTRY_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-const SECTIONS: [&str; 3] = ["facilities", "orders", "bay"];
+pub(crate) const SECTIONS: [&str; 4] = ["facilities", "recipes", "orders", "bay"];
 /// Maximum contracts included in one frame.
 const MAX_ORDERS: usize = 64;
 /// Maximum hulls in the bay section of one frame.
@@ -95,7 +95,12 @@ fn answer(
     parsed.sections.check(&SECTIONS, BAD_QUERY)?;
     let reader = Reader::of(w, actor, parsed.include_every_organization, BAD_QUERY)?;
     let data = build_port_industry_frame(ctx, w, reader, &parsed);
-    panel_reply(PORT_INDUSTRY_FEED, data, "Port industry payload too large.")
+    panel_reply(
+        PORT_INDUSTRY_FEED,
+        params,
+        data,
+        "Port industry payload too large.",
+    )
 }
 
 impl QueryHandler for PortIndustryQuery {
@@ -130,7 +135,6 @@ fn money_opt(w: &World, minor: Option<u64>) -> (Option<i64>, Option<String>) {
 fn build_facility_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
-    store: &TacsimStore,
     actor: ObjId,
     front: Front,
     (_, facility): &Desk,
@@ -167,8 +171,33 @@ fn build_facility_json(
             .map(mush_industry::FacilityCostDef::daily_cost_minor),
     );
 
-    let mut recipes = Vec::new();
-    for (recipe, pinned) in works::menu(w, facility) {
+    json!({
+        "front": front.word(),
+        "facility_id": facility.object().to_string(),
+        "name": name_of(w, facility.object()),
+        "capabilities": capabilities,
+        "is_heavy_yard": is_heavy_yard,
+        "max_slots": facility.maximum_slots(),
+        "record_unreadable": free_slots.is_none(),
+        "free_slots": free_slots,
+        "quarantined": quarantined,
+        "may_order": order_blocked.is_none(),
+        "order_blocked_text": order_blocked,
+        "may_order_for_operator": for_operator.as_ref().map(Option::is_none),
+        "order_for_operator_blocked_text": for_operator.flatten(),
+        "booking_fee_minor": booking_fee_minor,
+        "booking_fee_text": booking_fee_text,
+        "daily_cost_minor": daily_cost_minor,
+        "daily_cost_text": daily_cost_text,
+        "storage_grace_ic_days": STORAGE_GRACE_SECS / DAY_SECS,
+    })
+}
+
+/// What the facility makes, and for how much. Apart from the facility itself, because it is long and
+/// almost never changes.
+fn build_recipes_json(w: &World, store: &TacsimStore, front: Front, (_, facility): &Desk) -> Value {
+    let (booking_fee_minor, booking_fee_text) = money_opt(w, facility.booking_fee_minor());
+    capped(works::menu(w, facility), NO_CAP, |(recipe, pinned)| {
         let units = pinned.work_units();
         let (fee_minor, fee_text) = money_opt(w, facility.fee_minor(units));
         let requires_heavy_yard = pinned
@@ -196,7 +225,7 @@ fn build_facility_json(
                 })
             })
             .collect();
-        recipes.push(json!({
+        json!({
             "recipe": recipe.id().as_str(),
             "pack": recipe.pack().as_str(),
             "version": recipe.version(),
@@ -210,29 +239,7 @@ fn build_facility_json(
             "booking_fee_text": booking_fee_text,
             "inputs": inputs,
             "outputs": outputs,
-        }));
-    }
-
-    json!({
-        "front": front.word(),
-        "facility_id": facility.object().to_string(),
-        "name": name_of(w, facility.object()),
-        "capabilities": capabilities,
-        "is_heavy_yard": is_heavy_yard,
-        "max_slots": facility.maximum_slots(),
-        "record_unreadable": free_slots.is_none(),
-        "free_slots": free_slots,
-        "quarantined": quarantined,
-        "may_order": order_blocked.is_none(),
-        "order_blocked_text": order_blocked,
-        "may_order_for_operator": for_operator.as_ref().map(Option::is_none),
-        "order_for_operator_blocked_text": for_operator.flatten(),
-        "booking_fee_minor": booking_fee_minor,
-        "booking_fee_text": booking_fee_text,
-        "daily_cost_minor": daily_cost_minor,
-        "daily_cost_text": daily_cost_text,
-        "storage_grace_ic_days": STORAGE_GRACE_SECS / DAY_SECS,
-        "recipes": capped(recipes, NO_CAP, |recipe| recipe),
+        })
     })
 }
 
@@ -381,6 +388,12 @@ impl Desks {
             Front::Works => &self.works,
             Front::Yard => &self.yard,
         }
+    }
+
+    /// What `row` says of each desk that is here, under the desk's name.
+    fn each(&self, row: impl Fn(Front, &Desk) -> Value) -> Value {
+        let at = |front| self.of(front).as_ref().ok().map(|desk| row(front, desk));
+        json!({ "works": at(Front::Works), "yard": at(Front::Yard) })
     }
 }
 
@@ -955,16 +968,10 @@ fn build_port_industry_frame(
     );
 
     frame.section("facilities", || {
-        json!({
-            "works": desks.works
-                .as_ref()
-                .ok()
-                .map(|desk| build_facility_json(ctx, w, store, actor, Front::Works, desk)),
-            "yard": desks.yard
-                .as_ref()
-                .ok()
-                .map(|desk| build_facility_json(ctx, w, store, actor, Front::Yard, desk)),
-        })
+        desks.each(|front, desk| build_facility_json(ctx, w, actor, front, desk))
+    });
+    frame.section("recipes", || {
+        desks.each(|front, desk| build_recipes_json(w, store, front, desk))
     });
     frame.section("orders", || {
         let include_closed = params.include_closed.unwrap_or(false);
@@ -1148,7 +1155,7 @@ mod tests {
         let Ok(OutputEvent::Panel {
             data: alice_default,
             ..
-        }) = handler.query(w, alice, &json!({}))
+        }) = handler.query(w, alice, &json!({ "sections": ["orders"] }))
         else {
             return crate::test_checks::failed("expected alice default panel");
         };
@@ -1174,9 +1181,10 @@ mod tests {
             Some(&json!(6))
         );
 
+        let closed_too = json!({ "sections": ["orders"], "include_closed": true });
         let Ok(OutputEvent::Panel {
             data: alice_all, ..
-        }) = handler.query(w, alice, &json!({ "include_closed": true }))
+        }) = handler.query(w, alice, &closed_too)
         else {
             return crate::test_checks::failed("expected alice include_closed panel");
         };
@@ -1191,8 +1199,7 @@ mod tests {
             Some(&json!("collected"))
         );
 
-        let Ok(OutputEvent::Panel { data: bob_data, .. }) =
-            handler.query(w, bob, &json!({ "include_closed": true }))
+        let Ok(OutputEvent::Panel { data: bob_data, .. }) = handler.query(w, bob, &closed_too)
         else {
             return crate::test_checks::failed("expected bob panel");
         };
@@ -1268,7 +1275,11 @@ mod tests {
 
         let w = &tw.engine().world;
         let reader = Reader::of(w, alice, None, "no").map_err(|_| "a reader")?;
-        let data = build_port_industry_frame(None, w, reader, &PortIndustryParams::default());
+        let params = PortIndustryParams {
+            sections: Sections::default().or_all(&SECTIONS),
+            ..Default::default()
+        };
+        let data = build_port_industry_frame(None, w, reader, &params);
         check_eq!(data["storage_grace_ic_days"], json!(28));
         let Some(orders) = data["orders"]["rows"].as_array() else {
             return crate::test_checks::failed("missing orders");

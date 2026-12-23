@@ -1,8 +1,13 @@
 {
   "aboard_docked_port_name": null,
   "enabled": true,
-  "now_ic": 292541,
-  "now_utc": 292541,
+  "now_ic": 292589,
+  "now_utc": 292589,
+  "params": {
+    "sections": [
+      "relays"
+    ]
+  },
   "port": "ceres_port",
   "port_name": "Ceres Freeport",
   "relays": {

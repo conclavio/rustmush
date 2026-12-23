@@ -453,7 +453,8 @@ async fn ex9_the_running_cost_follows_the_work_and_an_insolvent_house_mothballs(
     );
     // A client of theirs is told both (B-486): the works still takes the captain's own.
     let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
-    let frame = crate::support::pull_feed(&mut rig.tw, captain, feed, serde_json::json!({}));
+    let asked = serde_json::json!({ "sections": ["facilities"] });
+    let frame = crate::support::pull_feed(&mut rig.tw, captain, feed, asked);
     let told = &frame["facilities"]["works"];
     assert_eq!(told["may_order"], true, "{told}");
     assert_eq!(told["may_order_for_operator"], false);

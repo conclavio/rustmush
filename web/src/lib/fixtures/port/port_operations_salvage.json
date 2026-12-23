@@ -3,6 +3,11 @@
   "enabled": true,
   "now_ic": 291972,
   "now_utc": 453,
+  "params": {
+    "sections": [
+      "salvage"
+    ]
+  },
   "port": null,
   "port_name": null,
   "salvage": {
@@ -34,12 +39,6 @@
       "truncated": false
     },
     "known_salvage": {
-      "record_unreadable": false,
-      "rows": [],
-      "total": 0,
-      "truncated": false
-    },
-    "promoted_sites": {
       "record_unreadable": false,
       "rows": [],
       "total": 0,

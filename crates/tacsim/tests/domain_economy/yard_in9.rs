@@ -287,8 +287,9 @@ fn escort_load(component: &str) -> i64 {
 }
 
 /// `port.industry` as `who`'s client pulls it.
-fn industry_feed(rig: &mut Rig, who: ObjId, args: serde_json::Value) -> serde_json::Value {
+fn industry_feed(rig: &mut Rig, who: ObjId, mut args: serde_json::Value) -> serde_json::Value {
     let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    args["sections"] = serde_json::json!(["facilities", "bay"]);
     crate::support::pull_feed(&mut rig.tw, who, feed, args)
 }
 
