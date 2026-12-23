@@ -351,6 +351,10 @@ work them out. Send `hull_id` to get them for another hull.
 - **`cost_minor`** is the labor, and `part_minor` the price of a part or of rounds from the workshop's
   stores. The order takes both together. `part_minor` is null when the hold and the stores together are
   short of the rounds.
+- **The price and the `can_order` of a job are those of an order for that job alone.** Each job is priced
+  as if the whole hold were there for it. So an order for several can cost more than their prices
+  together, when two of them load the same good, and it can be refused when each of them would be taken.
+  Do not show the sum as the price. The price of everything together is in `total`.
 - **`fits`** of a `replace` has the loose parts in the carrier's hold that are made for the slot, in the
   shape of [a list that can be cut](#lists). A row's `selector` is what `+bay/fit <hull>=` takes. Such an
   order pays `cost_minor` alone. `fits` is null for other jobs, while the `can_order` of the hull's row is

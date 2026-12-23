@@ -371,6 +371,8 @@ the table above in this:
   gets her condition, sections and parts.
 - `fits` tells what is in somebody's hold, so it goes only to one who may order there now, on a berth that still
   stands. It is a list with `total` and `truncated`.
+- A job has the price of an order for it alone. For the price of several, CL.35 needs the answer of `check_order` for
+  the jobs that the player picked, and the feed has no parameter for them.
 - An order that the player cannot pay is refused before a contract is written, and a stow into the bay she came from
   before anything moves when its slot is taken. So the flags can say so.
 - The change of a hull is told to one who works on her by a grant over that hull alone only for their own orders. Org's
