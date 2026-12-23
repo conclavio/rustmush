@@ -10086,6 +10086,25 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
     for withheld in ["carrier_id", "recovered_by_id", "recovered_ic", "left_ic"] {
         assert!(row[withheld].is_null(), "{withheld}: {row}");
     }
+    // The tug flies on and docks elsewhere. The claim still runs, and she lies where she was brought.
+    let (filed, burn) = undock(&mut rig, pilot_a, "+ship/undock isidis");
+    assert!(filed.contains("Clearance filed for "), "{filed}");
+    land_all(&mut rig, &burn);
+    let _ = fire_quietly(&mut rig);
+    let landed = ic_now(&rig.tw) + 3_600;
+    let _ = to_ic(&mut rig, landed);
+    assert!(
+        matches!(
+            tacsim::port::ship::berth_of(rig.tw.world(), hull_a),
+            tacsim::port::ship::Berth::Docked { map, .. } if map.entry.as_str() == "isidis_port"
+        ),
+        "the tug docks at the next port"
+    );
+    let left_there = feed_salvage(&mut rig, pilot_a);
+    let row = &left_there["salvage"]["custody"]["rows"][0];
+    assert_eq!(row["hull_id"], raider_hull.to_string(), "{left_there}");
+    assert_eq!(row["in_space"], false, "{row}");
+    assert_eq!(row["site"], "stickney_port", "{row}");
 
     // 5. A lawful open-space recovery: past the one window the claim tick awards the title.
     let after_deadline = deadline_real_s + 10;

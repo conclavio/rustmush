@@ -1877,7 +1877,8 @@ fn adrift_in_space_custody(w: &World, hull: ObjId) -> bool {
 /// **Every custody record**: those on every lane site's record, which `record_of` reads, with
 /// their site, and those of the hulls taken under tow in space
 /// ([`crate::space::tick::SpaceBubbleBook::space_custody`], `SF.R19`), with the port where the
-/// carrier or the hull is docked, or none while both are in space.
+/// hull is docked, else the one where the carrier is, or none while both are in space. The hull is
+/// asked first: the row outlives the delivery, and the carrier may be docked elsewhere by then.
 pub(crate) fn custody_records<'a>(
     w: &'a World,
     record_of: impl Fn(&SiteKey) -> Option<&'a SiteRecord>,
@@ -1897,7 +1898,7 @@ pub(crate) fn custody_records<'a>(
     let book = w.module_state::<crate::space::tick::SpaceBubbleBook>();
     for row in book.into_iter().flat_map(|book| book.space_custody.rows()) {
         if !rows.iter().any(|(_, r)| r.hull == row.hull) {
-            let port = docked_at(row.carrier).or_else(|| docked_at(row.hull));
+            let port = docked_at(row.hull).or_else(|| docked_at(row.carrier));
             rows.push((port, row));
         }
     }
