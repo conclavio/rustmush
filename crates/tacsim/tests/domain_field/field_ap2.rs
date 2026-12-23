@@ -303,6 +303,8 @@ async fn waiting_gate(at: &At, then: Then) {
     };
     match then {
         Then::Taken => {
+            // The counts of somebody who left begin again when they are back.
+            let _ = crate::operations_gates::hints(&mut rig.tw);
             let events = rig.tw.connect(a);
             let heard = said(&rig.tw, &events, a);
             assert!(heard.contains(&offer(1)), "offered on login: {heard}");
