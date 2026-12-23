@@ -654,6 +654,9 @@ namespace TacSim.World
             }
         }
 
+        /// <summary>How far below the floor above the walls of a room end. The slab is 0.28 m thick, so no gap shows.</summary>
+        private const float FloorAboveClearanceM = 0.05f;
+
         private void BuildRoomGeometry(
             AtlasRoomDef room,
             List<(int floor, float yWall, float centerX, AtlasExitDef exit)> hDoors,
@@ -699,9 +702,16 @@ namespace TacSim.World
                 CreateTexturedFloorSlab(root, "Floor", room.EntryId, room.MinX, room.MinY, room.MaxX, room.MaxY, elev);
             }
 
+            // The beams and walls end inside the slab of a floor above: level with its top they would flicker through it.
+            bool floorAbove = HasUpperFloorSlabCovering(room);
+            float wallTop = floorAbove ? height - FloorAboveClearanceM : height;
+
             // Overhead ceiling beams (kept open enough for 3rd-person camera comfort while framing the architecture)
-            CreateBox(root, "CeilingRim_N", AtlasToUnity(center2d.x, elev + height - 0.15f, room.MaxY - 0.3f), new Vector3(size2d.x, 0.3f, 0.6f), trimMat, false);
-            CreateBox(root, "CeilingRim_S", AtlasToUnity(center2d.x, elev + height - 0.15f, room.MinY + 0.3f), new Vector3(size2d.x, 0.3f, 0.6f), trimMat, false);
+            float rimBottom = height - 0.3f;
+            float rimMid = elev + (rimBottom + wallTop) * 0.5f;
+            var rimSize = new Vector3(size2d.x, wallTop - rimBottom, 0.6f);
+            CreateBox(root, "CeilingRim_N", AtlasToUnity(center2d.x, rimMid, room.MaxY - 0.3f), rimSize, trimMat, false);
+            CreateBox(root, "CeilingRim_S", AtlasToUnity(center2d.x, rimMid, room.MinY + 0.3f), rimSize, trimMat, false);
 
             // Berth Gallery in any port has panoramic framed armourglass overlooking floodlit cradles & the dark!
             bool isBerthGallery = room.EntryId.IndexOf("berth_gallery", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -741,15 +751,15 @@ namespace TacSim.World
             }
             else
             {
-                BuildHorizontalWallIfCanonical(root, room, room.MinY, isSouthOfRoom: true, elev, height, wallTint, isStickneyOrRock, hDoors);
+                BuildHorizontalWallIfCanonical(root, room, room.MinY, isSouthOfRoom: true, elev, wallTop, wallTint, isStickneyOrRock, hDoors);
             }
 
-            BuildHorizontalWallIfCanonical(root, room, room.MaxY, isSouthOfRoom: false, elev, height, wallTint, isStickneyOrRock, hDoors);
-            BuildVerticalWallIfCanonical(root, room, room.MinX, isWestOfRoom: true, elev, height, wallTint, isStickneyOrRock, vDoors);
-            BuildVerticalWallIfCanonical(root, room, room.MaxX, isWestOfRoom: false, elev, height, wallTint, isStickneyOrRock, vDoors);
+            BuildHorizontalWallIfCanonical(root, room, room.MaxY, isSouthOfRoom: false, elev, wallTop, wallTint, isStickneyOrRock, hDoors);
+            BuildVerticalWallIfCanonical(root, room, room.MinX, isWestOfRoom: true, elev, wallTop, wallTint, isStickneyOrRock, vDoors);
+            BuildVerticalWallIfCanonical(root, room, room.MaxX, isWestOfRoom: false, elev, wallTop, wallTint, isStickneyOrRock, vDoors);
 
             // Overhead matte coffered ceiling when no upper-deck floor slab sits directly above this room
-            if (!HasUpperFloorSlabCovering(room))
+            if (!floorAbove)
             {
                 Vector2 ceilTiling = new Vector2(Mathf.Max(1f, Mathf.Round(size2d.x / 4.0f)), Mathf.Max(1f, Mathf.Round(size2d.y / 4.0f)));
                 Material ceilMat = UrpMaterialFactory.GetStationCeilingMaterial($"Roof_{room.EntryId}", wallTint, ceilTiling);
