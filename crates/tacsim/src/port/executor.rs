@@ -1671,8 +1671,8 @@ fn available_to(w: &World, pilot: ObjId) -> Amount {
 /// **What each buy and sell of `orders` would do as things stand**, by the order's id: those from the
 /// cursor up to the next stop or departure, or to one that the plan would hold at, after which nothing
 /// runs, or another port's board counts. The trade, or what would come of the order in its place.
-/// `+ship/plan` prints the same. Nothing for a ship away from every port, and where what is aboard does
-/// not read.
+/// `+ship/plan` prints the same. Nothing for a ship away from every port, where what is aboard does not
+/// read, and while a step is at the counter: what it pays, or brings aboard, is not there to count yet.
 ///
 /// A buy before a departure for a mining site plans the passage out and a month of passages home, so
 /// `admit` is asked before the first one, and nothing is worked out when it says no.
@@ -1686,6 +1686,9 @@ pub(crate) fn forecasts(
     let Berth::Docked { map, def } = berth_of(reads.world(), view.hull()) else {
         return seen;
     };
+    if orders.inflight.is_some() {
+        return seen;
+    }
     let start = orders.cursor.and_then(|id| orders.position(id));
     let start = start.unwrap_or(orders.orders.len());
     // Without a trade ahead there is nothing to read her hold and her drive for.
@@ -1707,7 +1710,6 @@ pub(crate) fn forecasts(
         let trade = match &order.what {
             What::Stop | What::Depart { .. } => break,
             What::AwaitTv { .. } => continue,
-            _ if order.state == OrderState::Inflight => continue,
             What::Sell {
                 good,
                 qty,
@@ -1740,8 +1742,9 @@ pub(crate) fn forecasts(
 /// **`+ship/plan`'s queue block** (doc 18 §4.4 "`+ship/plan [<port>]` (a dry run of the
 /// queue against live listings, pools, funds, burn and ETA; writes nothing)"; the §5
 /// row "each buy's clamp and bound, the affordable tonnage at this board"): the orders
-/// from the cursor up to and including the first depart, each through this module's
-/// functions over a projection of the live readings and the pilot's available funds.
+/// from the cursor up to and including the first depart, or a trade at the counter, each
+/// through this module's functions over a projection of the live readings and the pilot's
+/// available funds.
 /// Writes nothing.
 #[allow(clippy::too_many_lines)] // one simulated walk, one line per order
 pub(crate) fn plan_queue(
@@ -1790,12 +1793,17 @@ pub(crate) fn plan_queue(
         }
         let id = order.id;
         if order.state == OrderState::Inflight {
-            lines.push(format!("  Order {id} is at the counter."));
-            // The orders after a departure at the counter run where she is bound.
+            // The orders after a departure at the counter run where she is bound. What a trade pays,
+            // or brings aboard, is not there to count until it is done.
             if let What::Depart { to, .. } = &order.what {
+                lines.push(format!("  Order {id} is at the counter."));
                 depart_port = Some(crate::port::voyage::venue_name(w, to));
+                continue;
             }
-            continue;
+            lines.push(format!(
+                "  Order {id} is at the counter. What comes after it is planned when it is done."
+            ));
+            break;
         }
         match &order.what {
             What::Stop => {

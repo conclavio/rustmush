@@ -4197,6 +4197,66 @@ fn a_forecast_of_nothing_is_what_the_next_fire_does() {
     }
 }
 
+/// **Nothing is forecast behind a trade at the counter** (CL.21): what a sale pays is not the pilot's until
+/// it settles, so a fill that only the sale can pay for would seem to hold the plan. `port.fleet` says
+/// nothing of it, and `+ship/plan` that it is planned later.
+#[test]
+fn nothing_is_forecast_behind_a_trade_at_the_counter() {
+    let mut rig = stocked();
+    let (pilot, row) = docked_at_stickney(&mut rig, &[("metals", 20)]);
+    let hull = ObjId(row.hull);
+    // The pilot keeps the price of one tonne of fuel.
+    let fuel = listing_of(&rig.tw, "stickney_port", "kasei", "propellant");
+    let left = price_of(&rig.tw, fuel);
+    let account = account_of(&rig.tw, &PrincipalId::Object(pilot));
+    let sink = port_map(&rig.tw, "stickney_port").treasury;
+    let line = format!(
+        "@econ/pay {}={} {}",
+        account.0,
+        sink.expect("a treasury"),
+        pilot_available(&rig.tw, pilot) - left
+    );
+    let _ = run(&mut rig.tw, GOD, &line);
+    assert_eq!(pilot_available(&rig.tw, pilot), left);
+    for step in ["sell metals all", "buy propellant fill", "depart ceres"] {
+        let out = order(&mut rig, pilot, step);
+        assert!(out.contains(" filed: "), "{step}: {out}");
+    }
+    let whole = |rig: &mut Rig| {
+        let fill = feed_plan(rig, pilot)["steps"]["rows"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|step| step["id"] == 2).cloned())
+            .expect("the fill");
+        let bought = fill["forecast"]["units"].as_u64();
+        bought.map(|units| units > 1 && fill["forecast"]["cut_by_text"].is_null())
+    };
+    assert_eq!(whole(&mut rig), Some(true), "the sale pays for the fill");
+
+    let (_, queued) = fire(&mut rig);
+    // The step in flight goes on, and the fill waits for this test.
+    let _ = order(&mut rig, pilot, "pause");
+    let hold = hold_vault(&rig.tw, &row);
+    for (landed, aboard) in [(&[][..], 20), (&queued[..], 0)] {
+        land_all(&mut rig, landed);
+        assert_eq!(pool(&mut rig.tw, hold, "metals"), aboard);
+        assert_eq!(order_state(&rig.tw, hull, 1), Some(OrderState::Inflight));
+        assert_eq!(pilot_available(&rig.tw, pilot), left, "not paid yet");
+        assert_eq!(whole(&mut rig), None);
+        let plan = run(&mut rig.tw, pilot, "+ship/plan");
+        let line = "  Order 1 is at the counter. What comes after it is planned when it is done.";
+        assert!(plan.lines().any(|l| l == line), "{plan}");
+        assert!(!plan.contains("  Order 2, "), "{plan}");
+    }
+    let _ = drive_until(&mut rig, 40, |rig| {
+        order_state(&rig.tw, hull, 1) == Some(OrderState::Done)
+    });
+    assert_eq!(
+        whole(&mut rig),
+        Some(true),
+        "the sale has paid for the fill"
+    );
+}
+
 /// **A reader who asks too often gets no forecast** (CL.21), and the rest of the plan all the same: it
 /// works out a passage for each buy. A plan with no trade ahead costs nothing and is not counted.
 #[test]
