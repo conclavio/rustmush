@@ -27,6 +27,8 @@ mod driving_rig;
 mod field_host_rig;
 #[path = "support/field/field_raiders_rig.rs"]
 mod field_raiders_rig;
+#[path = "support/gate_table.rs"]
+mod gate_table;
 #[path = "support/geology_keyed.rs"]
 mod geology_keyed;
 #[path = "support/field/grounds_rig.rs"]
@@ -159,6 +161,8 @@ mod plans;
 mod plumbing;
 #[path = "domain_economy/port_feed_gates_bay.rs"]
 mod port_feed_gates_bay;
+#[path = "domain_economy/port_feed_gates_works.rs"]
+mod port_feed_gates_works;
 #[path = "domain_economy/port_feed_rules.rs"]
 mod port_feed_rules;
 #[path = "domain_economy/port_security_rs7.rs"]

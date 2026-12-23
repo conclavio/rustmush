@@ -4,30 +4,81 @@ use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use mush_core::{HookReadContext, ObjId, World};
+use mush_core::module::{ModError, Registrar};
+use mush_core::{CanonicalId, HookReadContext, ObjId, PanelSectionHandle, World};
 use mush_industry::{WorkOrder, WorkOrderState};
 use mush_inventory::record::EndpointRef;
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
 use super::{Desks, good_label, money_opt};
+use crate::port::commission::Step;
 use crate::port::coop::name_of;
+use crate::port::owned::Held;
+use crate::port::pools::{self, Purchase, Source};
 use crate::port::works::{
-    self, Close, DAY_SECS, DarkContract, Desk, EscrowLots, LotLines, ORDER_DARK,
+    self, DAY_SECS, DarkContract, Desk, EscrowLots, Goods, LotLines, ORDER_DARK, Phase,
     STORAGE_GRACE_SECS, WorksContract,
 };
-use crate::port_feed_wire::{Reader, Share, capped, marked, principal_json};
+use crate::port_feed_wire::{Reader, Share, capped, marked, merged, principal_json};
 use crate::store::TacsimStore;
 
 /// Maximum contracts included in one frame.
 const MAX_ORDERS: usize = 64;
 
-fn close_label(close: Close) -> &'static str {
-    match close {
-        Close::Collected => "collected",
-        Close::Cancelled => "canceled",
-        Close::Seized => "seized",
-        Close::Failed => "failed",
+/// The section, as `panel.changed` counts it, and where each open order stood when the works last
+/// looked at it: its phase, and what it was short of.
+#[derive(Clone)]
+struct OrdersSection {
+    section: PanelSectionHandle,
+    stood: BTreeMap<u64, (&'static str, Vec<Goods>)>,
+}
+
+/// Register the count of the section's changes.
+pub(super) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
+    let section = reg.panel_section("port.industry/orders")?;
+    reg.state(OrdersSection {
+        section,
+        stood: BTreeMap::new(),
+    });
+    Ok(())
+}
+
+/// **`c` was written**: count the change for everybody who is on and reads its row.
+pub(crate) fn order_changed(w: &mut World, c: &WorksContract) {
+    let Some(orders) = w.module_state_mut::<OrdersSection>() else {
+        return;
+    };
+    if c.closed.is_some() {
+        orders.stood.remove(&c.id);
+    }
+    let section = orders.section.clone();
+    let readers: Vec<ObjId> = w
+        .connected()
+        .filter(|reader| {
+            let reader = Reader::plain(*reader);
+            share_in_order(w, reader, Some(c.requester), Some(&c.beneficiary)).is_some()
+        })
+        .collect();
+    for reader in readers {
+        section.mark(w, reader);
+    }
+}
+
+/// **The works found `c` in `phase`**: count a change that no write of the contract tells, the work
+/// begun or done, or goods that came into the escrow. Work that goes on is no change.
+pub(crate) fn order_stands(w: &mut World, c: &WorksContract, phase: &Phase) {
+    let short = match phase {
+        Phase::Booked(short) => short.clone(),
+        _ => Vec::new(),
+    };
+    let Some(orders) = w.module_state_mut::<OrdersSection>() else {
+        return;
+    };
+    let stands = (phase.word(), short);
+    let stood = orders.stood.insert(c.id, stands.clone());
+    if stood.is_some_and(|stood| stood != stands) {
+        order_changed(w, c);
     }
 }
 
@@ -86,82 +137,15 @@ fn materials_of(c: &WorksContract, work_order: Result<Option<&WorkOrder>, ()>) -
     }
 }
 
-/// Where an order stands: its word, that word for people, and the work done of the whole.
-type Phase = (&'static str, String, u64, u64);
-
-/// **Where `c` stands**, or none when the record that would say does not read. `covered` is whether
-/// the escrow holds the whole bill, none when that is not known.
-fn phase_of(
-    c: &WorksContract,
-    work_order: Result<Option<&WorkOrder>, ()>,
-    covered: Option<bool>,
-) -> Option<Phase> {
-    let whole = c.work_units;
-    if let Some(closed) = c.closed {
-        let label = close_label(closed);
-        return Some((label, label.to_owned(), whole, whole));
-    }
-    let delivered = || {
-        (
-            "delivered",
-            "delivered, ready to collect".to_owned(),
-            whole,
-            whole,
-        )
-    };
-    // The contract itself notes the delivery, so this much is known without the work order.
-    let Ok(work_order) = work_order else {
-        return c.delivered_ic.map(|_| delivered());
-    };
-    let Some(order) = work_order else {
-        return Some(match c.delivered_ic {
-            Some(_) => delivered(),
-            None => ("booked", "booked".to_owned(), 0, whole),
-        });
-    };
-    Some(match order.state() {
-        WorkOrderState::Draft => match covered? {
-            true => (
-                "supplied",
-                "supplied, waiting for a slot".to_owned(),
-                0,
-                whole,
-            ),
-            false => ("booked", "booked, awaiting materials".to_owned(), 0, whole),
-        },
-        WorkOrderState::Ready | WorkOrderState::AwaitingApproval { .. } => {
-            ("starting", "starting".to_owned(), 0, whole)
-        }
-        WorkOrderState::Running | WorkOrderState::Interrupted { .. } => {
-            let (done, total) = order
-                .schedule()
-                .map_or((0, whole), |s| (s.progress_units(), s.total_units()));
-            (
-                "running",
-                format!("running, {done} of {total} work units"),
-                done,
-                total,
-            )
-        }
-        WorkOrderState::AwaitingDelivery => (
-            "awaiting_delivery",
-            "done, delivering".to_owned(),
-            whole,
-            whole,
-        ),
-        WorkOrderState::Completed { .. } => delivered(),
-        WorkOrderState::Cancelled => ("canceled", "canceled".to_owned(), 0, whole),
-        WorkOrderState::Failed => ("failed", "failed".to_owned(), 0, whole),
-    })
-}
-
-/// The lots that a frame has read. One reading may walk every lot in the game, so none is made twice.
+/// What a frame has read of lots. One reading may walk every lot in the game, so none is made twice.
 #[derive(Default)]
 struct FrameLots {
     /// Those in the escrows of the orders that wait to be collected.
     escrows: EscrowLots,
     /// Those where goods are delivered from: a hold, or a facility's stores.
     sources: RefCell<BTreeMap<EndpointRef, Result<LotLines, String>>>,
+    /// What the reader's next purchase of a part would be. It is one part, whichever order wants it.
+    parts: RefCell<BTreeMap<CanonicalId, Result<Purchase, String>>>,
 }
 
 impl FrameLots {
@@ -174,6 +158,88 @@ impl FrameLots {
         let mut sources = self.sources.borrow_mut();
         sources.entry(source).or_insert_with(read).clone()
     }
+
+    /// What `actor` would buy of the `want` of `good` that an order at the port `entry` is short of.
+    fn next_buy(
+        &self,
+        hook: &HookReadContext<'_>,
+        actor: ObjId,
+        entry: &CanonicalId,
+        good: &CanonicalId,
+        want: u64,
+    ) -> Result<Purchase, String> {
+        let read = || {
+            pools::next_buy(hook, actor, entry, (good, want))
+                .map_err(|error| works::why_not_bought(good, &error))
+        };
+        if !crate::port_tick::is_part(good) {
+            return read();
+        }
+        let mut parts = self.parts.borrow_mut();
+        parts.entry(good.clone()).or_insert_with(read).clone()
+    }
+}
+
+/// What the next purchase for a line of a bill takes, and from whom.
+fn purchase_json(w: &World, purchase: &Purchase) -> Value {
+    let (unit_minor, unit_text) = money_opt(w, Some(purchase.price));
+    let (total_minor, total_text) = money_opt(w, purchase.price.checked_mul(purchase.quantity));
+    let (offer, offer_expires_utc) = match purchase.source {
+        Source::Open(_) => ("open", None),
+        Source::Private(_, until) => ("private", Some(until)),
+        Source::Unlisted(..) => ("unlisted", None),
+    };
+    json!({
+        "seller_name": purchase.seller,
+        "quantity": purchase.quantity,
+        "unit_minor": unit_minor,
+        "unit_text": unit_text,
+        "total_minor": total_minor,
+        "total_text": total_text,
+        "offer": offer,
+        "offer_expires_utc": offer_expires_utc,
+    })
+}
+
+/// **The hull that the yard hands over for `c`**, none before her commission. Her object is told
+/// only while she is titled to the one she was built for: not before the yard has made her, and
+/// not after she was sold.
+fn commission_json(w: &World, store: &TacsimStore, c: &WorksContract) -> Value {
+    let record = match store.yard.commissions.get(&c.id) {
+        None => return Value::Null,
+        Some(Held::Unreadable) => return json!({ "record_unreadable": true }),
+        Some(Held::Present(record)) => record,
+    };
+    let hull = record.object().filter(|hull| {
+        w.module_state::<mush_economy::EconomyStore>()
+            .and_then(|economy| economy.snapshot().asset(*hull))
+            .is_some_and(|title| title.title_owner == record.beneficiary)
+    });
+    json!({
+        "record_unreadable": false,
+        "mark": record.mark,
+        "is_ship": record.ship,
+        "is_done": record.step == Step::Done,
+        "hull_id": hull.map(|hull| hull.to_string()),
+        "hull_name": hull.map(|hull| name_of(w, hull)),
+    })
+}
+
+/// **What `check` says of an act on `c`**, which every act on an order is asked for at its own desk.
+/// Nothing is offered on an order whose records do not read, whatever else is known of it.
+fn at_its_desk<T>(
+    ctx: Option<&HookReadContext<'_>>,
+    record_unreadable: bool,
+    desk: &Result<Desk, String>,
+    c: &WorksContract,
+    check: impl FnOnce(&HookReadContext<'_>, &Desk) -> Result<T, String>,
+) -> Result<T, String> {
+    let hook = ctx.filter(|_| !record_unreadable).ok_or(ORDER_DARK)?;
+    let desk = desk.as_ref().map_err(Clone::clone)?;
+    if !works::served_at(desk, c) {
+        return Err(works::NO_ORDER.to_owned());
+    }
+    check(hook, desk)
 }
 
 /// One order's row.
@@ -186,45 +252,58 @@ fn build_order_json(
     lots: &FrameLots,
     c: &WorksContract,
 ) -> Value {
-    let facility = works::facility_record(w, c.facility);
-    let fee_risen = facility
-        .as_ref()
-        .is_some_and(|fac| works::fee_risen(fac, c));
     let bound = bound_order_in(ctx, c);
     let work_order = bound.as_ref().map(Option::as_ref).or(Err(()));
 
     let materials = materials_of(c, work_order);
-    let mut bill_json = Vec::with_capacity(c.bill.len());
-    let mut covered = Some(true);
-    for line in &c.bill {
-        let delivered = match materials {
+    let delivered: Vec<Option<u64>> = c
+        .bill
+        .iter()
+        .map(|line| match materials {
             Materials::InEscrow => {
                 ctx.and_then(|hook| works::escrow_units(hook, c, &line.good).ok())
             }
             Materials::AllDelivered => Some(line.units),
             Materials::Unknown => None,
-        };
-        let shortfall = delivered.map(|held| line.units.saturating_sub(held));
-        covered = covered.and_then(|so_far| Some(so_far && shortfall? == 0));
-        bill_json.push(json!({
-            "good": line.good.as_str(),
-            "good_label": good_label(store, &line.good),
-            "required": line.units,
-            "delivered": delivered,
-            "shortfall": shortfall,
-        }));
-    }
-    let stands = phase_of(c, work_order, covered);
-    let phase = stands.as_ref().map(|(phase, ..)| *phase);
+        })
+        .collect();
+    // What the bill still lacks, none when one of its lines does not read.
+    let short: Option<Vec<Goods>> = c
+        .bill
+        .iter()
+        .zip(&delivered)
+        .map(|(line, held)| {
+            Some(Goods {
+                good: line.good.clone(),
+                units: line.units.saturating_sub((*held)?),
+            })
+        })
+        .filter(|line| line.as_ref().is_none_or(|line| line.units > 0))
+        .collect();
+    let covered = short.is_some();
+    let phase = Phase::of(c, work_order, || short.ok_or(())).ok();
+    let progress = phase
+        .as_ref()
+        .and_then(|phase| phase.progress(c, work_order));
     // `+works/collect` takes the escrow's lots too, and refuses while they do not read.
     let output = lots.escrows.get(&c.escrow());
     let record_unreadable = work_order.is_err()
-        || (materials == Materials::InEscrow && covered.is_none())
+        || (materials == Materials::InEscrow && !covered)
         || (to_collect(c, work_order) && output.is_none());
 
+    // Storage runs while the goods lie there, and the house's own pays none (B-526).
     let grace_ends_ic = c
         .delivered_ic
+        .filter(|_| c.closed.is_none() && !c.house)
         .map(|delivered| delivered.saturating_add(STORAGE_GRACE_SECS));
+    // The fee counts until the work is submitted, and is settled then (B-525).
+    let waits = work_order.is_ok_and(|order| works::awaits_submit(c, order));
+    let facility = works::facility_record(w, c.facility).filter(|_| waits);
+    let fee_risen = facility
+        .as_ref()
+        .map(|facility| works::fee_risen(facility, c));
+    let live_fee = facility.and_then(|facility| facility.fee_minor(c.work_units));
+    let (live_fee_minor, live_fee_text) = money_opt(w, live_fee);
     let desk = desks.of(c.front);
     let at_current_port = desk
         .as_ref()
@@ -233,28 +312,55 @@ fn build_order_json(
         || ctx
             .zip(output)
             .is_some_and(|(hook, lots)| works::output_settling(hook, lots));
-    // Each act's own check says whether it would be taken, and why not. Nothing is offered on an
-    // order whose records do not read, whatever else is known of it.
-    let refused = |check: &dyn Fn(&HookReadContext<'_>, &Desk) -> Result<(), String>| {
-        let Some(hook) = ctx.filter(|_| !record_unreadable) else {
-            return Some(ORDER_DARK.to_owned());
-        };
-        match desk {
-            Ok(desk) if works::served_at(desk, c) => check(hook, desk).err(),
-            Ok(_) => Some(works::NO_ORDER.to_owned()),
-            Err(nowhere) => Some(nowhere.clone()),
-        }
-    };
+    // Each act's own check says whether it would be taken, and why not.
     let nothing = Vec::new();
-    let deliver_blocked = refused(&|hook, desk| {
+    let deliver = at_its_desk(ctx, record_unreadable, desk, c, |hook, desk| {
         works::check_deliver(hook, actor, desk, c, |from| {
             lots.at(from, || works::escrow_lots(hook, from))
         })
     });
-    let collect_blocked = refused(&|hook, desk| {
+    let collect = at_its_desk(ctx, record_unreadable, desk, c, |hook, desk| {
         works::check_collect(hook, actor, desk, c, output.unwrap_or(&nothing))
     });
-    let cancel_blocked = refused(&|hook, _| works::cancelable(hook, actor, c).map(drop));
+    let cancel = at_its_desk(ctx, record_unreadable, desk, c, |hook, _| {
+        works::cancelable(hook, actor, c)
+    });
+    let buy = |only: Option<&CanonicalId>| {
+        at_its_desk(ctx, record_unreadable, desk, c, |hook, (entry, _)| {
+            works::check_buy(hook, actor, c, only, |good, want| {
+                lots.next_buy(hook, actor, entry, good, want)
+            })
+        })
+    };
+    let forfeit = cancel
+        .as_ref()
+        .ok()
+        .map(|order| works::cancel_forfeit(w, order));
+    let (cancel_forfeit_minor, cancel_forfeit_text) = money_opt(w, forfeit);
+    let bill: Vec<Value> = c
+        .bill
+        .iter()
+        .zip(&delivered)
+        .map(|(line, held)| {
+            let brings = deliver.as_ref().ok().map(|moved| {
+                let of_it = moved.iter().find(|(good, _)| *good == line.good);
+                of_it.map_or(0, |(_, units)| *units)
+            });
+            let next = buy(Some(&line.good));
+            json!({
+                "good": line.good.as_str(),
+                "good_label": good_label(store, &line.good),
+                "required": line.units,
+                "delivered": held,
+                "shortfall": held.map(|held| line.units.saturating_sub(held)),
+                "deliverable_units": brings,
+                "next_purchase": next.as_ref().ok().map(|purchase| purchase_json(w, purchase)),
+                "can_buy": next.is_ok(),
+                "buy_blocked_text": next.err(),
+            })
+        })
+        .collect();
+    let buy = buy(None);
     // The commands do not tell an officer which colleague booked an order. Staff are told.
     let is_requester = c.requester == actor;
     let requester = (is_requester || crate::commands::is_staff(w, actor))
@@ -263,7 +369,7 @@ fn build_order_json(
     let (booking_minor, booking_text) = money_opt(w, Some(c.booking_minor));
     let (pinned_fee_minor, pinned_fee_text) = money_opt(w, c.fee_minor);
 
-    json!({
+    let record = json!({
         "id": c.id,
         "front": c.front.word(),
         "facility_id": c.facility.to_string(),
@@ -284,28 +390,38 @@ fn build_order_json(
         "booking_text": booking_text,
         "pinned_fee_minor": pinned_fee_minor,
         "pinned_fee_text": pinned_fee_text,
+        "live_fee_minor": live_fee_minor,
+        "live_fee_text": live_fee_text,
         "fee_risen": fee_risen,
         "stale": c.stale,
-        "closed": c.closed.map(close_label),
+        "closed": phase.as_ref().filter(|_| c.closed.is_some()).map(Phase::word),
         "record_unreadable": record_unreadable,
-        "phase": phase,
-        "phase_text": stands.as_ref().map(|(_, text, ..)| text),
-        "progress_units": stands.as_ref().map(|(.., done, _)| *done),
-        "total_units": stands.as_ref().map(|(.., total)| *total),
+        "phase": phase.as_ref().map(Phase::word),
+        "phase_text": phase.as_ref().map(Phase::text),
+        "progress_units": progress.map(|(done, _)| done),
+        "total_units": progress.map(|(_, total)| total),
         "delivered_ic": c.delivered_ic,
         "storage_charged_ic_days": c.storage_days,
         "storage_grace_remaining_ic_secs": grace_ends_ic.map(|ends| ends.saturating_sub(w.world_ic_now().at).max(0)),
         // Storage is charged by the whole day, so the first charge falls a day after the grace.
         "first_storage_charge_ic": grace_ends_ic.map(|ends| ends.saturating_add(DAY_SECS)),
         "settling": settling,
-        "can_deliver": deliver_blocked.is_none(),
-        "deliver_blocked_text": deliver_blocked,
-        "can_collect": collect_blocked.is_none(),
-        "collect_blocked_text": collect_blocked,
-        "can_cancel": cancel_blocked.is_none(),
-        "cancel_blocked_text": cancel_blocked,
-        "bill": bill_json,
-    })
+        "commission": commission_json(w, store, c),
+        "bill": bill,
+    });
+    let acts = json!({
+        "can_deliver": deliver.is_ok(),
+        "deliver_blocked_text": deliver.err(),
+        "can_buy": buy.is_ok(),
+        "buy_blocked_text": buy.err(),
+        "can_collect": collect.is_ok(),
+        "collect_blocked_text": collect.err(),
+        "can_cancel": cancel.is_ok(),
+        "cancel_blocked_text": cancel.err(),
+        "cancel_forfeit_minor": cancel_forfeit_minor,
+        "cancel_forfeit_text": cancel_forfeit_text,
+    });
+    merged(record, acts)
 }
 
 /// Whose an order is to the reader: the one who booked it, and one who acts for the organization
@@ -378,7 +494,7 @@ pub(super) mod tests {
     use mush_core::{CanonicalId, QueryHandler};
     use mush_proto::OutputEvent;
 
-    use crate::port::works::{Front, Goods, WorksState};
+    use crate::port::works::{Close, Front, Goods, WorksState};
     use crate::port_feed_wire::test_rig::{pull, rows};
     use crate::port_industry_feed::tests::{TestResult, enabled_world};
     use crate::port_industry_feed::{PORT_INDUSTRY_FEED, PortIndustryQuery};
@@ -627,11 +743,59 @@ pub(super) mod tests {
         let mut delivered = open.clone();
         delivered.delivered_ic = Some(5);
         let closed = sample_contract(1, ObjId(7), ObjId(8), Some(Close::Collected))?;
-        let word = |c: &WorksContract, order| phase_of(c, order, Some(true)).map(|p| p.0);
-        check_eq!(word(&open, Err(())), None);
-        check_eq!(word(&open, Ok(None)), Some("booked"));
-        check_eq!(word(&delivered, Err(())), Some("delivered"));
-        check_eq!(word(&closed, Err(())), Some("collected"));
+        let phase = |c: &WorksContract, order| Phase::of(c, order, || Ok(Vec::new()));
+        let word = |c: &WorksContract, order| phase(c, order).map(|phase| phase.word());
+        check_eq!(word(&open, Err(())), Err(()));
+        check_eq!(word(&open, Ok(None)), Ok("booked"));
+        check_eq!(word(&delivered, Err(())), Ok("delivered"));
+        check_eq!(word(&closed, Err(())), Ok("collected"));
+        Ok(())
+    }
+
+    /// **B-526**: only an order that was finished has all its work done. One that was canceled or
+    /// failed has done what its work order says, and with that lost nobody knows how much.
+    #[test]
+    fn only_a_finished_order_has_all_its_work_done() -> TestResult {
+        for (how, lost, never_ran) in [
+            (Close::Collected, Some((48, 48)), Some((48, 48))),
+            (Close::Seized, Some((48, 48)), Some((48, 48))),
+            (Close::Cancelled, None, Some((0, 48))),
+            (Close::Failed, None, Some((0, 48))),
+        ] {
+            let c = sample_contract(1, ObjId(7), ObjId(8), Some(how))?;
+            let phase = Phase::of(&c, Err(()), || Err(())).map_err(|()| "a phase")?;
+            check_eq!(phase.progress(&c, Err(())), lost);
+            check_eq!(phase.progress(&c, Ok(None)), never_ran);
+        }
+        Ok(())
+    }
+
+    /// **B-526**: storage counts down only for what lies there and pays it: not once the order is
+    /// closed, and not for the house's own.
+    #[test]
+    fn storage_is_told_only_of_an_open_order_of_a_customer() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        for (id, house, closed) in [
+            (1, false, None),
+            (2, true, None),
+            (3, false, Some(Close::Collected)),
+        ] {
+            let mut order = sample_contract(id, alice, ObjId(0), closed)?;
+            (order.house, order.delivered_ic) = (house, Some(1_000));
+            let store = tw.world_mut().module_state_mut::<TacsimStore>();
+            let works = &mut store.ok_or("the store")?.works;
+            works.insert(id, WorksState::Present(Box::new(order)));
+        }
+        let args = json!({ "include_closed": true });
+        let frame = pull(&mut tw, alice, PORT_INDUSTRY_FEED, args).ok_or("the feed answers")?;
+        let list = rows(&frame["orders"])?;
+        check_eq!(list.len(), 3);
+        for row in list {
+            let pays = row["id"] == json!(1);
+            check_eq!(row["storage_grace_remaining_ic_secs"].is_i64(), pays);
+            check_eq!(row["first_storage_charge_ic"].is_i64(), pays);
+        }
         Ok(())
     }
 

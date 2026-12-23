@@ -25,7 +25,7 @@ use crate::in8_mass_scrap::{damage, put, record, settled, title_to, two_titled_h
 use crate::bay_gates::{agree, hints, offered, offers, row};
 
 #[path = "../support/port_sample.rs"]
-mod port_sample;
+pub(crate) mod port_sample;
 
 /// Every facet of `u` with nothing left on it: her armor gone, and her structure whole.
 fn bare(u: &TacticalUnit) -> Vec<UnitMutationOp> {
