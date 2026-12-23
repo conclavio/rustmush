@@ -16,7 +16,7 @@ to obey. A test holds the keys and the kinds of value in each file to the frame 
 today, so write a decoder against them. It is `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
-What that captain has none of, or did not ask for, is in eight more files, each with only the sections
+What that captain has none of, or did not ask for, is in nine more files, each with only the sections
 it is about:
 
 | File | Shows |
@@ -24,6 +24,7 @@ it is about:
 | `port_industry_bay.json` | A ship in the bay with work under way and loose material aboard, and an order to collect |
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
+| `port_fleet_captives.json` | Four captives: two aboard the ship of the captain who reads it, in port, and two aboard one that is in none, of whom one cannot be let go there |
 | `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, and a field operation |
 | `port_operations_salvage.json` | A hull under tow in space, with a salvage claim filed on her |
 | `port_operations_ticket.json` | One ticket by its `ticket_id`, with its thread in `comments` |
@@ -42,8 +43,8 @@ Some objects have a `kind`, and other keys for each one. These kinds are in no s
 | | `carrier` | `hull_id`, `hull_name` |
 | | `stranded` | `unit_id`, `unit_name`, `site`, `port_name` |
 | | `port` | `port`, `venue`, `port_name` |
-| | `captured` | `carrier_id`, `captor_id`, `since_ic`, `extract_from_ic` |
-| `crew_status.hold` | `captured` | `carrier_id` |
+| | `captured` | `carrier_id`, `carrier_name`, `captor_id`, `captor_name`, `since_ic`, `extract_from_ic` |
+| `crew_status.hold` | `captured` | `carrier_id`, `carrier_name` |
 | | `pickup` | none |
 | A `job` in the bay | `rebuild` | `section` |
 | | `mend`, `unjam` | `component` |
@@ -83,7 +84,7 @@ before it](#scenes) is about two keys of `scenes`. The others are not covered he
 | --- | --- |
 | `port.industry` | `facilities`, `recipes`, `orders`, `bay` |
 | `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `market_history`, `order_depth` |
-| `port.fleet` | `hulls`, `passengers`, `crew_status` |
+| `port.fleet` | `hulls`, `passengers`, `captives`, `crew_status` |
 | `port.operations` | `license`, `rigs`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
 | `party` | `parties`, `invitations` |
@@ -132,11 +133,15 @@ which sections changed for this player:
 | `started_utc` | When the server began to count for this player. |
 | `revisions` | How often each section has changed for this player since then, by the feed's name, a slash and the section's. Every section that has changed is in it, not only the new ones. One that is missing has not changed, and its number is 0. |
 
-**Only the sections in this table are counted yet.** It fills up as more come. An answer carries the
-number of each counted section that is in it, as `revisions` in its header.
+**Only the sections in this table are counted yet.** It fills up as more come. An answer of `party` carries
+the number of each counted section that is in it, as `revisions` in its header. The answers of the port
+feeds will carry it too.
 
 | Section | Its number goes up when |
 | --- | --- |
+| `port.fleet/passengers` | A booking of the player's as captain is made, boarded, delivered or canceled, and when its fare is held, paid or given back. That the ship or the captain moved is not told, though `can_board` and `can_cancel` depend on it: ask when `hulls` changes too |
+| `port.fleet/captives` | Somebody is taken captive by the player or held aboard the ship that they command, is hurt or healed there, or is let go, handed over or lifted out. Also when the player is taken captive themselves, or is free again, and when the last crew record that could not be read is replaced. That a captive has asked for extraction is not told. Neither is that the ship docked, which can change `released_to`, nor that the player commands another ship now, or none, which changes who is in the list: ask when `hulls` changes too, and when `commanded_hull_id` is not the one that you hold |
+| `port.fleet/crew_status` | Anything in the player's own record is written: hurt, stranded, held, under treatment, on the way to a port, fit again. Which carrier an open field has them aboard is told when the field settles |
 | `party/parties` | A party that the player is in changes in any way, or they join, leave or lose one |
 | `party/invitations` | An invitation of theirs comes or goes, its party gets another leader, or it fills up. Also when they join or leave a party, because that can change what they may accept |
 
@@ -229,8 +234,19 @@ not refuse there. They edit or launch that other ship, so send none for this row
 - **`can_board`, `can_cancel`** in the same row, with `board_blocked_text` and `cancel_blocked_text`:
   whether `+passage/board` and `+passage/cancel` are open. Whether the traveler finds a way to the berth and
   a free bunk is checked later.
+- **`crew_status`** is the player's own record and nobody else's. Somebody whom no field ever touched has
+  none: they are `"fit"`, and `at_ic` and `location` are null. When `record_unreadable` is true nobody
+  knows, so `condition` is null and is not "fit".
 - **`can_extract`** in `crew_status`: whether `+sortie/extract` is open. For a captive it opens at
   `extract_from_ic` of the `location`.
+- **`waiting_for_bed`** of a `treatment`: every bed in the port's medical room is taken, so `due_ic` is that
+  of the full time. It comes nearer when a bed is free. In a port without a medical room it is false.
+- **`captives`** are the people whom the player took, and those held aboard the ship that they command,
+  whoever took them. Nobody else reads of them. It is null for a player who is held themselves or waits
+  for a pickup, because `+ship/captives` refuses them.
+- **`can_release`** of a captive: whether `+ship/release <person_id>` lets them go now. `released_to` is where
+  that leaves them, with a `kind` as in `crew_status.location`: `"port"`, set down in its arrivals, or
+  `"carrier"`, where they stand, aboard the ship.
 - **A captive** still sees the ships that are theirs, and none that they only had a station on.
 
 ## Rigs and salvage
@@ -378,12 +394,12 @@ several.
 
 Three places need a rule of their own:
 
-- **A list can carry the flag**: `orders` in `port.industry`, `hulls`, `passengers`, `rigs`, `claims`,
+- **A list can carry the flag**: `orders` in `port.industry`, `hulls`, `passengers`, `captives`, `rigs`, `claims`,
   `known_salvage`, `custody`, `open_fields` and `active_fields`. When it is true, `total` is null
   and rows may be missing, so do not say how many there are. The rows that were sent are good. With
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
   be booked by somebody else.
-  In `active_fields`, `open_fields`, `claims`, `salvage` and `passengers` nobody can tell whose the missing row is,
+  In `active_fields`, `open_fields`, `claims`, `salvage`, `passengers` and `captives` nobody can tell whose the missing row is,
   so every player gets the flag, and it does not mean that the row is theirs. While the server
   holds its records of space for repair, `custody` alone is marked, because the hulls under tow are
   missing. With `passengers` no row is sent then, because one booking that cannot be read makes the
@@ -412,7 +428,6 @@ starts and logs each one, or can no longer tell whose they are:
 
 - `port.industry`: a facility, and an order whose contract no longer says who booked it.
 - `port.finance`: an account, a debt, a contract, a price series, and an offer in `order_depth`.
-- `port.fleet`: the crew record behind `crew_status`, which is then null.
 - `port.operations`: a rig lease that no longer names its pilot, and a ticket.
 - `port.network`: a faction, a membership, a stance, who holds a region, a relay link, and an order or
   report.
@@ -597,6 +612,7 @@ cap is cut only when the frame is too large.
 | `steps` of a sailing plan | none | Still to do before finished, then queue order. `position` is the place in the queue, from 1 |
 | `recent_log` of a sailing plan or a rig | 8 | Newest line first |
 | `passengers` | 32 | Live before finished, newest |
+| `captives` | none | By the person's number |
 | `port.operations` `rigs` | 16 | Running or owned, forfeit, returned; then bay slot; then newest |
 | `claims` | 64 | Standing or under paper before run out, own, then by site and block |
 | `known_salvage`, `open_fields`, `active_fields` | none | By site |

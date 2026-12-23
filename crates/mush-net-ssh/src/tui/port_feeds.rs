@@ -975,10 +975,11 @@ mod tests {
     #[test]
     fn what_is_not_for_the_player_is_not_here() {
         let mut server = RecordedServer::new();
-        // This captain is on nobody's crew: the server sends null.
-        show(&mut server, "desk", "port.fleet", &["crew_status"]);
+        // Somebody who is held reads no list of captives: the server sends null.
+        server.frames.get_mut("port.fleet").unwrap()["captives"] = Value::Null;
+        show(&mut server, "desk", "port.fleet", &["captives"]);
         server.pass(ANSWERED);
-        let nobody = view(&server, "port.fleet", "crew_status");
+        let nobody = view(&server, "port.fleet", "captives");
         assert_eq!(*nobody, SectionView::NotHere);
         assert_eq!(drawn(nobody), ["There is nothing here for you."]);
 

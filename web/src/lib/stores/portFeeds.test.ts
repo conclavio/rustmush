@@ -452,17 +452,18 @@ describe("a window", () => {
   });
 
   it("shows a refusal, and keeps the list that it has beside it", async () => {
+    // Somebody who is held reads no list of captives: the server sends null.
+    server.frames["port.fleet"]!["captives"] = null;
     server.refusal = "You're doing that too fast.";
-    open(["hulls", "crew_status"]);
+    open(["hulls", "captives"]);
     await pass(ANSWERED_MS);
     expect(read("hulls").textContent).toContain(server.refusal);
     expect(list("hulls")).toBeNull();
 
     server.refusal = null;
-    server.app.portFeeds.refresh("port.fleet", ["hulls", "crew_status"]);
+    server.app.portFeeds.refresh("port.fleet", ["hulls", "captives"]);
     await pass(ANSWERED_MS);
-    // This captain is on nobody's crew: the server sends null.
-    expect(read("crew_status").textContent).toContain("nothing here for you");
+    expect(read("captives").textContent).toContain("nothing here for you");
     const filled = list("hulls");
     expect(filled).not.toBeNull();
 

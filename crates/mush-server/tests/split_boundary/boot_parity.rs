@@ -741,6 +741,7 @@ async fn the_party_feed_answers_by_the_rules_of_the_port_feeds() {
                 "aboard_docked_port_name",
                 "active_hull_id",
                 "commanded_hull_id",
+                "hull_refused_text",
             ];
             let keys = shared(&ours, sections, &party_only);
             assert_eq!(keys, shared(&theirs, port_sections, &port_only), "{what}");
