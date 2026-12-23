@@ -70,7 +70,7 @@ import {
   SequentialBatchDispatcher,
   startDeskList,
   type MarketHistorySource,
-} from "../tacsim/economy";
+} from "../tacsim/economyLines";
 import {
   mergeSimHistoryReplays,
   parseSimHistoryMatchLines,

@@ -120,7 +120,7 @@
     type SpaceManeuver,
     type SpaceSubsystemDamageItem,
   } from "$lib/tacsim/space-fire";
-  import { parseAccountStandingLines } from "$lib/tacsim/economy";
+  import { parseAccountStandingLines } from "$lib/tacsim/economyLines";
   import {
     bulletinSaleValueMinor,
     classifyFlipBurnPhase,

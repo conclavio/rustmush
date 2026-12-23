@@ -1687,7 +1687,8 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
     /// ([`check_query_flood`](SessionManager::check_query_flood)): a widget
     /// cannot spam the world task past the throttle, and does not use up what
     /// the player may type. A throttled or unattached query is dropped silently
-    /// (the widget simply keeps its last data).
+    /// (the widget simply keeps its last data), but a throttled one with a
+    /// number of its own is refused: somebody waits for the answer to it.
     ///
     /// The engine answers with an [`OutputEvent::Reply`] addressed to `conn`
     /// only, wrapping the query handler's event; permissions are evaluated as
@@ -1770,6 +1771,12 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
         // the query flood bucket, so that `flood_exempt` (mail compose,
         // chargen) can never be abused to flood queries (HIGH-2).
         if self.sessions.check_query_flood(conn_id) == FloodVerdict::Throttled {
+            // A page of history has a number too, and its reader waits for the page alone.
+            if id != 0 && name != "narrative.backlog" {
+                let line = RichText::tag("error", "You're doing that too fast.");
+                let event = Box::new(OutputEvent::Sys(line));
+                send_event_to_conn(&self.sessions, conn_id, OutputEvent::Reply { id, event });
+            }
             return;
         }
         if name == "narrative.backlog" {
@@ -2201,7 +2208,7 @@ mod projection_tests {
             Arc::clone(&guard),
         );
 
-        let (tx, _rx) = tokio::sync::mpsc::channel(32);
+        let (tx, mut rx) = tokio::sync::mpsc::channel(32);
         let caps = ClientCaps {
             kind: ClientKind::Web,
             color: ColorDepth::TrueColor,
@@ -2301,6 +2308,26 @@ mod projection_tests {
             3,
             "flood-exempt must not bypass query flood control"
         );
+        // It has a number, so somebody waits for it and is told. A query without one, and a page
+        // of history, are dropped without a word.
+        for (id, name) in [(0, "who"), (20, "narrative.backlog")] {
+            bridge
+                .query(1, id, SmolStr::new(name), serde_json::json!({}))
+                .await;
+        }
+        let mut replies = Vec::new();
+        while let Ok(envelope) = rx.try_recv() {
+            if let OutputEvent::Reply { id, event } = &envelope.event {
+                replies.push((*id, event.clone()));
+            }
+        }
+        let [(19, refusal)] = replies.as_slice() else {
+            panic!("{replies:?}");
+        };
+        let OutputEvent::Sys(line) = &**refusal else {
+            panic!("{refusal:?}");
+        };
+        assert_eq!(line.to_plain_text(), "You're doing that too fast.");
 
         // 5. Per-/64 registration throttle in GameBridge::create_account.
         for i in 1..=mush_config::ipguard::MAX_REGISTERS_PER_WINDOW {

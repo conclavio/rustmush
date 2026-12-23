@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { GameApp } from "$lib/game.svelte";
 import { buildLockerEconomicsAdvisor } from "$lib/tacsim/economy";
-import { decodePortTradeFeed, emptyPortTradeSnapshot, LOCKER_UNREAD } from "$lib/tacsim/trade";
+import { decodePortTradeFeed, emptyPortTradeSnapshot, LOCKER_UNREAD } from "$lib/tacsim/tradePlans";
 
 type Json = Record<string, unknown>;
 
