@@ -6214,6 +6214,17 @@ async fn port_network_says_when_a_link_does_not_serve_the_reader() {
         &format!("+relay/access independent/{bob}=discover,use"),
     );
     let link = |rig: &mut Rig, who, id| network_pair(&network_relays(rig, who), id).unwrap();
+    // The links that a letter of Bob's to Luna takes.
+    let taken = |rig: &mut Rig| -> Vec<String> {
+        let said = rig.run(bob, &format!("@mail/quick {GOD}=berth/paid"));
+        assert!(said.contains("queued for IC transit"), "{said}");
+        let letter = rig.mail().next_id() - 1;
+        rig.mail_tick();
+        let route = rig.mail_route(letter, GOD, false).unwrap();
+        let legs = &route.transit().unwrap().legs;
+        let links = legs.iter().filter_map(|leg| leg.pair.as_ref());
+        links.map(|pair| pair.to_string()).collect()
+    };
     let full = link(&mut rig, bob, "luna_ceres");
     assert_eq!(full["service"], "served", "{full}");
     assert_eq!(full["service_class"], "priority", "{full}");
@@ -6259,18 +6270,24 @@ async fn port_network_says_when_a_link_does_not_serve_the_reader() {
         assert_eq!(row["service"], service, "{row}");
         assert_eq!(row["service_class"].is_null(), !serves, "{row}");
     }
-    let router = |id| {
-        let ends = (bob, bob);
-        mush_propagation::service::allowed(rig.tw.world(), &cid(id), ends)
-    };
-    assert!(!router("luna_ceres"));
-    assert!(router("independent"));
+    // What he sends takes the one that serves him, none once he may no longer use that, and the
+    // public one again when it serves him.
+    assert_eq!(taken(&mut rig), ["independent"]);
+    let line = format!("+relay/access independent/{bob}=discover");
+    assert!(rig.run(GOD, &line).contains("policy recorded"));
+    let row = link(&mut rig, bob, "independent");
+    assert_eq!(row["can_use"], false, "{row}");
+    assert_eq!(taken(&mut rig), Vec::<String>::new());
     // It is Bob's service and nobody else is told of it.
     let hand = rig.tw.spawn_player("OtherHand");
     let seen = network_relays(&mut rig, hand);
     let row = network_pair(&seen, "luna_ceres").unwrap();
     assert_eq!(row["can_use"], true, "{row}");
     assert!(!seen.to_string().contains("unpaid"), "{seen}");
+    policy(&mut rig, "served");
+    let row = link(&mut rig, bob, "luna_ceres");
+    assert_eq!(row["can_use"], true, "{row}");
+    assert_eq!(taken(&mut rig), ["luna_ceres"]);
 }
 /// B-521: once the right to speak for the chosen organization is gone, every send is refused until
 /// the reader chooses again, and the feed says so with the line of the refusal.

@@ -540,6 +540,7 @@ const HULLS: &str = "src/port_fleet_feed/hulls.rs";
 const WORKS: &str = "tests/domain_economy/in3_order_contract.rs";
 const WHICH_SHIP: &str = "the_feed_says_which_ship_the_commands_take_and_why_not";
 const MOTHBALLED: &str = "ex9_the_running_cost_follows_the_work_and_an_insolvent_house_mothballs";
+const HOUSE_HULL: &str = "co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out";
 const FARES: &str = "the_feed_tells_a_fare_that_is_held_from_one_that_is_paid";
 const A_CAPTIVE: &str = "a_captive_keeps_their_own_ships_and_is_told_when_they_may_leave";
 const A_COLLEAGUE: &str = "b484_a_colleague_is_told_what_they_may_do_with_an_order";
@@ -584,10 +585,7 @@ const GATES: [(&str, Held); 25] = [
     ("port.fleet/hulls/can_undock", By(PASSENGERS, WHICH_SHIP)),
     (
         "port.fleet/hulls/may_trade_hold",
-        By(
-            HULLS,
-            "a_pilot_without_office_is_told_that_the_ship_does_not_read",
-        ),
+        By("tests/domain_economy/co9_house_hulls.rs", HOUSE_HULL),
     ),
     (
         "port.fleet/hulls/berth_arrears/debts/can_pay",
