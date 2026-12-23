@@ -673,10 +673,12 @@ fn collect_site_entries(
 }
 
 /// What the sites' records hold for the reader. One record that does not read marks all three
-/// lists: any of them may be missing rows, and nobody knows which.
+/// lists: any of them may be missing rows, and nobody knows which. The hulls under tow in space are
+/// in the space state, so `custody` is marked too while that is held for repair.
 fn build_salvage_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
+    store: &TacsimStore,
     actor: ObjId,
     sites: &[CanonicalId],
     site_filter: Option<&str>,
@@ -702,9 +704,10 @@ fn build_salvage_json(
         collect_site_record_views(w, actor, site_id, rec, &mut known_out, &mut promoted_out);
     }
 
+    let custody = build_custody_list(ctx, w, actor, site_filter);
     json!({
         "known_salvage": marked(capped(known_out, NO_CAP, |row| row), unreadable),
-        "custody": marked(build_custody_list(ctx, w, actor, site_filter), unreadable),
+        "custody": marked(custody, unreadable || store.is_space_state_held()),
         "promoted_sites": marked(capped(promoted_out, NO_CAP, |row| row), unreadable),
     })
 }
@@ -947,7 +950,7 @@ fn build_port_operations_frame(
         build_claims_json(ctx, w, actor, now_ic, &sites, own_only, lapsed)
     });
     frame.section("salvage", || {
-        build_salvage_json(ctx, w, actor, &sites, params.site.as_deref())
+        build_salvage_json(ctx, w, store, actor, &sites, params.site.as_deref())
     });
     frame.section("active_fields", || build_active_fields_json(ctx, w, actor));
     frame.section("jobs", || {
@@ -1478,6 +1481,34 @@ mod tests {
                 check_eq!((name, rows(list)?.len()), (name, 0));
                 check_eq!((name, &list["record_unreadable"]), (name, &json!(dark)));
                 check_eq!((name, &list["total"]), (name, &total));
+            }
+        }
+        Ok(())
+    }
+
+    /// The hulls under tow in space are in the space state. When a document of it does not read, all
+    /// of it is held for repair and no such row is found, so `custody` says that rows may be missing.
+    #[test]
+    fn a_space_state_held_for_repair_marks_the_custody_list_alone() -> TestResult {
+        use crate::space::{load_space_kv_entry, space_custody_key};
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        for (held, total) in [(false, json!(0)), (true, Value::Null)] {
+            if held {
+                let store = tw.world_mut().module_state_mut::<TacsimStore>();
+                let key = space_custody_key(mush_sim::DomainId(1));
+                load_space_kv_entry(store.ok_or("the store")?, &key, &json!({ "format": 999 }));
+            }
+            let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
+            let salvage = &frame["salvage"];
+            check_eq!(salvage["custody"]["record_unreadable"], json!(held));
+            check_eq!(salvage["custody"]["total"], total);
+            for name in ["known_salvage", "promoted_sites"] {
+                check_eq!(
+                    (name, &salvage[name]["record_unreadable"]),
+                    (name, &json!(false))
+                );
             }
         }
         Ok(())
