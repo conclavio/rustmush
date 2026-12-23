@@ -523,6 +523,10 @@ of one faction what `+faction` tells them. In `mush-scenes`, a participant reads
 **Built, with these differences:**
 - `can_acknowledge` has `acknowledge_blocked_text` beside it, by rule 1 of §3. The gate asks the allowance for
   acknowledgements too. It cannot know whether a link on the way is full, because the way is chosen when it is sent.
+- The table test of rule 3 in §3 is not on this branch, so the gate has no row yet. The test
+  `what_a_reader_can_acknowledge_is_what_the_command_takes` in `T/port_network_feed/envelopes.rs` holds it to
+  `+orders/ack`. The merge with the units that built the table owes it the row
+  `port.network/envelopes/can_acknowledge`, which names that test. Without the row the table test fails.
 - `tariff` says too whether anything can be bought (`is_on_sale`). The board prints that in the line above the prices,
   and the web shows both lines as one.
 - The members, the voices and the pools are null in the list of all factions, and so are the receipts. Staff read no
