@@ -5,6 +5,7 @@ using NUnit.Framework;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.UI;
+using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
@@ -153,6 +154,20 @@ namespace TacSim.Tests
             Assert.IsTrue(Marked(stickney, "room.p05_harbourmaster"));
             Assert.IsTrue(Shows("[Q] Sailing & Route Plan"));
             Assert.IsFalse(Marked(ceres, "room.c14_dockmaster"));
+            Assert.IsTrue(Shows("Sailing & Route Plan"));
+
+            // Dov's quest names only the way home. The captain sails out for the fittings first.
+            hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(
+                "tacsim.quests.first_steps/quest.dov_fittings", "A small useful cargo",
+                "Complete a Stickney-to-Ceres fittings trade",
+                "At Stickney, use +market/list to find crated fittings (industrial_parts), then +market/quote <listing>=1. " +
+                "+ship/plan ceres checks the voyage. At Ceres, sell at least one tonne with +market/sell <listing>=1.")));
+            Assert.IsTrue(Marked(ceres, "room.c14_dockmaster"));
+            Assert.IsTrue(Shows("[Q] Sailing & Route Plan"));
+            coord.TradeState.CargoLots.Add(new HoldCargoLot { GoodId = "industrial_parts", Quantity = 1 });
+            // With the fittings aboard they sell at the chandlery, and do not sail.
+            Assert.IsTrue(Marked(ceres, "room.c08_chandlery"));
+            hud.RefreshContextualQuickActions("room.c14_dockmaster", isSeatedAtHelm: false);
             Assert.IsTrue(Shows("Sailing & Route Plan"));
         }
 
