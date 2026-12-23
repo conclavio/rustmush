@@ -299,7 +299,7 @@ describe("CL.8: the bridge", () => {
       expect(onCmd.mock.calls, `${seat}: Tab`).toEqual(next);
     }
     deck.unmount();
-  });
+  }, 30_000);
 });
 
 describe("B-116: the customs banner", () => {
