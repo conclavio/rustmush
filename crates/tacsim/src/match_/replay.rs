@@ -67,7 +67,9 @@ use crate::match_::cockpit::{
     range_m_rounded, spot_markers, terrain_rows,
 };
 use crate::match_::lobby;
-use crate::match_::record::{HISTORY_DEPTH, MatchOutcome, duration_words, outcome_words};
+use crate::match_::record::{
+    HISTORY_DEPTH, HistoryRow, MatchOutcome, duration_words, outcome_words,
+};
 
 // ---------------------------------------------------------------------------
 // The constants
@@ -1578,22 +1580,18 @@ pub struct ReplayCursor {
 ///
 /// A read, then a write: the replay's `arena` and `arena_digest` are read off
 /// the book and the borrow released; a ground the book already holds under that
-/// digest is the answer; a digest already known not to match is `None`;
-/// otherwise [`crate::match_::definition_for`] builds the arena **once** —
-/// every terrain cell and J.2's horizon index, on the world task — and the
-/// ground is kept only when its own digest equals the replay's (inserted under
-/// it), else the digest is remembered in the mismatch set and every later call
-/// answers `None` without building. Called by [`request`], which has the world
-/// mutably; the queries only read.
+/// digest is the answer; otherwise [`crate::match_::definition_for`] builds the
+/// arena **once** — every terrain cell and J.2's horizon index, on the world
+/// task — and the ground is kept only when its own digest equals the replay's
+/// (inserted under it), else the digest is remembered in the mismatch set and
+/// [`replay_gate`] refuses every later ask before it gets here. Called by
+/// [`request`], which has the world mutably; the queries only read.
 pub(crate) fn ground_for(ctx: &mut Ctx<'_>, match_id: MatchId) -> Option<Arc<ArenaDefinition>> {
     let (arena, digest) = {
         let book = ctx.w.module_state::<MatchBook>()?;
         let replay = book.replays.get(&match_id)?;
         if let Some(ground) = book.grounds.get(&replay.arena_digest) {
             return Some(Arc::clone(ground));
-        }
-        if book.ground_mismatch.contains(&replay.arena_digest) {
-            return None;
         }
         (replay.arena.clone(), replay.arena_digest.clone())
     };
@@ -1719,53 +1717,73 @@ pub fn request(ctx: &mut Ctx<'_>, word: &str) -> Result<(), CmdError> {
     }
 }
 
+/// The remembered match `id` and the replay the ring holds of it, or the line that
+/// says why there is none to watch.
+fn kept(book: &MatchBook, id: MatchId) -> Result<(&HistoryRow, &Arc<Replay>), String> {
+    if book
+        .get(id)
+        .is_some_and(|record| !record.state.is_terminal())
+    {
+        return Err(still_running(id));
+    }
+    let row = book.remembered(id).ok_or_else(|| not_remembered(id))?;
+    if row.reason == "restart" {
+        return Err(restarted(id));
+    }
+    let replay = book.replays.get(&id).filter(|_| row.replay);
+    Ok((row, replay.ok_or_else(|| before_replays(id))?))
+}
+
+/// **Whether `SIM REPLAY` shows `actor` the match `id`**, and its row and replay if
+/// so: the command's own checks up to the ground, which `port.trade` asks too.
+///
+/// A ground that nobody has asked for since the boot is not known yet, and only the
+/// command can build it. So a pass can still end in [`foreign_ground`]; from then on
+/// it is known, and refused here.
+///
+/// # Errors
+///
+/// The refusal, as the line the player sees.
+pub(crate) fn replay_gate(
+    w: &World,
+    actor: ObjId,
+    id: MatchId,
+) -> Result<(&HistoryRow, &Arc<Replay>), String> {
+    // **16b cut I.4**: a watcher is refused first: one picture at a time, and the
+    // watch is the one they asked for last.
+    if let Some(watched) = crate::arena_bridge::watching(w, actor) {
+        return Err(format!(
+            "You are watching match {}; @arena/watch off first.",
+            watched.0
+        ));
+    }
+    let book = w
+        .module_state::<MatchBook>()
+        .ok_or_else(|| not_remembered(id))?;
+    let (row, replay) = kept(book, id)?;
+    let digest = &replay.arena_digest;
+    if book.ground_mismatch.contains(digest) && !book.grounds.contains_key(digest) {
+        return Err(foreign_ground(id));
+    }
+    Ok((row, replay))
+}
+
 /// [`request`]'s body: every check, then the reply and the cursor.
 fn answer(ctx: &mut Ctx<'_>, word: &str) -> Result<(), Refused> {
     let actor = ctx.actor;
     let ask = parse_ask(word).ok_or_else(|| Refused::dropping(REPLAY_USAGE))?;
     let id = ask.match_id;
-    // **16b cut I.4**: a watcher is refused, first after the usage line: one
-    // picture at a time, and the watch is the one they asked for last.
-    if let Some(watched) = crate::arena_bridge::watching(ctx.w, actor) {
-        return Err(Refused::dropping(format!(
-            "You are watching match {}; @arena/watch off first.",
-            watched.0
-        )));
-    }
-    let (replay, cursor, own_callsign) = {
-        let book = ctx
-            .w
-            .module_state::<MatchBook>()
-            .ok_or_else(|| Refused::dropping(not_remembered(id)))?;
-        if book
-            .get(id)
-            .is_some_and(|record| !record.state.is_terminal())
-        {
-            return Err(Refused::dropping(still_running(id)));
-        }
-        let row = book
-            .remembered(id)
-            .ok_or_else(|| Refused::dropping(not_remembered(id)))?;
-        if row.reason == "restart" {
-            return Err(Refused::dropping(restarted(id)));
-        }
-        let replay = book
-            .replays
-            .get(&id)
-            .filter(|_| row.replay)
-            .cloned()
-            .ok_or_else(|| Refused::dropping(before_replays(id)))?;
-        let own = row
-            .pilot_unit(actor)
-            .map(|flown| flown.callsign.clone())
-            .filter(|callsign| !callsign.is_empty());
-        let cursor = book
-            .replay_cursors
-            .get(&actor)
-            .copied()
-            .filter(|cursor| cursor.match_id == id);
-        (replay, cursor, own)
-    };
+    let (row, replay) = replay_gate(ctx.w, actor, id).map_err(Refused::dropping)?;
+    let replay = Arc::clone(replay);
+    let own_callsign = row
+        .pilot_unit(actor)
+        .map(|flown| flown.callsign.clone())
+        .filter(|callsign| !callsign.is_empty());
+    let cursor = ctx
+        .w
+        .module_state::<MatchBook>()
+        .and_then(|book| book.replay_cursor(actor))
+        .filter(|cursor| cursor.match_id == id);
     let ground = ground_for(ctx, id).ok_or_else(|| Refused::dropping(foreign_ground(id)))?;
     let named = match ask.callsign.as_deref() {
         Some(word) => Some(replay.roster_index(word).ok_or_else(|| {
@@ -1864,21 +1882,9 @@ pub fn replay_answer(w: &World, actor: ObjId) -> serde_json::Value {
     let Some(cursor) = book.replay_cursors.get(&actor) else {
         return unavailable(NO_REPLAY_OPEN.to_owned());
     };
-    let id = cursor.match_id;
-    if book
-        .get(id)
-        .is_some_and(|record| !record.state.is_terminal())
-    {
-        return unavailable(still_running(id));
-    }
-    let Some(row) = book.remembered(id) else {
-        return unavailable(not_remembered(id));
-    };
-    if row.reason == "restart" {
-        return unavailable(restarted(id));
-    }
-    let Some(replay) = book.replays.get(&id).filter(|_| row.replay) else {
-        return unavailable(before_replays(id));
+    let replay = match kept(book, cursor.match_id) {
+        Ok((_, replay)) => replay,
+        Err(refusal) => return unavailable(refusal),
     };
     let mut answer = replay.to_document();
     if let Some(object) = answer.as_object_mut() {
