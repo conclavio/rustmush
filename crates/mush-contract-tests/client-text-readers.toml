@@ -370,7 +370,7 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "the drawer's log" = { functions = ["observe_sys"], units = ["CL.37", "round 2"] }
 
 [readers."crates/mush-net-ssh/src/tui/world_desk.rs"]
-"the panes of the World desk, and its counters" = { functions = ["observe_sys_line"], units = ["CL.30", "CL.40", "round 2"] }
+"the panes of the World desk" = { functions = ["observe_sys_line"], units = ["CL.40", "round 2"] }
 
 [readers."crates/mush-net-ssh/src/tui/squad_desk.rs"]
 "the panes of the Squad desk" = { functions = ["observe_sys_line"], units = ["CL.38a", "CL.40", "round 2"] }
@@ -384,10 +384,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "which lines the log always shows" = { functions = ["should_always_show_sys_in_scrollback"], units = ["CL.41"] }
 
 [hidden."crates/mush-net-ssh/src/tui/chat_offers.rs"]
-"CL.30" = [
-  "@facility/list", "+muster", "+sortie/active", "+sortie/operation", "+sortie/plan", "+sortie/plans",
-  "+sortie/preflight",
-]
 "CL.31" = ["+credit", "+debts", "+locker", "+market/depth", "+market/history", "+market/list", "+market/mine", "+market/orders"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
 "CL.35" = ["+bay"]
@@ -399,9 +395,8 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "CL.38b" = ["+claim/list", "+registry", "+sortie/condition"]
 "CL.39" = ["+coop/statement", "+license"]
 "CL.40" = [
-  "+chronicle", "+chronicle/archive", "+clocks", "+faction", "+factions", "+hull/box", "+intel", "+job", "+jobs",
-  "+law", "+notes", "+npc/lore", "+npc/relationship", "+orders", "+recap", "+recap/archive", "+record", "+relay",
-  "+relay/outbox", "+relay/purchases", "+relay/receipts", "+scene", "+standing", "+territory", "+timestop/who",
+  "+faction", "+factions", "+intel", "+job", "+jobs", "+orders", "+relay", "+scene", "+standing", "+territory",
+  "+timestop/who",
 ]
 "CL.41" = ["+avatar"]
 "round 2" = [
