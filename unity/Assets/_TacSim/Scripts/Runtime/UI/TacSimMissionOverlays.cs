@@ -7927,7 +7927,7 @@ namespace TacSim.UI
             if (_arenaLobbyTournamentText == null) return;
             if (_arena == null || _arena.TournamentDrills == null || _arena.TournamentDrills.Count == 0)
             {
-                _arenaLobbyTournamentText.text = "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> Click any drill button above to launch a deterministic solo run — verified ledger digests rank across all ships.";
+                _arenaLobbyTournamentText.text = "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> A drill is a deterministic solo run — verified ledger digests rank across all ships.";
                 return;
             }
 
@@ -8005,8 +8005,8 @@ namespace TacSim.UI
                     if (filtered.Count == 0)
                     {
                         string emptyMsg = _selectedTournamentScope == TournamentBoardScope.All
-                            ? "No verified runs recorded yet. Launch this drill above to post the first cryptographic digest!"
-                            : $"No verified runs matching {scopeLabel} yet. Switch scope or launch this drill above!";
+                            ? "No verified runs recorded yet." + (_arena.IsShipSimBay ? " Launch this drill above to post the first cryptographic digest!" : string.Empty)
+                            : $"No verified runs matching {scopeLabel} yet. Switch scope{(_arena.IsShipSimBay ? " or launch this drill above" : string.Empty)}!";
                         sb.Append($"\n<color=#88AABB>{emptyMsg}</color>");
                     }
                     else
@@ -8256,7 +8256,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    _arenaLobbyRelayText.text = "OOC Simulator Center terminal — full 6v6 arenas & Co-op Async Tournament Leaderboard.";
+                    _arenaLobbyRelayText.text = "OOC Simulator Center terminal — full 6v6 arenas & tournament board. Drills launch from the simulator bay in your ship's Engineering.";
                 }
             }
             bool matchRunning = string.Equals(_arena.LiveLobbyMatchState, "running", StringComparison.OrdinalIgnoreCase);

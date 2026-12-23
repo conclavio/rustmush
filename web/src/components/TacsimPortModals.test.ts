@@ -3514,6 +3514,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Launch Next: Hold the Crossing" }));
     expect(focusComposer).toHaveBeenCalledWith("SIM DRILL ford_hold");
     rs.unmount();
+
+    // 5. In the simulator center the sheet keeps the medals and offers no drill (B-471)
+    const sim = (app.tacsim.trade as unknown as { simulator: object }).simulator;
+    (app.tacsim.trade as unknown as { simulator: unknown }).simulator = { ...sim, isShipSim: false };
+    const rsCenter = render(SheetPanel, { props: { app: sheetApp } });
+    expect(screen.getByLabelText("sheet simulator honors").textContent).toContain("2/3 Cleared");
+    expect(screen.queryByRole("button", { name: /^Launch Next:/ })).toBeNull();
+    rsCenter.unmount();
   });
 
   it("Wave 216: filters Async Tournament Leaderboard by scope (ALL HULLS / THIS HULL / MY BEST) and displays PAR split-pace delta & #1 gap", async () => {
@@ -5037,6 +5045,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryAllByRole("button", { name: /^(Drill:|Re-fly Drill|Next:|Launch Next:)/ })).toEqual([]);
     expect(screen.getByRole("button", { name: "Leaderboard" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy Receipt" })).toBeTruthy();
+    // The console says where drills are flown, and an empty board does not point at buttons that are not there.
+    expect(screen.getByLabelText("async tournament drills").textContent).toContain(
+      "Drills launch from the simulator bay in your ship's Engineering.",
+    );
+    const board = screen.getByLabelText("async tournament leaderboard");
+    await fireEvent.click(screen.getByRole("tab", { name: "GAUNTLET" }));
+    expect(board.textContent).toContain("No verified runs posted yet.");
+    expect(board.textContent).not.toContain("above");
+    await fireEvent.click(screen.getByRole("button", { name: "THIS HULL" }));
+    expect(board.textContent).toContain("Switch scope.");
     rCenter.unmount();
   });
 

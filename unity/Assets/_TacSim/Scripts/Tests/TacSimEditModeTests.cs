@@ -41722,6 +41722,10 @@ namespace TacSim.Tests
                 cmds.Clear();
                 overlays.LaunchTournamentDrillForTests("gunnery");
                 Assert.IsEmpty(cmds);
+                StringAssert.Contains("Drills launch from the simulator bay in your ship's Engineering", overlays.LobbyRelaySnapshot);
+                overlays.SelectTournamentLeaderboardFilter("gauntlet");
+                StringAssert.Contains("No verified runs recorded yet", overlays.LobbyTournamentSnapshot);
+                StringAssert.DoesNotContain("above", overlays.LobbyTournamentSnapshot);
                 Assert.IsTrue(overlays.IsLobbyModeInteractable);
                 Assert.IsTrue(overlays.IsLobbyQuickPresetInteractable);
             }

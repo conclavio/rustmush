@@ -17787,6 +17787,8 @@
           <button type="button" class="buybtn" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL gauntlet"); } }}>Drill: Gauntlet (1v2)</button>
           <button type="button" class="ghost" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL ford_hold"); } }}>Drill: Hold Ford (2v2)</button>
           <button type="button" class="ghost" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL biped_duel"); } }}>Drill: Biped Duel (1v1)</button>
+          {:else}
+          <span class="muted">Drills launch from the simulator bay in your ship's Engineering.</span>
           {/if}
           <button type="button" class="qchip" onclick={() => onCmd("SIM TOURNAMENT")}>Leaderboard</button>
         </div>
@@ -17894,8 +17896,8 @@
                 {#if filteredDetailRows.length === 0}
                   <p class="muted">
                     {selectedSimTourScope === "all"
-                      ? "No verified runs posted yet. Launch this drill above to post the first cryptographic digest."
-                      : `No verified runs matching ${selectedSimTourScope === "this_hull" ? "This Hull" : "My Best"} yet. Switch scope or launch this drill above.`}
+                      ? `No verified runs posted yet.${isShipSimBay ? " Launch this drill above to post the first cryptographic digest." : ""}`
+                      : `No verified runs matching ${selectedSimTourScope === "this_hull" ? "This Hull" : "My Best"} yet. Switch scope${isShipSimBay ? " or launch this drill above" : ""}.`}
                   </p>
                 {:else}
                   <table class="sim-tour-table">
