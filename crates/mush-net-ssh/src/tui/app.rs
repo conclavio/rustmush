@@ -3800,6 +3800,13 @@ impl TuiApp {
             r.redraw = true;
             self.pixel_moved = true;
         }
+        // A held step ends when the walk loses the keys: the release goes elsewhere.
+        if self.mode == Mode::Input
+            || !self.pixel.is_active()
+            || self.pixel.kind() != PictureKind::StationWalk
+        {
+            self.port_walk.stop_motion();
+        }
         r.extend_submits(self.pixel.take_orders());
         for notice in self.pixel.take_notices() {
             self.push_local_line(&notice);
@@ -22785,6 +22792,41 @@ mod tests {
         app.feed_input(b"0");
         assert!(app.pixel_active());
         assert_eq!(app.scroll_off(), 0);
+    }
+
+    /// B-376: a step held in the station walk ends when the walk loses the keys, for its release
+    /// then goes to the chat line, a window or another screen.
+    #[test]
+    fn a_held_step_ends_when_the_walk_loses_the_keys() {
+        let walking = |app: &TuiApp| {
+            // Later than the last step still counts for: only a held key is left.
+            let later = Instant::now() + std::time::Duration::from_secs(2);
+            app.port_walk.avatar_posture_badge(later) == "Walking"
+        };
+        let esc = &b"\x1b"[..];
+        let ways: [(&[u8], &[&[u8]]); 6] = [
+            (b"\"", &[esc]),
+            (b"\x0b", &[esc, esc]),
+            (b"?", &[esc]),
+            (b"\x1b[24~", &[b"\x1b[24~"]),
+            (b"3", &[b"1", b"\x07"]),
+            (b"\x07", &[b"\x07"]),
+        ];
+        for (away, back) in ways {
+            let mut app = walking_app();
+            let mut r = InputResult::default();
+            app.handle_key(Key::Char('w'), &mut r);
+            app.handle_key(Key::CharRepeat('w'), &mut r);
+            assert!(walking(&app), "held");
+            app.feed_input(away);
+            app.handle_key(Key::CharRelease('w'), &mut r);
+            for keys in back {
+                app.feed_input(keys);
+            }
+            assert!(app.pixel_active() && app.mode() == Mode::Nav, "{away:?}");
+            assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
+            assert!(!walking(&app), "{away:?}");
+        }
     }
 
     /// B-363: the palette names the keys that jump between highlights.
