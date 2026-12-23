@@ -81,18 +81,24 @@ namespace TacSim.Core
             "Crimson", "Arcane", "Cosmic Nova", "Cosmic Nebula", "Cosmic Eclipse", "Cyber Synth"
         };
 
+        // No swatch and no outfit is named for a fleet, a side or a rank: a look tells none of them (Q-53-18).
         public static readonly string[] OutfitNames =
         {
-            "Standard", "Stealth Dark", "Fleet Blue", "Crimson", "Emerald", "Custom Trim"
+            "Standard", "Stealth Dark", "Deep Blue", "Crimson", "Emerald", "Custom Trim"
         };
+
+        /// <summary>The suit color of every outfit but the last, which takes the player's own.</summary>
+        public static readonly string[] OutfitHexes = { "365a82", "242a34", "264c8f", "8f2a36", "2d6448" };
+        private const string PlainTrimHex = "b6cadc";
+        private static readonly string[] SkinHexes = { "e2baa0", "c99676", "8d5b3e" };
 
         public static readonly AvatarColorSwatch[] PrimarySwatches =
         {
-            new AvatarColorSwatch("Fleet Slate", "365a82"),
+            new AvatarColorSwatch("Slate Blue", "365a82"),
             new AvatarColorSwatch("Carbon Black", "222832"),
             new AvatarColorSwatch("Orbital White", "cfd8e3"),
-            new AvatarColorSwatch("Mars Crimson", "9c2b34"),
-            new AvatarColorSwatch("Belt Olive", "3e5e46"),
+            new AvatarColorSwatch("Deep Crimson", "9c2b34"),
+            new AvatarColorSwatch("Moss Green", "3e5e46"),
             new AvatarColorSwatch("Cobalt Core", "26498c"),
             new AvatarColorSwatch("Amethyst", "5d3880"),
             new AvatarColorSwatch("Rust Amber", "9b5b2a")
@@ -345,6 +351,15 @@ namespace TacSim.Core
             }
         }
 
+        /// <summary>The gear that this body can wear. The server saves no other.</summary>
+        private static AvatarGearFlags GearMask(PlayerAvatarPreset archetype)
+        {
+            var mask = AvatarGearFlags.None;
+            foreach (AvatarGearFlags flag in Enum.GetValues(typeof(AvatarGearFlags)))
+                if (GetGearLabel(archetype, flag) != null) mask |= flag;
+            return mask;
+        }
+
         public bool HasGear(AvatarGearFlags flag) => (Gear & flag) != 0;
 
         public void SetGear(AvatarGearFlags flag, bool enabled)
@@ -362,7 +377,7 @@ namespace TacSim.Core
             HairTip = Mathf.Clamp(HairTip, 0, MaxHairTipIndex);
             Eyes = Mathf.Clamp(Eyes, 0, MaxEyeIndex);
             Outfit = Mathf.Clamp(Outfit, 0, MaxOutfitIndex);
-            Gear = (AvatarGearFlags)((int)Gear & MaxGearMask);
+            Gear &= GearMask(Archetype);
             PrimaryHex = SanitizeHex6(PrimaryHex, "365a82");
             AccentHex = SanitizeHex6(AccentHex, "33ddff");
         }
@@ -427,7 +442,19 @@ namespace TacSim.Core
             return HairSwatches[Mathf.Clamp(HairTip - 1, 0, HairSwatches.Length - 1)].Color;
         }
 
-        public Color GetPrimaryColor() => ParseHexColor(PrimaryHex, new Color(0.21f, 0.35f, 0.51f));
+        private bool OwnColors => Outfit >= OutfitHexes.Length;
+        public string SuitHex => OwnColors ? PrimaryHex : OutfitHexes[Outfit];
+        /// <summary>The plates of the suit: pale steel, or the player's own second color with the last outfit.</summary>
+        public string TrimHex => OwnColors ? AccentHex : PlainTrimHex;
+        /// <summary>Astra's second face has circuits on it, and not another tone.</summary>
+        public string SkinHex => SkinHexes[Archetype == PlayerAvatarPreset.StellarGirlAstra ? 0 : Face % SkinHexes.Length];
+        /// <summary>Two of the packs have bangs for their third hairstyle alone.</summary>
+        public bool ShowsBangs => Bangs > 0 && (Hair == 2 ||
+            (Archetype != PlayerAvatarPreset.StellarTrooperFemale && Archetype != PlayerAvatarPreset.CyberpunkStreetFighterFemale));
+
+        public Color GetSuitColor() => ParseHexColor(SuitHex, new Color(0.21f, 0.35f, 0.51f));
+        public Color GetTrimColor() => ParseHexColor(TrimHex, Color.white);
+        public Color GetSkinColor() => ParseHexColor(SkinHex, Color.white);
         public Color GetAccentColor() => ParseHexColor(AccentHex, new Color(0.20f, 0.87f, 1.0f));
 
         public string ToWireSpec()
@@ -448,6 +475,14 @@ namespace TacSim.Core
             return sb.ToString();
         }
 
+        private static bool TryIndex(string raw, int max, out int? index)
+        {
+            bool ok = int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out int value) && value <= max;
+            index = value;
+            return ok;
+        }
+
+        /// <summary>Reads a look by the server's own rules: what it refuses is refused here.</summary>
         public static bool TryParse(string raw, out TacSimAvatarProfile profile)
         {
             profile = null;
@@ -456,7 +491,7 @@ namespace TacSim.Core
             if (trimmed.Length > 160) return false;
 
             string body = trimmed;
-            if (body.StartsWith("v1:", StringComparison.OrdinalIgnoreCase))
+            if (body.StartsWith("v1:", StringComparison.Ordinal))
                 body = body.Substring(3);
             else if (body.IndexOf(':') >= 0)
                 return false;
@@ -483,43 +518,35 @@ namespace TacSim.Core
                         break;
                     case "f":
                     case "face":
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int fVal)) return false;
-                        face = fVal;
+                        if (!TryIndex(val, 5, out face)) return false;
                         break;
                     case "h":
                     case "hair":
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int hVal)) return false;
-                        hair = hVal;
+                        if (!TryIndex(val, 7, out hair)) return false;
                         break;
                     case "b":
                     case "bangs":
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int bVal)) return false;
-                        bangs = bVal;
+                        if (!TryIndex(val, 3, out bangs)) return false;
                         break;
                     case "hc":
                     case "hair_color":
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int hcVal)) return false;
-                        hc = hcVal;
+                        if (!TryIndex(val, MaxHairColorIndex, out hc)) return false;
                         break;
                     case "ht":
                     case "hair_tip":
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int htVal)) return false;
-                        ht = htVal;
+                        if (!TryIndex(val, MaxHairTipIndex, out ht)) return false;
                         break;
                     case "e":
                     case "eyes":
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int eVal)) return false;
-                        eyes = eVal;
+                        if (!TryIndex(val, MaxEyeIndex, out eyes)) return false;
                         break;
                     case "o":
                     case "outfit":
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int oVal)) return false;
-                        outfit = oVal;
+                        if (!TryIndex(val, MaxOutfitIndex, out outfit)) return false;
                         break;
                     case "g":
                     case "gear":
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int gVal)) return false;
-                        gear = gVal;
+                        if (!TryIndex(val, MaxGearMask, out gear)) return false;
                         break;
                     case "p":
                     case "primary":
@@ -537,6 +564,9 @@ namespace TacSim.Core
             }
 
             var resolved = CreateDefault(arch ?? PlayerAvatarPreset.StellarTrooperFemale);
+            if (face > GetMaxFaceIndex(resolved.Archetype) || hair > GetMaxHairIndex(resolved.Archetype) ||
+                bangs > GetMaxBangsIndex(resolved.Archetype))
+                return false;
             if (face.HasValue) resolved.Face = face.Value;
             if (hair.HasValue) resolved.Hair = hair.Value;
             if (bangs.HasValue) resolved.Bangs = bangs.Value;
@@ -544,7 +574,7 @@ namespace TacSim.Core
             if (ht.HasValue) resolved.HairTip = ht.Value;
             if (eyes.HasValue) resolved.Eyes = eyes.Value;
             if (outfit.HasValue) resolved.Outfit = outfit.Value;
-            if (gear.HasValue) resolved.Gear = (AvatarGearFlags)(gear.Value & MaxGearMask);
+            if (gear.HasValue) resolved.Gear = (AvatarGearFlags)gear.Value;
             if (!string.IsNullOrEmpty(pHex)) resolved.PrimaryHex = pHex;
             if (!string.IsNullOrEmpty(xHex)) resolved.AccentHex = xHex;
             resolved.ClampForArchetype();

@@ -45978,6 +45978,7 @@ namespace TacSim.Tests
                 goA.transform.SetParent(rootGo.transform, false);
                 var spawnerA = goA.AddComponent<TacSim.Character.CharacterVisualSpawner>();
                 var profA = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarTrooperMale);
+                profA.Outfit = TacSimAvatarProfile.MaxOutfitIndex; // the one that shows the player's own colors
                 profA.PrimaryHex = "E03030";
                 profA.AccentHex = "00FFEE";
                 spawnerA.BuildAvatarVisual(null, profA);
@@ -45986,12 +45987,13 @@ namespace TacSim.Tests
                 goB.transform.SetParent(rootGo.transform, false);
                 var spawnerB = goB.AddComponent<TacSim.Character.CharacterVisualSpawner>();
                 var profB = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarTrooperMale);
+                profB.Outfit = TacSimAvatarProfile.MaxOutfitIndex;
                 profB.PrimaryHex = "2080F0";
                 profB.AccentHex = "FFAA00";
                 spawnerB.BuildAvatarVisual(null, profB);
 
-                UnityEngine.Color colorA = UrpMaterialFactory.GetOpaque("CustomFallbackSuit", profA.GetPrimaryColor(), 0.48f, 0.35f).GetColor("_BaseColor");
-                UnityEngine.Color colorB = UrpMaterialFactory.GetOpaque("CustomFallbackSuit", profB.GetPrimaryColor(), 0.48f, 0.35f).GetColor("_BaseColor");
+                UnityEngine.Color colorA = UrpMaterialFactory.GetOpaque("CustomFallbackSuit", profA.GetSuitColor(), 0.48f, 0.35f).GetColor("_BaseColor");
+                UnityEngine.Color colorB = UrpMaterialFactory.GetOpaque("CustomFallbackSuit", profB.GetSuitColor(), 0.48f, 0.35f).GetColor("_BaseColor");
                 Assert.Greater(UnityEngine.Mathf.Abs(colorA.r - colorB.r) + UnityEngine.Mathf.Abs(colorA.b - colorB.b), 0.5f,
                     "B-39: Distinct fallback avatar colors must not collide in UrpMaterialFactory cache");
 

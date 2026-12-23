@@ -1142,6 +1142,7 @@ namespace TacSim.Core
                 // Review B-38: Clear stale remote avatars and reset local avatar state on character switch/hello.
                 StationWorld?.ClearRemoteAvatars();
                 ShipInterior?.ClearRemoteAvatars();
+                Hud?.CharacterSheet?.ClearLookParts();
                 _pendingSysQueries.Clear();
                 _mailReadState = MailReadFenceState.Idle;
                 _inRecapStream = false;
@@ -6848,6 +6849,10 @@ namespace TacSim.Core
             string selfId = data.Str("self_id", ActiveAvatarCharacterKey);
             if (!string.IsNullOrEmpty(selfId))
                 _pendingAvatarCharacterKey = selfId;
+
+            // What people read of the player. A change brings the part that changed.
+            if (data.ContainsKey("self_line")) Hud?.CharacterSheet?.SetLookLine(data.Str("self_line", null));
+            if (data.ContainsKey("self_description")) Hud?.CharacterSheet?.SetOwnDescription(data.Str("self_description", null));
 
             if (data.ContainsKey("self_avatar"))
             {
