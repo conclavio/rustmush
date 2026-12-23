@@ -14,9 +14,10 @@ use mush_org::PrincipalId;
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
+use crate::co9_house_hulls::{MARK, laid_up};
 use crate::driving_rig::{
     Rig, board, cid, command, file_and_launch, land_all, load, open_site, pilot, prospector, run,
-    station_room, stocked, sweep, teleport, to_ic,
+    seed_pool, station_room, stocked, sweep, teleport, to_ic,
 };
 use crate::hull_resale_ex2::{self, owner_of_her};
 use crate::in5_production::{fire_landing, mint, storefront};
@@ -681,6 +682,91 @@ fn a_voyage_is_told_to_those_who_read_it() {
     });
     let seen = ("port.trade/berth", vec!["clerk"]);
     assert_eq!(home, [her_own, aboard, seen]);
+}
+
+/// **When one officer of an organization takes its ship, the others are told that she is gone from
+/// their list**: once each, for the sections where they had her. The gallery's roster shows whoever
+/// stands there which ship is theirs, so it changes for them too. When she docks she is everybody's
+/// again. Whoever does not act for the organization is told nothing at any stage.
+#[test]
+fn an_officer_is_told_when_another_takes_the_ship_or_brings_her_back() {
+    let mut rig = stocked();
+    let house = "Meridiani";
+    let _ = run(&mut rig.tw, GOD, &format!("@org/create {house}"));
+    let seed = format!("@tacsim/port seed ceres_port dray {MARK}=org:{house}");
+    let _ = run(&mut rig.tw, GOD, &seed);
+    let record = laid_up(&mut rig);
+    let hull = record.object().expect("the Dray");
+    let hold = mush_economy::VaultId(record.hold.expect("her hold"));
+    for (good, tonnes, lot) in [("propellant", 60, 9_900), ("provisions", 40, 9_901)] {
+        seed_pool(&mut rig, hold, good, tonnes, mush_inventory::LotId(lot));
+    }
+    let gallery = station_room(&rig.tw, "ceres_port", "room.c01_berth_gallery");
+    let away = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    let mut people = Vec::new();
+    for (n, (name, room, office)) in [
+        ("flyer", gallery, true),
+        ("officer", away, true),
+        ("second", gallery, true),
+        ("stranger", gallery, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let who = pilot(&mut rig, name, 11 + i64::try_from(n).expect("small"));
+        teleport(&mut rig.tw, who, room);
+        if office {
+            let line = format!("@org/grant #{}={house} economy.account.post", who.0);
+            let out = run(&mut rig.tw, GOD, &line);
+            assert!(out.contains("Granted "), "{out}");
+        }
+        people.push((name, who));
+    }
+    let flyer = people[0].1;
+    board(&mut rig, flyer);
+    let all = vec!["flyer", "officer", "second"];
+    assert_eq!(readers(&mut rig, &people, hull), all);
+    rig.announces = true;
+
+    let numbers = |rig: &Rig| VOYAGE.map(|section| number(rig, people[1].1, section));
+    let before = numbers(&rig);
+    let mut burn = Vec::new();
+    let cleared = told(&mut rig, &people, &VOYAGE, |rig| {
+        let (out, queued) = command(rig, flyer, "+ship/undock stickney");
+        assert!(out.contains("Clearance filed for "), "{out}");
+        burn = queued;
+    });
+    let hers = [
+        ("port.fleet/hulls", all.clone()),
+        ("port.trade/ship", all.clone()),
+        ("port.trade/berth", vec!["second"]),
+    ];
+    assert_eq!(cleared, hers);
+    assert_eq!(numbers(&rig), [before[0] + 1, before[1] + 1, before[2]]);
+    assert_eq!(readers(&mut rig, &people, hull), ["flyer"]);
+
+    let _ = told(&mut rig, &people, &VOYAGE, |rig| land_all(rig, &burn));
+    let left = told(&mut rig, &people, &VOYAGE, fire_landing);
+    let of_flyer = |section| (section, vec!["flyer"]);
+    assert_eq!(
+        left,
+        [
+            of_flyer("port.fleet/hulls"),
+            of_flyer("port.trade/ship"),
+            ("port.trade/berth", vec!["second", "stranger"]),
+        ]
+    );
+    let arrival = rig
+        .tw
+        .world()
+        .module_state::<mush_sim::JourneyBook>()
+        .and_then(|book| book.get(hull)?.arrival_at())
+        .expect("an arrival");
+    let docked = told(&mut rig, &people, &VOYAGE, |rig| {
+        let _ = to_ic(rig, arrival);
+    });
+    assert_eq!(docked, hers[..2]);
+    assert_eq!(readers(&mut rig, &people, hull), all);
 }
 
 /// **A purchase is told to its buyer**, when it is agreed, when the goods land and when it is paid:

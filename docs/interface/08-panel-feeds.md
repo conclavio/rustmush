@@ -129,8 +129,8 @@ The header of an answer carries `revisions` too, with the number of each section
 | `port.trade/open_quotes` | The contract of a purchase of the player's begins, settles or falls through |
 | `port.trade/ship` | The voyage of the ship changes: she is cleared, leaves, passes a waypoint, stops or docks. For those who may read her hold, also when goods come aboard, leave or are set aside |
 | `port.trade/locker` | Goods come into the locker of the port where the player stands, leave or are set aside |
-| `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it |
-| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, for everybody who may see her |
+| `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand there, also when an organization's ship is cleared by another officer and so is no longer theirs to take out, or is theirs again |
+| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, for everybody who may see her. When another officer of an organization is cleared to take its ship out, she goes from the player's list, and that counts too |
 | `port.finance/credit` | As `port.trade/balance` |
 
 A number counts only what its row says. Something else in the section can change without it: the

@@ -31,7 +31,7 @@ use crate::driving_rig::{
     teleport, to_ic,
 };
 
-const MARK: &str = "MER-01";
+pub(crate) const MARK: &str = "MER-01";
 
 fn org_named(rig: &Rig, name: &str) -> mush_org::OrgId {
     let store = rig
@@ -51,6 +51,24 @@ fn seeded(rig: &Rig) -> Option<YardCommission> {
     tacsim::port::commission::commissions(rig.tw.world())
         .into_iter()
         .find(|record| record.mark == MARK)
+}
+
+/// The hull seeded under [`MARK`], once the port's fires have laid her up.
+pub(crate) fn laid_up(rig: &mut Rig) -> YardCommission {
+    for _ in 0..30 {
+        let (_, queued) = fire(rig);
+        land_quietly(rig, &queued);
+        if seeded(rig).is_some_and(|record| record.step == Step::Done) {
+            break;
+        }
+    }
+    let record = seeded(rig).expect("the seed's commission");
+    assert_eq!(
+        record.step,
+        Step::Done,
+        "laid up within 30 fires: {record:?}"
+    );
+    record
 }
 
 /// Every title a character holds, by object.
@@ -129,19 +147,7 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
         again.contains("already a hull's"),
         "a mark seeds once: {again}"
     );
-    for _ in 0..30 {
-        let (_, queued) = fire(&mut rig);
-        land_quietly(&mut rig, &queued);
-        if seeded(&rig).is_some_and(|record| record.step == Step::Done) {
-            break;
-        }
-    }
-    let record = seeded(&rig).expect("the seed's commission");
-    assert_eq!(
-        record.step,
-        Step::Done,
-        "laid up within 30 fires: {record:?}"
-    );
+    let record = laid_up(&mut rig);
     let dray = record.object().expect("the Dray");
     let asset = rig
         .tw

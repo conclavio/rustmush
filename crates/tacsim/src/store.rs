@@ -3220,12 +3220,13 @@ pub(crate) fn put_tv_prefs(ctx: &mut Ctx<'_>, prefs: &crate::port::tv::TvPrefs) 
 /// and refuses that hull's undock until staff repair it.
 pub(crate) fn put_voyage(ctx: &mut Ctx<'_>, voyage: &crate::port::voyage::Voyage) {
     let key = crate::port::voyage::voyage_key(voyage.hull);
+    let readers = crate::panel_marks::voyage_readers(ctx.w, voyage.hull);
     let mut before = None;
     if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
         store.voyage_keys.insert(key.clone());
         before = store.voyages.insert(voyage.hull, voyage.clone());
     }
-    crate::panel_marks::voyage_written(ctx.w, before.as_ref(), voyage);
+    crate::panel_marks::voyage_written(ctx.w, readers, before.as_ref(), voyage);
     let value = match serde_json::to_value(voyage) {
         Ok(value) => value,
         Err(error) => {

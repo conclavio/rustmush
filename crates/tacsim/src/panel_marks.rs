@@ -85,23 +85,78 @@ fn everybody(w: &World) -> Vec<ObjId> {
 
 // ---- voyages ----------------------------------------------------------------
 
-/// **`hull`'s voyage changed, or where she is**: for whoever may see her in `port.fleet`, and for
-/// whoever has her as their ship in `port.trade`, a guest aboard too.
-pub(crate) fn voyage_changed(w: &mut World, hull: ObjId) {
-    tell(w, everybody(w), |marks, w, sails| {
-        if sails.may_see(w, hull) {
-            marks.hulls.mark(w, sails.actor);
-        }
-        if sails.may_have_active(w, hull) {
-            marks.ship.mark(w, sails.actor);
-        }
-    });
+/// Who reads the voyage of a ship.
+#[derive(Default)]
+pub(crate) struct VoyageReaders {
+    /// Those who may see her in `port.fleet`.
+    hulls: BTreeSet<ObjId>,
+    /// Those who may have her as their ship in `port.trade`, a guest aboard too.
+    ship: BTreeSet<ObjId>,
 }
 
-/// **The voyage record `now` was written over `before`.** A new departure in it says that she left
-/// a berth. A clearance alone changes nothing that the gallery shows, so nobody there is told of it.
-pub(crate) fn voyage_written(w: &mut World, before: Option<&Voyage>, now: &Voyage) {
-    voyage_changed(w, now.hull);
+/// Who of those who are on reads `hull`'s voyage as it is now.
+pub(crate) fn voyage_readers(w: &World, hull: ObjId) -> VoyageReaders {
+    let mut readers = VoyageReaders::default();
+    for reader in w.connected() {
+        let sails = Sails::of(w, reader);
+        if sails.may_see(w, hull) {
+            readers.hulls.insert(reader);
+        }
+        if sails.may_have_active(w, hull) {
+            readers.ship.insert(reader);
+        }
+    }
+    readers
+}
+
+fn tell_voyage(w: &mut World, readers: &VoyageReaders) {
+    let Some(marks) = w.module_state::<Marks>().cloned() else {
+        return;
+    };
+    for reader in &readers.hulls {
+        marks.hulls.mark(w, *reader);
+    }
+    for reader in &readers.ship {
+        marks.ship.mark(w, *reader);
+    }
+}
+
+/// **`hull`'s voyage changed, or where she is**: for whoever reads it now.
+pub(crate) fn voyage_changed(w: &mut World, hull: ObjId) {
+    let readers = voyage_readers(w, hull);
+    tell_voyage(w, &readers);
+}
+
+/// **The voyage record `now` was written over `before`**, which `readers` read. While one officer
+/// of an organization flies its ship, she is in no other's list, so the record decides who reads her:
+/// those who did are told, and those who do.
+///
+/// A new departure in it says that she left a berth. A clearance alone changes nothing that the
+/// gallery shows, except to those there whose ship she was or now is.
+pub(crate) fn voyage_written(
+    w: &mut World,
+    mut readers: VoyageReaders,
+    before: Option<&Voyage>,
+    now: &Voyage,
+) {
+    let mut after = voyage_readers(w, now.hull);
+    let gained_or_lost: Vec<ObjId> = readers
+        .ship
+        .symmetric_difference(&after.ship)
+        .copied()
+        .collect();
+    readers.hulls.append(&mut after.hulls);
+    readers.ship.append(&mut after.ship);
+    tell_voyage(w, &readers);
+    if let Berth::Docked { map, .. } = berth_of(w, now.hull) {
+        let gallery = map.presentation.map(ObjId);
+        tell(w, gained_or_lost, |marks, w, sails| {
+            let room = w.get(sails.actor).and_then(|person| person.location);
+            if gallery.is_some() && room == gallery {
+                marks.berth.mark(w, sails.actor);
+            }
+        });
+    }
     let last = before.and_then(|voyage| voyage.departed.as_ref());
     let Some(left) = &now.departed else { return };
     if last.is_none_or(|last| last.seq != left.seq) {
