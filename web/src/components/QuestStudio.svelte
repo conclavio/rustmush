@@ -1011,6 +1011,11 @@
                 {#if cp.objective.kind === "trade" || cp.objective.kind === "paid_passage"}
                   {#each ["origin", "destination"] as const as end (end)}
                     {@const word = String(cp.objective[end] ?? "")}
+                    <!-- The loader refuses a paid passage off the traveler's own route, so only that one is offered. -->
+                    {@const own =
+                      cp.objective.kind === "paid_passage"
+                        ? catalog.npcs.find((n) => n.entry_id === String(cp.objective.npc))?.[end]
+                        : undefined}
                     <label class="field-label">
                       <span>Route {end}</span>
                       <select
@@ -1024,7 +1029,7 @@
                             },
                           })}
                       >
-                        {#each new Set([word, ...catalog.ports.map((p) => p.venue)]) as venue (venue)}
+                        {#each new Set([word, ...(own ? [own] : catalog.ports.map((p) => p.venue))]) as venue (venue)}
                           <option value={venue}>{venue}</option>
                         {/each}
                       </select>
