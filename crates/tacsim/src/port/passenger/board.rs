@@ -19,8 +19,9 @@ pub(crate) fn awaiting_passage_summary(w: &World, npc: ObjId) -> Option<String> 
     if !super::at_station(w, npc, &def.origin) || !super::economy::may_accept(w, npc) {
         return None;
     }
-    if store::projection_ready(w)
-        && store::list_world(w)
+    // Until the bookings are ready the traveller may be booked already, as for [`services`].
+    if !store::projection_ready(w)
+        || store::list_world(w)
             .into_iter()
             .any(|row| row.npc == npc && matches!(row.phase, Phase::Booked | Phase::Aboard))
     {

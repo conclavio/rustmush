@@ -6401,3 +6401,16 @@ wanted later, send one row per line that names no recipient.
   [works.rs:675](../../crates/tacsim/src/port/works.rs#L675),
   [works.rs:710](../../crates/tacsim/src/port/works.rs#L710),
   [port_industry_feed.rs:310](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L310)
+
+- **B-562. Aboard a ship at any port but Ceres, the star chart shows the sky and the routes of
+  Ceres.** (server; found 2026-12-22 while B-338 was mended) A captain stands aboard their ship,
+  docked at Stickney, and opens the chart. The `sky.chart` frame has Ceres Freeport as its vantage. Its
+  routes lead to Stickney and leave out Ceres, so the clients offer a departure to the port where the
+  ship lies. `vantage_for_world` asks only for the room: in a port's own room it gives that port, and in
+  any other room, a ship's compartment too, the lane's first station. The head of `chart_panel.rs` and
+  doc 19 §5 promise the docked ship's port first. At Ceres the answer is right by chance. `+chart` from
+  the helm is not affected. Checked by reading. **Fix:** Ask for the port of the ship that the player
+  is aboard and that is docked, by the function that `+ship` uses, before the fallback. Test the frame
+  aboard at Stickney, and once more under way.
+  [chart.rs:416](../../crates/tacsim/src/port/chart.rs#L416),
+  [chart_panel.rs:449](../../crates/tacsim/src/port/chart_panel.rs#L449)

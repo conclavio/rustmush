@@ -2233,8 +2233,6 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
         crate::port::voyage::launch_retell(ctx, &state);
     }
     let mut stats = walk(ctx, &mut state);
-    stats.elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-    state.last_fire = Some(stats);
     if let Some(slot) = ctx.w.module_state_mut::<PortTickState>() {
         *slot = state;
     }
@@ -2242,6 +2240,10 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     crate::port::bulletin::tick(ctx);
     // What each person paid for what they hold, in step with the vaults (Q-53-11).
     crate::port::bulletin::settle_costs(ctx);
+    stats.elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+    if let Some(slot) = ctx.w.module_state_mut::<PortTickState>() {
+        slot.last_fire = Some(stats);
+    }
 }
 
 /// Collect, order and walk the agents; returns the fire's stats and leaves the

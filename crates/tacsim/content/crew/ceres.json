@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.crew.ceres",
-    "version": 2,
+    "version": 3,
     "kind": "campaign_seed",
-    "digest": "9b09798f6ebf4dbcede95e4613dca0322cd006a0485d6b20315601f9e00ee1a1",
+    "digest": "37ffb7455dd6ff57d1dadc378e2881a38dfabde0ec00413ef2255ccbc43cd746",
     "requires": [
       {
         "id": "neighborhood.ceres_freeport",
@@ -32,7 +32,7 @@
           ],
           "knows": [
             "+sortie/crew lists the standing terms while the captain and worker are in the same port room.",
-            "Hiring currently has no wage charge; any later wages belong to the agreed contract.",
+            "Every hire is paid a wage for each IC day, from the employer's own account to the hiring port. +sortie/crew prints it beside the terms.",
             "The captain boards a hired person with +sortie/board. Equipment rights and station control are separate checks."
           ],
           "does_not_know": [
@@ -86,7 +86,7 @@
           ],
           "knows": [
             "+sortie/crew lists the standing terms while the captain and worker are in the same port room.",
-            "Hiring currently has no wage charge; any later wages belong to the agreed contract.",
+            "Every hire is paid a wage for each IC day, from the employer's own account to the hiring port. +sortie/crew prints it beside the terms.",
             "The captain boards a hired person with +sortie/board. Equipment rights and station control are separate checks."
           ],
           "does_not_know": [
@@ -125,7 +125,7 @@
           ],
           "knows": [
             "+sortie/crew lists the standing terms while the captain and worker are in the same port room.",
-            "Hiring currently has no wage charge; any later wages belong to the agreed contract.",
+            "Every hire is paid a wage for each IC day, from the employer's own account to the hiring port. +sortie/crew prints it beside the terms.",
             "The captain boards a hired person with +sortie/board. Equipment rights and station control are separate checks.",
             "In a field the unit holds fire until told otherwise, and fires only on parties its own side holds hostile."
           ],

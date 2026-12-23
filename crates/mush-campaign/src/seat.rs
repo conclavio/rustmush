@@ -16,9 +16,11 @@
 //! Cut 10 persists **no lease-like record of its own**.
 //!
 //! **Attribution** (Q19A/T9/R7). A grant carries an opaque [`DriverToken`] — per
-//! grant, derived from the seat's own coordinates and **never from the account**,
-//! so the same player accepting two seats produces two tokens no projection
-//! correlates. The token → account row lives **outside the world** behind
+//! grant, and **never from the account**, so the same player accepting two seats
+//! produces two tokens no projection correlates. Only its seed comes from the seat's
+//! own coordinates ([`DriverToken::seed`]); the server mints the token from the seed
+//! and a nonce of its process, so nobody can work it out from the seat. The
+//! token → account row lives **outside the world** behind
 //! `mush_core::SeatAudit`, is implemented at the server, and is reachable only by
 //! one staff verb.
 
