@@ -59,7 +59,7 @@ mod stances;
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
-use mush_core::{ObjId, QueryHandler, World};
+use mush_core::{HookReadContext, ObjId, QueryHandler, World};
 use mush_faction::FactionState;
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
@@ -121,28 +121,51 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
 
 struct PortNetworkQuery;
 
+fn answer(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    params: &Value,
+) -> Result<OutputEvent, RichText> {
+    const BAD_QUERY: &str = "Invalid port network query.";
+    let parsed: PortNetworkParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+    parsed.sections.check(&SECTIONS, BAD_QUERY)?;
+    // Refused whatever the number, so that it cannot be used to try ids.
+    if parsed.faction_id.is_some() && !mush_faction::is_admin(w, actor) {
+        return Err(RichText::plain(BAD_QUERY));
+    }
+    let data = build_port_network_frame(ctx, w, actor, &parsed);
+    panel_reply(
+        PORT_NETWORK_FEED,
+        params,
+        data,
+        "Port network payload too large.",
+    )
+}
+
 impl QueryHandler for PortNetworkQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port network query.";
-        let parsed: PortNetworkParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
-        parsed.sections.check(&SECTIONS, BAD_QUERY)?;
-        // Refused whatever the number, so that it cannot be used to try ids.
-        if parsed.faction_id.is_some() && !mush_faction::is_admin(w, actor) {
-            return Err(RichText::plain(BAD_QUERY));
-        }
-        let data = build_port_network_frame(w, actor, &parsed);
-        panel_reply(
-            PORT_NETWORK_FEED,
-            params,
-            data,
-            "Port network payload too large.",
-        )
+        answer(None, w, actor, params)
+    }
+
+    fn query_with_context(
+        &self,
+        context: &HookReadContext<'_>,
+        actor: ObjId,
+        params: &Value,
+    ) -> Result<OutputEvent, RichText> {
+        answer(Some(context), context.world(), actor, params)
     }
 }
 
 /// Build the structured `port.network` keyframe JSON for `actor`.
 #[must_use]
-fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams) -> Value {
+fn build_port_network_frame(
+    _ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    params: &PortNetworkParams,
+) -> Value {
     if enabled_store(w).is_none() {
         return disabled_frame(PORT_NETWORK_FEED, PORT_NETWORK_SCHEMA_VERSION);
     }
@@ -364,7 +387,7 @@ mod tests {
         }
 
         let w = &tw.engine().world;
-        let bob_frame = build_port_network_frame(w, bob, &every());
+        let bob_frame = build_port_network_frame(None, w, bob, &every());
         check_eq!(
             bob_frame["factions"]["rows"].as_array().map(Vec::len),
             Some(1)
@@ -392,7 +415,7 @@ mod tests {
 
         // Alice is an officer of Shadow Cabal, so she sees both factions and the
         // stance referencing it, plus her own membership and its covert hold (B-519).
-        let alice_frame = build_port_network_frame(w, alice, &every());
+        let alice_frame = build_port_network_frame(None, w, alice, &every());
         check_eq!(
             alice_frame["factions"]["rows"].as_array().map(Vec::len),
             Some(2)
@@ -451,7 +474,7 @@ mod tests {
             }],
         );
         let w = &tw.engine().world;
-        let player = build_port_network_frame(w, alice, &every());
+        let player = build_port_network_frame(None, w, alice, &every());
         let hold = &player["regions"]["rows"][0]["control"][0];
         check_eq!(hold["faction_name"], json!("Freeport Guild"));
         check!(hold["since_date_text"].is_string(), "{hold}");
@@ -472,7 +495,7 @@ mod tests {
         }
         let w = &tw.engine().world;
         for who in [ObjId(1), alice] {
-            let staff = build_port_network_frame(w, who, &every());
+            let staff = build_port_network_frame(None, w, who, &every());
             check_eq!(staff["factions"]["rows"][0]["id"], json!(1));
             check_eq!(staff["factions"]["rows"][0]["organization_id"], json!(77));
             let hold = &staff["regions"]["rows"][0]["control"][0];
@@ -628,7 +651,7 @@ mod tests {
                 .insert(RegionId(id), held.into_iter().collect());
         }
         let w = &tw.engine().world;
-        let frame = build_port_network_frame(w, alice, &every());
+        let frame = build_port_network_frame(None, w, alice, &every());
         let names: Vec<&Value> = rows_of(&frame["regions"])?
             .iter()
             .map(|row| &row["name"])
