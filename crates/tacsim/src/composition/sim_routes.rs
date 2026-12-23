@@ -98,7 +98,7 @@ impl CarrierHooks for TacsimCarrierHooks {
     /// passage too.
     fn helm_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
         if crate::port::ship::hull_view(ctx.w, host).is_some() {
-            crate::space::commands::push_space_panels(ctx, host);
+            crate::space::commands::push_helm_panels(ctx, host, crate::port::owned::may_take_out);
         }
     }
 
@@ -230,8 +230,9 @@ impl CarrierHooks for TacsimCarrierHooks {
                 None => crate::surface::want_site_ground(ctx.w, &entry),
             }
         }
-        // Doc 53 unit CL.8: her crew's last `space.cockpit` frame is one of the passage.
-        crate::space::commands::push_space_panels(ctx, hull);
+        // Doc 53 unit CL.8: her crew's last `space.cockpit` frame is one of the passage. And an
+        // organization's ship is free again for every member who may take her out.
+        crate::space::commands::push_helm_panels(ctx, hull, crate::port::owned::may_take_out);
         REPLACE_GENERIC_ABOARD_LINES
     }
 }

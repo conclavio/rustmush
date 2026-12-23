@@ -945,6 +945,27 @@ pub(crate) fn push_space_panels(ctx: &mut Ctx<'_>, hull: ObjId) {
     }
 }
 
+/// [`push_space_panels`] for `hull`, and for each other ship with a person aboard who `may_fly` her.
+///
+/// A person commands one ship, picked from all that they may fly ([`crate::port::coop::helm_of`]).
+/// So a change of who flies `hull` can give them the command of the ship they are aboard, or take it.
+pub(crate) fn push_helm_panels(
+    ctx: &mut Ctx<'_>,
+    hull: ObjId,
+    may_fly: impl Fn(&World, ObjId, ObjId) -> bool,
+) {
+    let mut hulls: BTreeSet<ObjId> = ctx
+        .w
+        .connected()
+        .filter(|&person| may_fly(ctx.w, hull, person))
+        .filter_map(|person| hull_aboard_for_actor(ctx.w, person))
+        .collect();
+    hulls.insert(hull);
+    for hull in hulls {
+        push_space_panels(ctx, hull);
+    }
+}
+
 /// Emit a terminal `space.docking` keyframe to every crew member aboard `hull`
 /// when a docking session closes (`aborted`, `out_of_gate`, `bounced`,
 /// `clamped`, `expired`). Carries `"refused": true` so `mush-pixel` renders its
@@ -6897,7 +6918,7 @@ fn helm_dock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     }
                 }
                 push_docking_closed_panel(ctx, hull, &session.challenge.session_id, "clamped");
-                push_space_panels(ctx, hull);
+                push_helm_panels(ctx, hull, crate::port::owned::may_take_out);
                 return Ok(());
             }
         }

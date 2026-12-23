@@ -484,8 +484,12 @@ and none should set them.
 A person with no station is told what the ship does and what she tows, as the room tells them. The guidance mode
 and the autopilot are the crew's, as in `+helm/status`.
 
-One change waits for the next frame: a person aboard an organization's ship, with no station, gains or loses the
-right to fly her because a grant is given or taken back, or because their assignment to her reaches its end.
+A person commands one ship of all that they may fly. So a frame goes also to the crew of another ship, when a
+charter, a title or a passage gives a person aboard her the command, or takes it.
+
+One change waits for the next frame: the right to fly a ship comes or goes because a grant is given or taken back,
+or because an assignment to her reaches its end. It can change who has the command of that ship, or of another ship
+that the person is aboard.
 
 Samples of whole frames are in `web/src/lib/fixtures/space/`: `space_cockpit.json` in a bubble, and
 `space_cluster_cockpit.json` at a cluster.
