@@ -95,7 +95,6 @@ namespace TacSim.UI
         public long AvgMaxFareCr;
         public double AvgHeadroomPct;
         public int CharterReadinessScore = 100;
-        public string ReadinessGrade = "A";
     }
 
     public static class TacSimCharterContractAuditModel
@@ -414,13 +413,6 @@ namespace TacSim.UI
             int crewGapPenalty = audit.CrewCount > 0 ? rep.MissingDuties.Count * 10 : 0;
             int returnGapPenalty = Math.Min(30, rep.OutboundOnlyRoutes.Count * 10);
             rep.CharterReadinessScore = Math.Max(0, 100 - audit.ErrorCount * 20 - audit.WarningCount * 8 - crewGapPenalty - returnGapPenalty);
-            rep.ReadinessGrade = rep.CharterReadinessScore >= 90
-                ? "A"
-                : rep.CharterReadinessScore >= 75
-                    ? "B"
-                    : rep.CharterReadinessScore >= 55
-                        ? "C"
-                        : "D";
             return rep;
         }
 
@@ -454,19 +446,9 @@ namespace TacSim.UI
             public int TotalErrors;
             public int TotalWarnings;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioCharterReadinessFinding> Findings = new List<StudioCharterReadinessFinding>();
             public string NextPriorityAction = string.Empty;
-        }
-
-        private static string GradeFromCharterScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         public static StudioCharterPackReadinessReport AnalyzePackReadiness(
@@ -570,7 +552,6 @@ namespace TacSim.UI
             rep.TotalErrors = errs;
             rep.TotalWarnings = warns;
             rep.ReadinessScore = Math.Max(0, 100 - errs * 15 - warns * 6);
-            rep.Grade = GradeFromCharterScore(rep.ReadinessScore);
             rep.ReadyForRelease = errs == 0 && rep.ReadinessScore >= 80;
 
             if (errs == 0 && warns == 0)
@@ -614,7 +595,6 @@ namespace TacSim.UI
             public int PassengerCount;
             public long TotalPassengerFundingCr;
             public int ContractScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public int ErrorCount;
             public int WarningCount;
@@ -642,7 +622,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int PortfolioScore;
-            public string Grade = "F";
             public readonly List<StudioCharterPortfolioPackRow> Packs = new List<StudioCharterPortfolioPackRow>();
             public readonly List<StudioCharterPortfolioFinding> Findings = new List<StudioCharterPortfolioFinding>();
             public string Summary = string.Empty;
@@ -1006,7 +985,6 @@ namespace TacSim.UI
                     PassengerCount = audit.PassengerCount,
                     TotalPassengerFundingCr = audit.TotalPassengerFundingCr,
                     ContractScore = audit.ContractScore,
-                    Grade = GradeFromCharterScore(audit.ContractScore),
                     ReadyForRelease = readyForRelease,
                     ErrorCount = audit.ErrorCount,
                     WarningCount = audit.WarningCount,
@@ -1157,7 +1135,6 @@ namespace TacSim.UI
             int portfolioScore = totalCharterPacks == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - errorCount * 16 - warningCount * 5));
-            string grade = GradeFromCharterScore(portfolioScore);
 
             var sortedPorts = new List<string>(activePortsSet);
             sortedPorts.Sort(StringComparer.Ordinal);
@@ -1178,7 +1155,6 @@ namespace TacSim.UI
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.PortfolioScore = portfolioScore;
-            rep.Grade = grade;
             rep.Summary = $"Charter portfolio: advice score {portfolioScore}% · {readyPackCount}/{totalCharterPacks} packs without errors ({historicalSnapshotCount} hist) · {activeCrewCount} crew ({rep.CoveredDuties.Count}/4 duties) · {activePassengerCount} passengers ({returnSymmetryPct}% return, {totalActiveFundingCr} cr) · {errorCount}e/{warningCount}w";
 
             string coveredStr = rep.CoveredDuties.Count > 0 ? string.Join(", ", rep.CoveredDuties) : "none";

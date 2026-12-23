@@ -835,15 +835,6 @@ namespace TacSim.UI
             "Capital Ship",
         };
 
-        private static string ComputeBpReadinessGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
-
         private static bool ResolutionHasErrorTermIssue(JsonNode def)
         {
             var et = def["error_terms"];
@@ -921,7 +912,6 @@ namespace TacSim.UI
             public int TotalWarnings;
             public int AutoFixableCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioBallisticsPowerReadinessFinding> Findings = new List<StudioBallisticsPowerReadinessFinding>();
         }
@@ -1277,7 +1267,6 @@ namespace TacSim.UI
             res.TotalWarnings = warns;
             res.AutoFixableCount = res.Findings.FindAll(f => HealableFindings.Contains(f.Code)).Count;
             res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            res.Grade = ComputeBpReadinessGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
         }
@@ -1435,7 +1424,6 @@ namespace TacSim.UI
             public int PlantCount;
             public int EntryCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public int ErrorCount;
             public int WarningCount;
@@ -1466,7 +1454,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int SuiteScore;
-            public string Grade = "F";
             public readonly List<StudioSupportPackSummaryRow> Packs = new List<StudioSupportPackSummaryRow>();
             public readonly List<StudioBallisticsPowerSuiteFinding> Findings = new List<StudioBallisticsPowerSuiteFinding>();
             public string Summary = string.Empty;
@@ -1498,15 +1485,6 @@ namespace TacSim.UI
             "Orbital Hauler",
             "Capital Ship",
         };
-
-        private static string SupportSuiteGradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
 
         public static bool IsBallisticsPowerPackDoc(JsonNode doc)
         {
@@ -1655,7 +1633,6 @@ namespace TacSim.UI
                         PlantCount = ready.PlantCount,
                         EntryCount = ready.TotalEntries,
                         ReadinessScore = ready.ReadinessScore,
-                        Grade = ready.Grade,
                         ReadyForRelease = ready.ReadyForRelease,
                         ErrorCount = ready.TotalErrors,
                         WarningCount = ready.TotalWarnings,
@@ -1807,7 +1784,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "SUPPORT_PACK_NOT_READY",
                             TargetId = pr.PackId,
-                            Message = $"Support pack '{pr.PackId}' is not release-ready (Grade {pr.Grade} {pr.ReadinessScore}%, {pr.ErrorCount}e/{pr.WarningCount}w).",
+                            Message = $"Support pack '{pr.PackId}' needs work (advice score {pr.ReadinessScore}%, {pr.ErrorCount}e/{pr.WarningCount}w).",
                         });
                     }
                 }
@@ -1931,7 +1908,6 @@ namespace TacSim.UI
             int suiteScore = totalSupportPacks == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - errorCount * 16 - warningCount * 5));
-            string grade = SupportSuiteGradeForScore(suiteScore);
 
             rep.TotalSupportPacks = totalSupportPacks;
             rep.ReadyPackCount = readyPackCount;
@@ -1949,13 +1925,12 @@ namespace TacSim.UI
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.SuiteScore = suiteScore;
-            rep.Grade = grade;
-            rep.Summary = $"Ground Support Matrix Grade {grade} ({suiteScore}%) · {readyPackCount}/{totalSupportPacks} packs · {ammunitionCount} ammo ({rep.CoveredPenetrationClasses.Count}/5 pen) · {coreCount} core ({rep.CoveredCoreClasses.Count}/3 cls) · {plantCount} plant ({rep.CoveredPlantTiers.Count}/6 tier) · {linkedWeaponAmmoCount}/{totalWeaponsChecked} weapons linked · {errorCount}e/{warningCount}w";
+            rep.Summary = $"Ground Support Matrix: advice score {suiteScore}% · {readyPackCount}/{totalSupportPacks} packs · {ammunitionCount} ammo ({rep.CoveredPenetrationClasses.Count}/5 pen) · {coreCount} core ({rep.CoveredCoreClasses.Count}/3 cls) · {plantCount} plant ({rep.CoveredPlantTiers.Count}/6 tier) · {linkedWeaponAmmoCount}/{totalWeaponsChecked} weapons linked · {errorCount}e/{warningCount}w";
 
             var md = new StringBuilder();
             md.Append("## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix\n\n");
-            md.Append($"- **Score:** Grade {grade} ({suiteScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
-            md.Append($"- **Packs:** {totalSupportPacks} support pack(s) ({readyPackCount}/{totalSupportPacks} release-ready) · {totalSupportEntries} total entries ({resolutionCount} resolution / {ammunitionCount} ammo / {coreCount} core / {plantCount} plant)\n");
+            md.Append($"- **Advice score:** {suiteScore}% — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Packs:** {totalSupportPacks} support pack(s) ({readyPackCount}/{totalSupportPacks} clear) · {totalSupportEntries} total entries ({resolutionCount} resolution / {ammunitionCount} ammo / {coreCount} core / {plantCount} plant)\n");
             string penStr = rep.CoveredPenetrationClasses.Count > 0 ? string.Join(", ", rep.CoveredPenetrationClasses) : "none";
             md.Append($"- **Coverage:** Penetration {rep.CoveredPenetrationClasses.Count}/5 ({penStr}) · Cores {rep.CoveredCoreClasses.Count}/3 (governed={(hasGovernedCore ? "yes" : "no")}, ungoverned={(hasUngovernedCore ? "yes" : "no")}) · Plants {rep.CoveredPlantTiers.Count}/6\n");
             md.Append($"- **Weapon Cross-Links:** {linkedWeaponAmmoCount}/{totalWeaponsChecked} weapon(s) matched ({unresolvedWeaponAmmoCount} unresolved, {rep.UnusedAmmoIds.Count} unused ammo)");
@@ -1963,12 +1938,12 @@ namespace TacSim.UI
             if (rep.Packs.Count > 0)
             {
                 md.Append("\n\n### Support Packs (Weakest First)\n\n");
-                md.Append("| Pack | Res | Ammo | Core | Plant | Readiness | Status |\n");
+                md.Append("| Pack | Res | Ammo | Core | Plant | Advice score | Status |\n");
                 md.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
                 for (int i = 0; i < rep.Packs.Count; i++)
                 {
                     var pr = rep.Packs[i];
-                    md.Append($"\n| `{pr.PackId}` | {pr.ResolutionCount} | {pr.AmmunitionCount} | {pr.CoreCount} | {pr.PlantCount} | {pr.Grade} ({pr.ReadinessScore}%) | {(pr.ReadyForRelease ? "ready" : "blocked")} |");
+                    md.Append($"\n| `{pr.PackId}` | {pr.ResolutionCount} | {pr.AmmunitionCount} | {pr.CoreCount} | {pr.PlantCount} | {pr.ReadinessScore}% | {(pr.ReadyForRelease ? "clear" : "needs work")} |");
                 }
             }
 

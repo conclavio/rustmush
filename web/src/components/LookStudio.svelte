@@ -398,9 +398,9 @@
           <div class="panel-head" data-testid="look-visual-readiness-bar">
             <span>
               <strong>
-                Visual Readiness Grade {visualReadiness.grade} ({visualReadiness.readinessScore}%)
+                Look advice score {visualReadiness.readinessScore}%
               </strong>
-              · {visualReadiness.readyForRelease ? "Release Ready" : visualReadiness.nextPriorityAction}
+              · {visualReadiness.readyForRelease ? "no error found here" : visualReadiness.nextPriorityAction}
               {#if visualReadiness.missingRequiredFacings.length > 0}
                 · Missing facings: {visualReadiness.missingRequiredFacings.join(", ")}
               {/if}
@@ -452,19 +452,17 @@
             · Bound Units {unitBindingAudit.boundUnitsMatched}/{unitBindingAudit.totalBoundUnits}
             · Sections Covered {unitBindingAudit.coveredSections.length}/{unitBindingAudit.coveredSections.length + unitBindingAudit.missingSections.length}
           </strong>
-          {#if look && unitBindingAudit.findings.length > 0 && unitBindingAudit.boundUnitsMatched > 0}
-            <button
-              type="button"
-              onclick={() => {
-                if (!look) return;
-                const { look: synced, fixedCount } = syncLookToBoundUnits(look, catalog.units);
-                if (fixedCount > 0) {
-                  commit(synced, `Synced paper-doll legend & weapon badges to bound unit(s) (${fixedCount} fix(es)).`);
-                }
+          {#if documentJson && look && unitBindingAudit.findings.length > 0 && unitBindingAudit.boundUnitsMatched > 0}
+            <HealButton
+              doc={documentJson}
+              heal={() => applyUnitLookToDoc(documentJson, syncLookToBoundUnits(look!, catalog!.units).look)}
+              onAccept={() => {
+                const { look: synced, fixedCount } = syncLookToBoundUnits(look!, catalog!.units);
+                commit(synced, `Synced paper-doll legend & weapon badges to bound unit(s) (${fixedCount} fix(es)).`);
               }}
             >
               Sync Doll &amp; Weapons to Unit
-            </button>
+            </HealButton>
           {/if}
         </div>
         {#each unitBindingAudit.findings as bf, idx (`${bf.code}-${idx}`)}

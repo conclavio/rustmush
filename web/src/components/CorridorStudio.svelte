@@ -1729,7 +1729,7 @@
             <div class="builder-section relay-topo-box" data-testid="catalog-relay-hardware-ecosystem-bar">
               <div class="section-head">
                 <strong>
-                  Relay &amp; Hardware Ecosystem: Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)
+                  Relay &amp; Hardware Ecosystem: advice score {catalogRelayHardwareEcosystem.ecosystemScore}%
                 </strong>
                 <span class="hint">
                   {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s) · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo · {SUITE_SCOPE_NOTE}
@@ -1855,16 +1855,13 @@
                   {/if}
                 </strong>
                 {#if relayFailover.resilienceScore < 75 || relayReport.articulationNodes.length > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      const { def: hardened, addedPairs } = hardenRelayRedundancy(activeEntry.def);
-                      if (addedPairs > 0) commitDef(hardened);
-                    }}
+                  <HealButton
+                    doc={activeEntry.def as JsonValue}
+                    heal={() => hardenRelayRedundancy(activeEntry.def).def as JsonValue}
+                    onAccept={(def) => commitDef(def as Record<string, unknown>)}
                   >
                     Harden Redundancy Ring
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
               {#if relayFailover.scenarios.length > 0}
@@ -1926,7 +1923,7 @@
                 </div>
               </div>
               <div class="hint" data-testid="relay-coverage-readiness-bar">
-                Readiness {coverageReadiness.readinessGrade} ({coverageReadiness.readinessScore}%) ·
+                Coverage advice score {coverageReadiness.readinessScore}% ·
                 Catalog Stations {coverageReadiness.coveredStationCount}/{coverageReadiness.totalCatalogStations} ({coverageReadiness.stationCoveragePct}%) ·
                 Rooms {coverageReadiness.coveredAuditedRooms}/{coverageReadiness.totalAuditedRooms} ({coverageReadiness.roomCoveragePct}%)
                 {#if coverageReadiness.orphanPlaceNodeIds.length > 0}

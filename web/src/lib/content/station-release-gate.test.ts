@@ -5,6 +5,7 @@ import type { JsonValue } from "../proto";
 import { buildEffectiveWorkspaceCatalog } from "./staged-catalog-overlay";
 import type { CatalogData, PortCatalogEntry } from "./store";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
+import { addPortRoom, missingPortRooms } from "./station-port-binding-audit";
 import {
   analyzeStationReleaseGate,
   auditCatalogStationPortfolioMatrix,
@@ -162,7 +163,7 @@ function makeBrokenPortCatalog(): CatalogData {
 }
 
 describe("station-release-gate", () => {
-  it("flags all broken multi-pillar defects and heals all but the missing words, idempotently, in one click", () => {
+  it("flags all broken multi-pillar defects and heals all but the words and the missing rooms, idempotently", () => {
     const doc = makeBrokenStationDoc();
     const cat = makeBrokenPortCatalog();
 
@@ -171,30 +172,50 @@ describe("station-release-gate", () => {
     expect(before.errorCount).toBeGreaterThanOrEqual(5);
     expect(before.findings.some((f) => f.code === "LAYOUT_SCHEMA_ERROR")).toBe(true);
     expect(before.findings.some((f) => f.code === "UNREACHABLE_ROOMS")).toBe(true);
-    expect(before.findings.some((f) => f.code === "PROSE_LINT_ERROR")).toBe(true);
+    // The server's Check only warns of a banned term, so it does not hold a station back here.
+    expect(before.findings.some((f) => f.code === "PROSE_LINT_ERROR")).toBe(false);
+    expect(before.findings.some((f) => f.code === "PROSE_LINT_WARNING")).toBe(true);
     expect(before.findings.some((f) => f.code === "DETAIL_READINESS_ERROR")).toBe(true);
     expect(before.findings.some((f) => f.code === "PORT_BINDING_ERROR")).toBe(true);
 
     const healed = healStationReleaseGateFull(doc, cat);
     expect(healed.healed).toBe(true);
     expect(healed.layoutSchemaFixes).toBeGreaterThan(0);
-    expect(healed.portAccessFixes).toBeGreaterThan(0);
     expect(healed.walkabilityFixes).toBeGreaterThan(0);
-    expect(healed.proseFixes).toBeGreaterThan(0);
     expect(healed.detailFixes).toBeGreaterThan(0);
-    // The market's description is short and it has no short description. Those are the author's to write (B-055).
+    // The arrivals hall uses banned terms, the market's description is short and it has no short description, and
+    // the port names two rooms that are not here. All of that is the author's to write (B-055).
     const left = healed.reportAfter.findings.filter((f) => f.severity === "error");
-    expect(left).toMatchObject([{ code: "DETAIL_READINESS_ERROR", focusId: "room.overlap_shop", autoFixable: false }]);
+    expect(left).toMatchObject([
+      { code: "DETAIL_READINESS_ERROR", focusId: "room.overlap_shop", autoFixable: false },
+      { code: "PORT_BINDING_ERROR", focusId: "room.berth_gallery", autoFixable: false },
+    ]);
+    expect(left[1]!.message).toContain("yours to add: room.berth_gallery, room.exchange.");
+    expect(healed.reportAfter.roomCount).toBe(before.roomCount);
     expect(healed.doc).toMatchObject({
-      entries: { "room.overlap_shop": { def: { desc: "Tiny.", short_desc: "", details: {} } } },
+      entries: {
+        "room.arrivals": { def: { desc: "You see warp travelers crossing gravity plating.", markers: ["port.dock"] } },
+        "room.overlap_shop": { def: { desc: "Tiny.", short_desc: "", details: {} } },
+      },
     });
+
+    // The author adds the two rooms, each with its button. Then the heal marks the dock and joins the exchange.
+    const missing = missingPortRooms(before.portAccess.audit);
+    expect(missing.map((f) => f.roomId)).toEqual(["room.berth_gallery", "room.exchange"]);
+    const withRooms = missing.reduce((cur, f) => addPortRoom(cur, f, 1).doc, doc);
+    const joined = healStationReleaseGateFull(withRooms, cat);
+    expect(joined.portAccessFixes).toBeGreaterThan(0);
+    expect(joined.reportAfter.findings.filter((f) => f.pillar === "port")).toEqual([]);
     const proseOf = (report: typeof before) =>
       report.findings.filter((f) => f.pillar === "prose").map((f) => `${f.code} ${f.autoFixable}`);
-    expect(proseOf(before)).toEqual(["PROSE_LINT_ERROR true", "PROSE_LINT_WARNING false"]);
+    expect(proseOf(before)).toEqual(["PROSE_LINT_WARNING false"]);
     expect(proseOf(healed.reportAfter)).toEqual(["PROSE_LINT_WARNING false"]);
-    const blank = structuredClone(healed.doc) as { entries: Record<string, { def: { desc: string } }> };
-    blank.entries["room.overlap_shop"]!.def.desc = "";
-    expect(proseOf(analyzeStationReleaseGate(blank as unknown as JsonValue, cat))).toEqual(["PROSE_LINT_ERROR false"]);
+    // A text over the server's limit is the one fault of the prose that has one right answer.
+    const long = structuredClone(healed.doc) as { entries: Record<string, { def: { desc: string } }> };
+    long.entries["room.overlap_shop"]!.def.desc = "Crates stand along the wall. ".repeat(600);
+    const longDoc = long as unknown as JsonValue;
+    expect(proseOf(analyzeStationReleaseGate(longDoc, cat))).toEqual(["PROSE_LINT_ERROR true", "PROSE_LINT_WARNING false"]);
+    expect(healStationReleaseGateFull(longDoc, cat)).toMatchObject({ healed: true, proseFixes: 1, totalActions: 1 });
 
     // The scores are advice: no letter, and only the server's Check says what can go live (B-154).
     expect(healed.summary).toMatch(/advice score \d+% -> \d+%\.$/);
@@ -205,7 +226,7 @@ describe("station-release-gate", () => {
     expect(second.totalActions).toBe(0);
   });
 
-  it("bootstraps an empty station pack to 100% Grade A idempotently", () => {
+  it("says that a station has no room, and leaves the first one to the author (Q-53-21, B-055)", () => {
     const emptyDoc: JsonValue = {
       manifest: {
         id: "neighborhood.blank_outpost",
@@ -237,20 +258,17 @@ describe("station-release-gate", () => {
     };
     const before = analyzeStationReleaseGate(emptyDoc, null);
     expect(before.roomCount).toBe(0);
-    expect(before.grade).toBe("F");
     expect(before.readinessScore).toBe(0);
     expect(before.readyForRelease).toBe(false);
     expect(before.findings.map((f) => f.code)).toEqual(["EMPTY_STATION_LAYOUT"]);
 
-    const healed = healStationReleaseGateFull(emptyDoc, null);
-    expect(healed.healed).toBe(true);
-    expect(healed.bootstrappedEmptyStation).toBe(true);
-    expect(healed.reportAfter.roomCount).toBe(1);
-    expect(healed.reportAfter.readinessScore).toBe(100);
-    expect(healed.reportAfter.nextPriorityAction).toContain("The server's Check decides");
-    expect(healed.reportAfter.readyForRelease).toBe(true);
+    expect(before.findings[0]!.message).toContain("has no room");
+    expect(before.nextPriorityAction).toContain("Add Room");
+    expect(before.autoFixableCount).toBe(0);
 
-    expect(healStationReleaseGateFull(healed.doc, null).healed).toBe(false);
+    const healed = healStationReleaseGateFull(emptyDoc, null);
+    expect(healed.healed).toBe(false);
+    expect(healed.doc).toBe(emptyDoc);
   });
 
   it("installs an emergency escape hatch for a public room trapped behind a locked door", () => {
@@ -410,7 +428,6 @@ describe("station-release-gate", () => {
 
     const empty = auditCatalogStationPortfolioMatrix([], null);
     expect(empty.portfolioScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_STATION_PORTFOLIO"]);
   });
 

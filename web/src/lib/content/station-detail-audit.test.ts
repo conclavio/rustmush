@@ -167,7 +167,6 @@ describe("station-detail-audit", () => {
     const empty = auditCatalogStationAtmosphere(null);
     expect(empty.totalStations).toBe(0);
     expect(empty.meanAtmosphereScore).toBe(100);
-    expect(empty.overallGrade).toBe("A");
 
     const cat = {
       stations: [

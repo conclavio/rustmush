@@ -53,7 +53,7 @@ import {
   SHIPPED_REFIT_PARTS,
   YARD_RECIPES,
 } from "./economy";
-import { BEFORE_WORKS_FEE, BULK_MATERIALS_ONLY } from "./trade";
+import { BEFORE_WORKS_FEE, BULK_MATERIALS_ONLY } from "./tradePlans";
 
 /** The server's own source, so a sentence that changes there fails here. */
 const rust = (path: string) => readFileSync(resolve(process.cwd(), "../crates", path), "utf8");
@@ -369,7 +369,7 @@ describe("the fixed works and yard commands (B-064)", () => {
   it("name only recipes that a works or a yard has", () => {
     const has = { works: Object.keys(entries("tacsim/content/industry/recipes-v2.json")), yard: Object.keys(entries("tacsim/content/industry/hulls-v2.json")) };
     expect(has.yard).toContain("dray");
-    for (const file of ["lib/tacsim/economy.ts", "components/TacsimPortModals.svelte", "components/TacsimSceneDeck.svelte"]) {
+    for (const file of ["lib/tacsim/economy.ts", "lib/tacsim/economyLines.ts", "components/TacsimPortModals.svelte", "components/TacsimSceneDeck.svelte"]) {
       const source = readFileSync(resolve(process.cwd(), "src", file), "utf8");
       for (const [, front, recipe] of source.matchAll(/\+(works|yard)\/(?:quote|order) ([a-z][a-z0-9_]*)/g))
         expect(has[front as "works" | "yard"], `${file}: +${front} ${recipe}`).toContain(recipe);

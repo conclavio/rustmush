@@ -634,7 +634,6 @@ namespace TacSim.UI
             public readonly List<string> UnderpoweredIds = new List<string>();
             public int WinRateSpreadPct;
             public int MetaBalanceScore = 100;
-            public string MetaGrade = "A";
         }
 
         /// <summary>The shipped units offered as built-in opponents, by short id.</summary>
@@ -876,13 +875,6 @@ namespace TacSim.UI
                 : 0;
             int spreadPenalty = Math.Max(0, (int)Math.Round((rep.WinRateSpreadPct - 40.0) * 0.5, MidpointRounding.AwayFromZero));
             rep.MetaBalanceScore = Math.Max(0, 100 - rep.OvertunedIds.Count * 18 - rep.UnderpoweredIds.Count * 15 - spreadPenalty);
-            rep.MetaGrade = rep.MetaBalanceScore >= 90
-                ? "A"
-                : rep.MetaBalanceScore >= 75
-                    ? "B"
-                    : rep.MetaBalanceScore >= 55
-                        ? "C"
-                        : "D";
             return rep;
         }
 

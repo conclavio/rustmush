@@ -163,7 +163,6 @@ describe("unit-release-gate (Engine #101)", () => {
   it("handles documents with no unit definition gracefully", () => {
     const rep = analyzeUnitReleaseGate({ manifest: { id: "empty" }, entries: {} });
     expect(rep.hasUnit).toBe(false);
-    expect(rep.grade).toBe("F");
     expect(rep.readyForRelease).toBe(false);
     expect(rep.findings.map((f) => f.code)).toEqual(["MISSING_UNIT_DEFINITION"]);
 
@@ -194,7 +193,7 @@ describe("unit-release-gate (Engine #101)", () => {
     }
   });
 
-  it("audits all 24 real shipped unit & ship packs as a Grade A 6/6-class fleet and guards empty/non-unit inputs (PR 269)", () => {
+  it("audits all 24 real shipped unit & ship packs as a clean 6/6-class fleet and guards empty/non-unit inputs (PR 269)", () => {
     const unitsDir = resolve(process.cwd(), "../crates/tacsim/content/units");
     const files = readdirSync(unitsDir)
       .filter((f) => f.endsWith(".json"))
@@ -228,13 +227,11 @@ describe("unit-release-gate (Engine #101)", () => {
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
     expect(report.fleetScore).toBeGreaterThanOrEqual(95);
-    expect(report.grade).toBe("A");
     expect(report.markdownReport).toContain("## Ship & Combat Unit Catalog Fleet Release Matrix");
 
     const empty = auditCatalogUnitFleetMatrix([], "inner_corridor");
     expect(empty.totalPacks).toBe(0);
     expect(empty.fleetScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_UNIT_FLEET"]);
   });
 

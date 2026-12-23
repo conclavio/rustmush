@@ -341,8 +341,6 @@ export function buildStorefrontBundleDraft(
   };
 }
 
-export type StorefrontBundleGrade = "A" | "B" | "C" | "D" | "F";
-
 export type StorefrontBundleFindingCode =
   | "VALIDATION_ERROR"
   | "UNKNOWN_STATION_PACK"
@@ -371,7 +369,6 @@ export interface StorefrontBundleEconomicsReport {
   warningCount: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: StorefrontBundleGrade;
   /** This client's own audits found no error. Only the server's Check says a pack is ready. */
   clientAuditsClean: boolean;
   findings: StorefrontBundleFinding[];
@@ -396,14 +393,6 @@ function cmpOrdinalSf(a: string, b: string): number {
 
 function roundAwaySf(v: number): number {
   return v >= 0 ? Math.floor(v + 0.5) : -Math.floor(-v + 0.5);
-}
-
-function gradeForSfScore(score: number): StorefrontBundleGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 function pickStorefrontAnchorRoom(rooms: ReadonlyArray<{ id: string }>): string {
@@ -570,7 +559,6 @@ export function analyzeStorefrontBundleEconomics(
   const autoFixableCount = findings.filter((f) => f.autoFixable).length;
   const rawScore = Math.max(0, 100 - errorCount * 22 - warningCount * 8);
   const readinessScore = errorCount > 0 ? Math.min(rawScore, 74) : rawScore;
-  const grade = gradeForSfScore(readinessScore);
   const clientAuditsClean = errorCount === 0 && readinessScore >= 80;
 
   return {
@@ -583,7 +571,6 @@ export function analyzeStorefrontBundleEconomics(
     warningCount,
     autoFixableCount,
     readinessScore,
-    grade,
     clientAuditsClean,
     findings,
     summary: `Storefront ${readinessScore}% · Stock ${inventoryValueMajor} Cr · Bid Exposure ${totalBidExposureMajor} Cr · Coverage ${bidCoveragePct}% · ${errorCount}e/${warningCount}w`,

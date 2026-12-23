@@ -40,14 +40,15 @@ A browser gets the page in two steps (doc 53, ruling Q-53-27):
 - **Before the login form:** the main script, `three` and the styles. This holds the shell, the scene,
   the cockpit and the other small screens.
 - **When it is first opened:** the three studios of the build screen, each on its own; the windows over
-  the scene (trade desk, cargo, sailing plan and the rest, `TacsimPortModals.svelte`); and the mind
-  workshop with CodeMirror.
+  the scene (trade desk, cargo, sailing plan and the rest, `TacsimPortModals.svelte`) with their parsers
+  and planners (`lib/tacsim/economy.ts` and `tradePlans.ts`); and the mind workshop with CodeMirror.
 
-**The budget.** What loads before the login form stays under 5 MB, and it holds no studio code.
-`npm run size` reads both from `web/dist`, and CI fails on either. The ruling does not say if 5 MB
-counts minified or compressed bytes. The check counts **minified** bytes, the stricter reading. On
-2026-12-22 the split took the main script from 5,287 kB to 2,186 kB, and all that the login page loads
-from 6,653 kB to 2,959 kB. Gzipped, those are 1,492 kB to 648 kB and 1,824 kB to 822 kB.
+**The budget.** What loads before the login form stays under 5 MB, and it holds no studio code and no
+trade planner. `npm run size` reads both from `web/dist`, and CI fails on either. The ruling does not
+say if 5 MB counts minified or compressed bytes. The check counts **minified** bytes, the stricter
+reading. The split took the main script from 5,287 kB to 1,720 kB (2026-12-22 and 2026-12-23), and all
+that the login page loads from 6,653 kB to 2,492 kB. Gzipped, those are 1,492 kB to 514 kB and 1,824 kB
+to 688 kB.
 
 **To load a panel when it is opened,** draw it through `LazyPanel.svelte` and take its import out:
 
@@ -58,11 +59,19 @@ from 6,653 kB to 2,959 kB. Gzipped, those are 1,492 kB to 648 kB and 1,824 kB to
 For a window that opens over the screen, pass `open` and `onClose` as well. It is then fetched when it
 first opens, and stays mounted when it closes. `LazyPanel` draws the loading line. When the file cannot
 be fetched it offers a second try. When a deploy has replaced the file, it says that the page must be
-reloaded. It never reloads by itself. The Content Studio saves its workspace in the browser at each
-edit, so a reload loses none of it. It says so when the browser could not save.
+reloaded, and that a reload drops what was typed and not sent or saved. It never reloads by itself. The
+Content Studio saves its workspace in the browser at each edit, so a reload loses none of it. It says so
+when the browser could not save.
 
 One ordinary `import` of a studio file from a game screen puts the studio back into the main script.
-Import only the type, or move the shared part out of `lib/content` and `lib/designer`.
+Import only the type, or move the shared part out of `lib/content` and `lib/designer`. The trade code
+is the same, so it is in two halves. A store or a screen imports from `economyLines.ts` and `trade.ts`.
+The windows over the scene import from `economy.ts` and `tradePlans.ts`, which pass on all that the
+early halves export. When a store or a screen comes to need a function of a late half, move it over.
+
+**No source file may pass 10,000 lines** (ruling Q-53-27). The longer ones are listed in
+`crates/mush-contract-tests/long-files.toml` with the most lines that each may have, and a row may only
+be lowered.
 
 ## Tests
 
@@ -161,7 +170,6 @@ src/
 │   ├── ChannelTabs.svelte    # the channel list, IC and OOC apart: color chips + unread badges (I7)
 │   ├── GenericView.svelte    # list/detail/form over a view schema, ruleset-blind (I9)
 │   ├── GenericViewScreen.svelte # a screen backed by a `.view` feed (I9)
-│   ├── RollBuilder.svelte    # trait pickers from the schema's categories -> one `+roll` line (I6)
 │   ├── VitalsBoard.svelte    # every `.vitals` frame as widgets + recent rolls (I6)
 │   ├── UnitScreen.svelte     # the unit screen: damage / unit layouts over the `.unit` frame (I8, probed)
 │   ├── UnitSectionMap.svelte # one block per section: state glyph + condition word + cell gauges (I8, probed)
@@ -226,9 +234,9 @@ That verb list (`RUN_ALLOWLIST`) is one of two hand-kept copies — the TUI's
 verb added to one and not the other fails a build instead of drifting in
 silence. The look-back took two entries off it: `@mail` marks the
 message read and `+orders` writes work orders, and neither belonged on a
-list whose whole promise is that a bare key mutates nothing. Eleven verbs are
-actually bound: `look`, `inventory`, `+roll/last` and `+contacts`, plus the
-cockpit screen's seven reading verbs (`view`, `contacts`, `status`,
+list whose whole promise is that a bare key mutates nothing. Ten verbs are
+actually bound: `look`, `inventory` and `+contacts`, plus the cockpit
+screen's seven reading verbs (`view`, `contacts`, `status`,
 `weaponstatus`, `range`, `bearing`, `scan`) since 16b cut Q.5; the rest are
 reserved for the screens a ruleset declares.
 
@@ -337,11 +345,8 @@ duplicates cannot squeeze real columns out.
 
 ## Ruleset screens on existing data (interface cut I6)
 
-The rolls screen is the dice-and-damage screen: `RollBuilder.svelte` builds
-one `+roll[/spec] <a>[+<b>] vs <d>` line from the sheet schema's
-`category`-tagged dotted fields (`$lib/rollbuilder.ts` — no trait name
-lives in the client), and `VitalsBoard.svelte` renders every `.vitals`
-frame through the shared widgets in `src/components/widgets/` (`Gauge`
+The rolls screen is the dice-and-damage screen: `VitalsBoard.svelte`
+renders every `.vitals` frame through the shared widgets in `src/components/widgets/` (`Gauge`
 `▰▱`, `TrackBoxes` in rows of three with the level and the frame's
 `detail`, `KeyValue` with condition glyphs, `Table`) plus the recent rolls.
 `vitalsboard.test.ts` greps those files for ruleset words; `widgets.ts`

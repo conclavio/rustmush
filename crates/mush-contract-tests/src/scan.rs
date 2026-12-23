@@ -9,6 +9,7 @@
 //! one copy; a gate that needs another rule says so at its call site.
 
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 /// The workspace root, two levels above this crate's manifest directory.
@@ -248,36 +249,28 @@ fn lex(src: &str, mut literal: impl FnMut(usize, usize)) -> String {
 /// The attribute that puts an item out of a production build.
 pub const CFG_TEST: &str = "#[cfg(test)]";
 
-/// Blank each `#[cfg(test)]` item, brace-counted from the attribute to its
+/// The byte range of each `#[cfg(test)]` item, brace-counted from the attribute to its
 /// matching close — a `mod tests { … }` at the end of a file, or one in the
-/// middle of it. An attribute whose item is not brace-delimited (`#[cfg(test)]
-/// use super::*;`) reaches its `;` first and is left alone; it holds no needles
-/// either way. Input must already be [`strip_comments_and_literals`]ed, so a
-/// brace inside a string cannot throw the depth off.
-pub fn blank_cfg_test_items(src: &str) -> String {
+/// middle of it. An attribute whose item is not brace-delimited is left out: a `;`
+/// comes first (`#[cfg(test)] use super::*;`), or the brace that closes the struct
+/// of a field. It holds no needles either way. Input must already be
+/// [`strip_comments_and_literals`]ed, so a brace inside a string cannot throw the
+/// depth off.
+pub fn cfg_test_items(src: &str) -> Vec<Range<usize>> {
     let bytes = src.as_bytes();
-    let mut out = bytes.to_vec();
+    let mut items = Vec::new();
     let mut search = 0;
     while let Some(rel) = src[search..].find(CFG_TEST) {
         let at = search + rel;
-        let mut cursor = at + CFG_TEST.len();
-        let mut open = None;
-        while cursor < bytes.len() {
-            match bytes[cursor] {
-                b'{' => {
-                    open = Some(cursor);
-                    break;
-                }
-                b';' => break,
-                _ => cursor += 1,
-            }
-        }
-        let Some(open) = open else {
-            search = at + CFG_TEST.len();
-            continue;
+        search = at + CFG_TEST.len();
+        let Some(rel) = src[search..].find(['{', '}', ';']) else {
+            break;
         };
+        if bytes[search + rel] != b'{' {
+            continue;
+        }
         let mut depth = 0usize;
-        let mut end = open;
+        let mut end = search + rel;
         while end < bytes.len() {
             match bytes[end] {
                 b'{' => depth += 1,
@@ -291,13 +284,21 @@ pub fn blank_cfg_test_items(src: &str) -> String {
             }
             end += 1;
         }
-        let stop = end.min(bytes.len().saturating_sub(1));
-        for slot in &mut out[at..=stop] {
+        search = (end + 1).min(bytes.len());
+        items.push(at..search);
+    }
+    items
+}
+
+/// Blank each of the [`cfg_test_items`], and keep every line where it is.
+pub fn blank_cfg_test_items(src: &str) -> String {
+    let mut out = src.as_bytes().to_vec();
+    for item in cfg_test_items(src) {
+        for slot in &mut out[item] {
             if *slot != b'\n' {
                 *slot = b' ';
             }
         }
-        search = stop + 1;
     }
     String::from_utf8(out).expect("blanking whole byte ranges leaves valid UTF-8")
 }
@@ -373,6 +374,12 @@ mod tests {
             "#![allow(dead_code)]\n#![cfg( test )]\nfn f() {}"
         ));
         assert!(!file_is_test_only("fn f() {}\nmod m { #![cfg(test)] }"));
+    }
+
+    #[test]
+    fn a_test_only_field_does_not_take_the_next_item_with_it() {
+        let code = "struct S {\n    #[cfg(test)]\n    runs: usize,\n}\nfn a() { x.unwrap(); }\n";
+        assert_eq!(blank_cfg_test_items(code), code);
     }
 
     #[test]

@@ -161,7 +161,7 @@
       {#if !report.catalogLoaded}
         Catalog Not Loaded
       {:else}
-        Readiness {report.readinessScore}% {report.releaseReady ? "· Ready" : "· Action Needed"}
+        Advice score {report.readinessScore}% {report.releaseReady ? "· No error found here" : "· Action Needed"}
       {/if}
     </span>
     {#if dashboard.topPriorityPackId}

@@ -549,7 +549,6 @@ namespace TacSim.UI
             public int AliasCollisionCount;
             public bool PayloadOverCeiling;
             public int ResilienceScore = 100;
-            public string ResilienceGrade = "A";
             public bool NeedsHealing;
         }
 
@@ -564,15 +563,6 @@ namespace TacSim.UI
             public int ScoreBefore = 100;
             public int ScoreAfter = 100;
             public string Summary = string.Empty;
-        }
-
-        private static string GradeForResilience(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         private static string ExtractFindingCode(string formatted)
@@ -604,7 +594,6 @@ namespace TacSim.UI
             if (!audit.HasInterior)
             {
                 rep.ResilienceScore = rep.PayloadOverCeiling ? 70 : 100;
-                rep.ResilienceGrade = GradeForResilience(rep.ResilienceScore);
                 rep.NeedsHealing = rep.PayloadOverCeiling;
                 return rep;
             }
@@ -761,7 +750,6 @@ namespace TacSim.UI
 
             int penalty = Math.Min(72, audit.ErrorCount * 16) + Math.Min(28, audit.WarningCount * 7);
             rep.ResilienceScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.ResilienceGrade = GradeForResilience(rep.ResilienceScore);
             MendInterior(doc, out var mend);
             rep.NeedsHealing = mend.TotalFixes > 0;
             return rep;

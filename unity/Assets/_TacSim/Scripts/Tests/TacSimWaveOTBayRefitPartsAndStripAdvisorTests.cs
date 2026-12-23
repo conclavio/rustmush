@@ -151,6 +151,7 @@ namespace TacSim.Tests
                 panels.SetProfitAdvisorOpen(true);
                 Assert.AreEqual(8, panels.LatestBayRefitParts.Count);
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refit_fit", "tacsim.part.weapon.laser_mk1"));
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refit_fit", "tacsim.part.weapon.laser_mk1"));
                 Assert.AreEqual("+bay/fit #88=laser tacsim.part.weapon.laser_mk1", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refit_buy", "tacsim.part.sensor.thermal_mk1"));

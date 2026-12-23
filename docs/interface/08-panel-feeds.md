@@ -72,8 +72,8 @@ before it](#scenes) is about two keys of `scenes`. The others are not covered he
   gets one fixed line, such as `Invalid port fleet query.`, and no frame.
 - **Requests have an allowance of their own**: 30 at once, and 10 a second after that, on one
   connection. Every query counts, one for a content pack or a page of history too, and typed commands
-  do not. A request beyond it gets one line over the web socket and no answer at all over SSH, so stop
-  waiting after some seconds.
+  do not. A request beyond it gets one line and no frame. An answer can also be lost, so stop waiting
+  after some seconds.
 
 ```json
 { "sections": ["passengers"], "include_completed_passengers": true }
@@ -99,7 +99,7 @@ Every other parameter changes only the sections named here. The other sections s
 | | `include_closed_accounts` | `accounts` | Adds closed accounts |
 | | `include_terminal_contracts` | `contracts` | Adds finished contracts |
 | | `include_every_organization` | `accounts`, `obligations`, `contracts` | Adds the business of every organization. Staff only |
-| `port.fleet` | `hull_id` | `hulls` | Only this hull, if the player may see it |
+| `port.fleet` | `hull_id` | `hulls`, `passengers` | Only this hull, if the player may see it, and only the passengers booked on her |
 | | `include_completed_orders` | `hulls` | Adds the finished steps of each sailing plan |
 | | `include_completed_passengers` | `passengers` | Adds finished bookings |
 | `port.operations` | `site` | `claims`, `salvage`, `open_fields` | Only this site, by its `port` key |
@@ -186,6 +186,11 @@ and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/
 `/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
 is aboard, whichever that is. `party` has none of the four keys that name a port, and it adds
 `can_create`.
+`hull_refused_text` is null, or a line that says why `hulls` has no row for
+the `hull_id` that was asked for. The line is the same when there is no such ship and when the player may
+not see her. When the record of a yard-built ship cannot be read, a player who would have her in the list
+gets the mark in `hulls` instead ([see below](#null-absent-and-unreadable)). Any other ship is listed in
+the map of a port, and when that map cannot be read the line comes for her too.
 
 ## A ship and her crew
 
@@ -198,11 +203,32 @@ not refuse there. They edit or launch that other ship, so send none for this row
   now. Only the row with `is_commanded` can say yes. What is typed is checked later: the step, or the
   destination with its stores, load and bay. `can_undock` also says no for a ship on sale, or one with
   goods still promised into or out of her hold.
+- **`berth`** says where she is: `"docked"` at a port, `"settled"` on the pad of a mining site,
+  `"under_way"` on a passage, `"free_flight"` when she has left the lanes or is at an orbital cluster, or
+  `"elsewhere"` when it is none of these. The first two come with the port. In free flight
+  `voyage.passage` is null, because she is on no passage, and `voyage.departed` is the one she last left
+  on.
+- **`aboard`**: whether the reader is aboard her.
+- **`status_line`** is the first line of `+ship`, for people. In free flight it says only that she is
+  under way.
 - **`may_trade_hold`**: whether the reader may buy and sell from her hold, by `+market` or by a step of
   a plan. A pilot of an organization's ship may fly her without it.
 - **`berth_arrears`** is what is owed for her berths at every port. It is null for a reader who is not
   the debtor and does not act for the organization that is. `+debts` lists only a player's own debts,
   so an organization's arrears show here and not there.
+- **A step of a sailing plan** has the port where it will run, when that is known. For a `depart` that is
+  the port she leaves, and `what.to` is where she goes. In free flight she may dock at any port, so only
+  the steps after the next `depart` have one. `due_utc` is on the next step alone, and only when
+  that step is a departure: it is what `+ship/orders` prints after "Next due", so it is null while the plan
+  is paused or held and while the step is in flight. A `due_utc` that is not after `now_utc` is due now.
+  `departs_utc` of the plan is the hour that `status_line` names, so it is null when she is neither docked
+  nor settled.
+- **`fare_reserved`, `paid`** in a row of `passengers`: whether the traveler's fare is held for the passage,
+  and whether it was paid to the captain. A booking is `"booked"` before the fare is held, and
+  `"delivered"` before it is paid. When a passage is canceled the fare goes back, and `paid` stays false.
+- **`can_board`, `can_cancel`** in the same row, with `board_blocked_text` and `cancel_blocked_text`:
+  whether `+passage/board` and `+passage/cancel` are open. Whether the traveler finds a way to the berth and
+  a free bunk is checked later.
 - **`can_extract`** in `crew_status`: whether `+sortie/extract` is open. For a captive it opens at
   `extract_from_ic` of the `location`.
 - **A captive** still sees the ships that are theirs, and none that they only had a station on.

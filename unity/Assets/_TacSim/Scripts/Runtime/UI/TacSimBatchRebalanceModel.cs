@@ -1041,8 +1041,6 @@ namespace TacSim.UI
             public int ScoreBefore = 100;
             public int ScoreAfter = 100;
             public int ScoreDelta;
-            public string GradeBefore = "A";
-            public string GradeAfter = "A";
             public int ErrorsBefore;
             public int ErrorsAfter;
             public int WarningsBefore;
@@ -1060,8 +1058,6 @@ namespace TacSim.UI
             public int ScoreBefore = 100;
             public int ScoreAfter = 100;
             public int ScoreDelta;
-            public string GradeBefore = "A";
-            public string GradeAfter = "A";
             public int ErrorsBefore;
             public int ErrorsAfter;
             public int NewErrorsCount;
@@ -1188,8 +1184,6 @@ namespace TacSim.UI
                     ScoreBefore = bRow.ReadinessScore,
                     ScoreAfter = aRow.ReadinessScore,
                     ScoreDelta = scoreDelta,
-                    GradeBefore = bRow.Grade,
-                    GradeAfter = aRow.Grade,
                     ErrorsBefore = bRow.ErrorCount,
                     ErrorsAfter = aRow.ErrorCount,
                     WarningsBefore = bRow.WarningCount,
@@ -1218,8 +1212,6 @@ namespace TacSim.UI
             rep.ScoreBefore = beforeRollup.OverallScore;
             rep.ScoreAfter = afterRollup.OverallScore;
             rep.ScoreDelta = afterRollup.OverallScore - beforeRollup.OverallScore;
-            rep.GradeBefore = beforeRollup.OverallGrade;
-            rep.GradeAfter = afterRollup.OverallGrade;
             rep.ErrorsBefore = beforeRollup.TotalErrors;
             rep.ErrorsAfter = afterRollup.TotalErrors;
             rep.NewErrorsCount = Math.Max(0, afterRollup.TotalErrors - beforeRollup.TotalErrors);

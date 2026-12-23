@@ -127,7 +127,6 @@ import {
   formatSortieActiveCommand,
   formatSortieDeactivateCommand,
   formatSortieDiscardDraftCommand,
-  formatSortieHistoryCommand,
   formatSortieInvitationsCommand,
   formatSortieOperationCommand,
   formatSortiePlanInspectCommand,
@@ -142,7 +141,6 @@ import {
   formatStationsListCommand,
   parseSortiePlanningAndStationLines,
   foldJourneyAndMindWorkshopLines,
-  formatJourneyDepartCommand,
   formatJourneyListCommand,
   formatJourneyPlanCommand,
   formatJourneyShowCommand,
@@ -376,6 +374,7 @@ import {
   parseSailingPlanLines,
   parseSalvageDeskLines,
   parseSortieBoardLines,
+  bindsPlayer,
   resolveJobCommandWithHull,
   SIM_UNIT_CHASSIS,
   SIMULATOR_CHASSIS_IDS,
@@ -428,7 +427,7 @@ import {
   PORT_TRADE_FEED,
   resolveSailingPlanTerminalPortId,
   TACSIM_CONTENT_FEED,
-} from "./trade";
+} from "./tradePlans";
 
 class FakeSocket implements WebSocketLike {
   readyState = 0;
@@ -1147,6 +1146,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "+escort/accept 42 with=#99",
     );
     expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", null)).toBeNull();
+    // What binds the player asks again (Q-53-7).
+    expect(["+haul/accept 42 go", "+sortie/hire #802"].map(bindsPlayer)).toEqual([true, true]);
+    expect(["+passage/offer Leila", "+sortie/board #802", "page Mara="].map(bindsPlayer)).toEqual([false, false, false]);
     expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>")).toBeNull();
 
     // B-18: Real fine in grace line with `(about N real hours)` (`tacsim/src/port/record.rs:350`)
@@ -1987,11 +1989,15 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatSurfaceRoutePlanCommand(1, ["C-NW"], "auto", true)).toBe("");
     expect(formatSurfacePlanShowCommand(3)).toBe("+tv/3 plan show");
     expect(formatSurfaceMindLaunchCommand(1, "filed:kestrel_1", "house_kestrel", true)).toBe(
-      "+tv/1 launch mind=filed:kestrel_1 org=house_kestrel go",
+      "+tv/1/launch mind=filed:kestrel_1 org=house_kestrel go",
     );
     expect(formatSurfaceMindLaunchCommand(1, "draft:prospector_v2", "", false)).toBe(
-      "+tv/1 launch mind=draft:prospector_v2",
+      "+tv/1/launch mind=draft:prospector_v2",
     );
+    // The server takes no organization without a mind, and a name with a space is two words to it (53a B-247).
+    expect(formatSurfaceMindLaunchCommand(1, " ", "house_kestrel", true)).toBe("+tv/1 launch go");
+    expect(formatSurfaceMindLaunchCommand(1, "draft:my scout", "", true)).toBeNull();
+    expect(formatSurfaceMindLaunchCommand(1, "draft:scout", "house kestrel", true)).toBeNull();
     expect(formatSurfacePostureCommand(2, "guard")).toBe("+tv/2 posture guard");
     expect(formatSurfacePostureCommand(2, "")).toBe("+tv/2 posture");
     expect(formatSurfacePermissionsCommand(1, true)).toBe("+tv/1/permissions go");
@@ -2696,7 +2702,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave OM: formats +sortie/* planning/operation & +stations/@station/* commands and parses server replies", () => {
     expect(formatSortiePlansCommand()).toBe("+sortie/plans");
     expect(formatSortieInvitationsCommand()).toBe("+sortie/invitations");
-    expect(formatSortieHistoryCommand()).toBe("+sortie/history");
     expect(formatSortiePlanInspectCommand("42:1")).toBe("+sortie/plan 42:1");
     expect(formatSortieActiveCommand("42:1")).toBe("+sortie/active 42:1");
     expect(formatSortieWorkpointCommand("1:2", 120, 88, false)).toBe("+sortie/workpoint 1:2=120,88");
@@ -2764,12 +2769,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave ON: formats @journey/* & @mind/* workshop/proving/doctrine commands and parses server replies", () => {
     expect(formatJourneyListCommand()).toBe("@journey");
     expect(formatJourneyShowCommand("#77")).toBe("@journey/show #77");
-    expect(formatJourneyPlanCommand("#77", "ceres_stickney", "stickney:3600")).toBe(
-      "@journey/plan #77=ceres_stickney stickney:3600",
-    );
-    expect(formatJourneyDepartCommand("#77", "ceres_stickney", "stickney:3600")).toBe(
-      "@journey/depart #77=ceres_stickney stickney:3600",
-    );
+    // The server refuses a place list on an authored route (53a B-242).
+    expect(formatJourneyPlanCommand("#77", "ceres_stickney", " ")).toBe("@journey/plan #77=ceres_stickney");
+    expect(formatJourneyPlanCommand("#77", "staff_hop", "#91:3600")).toBe("@journey/plan #77=staff_hop #91:3600");
+    expect(formatJourneyPlanCommand("#77", "", "")).toBeNull();
     expect(formatMindListCommand()).toBe("@mind/list");
     expect(formatMindInfoCommand("scout")).toBe("@mind/info scout");
     expect(formatMindNewCommand("scout", "Standard")).toBe("@mind/new scout FROM Standard");
@@ -3790,7 +3793,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     // Stack a 20t Stickney haulage job (pays 4,000cr, bond 500cr) + ignore a Luna job
     const jobs = [
-      { id: "h1", kind: "haul", subject: "20 t alloys to Stickney Yards", payText: "4,000.00cr", bondText: "500.00cr", termText: "10d", poster: "Exchange", takeCommand: "+haul/accept #501", primaryLabel: "Take Haul", primaryCommand: "+haul/accept #501", previewCommand: null },
+      { id: "h1", kind: "haul", subject: "carry 20 structural alloy stock to Stickney Yards", payText: "4,000.00cr", bondText: "500.00cr", termText: "10d", poster: "Exchange", takeCommand: "+haul/accept #501", primaryLabel: "Take Haul", primaryCommand: "+haul/accept #501", previewCommand: null },
       { id: "h2", kind: "haul", subject: "carry 30 water ice to Aitken Highport", payText: "5,000.00cr", bondText: "500.00cr", termText: "14d", poster: "Exchange", takeCommand: "+haul/accept #502", primaryLabel: "Take Haul", primaryCommand: "+haul/accept #502", previewCommand: null },
     ];
     const stacked = buildJobAndTradeStackPlan(jobs, trade, "stickney");
@@ -4795,6 +4798,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
       creditsMinor: 700_000,
       stowage: {
+        charterLocked: true,
         cargoLines: [
           { good: "metals", qty: 10 }, // wide spread: bid 200cr, ask 240cr -> undercut 239cr beats 5% fee!
           { good: "volatiles", qty: 10 }, // tight spread: bid 100cr, ask 104cr -> undercut 103cr loses after 5% fee -> hit bid!
@@ -4891,17 +4895,17 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(blocked.holdDutiableUnits).toBe(12);
     expect(blocked.holdDutiableCatalogMinor).toBe(320_000);
     expect(blocked.kirkwoodTransitDutyMinor).toBe(6_400);
-    // Isidis 5% Belt exports: strategic_ore 2*60k*5%=6,000 + propellant 20*4k*5%=4,000 + volatiles 10*10k*5%=5,000 = 15,000
-    expect(blocked.isidisDutiableUnits).toBe(32);
-    expect(blocked.isidisImportDutyMinor).toBe(15_000);
+    // Isidis 5% Belt exports: strategic_ore 2*60k*5%=6,000 + volatiles 10*10k*5%=5,000. The 20 t in the tank are not cargo.
+    expect(blocked.isidisDutiableUnits).toBe(12);
+    expect(blocked.isidisImportDutyMinor).toBe(11_000);
     expect(blocked.restrictedStatus).toBe("blocked");
     expect(blocked.status).toBe("restricted_risk");
     expect(blocked.checkTerritoryCommand).toBe("+territory");
     expect(blocked.checkLawCommand).toBe("+law");
     expect(blocked.checkLicenseCommand).toBe("+license");
 
-    // With active license + registered claim -> papers_ready, duty_exposure status
-    const cleared = buildPolityCustomsDutyAdvisor(trade, "active", [
+    // An active license and a claim on the ground: the claim is not one on a strategic rock.
+    const claimed = buildPolityCustomsDutyAdvisor(trade, "active", [
       {
         site: "ahuna_mons",
         block: "A",
@@ -4915,14 +4919,15 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         releaseCommand: "+claim/release ahuna_mons A",
       },
     ]);
-    expect(cleared.restrictedStatus).toBe("papers_ready");
-    expect(cleared.status).toBe("duty_exposure");
-    expect(cleared.statusLabel).toMatch(/^If the Republic Holds: Kirkwood /);
+    expect(claimed.restrictedStatus).toBe("verify_papers");
+    expect(claimed.status).toBe("restricted_risk");
+    expect(claimed.statusLabel).toBe("Claim Not Checked");
     expect(blocked.advisoryNote).toContain("Only under Republic hold: Kirkwood transit duty ");
 
     // Small hold hits 50.00cr (5,000 minor) Kirkwood floor
     const smallHold = buildPolityCustomsDutyAdvisor({ stowage: { cargoLines: [{ good: "metals", qty: 1 }] } });
     expect(smallHold.kirkwoodTransitDutyMinor).toBe(5_000);
+    expect(smallHold.statusLabel).toMatch(/^If the Republic Holds: Kirkwood /);
 
     // 2. Emergency Stockout & Reach Premium Scanner
     const spikes = buildEmergencyReachPremiumAdvisor(trade);
@@ -5457,11 +5462,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stowedOre.checkDepthCommand).toBe("+market/depth tacsim:strategic_ore");
     expect(stowedOre.checkMarketCommand).toBe("+market");
 
-    // Empty hold -> ranks by daily spread (Stickney volatiles 40t/d * 100cr = 400k/d > Stickney metals 40t/d * 80cr = 320k/d)
+    // Empty hold -> ranks by daily spread: Stickney metals 40t/d * 80cr = 320k/d. The volatiles bid there never refills.
     const emptyHold = buildProcessMillFeedstockAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres });
     expect(emptyHold.status).toBe("mill_arbitrage_open");
-    expect(emptyHold.topArbitrageRow.id).toBe("stickney_volatiles");
-    expect(emptyHold.topArbitrageRow.dailySpreadValueMinor).toBe(400_000);
+    expect(emptyHold.topArbitrageRow.id).toBe("stickney_metals");
+    expect(emptyHold.topArbitrageRow.dailySpreadValueMinor).toBe(320_000);
 
     // 2. Sensor & EW Refit Pod Comparison
     const ewPlan = buildSensorEwRefitAdvisor({
@@ -5801,16 +5806,16 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(plants.topPerWuRecipeId).toBe("plant_light");
 
     const light = plants.rows.find((r) => r.recipeId === "plant_light")!;
-    expect(light.bomCostMinor).toBe(44_500); // 400 + 45 = 445cr
+    expect(light.bomCostMinor).toBe(45_000); // 400 + 50 = 450cr
     expect(light.sellableQty).toBe(4); // the port buys 4 of the 5
     expect(light.batchBuybackMinor).toBe(1_200_000); // 4 * 3,000cr = 12,000cr
-    expect(light.batchOverInputsMinor).toBe(1_155_500); // 11,555cr before the works fee
-    expect(light.overInputsPerWuMinor).toBe(19_258); // ~192.58cr/WU
+    expect(light.batchOverInputsMinor).toBe(1_155_000); // 11,550cr before the works fee
+    expect(light.overInputsPerWuMinor).toBe(19_250); // 192.50cr/WU
 
     const hauler = plants.rows.find((r) => r.recipeId === "plant_hauler")!;
-    expect(hauler.bomCostMinor).toBe(1_329_000); // 25*40k + 8*40k + 2*4.5k = 13,290cr
-    expect(hauler.batchOverInputsMinor).toBe(471_000); // 18,000 - 13,290 = 4,710cr before the works fee
-    expect(hauler.overInputsPerWuMinor).toBe(981); // ~9.81cr/WU
+    expect(hauler.bomCostMinor).toBe(1_330_000); // 25*40k + 8*40k + 2*5k = 13,300cr
+    expect(hauler.batchOverInputsMinor).toBe(470_000); // 18,000 - 13,300 = 4,700cr before the works fee
+    expect(hauler.overInputsPerWuMinor).toBe(979); // ~9.79cr/WU
     expect(plants.quoteTopPlantCommand).toBe("+works/quote plant_light");
     expect(plants.quoteVehiclePlantCommand).toBe("+works/quote plant_vehicle");
     expect(plants.checkBayCommand).toBe("+bay ship");
@@ -5834,9 +5839,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const atCeres = buildCorridorPassengerDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres });
     expect(atCeres.status).toBe("local_traveler_available");
     expect(atCeres.localTraveler?.name).toBe("Nadia Okafor-Sato");
-    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(19_000); // 300 - 110 = 190cr
-    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(39_000); // 500 - 110 = 390cr
-    expect(atCeres.roundTripMaxNetMinor).toBe(78_000); // 780cr round-trip max net
+    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(18_000); // 300 - 120 = 180cr
+    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(38_000); // 500 - 120 = 380cr
+    expect(atCeres.roundTripMaxNetMinor).toBe(76_000); // 760cr round-trip max net
     expect(atCeres.checkPassageCommand).toBe("+passage");
     expect(atCeres.checkQuestCommand).toBe("+quest");
     expect(atCeres.planPassageLegCommand).toBe("+ship/plan stickney");

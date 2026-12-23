@@ -48,8 +48,9 @@ describe("WorkspacePrDrawer Batch Rebalance Macros", () => {
     await fireEvent.click(screen.getByRole("button", { name: "+25%" }));
     expect(screen.getByText(/iron_ore: 100 -> 125 cr/)).toBeTruthy();
 
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => {} }, configurable: true });
     await fireEvent.click(screen.getByRole("button", { name: "Copy Preview" }));
-    expect(screen.getByText(/Copied batch rebalance preview|Clipboard unavailable/)).toBeTruthy();
+    expect(await screen.findByText(/Copied batch rebalance preview/)).toBeTruthy();
 
     await fireEvent.click(screen.getByRole("button", { name: "Apply Batch to Workspace" }));
     expect(applied.length).toBe(1);

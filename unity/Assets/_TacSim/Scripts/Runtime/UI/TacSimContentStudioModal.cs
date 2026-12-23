@@ -2730,6 +2730,11 @@ namespace TacSim.UI
             {
                 StatusMessage = $"Preflight clean against {resp.BaseBranch} @ {resp.BaseSha}.";
             }
+            if (answered && !string.IsNullOrEmpty(resp.BaseStale))
+            {
+                if (ErrorMessage.Length > 0) ErrorMessage += " " + resp.BaseStale;
+                else StatusMessage += " " + resp.BaseStale;
+            }
             RefreshBanner();
         }
 
@@ -3535,7 +3540,7 @@ namespace TacSim.UI
                     {
                         _prConfirmArmed = true;
                         ErrorMessage = string.Empty;
-                        StatusMessage = $"PR ready ({Workspace.Count} signed file(s)) -> {PrBaseUrl}/api/content-studio/pr. Click Apply again to confirm.";
+                        StatusMessage = $"Ready to commit {Workspace.Count} signed file(s) -> {PrBaseUrl}/api/content-studio/pr. Click Apply again to confirm.";
                         RefreshBanner();
                         return;
                     }
@@ -4429,11 +4434,11 @@ namespace TacSim.UI
                 var execDash = RunExecutiveDashboard();
                 var prReadiness = EvaluateWorkspacePrReadiness();
                 var suggestedMeta = SuggestWorkspacePrMetadata();
-                _inspectorTitleText.text = $"Source Tree Workspace & Audit ({Workspace.Count} staged | PR {prReadiness.Verdict} {prReadiness.Score}% | Health {execDash.OverallScore}%)";
+                _inspectorTitleText.text = $"Source Tree Workspace & Audit ({Workspace.Count} staged | PR {TacSimPrReadinessModel.VerdictLabel(prReadiness.Verdict)} {prReadiness.Score}% | Health {execDash.OverallScore}%)";
                 var sb = new StringBuilder();
                 sb.AppendLine(auditReport.FormatCompactSummary());
                 sb.AppendLine(execDash.FormatCompactDashboard());
-                sb.AppendLine($"PR Readiness: {prReadiness.Verdict} ({prReadiness.Score}%, risk={prReadiness.HighestRisk}, {prReadiness.PayloadFileCount} file(s))");
+                sb.AppendLine($"PR Readiness: {TacSimPrReadinessModel.VerdictLabel(prReadiness.Verdict)} ({prReadiness.Score}%, risk={prReadiness.HighestRisk}, {prReadiness.PayloadFileCount} file(s))");
                 sb.AppendLine(Workspace.BuildDigestPinSummary());
                 if (!string.IsNullOrEmpty(LastPrBranch))
                     sb.AppendLine($"Last PR Branch: {LastPrBranch}" + (!string.IsNullOrEmpty(LastPrUrl) ? $"  |  {LastPrUrl}" : string.Empty));

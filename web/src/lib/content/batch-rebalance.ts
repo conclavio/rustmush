@@ -7,7 +7,6 @@ import {
   analyzeWorkspaceQualityRollup,
   type WorkspaceQualityDomain,
   type WorkspaceQualityFileInput,
-  type WorkspaceQualityGrade,
 } from "./workspace-quality-rollup";
 
 export type BatchMacroKind =
@@ -987,8 +986,6 @@ export interface BatchSafetyFileRow {
   scoreBefore: number;
   scoreAfter: number;
   scoreDelta: number;
-  gradeBefore: WorkspaceQualityGrade;
-  gradeAfter: WorkspaceQualityGrade;
   errorsBefore: number;
   errorsAfter: number;
   warningsBefore: number;
@@ -1005,8 +1002,6 @@ export interface BatchSafetyGuardReport {
   scoreBefore: number;
   scoreAfter: number;
   scoreDelta: number;
-  gradeBefore: WorkspaceQualityGrade;
-  gradeAfter: WorkspaceQualityGrade;
   errorsBefore: number;
   errorsAfter: number;
   newErrorsCount: number;
@@ -1055,8 +1050,6 @@ export function evaluateBatchSafetyGuard(
       scoreBefore: 100,
       scoreAfter: 100,
       scoreDelta: 0,
-      gradeBefore: "A",
-      gradeAfter: "A",
       errorsBefore: 0,
       errorsAfter: 0,
       newErrorsCount: 0,
@@ -1150,8 +1143,6 @@ export function evaluateBatchSafetyGuard(
       scoreBefore: bRow.readinessScore,
       scoreAfter: aRow.readinessScore,
       scoreDelta,
-      gradeBefore: bRow.grade,
-      gradeAfter: aRow.grade,
       errorsBefore: bRow.errorCount,
       errorsAfter: aRow.errorCount,
       warningsBefore: bRow.warningCount,
@@ -1196,8 +1187,6 @@ export function evaluateBatchSafetyGuard(
     scoreBefore: beforeRollup.overallScore,
     scoreAfter: afterRollup.overallScore,
     scoreDelta,
-    gradeBefore: beforeRollup.overallGrade,
-    gradeAfter: afterRollup.overallGrade,
     errorsBefore: beforeRollup.totalErrors,
     errorsAfter: afterRollup.totalErrors,
     newErrorsCount,
