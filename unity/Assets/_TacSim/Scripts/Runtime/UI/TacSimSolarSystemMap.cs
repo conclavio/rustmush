@@ -177,6 +177,8 @@ namespace TacSim.UI
         private bool _dirty = true;
         // The chart selects a route by itself when it opens. An order to depart needs one that the player picked.
         private bool _routePicked;
+        // The pick ends with the trip, so it goes when a voyage starts and when it is over.
+        private bool _underWay;
         // The port that FocusPort was asked for. The frame at hand may be from before a trip, so the next one decides.
         private string _focusAwaitsFrame;
         // A trade update came while the chart was closed. It is drawn once, when the chart opens.
@@ -590,6 +592,11 @@ namespace TacSim.UI
 
         private void HandleTradeStateChanged()
         {
+            if (_underWay != _boundTradeState.HasActiveVoyage)
+            {
+                _underWay = !_underWay;
+                _routePicked = false;
+            }
             if (IsOpen) RefreshQuestGuidance();
             else _staleWhileClosed = true;
         }
@@ -667,8 +674,6 @@ namespace TacSim.UI
         {
             if (frame == null) return;
             _statusMessage = null;
-            // A pick does not outlast the trip: at another port the chart starts anew.
-            bool moved = CurrentFrame != null && CurrentFrame.Vantage.Port != frame.Vantage.Port;
             CurrentFrame = frame;
 
             // Default selection: first cleared route's body/port, else the vantage body
@@ -677,7 +682,7 @@ namespace TacSim.UI
                 PickPort(_focusAwaitsFrame);
                 _focusAwaitsFrame = null;
             }
-            else if (moved || string.IsNullOrEmpty(SelectedBodyId) || frame.FindBody(SelectedBodyId) == null)
+            else if (string.IsNullOrEmpty(SelectedBodyId) || frame.FindBody(SelectedBodyId) == null)
             {
                 _routePicked = false;
                 SelectedClusterId = string.Empty;
@@ -1200,6 +1205,14 @@ namespace TacSim.UI
             !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) &&
             !_boundTradeState.HasActiveVoyage;
 
+        /// <summary>The server's chart for a player who is aboard can name a port where the ship is not.</summary>
+        private bool IsShipAtVantagePort() =>
+            _boundTradeState != null &&
+            string.Equals(
+                TacSimTradeAndShipState.FormatArrivalPortDisplayName(_boundTradeState.ShipDockedPort),
+                TacSimTradeAndShipState.FormatArrivalPortDisplayName(CurrentFrame.Vantage.Port),
+                StringComparison.OrdinalIgnoreCase);
+
         private void RefreshClusterAutopilotButton()
         {
             if (_clusterAutopilotBtn == null) return;
@@ -1606,7 +1619,8 @@ namespace TacSim.UI
             {
                 if (hasPort)
                     departLabel = $"ANCHOR PORT ({route.PortId.ToUpperInvariant()})";
-                else if (string.Equals(SelectedBodyId, CurrentFrame.Vantage.Body, StringComparison.OrdinalIgnoreCase))
+                else if (string.Equals(SelectedBodyId, CurrentFrame.Vantage.Body, StringComparison.OrdinalIgnoreCase) &&
+                    IsShipAtVantagePort())
                     departLabel = "AT ANCHOR PORT";
             }
             if (_departBtn != null) _departBtn.interactable = hasPort && !departBlocked;

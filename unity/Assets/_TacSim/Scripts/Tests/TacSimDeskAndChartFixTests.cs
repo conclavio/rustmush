@@ -73,7 +73,7 @@ namespace TacSim.Tests
         [Test]
         public void B323_TheDepartButtonNamesTheAnchorPortOfASelectedBelt()
         {
-            var map = BuildHud(out _).SolarMap;
+            var map = BuildHud(out var trade).SolarMap;
             var sent = new List<string>();
             map.OnCommandRequested += sent.Add;
             var depart = Part<Button>(map, "_departBtn");
@@ -100,6 +100,25 @@ namespace TacSim.Tests
             Assert.AreEqual("ANCHOR PORT (CERES)", map.DepartButtonLabelSnapshot);
             depart.onClick.Invoke();
             Assert.AreEqual("+ship/order depart ceres", sent[1]);
+
+            // The player boards. The server's chart then names Ceres, but the ship is still at Stickney.
+            ShipFeed(trade, "stickney_port");
+            map.ApplyChartFrame(ChartFromCeres());
+            Assert.AreEqual("ceres_halo", map.SelectedClusterId);
+            Assert.AreEqual("QUEUE DEPART", map.DepartButtonLabelSnapshot);
+            Assert.IsFalse(depart.interactable);
+        }
+
+        /// <summary>The trade feed while the ship is at a port, or under way when no port is given.</summary>
+        private static void ShipFeed(TacSimTradeAndShipState trade, string port) =>
+            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#411"", " + (port != null
+                ? @"""docked"": true, ""voyage"": null, ""port"": """ + port + @""" } }"
+                : @"""docked"": false, ""voyage"": { ""status"": ""under_way"" } } }")));
+
+        private static void Sail(TacSimTradeAndShipState trade, string to)
+        {
+            ShipFeed(trade, null);
+            ShipFeed(trade, to);
         }
 
         private static TacSimSolarChartFrame ChartFromCeres() =>
@@ -117,9 +136,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B338_APickMeansThePortItselfAndEndsWhenTheShipIsAtAnotherPort()
+        public void B338_APickMeansThePortItselfAndEndsWithTheTrip()
         {
-            var map = BuildHud(out _).SolarMap;
+            var map = BuildHud(out var trade).SolarMap;
             var sent = new List<string>();
             map.OnCommandRequested += sent.Add;
             map.ApplyChartFrame(ChartFromStickney());
@@ -129,7 +148,8 @@ namespace TacSim.Tests
             map.DispatchQueueDepart();
             CollectionAssert.AreEqual(new[] { "+ship/order depart ceres" }, sent);
 
-            // The ship arrives. A new chart for the same port keeps a pick, and one for another port does not.
+            // The ship arrives, and the player opens the chart again.
+            Sail(trade, "ceres_port");
             map.ApplyChartFrame(ChartFromCeres());
             Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
             // Neither the body that the ship is at nor a quest that leads to this port names another one.
@@ -143,6 +163,14 @@ namespace TacSim.Tests
             map.ApplyChartFrame(ChartFromCeres());
             map.DispatchQueueDepart();
             Assert.AreEqual("+ship/order depart rheasilvia", sent[1]);
+            // The chart of a player who boards can name another port, but the ship did not move.
+            map.ApplyChartFrame(ChartFromStickney());
+            Assert.AreEqual("QUEUE DEPART", map.DepartButtonLabelSnapshot);
+            // After the trip a chart that names the same port as before does not bring the pick back.
+            Sail(trade, "vesta_port");
+            map.ApplyChartFrame(ChartFromStickney());
+            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            map.ApplyChartFrame(ChartFromCeres());
 
             // A quest focuses a port while the chart is still the one from before the trip.
             map.FocusPort("stickney");
@@ -229,7 +257,7 @@ namespace TacSim.Tests
             map.SetOpen(true);
             CollectionAssert.AreEqual(before, Rows());
             Trade("null");
-            Assert.AreEqual("QUEUE DEPART", map.DepartButtonLabelSnapshot);
+            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
         }
 
         [Test]
