@@ -16,6 +16,8 @@
 
 use mush_core::{CmdError, Ctx, ObjId};
 use mush_tactics::CellAddr;
+use mush_tactics::field_ops::{ComponentCondition, OperationalState, SectionCondition};
+use mush_tactics::unit::{ComponentId, SectionId};
 
 use super::{BayHullState, BayJob, BayQuote, FacilityClass, OrderStatus, quote_here};
 use crate::port::coop::{money_minor, say};
@@ -140,17 +142,37 @@ fn carrier_named(ctx: &Ctx<'_>, word: &str) -> Result<ObjId, String> {
         .ok_or_else(|| "There is no such carrier.".to_owned())
 }
 
-/// **The doll** (UD.4c's damage view): each section's condition and points, and under it each
-/// part it holds, with its condition and, for a part with a magazine, its rounds.
-fn doll(w: &mush_core::World, hull: ObjId) -> Vec<String> {
-    let Ok((unit, _, anatomy)) = super::unit_parts(w, hull) else {
-        return Vec::new();
-    };
+/// **The doll** (UD.4c's damage view): a hull's state, and each section with the parts it holds.
+pub(crate) struct Doll {
+    pub state: OperationalState,
+    pub sections: Vec<DollSection>,
+}
+
+/// One section of the doll.
+pub(crate) struct DollSection {
+    pub section: SectionId,
+    pub condition: SectionCondition,
+    /// The points it has, and the points of a whole one.
+    pub points: (i64, i64),
+    pub parts: Vec<DollPart>,
+}
+
+/// One part of the doll.
+pub(crate) struct DollPart {
+    pub component: ComponentId,
+    /// None when nobody assessed it.
+    pub condition: Option<ComponentCondition>,
+    /// The rounds in its magazine and the most it holds, for a part that has one.
+    pub rounds: Option<(i64, i64)>,
+}
+
+/// `hull`'s doll, none for what is no unit or has a design that nobody knows.
+pub(crate) fn doll(w: &mush_core::World, hull: ObjId) -> Option<Doll> {
+    let (unit, _, anatomy) = super::unit_parts(w, hull).ok()?;
     let assessment = mush_tactics::field_ops::assess_tactical_unit(&unit, &anatomy);
-    let state = format!("{:?}", assessment.state).to_lowercase();
-    let mut lines = vec![format!("  Condition: {state}.")];
+    let mut sections = Vec::new();
     for (section, condition) in &assessment.section_conditions {
-        let (current, max) = unit
+        let points = unit
             .cells()
             .filter(|(addr, _)| match addr {
                 CellAddr::Section { cell: cid, .. }
@@ -170,19 +192,11 @@ fn doll(w: &mush_core::World, hull: ObjId) -> Vec<String> {
                     m.saturating_add(cell.max.saturating_sub(cell.min)),
                 )
             });
-        lines.push(format!(
-            "    {:<28} {:<10} {current:>5}/{max}",
-            section.as_str(),
-            condition.as_str()
-        ));
+        let mut parts = Vec::new();
         for (component, state) in unit.components() {
             if mush_tactics::field_ops::install_point_section(&state.install) != Some(section) {
                 continue;
             }
-            let condition = assessment
-                .component_conditions
-                .get(component)
-                .map_or("unknown", |c| c.as_str());
             let rounds = anatomy
                 .weapon_ammo_cell
                 .as_ref()
@@ -193,11 +207,48 @@ fn doll(w: &mush_core::World, hull: ObjId) -> Vec<String> {
                         cell: cell.clone(),
                     })
                 })
-                .map(|cell| format!(" {}/{} rounds", cell.current, cell.max))
+                .map(|cell| (cell.current, cell.max));
+            parts.push(DollPart {
+                component: component.clone(),
+                condition: assessment.component_conditions.get(component).copied(),
+                rounds,
+            });
+        }
+        sections.push(DollSection {
+            section: section.clone(),
+            condition: *condition,
+            points,
+            parts,
+        });
+    }
+    Some(Doll {
+        state: assessment.state,
+        sections,
+    })
+}
+
+/// The doll as `+bay` prints it.
+fn doll_lines(w: &mush_core::World, hull: ObjId) -> Vec<String> {
+    let Some(doll) = doll(w, hull) else {
+        return Vec::new();
+    };
+    let mut lines = vec![format!("  Condition: {}.", doll.state.as_str())];
+    for section in &doll.sections {
+        let (current, max) = section.points;
+        lines.push(format!(
+            "    {:<28} {:<10} {current:>5}/{max}",
+            section.section.as_str(),
+            section.condition.as_str()
+        ));
+        for part in &section.parts {
+            let condition = part.condition.map_or("unknown", |c| c.as_str());
+            let rounds = part
+                .rounds
+                .map(|(current, max)| format!(" {current}/{max} rounds"))
                 .unwrap_or_default();
             lines.push(format!(
                 "      {:<26} {condition}{rounds}",
-                component.as_str()
+                part.component.as_str()
             ));
         }
     }
@@ -300,7 +351,7 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
                     money_minor(ctx, i64::try_from(minor).unwrap_or(i64::MAX))
                 }
             };
-            lines.extend(doll(ctx.w, hull));
+            lines.extend(doll_lines(ctx.w, hull));
             if quote.jobs.is_empty() && quote.elsewhere.is_empty() {
                 lines.push("  Nothing needs doing.".to_owned());
             }
@@ -334,18 +385,7 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
                 // 48e review rounds:G13: split (and so priced) before "all", which carries
                 // the rounds bought as the order's escrow does.
                 let mut priced = quote.jobs.clone();
-                let split =
-                    (!super::magazines::magazine_goods(&quote.jobs).is_empty()).then(|| {
-                        let hold = super::source_hold(ctx.w, hull, &facility).ok();
-                        let stores = super::stores_of(ctx.w, &facility)
-                            .map(|row| mush_economy::VaultId(row.vault));
-                        ctx.w
-                            .module_state::<crate::store::TacsimStore>()
-                            .and_then(|store| store.goods())
-                            .map(|table| {
-                                super::magazines::split(ctx, hold, stores, table, &mut priced)
-                            })
-                    });
+                let rounds = super::magazines::rounds(ctx, hull, &facility, &mut priced);
                 lines.push(format!(
                     "  {:<34} {:>12}  {}",
                     "all",
@@ -375,22 +415,22 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
                         words.join(", ")
                     ));
                 }
-                if let Some(split) = split {
-                    lines.push(match split {
-                        Some(Ok(split)) => {
-                            // 48e review rounds:G13: the rounds bought, not a replaced part.
-                            let bought: u64 = priced
-                                .iter()
-                                .filter(|job| matches!(job.job, BayJob::Magazine { .. }))
-                                .map(|job| job.part_minor)
-                                .sum();
-                            super::magazines::split_line(&split, bought, &|minor| {
-                                money_minor(ctx, i64::try_from(minor).unwrap_or(i64::MAX))
-                            })
-                        }
-                        Some(Err(why)) => format!("  {why}"),
-                        None => "  The goods table is not loaded.".to_owned(),
-                    });
+                match rounds {
+                    Ok(None) => {}
+                    Ok(Some(rounds)) => {
+                        // 48e review rounds:G13: the rounds bought, not a replaced part.
+                        let bought: u64 = priced
+                            .iter()
+                            .filter(|job| matches!(job.job, BayJob::Magazine { .. }))
+                            .map(|job| job.part_minor)
+                            .sum();
+                        lines.push(super::magazines::split_line(
+                            &rounds.split,
+                            bought,
+                            &|minor| money_minor(ctx, i64::try_from(minor).unwrap_or(i64::MAX)),
+                        ));
+                    }
+                    Err(why) => lines.push(format!("  {why}")),
                 }
                 // Doc 39 cut IN.1: what the hull's bale holds once the work is done.
                 if let Some(after) = after {
@@ -418,7 +458,7 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
         }
         Err(why) => {
             lines.push(format!("{name} (#{}): {why}", hull.0));
-            lines.extend(doll(ctx.w, hull));
+            lines.extend(doll_lines(ctx.w, hull));
         }
     }
     lines.push(match super::right_of(ctx, hull) {
@@ -491,6 +531,20 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
     Ok(())
 }
 
+/// **Why `actor` may do nothing to `hull` in the bay now**, whatever the act: a captive works
+/// nothing (doc 42 cut CR.0, Q-42-2), and a hull with a mind sealed aboard is held as she is (doc
+/// 44 unit MW.13).
+pub(crate) fn act_refusal(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<String> {
+    use crate::field::crew::{Gate, refusal};
+    let w = ctx.world();
+    refusal(w, actor, Gate::Operate).or_else(|| {
+        crate::port::ship_mind::holds(ctx, hull).then(|| {
+            crate::port::ship_mind::MIND_HOLDS_HER
+                .replace("{name}", &crate::port::coop::name_of(w, hull))
+        })
+    })
+}
+
 /// **`+bay`**.
 ///
 /// # Errors
@@ -507,14 +561,12 @@ pub(crate) fn bay_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Err(CmdError::msg(BAY_USAGE));
     }
     let run = |ctx: &mut Ctx<'_>| -> Result<(), String> {
-        // Doc 44 unit MW.13: a hull with a mind sealed aboard is held as she is; every act
-        // of the bay on her is refused with the sentence that says so. The quote reads.
+        // Every act of the bay asks [`act_refusal`] of the hull it names. The quote reads.
         let acting = ctx.switches.iter().any(|switch| switch != "quote");
         let hull_named = |ctx: &Ctx<'_>, word: &str| -> Result<ObjId, String> {
             let hull = hull_named(ctx, word)?;
-            if acting && crate::port::ship_mind::holds(ctx, hull) {
-                return Err(crate::port::ship_mind::MIND_HOLDS_HER
-                    .replace("{name}", &crate::port::coop::name_of(ctx.w, hull)));
+            if acting && let Some(refusal) = act_refusal(ctx, ctx.actor, hull) {
+                return Err(refusal);
             }
             Ok(hull)
         };

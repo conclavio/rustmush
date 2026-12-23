@@ -271,15 +271,16 @@ fn part_price(
 ///
 /// [`NO_PART`] naming the part, or the sentence for a workshop with no stores.
 pub(crate) fn store_part(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     hull: ObjId,
     facility: &Facility,
     component: &ComponentId,
 ) -> Result<(crate::port::stock::StoreLot, u64, u64), String> {
-    let (good, label, price) = part_price(ctx.w, hull, component)
+    let w = ctx.world();
+    let (good, label, price) = part_price(w, hull, component)
         .ok_or_else(|| NO_PART.replace("{part}", component.as_str()))?;
-    let row = stores_of(ctx.w, facility).ok_or("That workshop keeps no stores.")?;
-    crate::port::stock::store_lots(ctx, row, &good, &claimed_store_lots(ctx.w))
+    let row = stores_of(w, facility).ok_or("That workshop keeps no stores.")?;
+    crate::port::stock::store_lots(ctx, row, &good, &claimed_store_lots(w))
         .first()
         .map(|lot| (*lot, row.vault, price))
         .ok_or_else(|| NO_PART.replace("{part}", &label))
@@ -542,7 +543,10 @@ pub fn facility_of(w: &World, hull: ObjId) -> Result<Facility, String> {
 /// **The field open on the site a carrier's bay stands on, away from port** (doc 41 cut RS.2,
 /// Q-41-5; Q-CF-30): the bay's work waits under it as a surface act does. Her bay's rigs are
 /// not in the field (GC.3's rule); only the clock of the work stops.
-fn field_over(ctx: &Ctx<'_>, facility: &Facility) -> Option<crate::surface::site_record::FieldId> {
+fn field_over(
+    ctx: &impl Reads,
+    facility: &Facility,
+) -> Option<crate::surface::site_record::FieldId> {
     let site = facility.site.as_ref()?;
     crate::surface::tow::record_or_new(ctx, site).open_field()
 }
@@ -554,7 +558,7 @@ fn field_over(ctx: &Ctx<'_>, facility: &Facility) -> Option<crate::surface::site
 /// written off since is Occator's alone, and nobody holds it (Q-36-29).
 #[must_use]
 pub fn salvor_custody(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     actor: ObjId,
     hull: ObjId,
 ) -> Option<crate::surface::salvage::SalvageCustody> {
@@ -587,18 +591,19 @@ fn carrier_right(w: &World, actor: ObjId, carrier: ObjId) -> bool {
 /// someone other than `ctx.actor`: title, a live lease, a salvor's custody — never a grant,
 /// which is Org's owner read and answers for the command's own caller alone, so a berther's
 /// grant cannot be read on their behalf (that berther stows her themself).
-fn right_held_by(ctx: &Ctx<'_>, actor: ObjId, hull: ObjId) -> Option<Right> {
+fn right_held_by(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<Right> {
+    let w = ctx.world();
     let custody = crate::surface::salvage::custody_of(ctx, hull);
     if custody.as_ref().is_some_and(|row| row.holder != actor) {
         return None;
     }
-    if holds_title(ctx.w, actor, hull) {
+    if holds_title(w, actor, hull) {
         return Some(Right::Title);
     }
-    if leases(ctx.w, actor, hull) {
+    if leases(w, actor, hull) {
         return Some(Right::Lessee);
     }
-    if custody.is_none() && crate::surface::retrieval::held_by(ctx.w, hull, actor).is_some() {
+    if custody.is_none() && crate::surface::retrieval::held_by(w, hull, actor).is_some() {
         return Some(Right::Retrieval);
     }
     custody.map(|_| Right::Salvor)
@@ -615,7 +620,7 @@ fn right_held_by(ctx: &Ctx<'_>, actor: ObjId, hull: ObjId) -> Option<Right> {
 /// # Errors
 ///
 /// The sentence for a berth whose carrier is nobody's here to use.
-fn berth_stands(ctx: &Ctx<'_>, actor: ObjId, record: &BayHull) -> Result<(), String> {
+fn berth_stands(ctx: &impl Reads, actor: ObjId, record: &BayHull) -> Result<(), String> {
     let Some(berth) = &record.berth else {
         return Ok(());
     };
@@ -623,7 +628,9 @@ fn berth_stands(ctx: &Ctx<'_>, actor: ObjId, record: &BayHull) -> Result<(), Str
         // A yard berth: no carrier to serve her, nothing to refuse.
         return Ok(());
     };
-    if carrier_right(ctx.w, actor, carrier) || right_held_by(ctx, berth.by, record.hull).is_some() {
+    if carrier_right(ctx.world(), actor, carrier)
+        || right_held_by(ctx, berth.by, record.hull).is_some()
+    {
         return Ok(());
     }
     Err(
@@ -821,7 +828,7 @@ pub fn owe_commission(
 /// **The ordinal the next owed act takes** (doc 36a §5.1): one past the hull's ledger when it
 /// reads — the ledger, not the record, is what the prepare accepts — else one past the
 /// record's own count. A record that ran ahead of its ledger (an act given up) heals here.
-fn next_act(ctx: &Ctx<'_>, record: &BayHull) -> u32 {
+fn next_act(ctx: &impl Reads, record: &BayHull) -> u32 {
     act::landed(ctx, record.hull)
         .unwrap_or(record.acts)
         .saturating_add(1)
@@ -1113,9 +1120,10 @@ pub fn source_hold(w: &World, hull: ObjId, facility: &Facility) -> Result<VaultI
 }
 
 /// The hold carries every row of `goods`, or the sentence naming the first it lacks.
-fn hold_carries(ctx: &Ctx<'_>, vault: VaultId, goods: &[GoodUnits]) -> Result<(), String> {
+fn hold_carries(ctx: &impl Reads, vault: VaultId, goods: &[GoodUnits]) -> Result<(), String> {
     for row in goods {
-        let have = crate::port_tick::read_pool(ctx, EndpointRef(vault), &row.good)
+        let have = ctx
+            .pool(EndpointRef(vault), &row.good)
             .map_err(|_| "The carrier's hold cannot be read.".to_owned())?;
         if have < row.units {
             return Err(format!(
@@ -1131,7 +1139,8 @@ fn hold_carries(ctx: &Ctx<'_>, vault: VaultId, goods: &[GoodUnits]) -> Result<()
 /// (`GC.8b`, `P2-TSW-24`): docked ships at a workshop must supply required structural repair
 /// materials from their hold and never silently skip material draws.
 fn require_hold_goods(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
+    actor: ObjId,
     hull: ObjId,
     facility: &Facility,
     record: &BayHull,
@@ -1141,8 +1150,8 @@ fn require_hold_goods(
     if goods.is_empty() && fit.is_none() {
         return Ok(None);
     }
-    berth_stands(ctx, ctx.actor, record)?;
-    let vault = source_hold(ctx.w, hull, facility)?;
+    berth_stands(ctx, actor, record)?;
+    let vault = source_hold(ctx.world(), hull, facility)?;
     hold_carries(ctx, vault, goods)?;
     if let Some(lot) = fit
         && act::lot(ctx, lot)?.is_none_or(|l| l.endpoint() != EndpointRef(vault))
@@ -1349,6 +1358,17 @@ pub fn take_order(ctx: &mut Ctx<'_>, hull: ObjId, selector: &str) -> Result<Take
 ///
 /// The refusal, as a sentence: a hot part is refused here, and again at the draw.
 pub fn fit_order(ctx: &mut Ctx<'_>, hull: ObjId, slot: &str, lot: LotId) -> Result<Taken, String> {
+    let part = fitting_part(ctx, lot)?;
+    take(ctx, hull, slot, Some((lot, part)))
+}
+
+/// **The part in `lot`, when a workshop fits it at all**, into whatever slot: traced, clean, in
+/// nobody's dispute, never fitted, and held by nothing.
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+pub(crate) fn fitting_part(ctx: &impl Reads, lot: LotId) -> Result<act::PartProvenance, String> {
     let part = act::provenance(ctx, lot)?
         .ok_or("The bay fits only parts it can trace; that lot carries no part provenance.")?;
     if let mush_tactics::field_ops::ProvenanceLegalityStatus::ContrabandHotPart {
@@ -1363,7 +1383,7 @@ pub fn fit_order(ctx: &mut Ctx<'_>, hull: ObjId, slot: &str, lot: LotId) -> Resu
             rightful_owner.0
         ));
     }
-    if let Some(refusal) = disputed_refusal(ctx.w, &part) {
+    if let Some(refusal) = disputed_refusal(ctx.world(), &part) {
         return Err(refusal);
     }
     if part.fitted_into.is_some() {
@@ -1374,7 +1394,7 @@ pub fn fit_order(ctx: &mut Ctx<'_>, hull: ObjId, slot: &str, lot: LotId) -> Resu
     if matches!(act::lot_hold(ctx, lot), Ok(Some(_))) {
         return Err("That part is held for a sale or another order.".to_owned());
     }
-    take(ctx, hull, slot, Some((lot, part)))
+    Ok(part)
 }
 
 /// **The claim a disputed part is held under** (doc 39 cut IN.7, §4.11; doc 41 §4.6): a
@@ -1448,13 +1468,27 @@ fn fit_job(
     })
 }
 
-fn take(
-    ctx: &mut Ctx<'_>,
-    hull: ObjId,
-    selector: &str,
-    fit: Option<(LotId, act::PartProvenance)>,
-) -> Result<Taken, String> {
-    let mut record = record_of(ctx.w, hull).map_err(str::to_owned)?;
+/// **A hull the bay takes an order on**, before its work is named.
+pub(crate) struct Bench {
+    /// Her record, with no order open and no act owed.
+    record: BayHull,
+    /// Where she stands.
+    pub facility: Facility,
+    /// The work she needs, priced there.
+    pub quote: BayQuote,
+    /// The right of the one who asks.
+    right: Right,
+}
+
+/// **Whether the bay takes any order on `hull` from `actor` now**, whatever the work: the first
+/// half of `take`'s refusals. [`plan_order`] has the rest.
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+pub(crate) fn order_gate(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Result<Bench, String> {
+    let w = ctx.world();
+    let record = record_of(w, hull).map_err(str::to_owned)?;
     if record.open().is_some() {
         return Err(HELD_OPEN.to_owned());
     }
@@ -1467,57 +1501,88 @@ fn take(
     // Doc 48 cut EX.2 (Q-48-52): nothing is fitted to a hull being sold. Doc 48e (exchange
     // G24; 48d M-04): nor is any other order taken on her, so the state her sale pins is the
     // state she is sold in.
-    if under_sale(ctx.w, hull) {
+    if under_sale(w, hull) {
         return Err(UNDER_SALE.to_owned());
     }
-    let (facility, quote) = quote_here(ctx.w, hull)?;
+    let (facility, quote) = quote_here(w, hull)?;
     // Doc 41 cut RS.2 (Q-41-5, Q-CF-30): no bay work starts under a field on her site.
     if let Some(field) = field_over(ctx, &facility)
         && let Some(site) = &facility.site
     {
         return Err(crate::surface::site_record::promoted_refusal(
             &field,
-            &crate::surface::act::site_name(ctx.w, site),
+            &crate::surface::act::site_name(w, site),
         ));
     }
-    let in_facility = ctx.w.get(ctx.actor).and_then(|o| o.location) == Some(facility.room)
+    let in_facility = w.get(actor).and_then(|o| o.location) == Some(facility.room)
         // Doc 41 cut RS.2: away from port, the work in her bay is ordered from aboard her.
         || (facility.away()
             && facility.carrier.is_some()
-            && crate::space::commands::hull_aboard_for_actor(ctx.w, ctx.actor) == facility.carrier)
+            && crate::space::commands::hull_aboard_for_actor(w, actor) == facility.carrier)
         || (facility.carrier == Some(hull)
-            && (crate::space::commands::hull_aboard_for_actor(ctx.w, ctx.actor) == Some(hull)
-                || crate::space::commands::hull_aboard_for_actor(ctx.w, ctx.actor).is_some_and(
+            && (crate::space::commands::hull_aboard_for_actor(w, actor) == Some(hull)
+                || crate::space::commands::hull_aboard_for_actor(w, actor).is_some_and(
                     |aboard_hull| {
                         matches!(
-                            crate::port::ship::berth_of(ctx.w, aboard_hull),
+                            crate::port::ship::berth_of(w, aboard_hull),
                             crate::port::ship::Berth::Docked { map, .. } if facility.port.as_ref() == Some(&map.entry)
                         )
                     },
                 )
-                || ctx.w.get(ctx.actor).and_then(|o| o.location)
-                    == ctx.w.get(hull).and_then(|o| o.location)));
+                || w.get(actor).and_then(|o| o.location)
+                    == w.get(hull).and_then(|o| o.location)));
     if !in_facility {
         return Err(format!(
             "Orders for that hull are taken in the {} it stands in.",
             facility.class.word()
         ));
     }
-    let right = right_of(ctx, hull).ok_or(NO_RIGHT)?;
-    let picked = match &fit {
-        Some((lot, part)) => {
-            let job = fit_job(ctx.w, hull, &quote, selector, *lot, part)?;
-            // Doc 41 cut RS.2 (Q-41-6): away from port, a traced part from her hold fits in
-            // her bay — the one part change that needs no store. Docked, the port's workshop
-            // fits it.
-            if job.job.needs() > facility.class && !facility.away() {
-                return Err(workshop_refusal(ctx.w, hull, &facility, &job.job));
-            }
-            Some(vec![job])
-        }
-        None => quote.select(selector),
-    };
-    let picked = picked.ok_or_else(|| {
+    let right = right_in(ctx, actor, hull).ok_or(NO_RIGHT)?;
+    Ok(Bench {
+        record,
+        facility,
+        quote,
+        right,
+    })
+}
+
+/// The job that fits `part`, from `lot`, into `slot` where the hull stands.
+///
+/// # Errors
+///
+/// The refusal, as a sentence: the slot takes no such part, or needs a workshop.
+pub(crate) fn pick_fit(
+    w: &World,
+    hull: ObjId,
+    Bench {
+        facility, quote, ..
+    }: &Bench,
+    slot: &str,
+    (lot, part): (LotId, &act::PartProvenance),
+) -> Result<QuotedJob, String> {
+    let job = fit_job(w, hull, quote, slot, lot, part)?;
+    // Doc 41 cut RS.2 (Q-41-6): away from port, a traced part from her hold fits in her bay —
+    // the one part change that needs no store. Docked, the port's workshop fits it.
+    if job.job.needs() > facility.class && !facility.away() {
+        return Err(workshop_refusal(w, hull, facility, &job.job));
+    }
+    Ok(job)
+}
+
+/// The jobs `selector` names in the quote.
+///
+/// # Errors
+///
+/// The refusal, as a sentence: no such work, or a workshop's.
+pub(crate) fn pick_jobs(
+    w: &World,
+    hull: ObjId,
+    Bench {
+        facility, quote, ..
+    }: &Bench,
+    selector: &str,
+) -> Result<Vec<QuotedJob>, String> {
+    quote.select(selector).ok_or_else(|| {
         quote
             .elsewhere
             .iter()
@@ -1532,18 +1597,59 @@ fn take(
             })
             .map_or_else(
                 || "Nothing in the quote matches that; +bay/quote lists the work.".to_owned(),
-                |j| workshop_refusal(ctx.w, hull, &facility, &j.job),
+                |j| workshop_refusal(w, hull, facility, &j.job),
             )
-    })?;
+    })
+}
+
+/// **What an order takes**, worked out before anything is written.
+pub(crate) struct OrderPlan {
+    /// Its jobs, each at its price, a part from the stores with its lot.
+    pub jobs: Vec<QuotedJob>,
+    /// The goods drawn from the hold.
+    goods: Vec<GoodUnits>,
+    /// The hull's bale once the work is done.
+    bale_after: Option<Bale>,
+    /// The hold they come from.
+    hold: Option<u64>,
+    /// The rounds bought from the workshop's stores.
+    store_goods: Vec<GoodUnits>,
+    /// The stores they are bought from.
+    store_vault: Option<u64>,
+    /// The lot of a part from the stores, and the vault it lies in.
+    store_lot: Option<(LotId, u64)>,
+}
+
+/// **An order for `picked` on the bench, and why it would be refused**: the second half of
+/// `take`'s refusals, after [`order_gate`]. `fit` is the lot of a part from the hold.
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+pub(crate) fn plan_order(
+    ctx: &impl Reads,
+    actor: ObjId,
+    hull: ObjId,
+    bench: &Bench,
+    mut picked: Vec<QuotedJob>,
+    fit: Option<(LotId, &act::PartProvenance)>,
+) -> Result<OrderPlan, String> {
+    let Bench {
+        record,
+        facility,
+        right,
+        ..
+    } = bench;
+    let w = ctx.world();
     if picked.len() > MAX_ORDER_JOBS {
         return Err("Too many jobs for one order; order them in parts.".to_owned());
     }
-    allowed(right, &picked)?;
+    allowed(*right, &picked)?;
     // Doc 36a P0-6: the work is run through the workshop engine on a throwaway book now, as
     // `complete` will run it, so an order the engine would refuse then (a part in a section
     // that does not stand, ordered without its rebuild) is refused before the escrow.
     let mut fitted = BTreeMap::new();
-    if let Some((_, part)) = &fit {
+    if let Some((_, part)) = fit {
         for job in &picked {
             if let BayJob::Replace {
                 component,
@@ -1554,10 +1660,9 @@ fn take(
             }
         }
     }
-    let custody = custody_for(ctx, ctx.actor, right, hull);
-    dry_run(ctx, hull, ctx.actor, &custody, &picked, &fitted)
+    let custody = custody_for(ctx, actor, *right, hull);
+    dry_run(ctx, hull, actor, &custody, &picked, &fitted)
         .map_err(|error| format!("That work cannot be done as ordered: {error}."))?;
-    let mut picked = picked;
     // (After the dry run, which fits a part from the stores intact, as a seeded one is.)
     // Doc 39 cut IN.6 (Q-39-11): a replace takes the lowest-grade clean lot of the slot's row
     // from the workshop's stores, at its catalogue price, held from the take to the draw.
@@ -1576,55 +1681,85 @@ fn take(
             let BayJob::Replace { component, lot } = &mut job.job else {
                 return Err("That slot has no part to replace.".to_owned());
             };
-            let (found, vault, price) = store_part(ctx, hull, &facility, component)?;
-            let part = act::provenance(ctx, found.lot)?
-                .ok_or_else(|| NO_PART.replace("{part}", component.as_str()))?;
+            let (found, vault, price) = store_part(ctx, hull, facility, component)?;
+            if act::provenance(ctx, found.lot)?.is_none() {
+                return Err(NO_PART.replace("{part}", component.as_str()));
+            }
             *lot = Some(found.lot);
             job.part_minor = price;
-            store_lot = Some((found, vault, component.clone(), part.condition));
+            store_lot = Some((found.lot, vault));
         }
     }
     // GC.8b & P2-TSW-24: structural repair materials and ground munitions come from the carrier's
     // hold, checked now and drawn at completion; docked ships never silently skip material draws.
-    let (mut goods, bale_after) = order_goods(ctx.w, hull, &picked, record.bale);
-    let vault = require_hold_goods(
+    let (mut goods, bale_after) = order_goods(w, hull, &picked, record.bale);
+    let mut hold = require_hold_goods(
         ctx,
+        actor,
         hull,
-        &facility,
-        &record,
+        facility,
+        record,
         &goods,
-        fit.as_ref().map(|(lot, _)| *lot),
+        fit.map(|(lot, _)| lot),
     )?;
     // Doc 49 unit CC.7 part 2: a ship's space magazines take their rounds from her hold where
     // it carries them, and buy the shortfall from the workshop's stores at the goods' price.
-    let mut vault = vault;
     let mut store_goods = Vec::new();
     let mut store_vault = None;
-    if picked
-        .iter()
-        .any(|job| matches!(job.job, BayJob::Magazine { .. }))
-    {
-        let hold = source_hold(ctx.w, hull, &facility).ok();
-        let stores = stores_of(ctx.w, &facility).map(|row| VaultId(row.vault));
-        let table = ctx
-            .w
-            .module_state::<TacsimStore>()
-            .and_then(|store| store.goods())
-            .ok_or("The goods table is not loaded.")?;
-        let split = magazines::split(ctx, hold, stores, table, &mut picked)?;
-        if !split.hold.is_empty() {
-            let hold = hold.ok_or("She has no hold here to draw her rounds from.")?;
-            if vault.is_some_and(|held| held != hold.0) {
+    if let Some(rounds) = magazines::rounds(ctx, hull, facility, &mut picked)? {
+        if !rounds.split.hold.is_empty() {
+            let from = rounds
+                .hold
+                .ok_or("She has no hold here to draw her rounds from.")?;
+            if hold.is_some_and(|held| held != from.0) {
                 return Err("Her rounds and the rest of the work draw on two holds.".to_owned());
             }
-            vault = Some(hold.0);
-            goods.extend(split.hold);
+            hold = Some(from.0);
+            goods.extend(rounds.split.hold);
         }
-        if !split.store.is_empty() {
-            store_vault = stores.map(|stores| stores.0);
-            store_goods = split.store;
+        if !rounds.split.store.is_empty() {
+            store_vault = rounds.stores.map(|stores| stores.0);
+            store_goods = rounds.split.store;
         }
     }
+    Ok(OrderPlan {
+        jobs: picked,
+        goods,
+        bale_after,
+        hold,
+        store_goods,
+        store_vault,
+        store_lot,
+    })
+}
+
+fn take(
+    ctx: &mut Ctx<'_>,
+    hull: ObjId,
+    selector: &str,
+    fit: Option<(LotId, act::PartProvenance)>,
+) -> Result<Taken, String> {
+    let bench = order_gate(ctx, ctx.actor, hull)?;
+    let fit = fit.as_ref().map(|(lot, part)| (*lot, part));
+    let picked = match fit {
+        Some(from) => vec![pick_fit(ctx.w, hull, &bench, selector, from)?],
+        None => pick_jobs(ctx.w, hull, &bench, selector)?,
+    };
+    let OrderPlan {
+        jobs: picked,
+        goods,
+        bale_after,
+        hold: vault,
+        store_goods,
+        store_vault,
+        store_lot,
+    } = plan_order(ctx, ctx.actor, hull, &bench, picked, fit)?;
+    let Bench {
+        mut record,
+        facility,
+        right,
+        ..
+    } = bench;
     let unit_revision = mush_tactics::module::unit_of(ctx.w, hull)
         .map(TacticalUnit::revision)
         .ok_or(NO_HULL)?;
@@ -1689,7 +1824,7 @@ fn take(
         fee_minor,
         contract,
         munitions_vault: vault,
-        part_vault: store_lot.as_ref().map(|(_, vault, _, _)| *vault),
+        part_vault: store_lot.map(|(_, vault)| vault),
         goods,
         store_goods,
         store_vault,
@@ -1709,9 +1844,9 @@ fn take(
     // lot from now to the draw, so no sale, move or split takes it meanwhile. The hold is an
     // act the port tick lands; one refused every try cancels the order.
     // Doc 39 cut IN.6: a part from the stores is held the same way, at the storefront.
-    let held = match (&fit, vault, &store_lot) {
-        (Some((lot, _)), Some(vault), _) => Some((*lot, vault)),
-        (None, _, Some((found, vault, _, _))) => Some((found.lot, *vault)),
+    let held = match (fit, vault, store_lot) {
+        (Some((lot, _)), Some(vault), _) => Some((lot, vault)),
+        (None, _, from_the_stores) => from_the_stores,
         _ => None,
     };
     if let Some((lot, vault)) = held {
@@ -1832,9 +1967,20 @@ fn close_order(ctx: &mut Ctx<'_>, mut record: BayHull, note: &str, release: bool
 ///
 /// No open order, or no right.
 pub fn cancel_order(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
-    let record = record_of(ctx.w, hull).map_err(str::to_owned)?;
+    let record = check_cancel(ctx, ctx.actor, hull)?;
+    close_cancelled(ctx, record, "canceled by order");
+    Ok(())
+}
+
+/// **The record whose open order `actor` may cancel now**: [`cancel_order`]'s gate.
+///
+/// # Errors
+///
+/// As [`cancel_order`]'s.
+pub(crate) fn check_cancel(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Result<BayHull, String> {
+    let record = record_of(ctx.world(), hull).map_err(str::to_owned)?;
     let order = record.open().ok_or("That hull has no open order.")?;
-    if order.requester != ctx.actor && right_of(ctx, hull).is_none() {
+    if order.requester != actor && right_in(ctx, actor, hull).is_none() {
         return Err(NO_RIGHT.to_owned());
     }
     // Doc 36a P0-6: an order whose draw is settling is not cancelled under it — the draw
@@ -1842,8 +1988,7 @@ pub fn cancel_order(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
     if record.owed.is_some() {
         return Err(SETTLING.to_owned());
     }
-    close_cancelled(ctx, record, "canceled by order");
-    Ok(())
+    Ok(record)
 }
 
 /// Why a waiting order can no longer be worked, if it cannot: the hull gone, moved off its
@@ -1883,7 +2028,12 @@ fn refused_now(w: &World, hull: ObjId, order: &BayOrder) -> Option<&'static str>
 /// number is the filed contract's, else the recovery operation's, else the hull's; the prior
 /// owner is the file's, else the one the pin says answers for the title, else the asset's title
 /// holder) — and every other right works under the requester's resolved title.
-fn custody_for(ctx: &Ctx<'_>, requester: ObjId, right: Right, hull: ObjId) -> CustodyTitleStatus {
+fn custody_for(
+    ctx: &impl Reads,
+    requester: ObjId,
+    right: Right,
+    hull: ObjId,
+) -> CustodyTitleStatus {
     let pending = (right == Right::Salvor)
         .then(|| salvor_custody(ctx, requester, hull))
         .flatten()
@@ -1898,7 +2048,7 @@ fn custody_for(ctx: &Ctx<'_>, requester: ObjId, right: Right, hull: ObjId) -> Cu
                     .unwrap_or(u64::from(hull.0)),
             };
             let title_holder = ctx
-                .w
+                .world()
                 .module_state::<EconomyStore>()
                 .and_then(|e| e.snapshot().asset(hull))
                 .and_then(|asset| match asset.title_owner {
@@ -1944,14 +2094,15 @@ fn fitted_of(ctx: &Ctx<'_>, order: &BayOrder) -> BTreeMap<ComponentId, Component
 ///
 /// The engine's refusal, as a sentence.
 fn dry_run(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     hull: ObjId,
     requester: ObjId,
     custody: &CustodyTitleStatus,
     jobs: &[QuotedJob],
     fitted: &BTreeMap<ComponentId, ComponentCondition>,
 ) -> Result<(), String> {
-    let (before, _, anatomy) = unit_parts(ctx.w, hull)?;
+    let w = ctx.world();
+    let (before, _, anatomy) = unit_parts(w, hull)?;
     jobs::work(
         &before,
         &anatomy,
@@ -1960,7 +2111,7 @@ fn dry_run(
         fitted,
         requester,
         custody,
-        ctx.w.world_ic_now().at,
+        w.world_ic_now().at,
     )
     .map(|_| ())
 }
@@ -2626,67 +2777,14 @@ fn wait_under_field(ctx: &mut Ctx<'_>, hull: ObjId) -> bool {
 ///
 /// The refusal, as a sentence; nothing is written on any.
 pub fn berth(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<ObjId, String> {
-    let mut record = record_of(ctx.w, hull).map_err(str::to_owned)?;
-    if record.open().is_some() {
-        return Err(HELD_OPEN.to_owned());
-    }
-    if record.owed.is_some() {
-        return Err(SETTLING.to_owned());
-    }
-    if record.berth.is_some() {
-        return Err("That hull is already berthed.".to_owned());
-    }
-    let here = ctx
-        .w
-        .get(ctx.actor)
-        .and_then(|o| o.location)
-        .ok_or(NO_HULL)?;
-    let (_, def, map, room) = workshops(ctx.w)
-        .into_iter()
-        .find(|(_, _, _, room)| *room == here)
-        .ok_or("Hulls are berthed from a port's workshop.")?;
-    let (bay_room, slot) = interior_of(ctx.w, hull).ok_or(NO_HULL)?;
-    let carrier = carrier_of_bay(ctx.w, bay_room).ok_or(NO_HULL)?;
-    match crate::port::ship::berth_of(ctx.w, carrier) {
-        crate::port::ship::Berth::Docked { map: at, .. } if at.entry == map.entry => {}
-        _ => return Err("Her carrier is not docked at this port.".to_owned()),
-    }
-    let right = right_of(ctx, hull).ok_or(NO_RIGHT)?;
-    if !permits(right, Act::Berth) {
-        return Err(NO_RIGHT.to_owned());
-    }
-    // Doc 36a P1-2: a hull leaves a carrier's bay by the hand of one who has the run of that
-    // carrier, or holds the hull in custody aboard her.
-    if !carrier_right(ctx.w, ctx.actor, carrier)
-        && salvor_custody(ctx, ctx.actor, hull).is_none_or(|row| row.carrier != carrier)
-    {
-        return Err(
-            "Hulls are berthed out of your own carrier's bay, or out of the bay that holds your \
-             salvage."
-                .to_owned(),
-        );
-    }
-    let port = map.entry.clone();
-    let berths = def.workshop.as_ref().map_or(0, |w| w.berths);
-    // Review 38b F-11: a recovery house's own stock (a kept hull titled to it, for sale) takes no
-    // stand either, so its unsold hulls never close the workshop to players.
-    let house = crate::surface::retrieval::house(ctx.w).map(|h| h.org);
-    let used = ctx
-        .w
-        .module_state::<TacsimStore>()
-        // Doc 41 cut RS.4 (round-2 item 41-15): a hull held for her owner takes no stand.
-        .map_or(0, |s| {
-            s.bay_berthed_in(room)
-                .into_iter()
-                .filter(|h| held_for(ctx.w, *h).is_none())
-                .filter(|h| {
-                    house.is_none() || crate::port::house_sweep::title_of(ctx.w, *h) != house
-                })
-                .count()
-        });
-    if u32::try_from(used).unwrap_or(u32::MAX) >= berths {
-        return Err("Every berth in the workshop is taken.".to_owned());
-    }
+    let Berthing {
+        mut record,
+        port,
+        room,
+        carrier,
+        bay_room,
+        slot,
+    } = check_berth(ctx, ctx.actor, hull)?;
     mush_sim::unplace(ctx, hull, "tacsim.bay.berth")?;
     ctx.w.move_to(hull, room).map_err(|e| e.to_string())?;
     // Doc 41 cut RS.9a (story (d)): a carrier berthed out of a bay ends her arrived journey,
@@ -2708,6 +2806,88 @@ pub fn berth(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<ObjId, String> {
     Ok(room)
 }
 
+/// **What a berthing does**, once nothing refuses it: from where and to where the hull goes.
+pub(crate) struct Berthing {
+    record: BayHull,
+    /// The port of the workshop.
+    port: CanonicalId,
+    /// The workshop's room.
+    room: ObjId,
+    carrier: ObjId,
+    bay_room: ObjId,
+    slot: Option<mush_sim::SlotId>,
+}
+
+/// **Whether `actor` may berth `hull` now**: [`berth`]'s gate.
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+pub(crate) fn check_berth(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Result<Berthing, String> {
+    let w = ctx.world();
+    let record = record_of(w, hull).map_err(str::to_owned)?;
+    if record.open().is_some() {
+        return Err(HELD_OPEN.to_owned());
+    }
+    if record.owed.is_some() {
+        return Err(SETTLING.to_owned());
+    }
+    if record.berth.is_some() {
+        return Err("That hull is already berthed.".to_owned());
+    }
+    let here = w.get(actor).and_then(|o| o.location).ok_or(NO_HULL)?;
+    let (_, def, map, room) = workshops(w)
+        .into_iter()
+        .find(|(_, _, _, room)| *room == here)
+        .ok_or("Hulls are berthed from a port's workshop.")?;
+    let (bay_room, slot) = interior_of(w, hull).ok_or(NO_HULL)?;
+    let carrier = carrier_of_bay(w, bay_room).ok_or(NO_HULL)?;
+    match crate::port::ship::berth_of(w, carrier) {
+        crate::port::ship::Berth::Docked { map: at, .. } if at.entry == map.entry => {}
+        _ => return Err("Her carrier is not docked at this port.".to_owned()),
+    }
+    let right = right_in(ctx, actor, hull).ok_or(NO_RIGHT)?;
+    if !permits(right, Act::Berth) {
+        return Err(NO_RIGHT.to_owned());
+    }
+    // Doc 36a P1-2: a hull leaves a carrier's bay by the hand of one who has the run of that
+    // carrier, or holds the hull in custody aboard her.
+    if !carrier_right(w, actor, carrier)
+        && salvor_custody(ctx, actor, hull).is_none_or(|row| row.carrier != carrier)
+    {
+        return Err(
+            "Hulls are berthed out of your own carrier's bay, or out of the bay that holds your \
+             salvage."
+                .to_owned(),
+        );
+    }
+    let berths = def.workshop.as_ref().map_or(0, |w| w.berths);
+    // Review 38b F-11: a recovery house's own stock (a kept hull titled to it, for sale) takes no
+    // stand either, so its unsold hulls never close the workshop to players.
+    let house = crate::surface::retrieval::house(w).map(|h| h.org);
+    let used = w
+        .module_state::<TacsimStore>()
+        // Doc 41 cut RS.4 (round-2 item 41-15): a hull held for her owner takes no stand.
+        .map_or(0, |s| {
+            s.bay_berthed_in(room)
+                .into_iter()
+                .filter(|h| held_for(w, *h).is_none())
+                .filter(|h| house.is_none() || crate::port::house_sweep::title_of(w, *h) != house)
+                .count()
+        });
+    if u32::try_from(used).unwrap_or(u32::MAX) >= berths {
+        return Err("Every berth in the workshop is taken.".to_owned());
+    }
+    Ok(Berthing {
+        record,
+        port: map.entry.clone(),
+        room,
+        carrier,
+        bay_room,
+        slot,
+    })
+}
+
 /// **`stow`** (Q-36-53; doc 39 cut IN.9, §4.13, §8.4: this document's verb): a berthed hull
 /// goes back to the bay slot it came from, its carrier still docked at this port — or, with
 /// `carrier` named, into a free slot of that carrier's bay, the carrier docked at this port.
@@ -2721,7 +2901,54 @@ pub fn berth(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<ObjId, String> {
 ///
 /// The refusal, as a sentence; nothing is written on any.
 pub fn stow(ctx: &mut Ctx<'_>, hull: ObjId, carrier: Option<ObjId>) -> Result<ObjId, String> {
-    let mut record = record_of(ctx.w, hull).map_err(str::to_owned)?;
+    let Stowing {
+        mut record,
+        target,
+        room,
+        slot,
+    } = check_stow(ctx, ctx.actor, hull, carrier)?;
+    mush_sim::place_interior(ctx, hull, room, slot)
+        .map_err(|e| format!("Her bay will not take her: {e}"))?;
+    let from_workshop = record.berth.take().is_some();
+    record.held_for = None;
+    put_bay_hull(ctx, &record);
+    // Doc 41 cut RS.5 (Q-41-8): the second handover — stowed into the poster's own carrier
+    // docked at the destination.
+    if from_workshop
+        && let crate::port::ship::Berth::Docked { map, .. } =
+            crate::port::ship::berth_of(ctx.w, target)
+        && let Some(order) = crate::surface::retrieval::held_by(ctx.w, hull, ctx.actor)
+        && crate::port::coop::helm_holder(ctx.w, target)
+            .is_some_and(|helm| crate::surface::retrieval::acts_for(ctx.w, helm, &order.poster))
+    {
+        let entry = map.entry.clone();
+        let _ = crate::surface::retrieval::deliver(ctx, hull, &entry, ctx.actor);
+    }
+    Ok(target)
+}
+
+/// **What a stow does**, once nothing refuses it: the carrier, and the place in her bay.
+pub(crate) struct Stowing {
+    record: BayHull,
+    target: ObjId,
+    room: ObjId,
+    slot: Option<mush_sim::SlotId>,
+}
+
+/// **Whether `actor` may stow `hull` now**, in `carrier` or in the one she came off: [`stow`]'s
+/// gate.
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+pub(crate) fn check_stow(
+    ctx: &impl Reads,
+    actor: ObjId,
+    hull: ObjId,
+    carrier: Option<ObjId>,
+) -> Result<Stowing, String> {
+    let w = ctx.world();
+    let record = record_of(w, hull).map_err(str::to_owned)?;
     if record.open().is_some() {
         return Err(HELD_OPEN.to_owned());
     }
@@ -2733,19 +2960,19 @@ pub fn stow(ctx: &mut Ctx<'_>, hull: ObjId, carrier: Option<ObjId>) -> Result<Ob
         && let Some(named) = carrier
         && record.held_for.is_some()
     {
-        return stow_held(ctx, record, named);
+        return check_stow_held(ctx, actor, record, named);
     }
     let row = record.berth.clone().ok_or("That hull is not berthed.")?;
-    if ctx.w.get(ctx.actor).and_then(|o| o.location) != Some(row.workshop) {
+    if w.get(actor).and_then(|o| o.location) != Some(row.workshop) {
         return Err("Hulls are stowed from the workshop they stand in.".to_owned());
     }
     if let Some(custody) = crate::surface::salvage::custody_of(ctx, hull)
-        && custody.holder != ctx.actor
+        && custody.holder != actor
     {
         return Err(format!(
             "The {} is in {}'s custody; only they may move her.",
-            mush_core::output::display_name(ctx.w, hull),
-            mush_core::output::display_name(ctx.w, custody.holder)
+            mush_core::output::display_name(w, hull),
+            mush_core::output::display_name(w, custody.holder)
         ));
     }
     // Doc 41 cut RS.9c (story (b)'s bot): a hull held for her owner is theirs to take, as she
@@ -2753,16 +2980,16 @@ pub fn stow(ctx: &mut Ctx<'_>, hull: ObjId, carrier: Option<ObjId>) -> Result<Ob
     let held = record
         .held_for
         .as_ref()
-        .is_some_and(|owner| answers_for(ctx.w, ctx.actor, owner));
-    let right = right_of(ctx, hull)
+        .is_some_and(|owner| answers_for(w, actor, owner));
+    let right = right_in(ctx, actor, hull)
         .or(held.then_some(Right::Title))
         .ok_or(NO_RIGHT)?;
     if !permits(right, Act::Berth) {
         return Err(NO_RIGHT.to_owned());
     }
-    let docked_here = |carrier: ObjId| match crate::port::ship::berth_of(ctx.w, carrier) {
+    let docked_here = |carrier: ObjId| match crate::port::ship::berth_of(w, carrier) {
         crate::port::ship::Berth::Docked { map, def } => {
-            crate::port::workshop::room(ctx.w, &map.entry, def)
+            crate::port::workshop::room(w, &map.entry, def)
                 .ok()
                 .flatten()
                 == Some(row.workshop)
@@ -2774,43 +3001,33 @@ pub fn stow(ctx: &mut Ctx<'_>, hull: ObjId, carrier: Option<ObjId>) -> Result<Ob
             let (Some(carrier), Some(bay_room)) = (row.carrier, row.bay_room) else {
                 return Err("That hull came off no carrier; name the one to take her.".to_owned());
             };
-            berth_stands(ctx, ctx.actor, &record)?;
+            berth_stands(ctx, actor, &record)?;
             if !docked_here(carrier) {
                 return Err("Her carrier is not docked at this port.".to_owned());
             }
             (carrier, bay_room, row.slot.clone())
         }
         Some(named) => {
-            let name = mush_core::output::display_name(ctx.w, named);
+            let name = mush_core::output::display_name(w, named);
             if !docked_here(named) {
                 return Err(format!("The {name} is not docked at this port."));
             }
-            if !carrier_right(ctx.w, ctx.actor, named) {
+            if !carrier_right(w, actor, named) {
                 return Err(format!("You do not have the run of the {name}'s bay."));
             }
             if !matches!(right, Right::Title | Right::Grant) {
                 return Err("Only her title holder may stow her into another carrier.".to_owned());
             }
-            let (room, slot) = free_bay_slot(ctx.w, named, hull)?;
+            let (room, slot) = free_bay_slot(w, named, hull)?;
             (named, room, Some(slot))
         }
     };
-    mush_sim::place_interior(ctx, hull, room, slot)
-        .map_err(|e| format!("Her bay will not take her: {e}"))?;
-    record.berth = None;
-    record.held_for = None;
-    put_bay_hull(ctx, &record);
-    // Doc 41 cut RS.5 (Q-41-8): the second handover — stowed into the poster's own carrier
-    // docked at the destination.
-    if let crate::port::ship::Berth::Docked { map, .. } = crate::port::ship::berth_of(ctx.w, target)
-        && let Some(order) = crate::surface::retrieval::held_by(ctx.w, hull, ctx.actor)
-        && crate::port::coop::helm_holder(ctx.w, target)
-            .is_some_and(|helm| crate::surface::retrieval::acts_for(ctx.w, helm, &order.poster))
-    {
-        let entry = map.entry.clone();
-        let _ = crate::surface::retrieval::deliver(ctx, hull, &entry, ctx.actor);
-    }
-    Ok(target)
+    Ok(Stowing {
+        record,
+        target,
+        room,
+        slot,
+    })
 }
 
 // ---- the vacated hull's return (doc 41 cut RS.4; Q-41-18, Q-41-19, Q-38-19) ----------------
@@ -2873,52 +3090,56 @@ fn aboard(w: &World, who: ObjId, carrier: ObjId) -> bool {
         .is_some_and(|view| at == carrier || view.row.rooms.values().any(|room| ObjId(*room) == at))
 }
 
-/// **The bay-to-bay return** (Q-41-18): a hull held for `ctx.actor` (or an organization they act
+/// **The bay-to-bay return** (Q-41-18): a hull held for `actor` (or an organization they act
 /// for, or a `maintain_refit` grantee of hers) goes out of whatever bay holds her into a free slot
 /// of `named`, a carrier the actor has the run of and stands aboard, docked where the holding
 /// carrier is — one port, or one site's pad. The custodian cannot refuse it.
 ///
 /// # Errors
 ///
-/// The refusal, as a sentence; nothing is written on any.
-fn stow_held(ctx: &mut Ctx<'_>, mut record: BayHull, named: ObjId) -> Result<ObjId, String> {
+/// The refusal, as a sentence.
+fn check_stow_held(
+    ctx: &impl Reads,
+    actor: ObjId,
+    record: BayHull,
+    named: ObjId,
+) -> Result<Stowing, String> {
+    let w = ctx.world();
     let hull = record.hull;
-    let owner = record.held_for.clone().ok_or(NO_RIGHT)?;
-    if !answers_for(ctx.w, ctx.actor, &owner)
-        && !unit_grant(ctx, hull, UnitCapability::MaintainRefit)
-    {
+    let owner = record.held_for.as_ref().ok_or(NO_RIGHT)?;
+    if !answers_for(w, actor, owner) && !unit_grant(ctx, hull, UnitCapability::MaintainRefit) {
         return Err(NO_RIGHT.to_owned());
     }
-    let crate::surface::act::Where::Bay { hull: holding } =
-        crate::surface::act::where_is(ctx.w, hull)
+    let crate::surface::act::Where::Bay { hull: holding } = crate::surface::act::where_is(w, hull)
     else {
         return Err("She is in no carrier's bay; she is stowed from where she stands.".to_owned());
     };
-    let name = mush_core::output::display_name(ctx.w, named);
+    let name = mush_core::output::display_name(w, named);
     if holding == named {
         return Err(format!("She is in the {name}'s bay already."));
     }
-    if !carrier_right(ctx.w, ctx.actor, named) {
+    if !carrier_right(w, actor, named) {
         return Err(format!("You do not have the run of the {name}'s bay."));
     }
-    if !aboard(ctx.w, ctx.actor, named) {
+    if !aboard(w, actor, named) {
         return Err(format!(
             "You must be aboard the {name} to take her into her bay."
         ));
     }
-    let here = standing(ctx.w, named);
-    if here.is_none() || here != standing(ctx.w, holding) {
+    let here = standing(w, named);
+    if here.is_none() || here != standing(w, holding) {
         return Err(format!(
             "The {name} must stand where the {} does, at one port or on one pad.",
-            mush_core::output::display_name(ctx.w, holding)
+            mush_core::output::display_name(w, holding)
         ));
     }
-    let (room, slot) = free_bay_slot(ctx.w, named, hull)?;
-    mush_sim::place_interior(ctx, hull, room, Some(slot))
-        .map_err(|e| format!("Her bay will not take her: {e}"))?;
-    record.held_for = None;
-    put_bay_hull(ctx, &record);
-    Ok(named)
+    let (room, slot) = free_bay_slot(w, named, hull)?;
+    Ok(Stowing {
+        record,
+        target: named,
+        room,
+        slot: Some(slot),
+    })
 }
 
 /// **The port holds her** (Q-41-19; the docking hook): when `carrier` docks at a port with a
@@ -3440,13 +3661,13 @@ mod tests {
             typed_state: mush_core::ModuleActionState::unavailable(),
         };
         // No hold vault / empty hold must refuse rather than silently returning Ok(None).
-        let err = require_hold_goods(&ctx, hull, &facility, &record, &need, None)
+        let err = require_hold_goods(&ctx, pilot, hull, &facility, &record, &need, None)
             .expect_err("docked ship workshop repair without hold materials must refuse");
         assert!(!err.is_empty());
 
         // Zero required goods and no fitted lot still returns Ok(None) (e.g. unjam/mend/magazine-only).
         assert_eq!(
-            require_hold_goods(&ctx, hull, &facility, &record, &[], None),
+            require_hold_goods(&ctx, pilot, hull, &facility, &record, &[], None),
             Ok(None)
         );
     }
