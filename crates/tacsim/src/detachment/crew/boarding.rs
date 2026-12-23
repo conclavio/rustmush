@@ -59,8 +59,8 @@ fn alongside(w: &World, actor: ObjId, npc: ObjId) -> Result<Option<(ObjId, Strin
     Ok(Some((hull, port)))
 }
 
-/// **Whether `+sortie/board` brings `npc` aboard `actor`'s ship now.** The walk there and the bunk
-/// are asked when they go.
+/// **Whether `+sortie/board` brings `npc` aboard `actor`'s ship now.** Only the walk there is asked
+/// when they go.
 ///
 /// # Errors
 ///
@@ -72,9 +72,8 @@ pub(crate) fn may_board(
     contract: &CrewContract,
 ) -> Result<(), String> {
     own_hire(w, actor, npc, Some(contract))?;
-    alongside(w, actor, npc)?
-        .map(|_| ())
-        .ok_or_else(|| ABOARD.into())
+    let (hull, _) = alongside(w, actor, npc)?.ok_or(ABOARD)?;
+    crate::port::passenger::has_bunk(w, npc, hull)
 }
 
 pub(super) fn board(

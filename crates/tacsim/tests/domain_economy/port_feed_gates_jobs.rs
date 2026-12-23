@@ -817,6 +817,17 @@ fn port_feed_gates_match_the_commands_for_a_hire() {
     assert_eq!(hire["location"]["kind"], "ship");
     assert_eq!(hire["location"]["hull_name"], "Salt Moth");
     assert_eq!(hire["can_board"], false);
+    // With the captain and the rating aboard, no bunk is free for the officer.
+    let _ = crate::ex7_wages::hire(&mut rig, who, okonkwo);
+    announce(&mut rig, &contracts, &okonkwo.0.to_string());
+    let seen = agree(&mut rig, who, "ceres");
+    assert_eq!(row(&seen, "crew", is(okonkwo))["can_board"], true);
+    crate::driving_rig::board(&mut rig, who);
+    let seen = agree(&mut rig, who, "ceres");
+    let why = row(&seen, "crew", is(okonkwo))["board_blocked_text"].as_str();
+    let why = why.unwrap_or_else(|| panic!("her two bunks are taken: {seen}"));
+    assert!(why.contains("no available passenger berth"), "{why}");
+    ashore(&mut rig, who);
 
     // ---- (4) In the seat of a rig in the bay ----
     crate::driving_rig::lease_one(&mut rig, who);
@@ -836,7 +847,11 @@ fn port_feed_gates_match_the_commands_for_a_hire() {
     assert_eq!(hire["can_unseat"], false, "from the exchange: {hire}");
     crate::driving_rig::board(&mut rig, who);
     let seen = agree(&mut rig, who, "ceres");
-    let out = run(&mut rig.tw, who, &offered(&seen, "+sortie/unseat"));
+    let out = run(
+        &mut rig.tw,
+        who,
+        &offered(&seen, &format!("+sortie/unseat {mendes}")),
+    );
     assert!(out.contains("gives back their unit billet"), "{out}");
     let seen = agree(&mut rig, who, "ceres");
     let hire = row(&seen, "crew", is(mendes));
@@ -845,8 +860,6 @@ fn port_feed_gates_match_the_commands_for_a_hire() {
     // ---- (5) The officer, held by somebody else: nobody says who or where ----
     ashore(&mut rig, who);
     teleport(&mut rig.tw, who, hall);
-    let _ = crate::ex7_wages::hire(&mut rig, who, okonkwo);
-    announce(&mut rig, &contracts, &okonkwo.0.to_string());
     staff_hand(&mut rig, |ctx| {
         tacsim::field::crew::hold_for_tests(
             ctx.w,

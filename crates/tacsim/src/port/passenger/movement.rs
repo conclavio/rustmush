@@ -250,6 +250,49 @@ pub(crate) fn board(ctx: &mut Ctx<'_>, npc: ObjId) -> Result<String, String> {
     ))
 }
 
+/// The line for a ship whose bunks are all taken.
+const NO_BUNK: &str = "The ship has no available passenger berth.";
+
+/// The way of somebody who boards a ship at a port: over the gallery, through her airlock, into a
+/// bunk.
+struct Bunk {
+    gallery: ObjId,
+    airlock: ObjId,
+    slot: mush_sim::SlotId,
+    crew: Option<ObjId>,
+    rooms: BTreeSet<ObjId>,
+}
+
+fn bunk(w: &World, hull: ObjId) -> Result<Bunk, String> {
+    let view = crate::port::ship::hull_view(w, hull).ok_or("The ship's berth is unavailable.")?;
+    let crate::port::ship::Berth::Docked { map, .. } = crate::port::ship::berth_of(w, hull) else {
+        return Err("The ship is not alongside.".into());
+    };
+    Ok(Bunk {
+        gallery: map
+            .presentation
+            .map(ObjId)
+            .ok_or("The berth gallery is unavailable.")?,
+        airlock: view.airlock().ok_or("The ship has no airlock.")?,
+        slot: crate::port::hull::berths_slot(view.port.programme, view.interior)
+            .map_err(|e| e.to_string())?,
+        crew: CanonicalId::new("crew").ok().and_then(|id| view.room(&id)),
+        rooms: view.row.rooms.values().copied().map(ObjId).collect(),
+    })
+}
+
+/// **Whether there is a bunk for `npc` aboard `hull` now.** [`board_person`] finds out when they
+/// climb in, and a panel asks before.
+///
+/// # Errors
+///
+/// The line that [`board_person`] would answer.
+pub(crate) fn has_bunk(w: &World, npc: ObjId, hull: ObjId) -> Result<(), String> {
+    let bunk = bunk(w, hull)?;
+    let state = w.module_state::<mush_sim::SpatialState>().ok_or(NO_BUNK)?;
+    mush_sim::compartment_takes(state, npc, bunk.airlock, &bunk.slot).map_err(|_| NO_BUNK.into())
+}
+
 /// Shared physical boarding for an agreed passenger or hired crew member.
 /// Callers establish their own agreement, captain and current-port checks.
 /// This writes ordinary movement only, never a booking or crew manifest.
@@ -259,27 +302,15 @@ pub(crate) fn board_person(
     hull: ObjId,
     port: &str,
 ) -> Result<(), String> {
-    let (gallery, airlock, slot, crew, rooms) = {
-        let view =
-            crate::port::ship::hull_view(ctx.w, hull).ok_or("The ship's berth is unavailable.")?;
-        let crate::port::ship::Berth::Docked { map, .. } = crate::port::ship::berth_of(ctx.w, hull)
-        else {
-            return Err("The ship is not alongside.".into());
-        };
-        let gallery = map
-            .presentation
-            .map(ObjId)
-            .ok_or("The berth gallery is unavailable.")?;
-        let airlock = view.airlock().ok_or("The ship has no airlock.")?;
-        let slot = crate::port::hull::berths_slot(view.port.programme, view.interior)
-            .map_err(|e| e.to_string())?;
-        let crew = CanonicalId::new("crew").ok().and_then(|id| view.room(&id));
-        let rooms: BTreeSet<_> = view.row.rooms.values().copied().map(ObjId).collect();
-        (gallery, airlock, slot, crew, rooms)
-    };
+    let Bunk {
+        gallery,
+        airlock,
+        slot,
+        crew,
+        rooms,
+    } = bunk(ctx.w, hull)?;
     walk(ctx, npc, gallery, &station_rooms(ctx.w, port))?;
-    mush_sim::place_interior(ctx, npc, airlock, Some(slot))
-        .map_err(|_| "The ship has no available passenger berth.")?;
+    mush_sim::place_interior(ctx, npc, airlock, Some(slot)).map_err(|_| NO_BUNK)?;
     ctx.out.pin_deferred();
     ctx.emit_world_event(&WorldEvent::Moved {
         who: npc,
