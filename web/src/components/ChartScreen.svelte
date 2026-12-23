@@ -263,8 +263,12 @@
   /** The picture's size in its own units; it scales to the pane. */
   const SIZE = 640;
   let flat = $state(false);
-  /** The port that the player picked, and where the ship was then: a pick does not outlast the trip. */
-  let picked = $state<{ port: string; at: string } | null>(null);
+  /** The port that the player picked. The pick ends with the trip. */
+  let picked = $state<string | null>(null);
+  $effect(() => {
+    void chartUnderWay;
+    picked = null;
+  });
 
   const points = $derived<ChartPoint[]>(chart ? bodyPoints(chart, SIZE) : []);
   const pointOf = $derived(new Map(points.map((p) => [p.id, p])));
@@ -414,13 +418,9 @@
     return out;
   });
 
-  function pickPort(portId: string): void {
-    picked = { port: portId, at: chart?.vantage.port ?? "" };
-  }
-
   function prefillRoutePlan(portId: string | undefined): void {
     if (!portId || chartPlanBlocked) return;
-    pickPort(portId);
+    picked = portId;
     if (app.tacsim) {
       app.tacsim.selectedDestination = portId;
     }
@@ -446,7 +446,7 @@
       );
     if (matched?.route) {
       const portId = matched.route.venue || matched.route.to;
-      pickPort(portId);
+      picked = portId;
       if (app.tacsim) {
         app.tacsim.selectedDestination = portId;
       }
@@ -477,7 +477,7 @@
     );
   }
   /** The route that the player picked here. Without one the drawer shows a route, and no ship leaves for it. */
-  const pickedRouteItem = $derived(picked?.at === chart?.vantage.port ? routeItemFor(picked?.port) : null);
+  const pickedRouteItem = $derived(routeItemFor(picked));
   const activeDrawerItem = $derived(
     pickedRouteItem ??
       routeItemFor(app.tacsim?.selectedDestination || questDest?.portId) ??

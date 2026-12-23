@@ -136,7 +136,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(switchScreen).toHaveBeenCalledWith("quarry");
   });
 
-  it("B-338: a pick means the port itself, and ends when the ship is at another port", async () => {
+  it("B-338: a pick means the port itself, and ends with the trip", async () => {
     const at = (port: string, body: string) => {
       const raw = skyChartFixture() as {
         chart: { vantage: { port: string; body: string }; routes: Array<{ to: string; venue: string; body: string }> };
@@ -156,7 +156,9 @@ describe("ChartScreen quest destination guidance", () => {
       focusComposer: vi.fn(),
       submit,
     } as unknown as GameApp;
-    const { container } = render(ChartScreen, { props: { app } });
+    const { container, rerender } = render(ChartScreen, { props: { app } });
+    const sail = (voyage: object | null) =>
+      rerender({ app: { ...app, tacsim: { ...app.tacsim, trade: { voyage } } } as unknown as GameApp });
     const depart = () => container.querySelector<HTMLButtonElement>(".drawer-btn.depart")!;
     const press = async (body: string) => {
       await fireEvent.click(container.querySelector(`[data-map-body="${body}"]`)!);
@@ -168,6 +170,9 @@ describe("ChartScreen quest destination guidance", () => {
     expect(submit.mock.calls).toEqual([["+ship/undock ceres"]]);
 
     // The ship arrives, and the player asks for a new chart.
+    await sail({ destination: "ceres" });
+    expect(depart().textContent?.trim()).toBe("Under Way");
+    await sail(null);
     chart.applyKeyframe(at("Ceres Freeport", "ceres"));
     await tick();
     expect(depart().textContent?.trim()).toBe("Pick a Route First");
@@ -177,7 +182,13 @@ describe("ChartScreen quest destination guidance", () => {
     expect(submit).toHaveBeenCalledTimes(1);
     await press("vesta");
     expect(submit).toHaveBeenLastCalledWith("+ship/undock rheasilvia");
-    // The next port lists that route too, but nobody picked it there.
+    // The chart of a player who boards can name another port, but the ship did not move.
+    chart.applyKeyframe(at("Stickney Yards", "phobos"));
+    await tick();
+    expect(depart().textContent?.trim()).toBe("Undock & Depart");
+    // After the trip a chart that names the same port as before does not bring the pick back.
+    await sail({ destination: "rheasilvia" });
+    await sail(null);
     chart.applyKeyframe(at("Stickney Yards", "phobos"));
     await tick();
     expect(depart().textContent?.trim()).toBe("Pick a Route First");
