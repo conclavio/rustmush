@@ -332,15 +332,16 @@ pub(crate) fn cancel(ctx: &mut Ctx<'_>, npc: ObjId) -> Result<String, String> {
 
 /// Keep an agreed passenger aboard before departure, and preserve the durable
 /// arrival until disembarkation. Queued departures share the same filing gate.
-pub(crate) fn departure_refusal(ctx: &Ctx<'_>, hull: ObjId) -> Option<&'static str> {
-    let rows = match store::list(ctx) {
-        Ok(rows) => rows,
-        Err(_) => {
-            return Some("The passenger manifest is unavailable; try again when it is readable.");
-        }
+pub(crate) fn departure_refusal(
+    w: &World,
+    hull: ObjId,
+    book: Result<Vec<Booking>, String>,
+) -> Option<&'static str> {
+    let Ok(rows) = book else {
+        return Some("The passenger manifest is unavailable; try again when it is readable.");
     };
     for row in rows.iter().filter(|r| r.hull == hull) {
-        let aboard = crate::port::voyage::aboard(ctx.w, hull, row.npc);
+        let aboard = crate::port::voyage::aboard(w, hull, row.npc);
         if (row.phase == Phase::Booked && aboard) || (row.phase == Phase::Aboard && !aboard) {
             return Some(
                 "The passenger's boarding or cancellation is still being confirmed. Allow the manifest to settle before filing departure.",
@@ -351,7 +352,7 @@ pub(crate) fn departure_refusal(ctx: &Ctx<'_>, hull: ObjId) -> Option<&'static s
                 "Board your booked passenger or cancel the passage before filing departure.",
             );
         }
-        if aboard && docked_at(ctx.w, hull, &row.destination) {
+        if aboard && docked_at(w, hull, &row.destination) {
             return Some(
                 "A passenger has reached their destination and is waiting to disembark. Allow the arrival to finish before filing another departure.",
             );

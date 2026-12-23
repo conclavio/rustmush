@@ -1219,7 +1219,7 @@ namespace TacSim.UI
                 : 0.5;
             // Review B-201: Respect actual free hold (0t when full or unhydrated; never invent 100t).
             int estHoldT = Math.Max(0, mkt.FreeHoldTonnes);
-            long estHoldGrossMinor = mkt.BestBidMinor * estHoldT;
+            long estHoldGrossMinor = mkt.BestBidMinor * Math.Min(estHoldT, mkt.WantedQty);
             GroundChartFrame.TryParsePassageTelemetry(site.Passage, out int burnT, out _);
             int rtFuelT = burnT > 0 ? burnT * 2 : 0;
             long crPerFuelT = rtFuelT > 0
@@ -1935,7 +1935,7 @@ namespace TacSim.UI
                     {
                         int rtFuel = siteBurnT * 2;
                         int holdT = siteVal.FreeHoldTonnes > 0 ? siteVal.FreeHoldTonnes : 100;
-                        long crPerFuel = (long)Math.Round(((siteVal.BestBidMinor * holdT) / 100.0) / rtFuel);
+                        long crPerFuel = (long)Math.Round(((siteVal.BestBidMinor * Math.Min(holdT, siteVal.WantedQty)) / 100.0) / rtFuel);
                         fuelEffBit = $" · ~{crPerFuel:0}cr/fuel t (RT {rtFuel}t)";
                     }
                     sb.AppendLine($"ORE MARKET: <color=#66EECC><b>{MushProtocol.EscapeUnityRichText(siteVal.OreLabel)} {crPerT:0}cr/t @ {MushProtocol.EscapeUnityRichText(siteVal.BestPortLabel)}</b>{MushProtocol.EscapeUnityRichText(freeHoldBit)}{MushProtocol.EscapeUnityRichText(fuelEffBit)}</color>");

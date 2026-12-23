@@ -7422,11 +7422,9 @@ namespace TacSim.UI
                         _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
                         _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
                     if (held <= 0) return false;
-                    if (_boundTradeState.TryComputeBidProfitPreview(row, 1, out _, out long netMinor, out string costSrc, out bool hasBasis))
-                    {
-                        if (hasBasis && !string.Equals(costSrc, "mined", StringComparison.OrdinalIgnoreCase) && netMinor <= 0)
-                            return false;
-                    }
+                    if (!_boundTradeState.TryComputeBidProfitPreview(row, 1, out _, out long netMinor, out _, out bool hasBasis) ||
+                        !hasBasis || netMinor <= 0)
+                        return false;
                 }
             }
             return true;
@@ -8741,8 +8739,11 @@ namespace TacSim.UI
                 var lot = _boundTradeState.CargoLots[cIdx];
                 if (lot == null) continue;
                 sb.Append("|H:").Append(lot.GoodId).Append('=').Append(lot.Quantity)
-                  .Append(':').Append(lot.AvgCostMinor ?? -1L);
+                  .Append(':').Append(lot.UnitCostMinor ?? -1L);
             }
+            sb.Append(_boundTradeState.IsShipDockedHere ? "|HERE" : "|AWAY");
+            foreach (var lot in _boundTradeState.DeskStock)
+                if (lot != null) sb.Append("|D:").Append(lot.GoodId).Append('=').Append(lot.SellableQuantity);
             ResolveExchangeRouteNeeds(out string sigDestCode, out _, out int sigNeedFuel, out int sigNeedStores);
             sb.Append("|RT:").Append(sigDestCode).Append(':').Append(sigNeedFuel).Append(':').Append(sigNeedStores);
             if (QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var qNeed, out var qAllNeeds))
@@ -8840,12 +8841,7 @@ namespace TacSim.UI
                 }
                 return Mathf.Max(1, maxUnits);
             }
-            int held = Mathf.Max(
-                _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
-                _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
-            if (held > 0)
-                return Mathf.Max(1, Mathf.Min(held, Mathf.Max(1, row.Quantity)));
-            return Mathf.Max(1, row.Quantity);
+            return Mathf.Max(1, Mathf.Min(_boundTradeState.SellableInto(row) ?? 0, row.Quantity));
         }
 
         private PooledListingCard GetOrCreatePooledListingCard(int index)
@@ -9012,9 +9008,9 @@ namespace TacSim.UI
 
                 string unitWord = string.Equals(lot.Unit, "crew_day", StringComparison.OrdinalIgnoreCase) ? "d" : (string.IsNullOrEmpty(lot.Unit) ? "t" : lot.Unit);
                 string safeName = MushProtocol.EscapeUnityRichText((lot.Label ?? lot.GoodId).ToUpperInvariant());
-                string paidPart = lot.AvgCostMinor.HasValue
-                    ? (lot.CostSource == "mined" ? "Mined" : $"Paid {lot.AvgCostMinor.Value / 100.0:0}cr")
-                    : $"{lot.TotalMassKg / 1000.0:0.0}t";
+                string paidPart = !lot.UnitCostMinor.HasValue
+                    ? $"{lot.TotalMassKg / 1000.0:0.0}t · cost unknown"
+                    : lot.CostSource == "mined" ? "Mined" : $"Paid {lot.UnitCostMinor.Value / 100.0:0}cr";
 
                 // Find best funded local bid at this vendor/port so player can sell straight from their hold!
                 MarketListingRow matchingBid = null;
@@ -9033,7 +9029,7 @@ namespace TacSim.UI
                 string bidSuffix;
                 if (matchingBid != null)
                 {
-                    int previewQty = Mathf.Min(lot.Quantity, matchingBid.Quantity);
+                    int previewQty = Mathf.Max(1, Mathf.Min(lot.SellableQuantity, matchingBid.Quantity));
                     string pnlPart = string.Empty;
                     if (_boundTradeState.TryComputeBidProfitPreview(matchingBid, previewQty, out long grossMinor, out long netMinor, out string src, out bool hasBasis) && hasBasis)
                     {
@@ -9046,16 +9042,15 @@ namespace TacSim.UI
                     }
                     bidSuffix = $" · <color=#FFCC66>Bid {matchingBid.UnitPriceMinor / 100.0:0}cr</color>{pnlPart}";
                 }
-                else if (!lot.IsSupply && _boundTradeState.TryGetBestBulletinBid(lot.GoodId, out var bestRemote, excludeCurrentPort: true) &&
+                else if (!lot.IsSupply && _boundTradeState.TryGetBestBulletinBid(lot.GoodId, out var bestRemote, excludeCurrentPort: true, qty: lot.Quantity) &&
                          bestRemote.BestBidMinor.HasValue && bestRemote.BestBidMinor.Value > 0)
                 {
                     long remoteBidMinor = bestRemote.BestBidMinor.Value;
                     string remotePnl = string.Empty;
-                    if (lot.CostSource == "mined")
-                        remotePnl = $" (+{(remoteBidMinor * lot.Quantity) / 100.0:0}cr)";
-                    else if (lot.AvgCostMinor.HasValue)
+                    if (lot.UnitCostMinor.HasValue)
                     {
-                        long delta = (remoteBidMinor - lot.AvgCostMinor.Value) * lot.Quantity;
+                        long delta = (remoteBidMinor - lot.UnitCostMinor.Value) *
+                                     Mathf.Min(lot.Quantity, bestRemote.BidQuantity);
                         if (delta > 0) remotePnl = $" (+{delta / 100.0:0}cr)";
                         else if (delta < 0) remotePnl = $" (-{Math.Abs(delta) / 100.0:0}cr)";
                     }
@@ -9070,13 +9065,13 @@ namespace TacSim.UI
                 if (sumSb.Length > 0) sumSb.Append(", ");
                 sumSb.Append(lot.GoodId).Append('=').Append(lot.Quantity);
 
-                if (matchingBid != null && !lot.IsSupply)
+                if (matchingBid != null && _boundTradeState.IsShipDockedHere && !lot.IsSupply && lot.SellableQuantity > 0)
                 {
                     SetRect(slot.InfoText.rectTransform, Vector2.zero, Vector2.one, new Vector2(48f, 2f), new Vector2(-104f, -2f));
                     slot.SellOneButton.gameObject.SetActive(true);
                     slot.SellAllButton.gameObject.SetActive(true);
                     var capturedBid = matchingBid;
-                    int sellAllQty = Mathf.Min(lot.Quantity, matchingBid.Quantity);
+                    int sellAllQty = Mathf.Min(lot.SellableQuantity, matchingBid.Quantity);
                     bool sellAllExact = sellAllQty >= lot.Quantity;
                     long sellAllGrossMinor = matchingBid.UnitPriceMinor * sellAllQty;
                     slot.SellOneLabel.text = $"SELL 1 (+{matchingBid.UnitPriceMinor / 100.0:0}cr)";
@@ -9340,19 +9335,14 @@ namespace TacSim.UI
                     }
                     if (showRefitJump && _exchangeSailJumpBtnLbl != null)
                         _exchangeSailJumpBtnLbl.text = "WORKS & REFIT";
-                    if (!refitReadiness.Ready && _boundTradeState != null && _exchangeRefitClearBtn != null)
+                    if (!refitReadiness.Ready && _boundTradeState != null && _boundTradeState.IsShipDockedHere && _exchangeRefitClearBtn != null)
                     {
                         for (int bIdx = 0; bIdx < _boundTradeState.Listings.Count; bIdx++)
                         {
                             var cand = _boundTradeState.Listings[bIdx];
                             if (!IsRefitClearBid(cand, refitReadiness) || !cand.IsFunded || cand.Quantity <= 0)
                                 continue;
-                            bool isProvBid = (cand.GoodCode ?? string.Empty).IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                             (cand.ItemName ?? string.Empty).IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0;
-                            int heldLeftover = isProvBid
-                                ? _boundTradeState.StoresCrewDays
-                                : Math.Max(_boundTradeState.GetHoldCommodityQuantity(cand.GoodCode), _boundTradeState.GetHoldCommodityQuantity(cand.ItemName));
-                            int sellQty = Mathf.Min(heldLeftover, cand.Quantity);
+                            int sellQty = Mathf.Min(_boundTradeState.SellableInto(cand) ?? 0, cand.Quantity);
                             if (sellQty <= 0) continue;
                             _exchangeRefitClearRow = cand;
                             _exchangeRefitClearQty = sellQty;
@@ -9612,7 +9602,7 @@ namespace TacSim.UI
                         : $" → {MushProtocol.EscapeUnityRichText(sellOffer.Bid.VendorName)}";
                     string capPart = sellOffer.SellAll
                         ? string.Empty
-                        : $" · bid cap {sellOffer.SellQuantity}/{sellOffer.HeldQuantity} {sellOffer.Unit}";
+                        : $" · {sellOffer.SellQuantity} of {sellOffer.HeldQuantity} {sellOffer.Unit} aboard";
                     string grossTxt = $"{sellOffer.GrossMinor / 100.0:0.00}cr";
 
                     var plainSb = new StringBuilder(160);
@@ -9625,6 +9615,12 @@ namespace TacSim.UI
                         string pnlCol = liq.EstRealizedNetPnlMinor >= 0 ? "#66FFAA" : "#FF8877";
                         pnlRich = $" · <color={pnlCol}>Net {sign}{absPnlCr:0}cr</color>";
                         plainSb.Append($" · Net {sign}{absPnlCr:0}cr");
+                    }
+                    if (liq.HasUnknownCost)
+                    {
+                        string unknown = liq.HasCostBasis ? " · some cost unknown" : " · cost unknown";
+                        pnlRich += $"<color=#AABBCC>{unknown}</color>";
+                        plainSb.Append(unknown);
                     }
                     string multiLotRich = liq.TotalLotCount >= 2
                         ? $" · <color=#99EEFF>All {liq.TotalLotCount} lots: +{Math.Round(liq.TotalGrossMinor / 100.0):0}cr</color>"
@@ -10158,7 +10154,8 @@ namespace TacSim.UI
                     ? (useMaxMode ? Mathf.Min(row.Quantity, freeUnits) : Mathf.Min(row.Quantity, desiredQty))
                     : 0;
                 bool sellAll = row.IsWantedBid && useMaxMode;
-                int sellQty = row.IsWantedBid ? Mathf.Max(1, desiredQty) : 0;
+                int maxSellQty = row.IsWantedBid ? ComputeMaxStepperQuantity(row) : 0;
+                int sellQty = row.IsWantedBid ? Mathf.Clamp(desiredQty, 1, maxSellQty) : 0;
 
                 string questPrefix = isRefitClear
                     ? "<color=#FFDD44><b>[REFIT CLEAR]</b></color> "
@@ -10212,12 +10209,15 @@ namespace TacSim.UI
                         }
                     }
                 }
-                else if (ownedQty > 0)
+                else if (ownedQty > 0 && _boundTradeState.IsShipDockedHere)
                 {
-                    int previewSellQty = sellAll ? Mathf.Min(ownedQty, Math.Max(1, row.Quantity)) : sellQty;
-                    if (_boundTradeState.TryComputeBidProfitPreview(row, previewSellQty, out long grossMinor, out long netProfitMinor, out string costSrc, out bool hasBasis) && hasBasis)
+                    // The cost is the hold's, so a sale from the locker shows no profit.
+                    int previewSellQty = sellAll ? maxSellQty : sellQty;
+                    if (_boundTradeState.TryComputeBidProfitPreview(row, previewSellQty, out long grossMinor, out long netProfitMinor, out string costSrc, out bool hasBasis))
                     {
-                        if (string.Equals(costSrc, "mined", StringComparison.OrdinalIgnoreCase))
+                        if (!hasBasis)
+                            askGuidance += "  <color=#AABBCC>[Cost unknown]</color>";
+                        else if (string.Equals(costSrc, "mined", StringComparison.OrdinalIgnoreCase))
                             askGuidance += $"  <color=#66EEAA>[Mined: +{grossMinor / 100.0:0}cr net]</color>";
                         else if (netProfitMinor > 0)
                             askGuidance += $"  <color=#66EEAA>[Est. +{netProfitMinor / 100.0:0}cr profit]</color>";
@@ -10265,24 +10265,25 @@ namespace TacSim.UI
                     if (slot.QtyStepText != null)
                         slot.QtyStepText.text = sellAll ? "ALL" : sellQty.ToString();
                     string revSuffix = string.Empty;
+                    int? sellable = _boundTradeState.SellableInto(row);
+                    bool canSell = row.IsFunded && sellable.HasValue;
                     if (unitMinor > 0)
                     {
-                        if (sellAll && ownedQty > 0)
+                        if (sellAll && sellable > 0)
                         {
-                            int allQty = Mathf.Min(ownedQty, Math.Max(1, row.Quantity));
-                            revSuffix = $"\n(+{(unitMinor * (long)allQty / 100.0):0}cr)";
+                            revSuffix = $"\n(+{(unitMinor * (long)maxSellQty / 100.0):0}cr)";
                         }
                         else if (!sellAll)
                         {
                             revSuffix = $"\n(+{(unitMinor * (long)sellQty / 100.0):0}cr)";
                         }
                     }
-                    string btnLbl = !row.IsFunded ? "UNFUNDED" : (sellAll ? $"SELL ALL{revSuffix}" : $"SELL {sellQty}{revSuffix}");
+                    string btnLbl = !row.IsFunded ? "UNFUNDED" : !canSell ? "NO SHIP HERE" : (sellAll ? $"SELL ALL{revSuffix}" : $"SELL {sellQty}{revSuffix}");
                     var capturedRow = row;
                     slot.ActionButtonLabel.text = btnLbl;
-                    ApplyButtonNormalColor(slot.ActionButton, row.IsFunded ? new Color(0.56f, 0.36f, 0.12f) : new Color(0.25f, 0.25f, 0.28f));
-                    slot.ActionButton.interactable = row.IsFunded;
-                    slot.OnActionClick = row.IsFunded
+                    ApplyButtonNormalColor(slot.ActionButton, canSell ? new Color(0.56f, 0.36f, 0.12f) : new Color(0.25f, 0.25f, 0.28f));
+                    slot.ActionButton.interactable = canSell;
+                    slot.OnActionClick = canSell
                         ? (Action)(() => OnMarketSellRequested?.Invoke(capturedRow, sellQty, sellAll))
                         : null;
                 }
@@ -10661,14 +10662,9 @@ namespace TacSim.UI
             if (tripEcon.HasCargoPayout)
             {
                 var destCargoPayout = tripEcon.CargoNetPnl.Payout;
-                string netTag = string.Empty;
-                if (tripEcon.CargoNetPnl.HasCostBasis)
-                {
-                    long netCr = tripEcon.CargoNetPnl.NetPnlMinor / 100;
-                    string nCol = netCr > 0 ? "#66EEAA" : (netCr < 0 ? "#FF8877" : "#AABBCC");
-                    string nLabel = netCr == 0 ? "break-even" : $"{(netCr > 0 ? "+" : string.Empty)}{netCr}cr net";
-                    netTag = $" <color={nCol}>({nLabel})</color>";
-                }
+                long netCr = tripEcon.CargoNetPnl.NetPnlMinor / 100;
+                string nCol = netCr > 0 ? "#66EEAA" : (netCr < 0 ? "#FF8877" : "#AABBCC");
+                string netTag = $" <color={nCol}>({tripEcon.CargoNetPnl.Label})</color>";
                 sb.AppendFormat("<color=#66EEAA><b>CARGO PAYOUT:</b></color> {0} → Est. ~{1}cr{2} at {3}\n",
                     MushProtocol.EscapeUnityRichText(destCargoPayout.ItemSummary),
                     destCargoPayout.EstimatedGrossMinor / 100,

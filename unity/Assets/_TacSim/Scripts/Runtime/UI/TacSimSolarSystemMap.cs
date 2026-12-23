@@ -1005,14 +1005,8 @@ namespace TacSim.UI
                 {
                     if (_boundTradeState.TryEstimateDestinationCargoNetPnl(portId, out var netPnl))
                     {
-                        string netTag = string.Empty;
-                        if (netPnl.HasCostBasis)
-                        {
-                            long netCr = netPnl.NetPnlMinor / 100;
-                            netTag = netCr > 0 ? $" +{netCr}cr net" : (netCr < 0 ? $" {netCr}cr net" : " even");
-                        }
                         string bestTag = isBestSell ? "BEST SELL " : string.Empty;
-                        tradeBadge = $"  [{bestTag}~{netPnl.Payout.EstimatedGrossMinor / 100}cr{netTag}]";
+                        tradeBadge = $"  [{bestTag}~{netPnl.Payout.EstimatedGrossMinor / 100}cr {netPnl.Label}]";
                     }
                     else if (_boundTradeState.TryFindBestOutboundArbitrageForPort(portId, out var arb))
                     {
@@ -1554,15 +1548,9 @@ namespace TacSim.UI
                             bool isBestRoute = !string.IsNullOrEmpty(BestSellRoutePortId) &&
                                 string.Equals(BestSellRoutePortId, portKey, StringComparison.OrdinalIgnoreCase);
                             string bestTag = isBestRoute ? " <color=#55EE99><b>[BEST SELL]</b></color>" : string.Empty;
-                            string netText = string.Empty;
-                            if (netPnl.HasCostBasis)
-                            {
-                                long netCr = netPnl.NetPnlMinor / 100;
-                                string netColor = netCr > 0 ? "#55EE99" : (netCr < 0 ? "#FF7766" : "#CCCCCC");
-                                string netSign = netCr > 0 ? "+" : string.Empty;
-                                string netLabel = netCr == 0 ? "break-even" : $"{netSign}{netCr}cr net";
-                                netText = $" <color={netColor}>({netLabel})</color>";
-                            }
+                            long netCr = netPnl.NetPnlMinor / 100;
+                            string netColor = netCr > 0 ? "#55EE99" : (netCr < 0 ? "#FF7766" : "#CCCCCC");
+                            string netText = $" <color={netColor}>({netPnl.Label})</color>";
                             rsb.Append($"<color=#FFEE88><b>Cargo payout:</b></color> {MushProtocol.EscapeUnityRichText(payout.ItemSummary)} → Est. ~{payout.EstimatedGrossMinor / 100}cr{netText} at {MushProtocol.EscapeUnityRichText(payout.DestinationLabel)}{bestTag}\n");
                         }
                         if (_boundTradeState.TryFindBestOutboundArbitrageForPort(portKey, out var arb))
@@ -1712,13 +1700,7 @@ namespace TacSim.UI
             if (_boundTradeState.TryEstimateDestinationCargoNetPnl(portKey, out var netPnl))
             {
                 if (_pfHoldPillBg != null) _pfHoldPillBg.color = goldBg;
-                string netSuffix = string.Empty;
-                if (netPnl.HasCostBasis)
-                {
-                    long netCr = netPnl.NetPnlMinor / 100;
-                    netSuffix = netCr > 0 ? $" (+{netCr}cr net)" : (netCr < 0 ? $" ({netCr}cr net)" : " (even)");
-                }
-                if (_pfHoldPillText != null) _pfHoldPillText.text = $"★ CARGO ~{netPnl.Payout.EstimatedGrossMinor / 100}cr{netSuffix}";
+                if (_pfHoldPillText != null) _pfHoldPillText.text = $"★ CARGO ~{netPnl.Payout.EstimatedGrossMinor / 100}cr ({netPnl.Label})";
             }
             else if (_boundTradeState.TryFindBestOutboundArbitrageForPort(portKey, out var arb))
             {

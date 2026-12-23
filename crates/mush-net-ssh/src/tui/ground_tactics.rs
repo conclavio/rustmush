@@ -1143,11 +1143,12 @@ pub fn build_ground_stance_commands(frame: &Value, stance: &str) -> Vec<String> 
     }
 }
 
-/// Build Evade Break commands (reverse 180° + max speed), guarded on wreck/cold/immobile.
+/// The Evade Break: the heading to reverse to (degrees) and the top speed (kph), or `None` for a
+/// wreck, a cold hull or an immobile one.
 #[must_use]
-pub fn build_evade_break_commands(frame: &Value) -> Vec<String> {
+pub fn evade_break(frame: &Value) -> Option<(i64, i64)> {
     if is_ground_motion_blocked(frame) {
-        return Vec::new();
+        return None;
     }
     let hdg = frame
         .get("heading_deg")
@@ -1159,7 +1160,15 @@ pub fn build_evade_break_commands(frame: &Value) -> Vec<String> {
         .and_then(Value::as_f64)
         .unwrap_or(40.0)
         .round() as i64;
-    vec![format!("HEADING {rev_hdg}"), format!("SPEED {max_kph}")]
+    Some((rev_hdg, max_kph))
+}
+
+/// The [`evade_break`] as the lines a pilot would type.
+#[must_use]
+pub fn build_evade_break_commands(frame: &Value) -> Vec<String> {
+    evade_break(frame).map_or_else(Vec::new, |(deg, kph)| {
+        vec![format!("HEADING {deg}"), format!("SPEED {kph}")]
+    })
 }
 
 /// Summarize sensor force tally (`hostiles` live, `friendlies` live, `wrecks`).

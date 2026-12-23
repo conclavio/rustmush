@@ -1747,6 +1747,19 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
       backdrop.remove();
     }
 
+    // So does a native dialog, such as the sealed mind card
+    const native = document.createElement("dialog");
+    native.open = true;
+    document.body.appendChild(native);
+    try {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", cancelable: true }));
+      expect(sp.helm).not.toHaveBeenCalled();
+    } finally {
+      native.remove();
+    }
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", cancelable: true }));
+    expect(sp.helm).toHaveBeenLastCalledWith("+tac/scan");
+
     sp.unmount();
   });
 

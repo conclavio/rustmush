@@ -3666,6 +3666,23 @@ advertises (who / channels / mail / `<ruleset>.sheet`) — carried from the
 server's boot `Hello` over the `[ipc]` boundary and cached in the gateway,
 refreshed on every server restart.
 
+**What a visit downloads** (doc 53 unit CL.15). The login page loads about 3 MB of script and styles, and
+the studios, the trade desk and the mind workshop come when they are opened. CI fails when the login page
+passes 5 MB (`web/README.md`, "What loads when"). The files are compressed in two places:
+
+- **The gateway and `mushd`** gzip the web client's files for a browser that accepts it, so a box without a
+  proxy is served well too. Their API answers are not compressed.
+- **Caddy** (`encode zstd gzip` in `deploy/caddy/Caddyfile`) passes those files on as they are, and
+  compresses the rest. The live file on the box changes only when somebody installs it
+  (`deploy/README.md`, "Behind Caddy").
+
+Files under `/assets/` have a hash in their name and are cached for a year. `index.html` is `no-cache`, so
+a deploy is picked up on the next load. A hashed file that a deploy removed answers 404. A page that was
+open since before the deploy then says that it must be reloaded.
+
+To check a box: `curl -sk -o /dev/null -D - -H 'Accept-Encoding: gzip' https://<name>/` should show
+`content-encoding: gzip` and `cache-control: no-cache`.
+
 Because a WS session attaches as a structured connection into the same
 transport-agnostic session manager an SSH session does, **the connection-holding
 hot restart covers web players too**: a WS connection is never sent a Close frame

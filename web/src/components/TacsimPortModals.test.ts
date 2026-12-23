@@ -31,7 +31,7 @@ function makeApp(
     propellantMaxKg: 80_000,
     provisionsCrewDays: 0,
     provisionsMaxCrewDays: 120,
-    cargoLines: [] as Array<{ good: string; label: string; qty: number; unit: string; massKg: number }>,
+    cargoLines: [] as Array<{ good: string; label: string; qty: number; movableQty?: number; unit: string; massKg: number }>,
   },
 ): GameApp {
   // Reactive, as in the real store: a desk that opens another dialog runs every effect on it.
@@ -3647,7 +3647,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         {
           good: "metals",
           label: "Metal Concentrate",
-          qty: 3,
+          qty: 3, movableQty: 3,
           unit: "t",
           massKg: 3000,
           unitMassKg: 1000,
@@ -3671,6 +3671,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         app.tacsim.activeModal = "inventory";
       }),
     });
+    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port" });
     app.tacsim.trade.asks = [
       {
         listingId: 63,
@@ -4337,7 +4338,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       provisionsCrewDays: 20,
       provisionsMaxCrewDays: 120,
       cargoLines: [
-        { good: "metals", label: "Metal Concentrate", qty: 5, unit: "t", massKg: 5_000 },
+        { good: "metals", label: "Metal Concentrate", qty: 5, movableQty: 5, unit: "t", massKg: 5_000 },
       ],
     } as never);
     app.tacsim.trade.locker = {
@@ -4353,7 +4354,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       arrearsMinor: 0,
       arrearsText: "0.00cr",
       items: [
-        { good: "structural_alloys", label: "Structural Alloys", qty: 3, unit: "t", massKg: 3_000 },
+        { good: "structural_alloys", label: "Structural Alloys", qty: 3, movableQty: 3, unit: "t", massKg: 3_000 },
       ],
     };
 
@@ -5261,7 +5262,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       {
         good: "industrial_parts",
         label: "Industrial Parts",
-        qty: 2,
+        qty: 2, movableQty: 2,
         unit: "t",
         massKg: 2000,
         volumeL: 4600,
@@ -5272,7 +5273,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       {
         good: "carbon_ore",
         label: "Carbon Ore",
-        qty: 4,
+        qty: 4, movableQty: 4,
         unit: "t",
         massKg: 4000,
         volumeL: 4800,
@@ -5283,7 +5284,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       {
         good: "structural_alloys",
         label: "Structural Alloys",
-        qty: 3,
+        qty: 3, movableQty: 3,
         unit: "t",
         massKg: 3000,
         volumeL: 900,
@@ -5294,7 +5295,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     ];
     app.tacsim.trade.creditsMinor = 50_000;
     app.tacsim.trade.creditsText = "500.00 Cr";
-    app.tacsim.trade.venueId = "ceres";
+    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port" });
     app.tacsim.trade.marketBulletins = {
       publishedIcDay: 18,
       publishedIcSecs: 1_555_200,
@@ -6295,12 +6296,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       provisionsCrewDays: 30,
       provisionsMaxCrewDays: 120,
       cargoLines: [
-        { good: "strategic_ore", label: "Strategic Ore", qty: 10, unit: "t", massKg: 10_000, costSource: "mined" } as unknown as { good: string; label: string; qty: number; unit: string; massKg: number },
-        { good: "metals", label: "Metal Concentrate", qty: 20, unit: "t", massKg: 20_000, avgCostMinor: 20_000, totalCostMinor: 400_000 } as unknown as { good: string; label: string; qty: number; unit: string; massKg: number },
+        { good: "strategic_ore", label: "Strategic Ore", qty: 10, movableQty: 10, unit: "t", massKg: 10_000, costSource: "mined" } as unknown as { good: string; label: string; qty: number; unit: string; massKg: number },
+        { good: "metals", label: "Metal Concentrate", qty: 20, movableQty: 20, unit: "t", massKg: 20_000, avgCostMinor: 20_000, totalCostMinor: 400_000 } as unknown as { good: string; label: string; qty: number; unit: string; massKg: number },
       ],
     });
     app.tacsim.goodsById = buildFallbackGoodsTable();
-    app.tacsim.trade.venueId = "ceres";
+    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port" });
     app.tacsim.trade.creditsMinor = 100_000;
     app.tacsim.trade.bids = [
       {
@@ -6666,8 +6667,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       provisionsCrewDays: 30,
       provisionsMaxCrewDays: 120,
       cargoLines: [
-        { good: "metal_ore", label: "Metal Ore", qty: 10, unit: "t", massKg: 10_000 },
-        { good: "carbon_ore", label: "Carbon Ore", qty: 6, unit: "t", massKg: 6_000 },
+        { good: "metal_ore", label: "Metal Ore", qty: 10, movableQty: 10, unit: "t", massKg: 10_000 },
+        { good: "carbon_ore", label: "Carbon Ore", qty: 6, movableQty: 6, unit: "t", massKg: 6_000 },
       ],
     });
     app.tacsim.trade.stowage.vaultId = 401;
@@ -6685,8 +6686,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       arrearsMinor: 0,
       arrearsText: "0.00cr",
       items: [
-        { good: "metals", label: "Metal Concentrate", qty: 5, unit: "t", massKg: 5_000, volumeL: 1_500 },
-        { good: "volatiles", label: "Volatiles", qty: 3, unit: "t", massKg: 3_000, volumeL: 2_500 },
+        { good: "metals", label: "Metal Concentrate", qty: 5, movableQty: 5, unit: "t", massKg: 5_000, volumeL: 1_500 },
+        { good: "volatiles", label: "Volatiles", qty: 3, movableQty: 3, unit: "t", massKg: 3_000, volumeL: 2_500 },
       ],
     };
 
@@ -6741,9 +6742,10 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       provisionsCrewDays: 30,
       provisionsMaxCrewDays: 120,
       cargoLines: [
-        { good: "metal_ore", label: "Metal Ore", qty: 30, unit: "t", massKg: 30_000 },
+        { good: "metal_ore", label: "Metal Ore", qty: 30, movableQty: 30, unit: "t", massKg: 30_000 },
       ],
     });
+    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port" });
     app.tacsim.industryOrderLines = [
       "The works here: 3 slots, 1 free.",
       "  Order 14: metals x5, booked, short 50 metal_ore.",
@@ -7069,7 +7071,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       provisionsCrewDays: 40,
       provisionsMaxCrewDays: 120,
       cargoLines: [
-        { good: "volatiles", label: "Volatiles", qty: 10, unit: "t", massKg: 10_000 },
+        { good: "volatiles", label: "Volatiles", qty: 10, movableQty: 10, unit: "t", massKg: 10_000 },
       ],
     });
     app.tacsim.trade.stowage.vaultId = 101;
@@ -7121,7 +7123,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       arrearsMinor: 0,
       arrearsText: "0.00cr",
       items: [
-        { good: "volatiles", label: "Volatiles", qty: 4, unit: "t", massKg: 4_000, referenceMinor: 12_000 },
+        { good: "volatiles", label: "Volatiles", qty: 4, movableQty: 4, unit: "t", massKg: 4_000, referenceMinor: 12_000 },
       ],
     };
 
@@ -7150,7 +7152,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       arrearsMinor: 0,
       arrearsText: "0.00cr",
       items: [
-        { good: "volatiles", label: "Volatiles", qty: 12, unit: "t", massKg: 12_000, referenceMinor: 12_000 },
+        { good: "volatiles", label: "Volatiles", qty: 12, movableQty: 12, unit: "t", massKg: 12_000, referenceMinor: 12_000 },
       ],
     };
     app.tacsim.trade.marketBulletins = {
@@ -7492,8 +7494,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       provisionsCrewDays: 30,
       provisionsMaxCrewDays: 120,
       cargoLines: [
-        { good: "metals", label: "Refined Metals", qty: 15, unit: "t", massKg: 15_000 },
-        { good: "volatiles", label: "Volatiles", qty: 10, unit: "t", massKg: 10_000 },
+        { good: "metals", label: "Refined Metals", qty: 15, movableQty: 15, unit: "t", massKg: 15_000 },
+        { good: "volatiles", label: "Volatiles", qty: 10, movableQty: 10, unit: "t", massKg: 10_000 },
       ],
     });
     app.tacsim.trade.creditsMinor = 250_000;
@@ -7501,6 +7503,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       { listingId: 901, side: "ask", goodId: "metals", itemName: "Refined Metals", vendorName: "Ceres House", venue: "ceres", quantity: 100, unit: "t", unitPriceMinor: 20_000, unitPriceText: "200.00cr", funded: true },
       { listingId: 902, side: "ask", goodId: "volatiles", itemName: "Volatiles", vendorName: "Occator", venue: "ceres", quantity: 100, unit: "t", unitPriceMinor: 10_000, unitPriceText: "100.00cr", funded: true },
     ];
+    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port" });
     app.tacsim.industryOrderLines = [
       "The works here: 3 slots, 0 free.",
       "  Order 21: fittings x1, booked, short 20 metals, 10 volatiles.",
@@ -8153,7 +8156,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       propellantMaxKg: 80_000,
       provisionsCrewDays: 30,
       provisionsMaxCrewDays: 120,
-      cargoLines: [{ good: "metals", label: "Refined Metals", qty: 12, unit: "t", massKg: 12_000 }],
+      cargoLines: [{ good: "metals", label: "Refined Metals", qty: 12, movableQty: 12, unit: "t", massKg: 12_000 }],
     });
     app.tacsim.trade.stowage.vaultId = 101;
     app.tacsim.trade.creditsMinor = 500_000;
@@ -8170,7 +8173,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       rateText: "5.00cr/day",
       arrearsMinor: 0,
       arrearsText: "0.00cr",
-      items: [{ good: "metals", label: "Refined Metals", qty: 8, unit: "t", massKg: 8_000 }],
+      items: [{ good: "metals", label: "Refined Metals", qty: 8, movableQty: 8, unit: "t", massKg: 8_000 }],
     };
     app.tacsim.trade.bids = [
       {
@@ -8185,6 +8188,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         unitPriceMinor: 24_000,
         unitPriceText: "240.00cr",
         funded: true,
+        isPersonal: true,
       },
     ];
     app.tacsim.inventoryLotsLines = [

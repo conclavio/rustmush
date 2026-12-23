@@ -54,10 +54,10 @@ namespace TacSim.Tests
                     ""published_ic_day"": 40,
                     ""by_good"": {
                         ""metals"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""bid_qty"": 40, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""best_bid_qty"": 40, ""is_current_port"": false }
                         ],
                         ""structural_alloys"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 22000, ""bid_qty"": 25, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 22000, ""best_bid_qty"": 25, ""is_current_port"": false }
                         ]
                     }
                 }

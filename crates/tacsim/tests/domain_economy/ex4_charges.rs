@@ -150,6 +150,21 @@ fn ex4_a_week_offline_costs_a_hull_840_cr_as_arrears_and_she_still_undocks() {
     );
     sweep(&mut rig.tw, 60);
     assert!(berth(&rig, who, hull).is_none(), "no berth while under way");
+    // B-506: under way her owner still reads them, as `+debts` lists them.
+    let frame = crate::support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({}),
+    );
+    let her = &frame["hulls"]["rows"][0];
+    assert_eq!(her["docked"], false);
+    let owed = &her["berth_arrears"];
+    assert_eq!(owed["total_minor"], 84_000, "{owed}");
+    assert_eq!(owed["ports"][0]["port"], "ceres_port", "{owed}");
+    let listed = run(&mut rig.tw, who, "+debts");
+    let text = owed["total_text"].as_str().expect("the amount");
+    assert!(listed.contains(text), "{listed}: {text}");
 }
 
 /// **The fees land where they should, once, and the lien collects at her next sale at the port.**

@@ -1,21 +1,30 @@
 {
   "aboard_docked_port_name": "Stickney Yards",
   "active_hull_id": "#430",
+  "commanded_hull_id": "#430",
   "crew_status": null,
   "enabled": true,
   "hulls": {
     "record_unreadable": false,
     "rows": [
       {
-        "berth_arrears_minor": 0,
-        "berth_arrears_text": "0.00cr",
+        "berth_arrears": {
+          "ports": [],
+          "total_minor": 0,
+          "total_text": "0.00cr"
+        },
+        "can_order": true,
+        "can_undock": false,
         "class": "Dray",
         "damage_summary": null,
         "docked": true,
         "hull_id": "#430",
         "hull_name": "Passenger Moth",
         "is_active": true,
+        "is_commanded": true,
         "mark": "FPC-D-0402",
+        "may_trade_hold": true,
+        "order_blocked_text": null,
         "orders_plan": {
           "author_id": "#893",
           "cursor_step_id": 1,
@@ -24,12 +33,12 @@
           "inflight": {
             "attempt": 1,
             "contract_id": null,
-            "issued_ic": 292511,
+            "issued_ic": 292547,
             "line": null,
             "qty": 0,
             "quote_id": null,
             "restaged": 0,
-            "staged_utc": 292511,
+            "staged_utc": 292547,
             "step_id": 1,
             "ticket": "430:2",
             "want": 0
@@ -85,6 +94,7 @@
         "port_name": "Stickney Yards",
         "standing": "charter",
         "status_line": "Aboard the Passenger Moth (FPC-D-0402), cleared for Ceres Freeport.",
+        "undock_blocked_text": "The Passenger Moth already has clearance for Ceres Freeport; the lock is sealing.",
         "unit": "tacsim.unit.dray",
         "venue": "stickney",
         "voyage": {
@@ -99,8 +109,8 @@
           "pending": {
             "attempt": 1,
             "carried_rig_count": 0,
-            "filed_ic": 292511,
-            "filed_utc": 292511,
+            "filed_ic": 292547,
+            "filed_utc": 292547,
             "left_behind_count": 0,
             "occupants": 2,
             "payload_kg": 108784,
@@ -108,7 +118,7 @@
             "plan": {
               "burn_t": 40,
               "crew_days": 8,
-              "depart_ic": 292511,
+              "depart_ic": 292547,
               "landed_crew_days": 0,
               "law": "flip",
               "leg_count": 1,
@@ -131,8 +141,8 @@
     "total": 1,
     "truncated": false
   },
-  "now_ic": 292511,
-  "now_utc": 292511,
+  "now_ic": 292547,
+  "now_utc": 292547,
   "passengers": {
     "record_unreadable": false,
     "rows": [
@@ -157,7 +167,7 @@
         "npc_id": "#801",
         "npc_name": "Leila Mensah-Kovács",
         "phase": "aboard",
-        "remaining_deadline_ic_secs": 31535910,
+        "remaining_deadline_ic_secs": 31535874,
         "to": {
           "port": "ceres_port",
           "port_name": "Ceres Freeport",

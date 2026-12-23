@@ -19,7 +19,7 @@ What that captain has none of is in five more files, each with only the sections
 | --- | --- |
 | `port_industry_bay.json` | A ship in the bay with work under way and loose material aboard, and an order to collect |
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
-| `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, a player in processing after capture, and a passenger delivered |
+| `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
 | `port_operations_field.json` | A rig at work under a plan, a block under a paper, and a field operation |
 | `port_network_operator.json` | The relays to a reader who acts for the organization that operates them: `representation`, and the `endpoints` of each link |
 
@@ -31,7 +31,7 @@ Some objects have a `kind`, and other keys for each one. These kinds are in no s
 | | `carrier` | `hull_id`, `hull_name` |
 | | `stranded` | `unit_id`, `unit_name`, `site`, `port_name` |
 | | `port` | `port`, `venue`, `port_name` |
-| | `captured` | `carrier_id`, `captor_id`, `since_ic` |
+| | `captured` | `carrier_id`, `captor_id`, `since_ic`, `extract_from_ic` |
 | `crew_status.hold` | `captured` | `carrier_id` |
 | | `pickup` | none |
 | A `job` in the bay | `rebuild` | `section` |
@@ -105,7 +105,30 @@ Every frame starts with the same keys, whatever sections were asked for.
 | `port`, `venue`, `port_name` | The port the player stands in, or three nulls. |
 | `aboard_docked_port_name` | The name of the port, when the player is aboard a ship that is docked there. |
 
-A feed may add header values of its own, such as `active_hull_id` in `port.fleet`.
+A feed may add header values of its own. `port.fleet` adds `active_hull_id`, the ship to show first,
+and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/orders`, `/undock`,
+`/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
+is aboard, whichever that is.
+
+## A ship and her crew
+
+These rules are for `port.fleet`. Each flag is the answer of the check that the command itself makes,
+and the text beside it is the line with which the command would refuse. **A row without
+`is_commanded` is the exception:** its text names the ship that the commands would act on. They do
+not refuse there. They edit or launch that other ship, so send none for this row.
+
+- **`can_order`, `can_undock`**: whether `+ship/order` and `+ship/undock` take this ship from the reader
+  now. Only the row with `is_commanded` can say yes. What is typed is checked later: the step, or the
+  destination with its stores, load and bay. `can_undock` also says no for a ship on sale, or one with
+  goods still promised into or out of her hold.
+- **`may_trade_hold`**: whether the reader may buy and sell from her hold, by `+market` or by a step of
+  a plan. A pilot of an organization's ship may fly her without it.
+- **`berth_arrears`** is what is owed for her berths at every port. It is null for a reader who is not
+  the debtor and does not act for the organization that is. `+debts` lists only a player's own debts,
+  so an organization's arrears show here and not there.
+- **`can_extract`** in `crew_status`: whether `+sortie/extract` is open. For a captive it opens at
+  `extract_from_ic` of the `location`.
+- **A captive** still sees the ships that are theirs, and none that they only had a station on.
 
 ## Null, absent and unreadable
 
@@ -245,7 +268,7 @@ when the frame is too large.
 | `contracts` | 48 | Live before finished, own, newest |
 | `market_history`, `order_depth` | 64 | By the good's code |
 | `asks` and `bids` of a good | 12 | Best price first |
-| `port.fleet` `hulls` | 16 | `active_hull_id`, own, lowest number |
+| `port.fleet` `hulls` | 16 | `active_hull_id`, `commanded_hull_id`, own, lowest number |
 | `steps` of a sailing plan | none | Still to do before finished, then queue order. `position` is the place in the queue, from 1 |
 | `recent_log` of a sailing plan or a rig | 8 | Newest line first |
 | `passengers` | 32 | Live before finished, newest |
