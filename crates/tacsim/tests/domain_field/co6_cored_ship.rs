@@ -345,6 +345,21 @@ fn core_her_and(world: &mut M8World, in_hand: impl FnOnce(&mut M8World, ObjId)) 
 /// The clients' sample of the shop, with the captain's offer of the core in it, which is then
 /// withdrawn.
 fn sampled(world: &mut M8World, core: ObjId) {
+    // Beside her own ship at another desk, the captain is not at the shop, and neither is she.
+    let (captain, hull) = (world.pilot, ObjId(world.row.hull));
+    let gallery = place_of(world, captain).expect("the gallery");
+    let desk = crate::excursions::station_room(&world.rig.tw, "ceres_port", "room.c05_registry");
+    let stand = |world: &mut M8World, place| {
+        for thing in [captain, hull] {
+            let w = world.rig.tw.world_mut();
+            w.move_to(thing, place).expect("they stand there");
+        }
+    };
+    stand(world, desk);
+    let shop = shop_agrees(world, captain);
+    assert_eq!(shop["fit"]["hulls"], serde_json::json!([]), "{shop}");
+    stand(world, gallery);
+
     let buyer = world.rig.tw.spawn_player("Core Buyer");
     let says = |world: &mut M8World, line: String| {
         let (out, queued) = crate::excursions::command(&mut world.rig, world.pilot, &line);
