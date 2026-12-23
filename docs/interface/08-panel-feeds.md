@@ -13,16 +13,17 @@ to obey. A test holds the keys and the kinds of value in each file to the frame 
 today, so write a decoder against them. It is `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
-What that captain has none of is in seven more files, each with only the sections it is about:
+What that captain has none of is in eight more files, each with only the sections it is about:
 
 | File | Shows |
 | --- | --- |
 | `port_industry_bay.json` | A ship in the bay with work under way and loose material aboard, and an order to collect |
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
-| `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, and a field operation |
+| `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, a field with another party in it that the player has marked, and a void on offer |
 | `port_operations_cab.json` | A rented rig in the bay with its lessee at its console: the loans, the bay slot by slot, what Occator leases, and a billet |
 | `port_operations_salvage.json` | A hull under tow in space, with a salvage claim filed on her |
+| `port_operations_used_hulls.json` | A restored hull that a recovery house has for sale |
 | `port_network_operator.json` | The relays to a reader who acts for the organization that operates them: `representation`, and the `endpoints` of each link |
 
 Some objects have a `kind`, and other keys for each one. These kinds are in no sample:
@@ -76,7 +77,7 @@ text. The others are not covered here.
 | `port.industry` | `facilities`, `recipes`, `orders`, `bay` |
 | `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `crew_status` |
-| `port.operations` | `license`, `rigs`, `stations`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets` |
+| `port.operations` | `license`, `rigs`, `stations`, `claims`, `salvage`, `used_hulls`, `open_fields`, `active_fields`, `tickets` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
 
 Every other parameter changes only the sections named here. The other sections stay as they are.
@@ -130,14 +131,22 @@ will then carry the number of each counted section that is in it.
 | `port.operations/license` | The player's license is bought or runs on for more |
 | `port.operations/rigs` | A rig of theirs is leased, paid for, forfeit or handed back, gets another posture, or has done something on a site: an act that starts or ends, a cycle of its run, a line in its log. Also when a lease on another rig in their bay begins or ends |
 | `port.operations/claims` | A claim of theirs, or of an organization they are a member of, is staked, renewed, released, contested or lapsed, and when they lose one by a contest. When the Registry has taken the fee of a claim of theirs, which `can_renew` and `can_release` wait for. And with each change of a rig of theirs, because the stakes and the tonnes worked go by it |
+| `port.operations/salvage` | A row of `custody` that they have comes, goes or reads otherwise, and when what they know of a site's salvage does |
+| `port.operations/open_fields` | A field opens or settles at a site where they have a ship, a rig, a standing claim or a place in the field. Nobody else is told, though anybody may ask |
+| `port.operations/active_fields` | Their own row comes, goes or reads otherwise, and when a void is offered to them, also one that waited until they came back, or they take it |
 
 Another's claim is not told in `claims`. Neither is what a gate asks of something else: the time, the
-player's money, their license, or where their ship is.
+player's money, their license, or where their ship is. In `salvage` that is also a field that opens at the
+site and a landholder's refusal.
 
-Of a section that is not in the table no change is told. In `port.operations` that is for now `salvage`,
-`open_fields`, `active_fields` and `tickets`, and it stays so for `stations`. **The player is not the only
-one who changes `stations`:** the captain, whoever has the command station, and staff can give them a seat or
-take it away. So ask for it when the tab opens, and give the player a Refresh button.
+**What another party in a field does is not told,** but for one that joins, which `party_count` shows.
+Neither is that a third person was handed evidence of a recovery. The player's own row stays the same, so
+the number does too. In `active_fields` the clock `at_field_ms` runs on without a hint.
+
+Of a section that is not in the table no change is told. In `port.operations` that is `stations`,
+`used_hulls` and `tickets`. **The player is not the only one who changes `stations`:** the captain, whoever
+has the command station, and staff can give them a seat or take it away. `used_hulls` is a public list. So
+ask for these when the tab opens, and give the player a Refresh button.
 A charge, a deadline and a hopper that fills run on between two answers.
 
 The rules for a client:
@@ -299,7 +308,17 @@ crew member's and the player directs them: the three flags are false, and `+seat
 
 ## Salvage and fields
 
-These rules are for `port.operations` too.
+These rules are for `port.operations` too. The flags are as they are for the rigs:
+
+| Where | Flag | The command |
+| --- | --- | --- |
+| A row of `custody` in `salvage` | `can_file`, for the custodian | `+salvage/claim <hull_id> go` |
+| | `can_contest`, for anybody else with a row | `+salvage/contest <hull_id> go` |
+| A row of `used_hulls` | `can_buy` | `+salvage/buy <hull_id> go` |
+| A row of `parties` in `active_fields` | `can_mark` | `+field/mark <party>=hostile`, `=friendly` or `=clear` |
+| `void_offer` in `active_fields` | `can_void` | `+field/void` |
+
+Those with `go` show what they would do when it is left out. The other two act at once.
 
 - **`standing` of a rig** is `"lease"` or `"title"`. A rig held by title is the reader's own, or their
   organization's when they act for it, and it is listed while it rides in or works from a ship that is
@@ -308,8 +327,25 @@ These rules are for `port.operations` too.
 - **`slot` of a rig** is the number that `+tv/<slot>` takes. A rig held by title keeps the slot that it
   launched from while it is out, so one that is stowed after it can have a number past the bay's own
   slots. In a workshop it has no slot, and it is not listed until it is in a ship again.
-- **`open_fields`** has a row for each site where a field is open, whoever is in it. `active_fields`
-  has only the fields that the reader takes part in.
+- **`open_fields`** has a row for each site where a field is open, whoever is in it and wherever the
+  reader is. It does not say when the field opened or who opened it. `active_fields` has only the fields
+  that the reader takes part in.
+- **`parties` is for the leader of a party in that field**, who alone may mark, and null to its pilots
+  and crew. `mark` is what the leader's own party holds the other for: `"hostile"`, `"friendly"`, or null
+  when they have not marked it. It is not whether the two are fighting: a party that nobody marked can still
+  be hostile, because it fired. The other side's marks are never told. `is_hostile_by_stance` says that
+  `=clear` returns the mark to `"hostile"`, because an organization of theirs declared it.
+- **`+field/mark` marks in one field only**, the first in which the player leads a party. For the parties
+  of another one `can_mark` is false, and the text names the field that the command would reach. Do not send
+  it: it would mark a party with the same letter there.
+- **`void_offer`** is there after a field in which the player's party fired on a friend, and null otherwise.
+  Only the leader who may take it has it. **It ends with the next command that the player types, whatever
+  that is,** or at `until_ic`. To ask for a feed is no command, so asking leaves it open. While it is there,
+  send no command of your own accord. `change_count` is how many changes the void cancels, and `changes`
+  those of the player's own standing: the field, the letter that the friend had in it, and the `delta` with
+  each faction. `faction_name` is null for a faction that hides itself.
+- **`used_hulls`** is what the recovery houses have restored and sell, the same list for everybody. A hull
+  that somebody is buying is not in it any more. `class` is `"rig"` for a rig.
 - **`custody`** has a row for each salvaged hull that `+salvage` lists for the reader. `roles` says why,
   with any of `"custodian"` (they hold her), `"title"` (they answer for the title she had),
   `"landholder"` (she lay on their block) and `"evidence"` (they hold evidence of the recovery). It is
@@ -584,6 +620,7 @@ cap is cut only when the frame is too large.
 | `claims` | 64 | Standing or under paper before run out, own, then by site and block |
 | `known_salvage`, `open_fields`, `active_fields` | none | By site |
 | `custody` | 32 | Held by the reader, last recovered first; then the rest by number |
+| `used_hulls` | none | By port, then the lowest number |
 | `tickets` | 32 | Open before closed, last touched first |
 | `port.network` `pairs` | none | By code |
 | `private_grants`, `my_memberships` | none | No order to rely on |

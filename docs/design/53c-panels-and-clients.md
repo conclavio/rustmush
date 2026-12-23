@@ -473,6 +473,30 @@ in this:
 - **`recall::mining_hull_of` says again what `coop::mining_hull` says,** because another unit held `coop.rs`. The second
   should become one line that calls the first.
 
+**Parts c and d as built.** The rules for a client are in
+[the feed page](../interface/08-panel-feeds.md#salvage-and-fields). They differ from the table above in this:
+
+- **`parties[]` goes to the leader of a party and to nobody else in it.** `+field/mark` tells the letters to a leader
+  alone, and `+field` tells the others how many there are.
+- **`can_mark` is on each row of `parties[]`,** and null for the leader's own, because the command takes one letter.
+  Somebody who leads a party in two fields marks in the first. For the parties of the other field it is false, with a
+  text of its own.
+- **The server's copy of the marks has the ones that a field opens with too,** and after a restart it is read back out of
+  the field's snapshot. A copy of only what `+field/mark` sent would have shown "no mark" for the party over which the
+  field opened.
+- **`void_offer` is beside the rows,** because the field is over by then. It has a `change_count` as well. The changes
+  that a void cancels can be of two people, the leader and whoever organized their party, and `changes[]` has the
+  leader's own alone.
+- **`open_fields` no longer says when a field opened** (Q-53-32). Everybody who asks reads the row. The rule is one
+  function, `may_know` in `open_fields.rs`.
+- **A hint goes by what the reader's own row shows,** and not by who has a part in the record. A custodian does not hear
+  that evidence was handed to somebody else, and one side of a field does not hear that a unit of the other left it. So
+  the server keeps what it told last, by site and by reader, in memory.
+- **A field that opens at the site changes `can_file` and `can_contest` without a hint of `salvage`.** Those with
+  something there get one of `open_fields`.
+- **The next command closes a void offer without a hint.** It is the player's own act, and the client asks again after
+  each of those.
+
 ### 3.10 CL.27 — `party`
 
 New file `crates/mush-party/src/panel.rs`. The crate needs `mush-proto` as an ordinary dependency. Its `Cargo.toml`
