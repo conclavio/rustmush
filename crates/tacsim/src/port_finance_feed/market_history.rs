@@ -2,18 +2,30 @@
 
 use mush_core::World;
 use mush_economy::CatalogRef;
-use mush_market::{MarketId, MarketStore, PERIOD_IC_SECS, PriceSeries, PriceSide, SidePoint};
+use mush_market::{
+    MarketId, MarketStore, PERIOD_IC_SECS, PriceSeries, PriceSide, SidePoint, VenueGate,
+};
 use serde_json::{Value, json};
 
 use super::{MAX_GOODS, good_label};
+use crate::port::market::PortVenueGate;
 use crate::port_feed_wire::capped;
 use crate::store::TacsimStore;
 
-/// What `side` is posted at in `week`, the present one (B-500). `None` when nobody posts it: the
-/// last price of an earlier week is only history.
-fn posted_now(series: &PriceSeries, side: PriceSide, week: i64) -> Option<SidePoint> {
-    let (last, point) = series.latest(side)?;
-    (last == week).then_some(point)
+/// What the port's houses post `side` at (B-500): the last price, while one of them has the good on
+/// the board that everybody reads. The week of that price does not say it: a house in arrears leaves
+/// its bid as it stands and records no week, and one that is sold out records its weeks all the same.
+fn posted_now(w: &World, series: &PriceSeries, side: PriceSide) -> Option<SidePoint> {
+    let market = w.module_state::<MarketStore>()?;
+    let mut posted = market.listings_for(&series.catalog, &series.venue);
+    let (_, point) = series.latest(side)?;
+    posted
+        .any(|l| {
+            l.source.is_wanted() == (side == PriceSide::Bid)
+                && mush_market::is_public_listing(w, l)
+                && PortVenueGate.port_seller(w, &l.market, &l.seller)
+        })
+        .then_some(point)
 }
 
 fn series_side_delta(series: &PriceSeries, side: PriceSide) -> Option<i64> {
@@ -32,7 +44,6 @@ pub(super) fn build_market_history_json(
     venue: Option<&MarketId>,
     good_filter: Option<&CatalogRef>,
 ) -> Value {
-    let week = mush_market::period_of(w.world_ic_now().at);
     let seen: Vec<&PriceSeries> = w
         .module_state::<MarketStore>()
         .zip(venue)
@@ -42,8 +53,8 @@ pub(super) fn build_market_history_json(
         .collect();
     capped(seen, MAX_GOODS, |series| {
         let code = series.catalog.code.as_str();
-        let ask = posted_now(series, PriceSide::Ask, week);
-        let bid = posted_now(series, PriceSide::Bid, week);
+        let ask = posted_now(w, series, PriceSide::Ask);
+        let bid = posted_now(w, series, PriceSide::Bid);
         let periods: Vec<Value> = series
             .periods
             .iter()
@@ -121,18 +132,6 @@ mod tests {
         };
         check_eq!(series_side_delta(&series, PriceSide::Ask), Some(1_500));
         check_eq!(series_side_delta(&series, PriceSide::Bid), Some(-500));
-        // **B-500**: a price is the latest one while it is this week's, whatever the other side does.
-        let minor = |side, week| posted_now(&series, side, week).map(|point| point.price.minor());
-        check_eq!(minor(PriceSide::Ask, 2), Some(11_500));
-        check_eq!(minor(PriceSide::Ask, 3), None);
-        let mut unwanted = series.clone();
-        unwanted
-            .periods
-            .iter_mut()
-            .skip(1)
-            .for_each(|p| p.bid = None);
-        let bid = |week| posted_now(&unwanted, PriceSide::Bid, week);
-        check_eq!((bid(1).is_some(), bid(2)), (true, None));
         Ok(())
     }
 }

@@ -238,10 +238,11 @@ fn row_of(frame: &Value, list: &str, good: &str) -> Value {
 }
 
 /// **B-500, B-534**: a good is asked for by its code or as the commands take it, and a word that is no
-/// good's is refused. A side that nobody posts this week has no latest price and no trend, though its
-/// weeks are still in the history.
+/// good's is refused. A good that no house has on the board has no latest price and no trend, though
+/// its weeks are still in the history, this one too. What the houses' own weeks give is in
+/// `ex8_prices`.
 #[test]
-fn a_good_is_asked_for_by_name_and_has_a_price_while_somebody_posts_it() {
+fn a_good_is_asked_for_by_name_and_has_no_price_while_nobody_posts_it() {
     let mut rig = stocked();
     let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
     let who = rig.tw.spawn_player("Reader");
@@ -278,9 +279,9 @@ fn a_good_is_asked_for_by_name_and_has_a_price_while_somebody_posts_it() {
     assert_eq!(shown["market_history"]["total"], 1, "{shown}");
     let row = row_of(&shown, "market_history", good.code.as_str());
     for (key, value) in [
-        ("latest_ask_minor", json!(950)),
-        ("latest_ask_factor_permille", json!(1_000)),
-        ("ask_delta_minor", json!(50)),
+        ("latest_ask_minor", Value::Null),
+        ("latest_ask_factor_permille", Value::Null),
+        ("ask_delta_minor", Value::Null),
         ("latest_bid_minor", Value::Null),
         ("latest_bid_factor_permille", Value::Null),
         ("bid_delta_minor", Value::Null),
@@ -289,6 +290,7 @@ fn a_good_is_asked_for_by_name_and_has_a_price_while_somebody_posts_it() {
         assert_eq!(row[key], value, "{key}: {row}");
     }
     assert_eq!(row["periods"][1]["bid_minor"], 750, "{row}");
+    assert_eq!(row["periods"][2]["ask_minor"], 950, "{row}");
 
     let long = asked(format!("{}:{}", good.ruleset, good.code));
     let long = pull(&mut rig, who, feed, long);

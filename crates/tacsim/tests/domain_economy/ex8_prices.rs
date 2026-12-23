@@ -15,7 +15,8 @@ use mush_economy::{AccountId, Amount};
 use mush_market::{MarketId, PriceSide};
 
 use crate::driving_rig::{
-    Rig, cid, ic_now, port_map, prospector, run, set_rate, staff_hand, stocked, to_ic,
+    Rig, cid, ic_now, port_map, prospector, run, set_rate, staff_hand, station_room, stocked,
+    teleport, to_ic,
 };
 use crate::in5_production::{buy, market, mint, storefront};
 
@@ -50,6 +51,17 @@ fn to_week(rig: &mut Rig, from: i64, weeks: i64) {
 fn factor(rig: &Rig, good: &str, side: PriceSide) -> Option<(i64, u16)> {
     mush_market::latest_point(rig.tw.world(), &venue(), &catalog(good), side)
         .map(|(p, point)| (p, point.factor_permille))
+}
+
+/// The row of `good` in the past prices that `port.finance` gives a reader at the Exchange.
+fn past_prices(rig: &mut Rig, good: &str) -> serde_json::Value {
+    let exchange = station_room(&rig.tw, CERES, "room.c07_exchange");
+    let reader = rig.tw.spawn_player(&format!("Reader {good}"));
+    teleport(&mut rig.tw, reader, exchange);
+    let feed = tacsim::port_finance_feed::PORT_FINANCE_FEED;
+    let asked = serde_json::json!({ "sections": ["market_history"], "good": good });
+    let shown = crate::support::pull_feed(&mut rig.tw, reader, feed, asked);
+    shown["market_history"]["rows"][0].clone()
 }
 
 /// **An NPC ask moves with stock by at most 5% an IC week, within the band, and the history keeps
@@ -113,6 +125,27 @@ fn ex8_a_house_ask_steps_with_its_stock_five_percent_an_ic_week() {
     assert_eq!(series.periods.len(), mush_market::HISTORY_PERIODS);
     let now = mush_market::period_of(ic_now(&rig.tw));
     assert_eq!(series.periods.last().map(|p| p.period), Some(now));
+    // **B-500**: the feed's latest ask is what the house asks now. Sold out, it has none, though its
+    // weeks are recorded as before.
+    let shown = past_prices(&mut rig, MISSILE);
+    assert_eq!(shown["latest_ask_minor"], 199_900, "{shown}");
+    for _ in 0..2 {
+        mint(&mut rig, captain);
+    }
+    buy(&mut rig, captain, CERES, "coop", MISSILE, 80);
+    to_week(&mut rig, start, 31);
+    assert_eq!(
+        factor(&rig, MISSILE, PriceSide::Ask).map(|(period, _)| period),
+        Some(now + 1)
+    );
+    let shown = past_prices(&mut rig, &format!("tacsim:{MISSILE}"));
+    for key in [
+        "latest_ask_minor",
+        "latest_ask_factor_permille",
+        "ask_delta_minor",
+    ] {
+        assert!(shown[key].is_null(), "{key}: {shown}");
+    }
 }
 
 /// **The throttle is the one exception** (Q-48-39): a house delinquent on a debt raises its asks
@@ -158,4 +191,10 @@ fn ex8_a_throttled_house_raises_its_asks_ten_percent_an_ic_week() {
         bid_before.map(|(p, _)| p),
         "a throttled house steps no bid"
     );
+    // **B-500**: its bid still stands, so the feed has its price, from the week it was last stepped.
+    let bid = port_map(&rig.tw, CERES).vendors[&cid("coop")].bids[&cid("industrial_parts")].listing;
+    let bid = market(&rig).listing(mush_market::ListingId(bid));
+    let bid = bid.expect("the bid").price.minor();
+    let shown = past_prices(&mut rig, "industrial_parts");
+    assert_eq!(shown["latest_bid_minor"], bid, "{shown}");
 }
