@@ -56,7 +56,6 @@ import {
   isSpaceDockingActive,
   isSpaceHullDisabled,
   nextSpaceEmconPosture,
-  normalizeSpaceHullToken,
   parseSpaceCombatEvent,
   pickBestBallisticFlightMs,
   pickBestReadySpaceMountId,
@@ -2736,10 +2735,7 @@ describe("space-fire combat tactics", () => {
     expect(collar?.inEnvelope).toBe(true);
     expect(collar?.statusLabel).toBe("In Collar (≤2,000 m) · Match Velocity");
 
-    // B-31 + B-30: hull token normalization; seat channels
-    expect(normalizeSpaceHullToken("#42")).toBe("42");
-    expect(normalizeSpaceHullToken("hull.42")).toBe("42");
-    expect(normalizeSpaceHullToken("ship.42")).toBe("42");
+    // B-30: seat channels
     expect(spaceSeatHasChannel("helm", "movement")).toBe(true);
     expect(spaceSeatHasChannel("helm", "fire")).toBe(false);
     expect(spaceSeatHasChannel("tactical", "fire")).toBe(true);
@@ -2868,7 +2864,7 @@ describe("space-fire combat tactics", () => {
     expect(dockTel?.dxMm).toBe(-420);
   });
 
-  it("Review B-167/B-168: Tier-1 cockpit without fire preserves disabled/hullStatus and sets hasFireBlock=false", () => {
+  it("Review B-167/B-168: Tier-1 cockpit without fire preserves disabled/hullStatus", () => {
     const tier1Disabled = decodeSpaceFireFeed({
       seated: true,
       hull_pct: 42,
@@ -2878,7 +2874,6 @@ describe("space-fire combat tactics", () => {
       delta_v_mps: 120,
       mining: { cluster: "ceres_halo", matched_rock: "A", active_drones: 0 },
     });
-    expect(tier1Disabled.hasFireBlock).toBe(false);
     expect(tier1Disabled.disabled).toBe(true);
     expect(tier1Disabled.hullStatus).toBe("disabled");
     expect(isSpaceHullDisabled(tier1Disabled)).toBe(true);
@@ -2890,7 +2885,6 @@ describe("space-fire combat tactics", () => {
       hull_status: "operational",
       fire: { mounts: [], lock_id: null },
     });
-    expect(bubbleFrame.hasFireBlock).toBe(true);
     expect(isSpaceHullDisabled(bubbleFrame)).toBe(false);
   });
 

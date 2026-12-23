@@ -87,8 +87,6 @@ export interface SpaceFireSnapshot {
   mounts: SpaceMountRow[];
   lockId: string | null;
   lock: SpaceHeldLock | null;
-  /** Review B-167: True only when `space.cockpit` carried an authoritative `fire` object (active combat bubble). */
-  hasFireBlock?: boolean;
   emcon: string;
   thrustPermille: number;
   siteId: string | null;
@@ -234,19 +232,8 @@ export function isSpaceDockingActive(
 }
 
 /**
- * Review B-31: Normalizes tow/contact hull identifiers (`#42`, `hull.42`, `ship.42`)
- * so server prose refs match holotank contact IDs.
- */
-export function normalizeSpaceHullToken(raw: string | null | undefined): string {
-  return (raw ?? "")
-    .trim()
-    .replace(/^(#|hull\.|ship\.)/i, "")
-    .toLowerCase();
-}
-
-/**
- * Review B-30: Mirrors `crates/tacsim/src/space/commands.rs:208-223` bridge station
- * channel permissions. An unassigned/solo seat (`null`/`""`) permits all channels.
+ * Review B-30: Mirrors `BridgeRole::channel_names` in `crates/tacsim/src/space/commands.rs`. The
+ * station `none` controls nothing. Before a frame says which one the player holds (`null`/`""`), all are open.
  */
 export function spaceSeatHasChannel(
   seat: string | null | undefined,
@@ -259,7 +246,19 @@ export function spaceSeatHasChannel(
   if (norm === "ew") return channel === "sensors";
   if (norm === "engineering") return channel === "damage_control";
   if (norm === "flight_ops") return channel === "flight_ops";
-  return true;
+  return false;
+}
+
+/**
+ * Whether the station controls `command`, an order that an alert or a firing solution offers. Each has the
+ * channel that its handler in `crates/tacsim/src/space/commands.rs` asks for.
+ */
+export function spaceSeatMaySend(seat: string | null | undefined, command: string): boolean {
+  if (command === "+helm/coolant") {
+    return spaceSeatHasChannel(seat, "damage_control") || spaceSeatHasChannel(seat, "movement");
+  }
+  if (command.startsWith("+helm/repair")) return spaceSeatHasChannel(seat, "damage_control");
+  return spaceSeatHasChannel(seat, command.startsWith("+tac/") ? "fire" : "movement");
 }
 
 /**
@@ -415,7 +414,6 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     mounts: [],
     lockId: null,
     lock: null,
-    hasFireBlock: false,
     emcon: "standard",
     thrustPermille: 0,
     siteId: null,
@@ -912,7 +910,6 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       mounts: [],
       lockId: null,
       lock: null,
-      hasFireBlock: false,
       emcon,
       thrustPermille,
       siteId,
@@ -1000,7 +997,6 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     mounts,
     lockId,
     lock,
-    hasFireBlock: true,
     emcon,
     thrustPermille,
     siteId,
@@ -3284,6 +3280,7 @@ export function resolveSpaceBridgeHotkey(
   lockedIsNonThreat = false,
   dockingActive = false,
   collar?: Pick<OrbitalMiningCollarState, "rockId" | "matched"> | null,
+  seat?: string | null,
 ): SpaceBridgeHotkeyAction | null {
   if (isSpaceHullDisabled(snap)) {
     return null;
@@ -3291,6 +3288,12 @@ export function resolveSpaceBridgeHotkey(
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const dryDv = snap.deltaVMps !== null && snap.deltaVMps <= 0;
   const low = key.toLowerCase();
+  const channel = ["r", "k"].includes(low)
+    ? "sensors"
+    : [" ", "f1", "t", "f2", "f", "f3", "p", "g"].includes(low)
+      ? "fire"
+      : "movement";
+  if (!spaceSeatHasChannel(seat, channel)) return null;
   if (key === " " || low === "f1") {
     if (dockingActive || lockedIsNonThreat || summarizeBeamReadiness(snap.mounts).isBlocked) return null;
     return { commands: [lockId ? `+tac/beam ${lockId}` : "+tac/beam"], isTactical: true };
