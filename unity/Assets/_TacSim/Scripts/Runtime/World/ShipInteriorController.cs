@@ -749,8 +749,8 @@ namespace TacSim.World
                 case "engineering":
                     if (Catalog != null && Catalog.stationPowerConsoleProp != null)
                     {
-                        PrefabFittingHelper.SpawnGrounded(Catalog.stationPowerConsoleProp, cRoot, "ReactorControlBus_P", worldFloorCenter + new Vector3(-2.6f, 0f, -2.2f), Quaternion.Euler(0f, 90f, 0f), 2.1f, 2.2f, false);
-                        PrefabFittingHelper.SpawnGrounded(Catalog.stationPowerConsoleProp, cRoot, "ReactorControlBus_S", worldFloorCenter + new Vector3(2.6f, 0f, -2.2f), Quaternion.Euler(0f, -90f, 0f), 2.1f, 2.2f, false);
+                        StationWorldController.SpawnWallAlignedConsoleProp(Catalog.stationPowerConsoleProp, cRoot, "ReactorControlBus_P", worldFloorCenter + new Vector3(-2.6f, 0f, -2.2f), inwardYawDeg: 90f, targetHeightM: 2.1f, maxDimensionM: 2.2f);
+                        StationWorldController.SpawnWallAlignedConsoleProp(Catalog.stationPowerConsoleProp, cRoot, "ReactorControlBus_S", worldFloorCenter + new Vector3(2.6f, 0f, -2.2f), inwardYawDeg: -90f, targetHeightM: 2.1f, maxDimensionM: 2.2f);
                     }
                     if (Catalog != null && Catalog.stationPipeProp != null)
                     {
@@ -1321,8 +1321,8 @@ namespace TacSim.World
                 }
                 if (Catalog.stationConsoleProp != null)
                 {
-                    PrefabFittingHelper.SpawnGrounded(Catalog.stationConsoleProp, transform, "HelmFlightDesk", helmFloorWorld + new Vector3(0f, 0f, 1.15f), Quaternion.Euler(0f, 180f, 0f), 1.05f, 1.6f, keepColliders: false);
-                    PrefabFittingHelper.SpawnGrounded(Catalog.stationConsoleProp, transform, "OpsSensorDesk", helmFloorWorld + new Vector3(-1.65f, 0f, 1.0f), Quaternion.Euler(0f, 190f, 0f), 1.05f, 1.6f, keepColliders: false);
+                    StationWorldController.SpawnWallAlignedConsoleProp(Catalog.stationConsoleProp, transform, "HelmFlightDesk", helmFloorWorld + new Vector3(0f, 0f, 1.15f), inwardYawDeg: 180f, targetHeightM: 1.05f, maxDimensionM: 1.6f);
+                    StationWorldController.SpawnWallAlignedConsoleProp(Catalog.stationConsoleProp, transform, "OpsSensorDesk", helmFloorWorld + new Vector3(-1.65f, 0f, 1.0f), inwardYawDeg: 190f, targetHeightM: 1.05f, maxDimensionM: 1.6f);
                 }
             }
 

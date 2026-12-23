@@ -83,5 +83,40 @@ namespace TacSim.Tests
             Assert.AreEqual(0, ramp[ramp.Length - 1].r + ramp[ramp.Length - 1].g + ramp[ramp.Length - 1].b);
             for (int i = 1; i < ramp.Length; i++) Assert.Less(ramp[i].b, ramp[i - 1].b);
         }
+
+        // B-572: the front of this console is its side, so its long axis is z.
+        [Test]
+        public void TheConsolesOfTheShipAndThePowerUnitsShowTheirFaces()
+        {
+            var catalog = ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+            var console = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                console.GetComponent<MeshRenderer>().bounds = new Bounds(Vector3.zero, new Vector3(1f, 1f, 2f));
+                catalog.stationConsoleProp = console;
+                catalog.stationPowerConsoleProp = console;
+                T Under<T>() where T : Component, new()
+                {
+                    var go = new GameObject(typeof(T).Name);
+                    go.transform.SetParent(_root.transform, false);
+                    return go.AddComponent<T>();
+                }
+                Under<ShipInteriorController>().BuildInterior(catalog);
+                Under<StationWorldController>().BuildStation(catalog, "neighborhood.ceres_freeport");
+
+                void LooksAlong(string name, float yaw) => Assert.AreEqual(0f,
+                    Quaternion.Angle(Quaternion.Euler(0f, yaw - 90f, 0f), Part(name).rotation), 0.1f, name);
+                LooksAlong("HelmFlightDesk", 180f);
+                LooksAlong("OpsSensorDesk", 190f);
+                LooksAlong("ReactorControlBus_P", 90f);
+                LooksAlong("ReactorControlBus_S", -90f);
+                LooksAlong("WallPowerUnit", 180f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(console);
+                Object.DestroyImmediate(catalog);
+            }
+        }
     }
 }

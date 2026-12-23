@@ -1032,7 +1032,7 @@ namespace TacSim.World
                 float pwx = room.MaxX - 1.4f;
                 float pwy = room.MaxY - 0.7f;
                 if (IsPointClearOfRoomDoors(room.FloorIndex, pwx, pwy, hDoors, vDoors, 2.8f))
-                    PrefabFittingHelper.SpawnGrounded(Catalog.stationPowerConsoleProp, root, "WallPowerUnit", AtlasToUnity(pwx, elev, pwy), Quaternion.Euler(0f, 180f, 0f), 2.0f, 2.2f, false);
+                    SpawnWallAlignedConsoleProp(Catalog.stationPowerConsoleProp, root, "WallPowerUnit", AtlasToUnity(pwx, elev, pwy), inwardYawDeg: 180f, targetHeightM: 2.0f, maxDimensionM: 2.2f);
             }
 
             // 4. Room-specific commercial set dressing
@@ -3557,7 +3557,8 @@ namespace TacSim.World
             return false;
         }
 
-        private static GameObject SpawnWallAlignedConsoleProp(
+        /// <summary>Stands a console so that its screen looks along <paramref name="inwardYawDeg"/>, at a station and aboard a ship.</summary>
+        internal static GameObject SpawnWallAlignedConsoleProp(
             GameObject prefab,
             Transform parent,
             string instanceName,
