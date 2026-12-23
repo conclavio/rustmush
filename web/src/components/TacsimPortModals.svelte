@@ -17595,6 +17595,18 @@
             </div>
           {/if}
         {/if}
+        {#if npcQuestMarker?.marker === "passenger"}
+          <div class="act-row">
+            <!-- A quote books nothing and spends nothing, so one press sends it. -->
+            <button
+              type="button"
+              class="buybtn"
+              onclick={() => onCmd(`+passage/offer ${npcQuestMarker.npcId}`)}
+            >
+              [$] Ask for a fare
+            </button>
+          </div>
+        {/if}
         {#if (npcNameLow.includes("ilse") || npcNameLow.includes("oduya")) && !app.tacsim.activeHullRef && !app.tacsim.trade.hullId && !npcNeedsCoopEnroll}
           <div class="act-row">
             <button

@@ -2890,6 +2890,8 @@ export class TacsimPortStore {
   }
 
   #pushModalLine(line: string): void {
+    // The answer to a look at a thing is often the text that its window opened with.
+    if (this.activeModal === "detail" && line.trim() === this.detailModal?.body.trim()) return;
     const next = [...this.modalLog, line];
     if (next.length > 64) next.splice(0, next.length - 64);
     this.modalLog = next;

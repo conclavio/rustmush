@@ -2011,6 +2011,14 @@ impl PortWalkState {
         None
     }
 
+    /// The passage mark of the person selected in the Talk drawer.
+    fn selected_npc_passage_marker(&self) -> Option<&QuestMarker> {
+        let selected = self.selected_npc_name.trim();
+        self.quest_markers
+            .iter()
+            .find(|m| m.marker == "passenger" && m.npc_name.trim().eq_ignore_ascii_case(selected))
+    }
+
     /// Count distinct quests on the currently selected NPC in the Talk drawer.
     #[must_use]
     pub fn selected_npc_quest_count(&self) -> usize {
@@ -6906,6 +6914,14 @@ impl PortWalkState {
                         }
                     }
                 }
+                // A quote books nothing and spends nothing, so one press sends it.
+                Key::Char('p' | 'P') => {
+                    if let Some(m) = self.selected_npc_passage_marker() {
+                        let cmd = format!("+passage/offer {}", m.npc_id);
+                        self.push_drawer_log(format!("> {cmd}"));
+                        out.commands.push(cmd);
+                    }
+                }
                 Key::Char('q' | 'Q') => {
                     if let Some(m) = self.selected_npc_quest_marker().cloned() {
                         self.close_drawer();
@@ -10299,6 +10315,17 @@ impl PortWalkState {
                     lines.push(Line::from(Span::styled(
                         truncate_str(&format!("[QUEST] [{}]", b.quick_action_label), inner_w),
                         Style::default().fg(quick_col).add_modifier(Modifier::BOLD),
+                    )));
+                }
+                if let Some(m) = self.selected_npc_passage_marker() {
+                    lines.push(Line::from(Span::styled(
+                        truncate_str(
+                            &format!("[$] {} (p: ask for a fare)", m.quest_title),
+                            inner_w,
+                        ),
+                        Style::default()
+                            .fg(Color::Green)
+                            .add_modifier(Modifier::BOLD),
                     )));
                 }
                 if let Some(b) = npc_brief
@@ -14917,6 +14944,51 @@ mod tests {
             rendered.contains("[?] Turn In Quest: First Papers at the Registry (+2 more)"),
             "{rendered}"
         );
+    }
+
+    #[test]
+    fn talk_drawer_asks_a_marked_traveler_for_a_fare() {
+        let mut st = PortWalkState::new();
+        let marked = |npc_id: &str, npc_name: &str, marker: &str, quest_title: &str| QuestMarker {
+            npc_id: npc_id.into(),
+            npc_name: npc_name.into(),
+            marker: marker.into(),
+            symbol: "$".into(),
+            quest_key: String::new(),
+            quest_title: quest_title.into(),
+            category: "service".into(),
+        };
+        st.observe_quest_markers(&[
+            marked("#805", "Nadia Okafor-Sato", "passenger", "Seeks passage"),
+            marked("#806", "Tomas Lindholm", "crew_hire", "Available for crew"),
+        ]);
+        let line = "[$] Seeks passage (p: ask for a fare)";
+        for (person, asks) in [
+            ("Nadia Okafor-Sato", true),
+            ("Tomas Lindholm", false),
+            ("", false),
+        ] {
+            st.selected_npc_name = person.into();
+            st.drawer = Some(PortDrawerKind::Npc);
+            let backend = ratatui::backend::TestBackend::new(120, 20);
+            let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
+            terminal
+                .draw(|f| st.draw_drawer_box(f, f.area(), true))
+                .expect("render npc drawer");
+            let cells = &terminal.backend().buffer().content;
+            let drawn: String = cells.iter().map(ratatui::buffer::Cell::symbol).collect();
+            assert_eq!(drawn.contains(line), asks, "{person}: {drawn}");
+            let sent = st.handle_drawer_key(Key::Char('p'), &[], Instant::now());
+            assert_eq!(
+                sent.commands,
+                if asks {
+                    vec!["+passage/offer #805"]
+                } else {
+                    vec![]
+                },
+                "{person}"
+            );
+        }
     }
 
     #[test]
