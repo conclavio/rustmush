@@ -3199,6 +3199,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(afterBerth[0]?.action).toEqual({ label: "Board Ship", prefill: "+ship/board" });
 
     // 3. Step 6 post-mine with 0t ore stowed: entering Vehicle Bay aboard a Dray-P emits Recover Rig arrival toast with +tv/1 recover go prefill
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3550,6 +3551,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.tacsim.ambient = { ownStowage } as unknown as typeof app.tacsim.ambient;
 
     // 1. Step 3 with 0/5 metals stowed -> Buy Cargo (+market/list) + [CHECK BEFORE UNDOCK]
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3725,6 +3727,40 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(sail()?.questTone).toBe("warn");
   });
 
+  it("B-474: offers a sale at the bids that the bulletin lists, and says when it read none", () => {
+    const { app } = boot();
+    app.tacsim.isAboardShip = false;
+    const trade = (bulletins: object | undefined) => {
+      app.tacsim.observePortTrade({
+        enabled: true,
+        venue: "ceres",
+        ship: {
+          hull_id: "#110",
+          hull_name: "Drift Kestrel",
+          docked: true,
+          port: "ceres",
+          stowage: { cargo_kg: 10_000, cargo_limit_kg: 100_000, items: [{ good: "industrial_parts", label: "Yard Fittings", qty: 10 }] },
+        },
+        ...(bulletins && { market_bulletins: { published_ic_day: 21, published_ic_secs: 0, age_ic_hours: 2, cadence: "daily", by_good: bulletins } }),
+      });
+      app.paletteQuery("/sell");
+      const row = app.paletteEntries.find((e) => e.questAction?.key === "corridor.sell_local");
+      return row?.detail;
+    };
+    const bid = (venue: string, port_name: string) => ({
+      venue, port_id: venue, port_name, best_bid_minor: 20_000, best_bid_text: "200.00cr", best_bid_qty: 50, bid_qty: 50,
+      best_ask_minor: null, best_ask_text: null, best_ask_qty: 0, ask_qty: 0, is_current_port: venue === "ceres",
+    });
+    expect(trade(undefined)).toBe(
+      "10t Yard Fittings — Reference prices at Ceres Freeport Exchange, no bid was read",
+    );
+    expect(trade({ industrial_parts: [bid("ceres", "Ceres Freeport")] })).toBe(
+      "10t Yard Fittings — Funded bids in the daily bulletin at Ceres Freeport Exchange",
+    );
+    // The bids at Ceres are filled: no sale is offered there.
+    expect(trade({ industrial_parts: [bid("stickney", "Stickney Yards")] })).toBeUndefined();
+  });
+
   it("guards Command Palette against premature Step 6 +quest/finish while 0t mined ore is stowed", () => {
     const { app } = boot();
     const ownStowage = {
@@ -3741,6 +3777,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       stowage: null,
     } as unknown as typeof app.tacsim.ambient;
 
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3751,7 +3788,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and report back",
           ready_to_finish: true,
-          can_finish_now: true,
+          can_finish_now: false,
           turn_in_here: true,
           finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
@@ -3778,6 +3815,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(activeRow?.questTone).toBe("recover");
 
     // 2. Rig recovered (1t carbon_ore stowed) -> emerald +quest/finish #31=tok6 resumes
+    app.quests.active[0]!.canFinishNow = true;
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
     app.paletteQuery("/quest");
@@ -3788,8 +3826,35 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(app.paletteEntries.some((e) => e.insert === "+tv/1 recover go")).toBe(false);
   });
 
+  it("names a message by its id, and closes a void offer with every mail line (B-457)", () => {
+    const { app, ws } = boot();
+    const offer = () => {
+      app.tacsim.fieldAndRigs = { ...app.tacsim.fieldAndRigs, friendlyFireVoidPending: true };
+    };
+    ws.sent.length = 0;
+    offer();
+    app.mailOpen(42);
+    expect(ws.sent.some((raw) => raw.includes('"@mail id:42"'))).toBe(true);
+    expect(app.tacsim.fieldAndRigs.friendlyFireVoidPending).toBe(false);
+    offer();
+    app.mailSwitchFolder("sent");
+    expect(app.tacsim.fieldAndRigs.friendlyFireVoidPending).toBe(false);
+  });
+
+  it("tells the quests where the server puts rig 1 (B-456)", () => {
+    const { app, ws } = boot(["tacsim.quests"]);
+    ws.deliver(panel(10, "tacsim.quests", "keyframe", { schema: 1, active: [{ key: "q", title: "Mine" }] }));
+    ws.deliver(panel(11, "tv.status", "keyframe", { rig: { slot: 2, state: "out" } }));
+    expect(app.quests.active[0]?.rigOut).toBe(false);
+    ws.deliver(panel(12, "tv.status", "keyframe", { rig: { slot: 1, state: "parked" } }));
+    expect(app.quests.active[0]?.rigOut).toBe(true);
+    ws.deliver(panel(13, "tv.status", "keyframe", { rig: { slot: 1, state: "bay" } }));
+    expect(app.quests.active[0]?.rigOut).toBe(false);
+  });
+
   it("defers Step 6 ready milestone until 1t carbon_ore is stowed and guards Exchange Hall arrival toast", () => {
     const { app, ws } = boot(["tacsim.quests", "port.trade"]);
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
 
     // 1. Hydrate with Step 6 active (not yet mined) and empty hold
     ws.deliver(
@@ -3850,7 +3915,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
             next_room_name: "Exchange Hall",
             next_step: "Recover rig and report back",
             ready_to_finish: true,
-            can_finish_now: true,
+            can_finish_now: false,
             checkpoints: [
               { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
               { id: "sound_mineral_pocket", title: "Sound", checked: true, live_ready: true },
@@ -4182,8 +4247,8 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.paletteQuery("/release salvage");
     expect(app.paletteEntries.some((e) => e.insert === "+helm/tow release")).toBe(true);
 
-    // 2. Active 6-DOF Docking mode surfaces dampeners, closure brake, and abort dock
-    app.picture.spaceMode = "docking";
+    // 2. A live 6-DOF docking frame surfaces dampeners, closure brake, and abort dock
+    app.picture.observeSpaceDocking({ active: true, session_id: "dock.gf.1" });
     app.paletteQuery("/dock");
     const dockCmds = app.paletteEntries.map((e) => e.insert);
     expect(dockCmds).toContain("+helm/dock DOCK DAMPENERS TOGGLE");
@@ -4191,7 +4256,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(dockCmds).toContain("+helm/dock abort");
 
     // 3. Live Observer mode surfaces Follow Unit and Stop Live Match Watch
-    app.picture.spaceMode = null;
+    app.picture.clear();
     app.tacsim.seatedAtBridgeHelm = false;
     app.replay.applyObserver(
       {

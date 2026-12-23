@@ -3,7 +3,7 @@
 // Unit & component integration tests for Track 4A (Web 3D Station/Ship Spatial
 // Engine, `port.trade` Quote-to-Accept state machine, and Svelte 5 Port Modals).
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
@@ -14,6 +14,8 @@ import Game from "../../components/Game.svelte";
 import QuarryScreen from "../../components/QuarryScreen.svelte";
 import RoomBand from "../../components/RoomBand.svelte";
 import SheetPanel from "../../components/SheetPanel.svelte";
+// The deck fetches its windows when one first opens: here they are loaded with the file.
+import "../../components/TacsimPortModals.svelte";
 import TacsimSceneDeck from "../../components/TacsimSceneDeck.svelte";
 import { GameApp } from "../game.svelte";
 import type { Envelope, OutputEvent, RoomView } from "../proto";
@@ -2570,7 +2572,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       isNpc: true,
     });
     render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const questBtn = screen.getByRole("button", { name: /\[\?\] Open Quest Dialog/i });
     await fireEvent.click(questBtn);
@@ -2654,7 +2656,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.selectedQtyPreset = 25;
     app.tacsim.activeModal = "trade";
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     // 1. Trade banner + 1-click Set Quest Qty (5)
     expect(screen.getByRole("status", { name: /active quest trade guidance/i }).textContent).toContain("METALS");
@@ -3343,6 +3345,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.view3dOpen = true;
     app.tacsim.isAboardShip = true;
     app.tacsim.seatedAtBridgeHelm = true;
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3643,6 +3646,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
 
     // 1. Step 3 with 0/5t metals at Ceres -> [CHECK HOLD], then with 5/5t metals -> [RUN +SHIP/PLAN]
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3772,6 +3776,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       provisionsCrewDays: 10,
       cargoLines: [],
     };
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3923,6 +3928,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       provisionsMaxCrewDays: 120,
       cargoLines: [],
     };
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -4566,7 +4572,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       bio: "Occator Water & Propellant desk.",
       isNpc: true,
     });
-    await tick();
+    await vi.dynamicImportSettled();
     const directBuyBtn = screen.getByRole("button", { name: /Buy 70 reaction mass \(2800\.00cr\)/i });
     expect(screen.getByRole("button", { name: /Open Shop \(Buy & Sell\)/i })).toBeTruthy();
     await fireEvent.click(directBuyBtn);
@@ -4670,7 +4676,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#88",
         hull_name: "Drift Kestrel",
         docked: true,
-        port: "ceres",
+        port: "stickney_port",
         stowage: {
           cargo_kg: 60000,
           cargo_limit_kg: 100000,
@@ -4678,7 +4684,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           tank_limit_kg: 80000,
           stores_days: 3,
           stores_limit_days: 120,
-          items: [{ good: "tacsim:metals", label: "Metal Concentrate", qty: 60 }],
+          items: [{ good: "tacsim:metals", label: "Metal Concentrate", qty: 60, movable_qty: 60 }],
         },
       },
     });
@@ -4707,7 +4713,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       bio: "Kasei Metals receiving clerk.",
       isNpc: true,
     });
-    await tick();
+    await vi.dynamicImportSettled();
     const sellBtn = screen.getByRole("button", { name: /Sell 60 Metal Concentrate \(\+16800\.00cr\)/i });
     await fireEvent.click(sellBtn);
     await tick();
@@ -4925,7 +4931,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
     const charterBtn = screen.getByRole("button", { name: /Charter Dray Ship \(Enroll Co-op\)/i });
     await fireEvent.click(charterBtn);
     await tick();
@@ -5006,7 +5012,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       isNpc: true,
     });
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
     const topUpBtn = screen.getByRole("button", { name: /Top Up \+50 Reaction Mass \(2000\.00cr\)/i });
     await fireEvent.click(topUpBtn);
     await tick();
@@ -5185,7 +5191,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       bio: "Occator Water & Propellant desk.",
       isNpc: true,
     });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const buyLic = screen.getByRole("button", { name: /Buy Mining License \(\+license\/buy go\)/i });
     const leaseRig = screen.getByRole("button", { name: /Lease Surface Rig \(\+tv\/lease go\)/i });
@@ -5404,7 +5410,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           tank_limit_kg: 80000,
           stores_days: 0,
           stores_limit_days: 120,
-          items: [{ good: "metals", label: "Metals", qty: 5 }],
+          items: [{ good: "metals", label: "Metals", qty: 5, movable_qty: 5 }],
         },
       },
     });
@@ -5442,7 +5448,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const sent: string[] = [];
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c: string) => sent.push(c) } });
     app.tacsim.openModal("trade");
-    await tick();
+    await vi.dynamicImportSettled();
 
     // 2. Port Asks column shows corridor margin badge + live Fits hint
     expect(document.body.textContent).toContain("→ Stickney (~280cr bid, +80cr/t ref)");
@@ -5455,6 +5461,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(sellLeftoverBtn);
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/sell 202=5"))).toBe(true);
+
+    // With the ship at another port, no sale can take the leftover from its hold (B-042).
+    app.tacsim.trade = { ...app.tacsim.trade, hullPort: "stickney_port" };
+    await tick();
+    expect(screen.getByLabelText("active quest refit hold clearing").textContent).toContain("[REFIT PREP]");
+    expect(screen.queryByRole("button", { name: /Sell Leftover/ })).toBeNull();
     deck.unmount();
   });
 
@@ -5712,7 +5724,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.selectedDestination = "stickney";
     app.tacsim.openModal("sailing");
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c: string) => sent.push(c) } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     // Destination card displays live sky.chart real-time ETA, burn, stores, and LOW FUEL state
     expect(document.body.textContent).toContain("~4h 08m real · empty hull 50t · 5d · LOW FUEL");
@@ -5868,7 +5880,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
               port_name: "Stickney Yards",
               best_bid_minor: 28000,
               best_bid_text: "280.00cr",
-              bid_qty: 40,
+              best_bid_qty: 40,
               is_current_port: false,
             },
           ],
@@ -5899,7 +5911,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.selectedDestination = "stickney";
     app.tacsim.openModal("trade");
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const profitBanner = screen.getByRole("status", { name: "profitable corridor cargo loader" });
     expect(profitBanner.textContent).toContain("[BULLETIN TRADE]");
@@ -6027,9 +6039,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       provisionsCrewDays: 10,
       provisionsMaxCrewDays: 120,
       cargoLines: [
-        { good: "metals", label: "metal concentrate", qty: 30, unit: "t", massKg: 30000 },
-        { good: "volatiles", label: "water ice", qty: 10, unit: "t", massKg: 10000 },
-        { good: "propellant", label: "reaction mass", qty: 40, unit: "t", massKg: 40000 },
+        { good: "metals", label: "metal concentrate", qty: 30, movableQty: 30, unit: "t", massKg: 30000 },
+        { good: "volatiles", label: "water ice", qty: 10, movableQty: 10, unit: "t", massKg: 10000 },
+        { good: "propellant", label: "reaction mass", qty: 40, movableQty: 40, unit: "t", massKg: 40000 },
       ],
     };
     const offers = computeSellableCargoOffers(bids, stowage);
@@ -6125,8 +6137,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           stores_days: 10,
           stores_limit_days: 120,
           items: [
-            { good: "metals", label: "metal concentrate", qty: 30, unit: "t", mass_kg: 30000 },
-            { good: "volatiles", label: "water ice", qty: 10, unit: "t", mass_kg: 10000 },
+            { good: "metals", label: "metal concentrate", qty: 30, movable_qty: 30, unit: "t", mass_kg: 30000 },
+            { good: "volatiles", label: "water ice", qty: 10, movable_qty: 10, unit: "t", mass_kg: 10000 },
           ],
         },
       },
@@ -6134,7 +6146,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const emitted: string[] = [];
     app.tacsim.openModal("trade");
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (cmd: string) => emitted.push(cmd) } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const sellBanner = screen.getByRole("status", { name: "sell cargo payday" });
     expect(sellBanner.textContent).toContain("[SELL CARGO]");
@@ -6302,10 +6314,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const emitted: string[] = [];
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (cmd: string) => emitted.push(cmd) } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
-    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~9900cr at Stickney Yards");
+    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~9900cr (cost unknown) at Stickney Yards");
 
     const resupplyBtn = screen.getByRole("button", { name: /Step Ashore to Resupply \(\+ship\/leave\)/i });
     await fireEvent.click(resupplyBtn);
@@ -6529,7 +6541,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.openModal("trade");
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const banner = screen.getByRole("status", { name: "route supply top-up" });
     expect(banner.textContent).toContain("[ROUTE TOP-UP]");
@@ -6688,7 +6700,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const bestBid = pickBestFundedVendorBid(bids, {
       ...stowageLowFuel,
       cargoKg: 30_000,
-      cargoLines: [{ good: "metal_concentrate", label: "Metal Concentrate", qty: 30, unit: "t", massKg: 30_000 }],
+      cargoLines: [{ good: "metal_concentrate", label: "Metal Concentrate", qty: 30, movableQty: 30, unit: "t", massKg: 30_000 }],
     });
     expect(bestBid?.bid.listingId).toBe(501);
     expect(bestBid?.qty).toBe(30);
@@ -6822,7 +6834,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const rosalindBefore = socket.sent.length;
     const rosalindBtn = screen.getByRole("button", { name: /Top Up \+40 Reaction Mass · Route-Ready \(1600\.00cr\)/i });
@@ -6870,7 +6882,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           tank_limit_kg: 80_000,
           stores_days: 10,
           stores_limit_days: 120,
-          items: [{ good: "metal_concentrate", label: "Metal Concentrate", qty: 30, unit: "t", mass_kg: 30_000 }],
+          items: [{ good: "metal_concentrate", label: "Metal Concentrate", qty: 30, movable_qty: 30, unit: "t", mass_kg: 30_000 }],
         },
       },
     });
@@ -7146,7 +7158,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           tank_limit_kg: 80_000,
           stores_days: 10,
           stores_limit_days: 120,
-          items: [{ good: "metals", label: "Metals", qty: 20, unit: "t", mass_kg: 20_000 }],
+          items: [{ good: "metals", label: "Metals", qty: 20, movable_qty: 20, unit: "t", mass_kg: 20_000 }],
         },
       },
     });
@@ -7154,7 +7166,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.openModal("trade");
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     // 1. Top-bar hull pill shows live Fuel / Stores / Hold while ashore in station
     const hullPill = screen.getByLabelText("ship vitals summary");
@@ -7342,7 +7354,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.openModal("sailing");
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     // 1. Clear & Undock button warns "Low Fuel — Clear & Undock" with warn-undock class
     const warnUndockBtn = screen.getByRole("button", { name: /Low Fuel — Clear & Undock \(\+ship\/undock stickney\)/i });
@@ -7873,7 +7885,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.activeModal = "rig";
     const cmds: string[] = [];
     const modals = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     // 2. Docked sandbox prospector with empty tank/stores -> amber Check Supplies + Step Ashore CTA
     const cardLow = screen.getByLabelText("vehicle bay ship vitals and ore status");
@@ -7917,6 +7929,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(cmds).toContain("+ship/plan ceres");
 
     modals.unmount();
+  });
+
+  it("B-474: every screen that names a cargo's payout gives the estimate the bulletin", () => {
+    const screens = readdirSync(resolve(process.cwd(), "src/components")).filter((f) => f.endsWith(".svelte"));
+    const files = [...screens.map((f) => `src/components/${f}`), "src/lib/game.svelte.ts"];
+    const calls = files.flatMap((file) =>
+      [...readFileSync(resolve(process.cwd(), file), "utf8").matchAll(/estimateDestinationCargoPayout\(([^)]*)\)/g)].map(
+        (call) => `${file}: ${call[1]}`,
+      ),
+    );
+    expect(calls.length).toBeGreaterThan(8);
+    expect(calls.filter((call) => !/[bB]ulletins$/.test(call))).toEqual([]);
   });
 
   it("Wave 190: Command Palette live commercial payday, sky.chart supply guard, corridor sail plan, and active voyage smart actions", () => {
@@ -9692,7 +9716,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
               port_name: "Stickney Yards",
               best_bid_minor: 35_000,
               best_bid_text: "350.00cr",
-              bid_qty: 100,
+              best_bid_qty: 100,
               is_current_port: false,
             },
           ],
@@ -9827,6 +9851,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       emcon: "combat",
       hull_pct: 24,
       heat_permille: 920,
@@ -9878,6 +9903,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave BR: Stealth EMCON in combat warns and offers 1-click Combat Sensors switch
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       emcon: "ghost",
       hull_pct: 80,
       heat_permille: 200,
@@ -9899,6 +9925,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sent).toContain("+helm/emcon combat");
     // Restore original snapshot for remaining assertions
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       emcon: "combat",
       hull_pct: 22,
       heat_permille: 910,
@@ -9990,6 +10017,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EE: Torpedo salvo controls display live magazine count and disable when dry
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10007,6 +10035,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(launchTorpBtn.getAttribute("data-dry")).toBe("false");
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10024,6 +10053,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EF: Dual-mode laser split badge and active mode button highlights
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10044,6 +10074,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByRole("button", { name: "Laser Defense" }).classList.contains("active")).toBe(false);
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "MAN",
@@ -10062,6 +10093,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EG: Spinal railgun slug badge and dry disable
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10079,6 +10111,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(railBtn.getAttribute("data-dry")).toBe("false");
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10096,6 +10129,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EH: Point-defense rotary drum ammo badge
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10111,6 +10145,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByLabelText("point defense ammo").textContent).toBe("400/800");
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10127,6 +10162,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EI: Beam laser live offense readiness badge beside Fire Beam
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10144,6 +10180,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(beamBadge.getAttribute("data-tone")).toBe("ready");
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10160,6 +10197,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EJ: Space thrust preset buttons highlight active live throttle notch
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       thrust_permille: 750,
@@ -10174,6 +10212,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EK: Cycling spinal railgun & torpedo tubes append countdown suffix onto ammo badges
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10191,6 +10230,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EL: Space Fire Control header surfaces live asteroid-belt mining laser & drone sortie telemetry
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       mining: { matched_rock: "R1", active_drones: 2, laser: { rock: "R1" } },
@@ -10201,6 +10241,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EM: Space 5-Band Armor Roll buttons highlight live ship bank angle
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       roll_deg: -88,
@@ -10215,6 +10256,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EN: Space Spinal Slew Zero button highlights when attitude is aligned to (0°, 0°)
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 358,
@@ -10228,6 +10270,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EO: Space Align Pro and Flip Retro buttons highlight active flight vector alignment
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 270,
@@ -10254,6 +10297,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 2,
@@ -10267,6 +10311,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EQ: Space Doctrine presets highlight when live EMCON + PDC/thrust match Battle Stations or Silent Running
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10281,6 +10326,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(silentBtn.classList.contains("active")).toBe(false);
 
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "ghost",
       pdc_mode: "OFF",
@@ -10324,6 +10370,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave ET: Space Vitals thermal margin % readout & 1-click Cool (0%) action when heat >= 75% while thrusting
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       hull_pct: 90,
@@ -10402,6 +10449,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EY: Fire Beam button disables when all lasers are locked to Defense mode
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10418,6 +10466,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // Wave EZ: Locked target inside PDC ring surfaces In PDC pill beside strike band diagram
     expect(screen.getByLabelText("locked target in pdc range").textContent).toBe("In PDC");
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10455,6 +10504,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const relTowGuardBtn = screen.getByRole("button", { name: "Release Tow" }) as HTMLButtonElement;
     expect(relTowGuardBtn.disabled).toBe(true);
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10465,6 +10515,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave FD: Combat Burn controls disable when ship delta-V reaches 0 m/s
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       delta_v_mps: 0,
@@ -10480,6 +10531,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "50%" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "0%" }) as HTMLButtonElement).disabled).toBe(false);
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       delta_v_mps: 450,
@@ -10493,6 +10545,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave FF: Salvo multiplier buttons disable when exceeding remaining torpedoes, and Claim Seat disables for active seat
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
@@ -10514,6 +10567,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Laser Offense" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Laser Defense" }) as HTMLButtonElement).disabled).toBe(true);
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10532,6 +10586,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // Wave FH: Space center reticle appends [In PDC] when locked target lies within PDC range
     app.tacsim.orbitalCruiseView = true;
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 90,
@@ -10568,6 +10623,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave FK: Offensive mount rows disable when cycling/too_hot/past_reach and laser mode toggle disables when down
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10596,8 +10652,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(downModeBtn.disabled).toBe(true);
 
     // Wave FL: Customs Picket Heave To (0%) disables when throttle is already 0% and Copy Log exposes aria-pressed
-    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
       thrust_permille: 0,
@@ -10610,6 +10666,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(heaveToBtn.disabled).toBe(true);
     expect(heaveToBtn.classList.contains("active")).toBe(true);
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
       thrust_permille: 500,
@@ -10633,6 +10690,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       torpedoes: [{ id: "t_fm", x_km: 10, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0 }],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10662,6 +10720,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
       fire: {
@@ -10680,6 +10739,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave FP: Space vitals PDC toggle & EMCON posture row expose aria-pressed
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
@@ -10706,6 +10766,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
       mining: { matched_rock: "ROCK_FQ", approaching_rock: null, active_drones: 1, laser_rock: null },
@@ -10731,6 +10792,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     };
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 0,
@@ -10805,6 +10867,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     };
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       hull_pct: 90,
@@ -11057,6 +11120,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 92,
       heat_permille: 200,
@@ -11070,15 +11134,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         ],
       },
     });
-    app.tacsim.spacePicketAlert = {
-      seq: 1,
-      kind: "picket",
-      tone: "warn",
-      tag: "Picket",
-      summary: "Customs picket orders heave to",
-      targetId: null,
-      picketActive: true,
-    };
     app.picture.observeSpaceHolotank({
       range_km: 100,
       contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
@@ -11105,6 +11160,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Matched rock switches CTA to Extract Ore which stays enabled even at 0 dV
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 92,
       heat_permille: 200,
@@ -13495,6 +13551,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 95,
       delta_v_mps: 350,
@@ -13505,7 +13562,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
     });
-    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -13908,15 +13964,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       torpedoes: [{ id: "torp_jr", hostile: true, x_km: 8, y_km: 0, z_km: 0, tti_s: 14 }],
     };
     app.tacsim.spaceTowTarget = "hulk_jr";
-    app.tacsim.spacePicketAlert = {
-      seq: 1,
-      kind: "picket",
-      tone: "warn",
-      tag: "Picket",
-      summary: "Customs picket orders heave to",
-      targetId: null,
-      picketActive: true,
-    };
     app.tacsim.spaceCombatEvents = [
       {
         seq: 2,
@@ -13925,10 +13972,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         tag: "Beam",
         summary: "Laser hit raider_jr2 for 45",
         targetId: "raider_jr2",
-        picketActive: false,
       },
     ];
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 0,
       delta_v_mps: 300,
@@ -13992,6 +14039,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Restored hull + active 6-DOF docking disables attitude roll/slew, contact lock pills, derelict lock/tow, and engagement log lock
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
       delta_v_mps: 300,
@@ -14827,9 +14875,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(within(bar).getByRole("button", { name: /Step Ashore \(Refuel\)/i })).toBeTruthy();
     expect((within(bar).getByRole("button", { name: /Plan Stickney Yards/i }) as HTMLButtonElement).disabled).toBe(false);
 
-    // 2. Active docking via spaceMode="docking" hides Step Ashore (Refuel), disables Plan, shows Abort 60 Hz Dock, and updates Ship Deck focus
+    // 2. A live docking frame hides Step Ashore (Refuel), disables Plan, shows Abort 60 Hz Dock, and updates Ship Deck focus
     app.picture.spaceMode = "docking";
-    app.picture.spaceDockingData = null;
+    app.picture.spaceDockingData = { active: true };
     await tick();
     expect(within(bar).queryByRole("button", { name: /Step Ashore \(Refuel\)/i })).toBeNull();
     expect((within(bar).getByRole("button", { name: /Plan Stickney Yards/i }) as HTMLButtonElement).disabled).toBe(true);
@@ -14939,7 +14987,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByLabelText("voyage arrival handoff")).toBeTruthy();
 
     // 2. Active docking updates visor title, hides arrival handoff, and filters/disables Ship Deck Step Ashore & Eng Sim Bay
-    app.picture.spaceMode = "docking";
+    app.picture.observeSpaceDocking({ active: true, session_id: "dock.kt.1" });
     await tick();
     expect(document.querySelector(".visor-title")?.textContent).toContain("Bridge Visor · 6-DOF Docking");
     expect(screen.queryByLabelText("voyage arrival handoff")).toBeNull();
@@ -14951,7 +14999,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((within(bar).getByRole("button", { name: /Eng Sim Bay/i }) as HTMLButtonElement).disabled).toBe(true);
 
     // 3. Wrecked hull updates visor title, hides arrival handoff, and filters/disables Ship Deck Step Ashore & Eng Sim Bay (Offline)
-    app.picture.spaceMode = "space_cockpit";
+    app.picture.observeSpaceDocking({ active: false, closed: true });
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.observeSpaceCockpit({
       seated: true,
@@ -15353,13 +15401,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
       delta_v_mps: 400,
       pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
     });
-    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
@@ -15374,6 +15422,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 2. Switching to PDC AUTO clears PDC Manual!
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
       delta_v_mps: 400,
@@ -15399,6 +15448,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 4. Undocked & wrecked hull disables Submit Inspection
     app.picture.observeSpaceDocking({ active: false, closed: true });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 0,
       delta_v_mps: 0,
@@ -15538,6 +15588,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     app.tacsim.observeSpaceCockpit({
+      picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
       heat_permille: 920,
@@ -15545,7 +15596,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       thrust_permille: 600,
       fire: { mounts: [{ id: "beam_lr", family: "laser", mode: "offense", state: "ready" }] },
     });
-    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -15988,10 +16038,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 150, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 150, is_current_port: false },
           ],
           carbon_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", bid_qty: 300, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", best_bid_qty: 300, is_current_port: false },
           ],
         },
       },
@@ -16110,12 +16160,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 85_000, best_bid_text: "850.00cr", bid_qty: 200, is_current_port: false },
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 60_000, best_bid_text: "600.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 85_000, best_bid_text: "850.00cr", best_bid_qty: 200, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 60_000, best_bid_text: "600.00cr", best_bid_qty: 200, is_current_port: false },
           ],
           metal_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 6_000, best_bid_text: "60.00cr", bid_qty: 200, is_current_port: false },
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 7_000, best_bid_text: "70.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 6_000, best_bid_text: "60.00cr", best_bid_qty: 200, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 7_000, best_bid_text: "70.00cr", best_bid_qty: 200, is_current_port: false },
           ],
         },
       },
@@ -16225,10 +16275,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
           ],
           carbon_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", bid_qty: 300, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", best_bid_qty: 300, is_current_port: false },
           ],
         },
       },
@@ -16365,10 +16415,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
           ],
           metal_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_000, best_bid_text: "60.00cr", bid_qty: 300, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_000, best_bid_text: "60.00cr", best_bid_qty: 300, is_current_port: false },
           ],
         },
       },
@@ -16485,13 +16535,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           metal_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_000, best_bid_text: "60.00cr", bid_qty: 400, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_000, best_bid_text: "60.00cr", best_bid_qty: 400, is_current_port: false },
           ],
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
           ],
           ice_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 4_000, best_bid_text: "40.00cr", bid_qty: 500, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 4_000, best_bid_text: "40.00cr", best_bid_qty: 500, is_current_port: false },
           ],
         },
       },
@@ -16616,12 +16666,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 60_000, best_bid_text: "600.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 60_000, best_bid_text: "600.00cr", best_bid_qty: 200, is_current_port: false },
           ],
           ice_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 5_000, best_bid_text: "50.00cr", bid_qty: 300, is_current_port: false },
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 2_000, best_bid_text: "20.00cr", bid_qty: 300, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 5_000, best_bid_text: "50.00cr", best_bid_qty: 300, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 2_000, best_bid_text: "20.00cr", best_bid_qty: 300, is_current_port: false },
           ],
         },
       },
@@ -16760,10 +16810,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           metal_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 12_000, best_bid_text: "120.00cr", bid_qty: 300, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 12_000, best_bid_text: "120.00cr", best_bid_qty: 300, is_current_port: false },
           ],
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
           ],
         },
       },
@@ -16980,7 +17030,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
               port_name: "Stickney Yards",
               best_bid_minor: 82_000,
               best_bid_text: "820.00cr",
-              bid_qty: 200,
+              best_bid_qty: 200,
               is_current_port: false,
             },
           ],
@@ -17563,7 +17613,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         "Block A (`rock_1` M-TYPE): range 150 m, rel speed 0.0 m/s, reserves [metal_ore=40t (200 L/t)], tenure: Open.\n" +
         "Block B (`rock_2` C-TYPE): range 600 m, rel speed 0.0 m/s, reserves [ice_ore=20t (1000 L/t)], tenure: Your claim (until Day 210).",
     );
-    const ranked = rankOrbitalClusterAssays(app.tacsim.orbitalClusterAssay, () => 10_000);
+    const ranked = rankOrbitalClusterAssays(app.tacsim.orbitalClusterAssay, (_good, tonnes) => tonnes * 10_000);
     expect(ranked?.bestPick?.rockId).toBe("B");
     expect(ranked?.ranked.find((r) => r.rockId === "A")?.isBloomRisk).toBe(true);
     expect(ranked?.ranked.find((r) => r.rockId === "B")?.isBloomRisk).toBe(false);

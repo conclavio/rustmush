@@ -8,7 +8,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave QZ: 6-DOF Space RCS & Ordnance Magazine Budget Atlas + Works 28-Recipe Complete Manufacturing Catalog.
+    /// Wave QZ: 6-DOF Space RCS & Ordnance Magazine Budget Atlas.
     /// </summary>
     public sealed class TacSimWaveQZSpaceRcsAndWorks28CatalogTests
     {
@@ -55,28 +55,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Works28RecipeCatalog_AuditsAllSixManufacturingTiers()
-        {
-            var works = TacSimEconomyParsers.BuildWorks28RecipeCatalog(BuildWaveQZTradeFixture("dray"));
-            Assert.AreEqual("works_catalog_ready", works.Status);
-            Assert.AreEqual(28, works.TotalRecipeCount);
-            Assert.AreEqual(6, works.CategoryCount);
-            Assert.AreEqual(6, works.Categories.Count);
-            Assert.AreEqual(5, works.RefiningCount);
-            Assert.AreEqual(7, works.MunitionsCount);
-            Assert.AreEqual(5, works.MountsCount);
-            Assert.AreEqual(4, works.SensorsCount);
-            Assert.AreEqual(4, works.PlantsCount);
-            Assert.AreEqual(3, works.CoresCount);
-            Assert.AreEqual(2, works.FastestWorkUnits);
-            Assert.AreEqual("plant_hauler", works.LongestRecipeId);
-            Assert.AreEqual(480, works.LongestWorkUnits);
-            Assert.AreEqual("+works/quote structural_alloys", works.QuoteAlloysCommand);
-            Assert.AreEqual("+works/quote torpedo", works.QuoteTorpedoCommand);
-            Assert.AreEqual("+works/quote plant_hauler", works.QuoteHaulerPlantCommand);
-        }
-
-        [Test]
         public void EconomyPanels_WiresWaveQZButtonsAndResetsState()
         {
             var root = new GameObject("WaveQZRoot");
@@ -94,32 +72,23 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(panels.LatestSpaceRcsAndMagazines);
                 Assert.AreEqual("warship_ordnance_fit", panels.LatestSpaceRcsAndMagazines.Status);
-                Assert.IsNotNull(panels.LatestWorks28Recipes);
-                Assert.AreEqual("works_catalog_ready", panels.LatestWorks28Recipes.Status);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_rcs_ship", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_rcs_bay", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_rcs_market", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("works_cat_alloys", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("works_cat_torpedo", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("works_cat_plant", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+ship",
                         "+bay ship",
-                        "+market",
-                        "+works/quote structural_alloys",
-                        "+works/quote torpedo",
-                        "+works/quote plant_hauler"
+                        "+market"
                     },
                     emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestSpaceRcsAndMagazines);
-                Assert.IsNull(panels.LatestWorks28Recipes);
             }
             finally
             {

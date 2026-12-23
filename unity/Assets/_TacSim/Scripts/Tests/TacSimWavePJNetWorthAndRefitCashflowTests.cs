@@ -37,13 +37,13 @@ namespace TacSim.Tests
         private static readonly string[] MultiJobBayLines =
         {
             "Phoenix (#77) stands in a workshop.",
-            "Condition: damaged.",
+            "Condition: operational.",
             "hull  damaged  60/100",
             "rebuild hull  400.00cr  2h00",
             "mend drive  300.00cr  1h30",
             "rearm autocannon  250.00cr  0h30",
             "replace radar  500.00cr  1h00",
-            "No radar in the workshop's stores.",
+            "The workshop has no radar, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
             "mend paint  150.00cr  0h30"
         };
 
@@ -51,7 +51,8 @@ namespace TacSim.Tests
         public void BuildNetWorthAllocationAdvisor_ComputesNetWorthWithoutDoubleCountingLockerAndFlagsIdleCapital()
         {
             var trade = BuildTradeWithCash(500000L); // 5,000cr cash
-            var cargoLiq = new CargoLiquidationPlan { TotalLocalValueMinor = 900000L }; // 9,000cr hold+locker
+            var cargoLiq = new CargoLiquidationPlan(); // 3t in the hold and 6t in the locker, worth 9,000cr together
+            cargoLiq.Rows.Add(new CargoLiquidationRow { GoodId = "metals", HoldQty = 3, LockerQty = 6, TotalQty = 9, BestValueMinor = 900000L });
             var locker = new LockerEconomicsAdvisor { IsOpen = true, TotalLockerValueMinor = 600000L };
             var book = new PersonalOrderBookAdvisorPlan
             {

@@ -10,6 +10,9 @@ namespace TacSim.Tests
 {
     public sealed class TacSimEditModeTests
     {
+        /// <summary>The `tv.status` of a rig 1 that still stands on the ground.</summary>
+        private static readonly JsonNode RigOut = JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"" } }");
+
         [Test]
         public void Json_RoundTrips_NestedObjectsAndArrays()
         {
@@ -2022,6 +2025,15 @@ namespace TacSim.Tests
             gzOut.Position = 0;
             return gzOut;
         }
+
+        /// <summary>A one-slot detachment block as the server projects it (detachment/live.rs), with the leader's
+        /// standing order in the server's own words.</summary>
+        private static string OrderedDetachment(string objective) => $@"{{
+            ""id"": ""7"", ""revision"": ""8"", ""term"": ""9"", ""leader_slot"": 1,
+            ""slots"": [{{ ""slot"": 1, ""callsign"": ""R1"", ""pilot"": ""Aster"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:7:8:9 1 "" }}],
+            ""all_order_prefill"": ""ORDER DT:7:8:9 ALL "",
+            ""my_order"": {{ ""sequence"": ""10"", ""from"": ""Aster"", ""objective"": ""{objective}"", ""response"": null }},
+            ""wilco_command"": ""WILCO DT:7:8 10"", ""negative_command"": ""NEGATIVE DT:7:8 10"" }}";
 
         private static string ReadUnityAssetText(string relativeUnderTacSim)
         {
@@ -4917,7 +4929,7 @@ namespace TacSim.Tests
                     ""routes"": [
                         {
                             ""to"": ""stickney"",
-                            ""venue"": ""stickney_yards"",
+                            ""venue"": ""stickney"",
                             ""body"": ""mars"",
                             ""legs"": [ { ""from"": ""ceres"", ""to"": ""mars"" } ],
                             ""loaded"": { ""total_s"": 194400, ""burn_t"": 18.4, ""crew_days"": 4.5 },
@@ -4984,6 +4996,7 @@ namespace TacSim.Tests
                 hud.SolarMap.SetOpen(true);
                 Assert.IsTrue(hud.SolarMap.IsOpen);
                 hud.SolarMap.DispatchPlotCourse();
+                hud.SolarMap.SelectBody(hud.SolarMap.SelectedBodyId);
                 hud.SolarMap.DispatchQueueDepart();
                 Assert.Contains("+ship/plan stickney", cmds);
                 Assert.Contains("+ship/order depart stickney", cmds);
@@ -5409,10 +5422,13 @@ namespace TacSim.Tests
         public void CommandPaletteAndKeybindMacros_FuzzyMatchFastTrailSolarInspectAndCustomMacros()
         {
             // 1. Multi-token & ordered subsequence fuzzy matching
-            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("solar port chart & plan: stickney yards", "stickney"), 0);
-            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("ship active sailing orders +ship/orders", "shor"), 0);
-            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("world step out of character +ooc", "+ooc"), 0);
-            Assert.AreEqual(-1, TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("ceres freeport exchange", "titan"));
+            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("solar port chart & plan: stickney yards", "chart & plan: stickney yards", "stickney", out bool loose), 0);
+            Assert.IsFalse(loose);
+            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("ship active sailing orders +ship/orders", "active sailing orders", "slor", out loose), 0);
+            Assert.IsTrue(loose);
+            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("world step out of character +ooc", "step out of character", "+ooc", out loose), 0);
+            Assert.IsFalse(loose);
+            Assert.AreEqual(-1, TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("ceres freeport exchange", "freeport exchange", "titan", out _));
 
             var rootGo = new UnityEngine.GameObject("CommandPaletteAndMacrosTest");
             try
@@ -7777,9 +7793,7 @@ namespace TacSim.Tests
                     KeySpots = new List<ArenaKeySpotDef>
                     {
                         new ArenaKeySpotDef { Letter = "B", Name = "Hilltop", CellX = 32, CellY = 32 }
-                    },
-                    HoldSpotLetter = "B",
-                    HoldRadiusCells = 4
+                    }
                 };
                 for (int y = 0; y < 64; y++)
                 {
@@ -9182,14 +9196,8 @@ namespace TacSim.Tests
 
                 Assert.GreaterOrEqual(grid.KeySpots.Count, 1, "Proving ground must define at least one KeySpot");
                 var holdSpot = grid.KeySpots[0];
-                for (int i = 0; i < grid.KeySpots.Count; i++)
-                {
-                    if (string.Equals(grid.KeySpots[i].Letter, grid.HoldSpotLetter, System.StringComparison.OrdinalIgnoreCase))
-                    {
-                        holdSpot = grid.KeySpots[i];
-                        break;
-                    }
-                }
+                string objective = $@"""objective"": {{ ""cell"": [{holdSpot.CellX}, {holdSpot.CellY}], ""letter"": ""{holdSpot.Letter}"", ""radius_cells"": 6 }}";
+                string ObjectiveLabel() => System.Linq.Enumerable.First(arena.GetComponentsInChildren<TMPro.TextMeshPro>(), t => t.text.Contains("HOLD ZONE")).text;
                 UnityEngine.Vector3 holdLocal = grid.SiteCellToLocalPos(holdSpot.CellX, holdSpot.CellY, 0f);
                 float siteCellM = grid.CellSizeM / System.Math.Max(1, grid.SpanCells);
                 int holdWorldXcm = UnityEngine.Mathf.RoundToInt((grid.OriginCellX * siteCellM + holdLocal.x) * 100f);
@@ -9200,7 +9208,7 @@ namespace TacSim.Tests
                     ""match"": 170, ""seated"": true, ""t_ms"": 90000, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
                     ""x_cm"": {holdWorldXcm}, ""y_cm"": {holdWorldYcm}, ""heading_deg"": 90, ""speed_kph"": 0,
-                    ""lock_designator"": ""B2"", ""lock_range_m"": 140, ""lock_percent"": 84,
+                    ""lock_designator"": ""B2"", ""lock_range_m"": 140, ""lock_percent"": 84, {objective},
                     ""contacts"": [
                         {{ ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [220, 220], ""range_m"": 320, ""aspect"": ""front"", ""health"": ""intact"", ""odds"": [{{ ""percent"": 45 }}] }},
                         {{ ""designator"": ""B2"", ""class"": ""scout_mk1"", ""party"": ""B"", ""friendly"": false, ""cell"": [210, 210], ""range_m"": 140, ""aspect"": ""rear"", ""moving"": true, ""health"": ""crippled"", ""odds"": [{{ ""percent"": 84 }}] }},
@@ -9227,17 +9235,16 @@ namespace TacSim.Tests
                 string r2Tag = arena.GetContactNameplateTextForTests("R2");
                 StringAssert.Contains("[SCAR]", r2Tag);
 
-                // Verify KeySpot label shows live distance in meters and RED ownership while sole Red player occupies Hold Zone
+                // Verify the zone's label shows live distance in meters and RED ownership while sole Red player occupies Hold Zone
                 Assert.AreEqual("RED", arena.ActiveHoldZoneVisualOwner);
-                string holdLbl = arena.GetKeySpotLabelForTests(holdSpot.Letter);
-                StringAssert.Contains("m", holdLbl);
-                StringAssert.Contains("[RED]", holdLbl);
+                StringAssert.Contains("· 0m [RED]", ObjectiveLabel());
+                StringAssert.EndsWith("m", arena.GetKeySpotLabelForTests(holdSpot.Letter));
 
                 // 2. Blue contact enters Hold Zone -> CONTESTED; B2 becomes wreck -> health bar hides and [WRECK] tag appears
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse($@"{{
                     ""match"": 170, ""seated"": true, ""t_ms"": 95000, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
-                    ""x_cm"": {holdWorldXcm}, ""y_cm"": {holdWorldYcm}, ""heading_deg"": 90, ""speed_kph"": 0,
+                    ""x_cm"": {holdWorldXcm}, ""y_cm"": {holdWorldYcm}, ""heading_deg"": 90, ""speed_kph"": 0, {objective},
                     ""contacts"": [
                         {{ ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [{holdSpot.CellX}, {holdSpot.CellY}], ""range_m"": 12, ""aspect"": ""front"", ""health"": ""intact"" }},
                         {{ ""designator"": ""B2"", ""class"": ""scout_mk1"", ""party"": ""B"", ""friendly"": false, ""cell"": [210, 210], ""range_m"": 140, ""health"": ""wreck"", ""reads_dead"": true }}
@@ -9246,20 +9253,22 @@ namespace TacSim.Tests
                 arena.SyncArenaTacticalVisuals();
 
                 Assert.AreEqual("CONTESTED", arena.ActiveHoldZoneVisualOwner);
-                StringAssert.Contains("[CONTESTED]", arena.GetKeySpotLabelForTests(holdSpot.Letter));
+                StringAssert.Contains("[CONTESTED]", ObjectiveLabel());
                 Assert.IsFalse(arena.IsContactHealthBarVisibleForTests("B2"), "Wrecked contact must hide its 3D world-space health bar");
                 StringAssert.Contains("[WRECK]", arena.GetContactNameplateTextForTests("B2"));
 
-                // 3. Authoritative Blue HoldControlScore (< -5) flips Hold Zone beacon cleanly to BLUE
+                // 3. A Blue unit alone in the zone makes it BLUE, and a score that no server sends changes nothing (B-480)
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse($@"{{
                     ""match"": 170, ""seated"": true, ""t_ms"": 100000, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
-                    ""x_cm"": {holdWorldXcm}, ""y_cm"": {holdWorldYcm}, ""hold_score"": -25,
-                    ""contacts"": []
+                    ""x_cm"": {holdWorldXcm + 40000}, ""y_cm"": {holdWorldYcm}, ""hold_score"": 25, {objective},
+                    ""contacts"": [
+                        {{ ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [{holdSpot.CellX}, {holdSpot.CellY}], ""range_m"": 400, ""health"": ""intact"" }}
+                    ]
                 }}"));
                 arena.SyncArenaTacticalVisuals();
                 Assert.AreEqual("BLUE", arena.ActiveHoldZoneVisualOwner);
-                StringAssert.Contains("[BLUE]", arena.GetKeySpotLabelForTests(holdSpot.Letter));
+                StringAssert.Contains("[BLUE]", ObjectiveLabel());
             }
             finally
             {
@@ -9395,7 +9404,7 @@ namespace TacSim.Tests
                 hud.TacticalBrackets.BindControllers(null, null, arena);
 
                 // Place player at cell (100, 100) facing North (+Z), hostile B1 behind player at (100, 75),
-                // friendly R2 behind player at (95, 75), and hold_score = +20 (RED).
+                // friendly R2 behind player at (95, 75), and the objective 40 m north, with the player alone inside its ring.
                 float siteCellM = grid.CellSizeM / System.Math.Max(1, grid.SpanCells);
                 int ownXcm = UnityEngine.Mathf.RoundToInt((grid.OriginCellX + 100) * siteCellM * 100f);
                 int ownYcm = UnityEngine.Mathf.RoundToInt((grid.OriginCellY + 100) * siteCellM * 100f);
@@ -9404,7 +9413,7 @@ namespace TacSim.Tests
                     ""match"": 190, ""seated"": true, ""t_ms"": 45000, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
                     ""x_cm"": {ownXcm}, ""y_cm"": {ownYcm}, ""heading_deg"": 0, ""speed_kph"": 12,
-                    ""hold_score"": 20,
+                    ""objective"": {{ ""cell"": [100, 104], ""letter"": ""B"", ""radius_cells"": 6 }},
                     ""contacts"": [
                         {{ ""designator"": ""B1"", ""class"": ""scout_mk1"", ""party"": ""B"", ""friendly"": false, ""cell"": [100, 75], ""range_m"": 160, ""aspect"": ""front"", ""health"": ""intact"", ""odds"": [{{ ""percent"": 62 }}] }},
                         {{ ""designator"": ""R2"", ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": true, ""cell"": [95, 75], ""range_m"": 170, ""aspect"": ""front"", ""health"": ""intact"" }}
@@ -9692,15 +9701,17 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 hud.Minimap.BindWorldSources(null, null, null, null, arena);
 
-                // 1. Live Arena frame locked on B1 with RED hold control -> lock vector active & hold owner RED
+                // 1. Live Arena frame locked on B1 with a RED unit alone on the objective -> lock vector active & hold owner RED
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 230, ""seated"": true, ""t_ms"": 60000, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
                     ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""x_cm"": 12000, ""y_cm"": 12000, ""heading_deg"": 45, ""sight_m"": 240,
-                    ""hold_score"": 25, ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_percent"": 82,
+                    ""objective"": { ""cell"": [40, 40], ""letter"": ""B"", ""radius_cells"": 6 },
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_percent"": 82,
                     ""contacts"": [
-                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [18, 18], ""range_m"": 160, ""health"": ""intact"" }
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [18, 18], ""range_m"": 160, ""health"": ""intact"" },
+                        { ""designator"": ""R2"", ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": true, ""cell"": [40, 40], ""range_m"": 280, ""health"": ""intact"" }
                     ]
                 }"));
                 arena.SyncArenaTacticalVisuals();
@@ -9715,9 +9726,9 @@ namespace TacSim.Tests
                     ""match"": 230, ""seated"": true, ""t_ms"": 65000, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
                     ""x_cm"": 12000, ""y_cm"": 12000, ""heading_deg"": 45, ""sight_m"": 240,
-                    ""hold_score"": -25, ""lock_designator"": """",
+                    ""objective"": { ""cell"": [40, 40], ""letter"": ""B"", ""radius_cells"": 6 }, ""lock_designator"": """",
                     ""contacts"": [
-                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [18, 18], ""range_m"": 160, ""health"": ""intact"" }
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [40, 40], ""range_m"": 280, ""health"": ""intact"" }
                     ]
                 }"));
                 arena.SyncArenaTacticalVisuals();
@@ -11806,6 +11817,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Step 5 Refit Dray-P active with cargo + provisions in hold -> CLEAR HOLD FIRST
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -11823,7 +11835,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetRefitHoldReadiness(tradeState, out var blocked));
                 Assert.IsFalse(blocked.Ready);
                 Assert.IsFalse(blocked.CargoEmpty);
-                Assert.IsFalse(blocked.ProvisionsEmpty);
                 Assert.AreEqual(12, blocked.PropellantTonnes);
                 string blockedMarkup = TacSimGameCoordinator.FormatRefitHoldCheckMarkup(blocked);
                 StringAssert.Contains("[CLEAR HOLD FIRST]", blockedMarkup);
@@ -14368,6 +14379,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                coord.Hud.QuestJournal.ObserveRigStatus(RigOut);
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -14872,6 +14884,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.DockingTelemetrySnapshot.Contains("[QUEST DOCK]"));
 
                 // 2. Active Step 3 metals delivery to Stickney Yards -> [QUEST DOCK] approach line appears
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -17681,6 +17694,7 @@ namespace TacSim.Tests
                         ""hold"": { ""unreserved_t"": 90 }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -17949,6 +17963,7 @@ namespace TacSim.Tests
                 string prefilled = null;
                 hud.QuestJournal.OnPrefillCommandRequested += c => prefilled = c;
 
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [
@@ -18273,6 +18288,7 @@ namespace TacSim.Tests
 
                 // 1. Step 3 with 0t metals at Ceres -> [CHECK HOLD]; 5t metals -> [RUN +SHIP/PLAN]
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""aboard_docked_port"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":0,""tank_kg"":10000,""stores_days"":12,""items"":[]}}}"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -18447,6 +18463,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""completed"": [
@@ -18602,6 +18619,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -18774,6 +18792,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -18875,6 +18894,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -19010,6 +19030,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -19085,6 +19106,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -19656,6 +19678,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -19756,6 +19779,7 @@ namespace TacSim.Tests
                 hud.CharacterSheet.SetOpen(true);
 
                 // 1. Step 6 post-mine with 0t carbon_ore -> coral #FF7766 [RECOVER RIG FIRST] on BOTH Pilot and Ship & Cargo tabs, no premature [RUN +SHIP/PLAN]
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -19895,7 +19919,7 @@ namespace TacSim.Tests
                 string sentCmd = null;
                 hud.OnCommandSubmitted += c => sentCmd = c;
 
-                // 1. Step 6 post-mine with ready_to_finish=true & can_finish_now=true but 0t carbon_ore stowed
+                // 1. Step 6 post-mine with ready_to_finish=true but 0t carbon_ore stowed
                 //    -> crimson [RECOVER RIG FIRST] across Exchange, Jobs & Industry; suppresses premature [QUEST READY]
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
@@ -19910,6 +19934,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.OpenTradeAndSailingModal("COMMONS", openSailingTab: false);
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -19919,7 +19944,7 @@ namespace TacSim.Tests
                         ""next_room_name"": ""Ceres Exchange"",
                         ""next_room_entry"": ""room.c07_exchange"",
                         ""ready_to_finish"": true,
-                        ""can_finish_now"": true,
+                        ""can_finish_now"": false,
                         ""finish_cmd"": ""+quest/finish #31=tok6"",
                         ""checkpoints"": [
                             { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
@@ -19967,6 +19992,8 @@ namespace TacSim.Tests
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> emerald [QUEST READY] resumes on Exchange, Jobs & Industry
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 sentCmd = null;
                 hud.OpenTradeAndSailingModal("CERES", openSailingTab: false);
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -20020,7 +20047,7 @@ namespace TacSim.Tests
                 };
                 hud.OpsDirectory.UpdateLiveRoom(room, TacSimActiveStage.StationWalk);
 
-                // 1. Step 6 post-mine with ready_to_finish=true & can_finish_now=true but 0t carbon_ore stowed
+                // 1. Step 6 post-mine with ready_to_finish=true but 0t carbon_ore stowed
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
                     ""ship"": {
@@ -20033,6 +20060,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [{
@@ -20052,7 +20080,7 @@ namespace TacSim.Tests
                         ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
                         ""next_step"": ""Recover rig and report back"",
                         ""ready_to_finish"": true,
-                        ""can_finish_now"": true,
+                        ""can_finish_now"": false,
                         ""finish_cmd"": ""+quest/finish #31=tok6"",
                         ""checkpoints"": [
                             { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
@@ -20082,6 +20110,8 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("[READY TO TURN IN]", hud.OpsDirectory.OpsSummarySnapshot);
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> TURN IN / [READY TO TURN IN] / [?] COMPLETE NOW resume
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 sentCmd = null;
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
@@ -20262,6 +20292,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20371,7 +20402,7 @@ namespace TacSim.Tests
                 hud.CommandPalette.BindTradeState(tradeState);
                 hud.CommandPalette.BindQuestJournal(hud.QuestJournal);
 
-                // 1. Step 6 with CanFinishNow=true & TurnInHere=true but 0t carbon_ore stowed
+                // 1. Step 6 with ReadyToFinish=true but 0t carbon_ore stowed
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20384,6 +20415,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20394,7 +20426,7 @@ namespace TacSim.Tests
                         ""next_room_entry"": ""room.c07_exchange"",
                         ""next_step"": ""Recover rig and report back"",
                         ""ready_to_finish"": true,
-                        ""can_finish_now"": true,
+                        ""can_finish_now"": false,
                         ""turn_in_here"": true,
                         ""finish_cmd"": ""+quest/finish #31=tok6"",
                         ""checkpoints"": [
@@ -20415,6 +20447,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("#FF7766", hud.CommandPalette.GetRenderedRowMarkupForTests(0));
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> emerald Finish Now & Complete Quest [?] resume
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20454,7 +20488,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(tradeState);
                 hud.CharacterSheet.BindQuestJournal(hud.QuestJournal);
 
-                // 1. Step 6 active with premature CanFinishNow=true & ReadyToFinish=true while 0t ore stowed
+                // 1. Step 6 active with ReadyToFinish=true while 0t ore stowed
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20467,6 +20501,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20477,7 +20512,7 @@ namespace TacSim.Tests
                         ""next_room_entry"": ""room.c07_exchange"",
                         ""next_step"": ""Recover rig and return to Ceres Exchange"",
                         ""ready_to_finish"": true,
-                        ""can_finish_now"": true,
+                        ""can_finish_now"": false,
                         ""finish_cmd"": ""+quest/finish #31=tok6"",
                         ""checkpoints"": [
                             { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
@@ -20499,6 +20534,8 @@ namespace TacSim.Tests
                 Assert.IsFalse(blocked.Contains("[RUN +SHIP/PLAN]"), "Must suppress premature [RUN +SHIP/PLAN]:\n" + blocked);
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> [READY], [?] 6. Surface Mining, and [?] READY TO TURN IN HERE
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20557,6 +20594,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20576,7 +20614,7 @@ namespace TacSim.Tests
                 }")));
                 Assert.AreEqual(0, fired.Count);
 
-                // 2. Mine completes + ReadyToFinish/CanFinishNow flip while 0t ore stowed -> recover_rig, NOT ready
+                // 2. Mine completes + ReadyToFinish flips while 0t ore stowed -> recover_rig, NOT ready
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20587,7 +20625,7 @@ namespace TacSim.Tests
                         ""next_room_entry"": ""room.c07_exchange"",
                         ""next_room_name"": ""Exchange Hall"",
                         ""ready_to_finish"": true,
-                        ""can_finish_now"": true,
+                        ""can_finish_now"": false,
                         ""checkpoints"": [
                             { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
                         ]
@@ -20599,6 +20637,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(6, fired[0].step);
 
                 // 3. Live port.trade stows 1t carbon_ore -> deferred ready milestone fires immediately
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20635,7 +20675,7 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 hud.QuestJournal.OnCommandRequested += cmd => sent.Add(cmd);
 
-                // 1. Step 6 active with premature CanFinishNow=true & 0t carbon_ore stowed
+                // 1. Step 6 active with ReadyToFinish=true & 0t carbon_ore stowed
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20648,6 +20688,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20660,7 +20701,7 @@ namespace TacSim.Tests
                             ""next_room_entry"": ""room.c07_exchange"",
                             ""next_step"": ""Recover rig and report back"",
                             ""ready_to_finish"": true,
-                            ""can_finish_now"": true,
+                            ""can_finish_now"": false,
                             ""finish_cmd"": ""+quest/finish #31=tok6"",
                             ""checkpoints"": [
                                 { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
@@ -20712,6 +20753,8 @@ namespace TacSim.Tests
                 Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> LIVE flip to COMPLETE [?] / COMPLETE QUEST & +quest/finish
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20760,6 +20803,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_id"": ""#19"",
@@ -20768,7 +20812,7 @@ namespace TacSim.Tests
                         {
                             ""npc_id"": ""#31"",
                             ""npc_name"": ""Rosalind Qureshi-Mbeki"",
-                            ""marker"": ""turn_in"",
+                            ""marker"": ""in_progress"",
                             ""symbol"": ""?"",
                             ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
                             ""quest_title"": ""Scan, Sound, and Mine a Landing Site"",
@@ -20784,7 +20828,7 @@ namespace TacSim.Tests
                             ""next_room_entry"": ""room.c07_exchange"",
                             ""next_step"": ""Recover rig and report back"",
                             ""ready_to_finish"": true,
-                            ""can_finish_now"": true,
+                            ""can_finish_now"": false,
                             ""finish_cmd"": ""+quest/finish #31=tok6"",
                             ""checkpoints"": [
                                 { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
@@ -20810,6 +20854,9 @@ namespace TacSim.Tests
                 Assert.AreEqual("+tv/1 recover go", hud.RoomQuestBannerPrefillForTests);
 
                 // 2. Rig recovered (1t carbon_ore stowed via live port.trade) -> top badge, room banner, count, and minimap flip to emerald Turn-In
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
+                hud.QuestJournal.LatestPanel.RoomMarkers[0].Marker = "turn_in";
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -21059,6 +21106,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
                 Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+                hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("Step ashore (<b>+ship/leave</b>) to restock provisions at <b>Co-op Chandlery</b>", hud.SolarMap.DossierSnapshot);
             }
             finally
@@ -21368,6 +21416,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
                 Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+                hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("Step ashore (<b>+ship/leave</b>) to restock provisions at <b>Co-op Chandlery</b>", hud.SolarMap.DossierSnapshot);
 
                 // 3. Provisions stocked -> [RUN +SHIP/PLAN] & hides restock jump button
@@ -21386,6 +21435,7 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("Sailing", true);
                 Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
                 StringAssert.Contains("[RUN +SHIP/PLAN]", hud.SailingQuestBannerText);
+                hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("[RUN +SHIP/PLAN]", hud.SolarMap.DossierSnapshot);
             }
             finally
@@ -21896,6 +21946,7 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("Sailing", true);
                 Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
                 StringAssert.Contains("[RUN +SHIP/PLAN]", hud.SailingQuestBannerText);
+                hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("[RUN +SHIP/PLAN]", hud.SolarMap.DossierSnapshot);
             }
             finally
@@ -23710,7 +23761,7 @@ namespace TacSim.Tests
                             ""cargo_l"": 6000, ""cargo_limit_l"": 120000,
                             ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 0, ""stores_limit_days"": 120,
-                            ""items"": [{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                            ""items"": [{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 5, ""movable_qty"": 5 }]
                         }
                     }
                 }"));
@@ -23992,7 +24043,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 24, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 40, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -24081,7 +24132,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 24, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""industrial_parts"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""best_bid_qty"": 40, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -24093,8 +24144,8 @@ namespace TacSim.Tests
                             ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 10, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""metals"", ""label"": ""metal concentrate"", ""qty"": 30 },
-                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 10 }
+                                { ""good"": ""metals"", ""label"": ""metal concentrate"", ""qty"": 30, ""movable_qty"": 30 },
+                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 10, ""movable_qty"": 10 }
                             ]
                         }
                     }
@@ -24226,7 +24277,7 @@ namespace TacSim.Tests
                 coord.TradeState.SelectedDestinationPort = "stickney";
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 StringAssert.Contains("CARGO PAYOUT:", coord.Hud.SailingOutputSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr at Stickney Yards", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr <color=#AABBCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SailingOutputSnapshot);
 
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
@@ -24327,7 +24378,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 24, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 40, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -24339,7 +24390,7 @@ namespace TacSim.Tests
                             ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 2, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 5 }
+                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 5, ""movable_qty"": 5 }
                             ]
                         }
                     }
@@ -24752,7 +24803,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 20/50t (+30t)", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.Contains("Stores 2/5d (+3d)", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.Contains("Cargo payout:", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
 
                 // 2. Top up fuel (55/50t) & stores (10/5d) -> dossier points at +ship/plan
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -24774,7 +24825,7 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("SHIP READY", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.DoesNotContain("✓", coord.Hud.SolarMap.PreflightDrawerSnapshot);
                 StringAssert.Contains("Fuel 55/50t · Stores 10/5d", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("~9900cr at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("~9900cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
             }
             finally
             {
@@ -30625,7 +30676,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("E", hud.Overlays.ActiveArenaHeadingPresetSnapshot);
                 arena.ResetSessionState();
 
-                // Wave EL: Space Fire Control header live asteroid mining telemetry (`LASER R1 · 2 DRONES`) & Ground Drive Hold/Off active feedback
+                // Wave EL: Space Fire Control header live asteroid mining telemetry (`LASER R1 · 2 DRONES`) & Ground Drive Off active feedback
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""mining"": { ""matched_rock"": ""R1"", ""active_drones"": 2, ""laser"": { ""rock"": ""R1"" } },
@@ -30636,16 +30687,16 @@ namespace TacSim.Tests
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""motor"": { ""goal"": ""hold"", ""outcome"": null }
+                    ""motor"": { ""goal"": null, ""outcome"": null }
                 }"));
                 hud.Overlays.RefreshArenaHud();
-                Assert.AreEqual("HOLDING", hud.Overlays.ActiveArenaDriveHoldSnapshot);
+                Assert.AreEqual(string.Empty, hud.Overlays.ActiveArenaDriveSnapshot);
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""motor"": { ""goal"": ""B"", ""outcome"": null }
+                    ""motor"": { ""goal"": [14, 22], ""outcome"": null }
                 }"));
                 hud.Overlays.RefreshArenaHud();
-                Assert.AreEqual("DRIVING:B", hud.Overlays.ActiveArenaDriveHoldSnapshot);
+                Assert.AreEqual("DRIVING:14,22", hud.Overlays.ActiveArenaDriveSnapshot);
                 arena.ResetSessionState();
 
                 // Wave EM: Space 5-Band Armor Roll active highlight + INV 180 button & Ground Ambush/Assault stance active highlight
@@ -30709,10 +30760,10 @@ namespace TacSim.Tests
                 }
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 12, ""mode"": ""hold"", ""hold_score"": 45, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online""
+                    ""seated"": true, ""match"": 12, ""mode"": ""hold"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online""
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
-                StringAssert.Contains("HOLD 45", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                StringAssert.Contains("<b>HOLD</b>", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""range"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online""
                 }"));
@@ -30836,13 +30887,13 @@ namespace TacSim.Tests
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""order"": { ""squad"": ""ALPHA"", ""objective"": ""screen"", ""hold_fire"": false, ""expires_in_ms"": 60000 }
+                    ""order"": null, ""detachment"": " + OrderedDetachment("SCREEN 90 degrees") + @"
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual("SCREEN", hud.Overlays.ActiveArenaSquadOrderSnapshot);
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""order"": { ""squad"": ""ALPHA"", ""objective"": ""withdraw"", ""hold_fire"": false, ""expires_in_ms"": 45000 }
+                    ""order"": null, ""detachment"": " + OrderedDetachment("WITHDRAW") + @"
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual("WITHDRAW", hud.Overlays.ActiveArenaSquadOrderSnapshot);
@@ -31353,7 +31404,7 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsFalse(hud.Overlays.IsArenaSpeedPresetsInteractable, "Immobile chassis must disable speed presets");
-                Assert.IsTrue(hud.Overlays.IsArenaHeadingPresetsInteractable, "Non-wrecked chassis may still pivot heading");
+                Assert.IsFalse(hud.Overlays.IsArenaHeadingPresetsInteractable, "The server refuses HEADING on an immobile hull");
                 Assert.IsFalse(hud.Overlays.IsArenaTacticalManeuversInteractable, "No target lock must disable flank/break maneuvers");
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -32862,16 +32913,11 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
                 coord.Hud.Overlays.SetHelmSeatedVisible(true);
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""thrust_permille"": 200, ""emcon"": ""combat"",
                     ""mining"": { ""approaching_rock"": ""R1"" },
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_gg"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" }] }
                 }"));
-                coord.Hud.Overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    Summary = "Customs picket orders heave to",
-                    PicketActive = true,
-                });
                 coord.Hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(coord.Hud.Overlays.IsSpacePicketAlertVisible);
                 Assert.IsFalse(coord.Hud.Overlays.IsSpacePicketRunInteractable, "Picket RUN must disable at 0 m/s dV");
@@ -33298,22 +33344,24 @@ namespace TacSim.Tests
                 coord.Hud.Overlays.OnArenaCockpitVerbRequested += arenaVerbs.Add;
 
                 coord.ArenaStage.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                var firstSpot = coord.ArenaStage.TerrainGrid.KeySpots[0];
+                string spotA = $"[{firstSpot.CellX}, {firstSpot.CellY}]";
                 coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 92, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""red"",
                     ""wreck"": false, ""immobile"": false, ""heading_deg"": 90, ""speed_kph"": 24, ""max_speed_kph"": 60,
-                    ""motor"": { ""goal"": ""A"", ""outcome"": null }
+                    ""motor"": { ""goal"": " + spotA + @", ""outcome"": null }
                 }"));
                 coord.Hud.Overlays.RefreshArenaHud();
                 Assert.GreaterOrEqual(coord.Hud.Overlays.KeySpotDriveButtonCount, 1, "Expected key spot DRIVE buttons");
                 Assert.IsTrue(coord.Hud.Overlays.GetKeySpotDriveInteractableForTests(0));
-                Assert.IsTrue(coord.Hud.Overlays.GetKeySpotDriveActiveForTests(0), "Spot A button must reflect active motor goal A");
+                Assert.IsTrue(coord.Hud.Overlays.GetKeySpotDriveActiveForTests(0), "Spot A button must reflect a drive to its cell");
                 Assert.IsTrue(coord.Hud.Overlays.IsArenaDriveHoldInteractable);
 
                 // Mobility-killed (immobile: true): KeySpot DRIVE & DRIVE HOLD disable, minimap header surfaces [IMMOB]
                 coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 92, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""red"",
                     ""wreck"": false, ""immobile"": true, ""heading_deg"": 90, ""speed_kph"": 0, ""max_speed_kph"": 60,
-                    ""motor"": { ""goal"": ""A"", ""outcome"": null }
+                    ""motor"": { ""goal"": " + spotA + @", ""outcome"": null }
                 }"));
                 coord.Hud.Overlays.RefreshArenaHud();
                 Assert.IsFalse(coord.Hud.Overlays.GetKeySpotDriveInteractableForTests(0), "KeySpot DRIVE button must disable when immobile");
@@ -36705,7 +36753,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(arena.SetPresetSpeedKph(25));
                 Assert.AreEqual(0, emitted.Count);
 
-                // 3. Immobile while online disables Intercept & Speed while keeping Fire Main and Heading pivot interactable
+                // 3. Immobile while online disables Intercept, Speed and Heading (the server refuses them all) while keeping Fire Main
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 210, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
@@ -36720,7 +36768,7 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsTrue(hud.Overlays.IsArenaFireMainInteractableForTests, "Immobile online hull must still fire");
-                Assert.IsTrue(hud.Overlays.IsArenaHeadingNorthInteractableForTests, "Immobile online hull may still pivot heading");
+                Assert.IsFalse(hud.Overlays.IsArenaHeadingNorthInteractableForTests, "The server refuses HEADING on an immobile hull");
                 Assert.IsFalse(hud.Overlays.IsArenaTargetInterceptInteractableForTests, "Immobile hull must disable Target Intercept");
                 Assert.IsFalse(arena.SetPresetSpeedKph(25), "Immobile hull must block SetPresetSpeedKph");
 
@@ -37655,7 +37703,7 @@ namespace TacSim.Tests
                 coord.SyncStageDirectorForTests(isAboardShip: true);
                 overlays.SetHelmSeatedVisible(true);
 
-                // 1. Live hostile lock in Holotank omits Attach Salvage Tow, exposes Laser Offense + Prograde/Retrograde/Decouple + Bridge Stations
+                // 1. Live hostile lock in Holotank omits Attach Salvage Tow, exposes Laser Offense + Prograde/Retrograde + Bridge Stations
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_in"",
                     ""contacts"": [
@@ -37685,7 +37733,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hostileTitles.Contains("Laser Offense Mode"), "Laser Offense Mode must appear when laser mounts exist");
                 Assert.IsTrue(hostileTitles.Contains("Align Prograde [O]"));
                 Assert.IsTrue(hostileTitles.Contains("Flip Retrograde [B]"));
-                Assert.IsTrue(hostileTitles.Contains("Decouple Inertial Flight [U]"));
+                Assert.IsFalse(hostileTitles.Contains("Decouple Inertial Flight [U]"), "The server refuses to decouple in a combat bubble");
                 Assert.IsTrue(hostileTitles.Contains("Claim Bridge Station: Tactical"));
                 Assert.IsFalse(hostileTitles.Contains("Vacate Bridge Station"));
 
@@ -38486,11 +38534,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("B2", crippled.Designator, "Crippled finish advisory must skip neutral N1");
 
                 // 2. Cold reactor suppresses active drive-spot and speed-preset highlights
+                var firstSpot = arena.TerrainGrid.KeySpots[0];
+                string spotA = $"[{firstSpot.CellX}, {firstSpot.CellY}]";
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 232, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""off"",
                     ""wreck"": false, ""immobile"": false, ""max_speed_kph"": 40, ""reverse_kph"": 15, ""speed_kph"": 20,
-                    ""motor"": { ""goal"": ""A"", ""outcome"": null },
+                    ""motor"": { ""goal"": " + spotA + @", ""outcome"": null },
                     ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }],
                     ""contacts"": []
                 }"));
@@ -40251,6 +40301,7 @@ namespace TacSim.Tests
                 // 1. Wrecked ship hull (hull_pct: 0) disables vitals EMCON/PDC toggles, attitude/roll, decouple, doctrine,
                 //    torpedo PDC AUTO, combat log LOCK, picket stop/run on live picket event, and matched mining collar
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""roll_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 500,
                     ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
@@ -40261,12 +40312,6 @@ namespace TacSim.Tests
                         ]
                     }
                 }"));
-                overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    Summary = "Customs picket orders heave to",
-                    PicketActive = true,
-                });
                 overlays.UpdateOrbitalTargetReadout("R1", null, "R1", string.Empty, null, 400.0, 0.2);
                 overlays.RefreshSpaceFireCard();
 
@@ -44846,15 +44891,10 @@ namespace TacSim.Tests
                     ""torpedoes"": [{ ""id"": ""t_ln"", ""relation"": ""hostile"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 }]
                 }"));
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""pdc_mode"": ""MAN"",
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_ln"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
                 }"));
-                overlays.AppendSpaceCombatEvent(new SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    Summary = "Customs cutter hails for inspection.",
-                    PicketActive = true,
-                });
                 overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("PDC MAN", overlays.SpacePdcToggleLabelSnapshot);
                 StringAssert.Contains("IN PDC (1)", overlays.SpaceTorpedoAlertSnapshot);
@@ -44919,14 +44959,14 @@ namespace TacSim.Tests
                     ""match"": 777, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""mode"": ""skirmish"", ""power"": ""off"", ""wreck"": false, ""immobile"": false,
                     ""speed_kph"": 0, ""weapons_free"": false, ""ecm"": ""off"",
-                    ""motor"": { ""goal"": ""hold"", ""outcome"": null },
+                    ""motor"": { ""goal"": [14, 22], ""outcome"": null },
                     ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }]
                 }"));
                 overlays.RefreshArenaHud();
                 Assert.IsFalse(overlays.IsArenaEmconInteractable, "Cold reactor must disable EMCON button");
                 Assert.AreEqual("ECM: COLD", overlays.ArenaEmconLabelSnapshot);
                 Assert.AreEqual("Cold", overlays.GetOverlaySlotStatusBadge("Ground Combat", 3));
-                Assert.AreEqual(string.Empty, overlays.ActiveArenaDriveHoldSnapshot, "Cold reactor must clear HOLDING active motor state");
+                Assert.AreEqual(string.Empty, overlays.ActiveArenaDriveSnapshot, "Cold reactor must clear DRIVING active state");
                 Assert.AreEqual(string.Empty, overlays.ActiveArenaStancePresetSnapshot, "Cold parked rig must not light up AMBUSH");
                 Assert.IsFalse(overlays.IsArenaStanceAssaultInteractable, "Cold reactor must disable ASSAULT");
                 Assert.IsFalse(overlays.TriggerGroundStancePreset("assault"), "Cold reactor must block ASSAULT preset");
@@ -44953,7 +44993,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.IsArenaEmconInteractable, "Online reactor re-enables EMCON button");
                 Assert.AreEqual("EMCON: ON", overlays.ArenaEmconLabelSnapshot);
                 Assert.AreEqual("Active", overlays.GetOverlaySlotStatusBadge("Ground Combat", 3));
-                Assert.AreEqual(string.Empty, overlays.ActiveArenaDriveHoldSnapshot, "Immobile rig must clear DRIVING active state");
+                Assert.AreEqual(string.Empty, overlays.ActiveArenaDriveSnapshot, "Immobile rig must clear DRIVING active state");
                 Assert.IsFalse(overlays.IsArenaStanceAssaultInteractable, "All-dry rig must disable ASSAULT");
                 Assert.AreEqual(string.Empty, overlays.ActiveArenaStancePresetSnapshot, "All-dry rig must not light up ASSAULT");
                 Assert.IsFalse(overlays.TriggerGroundStancePreset("assault"));
@@ -45219,15 +45259,10 @@ namespace TacSim.Tests
 
                 // 1. Space Cut Thrust (critical alert), Cut 0% (maneuver), and Picket Stop disable during active 6-DOF docking
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""hull_pct"": 88, ""heat_permille"": 920, ""delta_v_mps"": 300, ""thrust_permille"": 600,
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_lr"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
                 }"));
-                overlays.AppendSpaceCombatEvent(new SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    Summary = "Customs cutter hails: heave to.",
-                    PicketActive = true,
-                });
                 overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(overlays.IsSpaceAlertCutThrustInteractable, "Undocked overheated ship with thrust > 0 enables alert Cut Thrust");
                 Assert.IsTrue(overlays.IsSpaceCutThrustInteractable, "Undocked ship with thrust > 0 enables maneuver Cut 0%");
@@ -45242,14 +45277,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceCutThrustInteractable, "Active docking must disable maneuver Cut 0%");
                 Assert.IsFalse(overlays.IsSpacePicketStopInteractable, "Active docking must disable picket Stop");
 
-                // New picket event arriving mid-dock must keep picket Stop disabled
-                overlays.AppendSpaceCombatEvent(new SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    Summary = "Customs cutter repeats hail.",
-                    PicketActive = true,
-                });
-                Assert.IsFalse(overlays.IsSpacePicketStopInteractable, "Picket event during active docking must keep Stop disabled");
                 space.StopDockingSession();
 
                 // 2. Replay Theater: Home/End jump & pause, empty shot/wreck replay disables Event Filter and returns false on [ / ], and single-unit roster returns false on Tab

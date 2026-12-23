@@ -112,6 +112,8 @@ pub struct SpaceMiningState {
     pub approaching_rock: Option<String>,
     pub active_drones: i64,
     pub laser_rock: Option<String>,
+    /// Mining bloom, 0 to 1000. It is not hull heat (B-215).
+    pub bloom_permille: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -171,6 +173,25 @@ impl OrbitalContact {
         self.is_derelict() || self.is_rock() || !self.is_hostile()
     }
 
+    /// What the contact list and the lock line call a contact that is no threat, or `None` for
+    /// a hostile one.
+    #[must_use]
+    pub fn non_threat_word(&self) -> Option<&'static str> {
+        if self.is_derelict() {
+            Some("Hulk")
+        } else if self.is_friendly() {
+            Some("Ally")
+        } else if self.is_rock() {
+            Some("Rock")
+        } else if self.is_hostile() {
+            None
+        } else if self.relation.eq_ignore_ascii_case("neutral") {
+            Some("Neutral")
+        } else {
+            Some("Unknown")
+        }
+    }
+
     #[must_use]
     pub fn is_hostile_ship(&self) -> bool {
         !self.is_non_threat() && !self.is_torpedo()
@@ -198,9 +219,6 @@ pub struct SpaceFireSnapshot {
     pub lock_id: Option<String>,
     pub lock: Option<SpaceHeldLock>,
     pub emcon: String,
-    /// Whether the ship is in a combat bubble (only there does the feed carry `fire`). Outside
-    /// one the server's `emcon` word is a constant, not the posture the ship holds.
-    pub in_bubble: bool,
     pub thrust_permille: i64,
     pub site_id: Option<String>,
     pub mining: Option<SpaceMiningState>,
@@ -209,6 +227,9 @@ pub struct SpaceFireSnapshot {
     /// `hull_status`). A ship can be at 43% and disabled, or at 0% and still working.
     pub disabled: Option<bool>,
     pub heat_permille: Option<i64>,
+    /// Every damaged subsystem, in a bubble or out (B-220), with the ms left on its patch: 0
+    /// when the patch holds, `None` when no crew is on it.
+    pub damaged: Vec<(String, Option<i64>)>,
     pub delta_v_mps: Option<f64>,
     pub pdc_mode: Option<SpacePdcMode>,
     pub yaw_deg: Option<f64>,
@@ -219,7 +240,43 @@ pub struct SpaceFireSnapshot {
     pub prograde_pitch_deg: Option<f64>,
 }
 
+/// The ship's damage as the feed lists it; a server without the list sends only `crits`.
+fn decode_damage(space: &Value) -> Vec<(String, Option<i64>)> {
+    let patches = space.get("patches").and_then(Value::as_array);
+    space
+        .get("damaged_subsystems")
+        .or_else(|| space.get("crits"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|slug| {
+            let patch = patches
+                .into_iter()
+                .flatten()
+                .find(|p| p.get("subsystem").and_then(Value::as_str) == Some(slug))
+                .and_then(|p| p.get("remaining_ms").and_then(Value::as_i64));
+            (slug.to_string(), patch)
+        })
+        .collect()
+}
+
 impl SpaceFireSnapshot {
+    /// The ship's damage in a few words (`drive, pdc (12s), radiator (patched)`), or `None`.
+    #[must_use]
+    pub fn damage_text(&self) -> Option<String> {
+        let parts: Vec<String> = self
+            .damaged
+            .iter()
+            .map(|(slug, patch)| match patch {
+                None => slug.clone(),
+                Some(ms) if *ms > 0 => format!("{slug} ({}s)", (ms + 999) / 1000),
+                Some(_) => format!("{slug} (patched)"),
+            })
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(", "))
+    }
+
     #[must_use]
     pub fn decode(space: &Value) -> Self {
         let mut snap = Self {
@@ -250,6 +307,7 @@ impl SpaceFireSnapshot {
                     .map(|word| word == "disabled")
             }),
             heat_permille: space.get("heat_permille").and_then(Value::as_i64),
+            damaged: decode_damage(space),
             delta_v_mps: space.get("delta_v_mps").and_then(Value::as_f64),
             pdc_mode: space
                 .get("pdc_mode")
@@ -265,7 +323,6 @@ impl SpaceFireSnapshot {
         };
 
         if let Some(fire) = space.get("fire").filter(|v| v.is_object()) {
-            snap.in_bubble = true;
             snap.lock_id = fire
                 .get("lock_id")
                 .and_then(Value::as_str)
@@ -341,6 +398,7 @@ impl SpaceFireSnapshot {
                     .filter(|s| !s.is_empty())
                     .map(ToOwned::to_owned),
                 active_drones: m.get("active_drones").and_then(Value::as_i64).unwrap_or(0),
+                bloom_permille: m.get("bloom_permille").and_then(Value::as_i64),
                 laser_rock: m
                     .get("laser")
                     .and_then(|l| l.as_str().or_else(|| l.get("rock").and_then(Value::as_str)))
@@ -360,6 +418,7 @@ impl SpaceFireSnapshot {
                     .and_then(Value::as_i64)
                     .unwrap_or(0),
                 laser_rock: None,
+                bloom_permille: None,
             });
         }
 
@@ -894,23 +953,6 @@ pub fn has_ready_offensive_family(
         .any(|m| m.family == family && m.is_offensive_ready())
 }
 
-/// The posture an order line asks for (`+helm/emcon <word>`), in the words
-/// [`next_space_emcon`] cycles; the aliases are the server's own (`parse_emcon_token`).
-#[must_use]
-pub fn ordered_space_emcon(line: &str) -> Option<&'static str> {
-    let mut words = line.split_whitespace();
-    if !words.next()?.eq_ignore_ascii_case("+helm/emcon") {
-        return None;
-    }
-    match words.next()?.to_ascii_lowercase().as_str() {
-        "0" | "ghost" | "silent" => Some("ghost"),
-        "1" | "passive" | "reduced" => Some("passive"),
-        "2" | "standard" | "std" | "active" | "nominal" => Some("standard"),
-        "3" | "combat" | "active_combat" | "beacon" | "full" => Some("combat"),
-        _ => None,
-    }
-}
-
 /// The cluster rock `+helm/match` and `+helm/approach` act on: a pocket held as the lock, the
 /// rock `Tab` chose, or the nearest one.
 #[must_use]
@@ -1004,17 +1046,7 @@ pub fn evaluate_space_reticle_line(
         let locked_c = contacts
             .iter()
             .find(|c| c.id.eq_ignore_ascii_case(&lock.id));
-        let non_threat_tag = locked_c.and_then(|c| {
-            if c.is_derelict() {
-                Some("Hulk")
-            } else if c.is_friendly() {
-                Some("Ally")
-            } else if c.is_rock() {
-                Some("Rock")
-            } else {
-                None
-            }
-        });
+        let non_threat_tag = locked_c.and_then(OrbitalContact::non_threat_word);
         let range_str = if lock.range_m >= 1000.0 {
             format!("{:.1}km", lock.range_m / 1000.0)
         } else {

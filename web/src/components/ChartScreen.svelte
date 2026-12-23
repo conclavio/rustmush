@@ -49,6 +49,7 @@
     type OrbitalClusterZoneFilter,
     findBestOutboundArbitrageForPort,
     formatRealTransitDuration,
+    formatCargoNetPnl,
   } from "$lib/tacsim/trade";
 
   let { app }: { app: GameApp } = $props();
@@ -263,7 +264,12 @@
   /** The picture's size in its own units; it scales to the pane. */
   const SIZE = 640;
   let flat = $state(false);
-  let selectedRouteKey = $state<string | null>(null);
+  /** The port that the player picked. The pick ends with the trip. */
+  let picked = $state<string | null>(null);
+  $effect(() => {
+    void chartUnderWay;
+    picked = null;
+  });
 
   const points = $derived<ChartPoint[]>(chart ? bodyPoints(chart, SIZE) : []);
   const pointOf = $derived(new Map(points.map((p) => [p.id, p])));
@@ -415,7 +421,7 @@
 
   function prefillRoutePlan(portId: string | undefined): void {
     if (!portId || chartPlanBlocked) return;
-    selectedRouteKey = portId.toLowerCase();
+    picked = portId;
     if (app.tacsim) {
       app.tacsim.selectedDestination = portId;
     }
@@ -424,20 +430,24 @@
 
   function selectMapBody(bodyId: string): void {
     const low = bodyId.toLowerCase();
-    const matched = orderedRouteItems.find(
-      (it) =>
-        it.route &&
-        (it.route.body.toLowerCase() === low ||
-          it.route.venue.toLowerCase() === low ||
-          it.route.to.toLowerCase() === low ||
-          (chart?.bodies.some(
-            (cb) => cb.parent?.toLowerCase() === low && cb.id.toLowerCase() === it.route?.body.toLowerCase(),
-          ) ??
-            false)),
-    );
+    // A body with more than one port means the port of its own name, or else the first. The body that
+    // the ship is at means none of them.
+    const here = chart?.vantage.body.toLowerCase() === low;
+    const matched =
+      routeItemFor(low) ??
+      orderedRouteItems.find(
+        (it) =>
+          !here &&
+          it.route &&
+          (it.route.body.toLowerCase() === low ||
+            (chart?.bodies.some(
+              (cb) => cb.parent?.toLowerCase() === low && cb.id.toLowerCase() === it.route?.body.toLowerCase(),
+            ) ??
+              false)),
+      );
     if (matched?.route) {
       const portId = matched.route.venue || matched.route.to;
-      selectedRouteKey = portId.toLowerCase();
+      picked = portId;
       if (app.tacsim) {
         app.tacsim.selectedDestination = portId;
       }
@@ -457,28 +467,28 @@
     app.focusComposer?.(cmd);
   }
 
-  const activeDrawerItem = $derived.by(() => {
-    if (orderedRouteItems.length === 0) return null;
-    const want = (
-      selectedRouteKey ||
-      app.tacsim?.selectedDestination ||
-      questDest?.portId ||
-      ""
-    )
-      .trim()
-      .toLowerCase();
-    if (want) {
-      const found = orderedRouteItems.find(
-        (it) =>
-          it.route &&
-          (it.route.venue.toLowerCase() === want ||
-            it.route.to.toLowerCase() === want ||
-            it.route.body.toLowerCase() === want),
-      );
-      if (found) return found;
-    }
-    return orderedRouteItems[0] ?? null;
-  });
+  /** The route to a port, by its id or its name. */
+  function routeItemFor(key: string | null | undefined) {
+    const want = (key ?? "").trim().toLowerCase();
+    if (!want) return null;
+    return (
+      orderedRouteItems.find(
+        (it) => it.route && (it.route.venue.toLowerCase() === want || it.route.to.toLowerCase() === want),
+      ) ?? null
+    );
+  }
+  /** The route that the player picked here. Without one the drawer shows a route, and no ship leaves for it. */
+  const pickedRouteItem = $derived(routeItemFor(picked));
+  const activeDrawerItem = $derived(
+    pickedRouteItem ??
+      routeItemFor(app.tacsim?.selectedDestination || questDest?.portId) ??
+      orderedRouteItems[0] ??
+      null,
+  );
+  const drawerDepartBlock = $derived(
+    chartDepartBlock ??
+      (pickedRouteItem ? null : { label: "Pick a Route First", reason: "Pick a route on the chart or in the list" }),
+  );
 
   const activeDrawerPreflight = $derived.by(() => {
     const item = activeDrawerItem;
@@ -794,13 +804,15 @@
                 <button
                   type="button"
                   class="drawer-btn depart"
-                  disabled={chartDepartBlock !== null}
-                  title={chartDepartBlock?.reason ?? `+ship/undock ${pf.portId}`}
+                  disabled={drawerDepartBlock !== null}
+                  title={drawerDepartBlock?.reason ?? `+ship/undock ${pf.portId}`}
                   onclick={() => {
-                    if (!chartDepartBlock) dispatchMapCommand(`+ship/undock ${pf.portId}`);
+                    if (!drawerDepartBlock) dispatchMapCommand(`+ship/undock ${pf.portId}`);
                   }}
                 >
-                  {chartDepartBlock ? chartDepartBlock.label : "Undock & Depart"}
+                  {drawerDepartBlock
+                    ? drawerDepartBlock.label
+                    : `${pf.fuelOk ? (pf.storesOk ? "" : "Low Stores — ") : "Low Fuel — "}Undock & Depart`}
                 </button>
               </div>
             </div>
@@ -827,7 +839,7 @@
               {#if pf.item.cargoPayout}
                 {@const net = pf.item.cargoNetPnl}
                 <span class="pf-pill gold">
-                  {#if pf.item.isBestSell}[BEST SELL]{" "}{/if}★ Est. Cargo ~{Math.floor(pf.item.cargoPayout.estGrossMinor / 100)}cr{#if net?.hasBasis}{" "}({net.netPnlMinor > 0 ? `+${Math.floor(net.netPnlMinor / 100)}cr net` : net.netPnlMinor < 0 ? `-${Math.floor(Math.abs(net.netPnlMinor) / 100)}cr net` : "break-even"}){/if} ({pf.item.cargoPayout.itemSummary})
+                  {#if pf.item.isBestSell}[BEST SELL]{" "}{/if}★ Est. Cargo ~{Math.floor(pf.item.cargoPayout.estGrossMinor / 100)}cr{#if net}{" "}({formatCargoNetPnl(net)}){/if} ({pf.item.cargoPayout.itemSummary})
                 </span>
               {:else if liveStowage}
                 <span class="pf-pill info">
@@ -907,7 +919,7 @@
                       : undefined}
                   onclick={() => prefillRoutePlan(routePort)}
                 >
-                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{#if item.isBestSell}<span class="passage-best">[BEST SELL]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl?.hasBasis}{" "}({item.cargoNetPnl.netPnlMinor > 0 ? `+${Math.floor(item.cargoNetPnl.netPnlMinor / 100)}cr net` : item.cargoNetPnl.netPnlMinor < 0 ? `-${Math.floor(Math.abs(item.cargoNetPnl.netPnlMinor) / 100)}cr net` : "even"}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
+                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{#if item.isBestSell}<span class="passage-best">[BEST SELL]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl}{" "}({formatCargoNetPnl(item.cargoNetPnl)}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
                 </button>
               </li>
             {/each}

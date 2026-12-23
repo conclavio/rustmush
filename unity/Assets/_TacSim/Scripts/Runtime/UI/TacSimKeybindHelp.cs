@@ -94,7 +94,7 @@ namespace TacSim.UI
                 "<b>[O]</b> Social, Mail, Channels, Party/Squad & Log\n" +
                 "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> World Affairs, Scenes & Intel\n" +
                 "<b>[+ / / / @ / Enter]</b> Focus Command Bar   <b>[F12]</b> Report Bug (+Screenshot)\n" +
-                "<b>[F8]</b> Content Studio   <b>[F9]</b> Cinematic HUD   <b>[F10]</b> Minds   <b>[F11]</b> Fullscreen");
+                "<b>[Shift+F8]</b> Content Studio   <b>[F9]</b> Cinematic HUD   <b>[F10]</b> Minds   <b>[F11]</b> Fullscreen");
 
             BuildKeybindCard(
                 grid.transform,
@@ -333,7 +333,7 @@ namespace TacSim.UI
         {
             var go = CreatePanel(parent, "MacroInput", aMin, aMax, oMin, oMax, new Color(0.08f, 0.14f, 0.22f, 0.96f));
             TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.08f, 0.14f, 0.22f, 0.96f));
-            var input = go.AddComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             var ph = CreateText(go.transform, placeholder, 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.50f, 0.64f, 0.75f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-8f, -2f));
             var val = CreateText(go.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);

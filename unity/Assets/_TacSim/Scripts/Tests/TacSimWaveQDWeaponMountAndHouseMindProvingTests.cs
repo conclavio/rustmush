@@ -8,7 +8,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave QD: Ground Weapon Mount Craft-vs-Buyback & Beam Anti-Drone Refit Advisor + House Mind & Proving Ground Certification Planner.
+    /// Wave QD: Ground Weapon Mount Craft-vs-Buyback & Beam Anti-Drone Refit Advisor.
     /// </summary>
     public sealed class TacSimWaveQDWeaponMountAndHouseMindProvingTests
     {
@@ -52,9 +52,10 @@ namespace TacSim.Tests
             var mg = mounts.Rows.Find(r => r.RecipeId == "mount_mg");
             Assert.IsNotNull(mg);
             Assert.AreEqual(40000L, mg.BomCostMinor);
-            Assert.AreEqual(1500000L, mg.BatchBuybackMinor);
-            Assert.AreEqual(1460000L, mg.BatchNetProfitMinor);
-            Assert.AreEqual(60833L, mg.ProfitPerWuMinor);
+            Assert.AreEqual(4, mg.SellableQty); // the port buys 4 of the 10
+            Assert.AreEqual(600000L, mg.BatchBuybackMinor);
+            Assert.AreEqual(560000L, mg.BatchNetProfitMinor);
+            Assert.AreEqual(23333L, mg.ProfitPerWuMinor);
 
             var laser = mounts.Rows.Find(r => r.RecipeId == "mount_laser");
             Assert.IsNotNull(laser);
@@ -65,23 +66,6 @@ namespace TacSim.Tests
             Assert.AreEqual("+works/quote mount_mg", mounts.QuoteTopMarginCommand);
             Assert.AreEqual("+works/quote mount_laser", mounts.QuoteLaserMountCommand);
             Assert.AreEqual("+bay ship", mounts.CheckBayCommand);
-        }
-
-        [Test]
-        public void HouseMindProvingPlanner_CatalogsAllThreeHousePackagesAndConductTrials()
-        {
-            var proving = TacSimEconomyParsers.BuildHouseMindProvingPlanner(BuildWaveQDTradeFixture());
-            Assert.AreEqual(3, proving.HousePackages.Count);
-            Assert.AreEqual("Coprates Drill", proving.HousePackages[0].Name);
-            Assert.AreEqual("sealed", proving.HousePackages[1].Form);
-            CollectionAssert.AreEqual(new[] { "Escort", "Transit" }, proving.HousePackages[2].Profiles);
-            Assert.AreEqual("heavy_mk1", proving.ClassIIIChassis);
-            CollectionAssert.AreEqual(new[] { "duel", "muster", "hold" }, proving.ProvingScenarios);
-            Assert.AreEqual(8, proving.ConductTotalCases);
-            Assert.AreEqual(5, proving.ConductSeedCount);
-            Assert.AreEqual("+minds", proving.CheckMindsCommand);
-            Assert.AreEqual("+core", proving.CheckCoreCommand);
-            Assert.AreEqual("+ship", proving.CheckShipCommand);
         }
 
         [Test]
@@ -102,32 +86,23 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(panels.LatestGroundWeaponMountCraft);
                 Assert.AreEqual("works_profit_ready", panels.LatestGroundWeaponMountCraft.Status);
-                Assert.IsNotNull(panels.LatestHouseMindProving);
-                Assert.AreEqual("proving_catalog_ready", panels.LatestHouseMindProving.Status);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("weapon_mount_top", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("weapon_mount_laser", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("weapon_mount_bay", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mind_proving_catalog", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mind_proving_core", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mind_proving_ship", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+works/quote mount_mg",
                         "+works/quote mount_laser",
-                        "+bay ship",
-                        "+minds",
-                        "+core",
-                        "+ship"
+                        "+bay ship"
                     },
                     emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestGroundWeaponMountCraft);
-                Assert.IsNull(panels.LatestHouseMindProving);
             }
             finally
             {

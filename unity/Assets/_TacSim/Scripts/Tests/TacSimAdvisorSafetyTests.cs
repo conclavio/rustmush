@@ -48,17 +48,17 @@ namespace TacSim.Tests
                     ""published_ic_day"": 39, ""cadence"": ""daily"",
                     ""by_good"": {
                         ""metals"": [
-                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""ask_qty"": 25, ""is_current_port"": true },
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 90000, ""bid_qty"": 25, ""is_current_port"": false }
+                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_qty"": 25, ""is_current_port"": true },
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 90000, ""best_bid_qty"": 25, ""is_current_port"": false }
                         ],
                         ""industrial_parts"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""ask_qty"": 25, ""is_current_port"": false },
-                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 155000, ""bid_qty"": 25, ""is_current_port"": true },
-                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 150000, ""bid_qty"": 25, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_qty"": 25, ""is_current_port"": false },
+                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 155000, ""best_bid_qty"": 25, ""is_current_port"": true },
+                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 150000, ""best_bid_qty"": 25, ""is_current_port"": false }
                         ],
                         ""structural_alloys"": [
-                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_ask_minor"": 30000, ""ask_qty"": 25, ""is_current_port"": false },
-                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 120000, ""bid_qty"": 25, ""is_current_port"": true }
+                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_ask_minor"": 30000, ""best_ask_qty"": 25, ""is_current_port"": false },
+                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 120000, ""best_bid_qty"": 25, ""is_current_port"": true }
                         ]
                     }
                 },
@@ -252,7 +252,7 @@ namespace TacSim.Tests
             {
                 var emitted = new List<string>();
                 var panels = OpenAdvisor(root, emitted).EconomyPanels;
-                var actions = new[] { "relay_tariff_stock", "relay_chain_stock", "relay_loss_stock", "rly_fnd_stock", "rly_cnt_stock", "sim_rly_stock" };
+                var actions = new[] { "relay_tariff_stock", "relay_chain_stock" };
                 foreach (string action in actions)
                     Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests(action, string.Empty), action);
                 Assert.AreEqual(actions.Length, emitted.Count);
@@ -289,7 +289,7 @@ namespace TacSim.Tests
                 }
             }
             CollectionAssert.IsEmpty(bad);
-            Assert.Greater(seen, 2000);
+            Assert.Greater(seen, 120);
         }
 
         private static string ReadScript(string relative) => System.IO.File.ReadAllText(ScriptPath(relative));

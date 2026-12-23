@@ -75,8 +75,9 @@ the same thing this topic does, in fewer words.
                       on.
 
 A slot belongs to your **account**, not to your character, so an alt cannot take
-a second one. All of these work in the lobby, the two team rooms and the pods,
-and nowhere else.
+a second one. All of these work in the lobby, the two team rooms and the pods.
+Aboard your ship most of them also work in Engineering, for the ship's own bay
+(*Aboard your ship*, below).
 
 ## Choosing what you fly
 
@@ -219,8 +220,10 @@ Five things worth knowing before you pick one:
   round is slow: 250 meters a second, so a shot at the edge of your sight,
   600 m, is two and a half seconds in the air and lands where the target was
   when you fired. A machine on the move walks out from under it; one that has
-  stopped, or a target on the range, does not. The heavy's bare `FIRE` is still
-  the cannon: `FIRE missiles` names the rack.
+  stopped, or a target on the range, does not. The rack scatters badly inside
+  600 m and is accurate past it, out to 3 km, so it is at its best on a contact
+  a teammate is passing you. The heavy's bare `FIRE` is still the cannon:
+  `FIRE missiles` names the rack.
 
 ## The ground
 
@@ -379,6 +382,10 @@ their side's radio, `RedNet` or `BlueNet`, with their callsign as the alias
 **`EXIT` once the match is running is final.** The seat, its control lease and
 your focus are released, your tank's mind flies it for the rest of the match
 (`help minds`), and you cannot board again.
+
+While your link is down and the grace still runs (five minutes), the tank keeps
+the heading, speed or `DRIVE` you last ordered and takes no new order. A rule you
+had armed goes on firing unless you left it at `FIRE HOLD`.
 
 Losing your connection past the link-dead grace, or quitting, is not final. Your
 tank's mind flies it and the board reads `flown by its mind` beside your
@@ -557,16 +564,41 @@ once you are gone it goes to its mind and fights for your side, bound by no
 posture. `BOARD` takes it back after a drop as before. Coming back inside the
 grace gives you the controls; type `MIND AWAY` to practice again.
 
+## Aboard your ship
+
+Your ship has a simulator bay of her own in Engineering, docked or under way.
+Nothing in it touches your ship, your rigs or your money. A Dray or a Dray-P has
+two pods and up to three machines a side; a naval hull has four pods and up to
+four a side.
+
+  SIM                     the bay: its pods, its mode and the last run
+  SIM START               a match at once against machines; crew aboard claim a
+                          pod first with SIM TEAM
+  SIM DRILL <drill>       fly a scored drill: gunnery, gauntlet, ford_hold or
+                          biped_duel
+  SIM TOURNAMENT [drill]  the rankings, here or in the simulator center
+
+`SIM UNIT`, `SIM AI`, `SIM MODE`, `SIM RANGE`, `SIM ABORT` and `SIM HISTORY` (the
+last ten runs) work there too. `SIM START` and `SIM DRILL` seat you at once. The
+bay keeps no report and no replay, its machines fly Standard Doctrine, and
+everybody shoots at gunnery 4, whatever is on the sheet.
+
+A drill gives everybody the same seed, the same tank and the same opponents. It
+scores the win and the time left under par, each machine put out of action, the
+armor and internals you have left, and hits for shots. The table keeps your best
+run and the top 20 in each drill. Leave the pod or abort before the end and the
+run is not scored.
+
 ## Hints
 
-The first time an account plays, the simulator says one line at six points —
+The first time an account plays, the simulator says one line at seven points —
 walking into the lobby, when boarding opens, when the panel wakes, when power
-comes up, when your sensors first tell an enemy apart, and when the match is
-over — naming the verb to type next. Each opens `Hint:` and is said once per
-account, so an alt does not read them again. `@tutorial off` stops the ones you
-have not reached; `@tutorial on` starts them again, and the ones you have read
-stay read; bare `@tutorial` says where you stand. A hint is advice about a verb
-and never a word about the other side.
+comes up, when your sensors first tell an enemy apart, when the match is over,
+and when you first save a mind — naming the verb to type next. Each opens
+`Hint:` and is said once per account, so an alt does not read them again.
+`@tutorial off` stops the ones you have not reached; `@tutorial on` starts them
+again, and the ones you have read stay read; bare `@tutorial` says where you
+stand. A hint is advice about a verb and never a word about the other side.
 
 ## When there is no simulator
 

@@ -258,6 +258,37 @@ describe("groundCombatTactics", () => {
     expect(events[1]?.summary).toBe("Struck (hull)");
   });
 
+  it("a hit on a dead section is in the event list and flashes the visor (B-317)", () => {
+    const spent: CockpitNotice = {
+      kind: "struck_spent",
+      designator: null,
+      was: null,
+      section: "left_track",
+      cause: null,
+      refusal: null,
+      order: null,
+      weapon: null,
+      detail: null,
+      friendly: false,
+      spent: true,
+    };
+    expect(summarizeCombatEvents([spent])).toEqual([
+      { tone: "incoming", tag: "Incoming", summary: "Hit on a dead section (left_track)" },
+    ]);
+    expect(extractGroundVisorCombatFeedback([spent]).incomingFlash).toBe("struck");
+  });
+
+  it("the replay badge is the winner that leads the row, not a side in the reason (B-312)", () => {
+    // Rows as `match_/record.rs` writes them.
+    const rows = parseSimHistoryMatchLines(
+      "  #12  blue won (red eliminated)  4 m 32 s  2 v 2  2026-09-24 14:02 UTC  (you flew RA)\n" +
+        "  #11  red won (blue conceded)  1 m 2 s  2 v 2  2026-09-24 13:02 UTC\n" +
+        "  #10  draw (both sides eliminated)  3 m 0 s  2 v 2  2026-09-24 12:02 UTC\n" +
+        "  #9  aborted (the server restarted)  0 m 9 s  2 v 2  2026-09-24 11:02 UTC\n",
+    );
+    expect(rows.map((r) => r.badge)).toEqual(["BLUE", "RED", "MATCH", "MATCH"]);
+  });
+
   it("computes speed presets, formats squad orders, and samples RLE arena terrain cover", () => {
     const presets = computeSpeedPresets(60, 20);
     expect(presets.map((p) => p.kph)).toEqual([-20, 30, 45, 60]);

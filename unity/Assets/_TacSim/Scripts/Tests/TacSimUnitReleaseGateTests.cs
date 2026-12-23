@@ -93,14 +93,11 @@ namespace TacSim.Tests
             }");
         }
 
-        /// <summary>Faults that only the schema check sees. No heal invents hit bands or silhouettes.</summary>
-        private static void AssertOnlySchemaErrors(StudioUnitReleaseGateReport report, int count)
+        /// <summary>The errors that no heal mends: a lost name, an unreached room, and the hit bands that are not there.</summary>
+        private static void AssertErrorsLeft(StudioUnitReleaseGateReport report, string expected)
         {
             var errors = report.Findings.FindAll(f => f.Severity == "error");
-            Assert.AreEqual(1, errors.Count);
-            Assert.AreEqual("SCHEMA_ERROR", errors[0].Code);
-            Assert.AreEqual(count, errors[0].Count);
-            StringAssert.Contains("facet hit-attribution band", errors[0].Message);
+            Assert.AreEqual(expected, string.Join(" ", errors.ConvertAll(f => f.Code + ":" + f.Count)));
             Assert.IsFalse(report.ReadyForRelease);
         }
 
@@ -118,10 +115,10 @@ namespace TacSim.Tests
             var healed = TacSimUnitReleaseGateModel.HealUnitFull(doc, "inner_corridor");
             Assert.IsTrue(healed.Healed);
             Assert.Greater(healed.LoadoutFixes, 0);
-            Assert.Greater(healed.SurvivabilityFixes, 0);
+            Assert.AreEqual(0, healed.SurvivabilityFixes);
             Assert.Greater(healed.FlightFixes, 0);
             Assert.Greater(healed.InteriorFixes, 0);
-            AssertOnlySchemaErrors(healed.ReportAfter, 3);
+            AssertErrorsLeft(healed.ReportAfter, "SCHEMA_ERROR:2 SURVIVABILITY_ERROR:1 INTERIOR_ERROR:1");
 
             var second = TacSimUnitReleaseGateModel.HealUnitFull(healed.Doc, "inner_corridor");
             Assert.IsFalse(second.Healed);
@@ -155,7 +152,7 @@ namespace TacSim.Tests
                 Assert.That(committedNote, Does.Contain("Healed unit"));
 
                 view.Refresh(committedDoc);
-                AssertOnlySchemaErrors(view.LastReleaseGateReport, 2);
+                AssertErrorsLeft(view.LastReleaseGateReport, "SCHEMA_ERROR:2 SURVIVABILITY_ERROR:1");
                 Assert.IsFalse(view.TriggerHealUnitReleaseGateFull().Healed);
                 Assert.That(view.TelemetryText, Does.Contain("Unit advice ("));
                 Assert.IsNotNull(view.LastCatalogUnitFleetMatrix);

@@ -11,7 +11,7 @@
 //!   is left of each part, the **weapons** (ready or cycling, rounds, the
 //!   hit chance) under the **heat** bar, the **contacts** with an arrow for
 //!   where each one lies from the camera, and a column of the arena's
-//!   **notices** over the **comms** (the scrollback's tail: says, poses,
+//!   **notices** over the **comms** (the scrollback: says, poses,
 //!   channels), so chat is read while flying.
 //! - The chat line: Enter opens it and it owns the keys (typing never
 //!   steers) until Enter sends the line and goes back to flying, or Esc goes
@@ -97,13 +97,13 @@ pub struct Panel<'a> {
 
 /// Draw the text panel into `area`: armour, weapons and heat, contacts, and
 /// the notices over the comms. `notices(w, h)` is the arena's notices ring
-/// that fits `w` by `h`; `comms(w)` is the scrollback wrapped at `w`.
+/// that fits `w` by `h`; `comms(area)` is told where the scrollback goes.
 pub fn draw_panel(
     frame: &mut Frame<'_>,
     area: Rect,
     panel: &Panel<'_>,
     notices: &dyn Fn(u16, u16) -> PaneRows,
-    comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+    comms: &dyn Fn(Rect),
 ) {
     if area.height < 2 {
         return;
@@ -233,22 +233,17 @@ pub fn draw_panel(
     let block = header("COMMS");
     let inner = block.inner(comms_area);
     frame.render_widget(block, comms_area);
-    let rows = comms(usize::from(inner.width));
-    let skip = rows.len().saturating_sub(usize::from(inner.height));
-    frame.render_widget(
-        Paragraph::new(rows.into_iter().skip(skip).collect::<Vec<_>>()),
-        inner,
-    );
+    comms(inner);
 }
 
 /// **The chart's text panel** (doc 21 cut G.5b): under the orbital view,
 /// the chart's own passages-and-window rows (`table(w, h)`, the chart
-/// screen's right pane) beside the comms (`comms(w)`, the scrollback's tail).
+/// screen's right pane) beside the comms (`comms(area)`, the scrollback).
 pub fn draw_chart_panel(
     frame: &mut Frame<'_>,
     area: Rect,
     table: &dyn Fn(u16, u16) -> PaneRows,
-    comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+    comms: &dyn Fn(Rect),
 ) {
     if area.height < 2 {
         return;
@@ -265,12 +260,7 @@ pub fn draw_chart_panel(
     let block = header("COMMS");
     let inner = block.inner(right);
     frame.render_widget(block, right);
-    let lines = comms(usize::from(inner.width));
-    let skip = lines.len().saturating_sub(usize::from(inner.height));
-    frame.render_widget(
-        Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-        inner,
-    );
+    comms(inner);
 }
 
 /// What the space panel's mounts column says when the feed has no fire rows: outside a
@@ -306,14 +296,14 @@ pub fn space_fire_lines(space: Option<&Value>) -> Vec<Line<'static>> {
 
 /// **The space cockpit's text panel** (doc 49 unit CC.9): under the canopy or the holotank,
 /// the fire rows ([`space_fire_lines`] of the `space.cockpit` feed, `space`) beside the comms
-/// (`comms(w)`, the scrollback's tail). A mount row is at most 67 columns at its widest fill,
+/// (`comms(area)`, the scrollback). A mount row is at most 67 columns at its widest fill,
 /// so at the 120-column floor it never wraps; the lock row wraps inside its column.
 #[allow(dead_code)]
 pub fn draw_space_panel(
     frame: &mut Frame<'_>,
     area: Rect,
     space: Option<&Value>,
-    comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+    comms: &dyn Fn(Rect),
 ) {
     draw_space_panel_full(
         frame,
@@ -332,7 +322,7 @@ pub fn draw_space_panel(
 /// - Top 1-row tactical alert / torpedo threat / docking gate / mining collar strip
 /// - Left column: Mounts & Vitals (or 6-DOF Docking 5-Gate + Angular Rate + Coaching telemetry)
 /// - Middle column: Orbital Contacts (range, closing speed, altitude delta, burn G, tags) + Engagement Log
-/// - Right column: Comms (scrollback tail)
+/// - Right column: Comms (the scrollback)
 #[allow(clippy::too_many_arguments)]
 pub fn draw_space_panel_full(
     frame: &mut Frame<'_>,
@@ -343,7 +333,7 @@ pub fn draw_space_panel_full(
     docking_session: Option<&mush_pixel::docking::DockingClientSession>,
     docking_feed: Option<&Value>,
     space_log: Option<&super::space_tactics::SpaceEngagementLog>,
-    comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+    comms: &dyn Fn(Rect),
 ) {
     use super::space_tactics as st;
 
@@ -422,6 +412,12 @@ pub fn draw_space_panel_full(
                 Style::default().fg(col),
             ));
         }
+        if let Some(damage) = snap.damage_text() {
+            spans.push(Span::styled(
+                format!("Damage: {damage}  "),
+                Style::default().fg(Color::LightRed),
+            ));
+        }
         if let Some(dv) = snap.delta_v_mps {
             let col = if dv <= 0.0 {
                 Color::Red
@@ -455,6 +451,14 @@ pub fn draw_space_panel_full(
             format!("EMCON:{}", snap.emcon),
             Style::default().fg(Color::Gray),
         ));
+        if let Some(bloom) = snap.mining.as_ref().and_then(|m| m.bloom_permille)
+            && bloom > 0
+        {
+            spans.push(Span::styled(
+                format!("  |  Mining bloom:{}%", (bloom + 5) / 10),
+                Style::default().fg(Color::Yellow),
+            ));
+        }
         if let Some(m) = &snap.mining
             && let Some(rock) = m.matched_rock.as_deref().or(m.approaching_rock.as_deref())
         {
@@ -565,12 +569,7 @@ pub fn draw_space_panel_full(
         let block = header("COMMS");
         let inner = block.inner(right);
         frame.render_widget(block, right);
-        let lines = comms(usize::from(inner.width));
-        let skip = lines.len().saturating_sub(usize::from(inner.height));
-        frame.render_widget(
-            Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-            inner,
-        );
+        comms(inner);
         return;
     }
 
@@ -586,28 +585,24 @@ pub fn draw_space_panel_full(
         let mut mid_lines: Vec<Line<'static>> = Vec::new();
         // B-145: torpedoes are summarized in the dedicated torpedo threat strip and should
         // not crowd the Orbital Contacts table.
-        for c in contacts.iter().filter(|c| !c.is_torpedo()).take(6) {
+        let listed: Vec<_> = contacts.iter().filter(|c| !c.is_torpedo()).collect();
+        for c in listed.iter().take(6) {
             let col = if c.is_derelict() {
                 Color::Green
             } else if c.is_rock() {
                 Color::Yellow
             } else if c.is_friendly() {
                 Color::LightBlue
-            } else if c.is_torpedo() {
-                Color::LightRed
-            } else {
+            } else if c.is_hostile() {
                 Color::Red
+            } else {
+                Color::White
             };
             let tag = if c.locked {
-                " [LOCK]"
-            } else if c.is_derelict() {
-                " [Hulk]"
-            } else if c.is_friendly() {
-                " [Ally]"
-            } else if c.is_rock() {
-                " [Rock]"
+                " [LOCK]".to_string()
             } else {
-                ""
+                c.non_threat_word()
+                    .map_or_else(String::new, |word| format!(" [{word}]"))
             };
             let burn = if c.burn_g >= 0.05 {
                 format!(" {:.1}G", c.burn_g)
@@ -659,19 +654,14 @@ pub fn draw_space_panel_full(
         column(
             frame,
             mid,
-            &format!("Orbital Contacts ({})", contacts.len()),
+            &format!("Orbital Contacts ({})", listed.len()),
             mid_lines,
             false,
         );
         let block = header("COMMS");
         let inner = block.inner(right);
         frame.render_widget(block, right);
-        let lines = comms(usize::from(inner.width));
-        let skip = lines.len().saturating_sub(usize::from(inner.height));
-        frame.render_widget(
-            Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-            inner,
-        );
+        comms(inner);
     } else {
         let [left, right] = Layout::horizontal([Constraint::Fill(3), Constraint::Fill(2)])
             .spacing(1)
@@ -680,12 +670,7 @@ pub fn draw_space_panel_full(
         let block = header("COMMS");
         let inner = block.inner(right);
         frame.render_widget(block, right);
-        let lines = comms(usize::from(inner.width));
-        let skip = lines.len().saturating_sub(usize::from(inner.height));
-        frame.render_widget(
-            Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-            inner,
-        );
+        comms(inner);
     }
 }
 
@@ -701,7 +686,7 @@ pub fn draw_replay_panel(
     frame: &mut Frame<'_>,
     area: Rect,
     panes: &[TitledPane<'_>],
-    comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+    comms: &dyn Fn(Rect),
 ) {
     if area.height < 2 {
         return;
@@ -723,12 +708,7 @@ pub fn draw_replay_panel(
     let block = header("COMMS");
     let inner = block.inner(right);
     frame.render_widget(block, right);
-    let lines = comms(usize::from(inner.width));
-    let skip = lines.len().saturating_sub(usize::from(inner.height));
-    frame.render_widget(
-        Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-        inner,
-    );
+    comms(inner);
 }
 
 /// Compact 1-row Waves X–LR tactical strip above the ground pixel panel columns:
@@ -1692,9 +1672,7 @@ mod tests {
                 utf8: true,
             };
             term.draw(|f| {
-                draw_panel(f, f.area(), &panel, &|_, _| PaneRows::default(), &|_| {
-                    Vec::new()
-                });
+                draw_panel(f, f.area(), &panel, &|_, _| PaneRows::default(), &|_| {});
             })
             .expect("draw");
             let buf = term.backend().buffer().clone();
@@ -1716,6 +1694,43 @@ mod tests {
         );
         let text = draw(None);
         assert!(text.contains(NOT_IN_A_COCKPIT), "{text}");
+    }
+
+    /// B-215 and B-220: the strip shows every fault the ship carries, with a patch's time, and
+    /// shows mining bloom apart from her heat.
+    #[test]
+    fn b220_the_space_strip_shows_the_damage_and_the_mining_bloom() {
+        let strip = |feed: Value| {
+            let backend = ratatui::backend::TestBackend::new(120, 14);
+            let mut term = ratatui::Terminal::new(backend).expect("terminal");
+            term.draw(|f| draw_space_panel(f, f.area(), Some(&feed), &|_| {}))
+                .expect("draw");
+            let buf = term.backend().buffer().clone();
+            (0..120)
+                .map(|x| buf[(x, 0)].symbol().to_string())
+                .collect::<String>()
+        };
+        let row = strip(serde_json::json!({
+            "hull_pct": 80, "heat_permille": 0, "emcon": "STD", "bubble_active": true,
+            "crits": ["radiator", "pdc"],
+            "damaged_subsystems": ["radiator", "drive", "pdc"],
+            "patches": [{ "subsystem": "drive", "remaining_ms": 0 },
+                        { "subsystem": "pdc", "remaining_ms": 12_300 }],
+            "mining": { "matched_rock": "A", "active_drones": 0, "bloom_permille": 900 }
+        }));
+        assert!(
+            row.contains("Damage: radiator, drive (patched), pdc (13s)"),
+            "{row}"
+        );
+        assert!(
+            row.contains("Heat:0%") && row.contains("Mining bloom:90%"),
+            "{row}"
+        );
+        let row = strip(serde_json::json!({
+            "hull_pct": 80, "emcon": "STD", "bubble_active": false,
+            "crits": [], "damaged_subsystems": [], "patches": []
+        }));
+        assert!(!row.contains("Damage") && !row.contains("bloom"), "{row}");
     }
 
     /// **Doc 49 unit CC.9: the space panel at the 120-column floor.** Under the canopy, the
@@ -1757,7 +1772,7 @@ mod tests {
             let backend = ratatui::backend::TestBackend::new(120, 14);
             let mut term = ratatui::Terminal::new(backend).expect("terminal");
             term.draw(|f| {
-                draw_space_panel(f, f.area(), feed, &|_| Vec::new());
+                draw_space_panel(f, f.area(), feed, &|_| {});
             })
             .expect("draw");
             let buf = term.backend().buffer().clone();
@@ -1785,5 +1800,62 @@ mod tests {
         assert!(!text.contains('%'), "no odds: {text}");
         let text = draw(None).join("\n");
         assert!(text.contains(NO_SPACE_FIRE), "{text}");
+    }
+
+    /// B-374: a neutral ship is not painted as a hostile, its row and the lock line say what it
+    /// is, and the title counts the rows and no torpedo.
+    #[test]
+    fn a_neutral_ship_reads_neutral_in_the_space_panel() {
+        use crate::tui::space_tactics as st;
+        let mut space = serde_json::json!({ "callsign": "Lark" });
+        let holo = serde_json::json!({ "contacts": [
+            { "id": "you", "you": true },
+            { "id": "m1", "label": "Tally Ho", "kind": "ship", "relation": "neutral", "x_km": 4.0 },
+            { "id": "t1", "label": "Torp", "kind": "torpedo", "relation": "neutral", "x_km": 9.0 }
+        ] });
+        let backend = ratatui::backend::TestBackend::new(120, 14);
+        let mut term = ratatui::Terminal::new(backend).expect("terminal");
+        term.draw(|f| {
+            draw_space_panel_full(
+                f,
+                f.area(),
+                crate::tui::pixel::PictureKind::SpaceCockpit,
+                Some(&space),
+                Some(&holo),
+                None,
+                None,
+                None,
+                &|_| {},
+            );
+        })
+        .expect("draw");
+        let buffer = term.backend().buffer();
+        let rows: Vec<String> = (0..14)
+            .map(|y| (0..120).map(|x| buffer[(x, y)].symbol()).collect())
+            .collect();
+        assert!(
+            rows.iter().any(|r| r.contains("Orbital Contacts (1)")),
+            "{rows:?}"
+        );
+        let y = rows
+            .iter()
+            .position(|r| r.contains("Tally Ho"))
+            .expect("the ship's row");
+        assert!(rows[y].contains("[Neutral]"), "{}", rows[y]);
+        let x = rows[y][..rows[y].find("Tally Ho").expect("the name")]
+            .chars()
+            .count();
+        let at = |n: usize| u16::try_from(n).expect("a cell");
+        assert_eq!(buffer[(at(x), at(y))].fg, Color::White);
+
+        space["fire"] = serde_json::json!({ "lock_id": "m1",
+            "lock": { "id": "m1", "label": "Tally Ho", "range_m": 4_000.0 } });
+        let line = st::evaluate_space_reticle_line(
+            &st::SpaceFireSnapshot::decode(&space),
+            &st::extract_orbital_contacts(Some(&space), Some(&holo)),
+            &st::TorpedoThreatSummary::default(),
+            false,
+        );
+        assert!(line.starts_with("Lock Tally Ho [Neutral]"), "{line}");
     }
 }

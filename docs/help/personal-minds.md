@@ -1,5 +1,8 @@
 # Personal mind licenses
 
+`help mind-licenses` says how long a license runs, what a rating tests, and what a fork
+and a royalty come to.
+
 ## Filing a mind
 
 - `@mind/rate <name>@<rev>` asks the Registry to rate a saved revision. Rating
@@ -10,9 +13,9 @@
   defaults to the mind's name.
 - `@mind/update <filed> <name>@<rev>` files a newer rated revision on the line of
   a filed mind you own.
-- `@mind/withdraw <filed>` stops new sales of a filed revision. Licenses already sold
-  keep working.
-- `@mind/attest <filed>` renews your owner's license once its term is due. Add
+- `@mind/withdraw <filed>` stops new sales of a filed revision, for good. Licenses
+  already sold work to the end of their Grace and cannot be renewed.
+- `@mind/attest <filed>` renews your owner's license once its term has ended. Add
   `org=<org>` to renew a House's license for an organization you act for.
 - `@mind/claim #<hull> [#<hull>...] <text>` files a claim with the Registry: you hold a mind's
   charter and believe the hulls you name, which your own sensors saw in the field, run your mind.
@@ -32,6 +35,8 @@
 - `+minds/buy <code>` asks for a quote. `+minds/buy/pay <code>` pays it into escrow, and
   `+minds/buy/complete <code>` takes the license. If the purchase cannot complete,
   `+minds/buy/refund <code>` returns the money.
+- `@mind/source filed:<license> 1-200` reads the source of a mind you hold an Open or
+  Open-resale license to, 200 lines at most at a time.
 - `+minds/holdings` lists your filed minds and licenses, their terms and Grace, and any
   purchase waiting to complete.
 
@@ -53,7 +58,7 @@ trying again.
 ## Renewing and trading
 
 - `+minds/renew <license>` shows a paid license's renewal, or asks for a renewal offer once
-  it is due. Pay the offer with `+minds/renew/pay <license>` or turn it down with
+  its term has ended. Pay the offer with `+minds/renew/pay <license>` or turn it down with
   `+minds/renew/decline <license>`; a paid renewal completes on its own. House Pins renew
   the same way.
 - `+minds/resell <license>=<player> price=<credits>` offers a paid license to one player.

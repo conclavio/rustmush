@@ -5,7 +5,7 @@
 
   import { untrack } from "svelte";
   import type { GameApp } from "$lib/game.svelte";
-  import { isInteractiveControl, isTextField } from "$lib/keys";
+  import { dialogIsOpen, isInteractiveControl, isTextField } from "$lib/keys";
   import { PICTURE_PREF_KEY } from "$lib/picture";
   import { storageGet, storageSet } from "$lib/storage";
   import { tacsimAudio } from "$lib/tacsim/audio";
@@ -66,6 +66,8 @@
     evaluateSpaceEmconAdvisory,
     evaluateSpaceEngagementSolution,
     evaluateSpaceEngineeringState,
+    formatPicketBanner,
+    picketOrderBlock,
     evaluateSpaceInterceptAdvisory,
     evaluateSpaceShipVitals,
     evaluateOrbitalDroneBayGuard,
@@ -117,9 +119,11 @@
     type OrbitalContactFilter,
     type OrbitalContactSort,
     type SpaceManeuver,
+    type SpaceSubsystemDamageItem,
   } from "$lib/tacsim/space-fire";
   import { parseAccountStandingLines } from "$lib/tacsim/economy";
   import {
+    bulletinSaleValueMinor,
     classifyFlipBurnPhase,
     computeCorridorLightLagSeconds,
     computeFlipBurnCountdown,
@@ -128,7 +132,6 @@
     formatLightLagText,
     formatRealTransitDuration,
     formatVoyageRealCountdown,
-    getBestBulletinBid,
     getSpectralOreFamilyOptions,
     resolveSpectralOreMarket,
     resolveWashFamilyOreMarket,
@@ -137,7 +140,7 @@
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
   import PictureView from "./PictureView.svelte";
   import TacsimMinimap from "./TacsimMinimap.svelte";
-  import TacsimPortModals from "./TacsimPortModals.svelte";
+  import LazyPanel from "./LazyPanel.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import ContextActionBar, {
@@ -576,10 +579,12 @@
     }
     stage?.setBridgeHoloZoomLevel(bridgeHoloZoom);
   });
+  // The bare-key bridge orders are live while this strip is open: open it for a fight or on a press only.
   const showTacticalStrip = $derived(
     tacticalExpanded ||
       app.tacsim.spaceFire.mounts.length > 0 ||
-      app.tacsim.spaceFire.lock !== null,
+      app.tacsim.spaceFire.lock !== null ||
+      app.tacsim.spaceFire.picket?.hailed === true,
   );
   const liveVoyageEtaText = $derived.by(() => {
     const v = activeVoyage;
@@ -697,7 +702,9 @@
     }
     return total;
   });
-  const questRecoverRigFirst = $derived(step6OreHeldQty !== null && step6OreHeldQty < 1);
+  const questRecoverRigFirst = $derived(
+    Boolean(questMining?.recoverRig) && step6OreHeldQty !== null && step6OreHeldQty < 1,
+  );
   const questOreHoldReady = $derived(step6OreHeldQty !== null && step6OreHeldQty >= 1);
   const effectiveRoomMarkers = $derived.by(() => {
     const raw = app.quests?.roomMarkers ?? [];
@@ -873,7 +880,7 @@
         app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort,
       );
       if (dockedPort) {
-        const localPayout = estimateDestinationCargoPayout(dockedPort, liveStowage);
+        const localPayout = estimateDestinationCargoPayout(dockedPort, liveStowage, app.tacsim.trade.marketBulletins);
         if (localPayout && localPayout.estGrossMinor > 0) {
           dockedLocalCargoSellCr = Math.floor(localPayout.estGrossMinor / 100);
         } else if (!needsOriginRestock && !stepAshoreReason) {
@@ -1393,7 +1400,7 @@
     const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0));
     const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
     const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
-    const cargoPayout = estimateDestinationCargoPayout(destPort, liveStowage);
+    const cargoPayout = estimateDestinationCargoPayout(destPort, liveStowage, app.tacsim.trade.marketBulletins);
     const holdEmpty = Boolean(
       (liveStowage.cargoKg ?? 0) <= 0 && !cargoPayout && !questMining,
     );
@@ -1425,7 +1432,7 @@
       : inferStationPortFromRoomEntry(currentStationRoomEntry) ??
         normalizePortVenueTarget(app.tacsim.trade?.venueId ?? app.tacsim.ambient?.port);
     if (curPort && (curPort === "ceres" || curPort === "stickney")) {
-      const localPayout = estimateDestinationCargoPayout(curPort, liveStowage);
+      const localPayout = estimateDestinationCargoPayout(curPort, liveStowage, app.tacsim.trade.marketBulletins);
       if (localPayout && localPayout.estGrossMinor > 0) {
         const cr = Math.floor(localPayout.estGrossMinor / 100);
         return {
@@ -1909,7 +1916,9 @@
       copiedSpaceLogTimer = null;
     }, 1800);
   }
-  const activePicketAlert = $derived(app.tacsim.spacePicketAlert);
+  // B-116: the server says whether a customs picket holds the ship.
+  const spacePicket = $derived(app.tacsim.spaceFire.picket ?? null);
+  const spacePicketBlock = $derived(picketOrderBlock(spacePicket));
   let lastTriggeredSpacePulseSeq = 0;
   let lastSpaceCombatAudioSeq = 0;
   let lastLiveTorpedoCount = 0;
@@ -2063,11 +2072,18 @@
         : null;
     }),
   );
+  const miningBloomPermille = $derived(app.tacsim.spaceFire.mining?.bloomPermille ?? null);
   const orbitalBloomHeat = $derived(
-    Math.max(
-      orbitalAssay?.status?.frontierBloomHeat ?? 0,
-      app.tacsim.spaceFire.mining?.frontierBloomHeat ?? 0,
-    ),
+    miningBloomPermille ??
+      Math.max(
+        orbitalAssay?.status?.frontierBloomHeat ?? 0,
+        app.tacsim.spaceFire.mining?.frontierBloomHeat ?? 0,
+      ),
+  );
+  const orbitalBloomLabel = $derived(
+    miningBloomPermille !== null
+      ? `Mining Bloom: ${Math.round(miningBloomPermille / 10)}%`
+      : `Bloom Heat: ${orbitalBloomHeat}`,
   );
   const effectiveOrbitalZone = $derived(
     orbitalAssay?.zone && orbitalAssay.zone !== "unknown"
@@ -2137,16 +2153,14 @@
       showButton: true,
     };
   });
-  const lookupOrbitalOreBidMinor = (goodId: string): number | null => {
-    const q = getBestBulletinBid(app.tacsim.trade, goodId, false);
-    return q && q.bestBidMinor !== null && q.bestBidMinor > 0 ? q.bestBidMinor : null;
-  };
+  const orbitalOreSaleMinor = (goodId: string, tonnes: number): number =>
+    bulletinSaleValueMinor(app.tacsim.trade, goodId, tonnes);
   const activeCollarAssay = $derived.by(() => {
     if (!orbitalCollar || !orbitalAssay?.rocks) return null;
     const assay = orbitalAssay.rocks[orbitalCollar.rockId.toUpperCase()];
     if (!assay) return null;
     const reservesShort = formatOrbitalRockReservesShort(assay);
-    const valMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupOrbitalOreBidMinor);
+    const valMinor = evaluateOrbitalRockAssayValueMinor(assay, orbitalOreSaleMinor);
     return {
       assay,
       reservesShort,
@@ -2191,7 +2205,7 @@
     ),
   );
   const orbitalAssayRanking = $derived(
-    rankOrbitalClusterAssays(orbitalAssay, lookupOrbitalOreBidMinor),
+    rankOrbitalClusterAssays(orbitalAssay, orbitalOreSaleMinor),
   );
   const bestAssayedRockAction = $derived.by(() => {
     const best = orbitalAssayRanking?.bestPick;
@@ -2229,7 +2243,7 @@
     return Object.values(rocks)
       .sort((a, b) => a.rockId.localeCompare(b.rockId))
       .map((assay) => {
-        const valMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupOrbitalOreBidMinor);
+        const valMinor = evaluateOrbitalRockAssayValueMinor(assay, orbitalOreSaleMinor);
         return {
           assay,
           reservesShort: formatOrbitalRockReservesShort(assay),
@@ -2378,8 +2392,7 @@
       app.requests.current !== null ||
       app.screens.helpOpen ||
       app.screens.paletteOpen ||
-      (typeof document !== "undefined" &&
-        document.querySelector('[role="dialog"], .tac-backdrop') !== null)
+      dialogIsOpen()
     ) {
       return;
     }
@@ -2462,6 +2475,20 @@
 </script>
 
 <svelte:window onkeydown={onSceneWindowKeyDown} />
+
+{#snippet damagePill(fault: SpaceSubsystemDamageItem)}
+  <span
+    class="sv-pill"
+    class:warn={fault.state !== "patched"}
+    aria-label={`${fault.label.toLowerCase()} damage`}
+    >{fault.label}
+    {fault.state === "open"
+      ? "damaged"
+      : fault.state === "patching"
+        ? `patching ${fault.remainingSec}s`
+        : "patched"}</span
+  >
+{/snippet}
 
 {#if app.tacsim.available}
   <div class="port-bar" role="toolbar" aria-label="port and ship actions">
@@ -2900,7 +2927,7 @@
               {/if}
               {#if orbitalBloomHeat > 0}
                 <span class="oc-pill bloom-heat">
-                  Bloom Heat: {orbitalBloomHeat}
+                  {orbitalBloomLabel}
                 </span>
               {/if}
               <span class="oc-pill license {orbitalLicenseReadiness.tone}" aria-label="orbital prospecting license">
@@ -3323,7 +3350,7 @@
               </span>
             {/each}
             {#if orbitalBloomHeat > 0}
-              <span class="oc-pill bloom-heat">Bloom Heat: {orbitalBloomHeat}</span>
+              <span class="oc-pill bloom-heat">{orbitalBloomLabel}</span>
             {/if}
           </div>
         {/if}
@@ -3396,11 +3423,21 @@
           </div>
         {/if}
 
+        {#if !showTacticalStrip && spaceEngineering.damage.length > 0}
+          <div class="visor-tac-strip" aria-label="ship damage">
+            <div class="space-vitals-bar">
+              {#each spaceEngineering.damage as fault (fault.slug)}
+                {@render damagePill(fault)}
+              {/each}
+            </div>
+          </div>
+        {/if}
+
         {#if showTacticalStrip}
           <div class="visor-tac-strip" aria-label="space fire control and mounts">
-            {#if activePicketAlert}
+            {#if spacePicket?.hailed}
               <div class="picket-alert-bar" role="status" aria-label="customs picket hail alert">
-                <span class="picket-alert-label">Customs Picket · {activePicketAlert.summary}</span>
+                <span class="picket-alert-label">Customs Picket · {formatPicketBanner(spacePicket)}</span>
                 <div class="visor-btns">
                   <button
                     type="button"
@@ -3424,21 +3461,25 @@
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
+                    disabled={spaceHullWrecked || dockingActive || !spaceCanMove || spacePicketBlock !== null}
                     title={spaceHullWrecked
                       ? "Hull wrecked — helm offline"
                       : dockingActive
                         ? "6-DOF docking approach active — abort dock first"
                         : !spaceCanMove
                           ? "Requires Command or Helm bridge station"
-                          : "+helm/submit"}
+                          : (spacePicketBlock ?? "+helm/submit")}
                     onclick={() => onCmd("+helm/submit")}
                     >Submit Inspection</button
                   >
                   <button
                     type="button"
                     class="qbtn danger"
-                    disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
+                    disabled={spaceHullWrecked ||
+                      spaceBurnDry ||
+                      dockingActive ||
+                      !spaceCanMove ||
+                      spacePicketBlock !== null}
                     data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
@@ -3448,7 +3489,7 @@
                           ? "Requires Command or Helm bridge station"
                           : spaceBurnDry
                             ? "Out of propellant (0 m/s dV)"
-                            : "+helm/run"}
+                            : (spacePicketBlock ?? "+helm/run")}
                     onclick={() => {
                     if (twice.press("+helm/run")) onCmd("+helm/run");
                   }}
@@ -3703,6 +3744,11 @@
                       : ""}</button
                   >
                 {/if}
+                {#each spaceEngineering.damage as fault (fault.slug)}
+                  {#if fault.state !== "open" || !spaceEngineering.crits.some((c) => c.slug === fault.slug)}
+                    {@render damagePill(fault)}
+                  {/if}
+                {/each}
                 {#each spaceEngineering.crits as crit (crit.slug)}
                   <button
                     type="button"
@@ -4460,20 +4506,24 @@
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
+                  disabled={spaceHullWrecked || dockingActive || !spaceCanMove || spacePicketBlock !== null}
                   title={spaceHullWrecked
                     ? "Hull wrecked — comms offline"
                     : dockingActive
                       ? "6-DOF docking approach active — abort dock first"
                       : !spaceCanMove
                         ? "Requires Command or Helm bridge station"
-                        : "+helm/submit"}
+                        : (spacePicketBlock ?? "+helm/submit")}
                   onclick={() => onCmd("+helm/submit")}>Customs Submit</button
                 >
                 <button
                   type="button"
                   class="qbtn danger"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
+                  disabled={spaceHullWrecked ||
+                    spaceBurnDry ||
+                    dockingActive ||
+                    !spaceCanMove ||
+                    spacePicketBlock !== null}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
                   title={spaceHullWrecked
                     ? "Hull wrecked — drive offline"
@@ -4483,7 +4533,7 @@
                         ? "Requires Command or Helm bridge station"
                         : spaceBurnDry
                           ? "Out of propellant (0 m/s dV)"
-                          : "+helm/run"}
+                          : (spacePicketBlock ?? "+helm/run")}
                   onclick={() => {
                     if (twice.press("+helm/run")) onCmd("+helm/run");
                   }}
@@ -5340,7 +5390,7 @@
             orbitalLockFacet={app.tacsim.spaceFire.lock?.facet ?? null}
             orbitalYawDeg={app.tacsim.spaceFire.yawDeg}
             orbitalLeadFlightMs={orbitalLeadFlightMs}
-            orbitalRadarActive={showBridgeVisor}
+            orbitalRadarActive={app.tacsim.isAboardShip && app.tacsim.spaceFire.bubbleActive === true}
             orbitalDryDv={spaceBurnDry}
             orbitalDockingActive={dockingActive}
             orbitalHullWrecked={spaceHullWrecked}
@@ -5765,7 +5815,14 @@
     ariaLabel="unified context action bar"
   />
 
-  <TacsimPortModals {app} {onCmd} onSilentCmd={(cmd) => app.submitUiQuery(cmd)} />
+  <!-- The trade desk, the sailing plan and the other windows over the scene. -->
+  <LazyPanel
+    name="this window"
+    load={() => import("./TacsimPortModals.svelte")}
+    props={{ app, onCmd, onSilentCmd: (cmd: string) => app.submitUiQuery(cmd) }}
+    open={app.tacsim.activeModal !== null}
+    onClose={() => app.tacsim.closeModal()}
+  />
 {/if}
 
 <style>

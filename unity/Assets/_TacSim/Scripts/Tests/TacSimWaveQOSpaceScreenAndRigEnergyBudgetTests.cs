@@ -8,7 +8,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave QO: Space Combat Mount & Point-Defense Screen Planner + Rig Battery, Core Drill & Survey Mast Sortie Budget.
+    /// Wave QO: Space Combat Mount & Point-Defense Screen Planner.
     /// </summary>
     public sealed class TacSimWaveQOSpaceScreenAndRigEnergyBudgetTests
     {
@@ -63,38 +63,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void RigBatteryAndMastBudgetPlanner_ComputesRichFairLeanSortieRanges()
-        {
-            var rig = TacSimEconomyParsers.BuildRigBatteryAndMastBudgetPlanner(BuildWaveQOTradeFixture("dray_p"));
-            Assert.AreEqual(100000, rig.BatteryCapacityCu);
-            Assert.AreEqual(5000, rig.ReserveFloorCu);
-            Assert.AreEqual(95000, rig.UsableBudgetCu);
-            Assert.AreEqual(2250, rig.RegolithCuPerKm);
-            Assert.AreEqual(48, rig.WideScanRadiusCells);
-            Assert.AreEqual(16, rig.SoundingRadiusCells);
-            Assert.AreEqual(8, rig.QuietSoundingRadiusCells);
-            Assert.AreEqual(3, rig.RichnessRows.Count);
-
-            var rich = rig.RichnessRows.Find(r => r.Richness == "rich");
-            Assert.IsNotNull(rich);
-            Assert.AreEqual(4, rich.CyclesFor12tHopper);
-            Assert.AreEqual(20, rich.HoursFor12tHopperTenths);
-            Assert.AreEqual(8000, rich.DrillEnergyCu);
-            Assert.AreEqual(84000, rich.RemainingDriveCuAfterScanSound);
-            Assert.AreEqual(186, rich.MaxOneWayRadiusKmTenths);
-
-            var lean = rig.RichnessRows.Find(r => r.Richness == "lean");
-            Assert.IsNotNull(lean);
-            Assert.AreEqual(12, lean.CyclesFor12tHopper);
-            Assert.AreEqual(24000, lean.DrillEnergyCu);
-            Assert.AreEqual(151, lean.MaxOneWayRadiusKmTenths);
-
-            Assert.AreEqual("+tv", rig.CheckTvCommand);
-            Assert.AreEqual("+chart/ground", rig.CheckGroundChartCommand);
-            Assert.AreEqual("+survey", rig.CheckSurveyCommand);
-        }
-
-        [Test]
         public void EconomyPanels_WiresWaveQOButtonsAndResetsState()
         {
             var root = new GameObject("WaveQORoot");
@@ -112,32 +80,23 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(panels.LatestSpaceCombatScreen);
                 Assert.AreEqual("hauler_screen_leaks", panels.LatestSpaceCombatScreen.Status);
-                Assert.IsNotNull(panels.LatestRigBatteryBudget);
-                Assert.AreEqual("rig_energy_budget_ready", panels.LatestRigBatteryBudget.Status);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_screen_ship", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_screen_pd", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_screen_torp", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("rig_energy_tv", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("rig_energy_chart", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("rig_energy_survey", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+ship",
                         "+works/quote pd_box",
-                        "+works/quote torpedo",
-                        "+tv",
-                        "+chart/ground",
-                        "+survey"
+                        "+works/quote torpedo"
                     },
                     emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestSpaceCombatScreen);
-                Assert.IsNull(panels.LatestRigBatteryBudget);
             }
             finally
             {

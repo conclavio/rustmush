@@ -561,6 +561,8 @@ pub struct PixelView {
     docking_active: bool,
     /// Session ID of the most recently submitted `+helm/dock tape` command.
     docking_submitted_session: Option<String>,
+    /// The thruster key held down, which the clock steps on with until its release.
+    docking_held: Option<Key>,
     /// Retained Kitty cache disabled after repeated `GraphicsImageErr` replies
     /// (HIGH-14): falls back to the bounded single-frame Kitty path.
     retained_disabled: bool,
@@ -588,7 +590,8 @@ pub struct PixelView {
     ground_volley_cmds: Vec<String>,
     ground_ambush_cmds: Vec<String>,
     ground_assault_cmds: Vec<String>,
-    ground_evade_cmds: Vec<String>,
+    /// The evade break's heading (degrees) and speed (kph), or `None` when the hull cannot.
+    ground_evade: Option<(i64, i64)>,
     ground_ship_sim: Option<String>,
     ground_alert_badge: Option<String>,
     ground_force_tally: (usize, usize, usize),
@@ -601,8 +604,6 @@ pub struct PixelView {
     space_salvo: u8,
     /// The cluster rock `Tab` chose for `h` and `y`.
     rock_chosen: Option<String>,
-    /// The posture last ordered, by a key or a typed line (B-137).
-    emcon_ordered: Option<&'static str>,
     /// The fire key that asked about the friendly or neutral lock (Q-53-14), and when it asked
     /// or was last held down since.
     fire_asked: Option<(char, Instant)>,
@@ -639,6 +640,72 @@ impl Feeds for DockingFeedsOverride<'_> {
         }
         self.inner.feed(name)
     }
+}
+
+/// The keys the app acts on over every picture: the palette, the desks, the mind workshop, the
+/// quests, the help, and the page keys, which scroll the text beside the picture.
+fn is_global_key(key: Key) -> bool {
+    matches!(
+        key,
+        Key::Ctrl('k' | 'b' | 'f') | Key::F(10..=12) | Key::Char('?') | Key::PgUp | Key::PgDn
+    )
+}
+
+/// What one docking key asks of the thrusters for a frame, or `None` for any other key.
+fn docking_input(key: Key, vz_mmps: i64) -> Option<mush_pixel::docking::DockingClientInput> {
+    use mush_pixel::docking::DockingClientInput;
+    let none = DockingClientInput::default();
+    let overspeed = vz_mmps > super::space_tactics::DOCK_GATE_CLOS_MAX_MMPS;
+    Some(match key {
+        Key::Char('w' | 'W') => DockingClientInput { trans_y: 1, ..none },
+        Key::Char('s' | 'S') => DockingClientInput {
+            trans_y: -1,
+            ..none
+        },
+        Key::Char('a' | 'A') => DockingClientInput {
+            trans_x: -1,
+            ..none
+        },
+        Key::Char('d' | 'D') => DockingClientInput { trans_x: 1, ..none },
+        Key::Up => DockingClientInput {
+            pitch_trim: 1,
+            ..none
+        },
+        Key::Down => DockingClientInput {
+            pitch_trim: -1,
+            ..none
+        },
+        Key::Left => DockingClientInput {
+            yaw_trim: -1,
+            ..none
+        },
+        Key::Right => DockingClientInput {
+            yaw_trim: 1,
+            ..none
+        },
+        Key::Char('q' | 'Q') => DockingClientInput {
+            roll_trim: -1,
+            ..none
+        },
+        Key::Char('e' | 'E') => DockingClientInput {
+            roll_trim: 1,
+            ..none
+        },
+        // Wave FI / FZ: block Closure Forward when already exceeding 800 mm/s!
+        Key::Char('r' | 'R') if !overspeed => DockingClientInput {
+            closure_pulse: 1,
+            ..none
+        },
+        Key::Char('f' | 'F') => DockingClientInput {
+            closure_pulse: -1,
+            ..none
+        },
+        Key::Char('x' | 'X') => DockingClientInput {
+            toggle_dampeners: true,
+            ..none
+        },
+        _ => return None,
+    })
 }
 
 impl Default for PixelView {
@@ -722,6 +789,7 @@ impl PixelView {
             docking_session: None,
             docking_active: false,
             docking_submitted_session: None,
+            docking_held: None,
             retained_disabled: false,
             image_err_window: None,
             last_image_err_rebake: None,
@@ -739,7 +807,7 @@ impl PixelView {
             ground_volley_cmds: Vec::new(),
             ground_ambush_cmds: Vec::new(),
             ground_assault_cmds: Vec::new(),
-            ground_evade_cmds: Vec::new(),
+            ground_evade: None,
             ground_ship_sim: None,
             ground_alert_badge: None,
             ground_force_tally: (0, 0, 0),
@@ -750,7 +818,6 @@ impl PixelView {
             space_locked_non_threat: false,
             space_salvo: 1,
             rock_chosen: None,
-            emcon_ordered: None,
             fire_asked: None,
             notices: Vec::new(),
             stats: Stats::default(),
@@ -805,10 +872,6 @@ impl PixelView {
     /// latest `space.cockpit` and `space.holotank` keyframes (Waves Z–LR).
     pub fn observe_space(&mut self, space: Option<&Value>, holotank: Option<&Value>) {
         self.space_observed = space.is_some();
-        if space.is_none() {
-            // No ship: the next one's posture is not this one's.
-            self.emcon_ordered = None;
-        }
         self.space_snap = space
             .map(super::space_tactics::SpaceFireSnapshot::decode)
             .unwrap_or_default();
@@ -863,24 +926,6 @@ impl PixelView {
         } % rocks.len();
         self.rock_chosen = Some(rocks[next].to_string());
         self.last_sent = None;
-    }
-
-    /// The posture the EMCON key orders next. Outside a combat bubble the feed's word is a
-    /// constant (B-137), so the cycle goes on from the posture last ordered.
-    #[must_use]
-    pub fn next_emcon(&self, snap: &super::space_tactics::SpaceFireSnapshot) -> &'static str {
-        let held = self
-            .emcon_ordered
-            .filter(|_| !snap.in_bubble)
-            .unwrap_or(&snap.emcon);
-        super::space_tactics::next_space_emcon(held)
-    }
-
-    /// Read an order on its way to the server, typed or keyed, for the posture it asks for.
-    pub fn note_order(&mut self, line: &str) {
-        if let Some(posture) = super::space_tactics::ordered_space_emcon(line) {
-            self.emcon_ordered = Some(posture);
-        }
     }
 
     /// Why a fire key does nothing at a lock on a contact that is not hostile: the ship's
@@ -1333,6 +1378,7 @@ impl PixelView {
     pub fn chat_opened(&mut self, now: Instant) {
         self.helm.stop(now);
         self.look_turn = 0;
+        self.docking_held = None;
     }
 
     /// The camera's heading as the view draws it, millidegrees: the frame's
@@ -1386,6 +1432,7 @@ impl PixelView {
             self.term_bytes.extend_from_slice(&cleanup_sw);
         }
         self.kind = kind;
+        self.docking_held = None;
         self.picture = match kind {
             PictureKind::Cockpit => Box::new(CockpitPicture::new()),
             PictureKind::Chart => Box::new(ChartPicture::new()),
@@ -1540,7 +1587,7 @@ impl PixelView {
             super::ground_tactics::build_ground_stance_commands(cockpit, "ambush");
         self.ground_assault_cmds =
             super::ground_tactics::build_ground_stance_commands(cockpit, "assault");
-        self.ground_evade_cmds = super::ground_tactics::build_evade_break_commands(cockpit);
+        self.ground_evade = super::ground_tactics::evade_break(cockpit);
         self.ground_ship_sim = super::ground_tactics::format_ship_sim_banner(cockpit);
         self.ground_alert_badge = super::ground_tactics::evaluate_ground_alerts(cockpit)
             .into_iter()
@@ -1693,6 +1740,7 @@ impl PixelView {
     fn close(&mut self) {
         self.active = false;
         self.look_turn = 0;
+        self.docking_held = None;
         // A turn in progress stops where the picture showed the tank, and a
         // speed step still inside its gap goes now (G.12b): the frame clock
         // that would have sent it stops with the view.
@@ -1764,19 +1812,32 @@ impl PixelView {
         self.shown.map(|(e, _)| e)
     }
 
-    /// Adjust optical/viewport zoom by `delta` permille (used by keyboard `+`/`-`
-    /// and SGR mouse wheel events over the pixel viewport).
-    pub fn zoom_delta(&mut self, delta: i16) -> bool {
+    /// The least zoom of the picture in permille, or `None` for one that does not zoom. A view
+    /// that already shows everything stops at 1.0x.
+    fn zoom_floor(&self) -> Option<u16> {
         use mush_pixel::replay::ReplayCamera;
-        // The least each picture draws: a view that already shows everything stops at 1.0x.
-        let floor = match self.kind {
-            PictureKind::Cockpit if self.camera == CockpitCamera::FirstPerson => 1000,
-            PictureKind::Replay if self.replay.view != ReplayCamera::Iso25d => 1000,
+        match self.kind {
+            PictureKind::Cockpit if self.camera == CockpitCamera::FirstPerson => Some(1000),
+            PictureKind::Replay if self.replay.view != ReplayCamera::Iso25d => Some(1000),
             PictureKind::Cockpit
             | PictureKind::Replay
             | PictureKind::Holotank
-            | PictureKind::StationWalk => 500,
-            _ => return false,
+            | PictureKind::StationWalk => Some(500),
+            _ => None,
+        }
+    }
+
+    /// Whether the picture zooms at all: over one that does not, the wheel scrolls the text.
+    #[must_use]
+    pub fn has_zoom(&self) -> bool {
+        self.zoom_floor().is_some()
+    }
+
+    /// Adjust optical/viewport zoom by `delta` permille (used by keyboard `+`/`-`
+    /// and SGR mouse wheel events over the pixel viewport).
+    pub fn zoom_delta(&mut self, delta: i16) -> bool {
+        let Some(floor) = self.zoom_floor() else {
+            return false;
         };
         let cur = self.zoom_permille();
         let next = cur
@@ -1867,8 +1928,9 @@ impl PixelView {
     /// ([`KeyUse::Used`]), the app's as on every screen ([`KeyUse::Passed`]),
     /// or a line to open the chat with ([`KeyUse::Prefill`]).
     ///
-    /// The chart's, the replay's and the doll's pictures (`^G`, modal) keep
-    /// every key: Esc and `q` close them. **The cockpit's** (doc 21 §7.3, cut
+    /// Every picture passes the global keys (`is_global_key`). The chart's, the
+    /// replay's and the doll's pictures (`^G`, modal) keep every other key: Esc
+    /// and `q` close them. **The cockpit's** (doc 21 §7.3, cut
     /// G.12b — screen `0`'s own rendering, not a modal) are the flight keys:
     ///
     /// - `a` / `d` and ←/→ **turn the tank**: a helm order, the authority the
@@ -1900,10 +1962,13 @@ impl PixelView {
     /// to the app; anything else is swallowed, so no pane the picture hides
     /// acts unseen.
     pub fn key(&mut self, key: Key, now: Instant) -> KeyUse {
+        if is_global_key(key) {
+            return KeyUse::Passed;
+        }
         // The replay's own keys (G.8, Waves AB, HR, IG, LR): zero-duration guards block
         // timeline playback when `end_ms <= 0`; `Space` plays/pauses, `f`/`<`/`>` speed,
         // `0`/`Home`/`End`/`Left`/`Right`/`r` seek/restart, `+`/`-` zoom, `v` camera,
-        // `q`/`Esc` close, and global overlays (`Ctrl+K`/`F10`/`F11`/`?`) pass through.
+        // `q`/`Esc` close.
         if self.kind == PictureKind::Replay {
             let has_timeline = self.replay.end_ms > 0;
             match key {
@@ -1960,21 +2025,12 @@ impl PixelView {
                     self.last_sent = None;
                 }
                 Key::Esc | Key::Char('q') => self.close(),
-                Key::Ctrl('k') | Key::F(10) | Key::F(11) | Key::Char('?') => {
-                    return KeyUse::Passed;
-                }
                 _ => {}
             }
             return KeyUse::Used;
         }
         // The doll's (G.6a): Esc and `q` close; it has nothing to steer.
         if self.kind == PictureKind::Doll {
-            if matches!(
-                key,
-                Key::Ctrl('k') | Key::F(10) | Key::F(11) | Key::Char('?')
-            ) {
-                return KeyUse::Passed;
-            }
             if matches!(key, Key::Esc | Key::Char('q')) {
                 self.close();
             }
@@ -1987,9 +2043,6 @@ impl PixelView {
                 Key::Char('r') => self.chart_asked = None,
                 Key::Char('v') => self.cycle_space_view(),
                 Key::Esc | Key::Char('q') => self.close(),
-                Key::Ctrl('k') | Key::F(10) | Key::F(11) | Key::Char('?') => {
-                    return KeyUse::Passed;
-                }
                 _ => {}
             }
             return KeyUse::Used;
@@ -2102,9 +2155,8 @@ impl PixelView {
                     self.orders.push(cmd.to_string());
                 }
                 Key::Char('k' | 'K') if !wrecked && !docking => {
-                    let order = format!("+helm/emcon {}", self.next_emcon(&self.space_snap));
-                    self.note_order(&order);
-                    self.orders.push(order);
+                    let next = super::space_tactics::next_space_emcon(&self.space_snap.emcon);
+                    self.orders.push(format!("+helm/emcon {next}"));
                 }
                 Key::Char('X') if !wrecked && !docking => {
                     self.orders.push("+helm/thrust 0".to_string());
@@ -2218,79 +2270,25 @@ impl PixelView {
             if self.space_snap.is_wrecked() {
                 return KeyUse::Used;
             }
-            let norm_key = match key {
-                Key::CharRepeat(c) => Key::Char(c),
-                Key::Repeat(Arrow::Up) => Key::Up,
-                Key::Repeat(Arrow::Down) => Key::Down,
-                Key::Repeat(Arrow::Left) => Key::Left,
-                Key::Repeat(Arrow::Right) => Key::Right,
-                Key::CharRelease(_) | Key::Release(_) => return KeyUse::Used,
-                other => other,
-            };
+            // A held key thrusts on the clock until its release. A held `x` is one press: each
+            // repeat would flip the dampeners again.
+            if matches!(
+                key,
+                Key::CharRepeat(_) | Key::Repeat(_) | Key::CharRelease(_) | Key::Release(_)
+            ) {
+                self.docking_held = match key {
+                    Key::CharRepeat(c) if !matches!(c, 'x' | 'X') => Some(Key::Char(c)),
+                    Key::Repeat(Arrow::Up) => Some(Key::Up),
+                    Key::Repeat(Arrow::Down) => Some(Key::Down),
+                    Key::Repeat(Arrow::Left) => Some(Key::Left),
+                    Key::Repeat(Arrow::Right) => Some(Key::Right),
+                    _ => None,
+                };
+                return KeyUse::Used;
+            }
             if let Some(ref mut session) = self.docking_session {
-                use mush_pixel::docking::DockingClientInput;
-                let overspeed =
-                    session.pose.vz_mmps > super::space_tactics::DOCK_GATE_CLOS_MAX_MMPS;
-                let mut stepped = true;
-                match norm_key {
-                    Key::Char('w' | 'W') => session.step_60fps(DockingClientInput {
-                        trans_y: 1,
-                        ..Default::default()
-                    }),
-                    Key::Char('s' | 'S') => session.step_60fps(DockingClientInput {
-                        trans_y: -1,
-                        ..Default::default()
-                    }),
-                    Key::Char('a' | 'A') => session.step_60fps(DockingClientInput {
-                        trans_x: -1,
-                        ..Default::default()
-                    }),
-                    Key::Char('d' | 'D') => session.step_60fps(DockingClientInput {
-                        trans_x: 1,
-                        ..Default::default()
-                    }),
-                    Key::Up => session.step_60fps(DockingClientInput {
-                        pitch_trim: 1,
-                        ..Default::default()
-                    }),
-                    Key::Down => session.step_60fps(DockingClientInput {
-                        pitch_trim: -1,
-                        ..Default::default()
-                    }),
-                    Key::Left => session.step_60fps(DockingClientInput {
-                        yaw_trim: -1,
-                        ..Default::default()
-                    }),
-                    Key::Right => session.step_60fps(DockingClientInput {
-                        yaw_trim: 1,
-                        ..Default::default()
-                    }),
-                    Key::Char('q' | 'Q') => session.step_60fps(DockingClientInput {
-                        roll_trim: -1,
-                        ..Default::default()
-                    }),
-                    Key::Char('e' | 'E') => session.step_60fps(DockingClientInput {
-                        roll_trim: 1,
-                        ..Default::default()
-                    }),
-                    // Wave FI / FZ: block Closure Forward when already exceeding 800 mm/s!
-                    Key::Char('r' | 'R') if !overspeed => session.step_60fps(DockingClientInput {
-                        closure_pulse: 1,
-                        ..Default::default()
-                    }),
-                    Key::Char('f' | 'F') => session.step_60fps(DockingClientInput {
-                        closure_pulse: -1,
-                        ..Default::default()
-                    }),
-                    Key::Char('x' | 'X') => session.step_60fps(DockingClientInput {
-                        toggle_dampeners: true,
-                        ..Default::default()
-                    }),
-                    _ => {
-                        stepped = false;
-                    }
-                }
-                if stepped {
+                if let Some(input) = docking_input(key, session.pose.vz_mmps) {
+                    session.step_60fps(input);
                     self.last_sent = None;
                     if session.clamped()
                         && self.docking_submitted_session.as_deref()
@@ -2459,15 +2457,14 @@ impl PixelView {
                 }
             }
             // Wave BX / LO: Evade Break (180° + max speed) and Ambush / Assault stance presets.
-            Key::Char('K') if !motion_blocked && !self.ground_evade_cmds.is_empty() => {
-                self.orders.extend(self.ground_evade_cmds.iter().cloned());
+            Key::Char('K') if !motion_blocked => {
+                if let Some((deg, kph)) = self.ground_evade {
+                    self.helm.steer_to(deg * 1_000, now);
+                    self.throttle.set(kph, now);
+                }
             }
-            Key::Char('A') if !self.ground_ambush_cmds.is_empty() => {
-                self.orders.extend(self.ground_ambush_cmds.iter().cloned());
-            }
-            Key::Char('S') if !self.ground_assault_cmds.is_empty() => {
-                self.orders.extend(self.ground_assault_cmds.iter().cloned());
-            }
+            Key::Char('A') => self.order_stance(self.ground_ambush_cmds.clone(), now),
+            Key::Char('S') => self.order_stance(self.ground_assault_cmds.clone(), now),
             // The standing rules: guarded on wreck / power / armed state.
             Key::Char('l') if !self.ground_wrecked => {
                 if self.auto_lock_armed {
@@ -2589,6 +2586,25 @@ impl PixelView {
         KeyUse::Used
     }
 
+    /// Send a stance's orders, and have the gate, the pod and the throttle follow them: `f` and
+    /// `m` go on from there, and no speed step still waiting undoes the stop.
+    fn order_stance(&mut self, cmds: Vec<String>, now: Instant) {
+        for cmd in cmds {
+            match cmd.as_str() {
+                "SPEED 0" => {
+                    self.throttle.stop(now);
+                    continue;
+                }
+                "FIRE HOLD" => self.weapons_free = false,
+                "FIRE FREE" => self.weapons_free = true,
+                "EMCON off" => self.ecm = Some(false),
+                "EMCON on" => self.ecm = Some(true),
+                _ => {}
+            }
+            self.orders.push(cmd);
+        }
+    }
+
     /// The look's offset from the tank's heading, millidegrees in
     /// `-180_000..180_000`.
     #[must_use]
@@ -2621,7 +2637,11 @@ impl PixelView {
             && let Some(ref mut session) = self.docking_session
             && !session.clamped()
         {
-            session.step_60fps(mush_pixel::docking::DockingClientInput::default());
+            let held = self
+                .docking_held
+                .filter(|_| !self.space_snap.is_wrecked())
+                .and_then(|key| docking_input(key, session.pose.vz_mmps));
+            session.step_60fps(held.unwrap_or_default());
             self.last_sent = None;
             self.docking_pic.invalidate_placements();
             if session.clamped()
@@ -5267,31 +5287,27 @@ mod tests {
         assert_eq!(v.take_orders(), ["+helm/approach A"]);
     }
 
-    /// B-137: outside a bubble the feed's posture is a constant, so the cycle goes on from
-    /// what was last ordered, by the key or by a typed line; in one the feed is right.
+    /// B-137: the feed carries the ordered posture in a bubble and out of one, so the key
+    /// always goes on from it.
     #[test]
-    fn b137_the_emcon_key_cycles_outside_a_bubble() {
+    fn b137_the_emcon_key_cycles_from_the_feeds_posture() {
         let t0 = Instant::now();
         let mut v = PixelView::new();
         v.probe_sent(t0);
         v.graphics_reply(true);
         assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
-        let outside = serde_json::json!({ "hull_pct": 100, "emcon": "STD", "contacts": [] });
-        let press = |v: &mut PixelView, feed: &Value| {
-            v.observe_space(Some(feed), None);
+        for (held, next) in [
+            ("STD", "combat"),
+            ("COMBAT", "ghost"),
+            ("GHOST", "passive"),
+            ("GHOST", "passive"),
+            ("PASSIVE", "standard"),
+        ] {
+            let feed = serde_json::json!({ "hull_pct": 100, "emcon": held, "contacts": [] });
+            v.observe_space(Some(&feed), None);
             let _ = v.key(Key::Char('k'), t0);
-            v.take_orders()
-        };
-        assert_eq!(press(&mut v, &outside), ["+helm/emcon combat"]);
-        assert_eq!(press(&mut v, &outside), ["+helm/emcon ghost"]);
-        assert_eq!(press(&mut v, &outside), ["+helm/emcon passive"]);
-        v.note_order("+helm/emcon silent");
-        assert_eq!(press(&mut v, &outside), ["+helm/emcon passive"]);
-        let bubble = serde_json::json!({
-            "hull_pct": 100, "emcon": "COMBAT", "contacts": [],
-            "fire": { "lock_id": null, "mounts": [] }
-        });
-        assert_eq!(press(&mut v, &bubble), ["+helm/emcon ghost"]);
+            assert_eq!(v.take_orders(), [format!("+helm/emcon {next}")], "{held}");
+        }
     }
 
     /// B-146: the holo-tank and the replay have zooms of their own.
@@ -5438,5 +5454,131 @@ mod tests {
                 "BA is a wreck. Nothing was fired."
             ]
         );
+    }
+
+    /// B-364: the palette, the desks, the workshop, the quests and the help answer their keys
+    /// over every picture.
+    #[test]
+    fn every_picture_passes_the_global_keys() {
+        let t0 = Instant::now();
+        for kind in [
+            PictureKind::Replay,
+            PictureKind::Doll,
+            PictureKind::Chart,
+            PictureKind::Cockpit,
+            PictureKind::StationWalk,
+            PictureKind::SpaceCockpit,
+            PictureKind::Holotank,
+            PictureKind::Docking,
+        ] {
+            let mut v = PixelView::new();
+            v.probe_sent(t0);
+            v.graphics_reply(true);
+            assert!(v.toggle_for(kind, t0));
+            for key in [
+                Key::Ctrl('k'),
+                Key::Ctrl('b'),
+                Key::Ctrl('f'),
+                Key::F(10),
+                Key::F(11),
+                Key::F(12),
+                Key::Char('?'),
+                Key::PgUp,
+                Key::PgDn,
+            ] {
+                assert_eq!(v.key(key, t0), KeyUse::Passed, "{kind:?} {key:?}");
+            }
+        }
+    }
+
+    /// B-375: the evade break ends a turn in hand and a speed step still waiting, and `f` goes on
+    /// from what a stance ordered.
+    #[test]
+    fn evade_ends_the_turn_and_a_stance_moves_the_gate() {
+        let gap = super::super::helm::ORDER_GAP;
+        let frame = |free: bool| {
+            flying(move |c| {
+                c["heading_mdeg"] = 90_000.into();
+                c["heading_deg"] = 90.into();
+                c["max_speed_kph"] = 43.into();
+                c["weapons_free"] = free.into();
+            })
+        };
+        let (mut v, _, t0) = frame(true);
+        v.key(Key::Char('a'), t0);
+        v.key(Key::Char('w'), t0);
+        v.key(Key::Char('w'), t0);
+        let _ = v.take_orders();
+        let t1 = t0 + Duration::from_millis(100);
+        v.key(Key::Char('K'), t1);
+        assert_eq!(v.take_orders(), ["HEADING 270 QUIET", "SPEED 43 QUIET"]);
+        for n in 1..=4 {
+            v.tick(t1 + gap * n);
+        }
+        assert_eq!(
+            v.take_orders(),
+            Vec::<String>::new(),
+            "nothing steers it off"
+        );
+
+        let (mut v, _, t0) = frame(true);
+        v.key(Key::Char('w'), t0);
+        v.key(Key::Char('w'), t0);
+        let _ = v.take_orders();
+        v.key(Key::Char('A'), t0);
+        let ambush = v.take_orders();
+        assert!(ambush.contains(&"FIRE HOLD".to_string()), "{ambush:?}");
+        assert!(ambush.contains(&"SPEED 0 QUIET".to_string()), "{ambush:?}");
+        v.tick(t0 + gap);
+        v.key(Key::Char('f'), t0 + gap);
+        assert_eq!(v.take_orders(), ["FIRE FREE"]);
+
+        let (mut v, _, t0) = frame(false);
+        v.key(Key::Char('S'), t0);
+        let assault = v.take_orders();
+        assert!(assault.contains(&"FIRE FREE".to_string()), "{assault:?}");
+        v.key(Key::Char('f'), t0);
+        assert_eq!(v.take_orders(), ["FIRE HOLD"]);
+    }
+
+    /// B-376: a held `x` flips the dampeners once, and a held thrust key adds no frame of its
+    /// own: the clock thrusts on until the release, or until the chat line opens.
+    #[test]
+    fn a_held_docking_key_thrusts_on_the_clock_and_x_flips_once() {
+        let t0 = Instant::now();
+        let mut v = PixelView::new();
+        v.probe_sent(t0);
+        v.graphics_reply(true);
+        assert!(v.toggle_for(PictureKind::Docking, t0));
+        v.observe_docking(&serde_json::json!({
+            "session_id": "dock-42-1", "dy_mm": -420, "dz_mm": 2400, "dampeners": true,
+            "rcs_authority": { "trans_dv_mmps_per_frame": 32 }
+        }));
+        // The frames stepped, the vertical speed, and the dampeners.
+        let now = |v: &PixelView| {
+            let s = v.docking_session().expect("the session");
+            (s.frames_stepped(), s.pose.vy_mmps, s.dampeners_on)
+        };
+        v.key(Key::Char('x'), t0);
+        for _ in 0..3 {
+            v.key(Key::CharRepeat('x'), t0);
+        }
+        assert_eq!(now(&v), (1, 0, false));
+
+        v.key(Key::Char('w'), t0);
+        assert_eq!(now(&v), (2, 32, false), "the press thrusts at once");
+        v.key(Key::CharRepeat('w'), t0);
+        v.key(Key::CharRepeat('w'), t0);
+        assert_eq!(now(&v), (2, 32, false), "a repeat adds no frame");
+        v.tick(t0);
+        v.tick(t0);
+        assert_eq!(now(&v), (4, 96, false), "the clock thrusts on");
+        v.key(Key::CharRelease('w'), t0);
+        v.tick(t0);
+        assert_eq!(now(&v), (5, 96, false), "until the release");
+        v.key(Key::CharRepeat('w'), t0);
+        v.chat_opened(t0);
+        v.tick(t0);
+        assert_eq!(now(&v), (6, 96, false), "or the chat line");
     }
 }

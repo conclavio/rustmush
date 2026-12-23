@@ -68,6 +68,8 @@ struct MockHooks {
     released: Mutex<Vec<Admission>>,
     /// Every [`ClientCaps`] snapshot observed on connect or resize.
     caps_history: Mutex<Vec<mush_proto::ClientCaps>>,
+    /// The feeds the world publishes now.
+    panels: Mutex<Vec<String>>,
 }
 
 impl MockHooks {
@@ -140,6 +142,10 @@ fn backlog_reply(lines: serde_json::Value, more: bool, evicted: bool) -> OutputE
 }
 
 impl SshHooks for MockHooks {
+    fn manifest_panels(&self) -> Vec<String> {
+        self.panels.lock().unwrap().clone()
+    }
+
     fn begin_local_reply(&self, _conn: u64) -> BoxFuture<'_, mush_net_ssh::LocalReply> {
         let brackets = self.brackets.lock().unwrap().clone();
         Box::pin(async move { mush_net_ssh::LocalReply::with_guard(brackets, ()) })
@@ -1859,6 +1865,40 @@ async fn tui_entry_surfaces_the_primed_history_page() {
         .await;
 }
 
+/// B-421: a world that comes back from a restart with other feeds is asked for them at the next
+/// `@tui`, on the same connection.
+#[tokio::test]
+async fn tui_reopened_after_a_restart_asks_for_the_new_feeds() {
+    let hooks = Arc::new(MockHooks::default());
+    *hooks.panels.lock().unwrap() = vec!["comsys".to_owned()];
+    let (handle, mut term) = play_session("new-feeds", &hooks).await;
+    let asked = |feed: &str| {
+        let queries = hooks.queries.lock().unwrap();
+        queries.iter().any(|(_, name, _)| name == feed)
+    };
+
+    term.send_line("@tui").await;
+    wait_until("the first entry", STEP_TIMEOUT, || asked("comsys.state")).await;
+    term.send_bytes(b"\r").await;
+    term.send_line("@notui").await;
+    assert!(!asked("tacsim.quests"), "the first world has no quests");
+
+    *hooks.panels.lock().unwrap() = vec!["comsys".to_owned(), "tacsim.quests".to_owned()];
+    term.send_line("@tui").await;
+    wait_until("the new feed's query", STEP_TIMEOUT, || {
+        asked("tacsim.quests")
+    })
+    .await;
+
+    term.send_bytes(b"\r").await;
+    term.send_line("@notui").await;
+    term.send_line("QUIT").await;
+    term.expect_close().await;
+    let _ = handle
+        .disconnect(russh::Disconnect::ByApplication, "", "")
+        .await;
+}
+
 /// The transport verbs (`@tui`, `@history`, `+history`) are intercepted
 /// whatever input context the world has open — a mail body, a chargen
 /// answer, a draft edit — exactly as `@tui` has always been. Recorded as a
@@ -2900,18 +2940,9 @@ async fn an_authenticated_connection_that_opens_no_channel_is_cut() {
     let mut handle = russh::client::connect(config, addr, AcceptAll)
         .await
         .expect("connect");
-    // The mark is accepted after this connection and before it authenticates,
-    // so its deadline runs out after this one's first and before its second.
-    let mark = DeadlineMark::begin("no-channel-mark", GATE_DEADLINE).await;
+    // Nothing else goes between the two: this must be done inside the first deadline.
     let auth = handle.authenticate_none("play").await.expect("auth-none");
     assert!(auth.success(), "play is accepted with no auth");
-
-    // Past the first deadline, and short of the second: still open.
-    mark.passed().await;
-    assert!(
-        !handle.is_closed(),
-        "an authenticated connection must outlive the first deadline"
-    );
 
     wait_until(
         "the disconnect at the second deadline",
@@ -2921,7 +2952,7 @@ async fn an_authenticated_connection_that_opens_no_channel_is_cut() {
     .await;
     assert!(
         started.elapsed() >= GATE_DEADLINE * 2,
-        "cut before the second deadline, after {:?}",
+        "an authenticated connection must outlive the first deadline: cut after {:?}",
         started.elapsed()
     );
     wait_until("the slot's release", GATE_DEADLINE * 4, || {

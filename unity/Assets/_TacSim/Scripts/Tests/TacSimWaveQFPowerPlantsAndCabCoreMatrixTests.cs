@@ -8,7 +8,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave QF: Power Plant Works Production & Refit Economics Advisor + Armor/Walker Cab Endurance & Compute Core Spec Matrix.
+    /// Wave QF: Power Plant Works Production & Refit Economics Advisor.
     /// </summary>
     public sealed class TacSimWaveQFPowerPlantsAndCabCoreMatrixTests
     {
@@ -48,9 +48,10 @@ namespace TacSim.Tests
             var light = plants.Rows.Find(r => r.RecipeId == "plant_light");
             Assert.IsNotNull(light);
             Assert.AreEqual(44500L, light.BomCostMinor);
-            Assert.AreEqual(1500000L, light.BatchBuybackMinor);
-            Assert.AreEqual(1455500L, light.BatchNetProfitMinor);
-            Assert.AreEqual(24258L, light.ProfitPerWuMinor);
+            Assert.AreEqual(4, light.SellableQty); // the port buys 4 of the 5
+            Assert.AreEqual(1200000L, light.BatchBuybackMinor);
+            Assert.AreEqual(1155500L, light.BatchNetProfitMinor);
+            Assert.AreEqual(19258L, light.ProfitPerWuMinor);
 
             var hauler = plants.Rows.Find(r => r.RecipeId == "plant_hauler");
             Assert.IsNotNull(hauler);
@@ -61,28 +62,6 @@ namespace TacSim.Tests
             Assert.AreEqual("+works/quote plant_light", plants.QuoteTopPlantCommand);
             Assert.AreEqual("+works/quote plant_vehicle", plants.QuoteVehiclePlantCommand);
             Assert.AreEqual("+bay ship", plants.CheckBayCommand);
-        }
-
-        [Test]
-        public void CabAndCoreSpecMatrixAdvisor_EncodesCabLockerAndThreeCoreTiers()
-        {
-            var matrix = TacSimEconomyParsers.BuildCabAndCoreSpecMatrixAdvisor(BuildWaveQFTradeFixture());
-            Assert.AreEqual(7, matrix.ArmorCabHullCount);
-            Assert.AreEqual(2, matrix.WalkerCabHullCount);
-            Assert.AreEqual(120, matrix.CabLockerMassKg);
-            Assert.AreEqual(300, matrix.CabLockerVolumeL);
-            Assert.AreEqual(30, matrix.CabProvisionsEnduranceDays);
-            Assert.AreEqual(220, matrix.CabPayloadCeilingKg);
-            Assert.AreEqual(3, matrix.CoreTiers.Count);
-            Assert.AreEqual(1500, matrix.CoreTiers[0].OpsPerThink);
-            Assert.AreEqual(3000, matrix.CoreTiers[1].OpsPerThink);
-            Assert.AreEqual(250, matrix.CoreTiers[2].ThinkIntervalMs);
-            Assert.AreEqual(128, matrix.CoreTiers[2].MemoryKeys);
-            Assert.IsFalse(matrix.HardwareRaisesLicenseClass);
-            Assert.IsFalse(matrix.CoresIssueOrders);
-            Assert.AreEqual("+core", matrix.CheckCoreCommand);
-            Assert.AreEqual("+minds", matrix.CheckMindsCommand);
-            Assert.AreEqual("+bay ship", matrix.CheckBayCommand);
         }
 
         [Test]
@@ -103,32 +82,23 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(panels.LatestPowerPlantWorks);
                 Assert.AreEqual("works_plant_ready", panels.LatestPowerPlantWorks.Status);
-                Assert.IsNotNull(panels.LatestCabAndCoreMatrix);
-                Assert.AreEqual("core_matrix_ready", panels.LatestCabAndCoreMatrix.Status);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("power_plant_top", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("power_plant_vehicle", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("power_plant_bay", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("cab_core_shop", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("cab_core_minds", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("cab_core_bay", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+works/quote plant_light",
                         "+works/quote plant_vehicle",
-                        "+bay ship",
-                        "+core",
-                        "+minds",
                         "+bay ship"
                     },
                     emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestPowerPlantWorks);
-                Assert.IsNull(panels.LatestCabAndCoreMatrix);
             }
             finally
             {

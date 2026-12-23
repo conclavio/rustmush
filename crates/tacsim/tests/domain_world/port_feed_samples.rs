@@ -15,8 +15,6 @@
 //! is reached by commands.
 
 use super::*;
-use mush_faction::{EdgeKind, Faction, FactionEdge, FactionId, FactionMembership, FactionState};
-use mush_faction::{Stance, StanceRow, StanceSide, Visibility};
 use mush_propagation::{Envelope, EnvelopeState, PropagationStore};
 use serde_json::{Value, json};
 use tacsim::surface::claims::{BlockClaim, BlockKey, BlockTenure};
@@ -161,48 +159,18 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
         format!("+relay/policy luna_ceres/{captain}=throttled,operator.berth,an unpaid berth");
     let out = say(rig, GOD, &line);
     assert!(out.contains("policy recorded"), "{line}: {out}");
-    let state = rig
-        .tw
-        .world_mut()
-        .module_state_mut::<FactionState>()
-        .expect("factions");
-    let (guild, rival) = (FactionId(9_001), FactionId(9_002));
-    let mut row = Faction::new(guild, "Dock Guild");
-    row.charter = "The crews of the crater berths.".to_owned();
-    row.aliases.push(SmolStr::new("guild"));
-    let employer = state.factions.values().find(|f| f.name == "Freeport");
-    row.edges.push(FactionEdge {
-        kind: EdgeKind::ContractedTo,
-        to: employer.expect("a shipped faction").id,
-        visibility: Visibility::Public,
-        note: String::new(),
-    });
-    state.factions.insert(guild, row);
-    state
-        .factions
-        .insert(rival, Faction::new(rival, "Night Lines"));
-    state.members.insert(
-        (captain, guild),
-        FactionMembership {
-            character: captain,
-            faction: guild,
-            title: SmolStr::new("Agent"),
-            level: 2,
-            visibility: Visibility::Public,
-            since: 100,
-        },
-    );
-    let (from, to) = (StanceSide::Faction(guild), StanceSide::Faction(rival));
-    state.stances.insert(
-        (from, to),
-        StanceRow {
-            from,
-            to,
-            stance: Stance::Hostile,
-            declared_by: captain,
-            at: 500,
-        },
-    );
+    let member = format!("@faction/add Dock Guild={captain}/level:2/vis:public/title:Agent");
+    for line in [
+        "@faction/create Dock Guild",
+        "@faction/desc Dock Guild=The crews of the crater berths.",
+        "@faction/set Dock Guild=aliases:guild",
+        "@faction/edge Dock Guild=contracted/Freeport/vis:public",
+        member.as_str(),
+        "@faction/create Night Lines",
+        "@faction/stance Dock Guild=Night Lines/hostile",
+    ] {
+        rig.tw.exec_ok(GOD, line);
+    }
     let mate = pilot(rig, "Mate", 303);
     let sent = rig.tw.world().world_ic_now();
     let order = |id, from, to, text: &str| {
@@ -298,7 +266,7 @@ fn port_feed_samples_match_the_live_frames() {
     let held = |line: usize| json!([bill[line]["delivered"], bill[line]["shortfall"]]);
     assert_eq!([held(0), held(1)], [json!([5, 0]), json!([0, 1])], "{bill}");
     let _ = first(&industry, "/facilities/works/recipes");
-    assert!(industry["bay"].is_object(), "{industry}");
+    let _ = first(&industry, "/bay");
 
     for list in ["accounts", "obligations", "contracts", "market_history"] {
         let _ = first(&finance, &format!("/{list}"));

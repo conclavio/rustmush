@@ -226,8 +226,8 @@ pub use snapshot::EconomySnapshot;
 // observer delivers an organization's notices through.
 pub use notice::{
     MAX_NOTICE_BYTES, MAX_NOTICE_DELIVERIES_PER_SWEEP, MAX_NOTICE_HOLDERS, MAX_PENDING_NOTICES,
-    PendingNotice, acts_for, deliver_notice, deliver_notice_for, notice_key, principal_holders,
-    queue_notice,
+    PendingNotice, acts_for, acts_for_by_right, deliver_notice, deliver_notice_for, notice_key,
+    principal_holders, queue_notice,
 };
 
 // E4a — clocks, holds, obligations, contracts.
@@ -336,8 +336,8 @@ pub use api::{
     vault_key,
 };
 pub use commands::{
-    ASSET_PAGE_VISIT, may_view_account, may_view_asset, may_view_hold, may_view_obligation,
-    may_view_vault,
+    ASSET_PAGE_VISIT, may_view_account, may_view_account_by_right, may_view_asset, may_view_hold,
+    may_view_obligation, may_view_vault,
 };
 pub use obligation::{Arrears, PLAYER_OWED_MIN_GRACE};
 // E6a step 1 (E5b-D36/D37): the parsing and existence-hiding helpers a ruleset
@@ -358,3 +358,6 @@ pub use module::{
     CHECKPOINT_REVIEW_ENTRIES, CHECKPOINT_REVIEW_SECS, EconomyModule, EconomyScopeUse,
     EconomyStore, JOURNAL_LOG, MAX_WINDOW_ENTRIES, NS, WindowTail,
 };
+
+#[cfg(test)]
+mod help_figures;

@@ -79,8 +79,9 @@
   let buildKind = $state("shop");
   let buildWhere = $state("");
   let buildProse = $state("");
-  let buildFeedbackDraft = $state("");
-  let buildAnswerDrafts = $state<Record<number, string>>({});
+  // Each proposal keeps its own drafts: feedback by its id, an answer by its id and the question.
+  let buildFeedbackDrafts = $state<Record<string, string>>({});
+  let buildAnswerDrafts = $state<Record<string, string>>({});
   const twice = secondPress(() => app);
   const CLEAR_INTEL_NAMES = "clears your personal intel for good";
   const WITHDRAW_NAMES = "withdraws the proposal";
@@ -127,23 +128,23 @@
     if (!cmd) return;
     onCmd(cmd);
     buildProse = "";
-    setTimeout(() => app.tacsim.refreshWorldgenBuilder(), 350);
+    setTimeout(() => app.tacsim.refreshWorldgenBuilder(true), 350);
   }
 
   function submitBuildAnswer(proposalId: string, qNum: number): void {
-    const draft = buildAnswerDrafts[qNum] ?? "";
+    const draft = buildAnswerDrafts[`${proposalId}/${qNum}`] ?? "";
     const cmd = buildProposalAnswerCommand(proposalId, qNum, draft);
     if (!cmd) return;
     onCmd(cmd);
-    buildAnswerDrafts = { ...buildAnswerDrafts, [qNum]: "" };
+    buildAnswerDrafts[`${proposalId}/${qNum}`] = "";
     setTimeout(() => app.tacsim.inspectBuildProposal(proposalId), 350);
   }
 
   function submitBuildFeedback(proposalId: string): void {
-    const cmd = buildProposalFeedbackCommand(proposalId, buildFeedbackDraft);
+    const cmd = buildProposalFeedbackCommand(proposalId, buildFeedbackDrafts[proposalId] ?? "");
     if (!cmd) return;
     onCmd(cmd);
-    buildFeedbackDraft = "";
+    buildFeedbackDrafts[proposalId] = "";
     setTimeout(() => app.tacsim.inspectBuildProposal(proposalId), 350);
   }
 
@@ -151,7 +152,7 @@
     const cmd = buildProposalWithdrawCommand(proposalId);
     if (cmd && twice.press(cmd, WITHDRAW_NAMES)) {
       onCmd(cmd);
-      setTimeout(() => app.tacsim.refreshWorldgenBuilder(), 350);
+      setTimeout(() => app.tacsim.refreshWorldgenBuilder(true), 350);
     }
   }
 
@@ -159,13 +160,13 @@
     const ends = SCENE_ENDS[action];
     if (ends && !twice.press(buildTimestopCommand(action), ends)) return;
     onCmd(buildTimestopCommand(action));
-    setTimeout(() => app.tacsim.refreshSceneAndRecap(), 300);
+    setTimeout(() => app.tacsim.refreshSceneAndRecap(true), 300);
   }
 
   function handleClearIntel(): void {
     if (!twice.press(buildIntelClearCommand(), CLEAR_INTEL_NAMES)) return;
     onCmd(buildIntelClearCommand());
-    setTimeout(() => app.tacsim.refreshIntelLog(intelFilter), 300);
+    setTimeout(() => app.tacsim.refreshIntelLog(intelFilter, true), 300);
   }
 
   function pickPresentNpc(name: string): void {
@@ -192,7 +193,10 @@
     const cmd = buildPayFineCommand(fineId);
     const amount = fineAmounts.get(fineId);
     if (!amount) app.tacsim.refreshComplianceAndTickets(true);
-    else if (cmd && twice.press(cmd, `pays ${amount}`)) onCmd(cmd);
+    else if (cmd && twice.press(cmd, `pays ${amount}`)) {
+      onCmd(cmd);
+      setTimeout(() => app.tacsim.refreshComplianceAndTickets(true), 350);
+    }
   }
 
   function applyEndUser(confirm: boolean): void {
@@ -251,9 +255,25 @@
     app.tacsim.inspectWorldFaction(name);
   }
 
-  function acceptOpWork(offer: OperationWorkOffer): void {
+  /** What takes the work: the sale into a bid, or the job's own command with `go`. And its words. */
+  function opWorkAct(offer: OperationWorkOffer): [string | null, string] {
     const cmd = buildOperationAcceptCommand(offer, app.tacsim.trade.hullId);
+    return offer.kind === "bid"
+      ? [cmd, `sells all that you hold into the bid at ${offer.pay}`]
+      : [cmd && `${cmd} go`, `pays ${offer.pay}`];
+  }
+
+  function acceptOpWork(offer: OperationWorkOffer): void {
+    const preview = offer.kind === "bid" ? null : buildOperationAcceptCommand(offer, app.tacsim.trade.hullId);
+    const [go, names] = opWorkAct(offer);
+    // The first press on a haul or an escort shows the server's preview. A bid has none.
+    const cmd = twice.press(go, names) ? go : preview;
     if (cmd) onCmd(cmd);
+  }
+
+  function opWorkLabel(offer: OperationWorkOffer): string {
+    const act = offer.kind === "bid" ? "Sell All" : "Accept";
+    return twice.armed(...opWorkAct(offer)) ? `Confirm ${act}` : act;
   }
 
   function requestArchivePage(page: number): void {
@@ -622,7 +642,7 @@
                         class="wm-btn-accent"
                         onclick={() => acceptOpWork(offer)}
                       >
-                        {offer.kind === "bid" ? "Sell All" : "Accept"}
+                        {opWorkLabel(offer)}
                       </button>
                     </div>
                   {/each}
@@ -1041,7 +1061,7 @@
                 type="button"
                 class="wm-btn-ghost"
                 class:active={si.recapArchivePage === null}
-                onclick={() => app.tacsim.refreshSceneAndRecap()}
+                onclick={() => app.tacsim.refreshSceneAndRecap(true)}
               >
                 Current
               </button>
@@ -1102,7 +1122,7 @@
             class="wm-reply-bar"
             onsubmit={(e) => {
               e.preventDefault();
-              app.tacsim.refreshIntelLog(intelFilter);
+              app.tacsim.refreshIntelLog(intelFilter, true);
             }}
           >
             <input
@@ -1390,7 +1410,7 @@
                     const cmd = buildProposalGoCommand(sel.id);
                     if (cmd) {
                       onCmd(cmd);
-                      setTimeout(() => app.tacsim.refreshWorldgenBuilder(), 350);
+                      setTimeout(() => app.tacsim.refreshWorldgenBuilder(true), 350);
                     }
                   }}
                 >
@@ -1433,13 +1453,10 @@
                         maxlength="400"
                         placeholder={`Answer question #${q.number}...`}
                         aria-label={`Answer for proposal question ${q.number}`}
-                        value={buildAnswerDrafts[q.number] ?? ""}
-                        oninput={(e) => {
-                          buildAnswerDrafts = {
-                            ...buildAnswerDrafts,
-                            [q.number]: (e.currentTarget as HTMLInputElement).value,
-                          };
-                        }}
+                        bind:value={
+                          () => buildAnswerDrafts[`${sel.id}/${q.number}`] ?? "",
+                          (text) => (buildAnswerDrafts[`${sel.id}/${q.number}`] = text)
+                        }
                       />
                       <button type="submit" class="wm-btn-accent">Answer</button>
                     </form>
@@ -1471,12 +1488,14 @@
                 maxlength="400"
                 placeholder="Request layout or tone adjustments..."
                 aria-label="Site proposal feedback"
-                bind:value={buildFeedbackDraft}
+                bind:value={
+                  () => buildFeedbackDrafts[sel.id] ?? "", (text) => (buildFeedbackDrafts[sel.id] = text)
+                }
               />
               <button
                 type="submit"
                 class="wm-btn-ghost"
-                disabled={!buildFeedbackDraft.trim()}
+                disabled={!buildFeedbackDrafts[sel.id]?.trim()}
               >
                 Send Feedback
               </button>
@@ -1497,7 +1516,7 @@
               type="button"
               class="wm-btn-ghost"
               class:active={world.chronicleArchivePage === null}
-              onclick={() => app.tacsim.refreshWorldAffairs("chronicle")}
+              onclick={() => app.tacsim.refreshWorldAffairs("chronicle", true)}
             >
               Recent
             </button>

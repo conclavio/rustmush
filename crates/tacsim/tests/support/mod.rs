@@ -1406,6 +1406,31 @@ pub fn pull_feed(
     name: &'static str,
     args: serde_json::Value,
 ) -> serde_json::Value {
+    query(tw, actor, name, args).unwrap_or_else(|| panic!("{name} answers with a panel"))
+}
+
+/// `hull`'s block in the bay section of `actor`'s `port.industry` (B-489).
+pub fn bay_block(
+    tw: &mut TestWorld,
+    actor: mush_core::ObjId,
+    hull: mush_core::ObjId,
+    args: serde_json::Value,
+) -> Option<serde_json::Value> {
+    let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    let frame = pull_feed(tw, actor, feed, args);
+    let rows = frame["bay"]["rows"].as_array().expect("the bay");
+    rows.iter()
+        .find(|row| row["hull_id"] == hull.to_string())
+        .cloned()
+}
+
+/// [`pull_feed`], or `None` when the query is refused.
+pub fn query(
+    tw: &mut TestWorld,
+    actor: mush_core::ObjId,
+    name: &'static str,
+    args: serde_json::Value,
+) -> Option<serde_json::Value> {
     let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
     tw.engine_mut().step(
         mush_core::Inbound::Query {
@@ -1418,16 +1443,13 @@ pub fn pull_feed(
         &mut out,
         &mut fx,
     );
-    out.events()
-        .iter()
-        .find_map(|(_, event)| match event {
-            mush_proto::OutputEvent::Reply { event, .. } => match event.as_ref() {
-                mush_proto::OutputEvent::Panel { data, .. } => Some(data.clone()),
-                _ => None,
-            },
+    out.events().iter().find_map(|(_, event)| match event {
+        mush_proto::OutputEvent::Reply { event, .. } => match event.as_ref() {
+            mush_proto::OutputEvent::Panel { data, .. } => Some(data.clone()),
             _ => None,
-        })
-        .unwrap_or_else(|| panic!("{name} answers with a panel: {:?}", out.events()))
+        },
+        _ => None,
+    })
 }
 
 /// **Staff place `tv` `Direct` on `domain` at site cell `(x, y)`'s centre, facing south, and hand

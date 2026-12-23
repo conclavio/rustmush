@@ -419,6 +419,15 @@ pub fn provenance(w: &World, order: u64) -> Option<&HullProvenance> {
 /// or to an organization the pilot `acts_for`.
 #[must_use]
 pub fn titled_for(w: &World, obj: ObjId, pilot: ObjId) -> bool {
+    titled_by(w, obj, pilot, mush_economy::acts_for)
+}
+
+/// Who acts for an organization: `mush_economy::acts_for`, or `mush_economy::acts_for_by_right`,
+/// which leaves out what staff may do for being staff.
+pub(crate) type ActsFor = fn(&World, ObjId, &PrincipalId) -> bool;
+
+/// [`titled_for`], with `acts_for` for a title that an organization holds.
+pub(crate) fn titled_by(w: &World, obj: ObjId, pilot: ObjId, acts_for: ActsFor) -> bool {
     let Some(asset) = w
         .module_state::<EconomyStore>()
         .and_then(|economy| economy.snapshot().asset(obj))
@@ -430,7 +439,7 @@ pub fn titled_for(w: &World, obj: ObjId, pilot: ObjId) -> bool {
     }
     match &asset.title_owner {
         PrincipalId::Object(owner) => *owner == pilot,
-        owner @ PrincipalId::Organization(_) => mush_economy::acts_for(w, pilot, owner),
+        owner @ PrincipalId::Organization(_) => acts_for(w, pilot, owner),
         _ => false,
     }
 }

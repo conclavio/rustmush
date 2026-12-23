@@ -111,12 +111,12 @@ Ground a tank cannot enter stops it, and the cockpit says so once per stop —
 `Held: something is in the way.` for another unit, `Held: this is the edge of
 the arena.` at the boundary, and `Held: the slope ahead is too steep for the
 tank.` where the ground would take the tank but the bank onto it will not. That
-last one is the one to drive **round**: tracks stop at 45 per cent, legs at 70,
-and a slope too steep to climb is too steep to drop off, so a bank is never a
-one-way door. Another unit in your way does not stop you at once: the tank holds
-against it at the speed it had and goes on if the way clears; only when it has
-not cleared in two seconds does the tank stop and the line arrive. `STATUS`
-carries `HELD` until you order something that frees it.
+last one is the one to drive **round**: wheels stop at 25 per cent, tracks at
+45, legs at 70, and a slope too steep to climb is too steep to drop off, so a
+bank is never a one-way door. Another unit in your way does not stop you at
+once: the tank holds against it at the speed it had and goes on if the way
+clears; only when it has not cleared in two seconds does the tank stop and the
+line arrive. `STATUS` carries `HELD` until you order something that frees it.
 Deep water is impassable to a tracked tank; the proving ground has one ford, on
 the east-west road.
 
@@ -173,7 +173,10 @@ the designator `LOCK` takes, what the contact has been classified as, its true
 bearing and its bearing relative to your hull, a **range band**, its range
 rounded to 50 m, and how old the plot is. A contact is drawn **where it was last
 seen**, not where it is now, and the age is how stale that is. A teammate's
-sighting reaches you only while their own sensors still hold it.
+sighting reaches you only while their own sensors still hold it. It passes
+between teammates up to 300 m apart with a clear line between them, and it goes
+one step only: what a teammate passed to you, you do not pass on. A jamming pod
+near either of you shortens that link.
 
 The last two columns are what the engine knows about the shot: which way the
 contact was facing when it was last seen — front, side or rear — and, for a
@@ -220,7 +223,7 @@ that line is printed, so `LOCK BA` answers `No such contact.` until the contact
 has been told apart a second time; `LOCK X2` is what works meanwhile.
 
 If something is jamming your sight, `STATUS` says so on a line of its own —
-`receiver degraded: 15 of 40 through cover, 60% reach` — and your panel says it
+`receiver degraded: 15 of 40 through cover, 15% reach` — and your panel says it
 once on the way in and once on the way out. It is your own machine's reading:
 nothing tells you who is jamming you or from where.
 
@@ -366,6 +369,26 @@ your weapons is refused saying which: ``FIRE m`` answers
 where you fired it, so once it is away you may move; a miss on a contact you no
 longer hold reads `Miss.` and no more, in the cockpit and in your debrief.
 
+**Cover, and what stops a round.** `FIRE` is not refused because something
+stands in the way: the round and the cycle are spent, and you read `Miss on BA:
+the line was blocked.` or `Miss on BA: the target is behind cover.` A hill, a
+wall or a wreck stops a round and hides what is behind it. Rubble, rock and
+woods give half cover to a machine standing in them: half its width is left to
+hit, and the chance you are shown counts that. A round also misses a target that
+has moved more than a cell (10 m) or so since you fired.
+
+**What lowers the chance.** Your own speed widens the shot, so stop to fire if
+you can. So does the target's speed across your line of fire; one driving
+straight at you or away adds nothing. Range and the face it shows you count too,
+a laser loses some of its aim to woods it crosses, and a higher gunnery rating
+takes some of the scatter back. The chance on `WEAPONSTATUS` counts all of it.
+
+**What a round takes off.** The 105 mm cannon 120, a missile 350, the 30 mm
+autocannon 20 (three rounds a pull), the coaxial machine gun 3 (ten a pull) and
+the laser 120, of which it spends only a fifth on armor. What the armor does not
+stop goes on into the section. `STATUS` prints your own armor and internals to
+set these against.
+
 You are told what your round did and nothing more: `Hit on BA: turret.`, `Miss
 on BA: the target moved.`, `BA's turret is destroyed.`, `BA destroyed.` The
 **section** is all of it: what the round did to that section, and what the
@@ -393,6 +416,29 @@ is nothing new to say about it.
 
 Lose one track and the tank is slowed and will not turn that way; lose both and
 it neither drives nor turns, and the second line ends `the tank cannot move`.
+
+**A section takes something with it when it goes.** A turret takes the guns
+mounted in it. On a line tank, an escort and a scout car the core sits in the
+turret and goes too: the mind drops to the ROM and you keep one armed rule. The
+heavy carries its core in the hull, so losing the turret costs that core one
+class. A walker's arm takes the gun it carries, and its head takes the whole
+machine.
+
+**A round that gets inside can spoil a part.** When a round gets through the
+armor and leaves the section standing, one time in twenty it jams a part there,
+and one time in ten it damages one. No line names the part:
+
+  gun       jammed: it leaves `WEAPONSTATUS` and keeps its rounds; damaged: it
+            fires as before
+  sight     jammed: it finds nothing and cannot lock; damaged: it sees half as
+            far
+  plant     jammed: the power goes off, and `STARTUP` answers `Your plant will
+            not start.`; damaged: half the heat ceiling and half the cooling
+  pod, filter   off either way
+  core      one class down either way
+
+A jam lasts the match. In the world a tender clears it (`help field`), or a bay
+does: `+bay/order <hull>=unjam` (`help bay`).
 
 ## Arming a weapon
 
@@ -441,6 +487,9 @@ Every fire rule keeps at least the match's Compact floor (normally 10%). An odds
 term below that floor is refused. Rules do not bypass the ordinary shot checks.
 
 **Slots and precedence.** The core's slots are shared across all three actions.
+The core's class sets how many there are: one with no core, two at Class I, four at
+Class II and six at Class III. If the core loses a class in the fight, the rules in
+the slots past the new number are cleared.
 `MIND RULES [slot]` reads their complete terms. An unnumbered command replaces
 its own shorthand slot; `MIND RULE <slot> <rule>` explicitly installs or replaces
 one slot, allowing several rules for the same weapon. Replacing or removing a
@@ -467,7 +516,8 @@ each; a weapon that cannot fire says why and the rest go on. On the picture `f`
 flips the switch and `g` fires the volley.
 
 `hit within`, `hostiles >=` and `order =` require a thinking mind and are refused
-from the pilot's dormant mind. Authoring those think rules comes with mindcraft.
+from the pilot's dormant mind. `help mindcraft-reference` says how a mind of your
+own uses them.
 
 ## Commanding the machines
 
@@ -846,6 +896,7 @@ While the picture is showing (the bottom line names the keys):
                  otherwise F1 opens `ORDER ALL `, F2–F6 `ORDER 2 ` to `ORDER 6 `.
                  Enter sends it, Esc drops it
   p              the text cockpit, and back
+  PgUp, PgDn     scroll the comms, and back to the newest line
   Enter          open the chat line
 
 The digits, `"` `:` `;` `\` `/` `?`, Ctrl-K and Esc do what they do on every screen

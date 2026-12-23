@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TacsimPortStore } from "./tacsim.svelte";
+import { classifyPendingParserFamilies, TacsimPortStore, type PendingSysParserFamily } from "./tacsim.svelte";
 import { parseMarketHistoryLines } from "../tacsim/economy";
 
 type Call = [string, Record<string, unknown> | undefined];
@@ -30,6 +30,44 @@ function storeWithCalls(): { store: TacsimPortStore; calls: Call[] } {
   });
   return { store, calls };
 }
+
+describe("further market pages (B-475)", () => {
+  const { store, calls } = storeWithCalls();
+  const page = (venue: string, next: number | null, ...ids: number[]) =>
+    store.observePortTrade({
+      enabled: true,
+      venue,
+      next_after: next,
+      listings: ids.map((id) => ({ id, side: id % 2 ? "ask" : "bid", good: "metals", available_qty: 5, unit_price_minor: 100 })),
+    });
+  const listed = () => [...store.trade.asks, ...store.trade.bids].map((r) => r.listingId).sort((a, b) => b - a);
+  const loadMore = () => {
+    store.requestPortTrade(store.trade.nextAfterId!);
+    return calls.at(-1)![1]!["after"];
+  };
+
+  it("keeps page 1 when the reply to a refresh lands before page 2, or page 2 is answered twice", () => {
+    page("ceres", 30, 51, 40, 30);
+    expect([loadMore(), loadMore()]).toEqual([30, 30]);
+    store.requestPortTrade();
+    page("ceres", 30, 61, 40, 30);
+    expect(listed()).toEqual([61, 40, 30]);
+    page("ceres", 21, 25, 21);
+    expect(listed()).toEqual([61, 40, 30, 25, 21]);
+    // A third press lands between the two answers to the first ones.
+    expect(loadMore()).toBe(21);
+    page("ceres", 21, 25, 21);
+    page("ceres", null, 11, 10);
+    expect(listed()).toEqual([61, 40, 30, 25, 21, 11, 10]);
+
+    page("ceres", 30, 61, 40, 30);
+    expect(listed()).toEqual([61, 40, 30]);
+    // Another port's list is no further page, although its ids are lower.
+    page("stickney", null, 9, 8);
+    page("stickney", null, 8);
+    expect(listed()).toEqual([8]);
+  });
+});
 
 const GOODS_JSON = readFileSync(
   resolve(__dirname, "../../../../crates/tacsim/content/market/goods.json"),
@@ -114,5 +152,68 @@ describe("+market/history capture (48e L8, clients:G5)", () => {
     const metals = parseMarketHistoryLines(store.marketHistoryLines);
     expect(metals.goodLabel).toBe("Metals");
     expect(metals.rowsNewestFirst.map((r) => r.askText)).toEqual(["210.00 cr"]);
+  });
+});
+
+describe("the desk that a reply feeds", () => {
+  // Every parser family with the verbs that print its lines. A new family does not compile without a row.
+  const VERBS: Record<PendingSysParserFamily, string[]> = {
+    marketHistory: ["+market/history volatiles"],
+    marketDepth: ["+market/depth volatiles"],
+    jobBoard: ["+market/jobs", "+sortie/crew"],
+    industry: ["+works", "+works/order", "+yard", "+yard/order"],
+    debts: ["+debts", "+debts/pay 1"],
+    sailingOrders: ["+ship", "+ship/orders", "+ship/order", "+ship/plan ceres", "+ship/hold"],
+    coopStatement: ["+coop", "+coop/statement"],
+    activeRoster: ["+sortie/contract", "+passage", "+passage/accept 1"],
+    activeContracts: ["+haul", "+escort", "+survey", "+salvage", "+salvage/jobs"],
+    salvageDesk: ["+salvage", "+salvage/forsale"],
+    treasuryDesk: ["@account", "@econ/pay", "@hold", "@obligation", "@contract"],
+    fleetCustody: ["@asset", "@vault", "@unitgrant/list"],
+    facilityWorkOrders: ["@facility", "@wo"],
+    extractionDesk: ["@deposit", "@survey", "@claim", "@extract", "@license"],
+    wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1", "+ship/mind", "+bay"],
+    autonomyAndCaptives: ["+ship", "+ship/posture", "+ship/captives", "@station/handoff", "+tv"],
+    corridorAtlas: ["@corridor", "@tacsim/time", "@tacsim/pack", "+market/sell"],
+    mindMarket: ["+minds", "+minds/mine", "@mind/publish"],
+    sortiePlanning: ["+sortie/plan", "@station/show", "+stations"],
+    journeyWorkshop: ["@journey", "@mind", "@mind/show 1"],
+    recoveryAndContacts: ["@recovery", "+contacts", "+order/report", "@prop/envelopes"],
+    campaignForcesOps: ["@formation", "@force", "@op"],
+    personalMarket: ["+market/mine", "+market/quote 1", "+market/orders"],
+    inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
+    marketDirectory: ["+market/show 1", "+market/vendors"],
+    bayReport: ["+bay", "+bay/order #1=all"],
+    coreDesk: ["+core", "+core/offers", "+enduser", "+enduser/show", "+enduser/apply"],
+    accountStanding: ["+credit", "+license", "+license/buy", "+standing"],
+    sortieBoard: ["+sortie", "+sortie/crew"],
+    pilotCondition: ["+sortie/condition", "+sortie/extract"],
+    miningClaims: ["+mine", "+claim/list", "+registry"],
+    orbitalAssay: ["+mine/status"],
+    worldAffairs: ["+factions", "+standing", "+clocks", "+territory", "+operation", "+chronicle"],
+    squadAndLog: ["+party", "+law", "+hull/box", "+notes", "+note/del 1"],
+    quartersAndRelay: ["+home", "+guest", "+stations", "+focus", "+relay"],
+    complianceAndTickets: ["+record", "+jobs", "+job/show 1", "+request", "+enduser", "+enduser/apply"],
+    travelSeatsOrders: ["+travel", "+stakeout", "+intercept", "+seat", "+orders", "+order", "+crewcall"],
+    sceneAndNpcIntel: ["+scene", "+recap", "+intel", "+npc", "+timestop"],
+    relayFoundryAndMuster: ["+relaypair", "+relayfleet", "+muster"],
+    fieldAndRigs: ["+field", "+tv", "+tv/1"],
+    worldgenBuilder: ["+build"],
+    simHistory: ["sim history"],
+  };
+
+  it("is reached from each of its own verbs (B-125)", () => {
+    for (const [family, verbs] of Object.entries(VERBS))
+      for (const verb of verbs) expect(classifyPendingParserFamilies(verb), verb).toContain(family);
+  });
+
+  it("offers to confirm the end-user registration once the server shows its fee (B-125)", () => {
+    const { store } = storeWithCalls();
+    store.recordOutboundCommand("+enduser/apply");
+    store.observeSys(
+      "The Registry registers you as a Class III end user for 2500.00cr, once. To register, type: +enduser/apply go",
+    );
+    expect(store.complianceAndTickets.endUserPreviewArmed).toBe(true);
+    expect(store.coreDeskLines).toHaveLength(1);
   });
 });

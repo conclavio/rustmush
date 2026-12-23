@@ -49,7 +49,7 @@ Key dependencies (versions verified Aug 2026 where noted):
 tokio = { version = "1", features = ["full"] }
 russh = "0.63"            # verified: v0.63.1, Aug 2026, active
 axum = { version = "0.8", features = ["ws"] }   # verified: 0.8.x current stable
-tower-http = { version = "0.6", features = ["fs", "trace", "compression-gzip"] }   # 2026-12-21: the feature is on, but no compression layer is mounted
+tower-http = { version = "0.6", features = ["fs", "trace", "compression-gzip"] }   # 2026-12-22: mounted on the web client's files only
 tower_governor = "0.8"    # verified: 0.8.0, GCRA rate limiting for tower/axum
 rust-embed = "8"          # verified: maintained
 argon2 = "0.5"
@@ -158,7 +158,7 @@ Opinion: keep the structured surface *tiny*. A MUSH is command-driven; the web U
 pub struct SheetUpdate { pub module: SmolStr /* "wod" | "tactics" */, pub data: serde_json::Value }
 ```
 
-The connectivity layer never interprets these; the web client lazy-loads a panel component per module id, and the ANSI renderer calls back into the module's registered `fn render_text(&Value, &ClientCaps) -> RichText`. This is the module boundary for connectivity: **modules ship (a) a text renderer registered with `ansi`, and (b) a Svelte panel component keyed by module id.** Tactical windows in TacSim become `MapUpdate { module: "tactics", data: {cells: [...]} }` with a canvas-based panel — no protocol change (square cells, doc 14 D-14-4). *(Note, 2026-12-21: the web client loads nothing on demand. Every panel, the Content Studio included, is in the one application script; only `three` and CodeMirror are split out, and they load with it.)*
+The connectivity layer never interprets these; the web client lazy-loads a panel component per module id, and the ANSI renderer calls back into the module's registered `fn render_text(&Value, &ClientCaps) -> RichText`. This is the module boundary for connectivity: **modules ship (a) a text renderer registered with `ansi`, and (b) a Svelte panel component keyed by module id.** Tactical windows in TacSim become `MapUpdate { module: "tactics", data: {cells: [...]} }` with a canvas-based panel — no protocol change (square cells, doc 14 D-14-4). *(Note, 2026-12-22: the web client loads the studios, the windows over the scene and the mind workshop on demand (doc 53 unit CL.15). The other panels are in the one application script.)*
 
 ---
 

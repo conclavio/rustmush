@@ -737,6 +737,8 @@ pub struct AskRow {
     pub good_name: String,
     pub vendor_name: String,
     pub quantity: i64,
+    /// The server sells this lot only whole (`is_exact_lot`).
+    pub sold_whole: bool,
     pub unit_price_minor: i64,
     pub unit_mass_kg: i64,
     pub unit_vol_dm3: i64,
@@ -1131,7 +1133,8 @@ pub struct PortWalkState {
     asks: Vec<AskRow>,
     bids: Vec<BidRow>,
     trade_next_after: Option<u64>,
-    awaiting_trade_page: bool,
+    /// The listing id the last further page was asked after. Such a page holds only lower ids.
+    trade_page_asked: Option<u64>,
     cargo_lots: Vec<CargoLotRow>,
     own_quotes: Vec<OwnQuoteRow>,
     pending_quote: Option<PendingQuote>,
@@ -1274,7 +1277,7 @@ impl PortWalkState {
             asks: Vec::new(),
             bids: Vec::new(),
             trade_next_after: None,
-            awaiting_trade_page: false,
+            trade_page_asked: None,
             cargo_lots: Vec::new(),
             own_quotes: Vec::new(),
             pending_quote: None,
@@ -1605,7 +1608,6 @@ impl PortWalkState {
             .is_none_or(|at| now.saturating_duration_since(at) >= Duration::from_secs(3));
         if has_trade && trade_due {
             self.trade_asked_at = Some(now);
-            self.awaiting_trade_page = false;
             out.push((PORT_TRADE_FEED.to_string(), json!({})));
         }
     }
@@ -2190,20 +2192,15 @@ impl PortWalkState {
         need.venue_hint_label()
     }
 
-    /// Returns `Some(true)` once Step 6 post-mine target ore is stowed in ship cargo,
-    /// `Some(false)` when mining finished but 0t target ore is stowed yet (`[RECOVER RIG FIRST]`),
-    /// or `None` if stowage is not loaded or Step 6 post-mine is not active.
+    /// [`QuestSurfaceMiningStatus::ore_stowed`] for the hold, `None` while stowage is not loaded.
     #[must_use]
     pub fn quest_mining_ore_stowed(&self) -> Option<bool> {
         if !self.stowage_loaded {
             return None;
         }
         let qm = self.quest_mining_status.as_ref()?;
-        if !qm.mine_done {
-            return None;
-        }
         let telemetry = self.quest_stowage_telemetry()?;
-        Some(telemetry.commodity_qty(&qm.target_ore_slug) >= 1)
+        qm.ore_stowed(telemetry.commodity_qty(&qm.target_ore_slug))
     }
 
     /// Returns true when the pilot is already docked or ashore at the active quest's corridor
@@ -3577,6 +3574,7 @@ impl PortWalkState {
             return queries;
         };
         let mut visual_changed = false;
+        let venue_before = self.current_venue.clone();
 
         if let Some(cr) = obj
             .get("balance_minor")
@@ -4012,8 +4010,18 @@ impl PortWalkState {
 
         // Live `port.trade.listings[]` (`client_sync.rs:1280-1292`; 48e L8, clients:G3)
         if let Some(listings_arr) = obj.get("listings").and_then(Value::as_array) {
-            let append = std::mem::take(&mut self.awaiting_trade_page);
-            if !append {
+            if self.current_venue != venue_before {
+                self.trade_page_asked = None;
+            }
+            // A refresh may be answered between the ask for a further page and that page: it
+            // begins at the newest listing, so it is told by its ids and replaces the list.
+            let further_page = self.trade_page_asked.is_some_and(|after| {
+                listings_arr
+                    .iter()
+                    .filter_map(|l| l.get("id").or_else(|| l.get("listing_id"))?.as_u64())
+                    .all(|id| id < after)
+            });
+            if !further_page {
                 self.asks.clear();
                 self.bids.clear();
             }
@@ -4075,6 +4083,7 @@ impl PortWalkState {
                         good_name: gname,
                         vendor_name,
                         quantity: qty,
+                        sold_whole: item.get("is_exact_lot").and_then(Value::as_bool) == Some(true),
                         unit_price_minor: price,
                         unit_mass_kg: mass_kg,
                         unit_vol_dm3: vol_dm3,
@@ -4118,6 +4127,7 @@ impl PortWalkState {
                         good_name: gname,
                         vendor_name: String::new(),
                         quantity: qty,
+                        sold_whole: false,
                         unit_price_minor: price,
                         unit_mass_kg: mass_kg,
                         unit_vol_dm3: vol_dm3,
@@ -4248,7 +4258,6 @@ impl PortWalkState {
                         matched.quote_id, matched.quantity
                     ));
                     self.pending_orders.push(accept);
-                    self.awaiting_trade_page = false;
                     queries.push((PORT_TRADE_FEED.to_string(), json!({})));
                 } else {
                     self.push_drawer_log(format!(
@@ -4263,6 +4272,11 @@ impl PortWalkState {
         }
 
         self.sort_trade_listings_for_quest();
+        // A shorter list keeps the cursor on its last row, where it is drawn.
+        if self.drawer == Some(PortDrawerKind::Trade) {
+            let last = self.trade_row_count().saturating_sub(1);
+            self.cursor_row = self.cursor_row.min(last);
+        }
         // Wave D: Diff consecutive `port.trade` snapshots for live delta notifications.
         if self.stowage_loaded {
             let curr_snap = super::trade_desk::TradeDeltaSnapshot {
@@ -5817,16 +5831,8 @@ impl PortWalkState {
             ));
         }
         let step_suffix = self.quest_step_badge.as_str();
-        let needs_rig_recovery = self.quest_mining_status.as_ref().is_some_and(|qm| {
-            qm.mine_done
-                && self.stowage_loaded
-                && self.hold_commodity_quantity(&qm.target_ore_slug) == 0
-        });
-        let ore_hold_ready = self.quest_mining_status.as_ref().is_some_and(|qm| {
-            qm.mine_done
-                && self.stowage_loaded
-                && self.hold_commodity_quantity(&qm.target_ore_slug) > 0
-        });
+        let needs_rig_recovery = self.quest_mining_ore_stowed() == Some(false);
+        let ore_hold_ready = self.quest_mining_ore_stowed() == Some(true);
         if let Some(hop) = self.next_quest_hop() {
             let hop_word = if hop.hops == 1 { "hop" } else { "hops" };
             top.push_str(&format!(
@@ -5870,9 +5876,9 @@ impl PortWalkState {
                 None
             };
             let hold_state_tag = if qm.mine_done {
-                match ore_qty {
-                    Some(q) if q > 0 => "[ORE HOLD READY]",
-                    Some(_) => "[RECOVER RIG FIRST]",
+                match self.quest_mining_ore_stowed() {
+                    Some(true) => "[ORE HOLD READY]",
+                    Some(false) => "[RECOVER RIG FIRST]",
                     None => "[QUEST]",
                 }
             } else if docked_restock.is_some() {
@@ -5882,7 +5888,7 @@ impl PortWalkState {
             } else {
                 "[QUEST]"
             };
-            let rig_cmd = if qm.mine_done && ore_hold_ready {
+            let rig_cmd = if qm.mine_done && (ore_hold_ready || !qm.recover_rig) {
                 "+tv/bay out"
             } else if qm.mine_done {
                 "+tv/1 recover go"
@@ -6023,7 +6029,7 @@ impl PortWalkState {
         frame: &mut Frame<'_>,
         area: Rect,
         utf8: bool,
-        comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+        comms: &dyn Fn(Rect),
     ) {
         if area.height < 2 {
             return;
@@ -6149,6 +6155,14 @@ impl PortWalkState {
         let Some(kind) = self.drawer else {
             return out;
         };
+        // Letting go of a key, or holding it, is no press: it neither cancels nor confirms.
+        if matches!(
+            key,
+            Key::Release(_) | Key::CharRelease(_) | Key::CharRepeat(_)
+        ) {
+            out.redraw = false;
+            return out;
+        }
 
         // Free-text hull name editing inside Co-op drawer
         if kind == PortDrawerKind::Coop && self.editing_hull_name {
@@ -6179,7 +6193,8 @@ impl PortWalkState {
         // Clear any pending drawer confirmation arm unless the user presses the confirming key.
         let keep_arm = matches!(
             (kind, &key),
-            (PortDrawerKind::Sailing, Key::Char('x' | 'u')) | (PortDrawerKind::Trade, Key::Enter)
+            (PortDrawerKind::Sailing, Key::Char('x' | 'u'))
+                | (PortDrawerKind::Trade, Key::Enter | Key::Char('b' | 'B'))
         );
         if !keep_arm {
             self.armed_drawer_action = None;
@@ -6216,18 +6231,7 @@ impl PortWalkState {
 
         match kind {
             PortDrawerKind::Trade => {
-                let row_count = match self.trade_subtab {
-                    0 => self.asks.len(),
-                    1 => self.bids.len(),
-                    2 => {
-                        if self.locker_pane_right {
-                            self.locker.as_ref().map_or(0, |l| l.items.len())
-                        } else {
-                            self.filtered_hold_items().len()
-                        }
-                    }
-                    _ => self.current_arbitrage_opps().len(),
-                };
+                let row_count = self.trade_row_count();
                 match key {
                     Key::Left | Key::Right | Key::Char('h' | 'l') => {
                         if self.trade_subtab == 2 {
@@ -6351,12 +6355,13 @@ impl PortWalkState {
                     }
                     Key::Char('r') => {
                         self.trade_asked_at = None;
-                        self.awaiting_trade_page = false;
                         self.ensure_queries(manifest_panels, &mut out.queries, now);
                     }
                     Key::Char('>' | 'p') => {
                         if let Some(after) = self.trade_next_after {
-                            self.awaiting_trade_page = true;
+                            // The highest cursor asked for: every further page lies below it, one
+                            // answered again after a later ask included.
+                            self.trade_page_asked = self.trade_page_asked.max(Some(after));
                             out.queries
                                 .push((PORT_TRADE_FEED.to_string(), json!({ "after": after })));
                             self.push_drawer_log(format!(
@@ -6389,7 +6394,7 @@ impl PortWalkState {
                         } else if self.trade_subtab == 2 {
                             self.execute_locker_transfer(&mut out);
                         } else {
-                            self.execute_arbitrage_loop(&mut out);
+                            self.execute_arbitrage_buy(&mut out);
                         }
                     }
                     _ => {}
@@ -6942,6 +6947,17 @@ impl PortWalkState {
         out
     }
 
+    /// The rows of the Trade drawer's open list.
+    fn trade_row_count(&self) -> usize {
+        match self.trade_subtab {
+            0 => self.asks.len(),
+            1 => self.bids.len(),
+            2 if self.locker_pane_right => self.locker.as_ref().map_or(0, |l| l.items.len()),
+            2 => self.filtered_hold_items().len(),
+            _ => self.current_arbitrage_opps().len(),
+        }
+    }
+
     fn execute_trade_buy(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
         let Some(ask) = self.asks.get(self.cursor_row).cloned() else {
             return;
@@ -6967,7 +6983,16 @@ impl PortWalkState {
                 ));
                 return;
             }
+            if ask.sold_whole && max_fit < ask.quantity {
+                self.push_drawer_log(format!(
+                    "[BUY] #{} is sold whole: {} x {}. You can fit or afford {max_fit}.",
+                    ask.listing_id, ask.quantity, ask.good_name
+                ));
+                return;
+            }
             max_fit
+        } else if ask.sold_whole {
+            ask.quantity
         } else {
             preset.min(ask.quantity)
         };
@@ -6978,6 +7003,20 @@ impl PortWalkState {
             self.push_drawer_log("[BUY] Quote total overflow; purchase halted.".to_string());
             return;
         };
+        // The whole lot is not the quantity the player set: show the total and ask (Q-53-7).
+        if ask.sold_whole && preset != 0 && preset != want_qty {
+            let arm_key = format!("lot:{}:{authorized_total_minor}", ask.listing_id);
+            if self.armed_drawer_action.take().as_deref() != Some(arm_key.as_str()) {
+                self.armed_drawer_action = Some(arm_key);
+                self.push_drawer_log(format!(
+                    "[Confirm] #{} is sold whole: {want_qty} x {} for {}. Press the key again to buy it (any other key cancels).",
+                    ask.listing_id,
+                    ask.good_name,
+                    format_credits(authorized_total_minor)
+                ));
+                return;
+            }
+        }
         let prior_quote_ids = self.own_quotes.iter().map(|q| q.quote_id.clone()).collect();
         self.pending_quote = Some(PendingQuote {
             listing_id: ask.listing_id,
@@ -6990,7 +7029,6 @@ impl PortWalkState {
         // Canonical server syntax (`mush-market/src/commands.rs:700-711`): `+market/quote <id>=<qty>` (`C-20`).
         out.commands
             .push(format!("+market/quote {}={want_qty}", ask.listing_id));
-        self.awaiting_trade_page = false;
         out.queries.push((PORT_TRADE_FEED.to_string(), json!({})));
         self.push_drawer_log(format!(
             "[QUOTE] Requesting {want_qty} x {} @ {}...",
@@ -7035,7 +7073,6 @@ impl PortWalkState {
         // Canonical server syntax (`mush-market/src/commands.rs:889-910`): `+market/sell <id>=<qty>` (`C-20`).
         out.commands
             .push(format!("+market/sell {}={sell_qty}", bid.listing_id));
-        self.awaiting_trade_page = false;
         out.queries.push((PORT_TRADE_FEED.to_string(), json!({})));
         self.push_drawer_log(format!(
             "[SELL] Selling {sell_qty} x {} into bid #{}...",
@@ -7099,9 +7136,9 @@ impl PortWalkState {
                 return;
             };
             let move_qty = if preset == 0 {
-                item.qty
+                item.movable_qty
             } else {
-                preset.min(item.qty)
+                preset.min(item.movable_qty)
             };
             (
                 self.hold_vault_id,
@@ -7115,9 +7152,9 @@ impl PortWalkState {
                 return;
             };
             let move_qty = if preset == 0 {
-                item.qty
+                item.movable_qty
             } else {
-                preset.min(item.qty)
+                preset.min(item.movable_qty)
             };
             (
                 locker.vault_id,
@@ -7127,6 +7164,13 @@ impl PortWalkState {
                 false,
             )
         };
+        if qty <= 0 && !locked {
+            self.push_drawer_log(
+                "[Locker] Parts and sealed lots stay where they are: only loose goods move."
+                    .to_string(),
+            );
+            return;
+        }
         match super::trade_desk::build_vault_transfer_command(from_v, to_v, &good, qty, locked) {
             Ok(cmd) => {
                 self.push_drawer_log(format!("> {cmd}"));
@@ -7139,7 +7183,7 @@ impl PortWalkState {
         }
     }
 
-    fn execute_arbitrage_loop(&mut self, out: &mut WalkKeyOutcome) {
+    fn execute_arbitrage_buy(&mut self, out: &mut WalkKeyOutcome) {
         let opps = self.current_arbitrage_opps();
         let Some(opp) = opps.get(self.cursor_row) else {
             return;
@@ -7867,11 +7911,12 @@ impl PortWalkState {
                     }
                 }
                 "bay" => {
-                    let ore_stowed = self.quest_mining_ore_stowed() == Some(true);
                     let mut bay_exit_promoted = false;
                     if let Some(qm) = &self.quest_mining_status {
                         let docked_pre_mine = !qm.mine_done && self.is_docked_at_station_port();
-                        let (lbl, cmd, y_m) = if qm.mine_done && ore_stowed {
+                        let (lbl, cmd, y_m) = if qm.mine_done
+                            && (!qm.recover_rig || self.quest_mining_ore_stowed() == Some(true))
+                        {
                             bay_exit_promoted = true;
                             (
                                 "[Q] Return to Cargo Hold (+tv/bay out)",
@@ -8594,16 +8639,8 @@ impl PortWalkState {
                         self.cursor_row.saturating_add(1).min(self.bids.len()),
                         self.bids.len()
                     ),
-                    2 => {
-                        let n = if self.locker_pane_right {
-                            self.locker.as_ref().map_or(0, |l| l.items.len())
-                        } else {
-                            self.filtered_hold_items().len()
-                        };
-                        format!("{}/{}", self.cursor_row.saturating_add(1).min(n), n)
-                    }
                     _ => {
-                        let n = self.current_arbitrage_opps().len();
+                        let n = self.trade_row_count();
                         format!("{}/{}", self.cursor_row.saturating_add(1).min(n), n)
                     }
                 };
@@ -8815,7 +8852,13 @@ impl PortWalkState {
                                     self.stowage_loaded.then(|| self.max_fit_for_ask(ask));
                                 let want_q = {
                                     let p = self.active_trade_qty_setting();
-                                    if p == 0 { 1 } else { p }
+                                    if ask.sold_whole {
+                                        ask.quantity
+                                    } else if p == 0 {
+                                        1
+                                    } else {
+                                        p
+                                    }
                                 };
                                 let aff = super::trade_desk::evaluate_ask_affordability(
                                     ask.unit_price_minor,
@@ -8875,8 +8918,9 @@ impl PortWalkState {
                                 } else {
                                     Style::default().fg(Color::Gray)
                                 };
+                                let whole_tag = if ask.sold_whole { "sold whole " } else { "" };
                                 let row = format!(
-                                    "{mark}{qtag}#{:<4} {:<16} {:>5} {:>10} {fit_text}{owned_tag}",
+                                    "{mark}{qtag}#{:<4} {:<16} {:>5} {:>10} {whole_tag}{fit_text}{owned_tag}",
                                     ask.listing_id,
                                     truncate_str(&ask.good_name, 16),
                                     ask.quantity,
@@ -8930,14 +8974,17 @@ impl PortWalkState {
                                     };
                                     base.max(1)
                                 };
+                                let held_item = self.stowage_detail_for_good(&bid.good_id);
                                 let pl = super::trade_desk::evaluate_bid_profit_loss(
                                     bid.unit_price_minor,
                                     sell_preview_qty,
-                                    self.stowage_detail_for_good(&bid.good_id),
+                                    held_item,
                                 );
-                                let pl_suffix = pl
-                                    .as_ref()
-                                    .map_or_else(String::new, |p| format!(" [{}]", p.badge_text));
+                                let pl_suffix = match (&pl, held_item) {
+                                    (Some(p), _) => format!(" [{}]", p.badge_text),
+                                    (None, Some(_)) => " [Cost unknown]".to_string(),
+                                    (None, None) => String::new(),
+                                };
                                 let dim_by_filter = match self.trade_filter {
                                     super::trade_desk::TradeFilterKind::All => false,
                                     super::trade_desk::TradeFilterKind::InHold => held_qty <= 0,
@@ -9042,10 +9089,12 @@ impl PortWalkState {
                                 if let Some((item, is_sup)) = items.get(idx) {
                                     let sel = idx == cur;
                                     let mark = if sel { "> " } else { "  " };
-                                    let cost = item
-                                        .avg_cost_text
-                                        .as_deref()
-                                        .map_or_else(String::new, |t| format!(" avg:{t}"));
+                                    let cost = match (item.unit_cost_minor(), &item.avg_cost_text) {
+                                        (None, _) => " cost unknown".to_string(),
+                                        (Some(0), _) => " mined".to_string(),
+                                        (Some(_), Some(t)) => format!(" avg:{t}"),
+                                        (Some(_), None) => String::new(),
+                                    };
                                     let tag = if *is_sup { "[Sup] " } else { "" };
                                     let st = if sel {
                                         Style::default()
@@ -9105,12 +9154,12 @@ impl PortWalkState {
                         )));
                     }
                 } else {
-                    // Wave G & I: Daily Bulletin Arbitrage Planner + 1-Click Sailing Loop
+                    // Wave G & I: Daily Bulletin Arbitrage Planner
                     let age = self.bulletins.as_ref().map_or(0, |b| b.age_ic_hours);
                     lines.push(Line::from(Span::styled(
                         truncate_str(
                             &format!(
-                                "Daily Bulletin Arbitrage ({age}h old) — Enter: queue 1-click buy/depart/sell loop"
+                                "Daily Bulletin Arbitrage ({age}h old) — Enter: queue the buy order"
                             ),
                             inner_w,
                         ),
@@ -11061,7 +11110,7 @@ fn draw_titled_col(frame: &mut Frame<'_>, area: Rect, title: &str, lines: Vec<Li
     );
 }
 
-fn draw_comms_col(frame: &mut Frame<'_>, area: Rect, comms: &dyn Fn(usize) -> Vec<Line<'static>>) {
+fn draw_comms_col(frame: &mut Frame<'_>, area: Rect, comms: &dyn Fn(Rect)) {
     let block = Block::default()
         .borders(Borders::TOP)
         .border_style(Style::default().fg(Color::DarkGray))
@@ -11073,12 +11122,7 @@ fn draw_comms_col(frame: &mut Frame<'_>, area: Rect, comms: &dyn Fn(usize) -> Ve
         ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let rows = comms(usize::from(inner.width));
-    let skip = rows.len().saturating_sub(usize::from(inner.height));
-    frame.render_widget(
-        Paragraph::new(rows.into_iter().skip(skip).collect::<Vec<_>>()),
-        inner,
-    );
+    comms(inner);
 }
 
 /// Canonical goods metadata matching `crates/tacsim/content/market/goods.json` (`SSH-H-02`).
@@ -13868,6 +13912,7 @@ mod tests {
             scan_done: true,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         let (bay_top, _) = st.hud_lines("kitty");
         assert!(
@@ -13885,6 +13930,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
         let (bay_done_top, _) = st.hud_lines("kitty");
         assert!(
@@ -14350,6 +14396,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
 
         // 1. Standing right in Rosalind's Exchange Hall ashore -> routes to Berth Gallery (Board Ship)
@@ -14390,6 +14437,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
         let lift_off = st.next_quest_hop().expect("expected Bridge lift-off route");
         assert_eq!(lift_off.next_room_entry, "bridge");
@@ -14705,6 +14753,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         term.draw(|f| st.draw_drawer_box(f, f.area(), true))
             .expect("draw jobs drawer mining");
@@ -14896,6 +14945,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries, now);
         assert_eq!(CORRIDORS[st.corridor_idx].0, "commons");
@@ -15063,6 +15113,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         assert_eq!(
             st.interactables[0].label,
@@ -15138,6 +15189,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
 
         let mut bay_amb = std::collections::BTreeMap::new();
@@ -15486,6 +15538,7 @@ mod tests {
                 unit: "d".into(),
                 stowage: "stow.provisions".into(),
                 qty: 12,
+                movable_qty: 9,
                 ..Default::default()
             });
         st.locker = Some(crate::tui::trade_desk::LockerState {
@@ -15499,6 +15552,15 @@ mod tests {
         // Owned hull: moving provisions from Ship Hold -> Port Locker emits @inv/move.
         let out = st.handle_drawer_key(Key::Enter, &[], Instant::now());
         assert_eq!(out.commands, vec!["@inv/move 41/provisions:5=77"]);
+
+        // Review 53a B-223: a move takes the loose units only, and none of a part or a sealed lot.
+        st.supply_details[0].movable_qty = 3;
+        let some = st.handle_drawer_key(Key::Enter, &[], Instant::now());
+        assert_eq!(some.commands, vec!["@inv/move 41/provisions:3=77"]);
+        st.supply_details[0].movable_qty = 0;
+        let none = st.handle_drawer_key(Key::Enter, &[], Instant::now());
+        assert!(none.commands.is_empty());
+        assert!(st.drawer_log.iter().any(|l| l.contains("sealed lots")));
 
         // Chartered hull: hold-to-locker transfer refuses cleanly.
         st.hold_charter_locked = true;
@@ -15700,6 +15762,7 @@ mod tests {
             good_name: "Provisions".into(),
             vendor_name: "Co-op Chandlery".into(),
             quantity: 40,
+            sold_whole: false,
             unit_price_minor: 500,
             unit_mass_kg: 10,
             unit_vol_dm3: 10,
@@ -15733,6 +15796,7 @@ mod tests {
             good_name: "Propellant".into(),
             vendor_name: "Exchange Hall".into(),
             quantity: 50,
+            sold_whole: false,
             unit_price_minor: 800,
             unit_mass_kg: 1000,
             unit_vol_dm3: 1000,
@@ -15827,6 +15891,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
 
         // 1. Mined ore still in rig hopper (hold 0t) -> [RECOVER RIG FIRST]
@@ -15998,6 +16063,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
 
         // 1. Landed at Freeport Commons with 0t carbon_ore stowed -> LightRed [RECOVER RIG FIRST] + v emits +tv/1 recover go
@@ -16087,6 +16153,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
         if !st.ship_rooms.iter().any(|r| r.entry_id == "bay") {
             st.ship_rooms.push(RoomGeom {
@@ -16226,7 +16293,7 @@ mod tests {
 
         let backend = ratatui::backend::TestBackend::new(140, 14);
         let mut term = ratatui::Terminal::new(backend).expect("terminal");
-        term.draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| Vec::new()))
+        term.draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| {}))
             .expect("draw bottom panel");
         let buf = term.backend().buffer();
         let rendered: String = (0..buf.area.height)
@@ -16262,6 +16329,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
 
         // 1. Post-mine with 0t ore stowed while on bridge -> [RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)] [Step 6/7]
@@ -16349,6 +16417,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
@@ -16439,7 +16508,7 @@ mod tests {
             let backend = TestBackend::new(140, 12);
             let mut terminal = Terminal::new(backend).expect("terminal");
             terminal
-                .draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| Vec::new()))
+                .draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| {}))
                 .expect("render bottom panel");
             terminal.backend().buffer().clone()
         };
@@ -16462,6 +16531,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
         st.observe_port_trade(
             &json!({
@@ -16659,6 +16729,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
 
         // 1. Step 6 post-mine with 0t ore stowed -> Vehicle Bay HUD suppresses premature Return:,
@@ -16796,6 +16867,7 @@ mod tests {
             good_name: "Metals".into(),
             vendor_name: "Freeport".into(),
             quantity: 20,
+            sold_whole: false,
             unit_price_minor: 2000,
             unit_mass_kg: 1000,
             unit_vol_dm3: 500,
@@ -16828,6 +16900,7 @@ mod tests {
             good_name: "Voyage Provisions".into(),
             vendor_name: "Ceres Co-op".into(),
             quantity: 50,
+            sold_whole: false,
             unit_price_minor: 1000,
             unit_mass_kg: 4,
             unit_vol_dm3: 4,
@@ -16959,6 +17032,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         st.observe_quest_step_badge("[Step 6/7]".into());
         st.observe_port_trade(
@@ -17079,6 +17153,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         st.observe_quest_step_badge("[Step 6/7]".into());
         st.observe_port_trade(
@@ -18497,8 +18572,8 @@ mod tests {
                 "market_bulletins": {
                     "by_good": {
                         "metals": [
-                            { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_ask_minor": 18000, "ask_qty": 25, "is_current_port": true },
-                            { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 26000, "bid_qty": 20, "is_current_port": false }
+                            { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_ask_minor": 18000, "best_ask_qty": 25, "is_current_port": true },
+                            { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 26000, "best_bid_qty": 20, "is_current_port": false }
                         ]
                     }
                 },
@@ -18580,6 +18655,189 @@ mod tests {
             st.handle_key(Key::Char('e'), false, false, &[], now)
                 .commands
                 .is_empty()
+        );
+    }
+
+    fn press(st: &mut PortWalkState, key: Key) -> WalkKeyOutcome {
+        st.handle_key(key, false, false, &[], Instant::now())
+    }
+
+    fn drawn_drawer(st: &PortWalkState) -> String {
+        let backend = ratatui::backend::TestBackend::new(120, 34);
+        let mut term = ratatui::Terminal::new(backend).expect("terminal");
+        term.draw(|f| st.draw_modal_overlay(f, f.area(), true))
+            .expect("draw");
+        let buf = term.backend().buffer();
+        (0..buf.area.height)
+            .map(|y| {
+                let row = (0..buf.area.width).map(|x| buf[(x, y)].symbol());
+                row.collect::<String>() + "\n"
+            })
+            .collect()
+    }
+
+    /// The real frame with only its 7.62 mm listing, sold whole at 40 units for 25.00 cr each.
+    fn whole_lot_frame() -> Value {
+        let mut frame = trade_fixture();
+        let rows = frame["listings"].as_array().expect("listings");
+        let mut lot = rows
+            .iter()
+            .find(|r| r["good"] == "ammo_ball_762")
+            .expect("the lot")
+            .clone();
+        lot["is_exact_lot"] = true.into();
+        lot["available_qty"] = 40.into();
+        frame["listings"] = json!([lot]);
+        frame
+    }
+
+    /// B-473: a lot that the server sells only whole is quoted whole. When that is more than the
+    /// player set, the first press shows the total and asks; letting go of its key does not cancel.
+    #[test]
+    fn a_lot_sold_whole_is_quoted_whole_and_asks_first() {
+        let mut st = PortWalkState::new();
+        let now = Instant::now();
+        let _ = st.observe_port_trade(&whole_lot_frame(), now);
+        st.open_trade_subtab(0, &[], &mut Vec::new(), now);
+        assert!(drawn_drawer(&st).contains("sold whole"));
+
+        for key in [Key::Enter, Key::Char('b')] {
+            assert!(press(&mut st, key).commands.is_empty(), "{key:?} asks");
+            let asked = st.drawer_log.back().expect("the question");
+            assert!(asked.contains("sold whole: 40 x"), "{asked}");
+            assert!(asked.contains("1000.00 cr"), "{asked}");
+            let _ = press(&mut st, Key::Char('v'));
+            assert!(
+                press(&mut st, key).commands.is_empty(),
+                "another key cancels"
+            );
+            let _ = press(&mut st, Key::CharRelease('b'));
+            assert_eq!(press(&mut st, key).commands, ["+market/quote 68=40"]);
+        }
+
+        // Max Fit takes all of it or nothing.
+        let _ = press(&mut st, Key::Char('m'));
+        let bought = press(&mut st, Key::Enter);
+        assert_eq!(bought.commands, ["+market/quote 68=40"]);
+        let mut poor = whole_lot_frame();
+        poor["balance_minor"] = 25_000.into();
+        let _ = st.observe_port_trade(&poor, now);
+        assert!(press(&mut st, Key::Enter).commands.is_empty());
+        let said = st.drawer_log.back().expect("the reason");
+        assert!(said.contains("afford 10"), "{said}");
+    }
+
+    /// B-475: a refresh that lands between the ask for the next page and that page replaces the
+    /// list, and the page still goes under it. The server pages from the newest id down.
+    #[test]
+    fn a_refresh_in_flight_does_not_lose_the_first_page() {
+        let page = |venue: &str, ids: &[i64], next: Option<i64>| {
+            let mut frame = trade_fixture();
+            let row = first_listing(&frame, "ask").clone();
+            frame["venue"] = venue.into();
+            frame["listings"] = ids
+                .iter()
+                .map(|id| {
+                    let mut row = row.clone();
+                    row["id"] = (*id).into();
+                    row
+                })
+                .collect();
+            frame["next_after"] = next.into();
+            frame
+        };
+        let ids =
+            |st: &PortWalkState| -> Vec<i64> { st.asks.iter().map(|a| a.listing_id).collect() };
+        let mut st = PortWalkState::new();
+        let now = Instant::now();
+        let _ = st.observe_port_trade(&page("ceres", &[73, 71], Some(71)), now);
+        st.open_trade_subtab(0, &[], &mut Vec::new(), now);
+        for _ in 0..2 {
+            let out = press(&mut st, Key::Char('>'));
+            assert_eq!(
+                out.queries,
+                [(PORT_TRADE_FEED.to_string(), json!({ "after": 71 }))]
+            );
+        }
+        let _ = st.observe_port_trade(&page("ceres", &[74, 73, 71], Some(71)), now);
+        assert_eq!(ids(&st), [74, 73, 71], "the refresh");
+        // Both presses are answered.
+        for _ in 0..2 {
+            let _ = st.observe_port_trade(&page("ceres", &[66, 64], None), now);
+            assert_eq!(ids(&st), [74, 73, 71, 66, 64]);
+        }
+        let _ = st.observe_port_trade(&page("stickney", &[12, 11], None), now);
+        assert_eq!(ids(&st), [12, 11], "another port's list is no further page");
+
+        // The third press lands between the two answers to the first ones.
+        let mut st = PortWalkState::new();
+        let _ = st.observe_port_trade(&page("ceres", &[73, 71], Some(71)), now);
+        st.open_trade_subtab(0, &[], &mut Vec::new(), now);
+        let second = page("ceres", &[66, 64], Some(64));
+        let ask = |st: &mut PortWalkState| press(st, Key::Char('>')).queries[0].1["after"].clone();
+        assert_eq!((ask(&mut st), ask(&mut st)), (71.into(), 71.into()));
+        let _ = st.observe_port_trade(&second, now);
+        assert_eq!(ask(&mut st), 64);
+        let _ = st.observe_port_trade(&second, now);
+        assert_eq!(ids(&st), [73, 71, 66, 64], "the same page again");
+        let _ = st.observe_port_trade(&page("ceres", &[60, 58], None), now);
+        assert_eq!(ids(&st), [73, 71, 66, 64, 60, 58]);
+    }
+
+    /// B-373 and B-371: a frame with a shorter list leaves the cursor on the row that is drawn as
+    /// picked, so Enter acts on it; and the arbitrage pane promises only what Enter does.
+    #[test]
+    fn a_shorter_list_keeps_the_picked_row() {
+        let frame = |goods: &[&str]| {
+            let mut frame = trade_fixture();
+            let hold = &mut frame["ship"]["stowage"];
+            hold["charter_locked"] = false.into();
+            let item = hold["items"][0].clone();
+            let rows = goods.iter().map(|good| {
+                let mut item = item.clone();
+                item["good"] = (*good).into();
+                item
+            });
+            hold["items"] = rows.collect();
+            frame["locker"]["open"] = true.into();
+            frame["locker"]["vault_id"] = 77.into();
+            let quotes = json!([
+                { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport",
+                  "best_ask_minor": 18_000, "best_ask_qty": 25, "is_current_port": true },
+                { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards",
+                  "best_bid_minor": 26_000, "best_bid_qty": 20, "is_current_port": false }
+            ]);
+            let by_good: serde_json::Map<String, Value> = goods
+                .iter()
+                .map(|good| ((*good).to_string(), quotes.clone()))
+                .collect();
+            frame["market_bulletins"]["by_good"] = by_good.into();
+            frame
+        };
+        let now = Instant::now();
+        let shorten = |tab: usize| {
+            let mut st = PortWalkState::new();
+            let _ = st.observe_port_trade(&frame(&["metals", "volatiles"]), now);
+            st.open_trade_subtab(tab, &[], &mut Vec::new(), now);
+            let _ = press(&mut st, Key::Down);
+            assert_eq!(st.cursor_row, 1);
+            let _ = st.observe_port_trade(&frame(&["metals"]), now);
+            st
+        };
+        let mut hold = shorten(2);
+        assert_eq!(
+            press(&mut hold, Key::Enter).commands,
+            ["@inv/move 167/metals:3=77"]
+        );
+
+        let mut arbitrage = shorten(3);
+        let text = drawn_drawer(&arbitrage);
+        assert!(text.contains("Enter: queue the buy order"), "{text}");
+        assert!(!text.contains("loop"), "{text}");
+        let _ = press(&mut arbitrage, Key::Enter);
+        assert_eq!(
+            press(&mut arbitrage, Key::Enter).commands,
+            ["+ship/order buy metals 5 short=hold"]
         );
     }
 }

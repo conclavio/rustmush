@@ -33,7 +33,7 @@ namespace TacSim.Tests
                     ""volume_l"": 8400,
                     ""volume_limit_l"": 40000,
                     ""items"": [
-                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 6, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""unit_volume_l"": 1400 }
+                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 6, ""movable_qty"": 6, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""unit_volume_l"": 1400 }
                     ]
                 },
                 ""market_bulletins"": {
@@ -41,15 +41,15 @@ namespace TacSim.Tests
                     ""cadence"": ""daily"",
                     ""by_good"": {
                         ""industrial_parts"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 50000, ""ask_qty"": 40, ""best_bid_minor"": 46000, ""bid_qty"": 20 },
-                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 64000, ""ask_qty"": 10, ""best_bid_minor"": 60000, ""bid_qty"": 20 }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 50000, ""best_ask_qty"": 40, ""best_bid_minor"": 46000, ""best_bid_qty"": 20 },
+                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 64000, ""best_ask_qty"": 10, ""best_bid_minor"": 60000, ""best_bid_qty"": 20 }
                         ],
                         ""metal_ore"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 3000, ""ask_qty"": 100, ""best_bid_minor"": 2800, ""bid_qty"": 80 },
-                            { ""port_id"": ""luna"", ""port_name"": ""Luna"", ""best_ask_minor"": 4500, ""ask_qty"": 50, ""best_bid_minor"": 4200, ""bid_qty"": 50 }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 3000, ""best_ask_qty"": 100, ""best_bid_minor"": 2800, ""best_bid_qty"": 80 },
+                            { ""port_id"": ""luna"", ""port_name"": ""Luna"", ""best_ask_minor"": 4500, ""best_ask_qty"": 50, ""best_bid_minor"": 4200, ""best_bid_qty"": 50 }
                         ],
                         ""carbon_feedstock"": [
-                            { ""port_id"": ""deimos"", ""port_name"": ""Deimos"", ""best_ask_minor"": 22000, ""ask_qty"": 15, ""best_bid_minor"": 20000, ""bid_qty"": 15 }
+                            { ""port_id"": ""deimos"", ""port_name"": ""Deimos"", ""best_ask_minor"": 22000, ""best_ask_qty"": 15, ""best_bid_minor"": 20000, ""best_bid_qty"": 15 }
                         ]
                     }
                 },
@@ -82,7 +82,7 @@ namespace TacSim.Tests
         private static readonly string[] BayDamageLines =
         {
             "Phoenix (#77) stands in a workshop.",
-            "Condition: damaged.",
+            "Condition: operational.",
             "hull  damaged  60/100",
             "Her bale after it: 0 kg of alloys and 500 kg of fittings left."
         };

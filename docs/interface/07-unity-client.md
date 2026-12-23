@@ -62,6 +62,9 @@ in `Scripts/Runtime/UI`.
 The trade terminal (`TacSimEconomyPanels`) opens from a desk in the station or from the palette. Its
 tabs are the exchange, price history, jobs, industry and the sailing plan.
 
+**The palette can also send what you type.** The row `Send as typed` is always in sight. It is the
+first row, and so the one that Enter runs, when no entry holds your words.
+
 **Some letter keys are taken while you are at the controls**, so their windows do not open on them:
 - at the helm in space, G, O and J;
 - in the arena, G, M, N and L;
@@ -102,18 +105,40 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
 - **To get the files out**, submit the workspace to the
   [content pull request service](../ops.md#content-pull-requests). With no token, the window copies the
   whole bundle to the clipboard instead. There is no download button.
+- **Both lists on the left scroll** and hold every row. The box above a list keeps the rows that contain
+  what you type.
+- **`New Wizard` opens a small form** for the wizard of the open tab. Give a name. The slug, which names
+  the file and the ids, is made from the name if you leave it blank. A slug that is taken is refused. The
+  Corridor tab can also make a region, and Components an arena or a mind: `Kind` changes between them.
+  The other values are fixed, and you change them in the draft. The Workspace tab has no wizard.
+- **`Check & Sign` on a pack without edits** checks it and stages nothing. The exception is a pack that
+  was published live and never merged. Its live text differs from the repository's, so it is staged.
+- **`Check & Sign All`** on the Workspace tab signs every staged file. It repeats until the packs that
+  require each other are all signed, or one is refused.
+- **To take one file out**, select it on the Workspace tab. `Revert File` puts the baseline text back,
+  and Undo brings the edits back until you open another file. `Unstage File` drops the file for good.
+  Both ask for a second press. A file that is back at its baseline leaves the workspace by itself. The
+  files that a check staged only because they require this one leave with it. One that you also edited
+  stays, and must be signed again.
+- **`3D`** shows a preview at the lower left on the Stations and Units tabs. It goes off when you open
+  another tab, close the studio or lose the session.
+- **`Form View`** (`Form` on the Corridor tab) hides the graph or the map, and `Graph View` or
+  `Map View` brings it back.
+- **The Looks tab** has buttons to paint, fill and pick a glyph, and a swatch for each glyph of the
+  legend. `Erase` clears cells.
+- **A picket's doctrine pins** are compared with the staged scripts, and `Heal` puts the right digest in.
+  A pin whose script is not staged reads "digest not checked".
 
 **What it lacks today.** The code for these exists in the `*Model.cs` files, but no control in the window
 reaches it:
-- Heal All, the full repair tools for one kind of pack, and the release reports;
+- Heal All, the mend for a quest pack, and the release reports;
 - the pack cloner and the global search;
-- the quest, cast, arena, region and mind wizards (the corridor and encounter wizards are off on both
-  clients, because the server refuses what they make);
+- the sprite editor of a look, and the tools that shift, flip or resize its doll or change its legend;
+- the workspace snapshot and the batch rebalance;
+- the switch that keeps the old text of a live pack as a `-vN` copy, and clearing the whole workspace;
 - the check against the repository before a pull request.
 
-`New Wizard` asks nothing. It makes a draft with fixed values for the open tab: a unit, a look, a
-component, a storefront on the corridor tab, or a station. On the NPC, quest and workspace tabs it also
-makes a station. Long lists stop at 48 rows.
+The corridor and encounter wizards are off on both clients, because the server refuses what they make.
 
 Most `*Model.cs` files are hand-written copies of a module in `web/src/lib/content`, named in the file's
 header. A change to one needs the same change in the other.
@@ -145,7 +170,7 @@ dotnet test unity/CI~/TacSim.CI.csproj --configuration Release
 
 This needs the .NET 8 SDK and not Unity. It compiles the runtime, editor and test scripts as three
 assemblies, as Unity does. Each one sees only what its own `.asmdef` names. The engine is a set of
-hand-written stand-ins under `unity/CI~/Stubs`. Then it runs 1,917 tests.
+hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 2,100 tests.
 
 What ties the client to the server:
 - **Recorded frames.** Rust tests write some of the server's frames to fixture files, and fail when the
@@ -155,8 +180,9 @@ What ties the client to the server:
 
 What ties it to the web client: `crates/tacsim/tests/support/studio_twin_parity.json` and
 `web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. Both tests lay
-`web/src/lib/fixtures/studio_gun_parity.json` over the first file: its answers for the gun tools
-replace the older ones. No Rust code reads them, so both clients can be wrong together.
+`studio_gun_parity.json`, `studio_unit_parity.json` and then `studio_healer_parity.json`, from the same
+folder, over the first file: their answers for the gun tools, the unit and hull tools, the audits and the
+healers replace the older ones. No Rust code reads them, so both clients can be wrong together.
 
 The studio's gun tools read their figures from a copy of the shipped gun, ammunition, space mount and
 unit packs, in `TacSimShippedGunPacks.cs`. After a change to those packs, run

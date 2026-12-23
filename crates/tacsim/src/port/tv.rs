@@ -211,6 +211,9 @@ pub const REPOSSESSED_LEFT: &str = "Occator repossessed {mark} where it lies on 
 pub const RETURN_PREVIEW_PAST_REPAIR: &str = "You hand {mark} back to Occator; it is past repair, so Occator rebuilds it before it is leased again and keeps all of your {deposit} deposit. To sign it, type: +tv/{n} lease return go";
 /// The return of a rig past repair (GC.9): `{mark}`, `{deposit}`.
 pub const RETURNED_PAST_REPAIR: &str = "You hand {mark} back across Occator's counter; it is past repair, so Occator rebuilds it before it is leased again and keeps all of your {deposit} deposit.";
+/// **The wear a returned rig is not charged for** (doc 41 cut RS.5, Q-41-12): the hull's
+/// structural points over this, a tenth.
+pub const WEAR_FREE_DIVISOR: u64 = 10;
 /// The section word for a component installed at unit level (GC.9's breakdown).
 pub const UNIT_FITTINGS: &str = "fittings";
 /// The settle's re-debit: `{fee}`, `{mark}`, `{terms}`, `{days}`.
@@ -3925,7 +3928,7 @@ pub fn restoration_charge(
         .chain(&quote.sections_to_reconstruct)
         .map(missing)
         .sum();
-    let allowance = (hull_points / 10)
+    let allowance = (hull_points / WEAR_FREE_DIVISOR)
         .min(quoted_points)
         .saturating_mul(per_point)
         .min(sum);

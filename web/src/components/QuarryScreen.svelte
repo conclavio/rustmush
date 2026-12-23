@@ -19,6 +19,7 @@
     groundPrintRows,
     icNow,
     isSiteRigAway,
+    isValidSurfacePlanAddress,
     matchGroundSiteClaim,
     parseGroundPassage,
     pickBestSurfaceReading,
@@ -87,6 +88,7 @@
     if (!questMining.scanDone) return { label: "Scan Site", verb: "scan go" };
     if (!questMining.soundDone) return { label: "Sound Pocket", verb: "sound go" };
     if (!questMining.mineDone) return { label: "Mine Ore", verb: "mine go" };
+    if (!questMining.recoverRig) return null;
     return { label: "Recover Rig", verb: "recover go" };
   });
 
@@ -292,7 +294,8 @@
 
   const questMiningHoldState = $derived.by((): "stowed" | "recover" | null => {
     if (!questMining?.mineDone || questMiningHoldQty === null) return null;
-    return questMiningHoldQty > 0 ? "stowed" : "recover";
+    if (questMiningHoldQty > 0) return "stowed";
+    return questMining.recoverRig ? "recover" : null;
   });
 
   const questReturnPreflight = $derived(
@@ -891,6 +894,12 @@
       ? block.site.toLowerCase().replace(/\s+/g, "_")
       : groundBlock?.sites[0]?.venue ?? "commons",
   );
+  // A plan is for one rig at one site.
+  const planFor = $derived(`${q.selectedRig ?? 1} ${activeRegistrySiteSlug}`);
+  $effect(() => {
+    void planFor;
+    queuedPlanTargets = [];
+  });
 
   function prefill(line: string): void {
     app.focusComposer(line);
@@ -1834,26 +1843,35 @@
                 >
                   Drive
                 </button>
-                <button
-                  type="button"
-                  class="mini-pin-btn"
-                  class:mine={queuedPlanTargets.includes(r.target.trim().toUpperCase())}
-                  title={`Queue ${r.target} into custom +tv/${q.selectedRig ?? 1} plan`}
-                  onclick={() => togglePlanTarget(r.target)}
-                >
-                  {queuedPlanTargets.includes(r.target.trim().toUpperCase()) ? "Queued" : "+Plan"}
-                </button>
-                <button
-                  type="button"
-                  class="mini-pin-btn mine"
-                  disabled={surfaceDrillBlockedReason !== null}
-                  title={surfaceDrillBlockedReason ?? `Prefill ${rigPrefill(q.selectedRig, "mine go")}`}
-                  onclick={() => {
-                    if (!surfaceDrillBlockedReason) prefill(rigPrefill(q.selectedRig, "mine go"));
-                  }}
-                >
-                  Mine
-                </button>
+                {#if isValidSurfacePlanAddress(r.target)}
+                  <button
+                    type="button"
+                    class="mini-pin-btn"
+                    class:mine={queuedPlanTargets.includes(r.target.trim().toUpperCase())}
+                    title={`Queue ${r.target} into custom +tv/${q.selectedRig ?? 1} plan`}
+                    onclick={() => togglePlanTarget(r.target)}
+                  >
+                    {queuedPlanTargets.includes(r.target.trim().toUpperCase()) ? "Queued" : "+Plan"}
+                  </button>
+                  <!-- `mine` takes no address and works where the rig stands. A plan drives to this reading first. -->
+                  {@const mineHere = formatSurfaceRoutePlanCommand(
+                    q.selectedRig,
+                    [r.target],
+                    normalizeCanonicalFamilyWord(block.family || block.family_word),
+                    true,
+                  )}
+                  <button
+                    type="button"
+                    class="mini-pin-btn mine"
+                    disabled={surfaceDrillBlockedReason !== null}
+                    title={surfaceDrillBlockedReason ?? `Prefill a plan for this reading alone: ${mineHere}`}
+                    onclick={() => {
+                      if (!surfaceDrillBlockedReason) prefill(mineHere);
+                    }}
+                  >
+                    Mine
+                  </button>
+                {/if}
               </div>
             </li>
           {/each}

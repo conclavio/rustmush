@@ -417,16 +417,13 @@ export function mutateDieChainLine(
 }
 
 /**
- * 1-click deterministic repair for `hardware_catalogue` and `hardware_recipe`
- * entries: clamps integration permille, merges duplicate die-chain goods,
- * restores positive descending monthly_dies, enforces positive-margin strictly
- * increasing core_minor across Classes I -> II -> III, and fixes hardware_recipe
- * non-decreasing work_units.
+ * Put back in bounds what the loader refuses in a `hardware_catalogue` or `hardware_recipe` entry
+ * (`HardwareCatalogueDef::validate`, `HardwareRecipeDef::validate` and `CorePrices::validate`). Prices, die
+ * quotas and work need not go up or down with the class, and no price has to cover its materials.
  */
 export function repairGovernedHardware(
   doc: JsonValue,
   entryId: string,
-  goods: GoodCatalogEntry[] = [],
 ): { doc: JsonValue; fixedCount: number } {
   if (!isRecord(doc) || !isRecord(doc.entries)) return { doc, fixedCount: 0 };
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
@@ -445,8 +442,6 @@ export function repairGovernedHardware(
       Math.max(1, Math.min(MAX_HARDWARE_RECIPE_WORK_UNITS, Math.round(wu[1]))),
       Math.max(1, Math.min(MAX_HARDWARE_RECIPE_WORK_UNITS, Math.round(wu[2]))),
     ];
-    if (nextWu[1] < nextWu[0]) nextWu[1] = nextWu[0];
-    if (nextWu[2] < nextWu[1]) nextWu[2] = nextWu[1];
     if (nextWu[0] !== wu[0] || nextWu[1] !== wu[1] || nextWu[2] !== wu[2]) {
       def.work_units = nextWu;
       fixedCount++;
@@ -455,10 +450,6 @@ export function repairGovernedHardware(
   }
 
   if (kind !== "hardware_catalogue") return { doc, fixedCount: 0 };
-
-  const scale = typeof def.scale === "number" && def.scale >= 0 ? def.scale : 2;
-  const divisor = Math.pow(10, scale);
-  const prices = priceLookup(goods);
 
   // 1. Clamp integration_permille and loader-valid fees / tank reference
   const rawTankMinor = Number(def.tank_minor ?? REQUIRED_TANK_MINOR);
@@ -486,85 +477,49 @@ export function repairGovernedHardware(
     fixedCount++;
   }
 
-  // 2. Merge duplicates, drop forbidden good, clamp units 1..1000, sort ascending, cap <= 4 lines
+  // 2. Merge duplicates, clamp units 1..1000 and sort ascending. A class with a line that only the author can
+  // mend (no good named, the die's own good, over four goods, an unknown key, no units) stays as written.
   const rawChain = Array.isArray(def.die_chain) ? def.die_chain : [];
-  const nextChain: Array<Array<{ good: string; units: number }>> = [[], [], []];
-  const matCostsCr = [0, 0, 0];
-  let chainChanged = !Array.isArray(def.die_chain) || rawChain.length !== 3;
-  for (let i = 0; i < 3; i++) {
+  const nextChain = [0, 1, 2].map((i): unknown[] => {
     const rawLines = Array.isArray(rawChain[i]) ? (rawChain[i] as unknown[]) : [];
     const byGood = new Map<string, number>();
-    const inputOrder: string[] = [];
     for (const item of rawLines) {
-      if (!isRecord(item)) {
-        chainChanged = true;
-        continue;
-      }
-      const g = String(item.good ?? "").trim();
-      const rawU = Number(item.units ?? 1);
-      const u = Number.isFinite(rawU)
-        ? Math.max(1, Math.min(MAX_DIE_CHAIN_UNITS, Math.round(rawU)))
-        : 1;
-      if (!g || g === FORBIDDEN_DIE_CHAIN_GOOD) {
-        chainChanged = true;
-        continue;
-      }
-      if (byGood.has(g) || !Number.isFinite(rawU) || rawU !== u) chainChanged = true;
-      else inputOrder.push(g);
-      byGood.set(g, Math.min(MAX_DIE_CHAIN_UNITS, (byGood.get(g) ?? 0) + u));
+      const good = isRecord(item) ? String(item.good ?? "").trim() : "";
+      if (!isRecord(item) || !good || good === FORBIDDEN_DIE_CHAIN_GOOD) return rawLines;
+      if (!("units" in item) || Object.keys(item).some((key) => key !== "good" && key !== "units")) return rawLines;
+      const units = Number(item.units ?? 1);
+      const bounded = Number.isFinite(units) ? Math.max(1, Math.min(MAX_DIE_CHAIN_UNITS, Math.round(units))) : 1;
+      byGood.set(good, Math.min(MAX_DIE_CHAIN_UNITS, (byGood.get(good) ?? 0) + bounded));
     }
-    const sortedEntries = [...byGood.entries()].sort(([a], [b]) => compareOrdinal(a, b));
-    if (
-      sortedEntries.length > MAX_DIE_CHAIN_LINES ||
-      sortedEntries.some(([g], idx) => inputOrder[idx] !== g)
-    ) {
-      chainChanged = true;
-    }
-    const merged = sortedEntries
-      .slice(0, MAX_DIE_CHAIN_LINES)
-      .map(([good, units]) => ({ good, units }));
-    nextChain[i] = merged;
-    let cost = 0;
-    for (const line of merged) {
-      cost += (prices.get(line.good) ?? 0) * line.units;
-    }
-    matCostsCr[i] = cost;
-  }
-  if (chainChanged) {
+    if (byGood.size > MAX_DIE_CHAIN_LINES) return rawLines;
+    const mended = [...byGood].sort(([a], [b]) => compareOrdinal(a, b)).map(([good, units]) => ({ good, units }));
+    // The order of the keys in a line is no fault.
+    const sound =
+      mended.length === rawLines.length &&
+      (rawLines as Record<string, unknown>[]).every((l, j) => l.good === mended[j]!.good && l.units === mended[j]!.units);
+    return sound ? rawLines : mended;
+  });
+  if (JSON.stringify(nextChain) !== JSON.stringify(def.die_chain)) {
     def.die_chain = nextChain;
     fixedCount++;
   }
 
-  // 3. Enforce bounded, non-increasing monthly_dies (1024 >= Class I >= II >= III >= 1)
+  // 3. Bound monthly_dies to 1..1024
   const rawDies = readThreeNumbers(def.monthly_dies, [64, 16, 4]);
   const nextDies: [number, number, number] = [
     Math.max(1, Math.min(MAX_MONTHLY_DIES, Math.round(rawDies[0]))),
     Math.max(1, Math.min(MAX_MONTHLY_DIES, Math.round(rawDies[1]))),
     Math.max(1, Math.min(MAX_MONTHLY_DIES, Math.round(rawDies[2]))),
   ];
-  if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
-  if (nextDies[2] > nextDies[1]) nextDies[1] = nextDies[2];
-  if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
   if (nextDies[0] !== rawDies[0] || nextDies[1] !== rawDies[1] || nextDies[2] !== rawDies[2]) {
     def.monthly_dies = nextDies;
     fixedCount++;
   }
 
-  // 4. Enforce positive margin (>= 1.2x material cost) & strictly increasing core_minor
+  // 4. Bound core_minor, and keep each half of a price at one minor unit or more
   const rawCores = readThreeNumbers(def.core_minor, [300_000, 800_000, 2_500_000]);
-  const nextCores: [number, number, number] = [
-    Math.max(100, Math.min(MAX_FINISHED_MINOR, Math.round(rawCores[0]))),
-    Math.max(100, Math.min(MAX_FINISHED_MINOR, Math.round(rawCores[1]))),
-    Math.max(100, Math.min(MAX_FINISHED_MINOR, Math.round(rawCores[2]))),
-  ];
-  for (let i = 0; i < 3; i++) {
-    const minForMargin = Math.ceil(matCostsCr[i]! * 1.2 * divisor);
-    if (nextCores[i]! < minForMargin) nextCores[i] = Math.min(MAX_FINISHED_MINOR, minForMargin);
-    const minForSplit = Math.ceil(1000 / Math.max(1, clampedPerm));
-    if (nextCores[i]! < minForSplit) nextCores[i] = Math.min(MAX_FINISHED_MINOR, minForSplit);
-  }
-  if (nextCores[1] <= nextCores[0]) nextCores[1] = Math.min(MAX_FINISHED_MINOR, nextCores[0] + Math.max(10_000, Math.round(nextCores[0] * 0.5)));
-  if (nextCores[2] <= nextCores[1]) nextCores[2] = Math.min(MAX_FINISHED_MINOR, nextCores[1] + Math.max(10_000, Math.round(nextCores[1] * 0.5)));
+  const leastCore = Math.ceil(1000 / clampedPerm);
+  const nextCores = rawCores.map((n) => Math.max(leastCore, Math.min(MAX_FINISHED_MINOR, Math.round(n))));
   if (nextCores[0] !== rawCores[0] || nextCores[1] !== rawCores[1] || nextCores[2] !== rawCores[2]) {
     def.core_minor = nextCores;
     fixedCount++;
@@ -1374,19 +1329,6 @@ export interface GovernedHardwarePackReadinessReport {
   findings: GovernedHardwareReadinessFinding[];
 }
 
-export interface GovernedHardwarePackHealResult {
-  doc: JsonValue;
-  changed: boolean;
-  synthesizedCatalogue: number;
-  repairedCatalogues: number;
-  seededDieChainTiers: number;
-  repairedRecipes: number;
-  synthesizedRecipes: number;
-  totalActions: number;
-  beforeReadiness: GovernedHardwarePackReadinessReport;
-  afterReadiness: GovernedHardwarePackReadinessReport;
-}
-
 function governedHardwareGrade(score: number): GovernedHardwareReadinessGrade {
   if (score >= 90) return "A";
   if (score >= 75) return "B";
@@ -1602,275 +1544,6 @@ export function analyzeGovernedHardwarePackReadiness(
     grade,
     readyForRelease,
     findings,
-  };
-}
-
-/**
- * 1-Click 5-Stage Governed Hardware Pack Compliance Healer:
- * 1) Synthesizes a Concord Standard `hardware_catalogue` if missing
- * 2) Repairs tank unit refs, strips unknown commodities, and normalizes fees/quotas/margins
- * 3) Seeds canonical feedstock lines for any empty `die_chain` class tier
- * 4) Repairs invalid/duplicate governance processes, blank labels, and non-monotonic work_units
- * 5) Synthesizes any missing `integrate`, `refit`, or `ungovern` governance recipes
- */
-export function healGovernedHardwarePack(
-  doc: JsonValue,
-  goods: GoodCatalogEntry[] = [],
-): GovernedHardwarePackHealResult {
-  const beforeReadiness = analyzeGovernedHardwarePackReadiness(doc, goods);
-  if (beforeReadiness.autoFixableCount === 0) {
-    return {
-      doc: JSON.parse(JSON.stringify(doc)) as JsonValue,
-      changed: false,
-      synthesizedCatalogue: 0,
-      repairedCatalogues: 0,
-      seededDieChainTiers: 0,
-      repairedRecipes: 0,
-      synthesizedRecipes: 0,
-      totalActions: 0,
-      beforeReadiness,
-      afterReadiness: beforeReadiness,
-    };
-  }
-
-  let workingDoc: JsonValue = isRecord(doc)
-    ? (JSON.parse(JSON.stringify(doc)) as JsonValue)
-    : ({
-        manifest: { id: "tacsim.pack.governed_hardware", version: 1, kind: "rules_definition" },
-        entries: {},
-      } as JsonValue);
-  const root = workingDoc as Record<string, unknown>;
-  if (!isRecord(root.entries)) root.entries = {};
-
-  let synthesizedCatalogue = 0;
-  let repairedCatalogues = 0;
-  let seededDieChainTiers = 0;
-  let repairedRecipes = 0;
-  let synthesizedRecipes = 0;
-
-  const knownGoods = new Set<string>(goods.map((g) => g.id));
-  const sortedValidGoods = goods
-    .map((g) => g.id)
-    .filter((id) => id && id !== FORBIDDEN_DIE_CHAIN_GOOD)
-    .sort(compareOrdinal);
-  const canUseStandardChain =
-    goods.length === 0 ||
-    (knownGoods.has("instrument_boards") && knownGoods.has("strategic_ore"));
-
-  const buildFallbackTierChain = (tierIndex: number): Array<{ good: string; units: number }> => {
-    if (canUseStandardChain) {
-      return STANDARD_DIE_CHAIN[tierIndex]!.map((l) => ({ good: l.good, units: l.units }));
-    }
-    const fallbackGood = sortedValidGoods[0] ?? "instrument_boards";
-    const units = tierIndex === 0 ? 1 : tierIndex === 1 ? 2 : 4;
-    return [{ good: fallbackGood, units }];
-  };
-
-  // Stage 1: Synthesize hardware_catalogue if absent
-  const initialEntries = root.entries as Record<string, unknown>;
-  const hasCatalogue = Object.values(initialEntries).some(
-    (e) => isRecord(e) && String(e.kind ?? "") === "hardware_catalogue" && isRecord(e.def),
-  );
-  if (!hasCatalogue) {
-    let catId = "tacsim.hardware.catalogue";
-    let suffix = 2;
-    while (Object.prototype.hasOwnProperty.call(initialEntries, catId)) {
-      catId = `tacsim.hardware.catalogue_${suffix}`;
-      suffix++;
-    }
-    initialEntries[catId] = {
-      kind: "hardware_catalogue",
-      def: {
-        format: 1,
-        instrument: "tacsim.credit",
-        scale: 2,
-        tank: "tacsim.unit.line_tank",
-      },
-    };
-    workingDoc = applyGovernedHardwarePreset(workingDoc, catId, "concord_standard");
-    if (!canUseStandardChain) {
-      const catDef = (
-        (workingDoc as Record<string, unknown>).entries as Record<string, Record<string, unknown>>
-      )[catId]!.def as Record<string, unknown>;
-      catDef.die_chain = [
-        buildFallbackTierChain(0),
-        buildFallbackTierChain(1),
-        buildFallbackTierChain(2),
-      ];
-    }
-    synthesizedCatalogue = 1;
-  }
-
-  // Stages 2 & 3: Repair catalogues & seed empty die-chain tiers
-  const catIds = Object.keys((workingDoc as Record<string, unknown>).entries as Record<string, unknown>)
-    .filter((id) => {
-      const e = ((workingDoc as Record<string, unknown>).entries as Record<string, unknown>)[id];
-      return isRecord(e) && String(e.kind ?? "") === "hardware_catalogue" && isRecord(e.def);
-    })
-    .sort(compareOrdinal);
-
-  for (const id of catIds) {
-    const entriesMap = (workingDoc as Record<string, unknown>).entries as Record<
-      string,
-      Record<string, unknown>
-    >;
-    const def = entriesMap[id]!.def as Record<string, unknown>;
-
-    if (typeof def.tank !== "string" || !def.tank.trim()) {
-      def.tank = "tacsim.unit.line_tank";
-      repairedCatalogues++;
-    }
-
-    // Sanitize unknown commodities when goods catalog is supplied, and seed empty tiers
-    const rawChain = Array.isArray(def.die_chain) ? def.die_chain : [];
-    const nextChain: unknown[][] = [[], [], []];
-    let removedUnknown = false;
-    let tierSeeded = false;
-    for (let t = 0; t < 3; t++) {
-      const rawLines = Array.isArray(rawChain[t]) ? (rawChain[t] as unknown[]) : [];
-      const kept: unknown[] = [];
-      let validRemaining = 0;
-      for (const item of rawLines) {
-        if (!isRecord(item)) {
-          kept.push(item);
-          continue;
-        }
-        const g = String(item.good ?? "").trim();
-        if (goods.length > 0 && g && g !== FORBIDDEN_DIE_CHAIN_GOOD && !knownGoods.has(g)) {
-          removedUnknown = true;
-          continue;
-        }
-        kept.push(item);
-        if (g && g !== FORBIDDEN_DIE_CHAIN_GOOD) validRemaining++;
-      }
-      if (validRemaining === 0) {
-        nextChain[t] = buildFallbackTierChain(t);
-        seededDieChainTiers++;
-        tierSeeded = true;
-      } else {
-        nextChain[t] = kept;
-      }
-    }
-    if (removedUnknown || tierSeeded) {
-      def.die_chain = nextChain;
-      if (removedUnknown) repairedCatalogues++;
-    }
-
-    const rep = repairGovernedHardware(workingDoc, id, goods);
-    if (rep.fixedCount > 0) {
-      workingDoc = rep.doc;
-      repairedCatalogues += rep.fixedCount;
-    }
-  }
-
-  // Stage 4: Repair hardware_recipe entries (process validity/dedup, labels, work_units)
-  const recipeEntriesMap = (workingDoc as Record<string, unknown>).entries as Record<
-    string,
-    Record<string, unknown>
-  >;
-  const recipeIds = Object.keys(recipeEntriesMap)
-    .filter((id) => {
-      const e = recipeEntriesMap[id];
-      return isRecord(e) && String(e.kind ?? "") === "hardware_recipe" && isRecord(e.def);
-    })
-    .sort(compareOrdinal);
-
-  const seenProcs = new Set<string>();
-  const claimedRecipeIds = new Set<string>();
-  const presetByProc = new Map<string, HardwareRecipePreset>(
-    HARDWARE_RECIPE_PRESETS.map((p) => [p.process, p]),
-  );
-
-  // Pass 4a: Claim the first valid canonical recipe per process so existing valid recipes are preserved.
-  for (const id of recipeIds) {
-    const def = recipeEntriesMap[id]!.def as Record<string, unknown>;
-    const proc = String(def.process ?? "").trim();
-    if ((KNOWN_HARDWARE_PROCESSES as readonly string[]).includes(proc) && !seenProcs.has(proc)) {
-      seenProcs.add(proc);
-      claimedRecipeIds.add(id);
-    }
-  }
-
-  // Pass 4b: Reassign or prune unclaimed (unknown/duplicate) recipes, and repair labels & work_units.
-  for (const id of recipeIds) {
-    const entriesMap = (workingDoc as Record<string, unknown>).entries as Record<
-      string,
-      Record<string, unknown>
-    >;
-    const def = entriesMap[id]!.def as Record<string, unknown>;
-    let proc = String(def.process ?? "").trim();
-
-    if (!claimedRecipeIds.has(id)) {
-      const nextMissing = KNOWN_HARDWARE_PROCESSES.find((p) => !seenProcs.has(p));
-      if (nextMissing) {
-        def.process = nextMissing;
-        proc = nextMissing;
-        seenProcs.add(proc);
-        claimedRecipeIds.add(id);
-        repairedRecipes++;
-      } else {
-        // All 3 canonical processes already covered: drop extra duplicate recipe
-        delete entriesMap[id];
-        repairedRecipes++;
-        continue;
-      }
-    }
-
-    if (typeof def.label !== "string" || !def.label.trim()) {
-      def.label = presetByProc.get(proc)?.label ?? `Governed hardware ${proc}`;
-      repairedRecipes++;
-    }
-
-    const rep = repairGovernedHardware(workingDoc, id, goods);
-    if (rep.fixedCount > 0) {
-      workingDoc = rep.doc;
-      repairedRecipes += rep.fixedCount;
-    }
-  }
-
-  // Stage 5: Synthesize any missing canonical governance recipes (integrate, refit, ungovern)
-  const finalEntries = (workingDoc as Record<string, unknown>).entries as Record<string, unknown>;
-  for (const proc of KNOWN_HARDWARE_PROCESSES) {
-    if (seenProcs.has(proc)) continue;
-    const preset = presetByProc.get(proc)!;
-    let recId = `core_${proc}`;
-    let suffix = 2;
-    while (Object.prototype.hasOwnProperty.call(finalEntries, recId)) {
-      recId = `core_${proc}_${suffix}`;
-      suffix++;
-    }
-    finalEntries[recId] = {
-      kind: "hardware_recipe",
-      def: {
-        format: 1,
-        label: preset.label,
-        process: preset.process,
-        work_units: [...preset.workUnits],
-      },
-    };
-    seenProcs.add(proc);
-    synthesizedRecipes++;
-  }
-
-  const afterReadiness = analyzeGovernedHardwarePackReadiness(workingDoc, goods);
-  const totalActions =
-    synthesizedCatalogue +
-    repairedCatalogues +
-    seededDieChainTiers +
-    repairedRecipes +
-    synthesizedRecipes;
-
-  return {
-    doc: workingDoc,
-    changed: totalActions > 0,
-    synthesizedCatalogue,
-    repairedCatalogues,
-    seededDieChainTiers,
-    repairedRecipes,
-    synthesizedRecipes,
-    totalActions,
-    beforeReadiness,
-    afterReadiness,
   };
 }
 

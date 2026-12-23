@@ -1399,9 +1399,10 @@ export class GameApp {
       }
     } else if (d.feed === TV_STATUS_FEED) {
       // A rig's projection changed (doc 20 cut SM.9, decision D13): the quarry, when it is
-      // the screen, pulls the site map again; anywhere else the cue is dropped.
-      if (d.kind === "keyframe" && this.screens.active === QUARRY_SCREEN.def.id) {
-        this.refreshQuarrySite();
+      // the screen, pulls the site map again. The quests read whether the rig is home.
+      if (d.kind === "keyframe") {
+        this.quests.observeRigStatus(d.data);
+        if (this.screens.active === QUARRY_SCREEN.def.id) this.refreshQuarrySite();
       }
     } else if (d.feed === REPLAY_FEED) {
       // A finished match (16b cut I.2; 16c N9): the pushed grid opens it, the
@@ -2807,6 +2808,9 @@ export class GameApp {
       const hasQuestCmd = (c: string): boolean =>
         questItems.some((item) => item.command?.trim().toLowerCase() === c.toLowerCase());
       const activeVoy = this.tacsim.trade?.voyage;
+      // Without a bulletin the payouts below are at reference prices, and no bid was read.
+      const bulletins = this.tacsim.trade?.marketBulletins;
+      const bidsRead = Object.keys(bulletins?.byGood ?? {}).length > 0;
       if (activeVoy && (activeVoy.status === "under_way" || activeVoy.status === "departing")) {
         const isDeparting = activeVoy.status === "departing";
         const pct = Math.round(Math.max(0, Math.min(1000, activeVoy.progressPermille ?? 0)) / 10);
@@ -2818,7 +2822,7 @@ export class GameApp {
               ? `~${activeVoy.etaIcDays}d`
               : "";
         const etaPart = etaTxt ? ` · ${etaTxt}` : "";
-        const haulPay = estimateDestinationCargoPayout(activeVoy.destination, liveStowage);
+        const haulPay = estimateDestinationCargoPayout(activeVoy.destination, liveStowage, bulletins);
         const haulPart = haulPay
           ? ` · Hauling ${haulPay.itemSummary} (~${Math.round(haulPay.estGrossMinor / 100)}cr)`
           : "";
@@ -2857,7 +2861,7 @@ export class GameApp {
             : curPortRaw.includes("ceres") || curPortRaw.includes("freeport")
               ? "ceres"
               : curPortRaw;
-        const localPay = curPort ? estimateDestinationCargoPayout(curPort, liveStowage) : null;
+        const localPay = curPort ? estimateDestinationCargoPayout(curPort, liveStowage, bulletins) : null;
         if (localPay && localPay.estGrossMinor > 0) {
           const cr = Math.round(localPay.estGrossMinor / 100);
           if (this.tacsim.isAboardShip) {
@@ -2879,7 +2883,9 @@ export class GameApp {
               key: "corridor.sell_local",
               modal: "trade",
               title: `Sell Cargo (~${cr}cr) at Exchange`,
-              detail: `${localPay.itemSummary} — Funded bids ready at ${localPay.destLabel} Exchange`,
+              detail: bidsRead
+                ? `${localPay.itemSummary} — Funded bids in the daily bulletin at ${localPay.destLabel} Exchange`
+                : `${localPay.itemSummary} — Reference prices at ${localPay.destLabel} Exchange, no bid was read`,
               ready: true,
               tone: "ready",
               keywords: `sell cargo payday exchange market ${localPay.destLabel} ${localPay.itemSummary}`,
@@ -2948,7 +2954,7 @@ export class GameApp {
             } else if (!palettePlanBlocked) {
               const planCmd = `+ship/plan ${destCode}`;
               if (!hasQuestCmd(planCmd)) {
-                const destPay = estimateDestinationCargoPayout(destCode, liveStowage);
+                const destPay = estimateDestinationCargoPayout(destCode, liveStowage, bulletins);
                 const payPart = destPay
                   ? ` · Cargo ~${Math.round(destPay.estGrossMinor / 100)}cr (${destPay.itemSummary})`
                   : "";
@@ -3928,19 +3934,23 @@ export class GameApp {
 
   // -- mail ---------------------------------------------------------------
 
-  /** Switch the panel (and the server-side current folder) to `name`. */
+  /** The server drops an open void offer at any command, so the offer closes here with it. */
+  #sendMailLine(line: string): void {
+    if (this.client.sendLine(line)) this.tacsim.closeVoidOffer();
+  }
+
+  /** Switch the panel (and the server-side current folder, which a typed `@mail <n>` counts in) to `name`. */
   mailSwitchFolder(name: string): void {
-    // `@mail <n>` ordinals resolve against the server-side current folder,
-    // so the panel switches it first (mush-mail/src/query.rs).
-    this.client.sendLine(`@mail/folder ${name}`);
+    this.#sendMailLine(`@mail/folder ${name}`);
     this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: name } });
   }
 
-  /** Open one message: the body renders in scrollback (classic), then the
-   * panel refreshes so the read-marker shows. */
-  mailOpen(index: number): void {
-    this.scrollback.pushText("ev-echo", `> @mail ${index}`);
-    this.client.sendLine(`@mail ${index}`);
+  /** Open one message by its id, which holds whatever folder the server has selected: the body
+   * renders in scrollback (classic), then the panel refreshes so the read-marker shows. */
+  mailOpen(id: number): void {
+    const line = `@mail id:${id}`;
+    this.scrollback.pushText("ev-echo", `> ${line}`);
+    this.#sendMailLine(line);
     setTimeout(() => {
       this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: this.mail.folder } });
     }, 400);
@@ -3952,7 +3962,7 @@ export class GameApp {
     const clean = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
     const line = `@mail/quick ${clean(to)}=${clean(subject)}/${clean(body)}`;
     this.scrollback.pushText("ev-echo", `> ${line}`);
-    this.client.sendLine(line);
+    this.#sendMailLine(line);
     setTimeout(() => {
       this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: this.mail.folder } });
     }, 400);

@@ -55,14 +55,14 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""volatiles"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 10000, ""ask_qty"": 200 },
-                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""bid_qty"": 100 }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 10000, ""best_ask_qty"": 200 },
+                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""best_bid_qty"": 100 }
                         ],
                         ""metals"": [
-                            { ""port_id"": ""luna"", ""port_name"": ""Luna Port"", ""best_bid_minor"": 25000, ""bid_qty"": 50 }
+                            { ""port_id"": ""luna"", ""port_name"": ""Luna Port"", ""best_bid_minor"": 25000, ""best_bid_qty"": 50 }
                         ],
                         ""propellant"": [
-                            { ""port_id"": ""titan"", ""port_name"": ""Titan Port"", ""best_bid_minor"": 5800, ""bid_qty"": 80 }
+                            { ""port_id"": ""titan"", ""port_name"": ""Titan Port"", ""best_bid_minor"": 5800, ""best_bid_qty"": 80 }
                         ]
                     }
                 }
@@ -96,6 +96,8 @@ namespace TacSim.Tests
             var cleared = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, "active", claims);
             Assert.AreEqual("papers_ready", cleared.RestrictedStatus);
             Assert.AreEqual("duty_exposure", cleared.Status);
+            StringAssert.StartsWith("If the Republic Holds: Kirkwood ", cleared.StatusLabel);
+            StringAssert.Contains("Only under Republic hold: Kirkwood transit duty ", blocked.AdvisoryNote);
 
             // Small dutiable hold hits 50.00cr (5,000 minor) Kirkwood floor
             var small = new TacSimTradeAndShipState();

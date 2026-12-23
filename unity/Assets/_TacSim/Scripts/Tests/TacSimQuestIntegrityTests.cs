@@ -108,7 +108,7 @@ namespace TacSim.Tests
             Assert.AreEqual("ceres", reloaded.Checkpoints[0].Objective.Market);
             Assert.AreEqual("tacsim.unit.dray_p", reloaded.Checkpoints[1].Objective.Unit);
 
-            // Integrity audit & 1-click heal
+            // Integrity audit, and the mends with one right answer
             var cat = ContentStudioCatalog.Empty();
             var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4 };
             var rm = new StudioRoomEntry { Id = "room.c05_registry", Name = "Registry Desk" };
@@ -137,13 +137,13 @@ namespace TacSim.Tests
             Assert.IsTrue(audit.Findings.Exists(f => f.Code == "DUPLICATE_CHECKPOINT_ID"));
             Assert.IsTrue(audit.Findings.Exists(f => f.Code == "EMPTY_OBSERVATION_DETAIL"));
 
-            int fixedCount = TacSimQuestIntegrityModel.RepairQuestIntegrity(broken, cat);
-            Assert.GreaterOrEqual(fixedCount, 6);
-            Assert.AreEqual("open", broken.PrerequisiteKind);
-            Assert.AreEqual("room.c05_registry", broken.Checkpoints[0].RoomEntry);
-            Assert.AreEqual("hull registry board", broken.Checkpoints[0].Detail);
+            int fixedCount = TacSimQuestIntegrityModel.RepairQuestIntegrity(broken, "tacsim.quests.sample", new HashSet<string> { broken.EntryId });
+            Assert.AreEqual(2, fixedCount);
+            Assert.AreEqual(string.Empty, broken.TurnInDestination);
             Assert.AreEqual("dup_2", broken.Checkpoints[1].Id);
-            Assert.AreEqual(1, broken.Checkpoints[1].Objective.Quantity);
+            Assert.AreEqual("completed", broken.PrerequisiteKind);
+            Assert.AreEqual("room.missing", broken.Checkpoints[0].RoomEntry);
+            Assert.AreEqual(520, broken.Completion.Length);
         }
 
         [Test]
@@ -172,7 +172,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AuditPack_FlagsMultiHopCyclesMissingIntraPackPrereqsChoicePaidPassageAndInvalidSurveyMode_AndHeals()
+        public void AuditPack_FlagsMultiHopCyclesMissingIntraPackPrereqsChoicePaidPassageAndInvalidSurveyMode_AndGuessesAtNone()
         {
             var qA = new StudioQuestModel
             {
@@ -239,16 +239,13 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "INVALID_SURVEY_MODE" && f.QuestId == "quest.alpha"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "SAME_ORIGIN_DEST" && f.QuestId == "quest.beta"));
 
-            Assert.GreaterOrEqual(TacSimQuestIntegrityModel.RepairQuestIntegrity(qA, null), 1);
-            Assert.AreEqual("scan", qA.Checkpoints[0].Objective.Mode);
-            Assert.GreaterOrEqual(TacSimQuestIntegrityModel.RepairQuestIntegrity(qB, null), 1);
-            Assert.AreEqual("stickney", qB.Checkpoints[0].Objective.Destination);
-            Assert.GreaterOrEqual(TacSimQuestIntegrityModel.RepairQuestIntegrity(qC, null), 1);
-            Assert.AreEqual("open", qC.PrerequisiteKind);
+            var ids = new HashSet<string> { qA.EntryId, qB.EntryId, qC.EntryId, qMissing.EntryId };
+            foreach (var quest in new[] { qA, qB, qC, qMissing })
+                Assert.AreEqual(0, TacSimQuestIntegrityModel.RepairQuestIntegrity(quest, "tacsim.quests.chain", ids));
         }
 
         [Test]
-        public void AuditAndRepair_AvoidCrossPackFalseCyclesNormalizePrefixedRoomsAndPreserveTrimmedSoundMode()
+        public void AuditAndRepair_AvoidCrossPackFalseCyclesAndLeavePrefixedRoomsAlone()
         {
             var cat = ContentStudioCatalog.Empty();
             var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4 };
@@ -269,7 +266,7 @@ namespace TacSim.Tests
                 RoomPack = "neighborhood.ceres_freeport",
                 RoomEntry = "neighborhood.ceres_freeport.room.c05_registry",
                 Instructions = "Sound.",
-                Objective = new StudioQuestObjective { Kind = "survey", Mode = " sound " },
+                Objective = new StudioQuestObjective { Kind = "survey", Mode = "sound" },
             });
 
             var rep = TacSimQuestIntegrityModel.AuditPack(new List<StudioQuestModel> { q1 }, cat, "tacsim.quests.this_pack");
@@ -277,11 +274,10 @@ namespace TacSim.Tests
             Assert.IsFalse(rep.Findings.Exists(f => f.Code == "PREREQUISITE_CYCLE"));
             Assert.IsFalse(rep.Findings.Exists(f => f.Code == "BROKEN_CHECKPOINT_ROOM"));
 
-            int fixes = TacSimQuestIntegrityModel.RepairQuestIntegrity(q1, cat, "tacsim.quests.this_pack");
-            Assert.AreEqual(1, fixes);
+            int fixes = TacSimQuestIntegrityModel.RepairQuestIntegrity(q1, "tacsim.quests.this_pack", new HashSet<string> { "quest.intro" });
+            Assert.AreEqual(0, fixes);
             Assert.AreEqual("completed", q1.PrerequisiteKind);
             Assert.AreEqual("neighborhood.ceres_freeport.room.c05_registry", q1.Checkpoints[0].RoomEntry);
-            Assert.AreEqual("sound", q1.Checkpoints[0].Objective.Mode);
 
             // GIVER_OVER_CAP populates QuestId
             var many = new List<StudioQuestModel>();
@@ -298,7 +294,16 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void QuestNpcView_CampaignReadinessAndPackHealer_WorksEndToEnd()
+        public void AGiverWithoutAPack_IsReadAsOneOfTheQuestsOwnPack()
+        {
+            var doc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.quests.own"" }, ""entries"": { ""quest.a"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.x"", ""title"": ""A"", ""checkpoints"": [] } } } }");
+            var quest = TacSimContentStudioModel.ExtractQuestModels(doc)[0];
+            Assert.AreEqual("tacsim.quests.own", quest.NpcPack);
+            Assert.IsFalse(TacSimContentStudioModel.ApplyQuestModelToDoc(doc, quest)["entries"]["quest.a"]["def"].ContainsKey("npc_pack"));
+        }
+
+        [Test]
+        public void QuestPackHeal_AddsThePackIdToABarePrerequisiteAndGuessesAtNothing()
         {
             var cat = ContentStudioCatalog.Empty();
             var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4 };
@@ -334,48 +339,47 @@ namespace TacSim.Tests
                 }
             }");
 
-            var host = new GameObject("QuestPackHealHost");
-            JsonNode committedDoc = null;
-            string committedMsg = null;
-            try
-            {
-                var view = new TacSimQuestNpcView(
-                    host.transform,
-                    null,
-                    (next, msg) =>
-                    {
-                        committedDoc = next;
-                        committedMsg = msg;
-                    },
-                    _ => { },
-                    () => { });
-                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.view_heal", doc, "quest.a", cat);
+            const string packId = "tacsim.quests.view_heal";
+            Assert.IsTrue(TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(TacSimContentStudioModel.ExtractQuestModels(doc), cat, packId).NeedsHealing);
+            var next = TacSimQuestIntegrityModel.HealPackIntegrity(doc, cat, packId, out var res);
+            Assert.IsTrue(res.Healed);
+            Assert.AreEqual(1, res.QuestsTouched);
+            Assert.AreEqual(1, res.TotalFixes);
 
-                Assert.IsNotNull(view.LastQuestCampaignReadiness);
-                Assert.IsTrue(view.LastQuestCampaignReadiness.NeedsHealing);
-                Assert.AreEqual(2, view.LastQuestCampaignReadiness.CycleQuestIds.Count);
+            // Only the bare prerequisite changes. The loop, the lost giver and the lost room are the author's to mend.
+            // The write puts the fields of an entry in its own order, so the two are compared through it.
+            var expected = doc.Clone();
+            expected["entries"]["quest.b"]["def"]["prerequisite"]["completed"]["quest"] = JsonNode.FromString("tacsim.quests.view_heal/quest.a");
+            foreach (string questId in new[] { "quest.a", "quest.b" })
+                foreach (var field in expected["entries"][questId]["def"].AsObject())
+                    Assert.AreEqual(field.Value.ToJson(), next["entries"][questId]["def"][field.Key].ToJson(), questId + "." + field.Key);
+            Assert.AreEqual(expected["manifest"].ToJson(), next["manifest"].ToJson());
+            Assert.IsFalse(TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(TacSimContentStudioModel.ExtractQuestModels(next), cat, packId).NeedsHealing);
+            TacSimQuestIntegrityModel.HealPackIntegrity(next, cat, packId, out var second);
+            Assert.IsFalse(second.Healed);
+        }
 
-                var res = view.TriggerHealQuestPackIntegrity();
-                Assert.IsTrue(res.Healed);
-                Assert.AreEqual(1, res.CyclesBroken);
-                Assert.AreEqual(1, res.PrereqsRepaired);
-                Assert.AreEqual(1, res.RefsRepaired);
-                Assert.AreEqual(100, res.ScoreAfter);
-                Assert.IsNotNull(committedDoc);
-                StringAssert.Contains("Healed quest pack across", committedMsg);
-
-                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.view_heal", committedDoc, "quest.a", cat);
-                Assert.IsFalse(view.LastQuestCampaignReadiness.NeedsHealing);
-                Assert.AreEqual(100, view.LastQuestCampaignReadiness.CampaignReadinessScore);
-                Assert.AreEqual("A", view.LastQuestCampaignReadiness.CampaignReadinessGrade);
-                Assert.IsNotNull(view.LastCatalogQuestCoverage);
-                Assert.AreEqual(2, view.LastCatalogQuestCoverage.TotalQuests);
-                StringAssert.Contains("Quest Suite Grade", view.TelemetryText);
-            }
-            finally
-            {
-                Object.DestroyImmediate(host);
-            }
+        // B-193: a room detail that is written with a space, as the game reads it.
+        [Test]
+        public void AuditQuest_FindsARoomDetailWrittenWithASpace()
+        {
+            Assert.AreEqual("hull_registry_board", TacSimQuestIntegrityModel.FoldDetailKeyword("  Hull   Registry Board "));
+            var cat = ContentStudioCatalog.Empty();
+            var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4 };
+            var rm = new StudioRoomEntry { Id = "room.c05_registry", Name = "Registry" };
+            rm.Details.Add("hull_registry_board");
+            st.Rooms.Add(rm);
+            cat.Stations.Add(st);
+            bool Missing(string detail) => TacSimQuestIntegrityModel.AuditPack(TacSimContentStudioModel.ExtractQuestModels(JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.quests.detail"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": { ""quest.a"": { ""kind"": ""quest"", ""def"": {
+                    ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"", ""prerequisite"": ""open"",
+                    ""title"": ""A"", ""destination"": ""ceres"", ""introduction"": ""Go."", ""completion"": ""Done."",
+                    ""checkpoints"": [{ ""id"": ""s1"", ""title"": ""Obs"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c05_registry"", ""detail"": ""DETAIL"", ""instructions"": ""Look."", ""objective"": { ""kind"": ""observation"" } }]
+                } } }
+            }".Replace("DETAIL", detail))), cat).Findings.Exists(f => f.Code == "MISSING_OBSERVATION_DETAIL");
+            Assert.IsFalse(Missing("Hull registry board"));
+            Assert.IsTrue(Missing("cargo scale"));
         }
     }
 }

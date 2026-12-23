@@ -21,6 +21,22 @@
 // side by side.
 
 import type { CockpitContact } from "./cockpit";
+import { storageGet, storageSet } from "./storage";
+
+const PICTURE_HD_KEY = "rustmush.pictureHd";
+
+/** The HD choice of this browser, which the cockpit's picture and the replay share. The replay
+ * used to write `1` and `0`, so those still count. */
+export function loadPictureHd(byDefault: boolean): boolean {
+  const saved = storageGet(PICTURE_HD_KEY);
+  if (saved === "on" || saved === "1") return true;
+  if (saved === "off" || saved === "0") return false;
+  return byDefault;
+}
+
+export function savePictureHd(hd: boolean): void {
+  storageSet(PICTURE_HD_KEY, hd ? "on" : "off");
+}
 
 /** How fast a held look swings, millidegrees a second (the TUI's 45°/s). */
 export const LOOK_MDEG_PER_S = 45_000;
@@ -540,13 +556,14 @@ export const SPACE_DOCKING_FEED = "space.docking";
 /** Space camera mode rendered by `mush-pixel-wasm` (`KIND_HOLOTANK`, `KIND_SPACE_COCKPIT`, `KIND_DOCKING`). */
 export type SpaceCameraMode = "holotank" | "space_cockpit" | "docking";
 
-/** Cycle to the next space camera (`holotank` → `space_cockpit` → `docking` → `holotank`). */
-export function nextSpaceCamera(mode: SpaceCameraMode): SpaceCameraMode {
+/** Cycle to the next space camera (`holotank` → `space_cockpit` → `docking` → `holotank`).
+ * The docking camera has a turn only while a docking frame is held. */
+export function nextSpaceCamera(mode: SpaceCameraMode, dockingHeld: boolean): SpaceCameraMode {
   switch (mode) {
     case "holotank":
       return "space_cockpit";
     case "space_cockpit":
-      return "docking";
+      return dockingHeld ? "docking" : "holotank";
     case "docking":
       return "holotank";
   }

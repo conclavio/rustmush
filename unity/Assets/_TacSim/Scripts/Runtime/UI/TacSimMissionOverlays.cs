@@ -120,7 +120,24 @@ namespace TacSim.UI
             return true;
         }
         // Wave OB: Surface Mining Depth, Stealth Sounding, Route Plan, Mind Launch & Field Recovery helpers
-        private string _surfPostureMode = "return";
+        /// <summary>The posture each rig holds, in the server's own words. A rig it has not named is not here.</summary>
+        private readonly Dictionary<string, string> _surfPostures = new Dictionary<string, string>();
+        /// <summary>The slot and the mark, because the same slot on another carrier is another rig.</summary>
+        private string RigKey(int slot)
+        {
+            if (_surface != null)
+                foreach (var rig in _surface.OwnedRigs)
+                    if (rig.Slot == slot) return $"{slot} {rig.Mark}";
+            return slot.ToString(CultureInfo.InvariantCulture);
+        }
+        private string AddressedRigPosture =>
+            _surface != null && _surfPostures.TryGetValue(RigKey(_surface.AddressedRigSlot), out string posture) ? posture : string.Empty;
+        private void RefreshSurfacePostureLabel()
+        {
+            if (_surfPostureBtnLbl == null) return;
+            string posture = AddressedRigPosture;
+            _surfPostureBtnLbl.text = posture.Length > 0 ? $"POST: {posture}" : "POST";
+        }
         /// <summary>The second press of every button on these bars that spends or ends something.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private Button _surfQuietSoundBtn;
@@ -128,7 +145,6 @@ namespace TacSim.UI
         private Text _surfPostureBtnLbl;
         private Button _surfScrapBtn;
         private Text _surfScrapBtnLbl;
-        public string SurfacePostureModeSnapshot => _surfPostureMode;
         public bool IsSurfaceQuietSoundInteractable => _surfQuietSoundBtn != null && _surfQuietSoundBtn.interactable;
         public bool TriggerSurfaceQuietSoundForTests()
         {
@@ -157,15 +173,13 @@ namespace TacSim.UI
         }
         public bool TriggerSurfacePostureCycleForTests()
         {
-            _surfPostureMode = _surfPostureMode switch
+            string next = AddressedRigPosture switch
             {
-                "return" => "guard",
-                "guard" => "hold",
-                _ => "return"
+                "GUARD" => "hold",
+                "HOLD" => "return",
+                _ => "guard"
             };
-            if (_surfPostureBtnLbl != null)
-                _surfPostureBtnLbl.text = $"POST: {_surfPostureMode.ToUpperInvariant()}";
-            OnCommandRequested?.Invoke($"surface:posture:{_surfPostureMode}");
+            OnCommandRequested?.Invoke($"surface:posture:{next}");
             return true;
         }
         public bool TriggerSurfaceFieldRecoveryForTests(string action, string targetRef = "")
@@ -275,7 +289,8 @@ namespace TacSim.UI
         public bool TriggerOrbitalStandoffResetForTests()
         {
             if (!IsOrbitalStandoffResetInteractable || string.IsNullOrEmpty(_lastCollarActiveRock)) return false;
-            OnCommandRequested?.Invoke($"space:rock:{_lastCollarActiveRock}");
+            // The order itself: a click on the matched rock is refused, but this button means to drop the match.
+            OnCommandRequested?.Invoke($"+helm/approach {_lastCollarActiveRock}");
             return true;
         }
         public bool TriggerOrbitalCollarDronesForTests()
@@ -534,7 +549,6 @@ namespace TacSim.UI
         private Button _spaceTorpEvadeBtn;
         private GameObject _spacePicketAlertBar;
         private Text _spacePicketAlertText;
-        private bool _spacePicketAlertActive;
         private GameObject _spaceCriticalAlertBar;
         private RectTransform _spaceCriticalAlertRect;
         private Text _spaceCriticalAlertText;
@@ -600,8 +614,6 @@ namespace TacSim.UI
         private Image _mobFlkRBg;
         private Image _mobBreakBg;
         private Image _mobAngleBg;
-        private Image _mobDriveHoldBg;
-        private Text _mobDriveHoldLabel;
         private Image _mobDriveOffBg;
         private Text _mobDriveOffLabel;
         private Button _mobAmbushBtn;
@@ -925,8 +937,8 @@ namespace TacSim.UI
             if (!TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control")) return false;
             string slug = !string.IsNullOrWhiteSpace(explicitSlug)
                 ? explicitSlug.Trim().ToLowerInvariant()
-                : (_space.ActiveSubsystemCrits.Count > 0 ? _space.ActiveSubsystemCrits[0] : string.Empty);
-            if (string.IsNullOrEmpty(slug) || !MushProtocol.TryValidateSafeCommandToken(slug, out string safeSlug))
+                : (_space.RepairableSubsystems() is { Count: > 0 } open ? open[0] : string.Empty);
+            if (string.IsNullOrEmpty(slug) || !_space.CanRepairSubsystem(slug) || !MushProtocol.TryValidateSafeCommandToken(slug, out string safeSlug))
                 return false;
             OnCommandRequested?.Invoke($"+helm/repair {safeSlug}");
             return true;
@@ -936,7 +948,7 @@ namespace TacSim.UI
             if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
             bool canCool = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control") ||
                            TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "movement");
-            if (!canCool || _space.HeatPermille <= 0) return false;
+            if (!canCool || !_space.BubbleActionsAllowed || _space.HeatPermille <= 0) return false;
             if (_space.HasPropellantKg && _space.PropellantKg < 250) return false;
             OnCommandRequested?.Invoke("+helm/coolant");
             return true;
@@ -946,7 +958,7 @@ namespace TacSim.UI
             if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
             bool canDecoy = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "fire") ||
                             TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "sensors");
-            if (!canDecoy || !_space.HasDecoysRemaining || _space.DecoysRemaining <= 0) return false;
+            if (!canDecoy || !_space.BubbleActionsAllowed || !_space.HasDecoysRemaining || _space.DecoysRemaining <= 0) return false;
             OnCommandRequested?.Invoke("+tac/decoy");
             return true;
         }
@@ -955,6 +967,12 @@ namespace TacSim.UI
         {
             if (string.IsNullOrWhiteSpace(plainLine)) return;
             string trimmed = plainLine.Trim();
+            if (TacSimEconomyParsers.TryReadRigPosture(trimmed, out int rigSlot, out string rigPosture))
+            {
+                _surfPostures[RigKey(rigSlot)] = rigPosture;
+                RefreshSurfacePostureLabel();
+                return;
+            }
             string low = trimmed.ToLowerInvariant();
             bool changed = false;
             const string guidPrefix = "helm guidance mode set:";
@@ -1149,7 +1167,7 @@ namespace TacSim.UI
         public string ActiveArenaManeuverAspectSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaSpeedPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaHeadingPresetSnapshot { get; private set; } = string.Empty;
-        public string ActiveArenaDriveHoldSnapshot { get; private set; } = string.Empty;
+        public string ActiveArenaDriveSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaStancePresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaSquadOrderSnapshot { get; private set; } = string.Empty;
         public string ArenaVolleyButtonLabelSnapshot => _hullVolleyLabel != null ? _hullVolleyLabel.text : string.Empty;
@@ -1525,31 +1543,13 @@ namespace TacSim.UI
             if (string.IsNullOrWhiteSpace(ev.Summary)) return;
             // Who submits or runs hears the picket's line twice: in the room and as their own reply.
             var last = _spaceCombatLog.Count > 0 ? _spaceCombatLog[_spaceCombatLog.Count - 1] : default;
-            if (ev.Kind != "picket" || last.Kind != "picket" || last.Summary != ev.Summary || last.PicketActive != ev.PicketActive)
+            if (ev.Kind != "picket" || last.Kind != "picket" || last.Summary != ev.Summary)
                 _spaceCombatLog.Add(ev);
             while (_spaceCombatLog.Count > 12)
                 _spaceCombatLog.RemoveAt(0);
             string kind = (ev.Kind ?? string.Empty).Trim().ToLowerInvariant();
             if (kind == "beam" || kind == "railgun") _spaceTallyFired++;
             else if (kind == "torpedo") _spaceTallySalvos++;
-            if (ev.PicketActive.HasValue)
-            {
-                _spacePicketAlertActive = ev.PicketActive.Value;
-                if (_spacePicketAlertText != null)
-                    _spacePicketAlertText.text = $"PICKET: {MushProtocol.EscapeUnityRichText(ev.Summary)}";
-                if (_spacePicketAlertBar != null)
-                    _spacePicketAlertBar.SetActive(_spacePicketAlertActive);
-                if (_space != null)
-                {
-                    bool picketHullWrecked = _space.IsHullWrecked;
-                    if (_spacePicketStopBtn != null)
-                        _spacePicketStopBtn.interactable = !picketHullWrecked && !_space.IsDockingActive && _space.ThrottlePermille > 0;
-                    if (_spacePicketSubmitBtn != null)
-                        _spacePicketSubmitBtn.interactable = !picketHullWrecked && !_space.IsDockingActive;
-                    if (_spacePicketRunBtn != null)
-                        _spacePicketRunBtn.interactable = !picketHullWrecked && !_space.IsDockingActive && (!_space.HasDeltaV || _space.DeltaVMps > 0);
-                }
-            }
             RefreshSpaceCombatLogDisplay();
         }
 
@@ -1945,9 +1945,22 @@ namespace TacSim.UI
             if (index < 0 || index >= _keySpotDriveButtons.Count || _arena?.State == null) return false;
             var s = _arena.State;
             return !s.IsWreck && !s.Immobile && !IsArenaPowerNotOnline(s) &&
-                   !string.IsNullOrEmpty(s.MotorGoal) && string.IsNullOrEmpty(s.MotorOutcome) &&
-                   string.Equals(s.MotorGoal.Trim(), _keySpotDriveButtons[index].Letter, StringComparison.OrdinalIgnoreCase);
+                   IsDrivingToKeySpot(s, _keySpotDriveButtons[index].Letter);
         }
+
+        /// <summary>The drive's goal is a cell, so a named spot is compared by its cell.</summary>
+        private bool IsDrivingToKeySpot(ArenaCockpitState s, string letter)
+        {
+            var spots = _arena?.TerrainGrid?.KeySpots;
+            if (spots == null || !s.HasMotorGoalCell || !string.IsNullOrEmpty(s.MotorOutcome)) return false;
+            for (int i = 0; i < spots.Count; i++)
+            {
+                if (string.Equals(spots[i].Letter, letter, StringComparison.OrdinalIgnoreCase))
+                    return spots[i].CellX == s.MotorGoalCellX && spots[i].CellY == s.MotorGoalCellY;
+            }
+            return false;
+        }
+
         public bool ClickKeySpotDriveForTests(int index)
         {
             if (index < 0 || index >= _keySpotDriveButtons.Count || _keySpotDriveButtons[index].Btn == null) return false;
@@ -2566,13 +2579,14 @@ namespace TacSim.UI
             _orbitalQuestCommand = string.Empty;
             _orbitalQuestOpenGround = false;
             _surfReturnPortId = string.Empty;
+            _surfPostures.Clear();
+            RefreshSurfacePostureLabel();
             HighlightedSurfaceQuestStepForTests = string.Empty;
             if (_orbitalOpsBar != null) _orbitalOpsBar.SetActive(false);
             if (_orbitalQuestStrip != null) _orbitalQuestStrip.SetActive(false);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
             _boundTargetBestWeaponId = string.Empty;
             _boundTargetVolleyCommands = Array.Empty<string>();
-            _spacePicketAlertActive = false;
             IsSpaceLockInPdcRangeSnapshot = false;
             IsSpaceNearestFoeLockedSnapshot = false;
             IsSpaceNearestHulkLockedSnapshot = false;
@@ -3136,8 +3150,8 @@ namespace TacSim.UI
             ApplySpaceTenureButtonGuards(canMine, tenureRockId);
             if (_spaceScanSlotBtn != null) _spaceScanSlotBtn.interactable = !hullWrecked;
             if (_spacePdcAutoSlotBtn != null) _spacePdcAutoSlotBtn.interactable = !hullWrecked;
-            if (_spaceRowTacSubmitPicketBtn != null) _spaceRowTacSubmitPicketBtn.interactable = !hullWrecked && !dockingActive;
-            if (_spaceRowTacRunPicketBtn != null) _spaceRowTacRunPicketBtn.interactable = !hullWrecked && hasBurnDv && !dockingActive;
+            if (_spaceRowTacSubmitPicketBtn != null) _spaceRowTacSubmitPicketBtn.interactable = !hullWrecked && !dockingActive && (_space == null || _space.PicketOrdersOpen);
+            if (_spaceRowTacRunPicketBtn != null) _spaceRowTacRunPicketBtn.interactable = !hullWrecked && hasBurnDv && !dockingActive && (_space == null || _space.PicketOrdersOpen);
             RefreshOrbitalOreReturnBar();
         }
 
@@ -3686,10 +3700,11 @@ namespace TacSim.UI
             int liveBloomHeat = Math.Max(
                 _tradeState != null && _tradeState.OrbitalMiningStatus.Active ? _tradeState.OrbitalMiningStatus.FrontierBloomHeat : 0,
                 _space != null ? _space.AuthoritativeFrontierBloomHeat : 0);
-            if (liveBloomHeat > 0)
-            {
+            int bloomPermille = _space != null ? _space.MiningBloomPermille : -1;
+            if (bloomPermille > 0)
+                bloomHeatTxt = $" · Mining Bloom: {Mathf.RoundToInt(bloomPermille / 10f)}%";
+            else if (bloomPermille < 0 && liveBloomHeat > 0)
                 bloomHeatTxt = $" · Bloom Heat: {liveBloomHeat}";
-            }
             string cycleForecastTxt = string.Empty;
             if (isMatched && !holdFull && !collarRockDepleted && freeT > 0)
             {
@@ -4250,7 +4265,7 @@ namespace TacSim.UI
             int heldOre = hasLiveStowage && hasAnyMining && activeQm.MineDone
                 ? _tradeState.GetHoldCommodityQuantity(activeQm.TargetOreSlug)
                 : -1;
-            bool recoverRigFirst = hasAnyMining && activeQm.MineDone && heldOre == 0;
+            bool recoverRigFirst = hasAnyMining && activeQm.RecoverRig && heldOre == 0;
             bool oreHoldReady = hasAnyMining && activeQm.MineDone && heldOre > 0;
 
             Color goldPanel = new Color(0.08f, 0.11f, 0.17f, 0.94f);
@@ -4935,7 +4950,7 @@ namespace TacSim.UI
                         !_space.IsDockingActive &&
                         (_surface == null || !_surface.IsExcursionActive) &&
                         (_arena == null || !_arena.IsArenaActive) &&
-                        (_space.FireMounts.Count > 0 || _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId) || _space.TryGetNearestDerelictContact(out _, out _, out _) || _space.ActiveSubsystemCrits.Count > 0 || _space.HasAuthoritativeFireBlock);
+                        (_space.FireMounts.Count > 0 || _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId) || _space.TryGetNearestDerelictContact(out _, out _, out _) || _space.DamagedSubsystems.Count > 0 || _space.PicketHailed || _space.HasAuthoritativeFireBlock);
             _spaceFireCard.SetActive(show);
             if (!show)
             {
@@ -4951,9 +4966,9 @@ namespace TacSim.UI
                     if (_spaceTorpDefBtn != null) _spaceTorpDefBtn.interactable = !hiddenHullWrecked;
                     if (_spaceTorpAutoBtn != null) _spaceTorpAutoBtn.interactable = !hiddenHullWrecked;
                     if (_spaceTorpEvadeBtn != null) _spaceTorpEvadeBtn.interactable = !hiddenHullWrecked && hiddenHasBurnDv;
-                    if (_spacePicketSubmitBtn != null) _spacePicketSubmitBtn.interactable = !hiddenHullWrecked;
-                    if (_spaceRowTacSubmitPicketBtn != null) _spaceRowTacSubmitPicketBtn.interactable = !hiddenHullWrecked;
-                    if (_spacePicketRunBtn != null) _spacePicketRunBtn.interactable = !hiddenHullWrecked && hiddenHasBurnDv;
+                    if (_spacePicketSubmitBtn != null) _spacePicketSubmitBtn.interactable = !hiddenHullWrecked && _space.PicketOrdersOpen;
+                    if (_spaceRowTacSubmitPicketBtn != null) _spaceRowTacSubmitPicketBtn.interactable = !hiddenHullWrecked && _space.PicketOrdersOpen;
+                    if (_spacePicketRunBtn != null) _spacePicketRunBtn.interactable = !hiddenHullWrecked && hiddenHasBurnDv && _space.PicketOrdersOpen;
                     if (_spacePicketStopBtn != null) _spacePicketStopBtn.interactable = !hiddenHullWrecked && _space.ThrottlePermille > 0;
                     if (_spaceManeuverCutThrustBtn != null) _spaceManeuverCutThrustBtn.interactable = !hiddenHullWrecked && _space.ThrottlePermille > 0;
                     if (_spaceDockBtn != null) _spaceDockBtn.interactable = false;
@@ -5358,8 +5373,8 @@ namespace TacSim.UI
             }
             if (_spaceEngineeringBar != null)
             {
-                bool hasCrits = _space.ActiveSubsystemCrits.Count > 0;
-                bool showEng = _space.HasHullVitals && (hasCrits || _space.HasPropellantKg || _space.HasDecoysRemaining || _space.ActiveDecoyMs > 0 || _space.HeatPermille >= 400);
+                var damaged = _space.DamagedSubsystems;
+                bool showEng = _space.HasHullVitals && (damaged.Count > 0 || _space.HasPropellantKg || _space.HasDecoysRemaining || _space.ActiveDecoyMs > 0 || _space.HeatPermille >= 400);
                 _spaceEngineeringBar.SetActive(showEng);
                 if (_spaceMountsAreaRect != null)
                     _spaceMountsAreaRect.offsetMax = new Vector2(-8f, showEng ? -186f : -162f);
@@ -5367,17 +5382,21 @@ namespace TacSim.UI
                 {
                     bool canDc = !hullWrecked && !dockingActiveEarly && TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control");
                     bool canCoolSeat = !hullWrecked && !dockingActiveEarly && (TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control") || TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "movement"));
-                    bool canCoolNow = canCoolSeat && _space.HeatPermille > 0 && (!_space.HasPropellantKg || _space.PropellantKg >= 250);
+                    bool canCoolNow = canCoolSeat && _space.BubbleActionsAllowed && _space.HeatPermille > 0 && (!_space.HasPropellantKg || _space.PropellantKg >= 250);
                     bool canDecoySeat = !hullWrecked && !dockingActiveEarly && (TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "fire") || TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "sensors"));
-                    bool canDecoyNow = canDecoySeat && _space.HasDecoysRemaining && _space.DecoysRemaining > 0;
+                    bool canDecoyNow = canDecoySeat && _space.BubbleActionsAllowed && _space.HasDecoysRemaining && _space.DecoysRemaining > 0;
                     int decoySec = _space.ActiveDecoyMs > 0 ? (_space.ActiveDecoyMs + 999) / 1000 : 0;
 
                     var engParts = new List<string>();
-                    if (hasCrits)
+                    if (damaged.Count > 0)
                     {
                         var critNames = new List<string>();
-                        for (int ci = 0; ci < _space.ActiveSubsystemCrits.Count; ci++)
-                            critNames.Add(FormatSubsystemCritLabel(_space.ActiveSubsystemCrits[ci]));
+                        for (int ci = 0; ci < damaged.Count; ci++)
+                        {
+                            int patchMs = _space.SubsystemPatchRemainingMs(damaged[ci]);
+                            string patch = patchMs > 0 ? $" (PATCHING {(patchMs + 999) / 1000}s)" : (patchMs == 0 ? " (PATCHED)" : string.Empty);
+                            critNames.Add(FormatSubsystemCritLabel(damaged[ci]) + patch);
+                        }
                         engParts.Add($"<color=#FF6655><b>CRITS: {string.Join(", ", critNames)}</b></color>");
                     }
                     else
@@ -5394,9 +5413,10 @@ namespace TacSim.UI
                     if (_spaceEngineeringText != null)
                         _spaceEngineeringText.text = string.Join("  ·  ", engParts);
 
-                    if (hasCrits)
+                    var repairable = _space.RepairableSubsystems();
+                    if (repairable.Count > 0)
                     {
-                        string firstSlug = _space.ActiveSubsystemCrits[0];
+                        string firstSlug = repairable[0];
                         _boundSpaceCritRepairCmd = $"+helm/repair {firstSlug}";
                         if (_spaceCritRepairBtn != null)
                         {
@@ -5404,8 +5424,8 @@ namespace TacSim.UI
                             _spaceCritRepairBtn.interactable = canDc;
                         }
                         if (_spaceCritRepairLabel != null)
-                            _spaceCritRepairLabel.text = _space.ActiveSubsystemCrits.Count > 1
-                                ? $"FIX {FormatSubsystemCritLabel(firstSlug)} (+{_space.ActiveSubsystemCrits.Count - 1})"
+                            _spaceCritRepairLabel.text = repairable.Count > 1
+                                ? $"FIX {FormatSubsystemCritLabel(firstSlug)} (+{repairable.Count - 1})"
                                 : $"FIX {FormatSubsystemCritLabel(firstSlug)}";
                     }
                     else
@@ -5475,6 +5495,12 @@ namespace TacSim.UI
                         _space.NearestIncomingTorpedoKm,
                         hullWrecked ? 0 : offLasersIdle);
                 }
+            }
+            if (_spacePicketAlertBar != null)
+            {
+                _spacePicketAlertBar.SetActive(_space.PicketHailed);
+                if (_spacePicketAlertText != null)
+                    _spacePicketAlertText.text = TacSimSpaceCombatTactics.FormatPicketBanner(_space.PicketPending);
             }
             if (_spaceCriticalAlertBar != null)
             {
@@ -5611,13 +5637,13 @@ namespace TacSim.UI
                     _spaceCombatBurnBtns[bi].interactable = !hullWrecked && hasBurnDv && !dockingActiveEarly && !spaceDocked && seatCanMove;
             }
             if (_spacePicketSubmitBtn != null)
-                _spacePicketSubmitBtn.interactable = !hullWrecked && !dockingActiveEarly && seatCanMove;
+                _spacePicketSubmitBtn.interactable = !hullWrecked && !dockingActiveEarly && seatCanMove && _space.PicketOrdersOpen;
             if (_spaceRowTacSubmitPicketBtn != null)
-                _spaceRowTacSubmitPicketBtn.interactable = !hullWrecked && !dockingActiveEarly && seatCanMove;
+                _spaceRowTacSubmitPicketBtn.interactable = !hullWrecked && !dockingActiveEarly && seatCanMove && _space.PicketOrdersOpen;
             if (_spacePicketRunBtn != null)
-                _spacePicketRunBtn.interactable = !hullWrecked && hasBurnDv && !dockingActiveEarly && seatCanMove;
+                _spacePicketRunBtn.interactable = !hullWrecked && hasBurnDv && !dockingActiveEarly && seatCanMove && _space.PicketOrdersOpen;
             if (_spaceRowTacRunPicketBtn != null)
-                _spaceRowTacRunPicketBtn.interactable = !hullWrecked && hasBurnDv && !dockingActiveEarly && seatCanMove;
+                _spaceRowTacRunPicketBtn.interactable = !hullWrecked && hasBurnDv && !dockingActiveEarly && seatCanMove && _space.PicketOrdersOpen;
             RefreshSpaceBridgeSeatButtons();
             if (_orbitalCollarPrimaryBtn != null && _orbitalCollarBar != null && _orbitalCollarBar.activeSelf)
             {
@@ -6197,7 +6223,7 @@ namespace TacSim.UI
             if (_surfQuietSoundBtn.GetComponentInChildren<Text>() != null) _surfQuietSoundBtn.GetComponentInChildren<Text>().fontSize = 9;
             var planShowBtn = CreateBtn(fieldDepthRow.transform, "PLAN", new Color(0.18f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("surface:plan_show"));
             if (planShowBtn.GetComponentInChildren<Text>() != null) planShowBtn.GetComponentInChildren<Text>().fontSize = 9;
-            _surfPostureBtn = CreateBtn(fieldDepthRow.transform, "POST: RETURN", new Color(0.22f, 0.30f, 0.46f), () => TriggerSurfacePostureCycleForTests());
+            _surfPostureBtn = CreateBtn(fieldDepthRow.transform, "POST", new Color(0.22f, 0.30f, 0.46f), () => TriggerSurfacePostureCycleForTests());
             _surfPostureBtnLbl = _surfPostureBtn.GetComponentInChildren<Text>();
             if (_surfPostureBtnLbl != null) _surfPostureBtnLbl.fontSize = 9;
             var towBtn = CreateBtn(fieldDepthRow.transform, "TOW", new Color(0.32f, 0.34f, 0.18f), () => OnCommandRequested?.Invoke("surface:tow"));
@@ -6274,6 +6300,7 @@ namespace TacSim.UI
             bool show = _surface != null && _surface.IsExcursionActive && (_arena == null || !_arena.IsArenaActive);
             _surfaceHudRoot.SetActive(show);
             if (!show) return;
+            RefreshSurfacePostureLabel();
 
             bool isHopperFull = _surface.HopperCapacityTonnes > 0 && _surface.HopperLoadedTonnes >= _surface.HopperCapacityTonnes;
             bool isLowBattery = _surface.BatteryPct <= 25;
@@ -8132,9 +8159,10 @@ namespace TacSim.UI
                     rest.IndexOf("void", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (!looksLikeHistory) continue;
 
+                // The winner leads the row; the reason in brackets names the other side too.
                 string badge = rest.IndexOf("[hold]", StringComparison.OrdinalIgnoreCase) >= 0 ? "HOLD"
-                    : (rest.IndexOf("red", StringComparison.OrdinalIgnoreCase) >= 0 ? "RED"
-                        : (rest.IndexOf("blue", StringComparison.OrdinalIgnoreCase) >= 0 ? "BLUE" : "MATCH"));
+                    : (rest.StartsWith("red ", StringComparison.OrdinalIgnoreCase) ? "RED"
+                        : (rest.StartsWith("blue ", StringComparison.OrdinalIgnoreCase) ? "BLUE" : "MATCH"));
 
                 bool exists = false;
                 for (int e = 0; e < _parsedHistoryMatches.Count; e++)
@@ -8737,8 +8765,6 @@ namespace TacSim.UI
             _squadSupportBg = _squadSupportBtn.GetComponent<Image>();
             _squadReleaseBtn = AddMobBtn("SQD: RELEASE", new Color(0.24f, 0.28f, 0.34f), () => _arena?.IssueSquadTacticalOrder("RELEASE"));
             _mobDriveHoldBtn = AddMobBtn("DRIVE HOLD", new Color(0.18f, 0.34f, 0.42f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE HOLD"));
-            _mobDriveHoldBg = _mobDriveHoldBtn.GetComponent<Image>();
-            _mobDriveHoldLabel = _mobDriveHoldBtn.GetComponentInChildren<Text>();
             _mobDriveOffBtn = AddMobBtn("DRIVE OFF", new Color(0.34f, 0.24f, 0.22f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE OFF"));
             _mobDriveOffBg = _mobDriveOffBtn.GetComponent<Image>();
             _mobDriveOffLabel = _mobDriveOffBtn.GetComponentInChildren<Text>();
@@ -8967,13 +8993,9 @@ namespace TacSim.UI
             string clockTag = s.ArenaClockMs > 0
                 ? $" · {TacSimArenaReplayModel.FormatClockText(s.ArenaClockMs)}"
                 : string.Empty;
-            // Review B-197 / B-41: Server never emits `hold_score`; only display a hold control score
-            // when explicitly populated, avoiding permanent fake `HOLD ZONE: RED +0%`.
-            string holdStr = s.Mode == "hold" && s.HasHoldControlScore
-                ? $"  |  HOLD ZONE: {(s.HoldControlScore >= 0 ? $"<color=#FF6655>RED +{s.HoldControlScore}%</color>" : $"<color=#55AAFF>BLUE {Mathf.Abs(s.HoldControlScore)}%</color>")}{clockTag}"
-                : (s.Mode == "hold"
-                    ? $"  |  MATCH #{s.MatchId} [HOLD]{clockTag}"
-                    : $"  |  MATCH #{s.MatchId}{clockTag}");
+            string holdStr = s.Mode == "hold"
+                ? $"  |  MATCH #{s.MatchId} [HOLD]{clockTag}"
+                : $"  |  MATCH #{s.MatchId}{clockTag}";
 
             int totalShots = s.MatchHits + s.MatchMisses;
             string tallyTag = (s.MatchKills > 0 || totalShots > 0)
@@ -9403,21 +9425,20 @@ namespace TacSim.UI
                     : (s.WeaponsFree ? new Color(0.64f, 0.20f, 0.18f) : new Color(0.24f, 0.30f, 0.44f));
 
             bool canMoveChassis = !s.IsWreck && !s.Immobile && !powerNotOnline;
-            bool canSteerChassis = !s.IsWreck && !powerNotOnline;
             bool hasTacticalLock = !string.IsNullOrEmpty(s.LockedDesignator) && !lockedTargetWrecked;
             bool hasHostileLock = hasTacticalLock && !lockedTargetFriendly && !lockedTargetNeutral;
             if (_mobRevBtn != null) _mobRevBtn.interactable = canMoveChassis;
             if (_mobHalfBtn != null) _mobHalfBtn.interactable = canMoveChassis;
             if (_mobMaxBtn != null) _mobMaxBtn.interactable = canMoveChassis;
             if (_mobEvadeBtn != null) _mobEvadeBtn.interactable = canMoveChassis && hasHostileLock;
-            if (_mobHdgNBtn != null) _mobHdgNBtn.interactable = canSteerChassis;
-            if (_mobHdgEBtn != null) _mobHdgEBtn.interactable = canSteerChassis;
-            if (_mobHdgSBtn != null) _mobHdgSBtn.interactable = canSteerChassis;
-            if (_mobHdgWBtn != null) _mobHdgWBtn.interactable = canSteerChassis;
-            if (_mobFlkLBtn != null) _mobFlkLBtn.interactable = canSteerChassis && hasHostileLock;
-            if (_mobFlkRBtn != null) _mobFlkRBtn.interactable = canSteerChassis && hasHostileLock;
-            if (_mobBreakBtn != null) _mobBreakBtn.interactable = canSteerChassis && hasHostileLock;
-            if (_mobAngleBtn != null) _mobAngleBtn.interactable = canSteerChassis && hasHostileLock;
+            if (_mobHdgNBtn != null) _mobHdgNBtn.interactable = canMoveChassis;
+            if (_mobHdgEBtn != null) _mobHdgEBtn.interactable = canMoveChassis;
+            if (_mobHdgSBtn != null) _mobHdgSBtn.interactable = canMoveChassis;
+            if (_mobHdgWBtn != null) _mobHdgWBtn.interactable = canMoveChassis;
+            if (_mobFlkLBtn != null) _mobFlkLBtn.interactable = canMoveChassis && hasHostileLock;
+            if (_mobFlkRBtn != null) _mobFlkRBtn.interactable = canMoveChassis && hasHostileLock;
+            if (_mobBreakBtn != null) _mobBreakBtn.interactable = canMoveChassis && hasHostileLock;
+            if (_mobAngleBtn != null) _mobAngleBtn.interactable = canMoveChassis && hasHostileLock;
             if (_mobDriveHoldBtn != null) _mobDriveHoldBtn.interactable = canMoveChassis;
             if (_mobDriveOffBtn != null) _mobDriveOffBtn.interactable = !s.IsWreck;
 
@@ -9430,10 +9451,10 @@ namespace TacSim.UI
             if (_mobHalfBg != null) _mobHalfBg.color = halfActive ? new Color(0.18f, 0.50f, 0.68f) : new Color(0.16f, 0.30f, 0.42f);
             if (_mobMaxBg != null) _mobMaxBg.color = maxActive ? new Color(0.18f, 0.64f, 0.48f) : new Color(0.16f, 0.42f, 0.36f);
 
-            bool hdgN = canSteerChassis && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 0f)) <= 15f;
-            bool hdgE = canSteerChassis && !hdgN && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 90f)) <= 15f;
-            bool hdgS = canSteerChassis && !hdgN && !hdgE && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 180f)) <= 15f;
-            bool hdgW = canSteerChassis && !hdgN && !hdgE && !hdgS && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 270f)) <= 15f;
+            bool hdgN = canMoveChassis && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 0f)) <= 15f;
+            bool hdgE = canMoveChassis && !hdgN && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 90f)) <= 15f;
+            bool hdgS = canMoveChassis && !hdgN && !hdgE && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 180f)) <= 15f;
+            bool hdgW = canMoveChassis && !hdgN && !hdgE && !hdgS && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 270f)) <= 15f;
             ActiveArenaHeadingPresetSnapshot = hdgN ? "N" : (hdgE ? "E" : (hdgS ? "S" : (hdgW ? "W" : string.Empty)));
             Color hdgActiveCol = new Color(0.18f, 0.50f, 0.68f);
             Color hdgIdleCol = new Color(0.14f, 0.24f, 0.36f);
@@ -9443,19 +9464,11 @@ namespace TacSim.UI
             if (_mobHdgWBg != null) _mobHdgWBg.color = hdgW ? hdgActiveCol : hdgIdleCol;
 
             bool motorLive = !s.IsWreck && !s.Immobile && !powerNotOnline && !string.IsNullOrEmpty(s.MotorGoal) && string.IsNullOrEmpty(s.MotorOutcome);
-            bool driveHoldLive = motorLive && string.Equals(s.MotorGoal.Trim(), "hold", StringComparison.OrdinalIgnoreCase);
-            bool driveNavLive = motorLive && !driveHoldLive;
-            ActiveArenaDriveHoldSnapshot = driveHoldLive
-                ? "HOLDING"
-                : (driveNavLive ? $"DRIVING:{s.MotorGoal.Trim().ToUpperInvariant()}" : string.Empty);
-            if (_mobDriveHoldBg != null)
-                _mobDriveHoldBg.color = driveHoldLive ? new Color(0.14f, 0.56f, 0.52f) : new Color(0.18f, 0.34f, 0.42f);
-            if (_mobDriveHoldLabel != null)
-                _mobDriveHoldLabel.text = driveHoldLive ? "HOLDING" : "DRIVE HOLD";
+            ActiveArenaDriveSnapshot = motorLive ? $"DRIVING:{s.MotorGoal.Trim()}" : string.Empty;
             if (_mobDriveOffBg != null)
-                _mobDriveOffBg.color = driveNavLive ? new Color(0.56f, 0.30f, 0.14f) : new Color(0.34f, 0.24f, 0.22f);
+                _mobDriveOffBg.color = motorLive ? new Color(0.56f, 0.30f, 0.14f) : new Color(0.34f, 0.24f, 0.22f);
             if (_mobDriveOffLabel != null)
-                _mobDriveOffLabel.text = driveNavLive ? $"DRV OFF ({s.MotorGoal.Trim().ToUpperInvariant()})" : "DRIVE OFF";
+                _mobDriveOffLabel.text = motorLive ? $"DRV OFF ({s.MotorGoal.Trim().ToUpperInvariant()})" : "DRIVE OFF";
 
             bool ambushLive = !s.IsWreck && !powerNotOnline && !s.WeaponsFree && Mathf.Abs(s.SpeedKph) < 1f && (!s.HasEcm || s.EmconSilent);
             bool assaultLive = !s.IsWreck && !powerNotOnline && !helmUnarmed && !helmAllDry && !ambushLive && s.WeaponsFree && (!s.HasEcm || !s.EmconSilent);
@@ -9467,9 +9480,10 @@ namespace TacSim.UI
             if (_mobAssaultBg != null)
                 _mobAssaultBg.color = assaultLive ? new Color(0.74f, 0.24f, 0.18f) : new Color(0.50f, 0.22f, 0.18f);
 
-            string sqObj = (!s.IsWreck && s.StandingOrder != null && !string.IsNullOrWhiteSpace(s.StandingOrder.Objective))
-                ? s.StandingOrder.Objective.Trim().ToLowerInvariant()
-                : string.Empty;
+            // A hull with a pilot has no standing order of its own: the leader's order to it is in the
+            // detachment block, as "HOLD" or "ADVANCE 14,18".
+            string sqObj = s.IsWreck ? string.Empty
+                : (s.Detachment?.MyOrder?.Objective ?? string.Empty).Trim().Split(' ')[0].ToLowerInvariant();
             bool sqEngage = sqObj == "engage";
             bool sqAdvance = sqObj == "advance";
             bool sqHold = sqObj == "hold";
@@ -10518,12 +10532,11 @@ namespace TacSim.UI
                 _targetVolleyLabel.text = !suppressWeaponReadouts && volleyPlan.SafeCount > 0 ? volleyPlan.ButtonLabel : "VOLLEY";
             if (_targetScanBtn != null)
                 _targetScanBtn.interactable = !s.IsWreck && !ct.IsWreck;
-            bool canSteerTarget = !s.IsWreck && !powerNotOnline && !ct.IsWreck;
-            bool canMoveToTarget = canSteerTarget && !s.Immobile;
-            bool canOffensiveManeuver = canSteerTarget && !suppressOffensive;
+            bool canMoveToTarget = !s.IsWreck && !s.Immobile && !powerNotOnline && !ct.IsWreck;
+            bool canOffensiveManeuver = canMoveToTarget && !suppressOffensive;
             if (_targetFaceBtn != null)
-                _targetFaceBtn.interactable = canSteerTarget;
-            bool facingLocked = canSteerTarget && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg)) <= 15f;
+                _targetFaceBtn.interactable = canMoveToTarget;
+            bool facingLocked = canMoveToTarget && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg)) <= 15f;
             bool flankLeft = canOffensiveManeuver && !facingLocked && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg - 45f)) <= 15f;
             bool flankRight = canOffensiveManeuver && !facingLocked && !flankLeft && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + 45f)) <= 15f;
             bool breaking = canOffensiveManeuver && !facingLocked && !flankLeft && !flankRight && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + 180f)) <= 15f;
@@ -11085,13 +11098,11 @@ namespace TacSim.UI
         {
             if (s == null || _keySpotDriveButtons.Count == 0) return;
             bool canDrive = !s.IsWreck && !s.Immobile && !IsArenaPowerNotOnline(s);
-            bool motorLive = canDrive && !string.IsNullOrEmpty(s.MotorGoal) && string.IsNullOrEmpty(s.MotorOutcome);
-            string activeGoal = motorLive ? s.MotorGoal.Trim() : string.Empty;
             for (int i = 0; i < _keySpotDriveButtons.Count; i++)
             {
                 var entry = _keySpotDriveButtons[i];
                 if (entry.Btn != null) entry.Btn.interactable = canDrive;
-                bool isActive = motorLive && string.Equals(activeGoal, entry.Letter, StringComparison.OrdinalIgnoreCase);
+                bool isActive = canDrive && IsDrivingToKeySpot(s, entry.Letter);
                 if (entry.Bg != null)
                 {
                     entry.Bg.color = !canDrive

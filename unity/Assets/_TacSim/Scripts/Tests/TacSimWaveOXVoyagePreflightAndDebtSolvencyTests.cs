@@ -54,7 +54,7 @@ namespace TacSim.Tests
         private static readonly string[] DamagedBayLines =
         {
             "Phoenix (#77) stands in a workshop.",
-            "Condition: damaged.",
+            "Condition: operational.",
             "hull  damaged  300/400",
             "      cannon_105  intact  10/40 rounds",
             "armor hull  400.00cr  2h00"
@@ -97,8 +97,8 @@ namespace TacSim.Tests
             var solvency = TacSimEconomyParsers.BuildDebtSolvencyPlan(debts, trade, mockCircuits);
             Assert.AreEqual("delinquent_urgent", solvency.Status);
             Assert.AreEqual(1, solvency.DelinquentCount);
-            Assert.AreEqual(410000L, solvency.TotalObligationsMinor);
-            Assert.AreEqual(160000L, solvency.ShortfallToDebtFreeMinor);
+            Assert.AreEqual(400000L, solvency.TotalObligationsMinor);
+            Assert.AreEqual(150000L, solvency.ShortfallToDebtFreeMinor);
             Assert.IsNotNull(solvency.PriorityDebt);
             Assert.AreEqual("42", solvency.PriorityDebt.Id);
             Assert.AreEqual("+debts/pay 42", solvency.PriorityDebt.PayCommand);

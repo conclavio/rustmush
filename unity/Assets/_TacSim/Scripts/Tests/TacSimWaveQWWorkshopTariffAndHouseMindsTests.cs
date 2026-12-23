@@ -8,7 +8,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave QW: Bay Workshop Labor Tariff Schedule + House Mind Envelopes & Commercial Doctrine Profiles Catalog.
+    /// Wave QW: Bay Workshop Labor Tariff Schedule.
     /// </summary>
     public sealed class TacSimWaveQWWorkshopTariffAndHouseMindsTests
     {
@@ -55,23 +55,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void HouseMindEnvelopes_CatalogsThreeClassTwoMindsAndSixProfiles()
-        {
-            var minds = TacSimEconomyParsers.BuildHouseMindEnvelopesCatalog(BuildWaveQWTradeFixture("stickney"));
-            Assert.AreEqual("house_minds_catalog_ready", minds.Status);
-            Assert.AreEqual(3, minds.HouseMindCount);
-            Assert.AreEqual(3, minds.Envelopes.Count);
-            Assert.AreEqual(6, minds.TotalProfileCount);
-            Assert.AreEqual("II", minds.DeclaredClass);
-            Assert.AreEqual("rhai=1.26.0;api=10;stock=3", minds.MindAbi);
-            Assert.AreEqual(10, minds.Envelopes.Find(e => e.Id == "meridiani_field").ParameterCount);
-            Assert.AreEqual("Escort / Transit", minds.Envelopes.Find(e => e.Id == "safe_conduct").ProfileNames);
-            Assert.AreEqual("+minds", minds.CheckMindsCommand);
-            Assert.AreEqual("+core", minds.CheckCoreCommand);
-            Assert.AreEqual("+bay ship", minds.CheckBayCommand);
-        }
-
-        [Test]
         public void EconomyPanels_WiresWaveQWButtonsAndResetsState()
         {
             var root = new GameObject("WaveQWRoot");
@@ -89,32 +72,23 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(panels.LatestWorkshopLaborTariff);
                 Assert.AreEqual("base_rate_workshop", panels.LatestWorkshopLaborTariff.Status);
-                Assert.IsNotNull(panels.LatestHouseMindEnvelopes);
-                Assert.AreEqual("house_minds_catalog_ready", panels.LatestHouseMindEnvelopes.Status);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_tariff_bay", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_tariff_quote", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_tariff_market", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("house_mind_minds", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("house_mind_core", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("house_mind_bay", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+bay ship",
                         "+bay/quote ship",
-                        "+market",
-                        "+minds",
-                        "+core",
-                        "+bay ship"
+                        "+market"
                     },
                     emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestWorkshopLaborTariff);
-                Assert.IsNull(panels.LatestHouseMindEnvelopes);
             }
             finally
             {

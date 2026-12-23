@@ -1,6 +1,6 @@
 # Ports
 
-The corridor has five ports. **Ceres Freeport** is the Belt's market: the
+The corridor has six ports. **Ceres Freeport** is the Belt's market: the
 Co-op's Registry desk, the Exchange, the chandlery, the berths, and Freeport
 Works' yard for the light hulls. **Stickney Yards** sits on Phobos above Mars:
 the Yard builds every hull, and Kasei Metals buys what the Belt ships in. **Aitken Highport** is the Concord's civil anchorage in
@@ -11,8 +11,9 @@ Strategic Reserve: it buys what Mars takes from the Concord and from Titan, and
 sells only reaction mass and provisions. **Ligeia Terminal** is the Titan
 Concession Company's spar in low orbit over Titan: the Company sells carbon
 billet, water ice and the cheapest reaction mass in the system, and the Selk
-Townships buy alloy and boards at the frontier's price. Every port but Ceres is
-reached only by ship.
+Townships buy alloy and boards at the frontier's price. **Isidis Concession** is
+the landing field on Mars that the Freeport runs by treaty, a short hop from
+Stickney. Every port but Ceres is reached only by ship.
 
 ## Getting in and back
 
@@ -27,8 +28,8 @@ The game also remembers the port you last stood in. A port with no door from
 Limbo is one you can only reach by ship: the door will not take you while that
 port is remembered, and `+ic` puts you back where you left the corridor —
 Stickney's berth gallery, Aitken's Orbital Access Arrivals, Voltaire's berth
-gallery, or Ligeia's Company Arrivals, when the room you left is not there to
-return to.
+gallery, Ligeia's Company Arrivals, or Isidis's Landing Field Gallery, when the
+room you left is not there to return to.
 
 ## The lanes
 
@@ -36,12 +37,18 @@ A Dray sails only the lanes its port posts; `+ship/plan` with no port plans ever
 one your berth clears for. A port is named by its body (luna, deimos, titan) or
 by the start of its name (aitken, voltaire, ligeia).
 
-  Ceres Freeport       to Stickney Yards, by way of Kirkwood Depot, and to
-                       Aitken Highport
-  Stickney Yards       to Ceres Freeport
+  Ceres Freeport       to Stickney Yards, direct or by way of Kirkwood Depot,
+                       and to Aitken Highport
+  Stickney Yards       to Ceres Freeport, by the same two lanes, and to Isidis
+                       Concession
   Aitken Highport      to Voltaire Anchorage and to Ligeia Terminal
   Voltaire Anchorage   to Stickney Yards: the hop down to Phobos, a few IC hours
   Ligeia Terminal      to Aitken Highport and to Voltaire Anchorage
+  Isidis Concession    to Stickney Yards
+
+The direct lane between Ceres and Stickney is the faster, and `+ship/plan` takes it
+unless you add `via=kirkwood`. The lane by the depot meets the customs picket
+(`help space`).
 
 Some lanes are not posted, and the corridor knows why:
 
@@ -195,6 +202,15 @@ Concession Stores at the store, and the Townships' purchasing delegate at
 Receiving. News comes by light, over an hour old from Luna and up to an hour and
 a half, and the boards are priced for the two months a hull takes.
 
+## Isidis Concession
+
+You arrive in the Landing Field Gallery; `market` leads to the Concession Market,
+and from there `factor` to the Factor's office and `farm` to the Tank Farm Counter,
+where Occator's tank farm buys reaction mass. Nothing is for sale there, so bring
+the reaction mass and the provisions for the hop back. Occator posts hauls of
+reaction mass to the farm on the job board at Ceres (`+market/jobs haul`), and
+`+operation` shows why its level matters.
+
 ## The boards
 
 Every trading room has a board, and `look` reads it. Each line is one house's
@@ -212,7 +228,10 @@ Money is credits, written like `5600.00cr`. `+credit` shows what is posted to
 your account, what is held against deals you have accepted, and what you can
 spend now.
 
-See also: `help ships`, `help coop`, `help trade`, `help orders`.
+The polity that holds a port may restrict a good there, and sets the duties and the
+fines: `help law`.
+
+See also: `help law`, `help ships`, `help coop`, `help trade`, `help orders`.
 
 ## Berth and departure boards
 

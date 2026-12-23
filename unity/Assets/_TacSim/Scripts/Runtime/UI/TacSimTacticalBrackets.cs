@@ -2472,8 +2472,7 @@ namespace TacSim.UI
                     string modeLow = (st.Mode ?? string.Empty).Trim().ToLowerInvariant();
                     if (modeLow == "hold")
                     {
-                        string holdTxt = st.HoldControlScore > 0 ? $"HOLD {st.HoldControlScore}" : "HOLD";
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>{holdTxt}</b></color>";
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>HOLD</b></color>";
                     }
                     else if (modeLow == "range")
                     {

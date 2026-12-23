@@ -578,6 +578,25 @@ describe("room band exit buttons submit safe goto commands", () => {
     expect(openLog).toHaveBeenCalledWith("completed");
     first.unmount();
 
+    // B-340: a passenger or a hand for hire in the room is no quest, so the next step still shows.
+    const marked = (marker: string, symbol: string) =>
+      ({
+        ...betweenApp,
+        quests: {
+          ...betweenApp.quests,
+          roomMarkers: [{ npcId: "#31", npcName: "Leila", marker, symbol, questKey: "", questTitle: "", category: "service", questCount: 1 }],
+        },
+      }) as unknown as GameApp;
+    for (const [marker, symbol, shown] of [
+      ["passenger", "$", true],
+      ["crew_hire", "#", true],
+      ["available", "!", false],
+    ] as const) {
+      const room = render(RoomBand, { props: { app: marked(marker, symbol), onCmd: vi.fn() } });
+      expect(screen.queryByRole("button", { name: "next guided quest step" }) !== null, marker).toBe(shown);
+      room.unmount();
+    }
+
     const masterApp = {
       ...betweenApp,
       quests: {
@@ -689,7 +708,7 @@ describe("channel colorHex inline style sanitization", () => {
 });
 
 describe("RoomBand Step 6 rig-recovery guard", () => {
-  it("flips premature Step 6 turn_in NPC pill and bay exit chip to crimson recover state until mined ore is stowed", () => {
+  it("shows a turn-in as the server marks it and flips the bay exit chip to recover until mined ore is stowed", () => {
     const ownStowage = {
       cargoKg: 0,
       propellantKg: 10_000,
@@ -719,7 +738,8 @@ describe("RoomBand Step 6 rig-recovery guard", () => {
             key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
             title: "Scan, Sound, and Mine a Landing Site",
             readyToFinish: true,
-            canFinishNow: true,
+            canFinishNow: false,
+            rigOut: true,
             checkpoints: [
               { id: "scan_landing_site", title: "Scan", instructions: "", checked: true, liveReady: true },
               { id: "sound_mineral_pocket", title: "Sound", instructions: "", checked: true, liveReady: true },
@@ -757,16 +777,7 @@ describe("RoomBand Step 6 rig-recovery guard", () => {
       },
     } as unknown as GameApp;
 
-    // 1. 0t carbon_ore stowed -> Rosalind pill shows crimson data-marker="recover" & "Recover Rig" (no Turn In)
-    const first = render(RoomBand, { props: { app, onCmd: vi.fn() } });
-    const recBtn = first.container.querySelector("button.qmarker") as HTMLButtonElement;
-    expect(recBtn).toBeTruthy();
-    expect(recBtn.getAttribute("data-marker")).toBe("recover");
-    expect(recBtn.textContent).toContain("Recover Rig");
-    expect(recBtn.textContent).not.toContain("Turn In");
-    first.unmount();
-
-    // 2. Aboard ship in Cargo Hold with 0t ore -> Enter Vehicle Bay chip renders crimson data-recover="true"
+    // 1. Aboard ship in Cargo Hold with 0t ore -> Enter Vehicle Bay chip renders crimson data-recover="true"
     (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
     (app.tacsim as unknown as { ambient: { settledPad: boolean; docked: boolean } }).ambient.settledPad = true;
     (app.tacsim as unknown as { ambient: { settledPad: boolean; docked: boolean } }).ambient.docked = false;
@@ -776,10 +787,8 @@ describe("RoomBand Step 6 rig-recovery guard", () => {
     expect(bayChip.textContent).toContain("Enter Vehicle Bay (Recover)");
     holdView.unmount();
 
-    // 3. 1t carbon_ore stowed at Exchange -> Rosalind pill flips back to turn_in / Turn In
+    // 2. At the Exchange with an empty hold, Rosalind still takes the quest
     (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = false;
-    ownStowage.cargoKg = 1000;
-    ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
     const ready = render(RoomBand, { props: { app, onCmd: vi.fn() } });
     const turnInBtn = ready.container.querySelector("button.qmarker") as HTMLButtonElement;
     expect(turnInBtn.getAttribute("data-marker")).toBe("turn_in");
