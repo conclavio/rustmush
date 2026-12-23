@@ -63,7 +63,6 @@ import {
   BAY_STORE_PART_PRICE_RE,
   CAMPAIGN_FORCES_OPS_NOTICE_RE,
   cleanSingleLineToken,
-  CONTACTS_TRAFFIC_NOTICE_RE,
   COOP_CASH_RE,
   COOP_CHARTER_RE,
   COOP_NO_ACCT_RE,
@@ -194,8 +193,6 @@ import {
   PASSAGE_ROW_RE,
   PERSONAL_MARKET_NOTICE_RE,
   PRIVATE_ASK_LISTED_RE,
-  PROP_ENVELOPE_ROW_RE,
-  PROP_OLDER_HIDDEN_RE,
   resolveGroundSiteVenueKey,
   RETRIEVAL_ROW_RE,
   SAILING_HEADER_RE,
@@ -210,7 +207,6 @@ import {
   SALVAGE_NO_CLAIMS_RE,
   SALVAGE_NONE_FORSALE_RE,
   SALVAGE_NOTICE_RE,
-  SENSOR_CONTACT_ROW_RE,
   SHIP_MIND_ABOARD_RE,
   SHIP_MIND_ADMITTING_RE,
   SHIP_MIND_CLOSING_RE,
@@ -7950,44 +7946,8 @@ export function formatMindForgetCommand(runId: string | number): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// Wave OO: Sensor Contacts & Traffic (+contacts, +contact, +order/report, @prop/envelopes)
+// Wave OO: Sensor Contacts (+contact, +order/report)
 // ---------------------------------------------------------------------------
-
-export interface ParsedSensorContactRow {
-  id: string;
-  generation: number;
-  revision: number;
-  state: "held" | "lost";
-  age: string;
-  band: string;
-  source: string;
-  inspectCommand: string;
-}
-
-export interface ParsedPropEnvelopeRow {
-  id: string;
-  revision: number;
-  state: string;
-  hopsText: string | null;
-  age: string;
-  from: string;
-  payload: string | null;
-  ackCommand: string | null;
-}
-
-export interface ParsedContactsAndTrafficDesk {
-  contacts: ParsedSensorContactRow[];
-  contactsEmpty: boolean;
-  envelopes: ParsedPropEnvelopeRow[];
-  envelopesEmpty: boolean;
-  olderEnvelopesHidden: number;
-  latestNotice: string | null;
-  hasData: boolean;
-}
-
-export function formatContactsListCommand(): string {
-  return "+contacts";
-}
 
 export function formatContactInspectCommand(contactIdPrefix: string): string | null {
   const clean = (contactIdPrefix ?? "").trim().toLowerCase();
@@ -8003,109 +7963,6 @@ export function formatOrderReportCommand(
   const cid = (contactIdPrefix ?? "").trim().toLowerCase();
   if (!rcpt || /[=]/.test(rcpt) || !/^[0-9a-f]{4,32}$/.test(cid)) return null;
   return `+order/report ${rcpt}=${cid}`;
-}
-
-export function formatPropEnvelopesCommand(subject = "me"): string | null {
-  const subj = cleanSingleLineToken(subject || "me", 64);
-  if (!subj || /[=]/.test(subj)) return null;
-  return `@prop/envelopes ${subj}`;
-}
-
-export function parseContactsAndTrafficLines(lines: readonly string[]): ParsedContactsAndTrafficDesk {
-  const contactMap = new Map<string, ParsedSensorContactRow>();
-  let contactsEmpty = false;
-  const envMap = new Map<string, ParsedPropEnvelopeRow>();
-  let envelopesEmpty = false;
-  let olderEnvelopesHidden = 0;
-  let latestNotice: string | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    if (/^You hold no contacts\.$/i.test(s)) {
-      contactMap.clear();
-      contactsEmpty = true;
-      latestNotice = s;
-      continue;
-    }
-
-    if (/^\d+\s+contact\(s\):$/i.test(s)) {
-      contactMap.clear();
-      contactsEmpty = false;
-      continue;
-    }
-
-    const mContact = s.match(SENSOR_CONTACT_ROW_RE);
-    if (mContact) {
-      contactsEmpty = false;
-      const id = mContact[1]!.toLowerCase();
-      contactMap.set(id, {
-        id,
-        generation: Number.parseInt(mContact[2]!, 10) || 0,
-        revision: Number.parseInt(mContact[3]!, 10) || 0,
-        state: mContact[4]!.toLowerCase() === "held" ? "held" : "lost",
-        age: mContact[5]!,
-        band: mContact[6]!,
-        source: mContact[7]!.trim(),
-        inspectCommand: `+contact ${id}`,
-      });
-      continue;
-    }
-
-    if (/^No such traffic\.$/i.test(s)) {
-      envMap.clear();
-      envelopesEmpty = true;
-      olderEnvelopesHidden = 0;
-      latestNotice = s;
-      continue;
-    }
-
-    const mEnv = s.match(PROP_ENVELOPE_ROW_RE);
-    if (mEnv) {
-      envelopesEmpty = false;
-      const id = mEnv[1]!;
-      const state = mEnv[3]!;
-      envMap.set(id, {
-        id,
-        revision: Number.parseInt(mEnv[2]!, 10) || 0,
-        state,
-        hopsText: mEnv[4] ?? null,
-        age: mEnv[5]!,
-        from: mEnv[6]!.trim(),
-        payload: mEnv[7] ?? null,
-        ackCommand: /^delivered$/i.test(state) ? `+orders/ack ${id}` : null,
-      });
-      continue;
-    }
-
-    const mOld = s.match(PROP_OLDER_HIDDEN_RE);
-    if (mOld) {
-      olderEnvelopesHidden = Number.parseInt(mOld[1]!, 10) || 0;
-      continue;
-    }
-
-    if (CONTACTS_TRAFFIC_NOTICE_RE.test(s)) latestNotice = s;
-  }
-
-  const contacts = [...contactMap.values()];
-  const envelopes = [...envMap.values()];
-  const hasData =
-    contacts.length > 0 ||
-    contactsEmpty ||
-    envelopes.length > 0 ||
-    envelopesEmpty ||
-    latestNotice !== null;
-
-  return {
-    contacts,
-    contactsEmpty,
-    envelopes,
-    envelopesEmpty,
-    olderEnvelopesHidden,
-    latestNotice,
-    hasData,
-  };
 }
 
 // ---------------------------------------------------------------------------

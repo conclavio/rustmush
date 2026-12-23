@@ -7,8 +7,10 @@
   import { untrack } from "svelte";
 
   import type { GameApp } from "$lib/game.svelte";
+  import { WHOLE, type Shown } from "$lib/stores/portFeeds.svelte";
   import { copyText } from "./copyText";
   import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
+  import PortSection from "./PortSection.svelte";
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
   import TacsimSquadModal from "./TacsimSquadModal.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
@@ -222,10 +224,7 @@
     type MindLaunchRecipe,
     type MindProvingScenario,
     formatContactInspectCommand,
-    formatContactsListCommand,
     formatOrderReportCommand,
-    formatPropEnvelopesCommand,
-    parseContactsAndTrafficLines,
     OPERATION_TERM_FIELDS,
     formatForceAssignCommand,
     formatForceAttachCommand,
@@ -458,6 +457,15 @@
     type PortListingRow,
     type TournamentBoardScope,
   } from "$lib/tacsim/tradePlans";
+  import { buildOrderAckCommand } from "$lib/tacsim/travelSeatsOrders";
+  import {
+    contactCards,
+    CONTACTS_FEED,
+    cutLine,
+    envelopeCards,
+    EVERY_ENVELOPE,
+    NETWORK_FEED,
+  } from "$lib/tacsim/worldFeeds";
 
   let {
     app,
@@ -635,11 +643,14 @@
   let mindProveScenarioDraft = $state<MindProvingScenario>("MUSTER");
   let mindProveSizeDraft = $state<number>(1);
   let mindProveSeedDraft = $state<string>("");
-  // Wave OO: Sensor Contacts & Traffic (+contacts, @prop/envelopes)
+  // The contact ledger reads `tactics.contacts`, and its orders and reports `port.network` (doc 53 unit CL.40a).
+  const CONTACT_LEDGER: readonly Shown[] = [
+    [CONTACTS_FEED, [WHOLE]],
+    [NETWORK_FEED, ["envelopes"], EVERY_ENVELOPE],
+  ];
   let contactsDeskOpen = $state<boolean>(false);
   let contactInspectDraft = $state<string>("");
   let contactReportRecipientDraft = $state<string>("");
-  let propEnvelopeSubjectDraft = $state<string>("me");
   // Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*)
   let campaignOpsOpen = $state<boolean>(false);
   let forceKindDraft = $state<string>("lance");
@@ -1279,12 +1290,18 @@
   const mindRevTitle = $derived(
     effectiveMindRev ? undefined : "Read the draft's info, or give its saved revision",
   );
-  const parsedContacts = $derived(
-    parseContactsAndTrafficLines(app.tacsim.contactsAndTrafficLines ?? []),
-  );
+  const contactLedger = $derived(app.portFeeds.view(CONTACTS_FEED, WHOLE));
   const effectiveContactId = $derived(
-    contactInspectDraft.trim() || parsedContacts.contacts[0]?.id || "",
+    contactInspectDraft.trim() ||
+      (contactLedger.state === "data" ? contactCards(contactLedger.data)[0]?.id : "") ||
+      "",
   );
+  const askEnvelopes = (): void => app.portFeeds.refresh(NETWORK_FEED, ["envelopes"]);
+  /** Sends a report, or an answer to an order, and asks for the envelopes again. */
+  function sendEnvelope(cmd: string | null): void {
+    sendNow(cmd);
+    askEnvelopes();
+  }
   const parsedCampaignOps = $derived(
     parseCampaignForcesAndOpsLines(app.tacsim.campaignForcesOpsLines ?? []),
   );
@@ -6823,9 +6840,6 @@
                 class="ghost sm"
                 onclick={() => {
                   contactsDeskOpen = true;
-                  runQuery(formatContactsListCommand());
-                  const envCmd = formatPropEnvelopesCommand(propEnvelopeSubjectDraft);
-                  if (envCmd) runQuery(envCmd);
                 }}
               >
                 Contacts
@@ -8379,32 +8393,22 @@
               </section>
             {/if}
 
-            {#if contactsDeskOpen || (parsedContacts.hasData && !hiddenLines.has(app.tacsim.contactsAndTrafficLines))}
-              <section class="card-section bay-panel" aria-label="sensor contacts desk">
+            {#if contactsDeskOpen}
+              <section
+                class="card-section bay-panel"
+                aria-label="sensor contacts desk"
+                {@attach () => app.portFeeds.showAll(CONTACT_LEDGER)}
+              >
                 <div class="card-section-head">
                   <h3>Sensor Contact Ledger &amp; Intel Propagation (+contacts · +order/report · @prop/envelopes)</h3>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatContactsListCommand())}>
+                    <button type="button" class="ghost sm" onclick={() => app.portFeeds.refresh(CONTACTS_FEED, [WHOLE])}>
                       Scan Contacts
                     </button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      disabled={!formatPropEnvelopesCommand(propEnvelopeSubjectDraft)}
-                      onclick={() => {
-                        const c = formatPropEnvelopesCommand(propEnvelopeSubjectDraft);
-                        if (c) runQuery(c);
-                      }}
-                    >
-                      Traffic Envelopes
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => { contactsDeskOpen = false; hideLines(app.tacsim.contactsAndTrafficLines); }}>Hide</button>
+                    <button type="button" class="ghost sm" onclick={askEnvelopes}>Traffic Envelopes</button>
+                    <button type="button" class="ghost sm" onclick={() => (contactsDeskOpen = false)}>Hide</button>
                   </div>
                 </div>
-
-                {#if parsedContacts.latestNotice}
-                  <div class="bay-alert muted">{parsedContacts.latestNotice}</div>
-                {/if}
 
                 <div class="act-row" aria-label="sensor contact report controls">
                   <input
@@ -8435,87 +8439,95 @@
                     class="buybtn sm"
                     disabled={!formatOrderReportCommand(contactReportRecipientDraft, effectiveContactId)}
                     onclick={() =>
-                      sendNow(formatOrderReportCommand(contactReportRecipientDraft, effectiveContactId))}
+                      sendEnvelope(formatOrderReportCommand(contactReportRecipientDraft, effectiveContactId))}
                   >
                     Share Contact Report
                   </button>
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Envelope subject (me or #id)"
-                    bind:value={propEnvelopeSubjectDraft}
-                  />
                 </div>
 
-                {#if parsedContacts.contacts.length > 0}
-                  <div class="order-cards" aria-label="sensor contact rows">
-                    {#each parsedContacts.contacts as c (`ct-${c.id}`)}
-                      <div class="order-card">
-                        <div class="order-card-head">
-                          <strong>{c.id}</strong>
-                          <span class="badge" data-tone={c.state === "held" ? "ok" : "warn"}>
-                            {c.state.toUpperCase()}
-                          </span>
-                          <span class="muted">
-                            gen {c.generation} rev {c.revision} · {c.age} · band {c.band} · {c.source}
-                          </span>
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => {
-                              contactInspectDraft = c.id;
-                              runQuery(c.inspectCommand);
-                            }}
-                          >
-                            Select
-                          </button>
-                          {#if formatOrderReportCommand(contactReportRecipientDraft, c.id)}
-                            <button
-                              type="button"
-                              class="buybtn sm"
-                              onclick={() =>
-                                sendNow(formatOrderReportCommand(contactReportRecipientDraft, c.id))}
-                            >
-                              Report
-                            </button>
-                          {/if}
-                        </div>
+                <PortSection
+                  view={contactLedger}
+                  onRefresh={() => app.portFeeds.refresh(CONTACTS_FEED, [WHOLE])}
+                >
+                  {#snippet children(contacts)}
+                    {@const cards = contactCards(contacts)}
+                    {#if cards.length > 0}
+                      <div class="order-cards" aria-label="sensor contact rows">
+                        {#each cards as c, i (i)}
+                          <div class="order-card">
+                            <div class="order-card-head">
+                              <strong>{c.id}</strong>
+                              <span class="badge" data-tone={c.held ? "ok" : "warn"}>{c.state.toUpperCase()}</span>
+                              <span class="muted">{c.detail}</span>
+                              <button
+                                type="button"
+                                class="ghost sm"
+                                disabled={!formatContactInspectCommand(c.id)}
+                                onclick={() => {
+                                  contactInspectDraft = c.id;
+                                  const ask = formatContactInspectCommand(c.id);
+                                  if (ask) runQuery(ask);
+                                }}
+                              >
+                                Select
+                              </button>
+                              {#if formatOrderReportCommand(contactReportRecipientDraft, c.id)}
+                                <button
+                                  type="button"
+                                  class="buybtn sm"
+                                  onclick={() =>
+                                    sendEnvelope(formatOrderReportCommand(contactReportRecipientDraft, c.id))}
+                                >
+                                  Report
+                                </button>
+                              {/if}
+                            </div>
+                          </div>
+                        {/each}
                       </div>
-                    {/each}
-                  </div>
-                {:else if parsedContacts.contactsEmpty}
-                  <p class="muted">You hold no sensor contacts on this platform.</p>
-                {/if}
-
-                {#if parsedContacts.envelopes.length > 0}
-                  <div class="order-cards" aria-label="propagation traffic envelopes">
-                    {#each parsedContacts.envelopes as env (`env-${env.id}`)}
-                      <div class="order-card">
-                        <div class="order-card-head">
-                          <strong>Envelope #{env.id}</strong>
-                          <span class="badge">{env.state}</span>
-                          <span class="muted">
-                            rev {env.revision}{#if env.hopsText} · hops {env.hopsText}{/if} · {env.age} · from{" "}
-                            {env.from}
-                          </span>
-                          {#if env.ackCommand}
-                            <button type="button" class="buybtn sm" onclick={() => onCmd(env.ackCommand!)}>
-                              Acknowledge
-                            </button>
-                          {/if}
-                        </div>
-                        {#if env.payload}
-                          <div class="muted">"{env.payload}"</div>
-                        {/if}
-                      </div>
-                    {/each}
-                    {#if parsedContacts.olderEnvelopesHidden > 0}
-                      <p class="muted">{parsedContacts.olderEnvelopesHidden} older record(s) not shown.</p>
+                      {#if cutLine(contacts)}<p class="muted">{cutLine(contacts)}</p>{/if}
+                    {:else}
+                      <p class="muted">You hold no sensor contacts on this platform.</p>
                     {/if}
-                  </div>
-                {:else if parsedContacts.envelopesEmpty}
-                  <p class="muted">No propagation traffic envelopes visible for that subject.</p>
-                {/if}
+                  {/snippet}
+                </PortSection>
+
+                <PortSection
+                  view={app.portFeeds.view(NETWORK_FEED, "envelopes", EVERY_ENVELOPE)}
+                  onRefresh={askEnvelopes}
+                >
+                  {#snippet children(envelopes, frame)}
+                    {@const cards = envelopeCards(envelopes, frame)}
+                    {#if cards.length > 0}
+                      <div class="order-cards" aria-label="propagation traffic envelopes">
+                        {#each cards as env, i (i)}
+                          <div class="order-card">
+                            <div class="order-card-head">
+                              <strong>{env.title}</strong>
+                              <span class="badge">{env.state}</span>
+                              <span class="muted">{env.age} · from {env.from}</span>
+                              {#if env.acknowledge?.offered}
+                                <button
+                                  type="button"
+                                  class="buybtn sm"
+                                  disabled={env.acknowledge.disabled}
+                                  onclick={() => sendEnvelope(buildOrderAckCommand(env.id))}
+                                >
+                                  Acknowledge
+                                </button>
+                                {#if env.acknowledge.reason}<span class="muted">{env.acknowledge.reason}</span>{/if}
+                              {/if}
+                            </div>
+                            <div class="muted">{env.words}</div>
+                          </div>
+                        {/each}
+                      </div>
+                      {#if cutLine(envelopes)}<p class="muted">{cutLine(envelopes)}</p>{/if}
+                    {:else}
+                      <p class="muted">No propagation traffic envelopes visible.</p>
+                    {/if}
+                  {/snippet}
+                </PortSection>
               </section>
             {/if}
 

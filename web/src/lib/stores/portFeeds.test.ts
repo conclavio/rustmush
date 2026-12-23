@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import PortWindow from "../fixtures/PortWindow.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "../fixtures/recordedServer";
+import TacsimPortModals from "../../components/TacsimPortModals.svelte";
 import { ANSWER_MS, GATHER_MS, gateButton, WHOLE, type SectionView } from "./portFeeds.svelte";
 
 const ANSWERED_MS = GATHER_MS + LATENCY_MS;
@@ -512,6 +513,52 @@ describe("a window", () => {
     await pass(ANSWERED_MS);
     expect(list("hulls")).toBe(filled);
     expect(read("hulls").textContent).toContain("This may be out of date. You're doing that too fast.");
+  });
+});
+
+// Doc 53c §5.1: a tab is done when opening it sends no command. A command that is left here belongs to a
+// desk on the same tab that another unit moves.
+describe("a desk that has moved", () => {
+  const network = (...sections: string[]) => ({ feed: "port.network", params: { sections } });
+  const envelopes = { feed: "port.network", params: { sections: ["envelopes"], include_terminal_envelopes: true } };
+  it.each<["world" | "squad" | "trade", (string | RegExp)[], object[], string[]]>([
+    ["world", [], [network("factions", "my_memberships")], []],
+    ["world", [/^Territory/], [network("regions")], ["+operation"]],
+    [
+      "world",
+      [/^Record/],
+      [
+        { feed: "port.finance", params: { sections: ["obligations"] } },
+        { feed: "port.operations", params: { sections: ["tickets"], include_closed_tickets: true } },
+      ],
+      ["+enduser"],
+    ],
+    ["world", [/^Scene/], [{ feed: "scenes", params: {} }], []],
+    ["world", [/^Intel/], [{ feed: "intel", params: {} }], []],
+    ["squad", [/^Relay Net/], [network("relays")], ["+relaypair", "+relayfleet"]],
+    ["squad", [/^Seats/], [envelopes], ["+seat/list"]],
+    ["trade", ["Works & Yard", "Contacts"], [{ feed: "tactics.contacts", params: {} }, envelopes], []],
+  ])("opens %s %s with one request and no command of its own", async (kind, way, asked, commands) => {
+    server.app.tacsim.openModal(kind);
+    render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+    const pass = async () => {
+      await tick();
+      vi.advanceTimersByTime(ANSWERED_MS);
+      await tick();
+    };
+    if (way.length > 0) await pass();
+    for (const [step, name] of way.entries()) {
+      if (step === way.length - 1) {
+        server.asked.length = 0;
+        server.commands.length = 0;
+      }
+      screen.getByRole("button", { name }).click();
+      await tick();
+    }
+    await pass();
+    await pass();
+    expect(server.asked).toEqual(asked);
+    expect(server.commands).toEqual(commands);
   });
 });
 

@@ -2769,32 +2769,6 @@ export function parseJourneyAndMindWorkshopLines(
   };
 }
 
-export const SENSOR_CONTACT_ROW_RE =
-  /^([0-9a-f]{8,16})\s+gen\s+(\d+)\s+rev\s+(\d+)\s+(held|lost)\s+(\d+s|stale)\s+(\S+)\s+(.+)$/i;
-export const PROP_ENVELOPE_ROW_RE =
-  /^#(\d+)\s+rev\s+(\d+)\s+([A-Za-z]+)(?:\s+hops\s+(\d+\/\d+))?\s+age\s+(\d+s|stale)\s+from\s+(.+?)(?:\s{2,}"(.*)")?$/i;
-export const PROP_OLDER_HIDDEN_RE = /^(\d+)\s+older record\(s\)\s+not shown\.$/i;
-
-export const CONTACTS_TRAFFIC_NOTICE_RE =
-  /^(?:You hold no contacts\.|\d+\s+contact\(s\):|No such contact\.|No such traffic\.|Propagation is not available on this server\.|Queued revision \d+ to .+ as envelope #\d+\.|Acknowledgement queued as envelope #\d+\.|You cannot send yourself an order\.)/i;
-
-export function foldContactsAndTrafficLines(
-  prev: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!s) return null;
-  const matched =
-    SENSOR_CONTACT_ROW_RE.test(s) ||
-    PROP_ENVELOPE_ROW_RE.test(s) ||
-    PROP_OLDER_HIDDEN_RE.test(s) ||
-    CONTACTS_TRAFFIC_NOTICE_RE.test(s);
-  if (!matched) return null;
-  const next = prev.slice(-99);
-  next.push(rawLine);
-  return next;
-}
-
 export const FORMATION_SHOW_ROW_RE =
   /^Formation\s+(fm\d+):\s+([^\s,]+)\s+in scope\s+(\d+),\s+(\d+)\s+member\(s\)(?:,\s+parent\s+(fm\d+|none))?\.$/i;
 export const FORMATION_QUAL_ROW_RE = /^(creation|doctrine|operation):\s+(.+)$/i;
@@ -2865,8 +2839,6 @@ const DESK_LISTS: readonly { desk: string; command: string; rows: readonly RegEx
   { desk: "fleetCustody", command: "@unitgrant/list", rows: [/^\{.*"grantee".*\}$/, /^No visible unit grants\.$/i], more: FLEET_GRANT_MORE_RE },
   { desk: "wreckAndLedger", command: "@salvage/status", rows: [WRECK_SITE_RE, WRECK_TRUNC_RE, /^\(nothing to recover\)$/i] },
   { desk: "autonomyAndCaptives", command: "+ship/captives", rows: [AUTONOMY_CAPTIVE_ROW_RE, AUTONOMY_NO_CAPTIVES_RE] },
-  { desk: "contactsAndTraffic", command: "+contacts", rows: [SENSOR_CONTACT_ROW_RE, /^\d+\s+contact\(s\):/i, /^You hold no contacts\.$/i] },
-  { desk: "contactsAndTraffic", command: "@prop/envelopes", rows: [PROP_ENVELOPE_ROW_RE, PROP_OLDER_HIDDEN_RE] },
   { desk: "campaignForcesOps", command: "@formation/list", rows: [FORMATION_SHOW_ROW_RE, /^No formations exist\.$/i] },
   { desk: "campaignForcesOps", command: "@op/list", rows: [OP_HEAD_ROW_RE, /^No operations are declared\.$/i] },
 ];

@@ -31,7 +31,6 @@ autonomyAndCaptives = { functions = ["parseAutonomyAndCaptivesLines"], units = [
 bayReport = { functions = ["parseBayLines", "parseBayQuoteCreditsMinor", "parseBayQuoteMinutes"], units = ["CL.35"] }
 campaignForcesOps = { functions = ["parseCampaignForcesAndOpsLines"], units = ["CL.55a", "CL.55b"] }
 coopStatement = { functions = ["parseCoopStatementLines"], units = ["CL.39"] }
-contactsAndTraffic = { functions = ["parseContactsAndTrafficLines"], units = ["CL.40"] }
 coreDesk = { functions = ["parseCoreLines"], units = ["CL.36"] }
 debts = { functions = ["parseDebtLines"], units = ["CL.31"] }
 fleetCustody = { functions = ["parseFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
@@ -62,7 +61,6 @@ autonomyAndCaptives = { functions = ["foldAutonomyAndCaptivesLines"], units = ["
 bayReport = { functions = ["foldBayLines"], units = ["CL.35"] }
 campaignForcesOps = { functions = ["foldCampaignForcesAndOpsLines"], units = ["CL.55a", "CL.55b"] }
 coopStatement = { functions = ["foldCoopStatementLines"], units = ["CL.39"] }
-contactsAndTraffic = { functions = ["foldContactsAndTrafficLines"], units = ["CL.40"] }
 coreDesk = { functions = ["foldCoreLines"], units = ["CL.36"] }
 debts = { functions = ["foldDebtLines"], units = ["CL.31"] }
 fleetCustody = { functions = ["foldFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
@@ -84,25 +82,22 @@ treasuryDesk = { functions = ["foldTreasuryGovernanceLines"], units = ["CL.39"] 
 vendorCustody = { functions = ["foldVendorCustodyLines"], units = ["CL.55b"] }
 wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36", "CL.54a"] }
 "the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
-"where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.31", "CL.38b", "CL.39", "CL.40", "CL.54a", "CL.54b", "CL.55a", "CL.55b", "CL.41"] }
+"where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.31", "CL.38b", "CL.39", "CL.54a", "CL.54b", "CL.55a", "CL.55b", "CL.41"] }
 
 [readers."web/src/lib/tacsim/worldAffairs.ts"]
-worldAffairs = { functions = ["foldWorldAffairsOutput"], units = ["CL.40", "CL.60"] }
+worldAffairs = { functions = ["foldWorldAffairsOutput"], units = ["CL.60"] }
 
 [readers."web/src/lib/tacsim/complianceAndTickets.ts"]
-complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.40"] }
-
-[readers."web/src/lib/tacsim/sceneAndNpcIntel.ts"]
-sceneAndNpcIntel = { functions = ["foldSceneAndNpcIntelOutput"], units = ["CL.40"] }
+complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.40b"] }
 
 [readers."web/src/lib/tacsim/squadAndLog.ts"]
-squadAndLog = { functions = ["foldSquadAndLogOutput"], units = ["CL.38a", "CL.40"] }
+squadAndLog = { functions = ["foldSquadAndLogOutput"], units = ["CL.38a", "CL.40b"] }
 
 [readers."web/src/lib/tacsim/quartersAndRelay.ts"]
-quartersAndRelay = { functions = ["foldQuartersAndRelayOutput"], units = ["CL.38a", "CL.40", "CL.56"] }
+quartersAndRelay = { functions = ["foldQuartersAndRelayOutput"], units = ["CL.38a", "CL.56"] }
 
 [readers."web/src/lib/tacsim/travelSeatsOrders.ts"]
-travelSeatsOrders = { functions = ["foldTravelSeatsOrdersOutput"], units = ["CL.40", "CL.57a", "CL.57b", "CL.58"] }
+travelSeatsOrders = { functions = ["foldTravelSeatsOrdersOutput"], units = ["CL.57a", "CL.57b", "CL.58"] }
 
 [readers."web/src/lib/tacsim/relayFoundryAndMuster.ts"]
 relayFoundryAndMuster = { functions = ["foldRelayFoundryAndMusterOutput"], units = ["CL.58", "CL.59"] }
@@ -138,7 +133,6 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 "the pace of a batch" = { functions = ["observeBatchServerLine"], units = ["CL.41"] }
 "any line refreshes port.trade" = { functions = ["#maybeAutoRefreshTrade"], units = ["CL.31"] }
 "where a mail or a recap begins and ends" = { functions = ["observeSys"], tests = 3, units = ["CL.41"] }
-"a ticket's own words" = { functions = ["observeSys"], tests = 1, units = ["CL.40"] }
 "a row of the job board is no offer" = { functions = ["observeSys"], tests = 1, units = ["CL.10"] }
 "the voyage: cleared, sealed, under way, at port" = { functions = ["observeSys"], tests = 4, units = ["CL.32"] }
 "guidance, autopilot, seat, free flight, clamp and tow" = { functions = ["observeSys"], tests = 8, units = ["CL.8"] }
@@ -172,10 +166,7 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
   "@account/list", "@account/show", "@contract/list", "@contract/show", "@econ/approvals", "@econ/history",
   "@hold/list", "@hold/show", "@obligation/list", "@obligation/show", "+coop/statement",
 ]
-"CL.40" = [
-  "@prop/envelopes", "+contact", "+contacts", "+faction", "+factions", "+intel", "+job", "+jobs", "+law", "+notes",
-  "+orders", "+relay", "+scene", "+standing", "+territory", "+timestop/who",
-]
+"CL.40b" = ["+law", "+notes"]
 "CL.53" = ["@journey", "@journey/plan", "@journey/show"]
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]

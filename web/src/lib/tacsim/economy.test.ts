@@ -125,11 +125,7 @@ import {
   formatMindWithdrawCommand,
   parseJourneyAndMindWorkshopLines,
   formatContactInspectCommand,
-  foldContactsAndTrafficLines,
-  formatContactsListCommand,
-  parseContactsAndTrafficLines,
   formatOrderReportCommand,
-  formatPropEnvelopesCommand,
   foldCampaignForcesAndOpsLines,
   formatForceAssignCommand,
   formatForceAttachCommand,
@@ -2519,38 +2515,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.provingReport?.lines).toContain("Win rate: 63.3% (19-11)");
   });
 
-  it("Wave OO: formats +contacts/+order/report/@prop/envelopes commands and parses replies", () => {
-    expect(formatContactsListCommand()).toBe("+contacts");
+  it("Wave OO: formats the commands on a sensor contact", () => {
     expect(formatContactInspectCommand("A1B2C3D4")).toBe("+contact a1b2c3d4");
     expect(formatContactInspectCommand("xyz")).toBeNull();
     expect(formatOrderReportCommand("#55", "a1b2c3d4e5f6")).toBe("+order/report #55=a1b2c3d4e5f6");
-    expect(formatPropEnvelopesCommand("me")).toBe("@prop/envelopes me");
-
-    const rawLines = [
-      "2 contact(s):",
-      "a1b2c3d4e5f6  gen 2 rev 7  held  12s  radar  local",
-      "998877665544  gen 1 rev 3  lost  stale  -  reported, 45s old",
-      '#14 rev 2 Delivered hops 1/6 age 30s from Fleet Command  "Hold orbit at Ceres"',
-      '#15 rev 1 Transmitted age 10s from You  "Contact sighted"',
-      "4 older record(s) not shown.",
-    ];
-    let folded: string[] = [];
-    for (const line of rawLines) {
-      const next = foldContactsAndTrafficLines(folded, line);
-      expect(next).not.toBeNull();
-      folded = next!;
-    }
-    expect(foldContactsAndTrafficLines(folded, "Random chat line")).toBeNull();
-
-    const desk = parseContactsAndTrafficLines(folded);
-    expect(desk.hasData).toBe(true);
-    expect(desk.contacts).toHaveLength(2);
-    expect(desk.contacts[0]?.state).toBe("held");
-    expect(desk.contacts[1]?.state).toBe("lost");
-    expect(desk.envelopes).toHaveLength(2);
-    expect(desk.envelopes[0]?.ackCommand).toBe("+orders/ack 14");
-    expect(desk.envelopes[1]?.ackCommand).toBeNull();
-    expect(desk.olderEnvelopesHidden).toBe(4);
   });
 
   it("Wave OP: formats @formation/@force/@op commands and parses OOB and operation replies", () => {

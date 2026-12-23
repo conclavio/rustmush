@@ -2,8 +2,7 @@
  * Wave Q: Pure state folders, parsers, and safe command builders for:
  * - Quarters & Guest Access (`+home`, `+guest add/remove`, `+home/leave`)
  * - Control Billets & Foreground Focus (`+stations`, `+focus`, `+focus/release`, `+seat/leave`)
- * - Corridor Relay & Light-Speed Comms Tariff Board (`+relay`). The receipts (`+relay/receipts`) are only read, so the
- *   window shows the server's words.
+ * The relay board of the Squad window comes from `port.network` (`worldFeeds.ts`).
  */
 
 import { stripNumericId } from "./squadAndLog";
@@ -28,24 +27,13 @@ export interface ControlBilletEntry {
   proxyNpcName: string;
 }
 
-export interface RelayLinkEntry {
-  pairState: string;
-  userClass: string;
-  serviceState: string;
-  scheduleDetail: string;
-}
-
-export type QuartersStreamMode = "none" | "tenancy" | "billets" | "relay";
+export type QuartersStreamMode = "none" | "tenancy" | "billets";
 
 export interface QuartersAndRelayState {
   tenancies: HomeTenancyEntry[];
   homeNotice: string;
   billets: ControlBilletEntry[];
   billetsNotice: string;
-  relayBoardHeader: string;
-  relayTariffLine: string;
-  relayNotice: string;
-  relayLinks: RelayLinkEntry[];
   expectingFreshHome: boolean;
   stream: QuartersStreamMode;
 }
@@ -56,10 +44,6 @@ export function emptyQuartersAndRelayState(): QuartersAndRelayState {
     homeNotice: "",
     billets: [],
     billetsNotice: "",
-    relayBoardHeader: "",
-    relayTariffLine: "",
-    relayNotice: "",
-    relayLinks: [],
     expectingFreshHome: false,
     stream: "none",
   };
@@ -69,8 +53,6 @@ const TENANCY_HEAD_RE = /^Tenancy\s+#(\d+)\s+[—-]\s+(.+?)\s+\(property\s+#(\d+
 const GUEST_LINE_RE = /^(.+?):\s+you\s+are\s+a\s+guest\s+here\.$/i;
 const BILLET_ROW_RE = /^(.+?)\s+[—-]\s+`([^`]+)`\s+\(([^)]+)\)(\s+\[FOCUSED\])?$/;
 const PROXY_ROLE_RE = /^seat:\s+you\s+are\s+directing\s+(.+)$/i;
-const RELAY_LINK_RE = /^([^;]+);\s+your\s+class\s+([^;]+);\s+service\s+([A-Za-z]+);\s+(.+)$/i;
-
 const SAFE_ACTOR_RE = /^[#A-Za-z0-9][A-Za-z0-9 .,'_-]{0,47}$/;
 /** A unit's number: alone, or after its name as `+stations` prints it. */
 const UNIT_NUMBER_RE = /^#?(\d+)$|\(#(\d+)\)$/;
@@ -220,52 +202,6 @@ function foldSingleLine(
       next: { ...state, billets: [], billetsNotice: "", stream: "billets" },
       changed: true,
     };
-  }
-
-  if (trimmed === "Relay service unavailable." || trimmed === "No public relay service.") {
-    return {
-      next: { ...state, relayLinks: [], relayNotice: trimmed, stream: "none" },
-      changed: true,
-    };
-  }
-  if (trimmed.startsWith("Relay board v")) {
-    return {
-      next: {
-        ...state,
-        relayBoardHeader: trimmed,
-        relayTariffLine: "",
-        relayNotice: "",
-        relayLinks: [],
-        stream: "relay",
-      },
-      changed: true,
-    };
-  }
-  if (
-    trimmed.startsWith("Retail tariff v") ||
-    trimmed.startsWith("No paid service composed") ||
-    trimmed.startsWith("Exchange charter capitalization pending")
-  ) {
-    const cut = trimmed.toLowerCase().indexOf("+relay/outbox");
-    const clean = cut > 0 ? trimmed.slice(0, cut).trim() : trimmed;
-    const merged =
-      trimmed.startsWith("Exchange charter capitalization pending")
-        ? state.relayTariffLine
-          ? `${clean} ${state.relayTariffLine}`
-          : clean
-        : clean;
-    return { next: { ...state, relayTariffLine: merged }, changed: true };
-  }
-
-  const rl = RELAY_LINK_RE.exec(trimmed);
-  if (rl) {
-    const link: RelayLinkEntry = {
-      pairState: (rl[1] ?? "").trim(),
-      userClass: (rl[2] ?? "").trim(),
-      serviceState: (rl[3] ?? "").trim(),
-      scheduleDetail: (rl[4] ?? "").trim(),
-    };
-    return { next: { ...state, relayLinks: [...state.relayLinks, link] }, changed: true };
   }
 
   switch (state.stream) {

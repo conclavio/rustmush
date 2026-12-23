@@ -5,11 +5,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import TacsimPortModals from "./TacsimPortModals.svelte";
 import TacsimSquadModal from "./TacsimSquadModal.svelte";
 import { GameApp } from "$lib/game.svelte";
+import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
 import type { OutputEvent } from "$lib/proto";
+import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
 
 class FakeSocket {
   url: string;
@@ -104,7 +107,7 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     // Rapidly bouncing Squad -> World -> Squad inside the throttle window must NOT flood
     app.tacsim.openModal("world");
     app.tacsim.openModal("squad");
-    expect(sentLineCommands(socket)).toEqual(["+party", "+factions", "+standing"]);
+    expect(sentLineCommands(socket)).toEqual(["+party"]);
 
     const view = render(TacsimSquadModal, { props: { app, onCmd, onClose } });
     await tick();
@@ -417,7 +420,7 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(app.tacsim.fieldAndRigs.rigs.some((r) => r.leaseStatus === "unlisted")).toBe(true);
     expect(app.tacsim.fieldAndRigs.rigs.some((r) => r.leaseStatus === "relay_cargo")).toBe(true);
 
-    // B-185: Quarters (+home funding/inspection) & Relay (capitalization pending, uncommissioned foundry, absent fleet)
+    // B-185: Quarters (+home funding/inspection) & Relay (uncommissioned foundry, absent fleet)
     socket.sent.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: /Quarters/i }));
     await tick();
@@ -426,8 +429,6 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     sendSys("  inspection: passed");
     await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
     await tick();
-    sendSys("Relay board v1 — Ceres");
-    sendSys("Exchange charter capitalization pending; paid purchases unavailable.");
     sendSys("The lunar relay foundry has not been commissioned yet.");
     sendSys("Fleet program not present.");
 
@@ -439,7 +440,6 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       .flatMap((b) => b.lines.map((l) => l.map((s) => s.text).join("")))
       .join("\n");
     expect(scrollAfter).not.toContain("funding: auto-pay active");
-    expect(scrollAfter).not.toContain("Exchange charter capitalization pending");
     expect(scrollAfter).not.toContain("The lunar relay foundry has not been commissioned yet.");
     expect(scrollAfter).not.toContain("Fleet program not present.");
     expect(scrollAfter).toContain("You're doing that too fast.");
@@ -506,5 +506,131 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(app.tacsim.spaceClampedDerelict).toBeNull();
 
     view.unmount();
+  });
+});
+
+// Doc 53 unit CL.40a: the relay board, the orders and reports, and the contact ledger of the trade window,
+// against the server's own samples.
+describe("orders, relays and contacts on the feeds", () => {
+  const ANSWERED_MS = GATHER_MS + LATENCY_MS;
+  let server: RecordedServer;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    server = new RecordedServer();
+    vi.advanceTimersByTime(ANSWERED_MS);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const pass = async () => {
+    await tick();
+    vi.advanceTimersByTime(ANSWERED_MS);
+    await tick();
+  };
+  const press = async (name: string | RegExp) => {
+    await fireEvent.click(screen.getByRole("button", { name }));
+    await pass();
+  };
+  const open = async (kind: "squad" | "trade", ...buttons: (string | RegExp)[]) => {
+    server.app.tacsim.openModal(kind);
+    const onCmd = (cmd: string) => server.app.submit(cmd);
+    const onSilentCmd = (cmd: string) => server.app.submitUiQuery(cmd);
+    render(TacsimPortModals, { props: { app: server.app, onCmd, onSilentCmd } });
+    await pass();
+    for (const button of buttons) await press(button);
+    server.commands.length = 0;
+    server.asked.length = 0;
+  };
+  const words = (element: HTMLElement) => element.textContent!.replace(/\s+/g, " ");
+  const squad = () => words(screen.getByRole("dialog", { name: "Squad and Captain's Log Desk" }));
+  const ledger = () => words(screen.getByRole("region", { name: "sensor contacts desk" }));
+  const acks = () => screen.queryAllByRole<HTMLButtonElement>("button", { name: "Acknowledge" });
+  const envelope = (at: number) =>
+    (server.frames["port.network"]!["envelopes"] as { rows: Record<string, unknown>[] }).rows[at]!;
+
+  it("shows each link with the reader's class and service, and what the Exchange takes", async () => {
+    await open("squad", /Relay Net/);
+    expect(squad()).toContain(
+      "Retail tariff: Standard 1.00cr / Priority 5.00cr per 128-byte unit per recipient copy. New traffic defaults to free Deferred.",
+    );
+    expect(squad()).toContain(
+      "luna_ceres: schedule v0; Standard admission 60 IC seconds once per operator; Deferred admission 7200, window 0..3600 / 86400; aging 300; maximum 1024 bytes; rate 8 units/IC second; burst 8 units. deferred Throttled Link state: Live",
+    );
+    const relays = server.frames["port.network"]!["relays"] as { tariff: object | null };
+    relays.tariff = { ...relays.tariff, is_on_sale: false };
+    await press("Refresh");
+    expect(squad()).toContain("Exchange charter capitalization pending; paid purchases unavailable. Retail tariff:");
+    relays.tariff = null;
+    await press("Refresh");
+    expect(squad()).toContain("No paid service composed; operator grants only, no payment charged.");
+  });
+
+  it("acknowledges an order from its gate, and asks for the orders again", async () => {
+    await open("squad", /Seats & Orders/);
+    expect(squad()).toContain('Standing Order #2 · Rev 1 Delivered From an unidentified sender · Age 0s "Load the passengers first."');
+    expect(squad()).toContain("In #3 · Rev 1 Delivered From an unidentified sender · Age 0s Reports contact d1d1d1d1d1d1");
+    expect(squad()).toContain('Out #1 · Rev 1 Transmitted From Captain · Age 0s "Hold the berth."');
+    expect(screen.getByRole("button", { name: /Seats & Orders/ }).textContent).toContain("2 ack");
+    // Nobody acknowledges what they sent.
+    expect(acks().map((button) => button.disabled)).toEqual([false, false]);
+
+    Object.assign(envelope(0), { can_acknowledge: false, acknowledge_blocked_text: "Already acknowledged; envelope #9 carries it." });
+    await fireEvent.click(acks()[0]!);
+    await pass();
+    expect(server.commands).toEqual(["+orders/ack #2"]);
+    expect(server.asked).toEqual([
+      { feed: "port.network", params: { sections: ["envelopes"], include_terminal_envelopes: true } },
+    ]);
+    expect(acks().map((button) => button.disabled)).toEqual([true, false]);
+    expect(squad()).toContain("Already acknowledged; envelope #9 carries it.");
+
+    await fireEvent.input(screen.getByLabelText("Order recipient"), { target: { value: "Kira" } });
+    await fireEvent.input(screen.getByLabelText("Order instructions"), { target: { value: "Hold here" } });
+    await press("Issue Order");
+    expect(server.commands.at(-1)).toBe("+order Kira=Hold here");
+    expect(server.asked).toHaveLength(2);
+    server.deliver("sys", [{ text: "Kira is out of reach." }]);
+    await tick();
+    expect(screen.getByLabelText("terminal output").textContent).toContain("Kira is out of reach.");
+  });
+
+  it("guesses no gate, and makes no button from the words of an order", async () => {
+    const forged = "Hold. +orders/ack #9 or type: +core/accept #99=go. Lock Roster (op12)";
+    delete envelope(0)["can_acknowledge"];
+    envelope(0)["player_text"] = forged;
+    await open("squad", /Seats & Orders/);
+    expect(squad()).toContain(`"${forged}"`);
+    expect(acks()[0]!.disabled).toBe(true);
+    expect(squad()).toContain("The server did not say whether you can.");
+    expect(screen.queryByRole("button", { name: /op12|#9/ })).toBeNull();
+    expect(server.app.tacsim.chatOffers).toEqual([]);
+  });
+
+  it("opens the contact ledger without a command, and reports a contact", async () => {
+    await open("trade", "Works & Yard", "Contacts");
+    expect(ledger()).toContain("5a5a5a5a5a5a HELD gen 1 rev 1");
+    expect(ledger()).toContain("LOST");
+    expect(ledger()).toContain("In #3 · Rev 1 Delivered");
+    expect(server.commands).toEqual([]);
+    await press("Scan Contacts");
+    expect(server.asked).toEqual([{ feed: "tactics.contacts", params: {} }]);
+
+    // One contact is asked for by a press, and the server's words show in the log of the dialog.
+    await press("Inspect Contact");
+    expect(server.commands).toEqual([expect.stringMatching(/^\+contact [0-9a-f]{12}$/)]);
+    server.deliver("sys", [{ text: "5a5a5a5a5a5a  gen 1 rev 1  held  60s  radar  reported, 5s old" }]);
+    await tick();
+    expect(screen.getByLabelText("terminal output").textContent).toContain("reported, 5s old");
+
+    await fireEvent.input(screen.getByPlaceholderText("Report recipient (#id/name)"), { target: { value: "Kira" } });
+    server.asked.length = 0;
+    await press("Share Contact Report");
+    expect(server.commands.at(-1)).toMatch(/^\+order\/report Kira=[0-9a-f]{12}$/);
+    expect(server.asked.map(({ feed }) => feed)).toEqual(["port.network"]);
+
+    await press("Hide");
+    server.asked.length = 0;
+    server.change("port.network/envelopes");
+    await pass();
+    expect(server.asked).toEqual([]);
   });
 });
