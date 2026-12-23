@@ -48,7 +48,7 @@ async function traffic(){
  await death('between-two-real-spokes');await command(staff,`@prop/jam #${r.nodes.mercury.place}=0`);await received(bob,two);const receipts=service().receipts.filter(x=>x.envelope===two.id);assert.deepEqual(receipts.map(x=>x.pair).sort(),['luna_ceres','luna_mercury']);
  await place(staff,r.nodes.ceres.coverage[0]);await place(bob,r.nodes.phobos.coverage[0]);await place(carol,r.nodes.kirkwood.coverage[0]);await place(alice,r.nodes.mercury.coverage[0]);await channelSetup();const marker=prefix+'-full-star-channel';await command(staff,'r10 '+marker,'queued for IC transit');
  for(const c of [bob,carol,alice])await channelArrival(c,marker);
- const board=await command(bob,'+relay','Retail tariff v1');for(const p of pairs)assert(board.includes(p));await query(bob,{t:'panel_subscribe',d:{feed:'relay.board',params:{}}});await command(bob,'+clocks','Named service case');await command(staff,'@front','Terms of Service');await command(bob,'help relay','The Luna star');
+ const board=await command(bob,'+relay','Retail tariff v1');for(const p of pairs)assert(board.includes(p));await command(bob,'+clocks','Named service case');await command(staff,'@front','Terms of Service');await command(bob,'help relay','The Luna star');
  milestone('four-spokes-two-hop-restart-coverage-mail-and-channel',{registry:r,twoSpokeReceipts:receipts,channel,channelId});
  // No public half on Titan: its final conventional leg must actually travel.
  const titan=port('titan_port').presentation;assert(Object.values(r.nodes).every(n=>!n.coverage.includes(titan)));await place(bob,titan);await command(staff,'@tacsim/time rate=1');const uncovered=await send(staff,bob,'uncovered-titan');

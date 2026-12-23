@@ -932,7 +932,11 @@ fn fleet_row(rig: &mut Rig, reader: ObjId, hull: ObjId) -> (Value, Value) {
         reader,
         tacsim::port_fleet_feed::PORT_FLEET_FEED,
         // As a frame writes the id (B-511).
-        json!({ "hull_id": hull.to_string(), "include_completed_passengers": true }),
+        json!({
+            "sections": ["hulls", "passengers"],
+            "hull_id": hull.to_string(),
+            "include_completed_passengers": true,
+        }),
     );
     let rows = frame["hulls"]["rows"].as_array().expect("hull rows");
     assert_eq!(rows.len(), 1, "the reader may see the hull: {frame}");

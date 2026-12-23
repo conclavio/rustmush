@@ -7,10 +7,10 @@ follow one set of rules, and this page is that set. The code that keeps it is
 
 **A sample of each feed** is in `web/src/lib/fixtures/port/`: `port_industry.json`,
 `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json`. Each is the
-engine's answer to a captain with real business: a work order, a passenger, a claimed block, a leased
-rig, accounts, a debt, a relay grant, an order in flight and one to obey. A test holds the keys and
-the kinds of value in each file to the frame that the server sends today, so write a decoder against
-them. It is `port_feed_samples_match_the_live_frames` in
+engine's answer to a request for every section, by a captain with real business: a work order, a
+passenger, a claimed block, a leased rig, accounts, a debt, a relay grant, an order in flight and one
+to obey. A test holds the keys and the kinds of value in each file to the frame that the server sends
+today, so write a decoder against them. It is `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
 What that captain has none of is in six more files, each with only the sections it is about:
@@ -55,12 +55,15 @@ not covered here.
   a JSON object of parameters, over a signed-in connection. The answer is one `Panel` keyframe with
   the whole answer in it. Ask again to refresh. [`panel.changed`](#when-to-ask-again-panelchanged),
   which is pushed, says when.
-- **Every parameter is optional.** An empty object asks for everything a player usually wants. The
-  parameters may take 256 bytes at most.
+- **`sections` says what to send.** It is a list of section names, and only those are built and sent.
+  Leave it out, or send `[]`, and the answer is the header alone. Name only what is on the screen.
+- **Every parameter is optional.** The parameters may take 256 bytes at most.
 - **A mistake is refused.** An unknown parameter, a value of the wrong type or an unknown section name
   gets one fixed line, such as `Invalid port fleet query.`, and no frame.
-- **`sections` asks for less.** It is a list of section names, and only those are built and sent.
-  `[]` gives the header alone. Leave it out for every section.
+- **Requests have an allowance of their own**: 30 at once, and 10 a second after that, on one
+  connection. Every query counts, one for a content pack or a page of history too, and typed commands
+  do not. A request beyond it gets one line over the web socket and no answer at all over SSH, so stop
+  waiting after some seconds.
 
 ```json
 { "sections": ["passengers"], "include_completed_passengers": true }
@@ -68,10 +71,10 @@ not covered here.
 
 | Feed | Sections |
 | --- | --- |
-| `port.industry` | `facilities`, `orders`, `bay` |
+| `port.industry` | `facilities`, `recipes`, `orders`, `bay` |
 | `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `crew_status` |
-| `port.operations` | `license`, `rigs`, `claims`, `salvage`, `active_fields`, `jobs` |
+| `port.operations` | `license`, `rigs`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
 
 Every other parameter changes only the sections named here. The other sections stay as they are.
@@ -88,11 +91,11 @@ Every other parameter changes only the sections named here. The other sections s
 | `port.fleet` | `hull_id` | `hulls` | Only this hull, if the player may see it |
 | | `include_completed_orders` | `hulls` | Adds the finished steps of each sailing plan |
 | | `include_completed_passengers` | `passengers` | Adds finished bookings |
-| `port.operations` | `site` | `claims`, `salvage` | Only this site, by its `port` key |
+| `port.operations` | `site` | `claims`, `salvage`, `open_fields` | Only this site, by its `port` key |
 | | `own_claims_only` | `claims` | Only the player's own and their organizations' |
 | | `include_lapsed_claims` | `claims` | Adds claims that have lapsed |
 | | `include_returned_leases` | `rigs` | Adds leases of returned rigs |
-| | `include_closed_jobs` | `jobs` | Adds closed tickets |
+| | `include_closed_tickets` | `tickets` | Adds closed tickets |
 | `port.network` | `include_terminal_envelopes` | `envelopes` | Adds finished orders and reports, and orders that a newer one replaced |
 | | `faction` | `factions` | Only this faction, by name or alias |
 | | `faction_id` | `factions` | Only this faction, by number. Staff only |
@@ -155,9 +158,14 @@ Every frame starts with the same keys, whatever sections were asked for.
 | --- | --- |
 | `schema` | `{ "id": "port.fleet", "version": 1 }`. Refuse a version you do not know. |
 | `enabled` | `false` where the game is switched off. Then nothing but `schema` follows. |
+| `params` | The parameters as the client sent them, or `{}`. They say which request this answers, when a client asks one feed for two things at once. |
 | `now_ic`, `now_utc` | The two clocks when the frame was made. |
 | `port`, `venue`, `port_name` | The port the player stands in, or three nulls. |
 | `aboard_docked_port_name` | The name of the port, when the player is aboard a ship that is docked there. |
+
+**A new key or a new section does not raise the version.** Only a change to what is there does. So a
+client can be older than the server: leave a key that you do not know unread, and do not refuse the
+frame for it.
 
 A feed may add header values of its own. `port.fleet` adds `active_hull_id`, the ship to show first,
 and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/orders`, `/undock`,
@@ -195,6 +203,8 @@ These rules are for `port.operations`.
 - **`slot` of a rig** is the number that `+tv/<slot>` takes. A rig held by title keeps the slot that it
   launched from while it is out, so one that is stowed after it can have a number past the bay's own
   slots. In a workshop it has no slot, and it is not listed until it is in a ship again.
+- **`open_fields`** has a row for each site where a field is open, whoever is in it. `active_fields`
+  has only the fields that the reader takes part in.
 - **`custody`** has a row for each salvaged hull that `+salvage` lists for the reader. `roles` says why,
   with any of `"custodian"` (they hold her), `"title"` (they answer for the title she had),
   `"landholder"` (she lay on their block) and `"evidence"` (they hold evidence of the recovery). It is
@@ -248,11 +258,11 @@ These rules are for `port.network`.
 Three places need a rule of their own:
 
 - **A list can carry the flag**: `orders` in `port.industry`, `hulls`, `passengers`, `rigs`, `claims`,
-  `known_salvage`, `custody`, `promoted_sites` and `active_fields`. When it is true, `total` is null
+  `known_salvage`, `custody`, `open_fields` and `active_fields`. When it is true, `total` is null
   and rows may be missing, so do not say how many there are. The rows that were sent are good. With
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
   be booked by somebody else.
-  In `active_fields`, `claims`, `salvage` and `passengers` nobody can tell whose the missing row is,
+  In `active_fields`, `open_fields`, `claims`, `salvage` and `passengers` nobody can tell whose the missing row is,
   so every player gets the flag, and it does not mean that the row is theirs. While the server
   holds its records of space for repair, `custody` alone is marked, because the hulls under tow are
   missing. With `passengers` no row is sent then, because one booking that cannot be read makes the
@@ -301,9 +311,13 @@ the reason, in the words of the command. All but the last are in `port.industry`
 | | `may_order_for_operator` | `order_for_operator_blocked_text` | The same with `=<org>`, for the facility's operator. Null to those who do not act for it |
 | A row of `obligations` in `port.finance` | `can_pay` | `pay_blocked_text` | `+debts/pay <id>` |
 
-A recipe's `max_order_qty` is the most that one order takes. `open_contract_count` is the player's own
-orders, which `max_open_contracts` limits, and not the colleagues' orders that are in `orders` too. An
-order's `requester` is null to a colleague, because no command names them.
+`recipes` is what the `works` and the `yard` of `facilities` make, under the same two keys. It is long
+and almost never changes, so ask for it once at each port. A recipe's `max_order_qty` is the most that
+one order takes.
+
+`open_contract_count` is the player's own orders, which `max_open_contracts` limits, and not the
+colleagues' orders that are in `orders` too. An order's `requester` is null to a colleague, because no
+command names them.
 
 `bay` has a row for the ship that the player acts from, for each rig in a bay or a workshop that they
 hold a right over, and for each other rig in the room. `standing` is their right, and null when they
@@ -447,7 +461,7 @@ cap is cut only when the frame is too large.
 | List | Cap | Order |
 | --- | --- | --- |
 | `port.industry` `orders` | 64 | Open before closed, own, newest |
-| `recipes` of a facility | none | By pack and code |
+| `works` and `yard` of `recipes` | none | By pack and code |
 | `bay` | 16 | The ship, then rigs under the player's right (by a grant last), then other rigs in the room |
 | `port.finance` `accounts` | 32 | Open before closed, own, lowest number |
 | `obligations` | 48 | Own, then in grace or delinquent, then newest |
@@ -460,9 +474,9 @@ cap is cut only when the frame is too large.
 | `passengers` | 32 | Live before finished, newest |
 | `port.operations` `rigs` | 16 | Running or owned, forfeit, returned; then bay slot; then newest |
 | `claims` | 64 | Standing or under paper before run out, own, then by site and block |
-| `known_salvage`, `promoted_sites`, `active_fields` | none | By site |
+| `known_salvage`, `open_fields`, `active_fields` | none | By site |
 | `custody` | 32 | Held by the reader, last recovered first; then the rest by number |
-| `jobs` | 32 | Open before closed, last touched first |
+| `tickets` | 32 | Open before closed, last touched first |
 | `port.network` `pairs` | none | By code |
 | `private_grants`, `my_memberships` | none | No order to rely on |
 | `envelopes` | 32 | Orders the reader is under, then live before finished, newest |
@@ -486,8 +500,12 @@ A frame that is too large even with every list empty is refused with one line, s
 
 ## port.trade
 
-`port.trade` keeps the names its clients read. It breaks these rules:
+`port.trade` keeps the names its clients read. Its sections are `listings`, `open_quotes`,
+`market_bulletins`, `ship`, `locker`, `berth` and `simulator`. It breaks these rules:
 
+- **Asking.** A request without `sections` gets every section, and no `params` in the header. One that
+  names some gets those and `params`, and `[]` gives the header alone. `next_after` comes with
+  `listings`.
 - **Ports.** The header has `venue` and `port_name` but no `port`, and `aboard_docked_port` is a name.
   An open quote's port is `market`, which is the `venue` word. The `port` key is `port_entry` in
   `berth` and `port_id` in a market bulletin.

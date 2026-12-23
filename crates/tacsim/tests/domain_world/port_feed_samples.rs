@@ -6,8 +6,8 @@
 //! `port_operations_salvage.json` by `voyage`'s story of a hull under tow in space.
 //!
 //! One world with real business in it, and each feed's frame as the engine answers a client's
-//! query there. A client is written against these files, so a key that the server renames, drops
-//! or gives another kind of value fails here first. Run with `TACSIM_BLESS=1` to rewrite the
+//! query there, with every section named. A client is written against these files, so a key that the
+//! server renames, drops or gives another kind of value fails here first. Run with `TACSIM_BLESS=1` to rewrite the
 //! files from the live frames.
 //!
 //! **Seeds**: the holds' goods; the prospector's claim and the salvage he knows of; the captain's
@@ -246,17 +246,23 @@ fn port_feed_samples_match_the_live_frames() {
         &mut rig.tw,
         digger,
         tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
-        json!({}),
+        json!({ "sections": [
+            "license", "rigs", "claims", "salvage", "open_fields", "active_fields", "tickets",
+        ] }),
     );
     let telemetry = &first(&operations, "/rigs")["telemetry"];
     assert_eq!(telemetry["state"], "out", "{telemetry}");
     assert!(telemetry["act"].is_object(), "{telemetry}");
     let _ = first(telemetry, "/recent_log");
     assert_eq!(first(&operations, "/claims")["claim"]["is_own"], true);
-    for list in ["known_salvage", "custody", "promoted_sites"] {
-        let _ = first(&operations, &format!("/salvage/{list}"));
+    for list in [
+        "salvage/known_salvage",
+        "salvage/custody",
+        "open_fields",
+        "tickets",
+    ] {
+        let _ = first(&operations, &format!("/{list}"));
     }
-    let _ = first(&operations, "/jobs");
 
     // ---- A captain at Stickney Yards ----
     let (captain, row) = passengers::charter(&mut rig, "Captain", 301, "Passenger Moth");
@@ -283,22 +289,35 @@ fn port_feed_samples_match_the_live_frames() {
     assert!(out.contains("into order"), "{out}");
     let mate = network_business(&mut rig, captain);
 
-    let mut pull = |feed| support::pull_feed(&mut rig.tw, captain, feed, json!({}));
-    let industry = pull(tacsim::port_industry_feed::PORT_INDUSTRY_FEED);
-    let network = pull(tacsim::port_network_feed::PORT_NETWORK_FEED);
+    let every_network = json!({ "sections": [
+        "relays", "envelopes", "factions", "my_memberships", "regions", "stances",
+    ] });
+    let mut pull = |feed, asked| support::pull_feed(&mut rig.tw, captain, feed, asked);
+    let industry = pull(
+        tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
+        json!({ "sections": ["facilities", "recipes", "orders", "bay"] }),
+    );
+    let network = pull(
+        tacsim::port_network_feed::PORT_NETWORK_FEED,
+        every_network.clone(),
+    );
     let withdraw = posted_lot(&mut rig, captain, hold);
     let finance = support::pull_feed(
         &mut rig.tw,
         captain,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
-        json!({}),
+        json!({ "sections": [
+            "credit", "accounts", "coop", "obligations", "contracts", "market_history",
+            "order_depth",
+        ] }),
     );
     let _ = say(&mut rig, captain, &withdraw);
 
     let bill = &first(&industry, "/orders")["bill"];
     let held = |line: usize| json!([bill[line]["delivered"], bill[line]["shortfall"]]);
     assert_eq!([held(0), held(1)], [json!([5, 0]), json!([0, 1])], "{bill}");
-    let _ = first(&industry, "/facilities/works/recipes");
+    assert!(industry["facilities"]["works"].is_object());
+    let _ = first(&industry, "/recipes/works");
     let _ = first(&industry, "/bay");
 
     for list in ["accounts", "obligations", "contracts", "market_history"] {
@@ -335,7 +354,7 @@ fn port_feed_samples_match_the_live_frames() {
         &mut rig.tw,
         mate,
         tacsim::port_network_feed::PORT_NETWORK_FEED,
-        json!({}),
+        every_network,
     );
     for (pair, hers) in [("luna_ceres", json!(true)), ("luna_mercury", json!(false))] {
         let can_use = |frame: &Value| {
@@ -379,7 +398,7 @@ fn port_feed_samples_match_the_live_frames() {
         &mut rig.tw,
         captain,
         tacsim::port_fleet_feed::PORT_FLEET_FEED,
-        json!({}),
+        json!({ "sections": ["hulls", "passengers", "crew_status"] }),
     );
     let hull = first(&fleet, "/hulls");
     assert!(hull["orders_plan"]["inflight"].is_object(), "{hull}");

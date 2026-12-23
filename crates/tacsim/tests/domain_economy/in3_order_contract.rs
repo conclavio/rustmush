@@ -849,7 +849,7 @@ fn industry_feed(rig: &mut Rig, who: ObjId) -> serde_json::Value {
         &mut rig.tw,
         who,
         tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
-        serde_json::json!({}),
+        serde_json::json!({ "sections": ["facilities", "orders"] }),
     )
 }
 
@@ -870,9 +870,10 @@ fn row_of(
     rig: &mut Rig,
     who: ObjId,
     id: u64,
-    args: serde_json::Value,
+    mut args: serde_json::Value,
 ) -> Option<serde_json::Value> {
     let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    args["sections"] = serde_json::json!(["orders"]);
     let frame = crate::support::pull_feed(&mut rig.tw, who, feed, args);
     let rows = frame["orders"]["rows"].as_array().expect("the orders");
     rows.iter().find(|row| row["id"] == id).cloned()
