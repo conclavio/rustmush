@@ -20,7 +20,8 @@
 
 use mush_core::{Ctx, Flags, ObjId, ObjKind, World, WorldEvent};
 
-use super::CrewHandles;
+use super::{CrewContract, CrewHandles};
+use crate::port_tick::Reads;
 
 /// `+sortie/discharge` usage.
 pub const DISCHARGE_USAGE: &str =
@@ -72,7 +73,7 @@ fn named(raw: &str) -> Option<ObjId> {
 
 /// Where a hire stands, as a discharge reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Standing {
+pub(crate) enum Standing {
     /// In an ordinary room: a station, or anywhere on foot.
     Ashore,
     /// In the rooms of a ship.
@@ -83,7 +84,7 @@ enum Standing {
 
 /// **Where `who` stands**: the ship whose rooms they are in, else the unit they are inside (its
 /// own object, or the moving object their room is an interior of), else ashore.
-fn standing(w: &World, who: ObjId) -> Standing {
+pub(crate) fn standing(w: &World, who: ObjId) -> Standing {
     let Some(mut here) = w.get(who).and_then(|o| o.location) else {
         return Standing::Ashore;
     };
@@ -131,19 +132,19 @@ fn in_a_bay(w: &World, unit: ObjId) -> bool {
 
 /// Whether `unit`'s last flight is still open (departing, in a field, or returning). A history
 /// that cannot be read counts as open.
-fn flight_open(ctx: &Ctx<'_>, unit: ObjId) -> bool {
+fn flight_open(ctx: &impl Reads, unit: ObjId) -> bool {
     let Some(h) = ctx
-        .w
+        .world()
         .module_state::<crate::detachment::sortie::SortieHandles>()
     else {
         return false;
     };
-    let head = match ctx.action_state(&h.heads, &unit) {
+    let head = match ctx.record(&h.heads, &unit) {
         Ok(Some(head)) => head,
         Ok(None) => return false,
         Err(_) => return true,
     };
-    match ctx.action_state(&h.flights, &head.flight) {
+    match ctx.record(&h.flights, &head.flight) {
         Ok(Some(flight)) => flight.phase.open(),
         Ok(None) | Err(_) => true,
     }
@@ -151,8 +152,8 @@ fn flight_open(ctx: &Ctx<'_>, unit: ObjId) -> bool {
 
 /// **Why `npc` cannot be discharged where they stand**, if they cannot: in custody, in an open
 /// field, or out on a sortie.
-fn held_back(ctx: &Ctx<'_>, npc: ObjId, at: Standing) -> Option<&'static str> {
-    let w: &World = ctx.w;
+fn held_back(ctx: &impl Reads, npc: ObjId, at: Standing) -> Option<&'static str> {
+    let w = ctx.world();
     if crate::field::crew_of(w, npc).is_some_and(|record| record.hold().is_some()) {
         return Some(CAPTIVE);
     }
@@ -290,6 +291,56 @@ fn send_back(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId) {
     });
 }
 
+/// **Where `actor`'s hire `npc` stands, if they can be discharged there now**, before the hall is
+/// asked. A hire whose exit is already owed has left.
+fn dischargeable(
+    ctx: &impl Reads,
+    actor: ObjId,
+    npc: ObjId,
+    contract: &CrewContract,
+) -> Result<Standing, String> {
+    let w = ctx.world();
+    let live = |id: ObjId, kind: ObjKind| {
+        w.get(id)
+            .is_some_and(|o| o.kind == kind && !o.flags.contains(Flags::GOING))
+    };
+    if !live(actor, ObjKind::Player)
+        || !live(npc, ObjKind::Npc)
+        || crate::field::crew::exit_applies(w, contract)
+    {
+        return Err(NOT_YOURS.into());
+    }
+    if super::wages::port_here(w, actor).is_none() {
+        return Err(AT_PORT.into());
+    }
+    let at = standing(w, npc);
+    if let Some(why) = held_back(ctx, npc, at) {
+        return Err(why.replace("{name}", &crate::port::coop::name_of(w, npc)));
+    }
+    Ok(at)
+}
+
+/// The pool room that `npc` goes back to.
+fn pool_of(w: &World, npc: ObjId, contract: &CrewContract) -> Result<ObjId, &'static str> {
+    crate::field::crew::pool_room(w, npc, contract.terms.port.as_str()).ok_or(NOT_NOW)
+}
+
+/// **Whether `+sortie/discharge` ends `contract`, a hire of `actor`'s, now.**
+///
+/// # Errors
+///
+/// The line the verb would answer.
+pub(crate) fn may_discharge(
+    ctx: &impl Reads,
+    actor: ObjId,
+    npc: ObjId,
+    contract: &CrewContract,
+) -> Result<(), String> {
+    dischargeable(ctx, actor, npc, contract)?;
+    pool_of(ctx.world(), npc, contract)?;
+    Ok(())
+}
+
 /// **`+sortie/discharge #<npc>`** (this module's head): what the employer is told.
 ///
 /// # Errors
@@ -310,33 +361,15 @@ pub(super) fn discharge(
         .filter(|c| c.employer == actor && c.npc == npc && c.validate().is_ok())
         .cloned()
         .ok_or(NOT_YOURS)?;
-    let live = |id: ObjId, kind: ObjKind| {
-        ctx.w
-            .get(id)
-            .is_some_and(|o| o.kind == kind && !o.flags.contains(Flags::GOING))
-    };
-    if !live(actor, ObjKind::Player)
-        || !live(npc, ObjKind::Npc)
-        || crate::field::crew::exit_applies(ctx.w, &contract)
-    {
-        return Err(NOT_YOURS.into());
-    }
-    if super::wages::port_here(ctx.w, actor).is_none() {
-        return Err(AT_PORT.into());
-    }
+    let at = dischargeable(ctx, actor, npc, &contract)?;
     let name = crate::port::coop::name_of(ctx.w, npc);
-    let at = standing(ctx.w, npc);
-    if let Some(why) = held_back(ctx, npc, at) {
-        return Err(why.replace("{name}", &name));
-    }
     if ctx.authoritative_pending(actor)
         || ctx.authoritative_commit_pending()
         || ctx.authoritative_queue_full()
     {
         return Err(BUSY.into());
     }
-    let room =
-        crate::field::crew::pool_room(ctx.w, npc, contract.terms.port.as_str()).ok_or(NOT_NOW)?;
+    let room = pool_of(ctx.w, npc, &contract)?;
     // The world half. The settlement is its one step that may refuse, so it goes first.
     let wage = super::wages::settle_final(ctx, &contract).map_err(|error| {
         tracing::warn!(npc = npc.0, %error, "tacsim: a discharge's wage was not settled");

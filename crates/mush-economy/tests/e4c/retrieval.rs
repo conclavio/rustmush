@@ -139,17 +139,17 @@ impl GameModule for RetrievalRuleset {
                     Some(org) => PrincipalId::Organization(mush_org::OrgId(num(Some(org))?)),
                     None => PrincipalId::Object(ctx.actor),
                 };
-                mush_economy::join_job(
-                    ctx,
-                    id,
-                    mush_economy::JoinTerms {
-                        acceptor,
-                        account,
-                        bond: (bond > 0).then(|| mush_economy::Amount::from_minor(bond)),
-                        term_ic: (term > 0).then_some(term),
-                    },
-                )
-                .map_err(|e| CmdError::msg(e.to_string()))
+                let terms = mush_economy::JoinTerms {
+                    acceptor,
+                    account,
+                    bond: (bond > 0).then(|| mush_economy::Amount::from_minor(bond)),
+                    term_ic: (term > 0).then_some(term),
+                };
+                // The gate that a panel asks says what the join then does (doc 53c CL.24).
+                let gate = mush_economy::may_join_job(ctx.w, ctx.actor, id, &terms);
+                let joined = mush_economy::join_job(ctx, id, terms);
+                assert_eq!(gate, joined, "the gate and the join");
+                joined.map_err(|e| CmdError::msg(e.to_string()))
             }),
         )?;
         // `@rcancel <contract>`.
