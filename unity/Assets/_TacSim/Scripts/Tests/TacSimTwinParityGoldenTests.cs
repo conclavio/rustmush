@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -24,7 +25,9 @@ namespace TacSim.Tests
                 string candidate = Path.Combine(dir, "crates", "tacsim", "tests", "support", "studio_twin_parity.json");
                 if (File.Exists(candidate))
                 {
-                    var fixture = TacSimStationTestGround.MendLift(JsonNode.Parse(File.ReadAllText(candidate)));
+                    // The wizard previews show no letter any more (Q-53-20, B-202 of doc 53a).
+                    string shared = Regex.Replace(File.ReadAllText(candidate), @"(server: Quality|Refs) [A-F] (\d+%)", "$1 $2");
+                    var fixture = TacSimStationTestGround.MendLift(JsonNode.Parse(shared));
                     foreach (string name in new[] { "studio_gun_parity.json", "studio_unit_parity.json", "studio_healer_parity.json" })
                         fixture = LayFixture(fixture, JsonNode.Parse(File.ReadAllText(
                             Path.Combine(dir, "web", "src", "lib", "fixtures", name))));

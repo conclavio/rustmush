@@ -1597,5 +1597,16 @@
       "summary": "Catalog Station Atmosphere 57%: 4 station(s) (1 flagship / 1 solid / 1 sparse / 1 hollow) · 15 examine kw across 14 room(s) (5 empty).",
       "markdown": "### Catalog Station Atmosphere Benchmark\n\nCatalog Station Atmosphere 57%: 4 station(s) (1 flagship / 1 solid / 1 sparse / 1 hollow) · 15 examine kw across 14 room(s) (5 empty).\n\n| Station | Category | Score | Tier | Rooms (Empty) | Details (Avg) | Cast | Next Action |\n| --- | --- | ---: | --- | ---: | ---: | ---: | --- |\n| neighborhood.empty_depot | surface_site | 0% | hollow | 3 (3) | 0 (0.0) | 0 | Seed examine details in 3 empty room(s) |\n| neighborhood.phobos_relay | relay_compound | 43% | sparse | 4 (2) | 2 (0.5) | 1 | Seed examine details in 2 empty room(s) |\n| neighborhood.vesta_outpost | relay_compound | 83% | solid | 4 (0) | 5 (1.3) | 1 | Enrich a hub room to 3+ examine details |\n| neighborhood.ceres_freeport | station | 100% | flagship | 3 (0) | 8 (2.7) | 2 | Atmosphere benchmark met |"
     }
+  },
+  "storefrontBundleEconomicsAndAutoTune": {
+    "expectedBefore": {
+      "summary": "Storefront 40% · Stock 40000 Cr · Bid Exposure 46500 Cr · Coverage 17% · 2e/2w"
+    },
+    "expectedTune1": {
+      "summary": "Auto-tuned storefront bundle (4 action(s): 40% -> 100%, capital 69750 Cr).",
+      "afterReport": {
+        "summary": "Storefront 100% · Stock 165600 Cr · Bid Exposure 46500 Cr · Coverage 150% · 0e/0w"
+      }
+    }
   }
 }

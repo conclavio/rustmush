@@ -914,7 +914,8 @@ A web test runs every healer that a button calls over every shipped file
 All finds no change, and no single heal does, but for the pin sync, which moves a pin of one old version.
 The two station buttons that wrote room prose are withdrawn. The full station heal drops a blank detail
 keyword and cuts a text that is too long, and leaves the words to the author.
-Some of the audits show no letter. Those of units, hulls, sensors, guns, fits, mounts, goods and hardware still do.
+Some of the audits show no letter, those of stations and the wizard previews among them. Those of units,
+hulls, sensors, guns, fits, mounts, goods and hardware still do.
 
 **The wizards.** Twelve wizards build a new draft, and clone and batch tools copy or change many. A Rust
 test loads the output of some of them (`content_studio.rs:6454`), offline.

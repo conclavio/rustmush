@@ -454,6 +454,9 @@ const HEALER_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_healer_p
 // doc 53a). The documents are read with a mode that it accepts.
 const mendLift = (json: string): string => json.replaceAll('"lift"', '"ladder"');
 
+/** The wizard previews show no letter any more (Q-53-20, B-202 of doc 53a). */
+const mendLetters = (json: string): string => json.replace(/(server: Quality|Refs) [A-F] (\d+%)/g, "$1 $2");
+
 /** Answers of the gun, mount, fit and resolution tools that replace the older ones in the file
  * above, laid over it key by key. A list is replaced whole. */
 const GUN_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_gun_parity.json");
@@ -473,7 +476,7 @@ function layFixture(base: any, over: any): any {
 
 const FIXTURE = [GUN_FIXTURE_PATH, UNIT_FIXTURE_PATH, HEALER_FIXTURE_PATH].reduce(
   (base, file) => layFixture(base, JSON.parse(readFileSync(file, "utf8"))),
-  JSON.parse(mendLift(readFileSync(FIXTURE_PATH, "utf8"))),
+  JSON.parse(mendLetters(mendLift(readFileSync(FIXTURE_PATH, "utf8")))),
 );
 
 function toGoodEntry(g: Record<string, unknown>): GoodCatalogEntry {

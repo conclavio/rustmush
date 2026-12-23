@@ -3176,6 +3176,6 @@ export function previewWizardDraftQuality(
     rollup,
     crossPack,
     clientAuditsClean,
-    summary: `Advice only, not checked by the server: Quality ${rollup.overallGrade} ${rollup.overallScore}% (${rollup.auditedFiles}/${previewFiles.length} audited, ${rollup.totalErrors} err, ${rollup.totalWarnings} warn) · Refs ${crossPack.grade} ${crossPack.consistencyScore}%`,
+    summary: `Advice only, not checked by the server: Quality ${rollup.overallScore}% (${rollup.auditedFiles}/${previewFiles.length} audited, ${rollup.totalErrors} err, ${rollup.totalWarnings} warn) · Refs ${crossPack.consistencyScore}%`,
   };
 }
