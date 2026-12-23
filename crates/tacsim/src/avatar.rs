@@ -559,10 +559,11 @@ impl WorldObserver for AvatarMoveObserver {
         if !is_player {
             return;
         }
-        let Some(spec) = read_avatar_spec(ctx.w, who) else {
-            return;
-        };
-        broadcast_avatar_delta(&self.feed, ctx, who, room, Some(&spec), include_subject);
+        // No saved look goes out as null: whoever stays here may hold the one from before a reset
+        // (B-425). The player is not told of it, as a login is no reset.
+        let spec = read_avatar_spec(ctx.w, who);
+        let include_subject = include_subject && spec.is_some();
+        broadcast_avatar_delta(&self.feed, ctx, who, room, spec.as_deref(), include_subject);
     }
 }
 
@@ -793,6 +794,61 @@ mod tests {
                 )
         });
         assert!(bob_saw_reset, "room observer should receive reset delta");
+    }
+
+    /// **B-425**: a player who resets their look in another room and comes back is drawn without it
+    /// by whoever stayed. A login without a look says the same to the room, and nothing to the
+    /// player, whose client would take it for a reset.
+    #[test]
+    fn a_look_reset_elsewhere_is_cleared_on_the_way_back() {
+        let mut tw = boot_avatar_world();
+        let [bay, far] = ["Bay", "Far Bay"].map(|name| {
+            tw.world_mut()
+                .create(ObjKind::Room, name, GOD, None)
+                .expect("a bay")
+        });
+        for (name, from, to) in [("out", bay, far), ("back", far, bay)] {
+            let exit = tw
+                .world_mut()
+                .create(ObjKind::Exit, name, GOD, Some(from))
+                .expect("an exit");
+            tw.world_mut().get_mut(exit).expect("it").destination = Some(to);
+        }
+        let [alice, bob] = ["Alice", "Bob"].map(|name| tw.spawn_player(name));
+        for who in [alice, bob] {
+            tw.world_mut().move_to(who, bay).expect("into the bay");
+        }
+        // Who is told of Bob, and what.
+        let told = |events: &[(Audience, OutputEvent)]| -> Vec<(Audience, Value)> {
+            let of_bob = |event: &OutputEvent| match event {
+                OutputEvent::Panel { feed, data, .. } if feed == AVATAR_FEED => {
+                    data["updates"].get(bob.to_string()).cloned()
+                }
+                _ => None,
+            };
+            events
+                .iter()
+                .filter_map(|(to, event)| Some((to.clone(), of_bob(event)?)))
+                .collect()
+        };
+        tw.run(bob, "+avatar/set v1:a=astra");
+        tw.run(bob, "out");
+        tw.run(bob, "+avatar/reset");
+        let back = tw.run(bob, "back");
+        assert_eq!(told(&back), [(Audience::Actor(alice), Value::Null)]);
+
+        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+        tw.engine_mut().step(
+            mush_core::Inbound::ConnUp {
+                conn: 99,
+                actor: bob,
+                caps_structured: true,
+                from_linkdead: false,
+            },
+            &mut out,
+            &mut fx,
+        );
+        assert_eq!(told(out.events()), [(Audience::Actor(alice), Value::Null)]);
     }
 
     #[test]
