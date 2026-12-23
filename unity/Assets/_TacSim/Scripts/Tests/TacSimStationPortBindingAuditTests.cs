@@ -191,8 +191,16 @@ namespace TacSim.Tests
                 Assert.IsTrue(res.Optimized);
                 Assert.AreEqual(1, res.ExtraDockMarkersStripped);
                 Assert.AreEqual(1, res.GalleryLinksAdded);
-                Assert.AreEqual(1, res.CrossDeckPortalsFixed);
                 Assert.IsNotNull(committedDoc);
+                // B-379: the ways that this makes are ones that the server can read. One climbs to the spine
+                // on the freight deck, at a marked place.
+                Assert.AreEqual(0, res.CrossDeckPortalsFixed);
+                var made = TacSimStationLayoutModel.ParseBlueprint(committedDoc);
+                var climb = made.Exits.Find(e => e.To == "room.c15_maintenance");
+                Assert.IsTrue(climb.HasPortalAt);
+                Assert.AreNotEqual("door", climb.PortalMode);
+                Assert.AreEqual("staff", committedDoc["entries"][climb.Id]["def"].Str("lock", string.Empty));
+                Assert.IsFalse(TacSimStationLayoutModel.Validate(made).Exists(i => i.Code == "cross_deck_missing_portal_at" || i.Code == "non_touching_missing_portal_distance"));
                 StringAssert.Contains("Optimized port access", committedMsg);
 
                 view.Refresh(committedDoc, cat);

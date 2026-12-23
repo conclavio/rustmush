@@ -483,6 +483,10 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>
+        /// `envelope_sha256` is over the bytes of the envelope file, which its parsed document does not give
+        /// back. So it is compared only when `envelopeRawText` is given. The server compares it at every check.
+        /// </summary>
         public static StudioDoctrineTriadReport AuditDoctrineTriad(
             string scriptSource,
             JsonNode envelopeDoc,
@@ -550,10 +554,9 @@ namespace TacSim.UI
                     if (!string.Equals(man.SourceSha256, expectedSrc, StringComparison.Ordinal))
                         AddTriadFinding(rep, "error", "SOURCE_SHA256_MISMATCH", string.Empty, $"Manifest source_sha256 differs from script SHA-256 ({expectedSrc.Substring(0, 12)}...); launch registration rejects stale digests.");
                 }
-                if (!string.IsNullOrEmpty(man.EnvelopeSha256) && hasEnvelope)
+                if (!string.IsNullOrEmpty(man.EnvelopeSha256) && envelopeRawText != null)
                 {
-                    string envText = envelopeRawText ?? (envelopeDoc.ToPrettyJson() + "\n");
-                    string expectedEnv = ComputeSha256HexUtf8(envText);
+                    string expectedEnv = ComputeSha256HexUtf8(envelopeRawText);
                     if (!string.Equals(man.EnvelopeSha256, expectedEnv, StringComparison.Ordinal))
                         AddTriadFinding(rep, "error", "ENVELOPE_SHA256_MISMATCH", string.Empty, $"Manifest envelope_sha256 differs from envelope SHA-256 ({expectedEnv.Substring(0, 12)}...); launch registration rejects stale digests.");
                 }

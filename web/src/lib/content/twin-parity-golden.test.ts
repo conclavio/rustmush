@@ -445,8 +445,8 @@ const FIXTURE_PATH = path.resolve(
 );
 
 /**
- * The audits that Q-53-20 and Q-53-21 changed. Their expectations are laid over the shared fixture,
- * and "(removed)" stands for a field that an audit no longer has.
+ * The audits and repairs that Q-53-20, Q-53-21 and later mends of doc 53a changed. Their
+ * expectations are laid over the shared fixture, and "(removed)" stands for a field that is gone.
  */
 const HEALER_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_healer_parity.json");
 
@@ -2521,7 +2521,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(impBefore.blockerStepCount).toBe(prImpSec.beforeAutoFix.blockerStepCount);
     expect(impBefore.autoFixableStepCount).toBe(prImpSec.beforeAutoFix.autoFixableStepCount);
     expect(impBefore.latchedMissingSnapshotIds).toEqual(prImpSec.beforeAutoFix.latchedMissingSnapshotIds);
-    expect(composePrVerificationMarkdown(impBefore)).toContain("cargo test -p tacsim --test unit_catalog");
+    expect(composePrVerificationMarkdown(impBefore)).toContain("cargo test -p tacsim --test domain_arena definitions");
 
     const impAfter = analyzePrReleaseImpact(
       [
@@ -7706,7 +7706,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
             },
           },
           "exit.one_way": { kind: "exit", def: { from: "room.arrivals", to: "room.overlap_shop", names: ["east"], portal: { mode: "door" } } },
-          "exit.other_loop": { kind: "exit", def: { from: "room.overlap_shop", to: "room.overlap_shop", names: ["north", "south"], portal: { mode: "door" } } },
+          "exit.dangling": { kind: "exit", def: { from: "room.arrivals", to: "room.ghost_chamber", names: ["north", "south"], portal: { mode: "door" } } },
           "exit.self_loop": { kind: "exit", def: { from: "room.arrivals", to: "room.arrivals", names: ["spin"], portal: { mode: "door" } } },
           "item.dangling_kiosk": { kind: "item", def: { name: "Customs Kiosk", desc: "A brass-framed customs manifold.", room: "room.ghost_chamber" } },
         },

@@ -1929,7 +1929,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(expBef.Int("blockerStepCount", -1), impBefore.BlockerStepCount);
                 Assert.AreEqual(expBef.Int("autoFixableStepCount", -1), impBefore.AutoFixableStepCount);
                 Assert.AreEqual(expBef["latchedMissingSnapshotIds"].AsArray()[0].AsString(""), impBefore.LatchedMissingSnapshotIds[0]);
-                Assert.IsTrue(TacSimPrReadinessModel.ComposeVerificationMarkdown(impBefore).Contains("cargo test -p tacsim --test unit_catalog"));
+                Assert.IsTrue(TacSimPrReadinessModel.ComposeVerificationMarkdown(impBefore).Contains("cargo test -p tacsim --test domain_arena definitions"));
 
                 stFile.PreserveHistorical = true;
                 unitFile.CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.scout_new"", ""version"": 1, ""requires"": [{ ""id"": ""neighborhood.ceres_freeport"", ""version"": 5 }] }, ""entries"": { ""tacsim.unit.scout_new"": { ""def"": { ""label"": ""Scout"" } } } }");
@@ -6451,7 +6451,7 @@ namespace TacSim.Tests
                             }
                         },
                         ""exit.one_way"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.overlap_shop"", ""names"": [""east""], ""portal"": { ""mode"": ""door"" } } },
-                        ""exit.other_loop"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.overlap_shop"", ""to"": ""room.overlap_shop"", ""names"": [""north"", ""south""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.dangling"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.ghost_chamber"", ""names"": [""north"", ""south""], ""portal"": { ""mode"": ""door"" } } },
                         ""exit.self_loop"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.arrivals"", ""names"": [""spin""], ""portal"": { ""mode"": ""door"" } } },
                         ""item.dangling_kiosk"": { ""kind"": ""item"", ""def"": { ""name"": ""Customs Kiosk"", ""desc"": ""A brass-framed customs manifold."", ""room"": ""room.ghost_chamber"" } }
                     }

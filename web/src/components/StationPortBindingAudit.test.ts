@@ -132,10 +132,13 @@ describe("StationLayoutStudio Port Role & Berth Gallery Audit", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Optimized port access"));
     const updated = onChange.mock.calls[0]?.[0] as {
-      entries: Record<string, { def?: { markers?: string[] } }>;
+      entries: Record<string, { def?: { markers?: string[]; from?: string; to?: string } }>;
     };
     expect(updated.entries["room.c01_berth_gallery"]?.def?.markers).toContain("port.dock");
     expect(updated.entries["room.c03_arrivals"]?.def?.markers).toBeUndefined();
-    expect(updated.entries["exit.auto_berth_access"]).toBeTruthy();
+    expect(Object.values(updated.entries).map((e) => [e.def?.from, e.def?.to])).toContainEqual([
+      "room.c01_berth_gallery",
+      "room.c03_arrivals",
+    ]);
   });
 });
