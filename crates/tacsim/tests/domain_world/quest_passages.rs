@@ -11,6 +11,20 @@ fn progress(rig: &mut Rig, actor: ObjId) -> Option<Value> {
     typed(&mut rig.tw, &family, &key).map(|row| serde_json::to_value(row).unwrap())
 }
 
+/// The favor as the clients' quest panel shows it.
+fn panel(rig: &Rig, actor: ObjId) -> Value {
+    let (_, handler) = rig
+        .tw
+        .engine()
+        .registry
+        .query_handler("tacsim.quests")
+        .unwrap();
+    match handler.query(rig.tw.world(), actor, &json!({})).unwrap() {
+        mush_proto::OutputEvent::Panel { data, .. } => data["active"][0].clone(),
+        other => panic!("expected a panel, got {other:?}"),
+    }
+}
+
 fn invitation(rig: &mut Rig, actor: ObjId, ma: ObjId) -> String {
     visit(rig, actor, ma);
     let (offer, queued) = command(rig, actor, &format!("+quest/offer #{}={PASSAGE}", ma.0));
@@ -323,10 +337,40 @@ fn already_aboard_passage_can_be_accepted_before_its_actual_arrival() {
     assert_eq!(passengers::booking(&mut rig, booking)["phase"], "Aboard");
     accept(&mut rig, actor, ma);
     refused(&mut rig, actor, ma, "check");
+    let title = "Bring Nadia to Stickney and settle the fare";
+    assert_eq!(panel(&rig, actor)["next_step"], title);
     deliver(&mut rig, actor, &hull, booking);
     settle(&mut rig, booking);
+    // The trip is done and paid, and the captain is still at Stickney (B-568).
+    let place = "at The Slack Line, Ceres Freeport";
+    let paid = panel(&rig, actor);
+    assert_eq!(paid["checkpoints"][0]["live_ready"], true);
+    assert_eq!(paid["checkpoints"][0]["checked"], false);
+    assert_eq!(
+        paid["next_step"],
+        format!("Record this step {place} (+quest/check)")
+    );
+    assert_eq!(paid["next_room_name"], "The Slack Line");
+    assert_eq!(paid["can_check_now"], false);
+    let (journal, _) = command(&mut rig, actor, "+quest");
+    let record = format!("+quest/check #{}={PASSAGE}", ma.0);
+    assert!(
+        journal.contains(&format!("Next: Record this step {place}: {record}")),
+        "{journal}"
+    );
+    let (refusal, queued) = command(&mut rig, actor, &record);
+    assert!(queued.is_empty(), "{refusal}");
+    assert!(
+        refusal.contains(&format!("\"{title}\" is recorded {place}.")),
+        "{refusal}"
+    );
     return_to_ma(&mut rig, actor, &hull, ma);
     step(&mut rig, actor, ma, "check");
+    pump(&mut rig);
+    assert_eq!(
+        panel(&rig, actor)["next_step"],
+        "Turn in to Yusra \"Ma\" Petrossian"
+    );
     step(&mut rig, actor, ma, "finish");
     pump(&mut rig);
     assert_eq!(effects(&rig, ma, actor), (10, 5, 1));

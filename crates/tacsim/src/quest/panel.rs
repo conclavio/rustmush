@@ -22,9 +22,13 @@ use smol_str::SmolStr;
 
 use super::evidence::{SurveyEvidenceBook, checkpoint_live_ready};
 use super::model::{
-    ClosureKind, Objective, Prerequisite, QuestDef, QuestIndexKey, QuestKey, QuestRecord,
+    Checkpoint, ClosureKind, Objective, Prerequisite, QuestDef, QuestIndexKey, QuestKey,
+    QuestRecord,
 };
-use super::{available, close_world, commands, definitions, evidence, paid, store};
+use super::{
+    available, check_place, checked_with_person, close_world, commands, definitions, evidence,
+    paid, store,
+};
 use crate::port::families::PortHandles;
 use crate::port::passenger::store::{Booking, BookingKey};
 use crate::surface::survey::{SurveyKey, SurveyRecord};
@@ -189,6 +193,59 @@ fn fallback_snapshot(w: &World, actor: ObjId) -> QuestSnapshot {
         commissions,
         for_hire: BTreeMap::new(),
     }
+}
+
+/// Whether each objective of a quest is recorded, or met and ready to be recorded.
+fn objectives_met(w: &World, row: &QuestRecord, snap: &QuestSnapshot) -> Vec<bool> {
+    row.definition
+        .checkpoints
+        .iter()
+        .enumerate()
+        .map(|(idx, cp)| {
+            // Transient room-presence objectives (Contact, Observation) can only be checked
+            // when they are the active sequential checkpoint (`idx == row.checks.len()`); reporting
+            // `live_ready = true` on a later unchecked room checkpoint makes the tracker toggle
+            // between two unchecked objectives when walking between rooms.
+            idx < row.checks.len()
+                || !(idx > row.checks.len()
+                    && matches!(
+                        cp.objective,
+                        Objective::Contact { .. } | Objective::Observation
+                    ))
+                    && checkpoint_live_ready(
+                        w,
+                        row,
+                        cp,
+                        snap.survey_book.as_ref(),
+                        &snap.bookings,
+                        &snap.commissions,
+                    )
+        })
+        .collect()
+}
+
+/// The objective that the player has to do next. `None` when they have to record one first, because
+/// every objective is met, or because an objective that is met only in person comes before the
+/// record or after it.
+fn objective_to_do<'a>(row: &'a QuestRecord, met: &[bool]) -> Option<&'a Checkpoint> {
+    let mut unrecorded = row
+        .definition
+        .checkpoints
+        .iter()
+        .zip(met)
+        .skip(row.checks.len());
+    let (first, first_met) = unrecorded.next()?;
+    if !first_met {
+        return Some(first);
+    }
+    let (next, _) = unrecorded.find(|(_, met)| !**met)?;
+    (!first.objective.in_person() && !next.objective.in_person()).then_some(next)
+}
+
+/// [`objective_to_do`] of the reader's own quest, for the journal.
+pub(super) fn next_objective<'a>(ctx: &Ctx<'_>, row: &'a QuestRecord) -> Option<&'a Checkpoint> {
+    let snap = read_snapshot_from_ctx(ctx, row.actor);
+    objective_to_do(row, &objectives_met(ctx.w, row, &snap))
 }
 
 struct EligibleOffer {
@@ -577,49 +634,35 @@ fn build_quests_payload_with(
         let mut next_objective_ready = false;
         let mut can_check_now = false;
 
-        for (idx, cp) in row.definition.checkpoints.iter().enumerate() {
+        let met = objectives_met(w, row, snap);
+        let to_do = objective_to_do(row, &met);
+        let mut go_to_taker = all_checked;
+        for (idx, (cp, &live_ready)) in row.definition.checkpoints.iter().zip(&met).enumerate() {
             let recorded = row.checks.get(idx);
             let checked = recorded.is_some();
-            // Transient room-presence objectives (Contact, Observation) can only be checked
-            // when they are the active sequential checkpoint (`idx == row.checks.len()`); reporting
-            // `live_ready = true` on a later unchecked room checkpoint makes the tracker toggle
-            // between two unchecked objectives when walking between rooms.
-            let live_ready = if checked {
-                true
-            } else if idx > row.checks.len()
-                && matches!(
-                    cp.objective,
-                    Objective::Contact { .. } | Objective::Observation
-                )
-            {
-                false
-            } else {
-                checkpoint_live_ready(
-                    w,
-                    row,
-                    cp,
-                    snap.survey_book.as_ref(),
-                    &snap.bookings,
-                    &snap.commissions,
-                )
-            };
             let cp_room_name = crate::port::coop::name_of(w, cp.room);
             if idx == row.checks.len() {
-                next_step.clone_from(&cp.title);
-                next_instructions.clone_from(&cp.instructions);
-                next_room_entry.clone_from(&cp.room_entry);
-                next_room_name.clone_from(&cp_room_name);
                 next_objective_ready = live_ready;
+                let with_person = checked_with_person(row, cp);
                 let at_room = room == Some(cp.room);
-                let guided_remote_ok = row.definition.is_guided()
-                    && !matches!(
-                        cp.objective,
-                        Objective::Observation
-                            | Objective::Passenger { .. }
-                            | Objective::Contact { .. }
-                    )
-                    && (turn_in_here || giver_here);
-                can_check_now = live_ready && (at_room || guided_remote_ok);
+                can_check_now =
+                    live_ready && (at_room || (with_person && (turn_in_here || giver_here)));
+                // The objective to do, or else the place where this one is recorded.
+                let next = to_do.unwrap_or(cp);
+                next_room_entry.clone_from(&next.room_entry);
+                next_room_name = crate::port::coop::name_of(w, next.room);
+                if to_do.is_some() {
+                    next_step.clone_from(&next.title);
+                    next_instructions.clone_from(&next.instructions);
+                } else {
+                    let place = check_place(w, row, cp);
+                    next_step = format!("Record this step {place} (+quest/check)");
+                    next_instructions = format!(
+                        "You have done this step. Record it {place} (+quest/check #{}={}).",
+                        giver_id.0, row.definition.key
+                    );
+                    go_to_taker = with_person;
+                }
             }
             checkpoints_json.push(json!({
                 "id": cp.id,
@@ -639,11 +682,11 @@ fn build_quests_payload_with(
                 "Speak with {turn_in_name} and turn in this quest (+quest/finish #{}={}).",
                 turn_in_id.0, row.definition.key
             );
-            if let Some(turn_in_room) = w.get(turn_in_id).and_then(|o| o.location) {
-                next_room_name = crate::port::coop::name_of(w, turn_in_room);
-                if let Some(entry) = room_entry_for_obj(w, turn_in_room) {
-                    next_room_entry = entry;
-                }
+        }
+        if go_to_taker && let Some(turn_in_room) = w.get(turn_in_id).and_then(|o| o.location) {
+            next_room_name = crate::port::coop::name_of(w, turn_in_room);
+            if let Some(entry) = room_entry_for_obj(w, turn_in_room) {
+                next_room_entry = entry;
             }
         }
 
@@ -655,6 +698,7 @@ fn build_quests_payload_with(
 
         row.key.source.hash(&mut fp_hasher);
         row.revision.hash(&mut fp_hasher);
+        next_step.hash(&mut fp_hasher);
         next_objective_ready.hash(&mut fp_hasher);
         can_check_now.hash(&mut fp_hasher);
         can_finish_now.hash(&mut fp_hasher);
@@ -1293,6 +1337,70 @@ mod tests {
         assert_eq!(payload["room_markers"][0]["marker"], "turn_in");
         assert_eq!(payload["room_markers"][0]["symbol"], "?");
         assert_eq!(payload["active"][0]["can_finish_now"], true);
+    }
+
+    #[test]
+    fn the_objective_to_do_skips_what_is_met_but_never_what_is_met_only_in_person() {
+        let mut definition = make_guided_def(None, ObjId(20));
+        let mut second = definition.checkpoints[0].clone();
+        second.id = "buy_provisions".into();
+        definition.checkpoints.push(second);
+        let mut row = QuestRecord {
+            schema: 1,
+            key: QuestKey {
+                source: definition.key.clone(),
+                booking: None,
+                actor: Some(ObjId(11)),
+            },
+            revision: 1,
+            actor: ObjId(11),
+            npc: ObjId(10),
+            passage: None,
+            prerequisite_receipt: None,
+            definition,
+            accepted: Stamp {
+                at_ic: 10,
+                at_utc: 10,
+            },
+            checks: Vec::new(),
+            completed: None,
+            closed: None,
+            restart_count: 0,
+        };
+        let to_do = |row: &QuestRecord, met: &[bool]| {
+            objective_to_do(row, met).map(|checkpoint| checkpoint.id.clone())
+        };
+        assert_eq!(to_do(&row, &[false, false]).as_deref(), Some("buy_fuel"));
+        assert_eq!(
+            to_do(&row, &[true, false]).as_deref(),
+            Some("buy_provisions")
+        );
+        assert_eq!(to_do(&row, &[true, true]), None);
+
+        // A meeting is recorded on the spot, so it is not skipped, and it waits for the records
+        // before it.
+        for meeting in 0..2 {
+            let mut contact = row.clone();
+            contact.definition.checkpoints[meeting].objective =
+                Objective::Contact { npc: ObjId(30) };
+            assert_eq!(to_do(&contact, &[true, false]), None);
+        }
+
+        row.checks.push(CheckEvidence {
+            checkpoint: "buy_fuel".into(),
+            room: ObjId(20),
+            detail_hash: detail_hash("Verified.").unwrap(),
+            detail_text: "Verified.".into(),
+            at: Stamp {
+                at_ic: 20,
+                at_utc: 20,
+            },
+            proof: None,
+        });
+        assert_eq!(
+            to_do(&row, &[true, false]).as_deref(),
+            Some("buy_provisions")
+        );
     }
 
     #[test]
