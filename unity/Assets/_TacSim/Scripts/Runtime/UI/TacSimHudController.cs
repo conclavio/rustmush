@@ -6826,7 +6826,6 @@ namespace TacSim.UI
             bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
             bool isInBubble = sp != null && sp.IsInActiveSpaceBubble();
             // The server takes a guidance mode in free flight only, so the four guidance buttons rest elsewhere.
-            // Free flight is known from the server's lines. After a reconnect, DECOUPLE brings such a line again.
             string noGuidance = isInBubble ? "NO GUIDANCE IN BUBBLE"
                 : sp != null && sp.HasClusterMiningTelemetry ? "NO GUIDANCE AT CLUSTER"
                 : isDocked || (Overlays != null && Overlays.IsSpaceDecoupledSnapshot) ? string.Empty

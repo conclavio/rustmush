@@ -4501,12 +4501,21 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
 
     // 1. Decouple from the corridor leg into 3D heliocentric free flight (`+helm/decouple`).
-    let dec_out = run(&mut rig.tw, pilot_actor, "+helm/decouple");
+    let free_flight = |rig: &mut Rig| {
+        let feed = tacsim::space::SPACE_COCKPIT_FEED;
+        query_space_panel(&mut rig.tw, pilot_actor, feed)["free_flight"].clone()
+    };
+    assert_eq!(free_flight(&mut rig), serde_json::json!(false));
+    let dec_events = rig.tw.run(pilot_actor, "+helm/decouple");
+    let dec_out = said(&rig.tw, &dec_events, pilot_actor);
     assert!(
         dec_out.contains("Decoupled from corridor leg")
             && dec_out.contains("3D heliocentric free flight"),
         "decouple output: {dec_out}"
     );
+    // Review 53a B-007: the crew's cockpits hear at once that a guidance mode is taken now.
+    let frame = last_cockpit_frame(&dec_events, pilot_actor).expect("a frame as she decouples");
+    assert_eq!(frame["free_flight"], serde_json::json!(true), "{frame}");
     {
         let jbook = rig
             .tw
@@ -4599,6 +4608,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         auto_out.contains("Autopilot engaged for Stickney Yards (`stickney_yards`)"),
         "autopilot output: {auto_out}"
     );
+    assert_eq!(free_flight(&mut rig), serde_json::json!(false));
     for s in drain(&mut rig.tw) {
         land(&mut rig, &s).expect("autopilot passage burn lands on hull vault");
     }

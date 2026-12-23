@@ -1071,6 +1071,14 @@ namespace TacSim.UI
             if (changed) RefreshSpaceFlightState();
         }
 
+        /// <summary>The cockpit frame says whether the ship flies free, to all the crew and after a reconnect.</summary>
+        public void ObserveSpaceFreeFlight(bool free)
+        {
+            if (_spaceDecoupled == free) return;
+            _spaceDecoupled = free;
+            RefreshSpaceFlightState();
+        }
+
         /// <summary>A docked ship flies neither free nor under guidance or autopilot.</summary>
         public void ObserveSpaceShipDocked()
         {

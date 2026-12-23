@@ -1439,6 +1439,7 @@ fn build_tier1_space_panel_payloads_with_context(
         // B-220: `crits` stays empty out here, because a client offers `+helm/repair` for each
         // one and the server takes it only in a bubble. Her real damage has its own field.
         "bubble_active": false,
+        "free_flight": book.is_some_and(|b| b.free_flight_for_hull(hull).is_some()),
         "crits": [],
         "damaged_subsystems": tier1_ship.damaged_subsystems(),
         "patches": [],
@@ -3315,6 +3316,7 @@ fn decouple_carrier_into_free_flight(
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         book.free_flights.insert(hull, record);
     }
+    push_space_panels(ctx, hull);
     Ok((origin_place, target_place, pos_km, vel_mps))
 }
 

@@ -280,6 +280,9 @@ Checked by running the web advice function in node. The server and Unity code we
 **Fix.** In a fight, offer a heading order toward the target plus thrust. Enable the guidance
 buttons by free-flight state, not by target lock, in both clients.
 
+**Left.** Q-53-15 rules that `intercept` and `match` work against the lock in a fight. Unit CL.8 brings
+them, and the advice gets its button back then. Until then it is a label with no button.
+
 **Where.** [space-fire.ts:3553](../../web/src/lib/tacsim/space-fire.ts#L3553),
 [TacsimSceneDeck.svelte:4546](../../web/src/components/TacsimSceneDeck.svelte#L4546),
 [TacSimSpaceCombatTactics.cs:1215](../../unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceCombatTactics.cs#L1215),
