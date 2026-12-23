@@ -61,8 +61,21 @@ namespace TacSim.Net
         public static MushWsClient LatestInstance { get; private set; }
         public static event Action<MushWsClient> OnInstanceCreated;
 
-        public MushWsClient()
+        /// <summary>The sections of the port feeds that the open windows show (doc 53 unit CL.20b).</summary>
+        public PortFeedStore PortFeeds { get; }
+
+        /// <summary>The store's number of each request of this connection that has no reply yet, by the id it was sent with.</summary>
+        private readonly Dictionary<ulong, int> _portFeedAsks = new Dictionary<ulong, int>();
+
+        public MushWsClient() : this(() => MonotonicSeconds() * 1000.0)
         {
+        }
+
+        internal MushWsClient(Func<double> nowMs)
+        {
+            PortFeeds = new PortFeedStore(
+                (ask, feed, queryParams) => _portFeedAsks[SendPanelSubscribe(feed, queryParams)] = ask,
+                nowMs);
             LatestInstance = this;
             OnInstanceCreated?.Invoke(this);
         }
@@ -351,6 +364,7 @@ namespace TacSim.Net
                     _panelFeeds.Clear();
                     _viewCursors.Clear();
                     _advertisedPanels.Clear();
+                    PortFeeds.Clear();
                 }
 
                 await OpenSocketInternalAsync(isReconnect: !resetResume && _lastSeq > 0);
@@ -634,6 +648,12 @@ namespace TacSim.Net
 
         public void PumpMainThread()
         {
+            PumpConnection();
+            PortFeeds.Tick();
+        }
+
+        private void PumpConnection()
+        {
             long currentEpoch = Interlocked.Read(ref _sessionEpoch);
             while (_socketDrops.TryDequeue(out var drop))
             {
@@ -771,6 +791,7 @@ namespace TacSim.Net
 
         private void DispatchEvent(string type, JsonNode d, bool pongAlreadySent = false)
         {
+            ulong requestId = 0;
             int replyDepth = 0;
             while (type == "reply")
             {
@@ -779,9 +800,18 @@ namespace TacSim.Net
                 var inner = d["event"];
                 if (inner == null || !inner.IsObject)
                     return;
+                requestId = d.ULong("id", 0);
                 type = inner.Str("t", string.Empty);
                 d = inner["d"];
                 replyDepth++;
+            }
+
+            // It holds only the sections that one window asked for, so nobody else may read it as the whole feed.
+            if (_portFeedAsks.TryGetValue(requestId, out int ask))
+            {
+                _portFeedAsks.Remove(requestId);
+                PortFeeds.Answer(ask, type, d);
+                return;
             }
 
             switch (type)
@@ -802,6 +832,8 @@ namespace TacSim.Net
                                 _advertisedPanels.Add(feed);
                         }
                     }
+                    _portFeedAsks.Clear();
+                    PortFeeds.Connected();
                     SubscribeStandardPanels();
                     OnHelloReceived?.Invoke();
                     break;
@@ -820,7 +852,9 @@ namespace TacSim.Net
                     break;
 
                 case "session_info":
+                    string lastCharacter = ActiveCharacter?.Id;
                     ActiveCharacter = MushProtocol.ParseObjRef(d["character"]);
+                    if (ActiveCharacter?.Id != lastCharacter) PortFeeds.Clear();
                     break;
 
                 case "ping":
@@ -969,6 +1003,12 @@ namespace TacSim.Net
             string kind = d.Str("kind", "keyframe");
             var payload = d["data"];
 
+            if (feed == PortFeedStore.PanelChangedFeed)
+            {
+                PortFeeds.Changed(payload);
+                return;
+            }
+
             if (kind == "delta")
             {
                 // `Query::ChannelBacklog` (`comsys`) and `Query::NarrativeBacklog` (`narrative`)
@@ -982,7 +1022,8 @@ namespace TacSim.Net
 
                 // Pulled TacSim panels emit full keyframes; if a feed signals a delta invalidation,
                 // request a fresh keyframe rather than applying an invented shallow object merge.
-                if (_advertisedPanels.Contains(feed))
+                // Not for a port feed: `panel.changed` says which of its sections to ask for again.
+                if (_advertisedPanels.Contains(feed) && !feed.StartsWith("port.", StringComparison.Ordinal))
                     SendPanelSubscribe(feed);
                 return;
             }
