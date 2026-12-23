@@ -239,6 +239,7 @@ describe("SheetPanel guided corridor tour summary", () => {
 
   it("shows cargo-aware sailing preflight, stowage-aware Next Command, and Step 6 rig recovery guard on SheetPanel", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       completed: [

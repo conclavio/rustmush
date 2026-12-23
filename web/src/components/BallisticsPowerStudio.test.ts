@@ -126,7 +126,7 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
       entries: {
         "tacsim.core.doctrine": {
           kind: "core",
-          def: { label: "doctrine core", class: "IV", governed: true },
+          def: { label: "doctrine core", class: "I", governed: "yes" },
         },
       },
     };
@@ -138,7 +138,7 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
     });
 
     const barBefore = getByTestId("ballistics-power-readiness-bar");
-    expect(barBefore.textContent).toContain("Cores: 0/3 classes");
+    expect(barBefore.textContent).not.toContain("Grade A (100%)");
     await fireEvent.click(getByTestId("ballistics-power-heal-btn"));
 
     await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange: handleChange });

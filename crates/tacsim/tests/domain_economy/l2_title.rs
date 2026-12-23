@@ -215,6 +215,17 @@ fn l2_a_hull_is_listed_where_she_lies_and_stays_while_listed() {
         "listed, she stays: {said}"
     );
     assert!(queued.is_empty(), "nothing is filed");
+    // B-505: her row in `port.fleet` says it before a port is typed.
+    let frame = crate::support::pull_feed(
+        &mut rig.tw,
+        seller,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({}),
+    );
+    let her = &frame["hulls"]["rows"][0];
+    assert_eq!(her["can_undock"], false, "{her}");
+    let why = her["undock_blocked_text"].as_str().expect("a reason");
+    assert!(said.contains(why), "{said}, not {why}");
 }
 
 /// **production:G7**: a divisible lot in her hold (an exact-lot purchase's shape) makes her laden,

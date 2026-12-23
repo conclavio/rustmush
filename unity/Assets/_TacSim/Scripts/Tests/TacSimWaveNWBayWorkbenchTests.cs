@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -138,6 +139,10 @@ namespace TacSim.Tests
                     "  Nothing needs doing."
                 });
                 Assert.IsFalse(hud.EconomyPanels.LatestBayReport.HasDamage);
+                foreach (var card in rootGo.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+                    if (card.name == "BayComp_0")
+                        Assert.Less(card.color.r, card.color.b, "an intact component is not drawn in the amber of damage");
+                Assert.IsTrue(rootGo.GetComponentsInChildren<UnityEngine.UI.Image>(true).Any(c => c.name == "BayComp_0"));
                 Assert.IsFalse(hud.EconomyPanels.IsCoopDrydockRefitInteractable(toProspector: true), "Already Dray-P so Prospector refit disabled");
                 Assert.IsTrue(hud.EconomyPanels.IsCoopDrydockRefitInteractable(toProspector: false), "Standard Dray refit unlocked when hold/stores/bay clear");
                 emitted.Clear();

@@ -3199,6 +3199,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(afterBerth[0]?.action).toEqual({ label: "Board Ship", prefill: "+ship/board" });
 
     // 3. Step 6 post-mine with 0t ore stowed: entering Vehicle Bay aboard a Dray-P emits Recover Rig arrival toast with +tv/1 recover go prefill
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3550,6 +3551,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.tacsim.ambient = { ownStowage } as unknown as typeof app.tacsim.ambient;
 
     // 1. Step 3 with 0/5 metals stowed -> Buy Cargo (+market/list) + [CHECK BEFORE UNDOCK]
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3741,6 +3743,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       stowage: null,
     } as unknown as typeof app.tacsim.ambient;
 
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3789,17 +3792,35 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(app.paletteEntries.some((e) => e.insert === "+tv/1 recover go")).toBe(false);
   });
 
-  it("tells the quests when the server puts rig 1 in the bay (B-456)", () => {
+  it("names a message by its id, and closes a void offer with every mail line (B-457)", () => {
+    const { app, ws } = boot();
+    const offer = () => {
+      app.tacsim.fieldAndRigs = { ...app.tacsim.fieldAndRigs, friendlyFireVoidPending: true };
+    };
+    ws.sent.length = 0;
+    offer();
+    app.mailOpen(42);
+    expect(ws.sent.some((raw) => raw.includes('"@mail id:42"'))).toBe(true);
+    expect(app.tacsim.fieldAndRigs.friendlyFireVoidPending).toBe(false);
+    offer();
+    app.mailSwitchFolder("sent");
+    expect(app.tacsim.fieldAndRigs.friendlyFireVoidPending).toBe(false);
+  });
+
+  it("tells the quests where the server puts rig 1 (B-456)", () => {
     const { app, ws } = boot(["tacsim.quests"]);
     ws.deliver(panel(10, "tacsim.quests", "keyframe", { schema: 1, active: [{ key: "q", title: "Mine" }] }));
-    ws.deliver(panel(11, "tv.status", "keyframe", { rig: { slot: 2, state: "bay" } }));
-    expect(app.quests.active[0]?.rigInBay).toBe(false);
-    ws.deliver(panel(12, "tv.status", "keyframe", { rig: { slot: 1, state: "bay" } }));
-    expect(app.quests.active[0]?.rigInBay).toBe(true);
+    ws.deliver(panel(11, "tv.status", "keyframe", { rig: { slot: 2, state: "out" } }));
+    expect(app.quests.active[0]?.rigOut).toBe(false);
+    ws.deliver(panel(12, "tv.status", "keyframe", { rig: { slot: 1, state: "parked" } }));
+    expect(app.quests.active[0]?.rigOut).toBe(true);
+    ws.deliver(panel(13, "tv.status", "keyframe", { rig: { slot: 1, state: "bay" } }));
+    expect(app.quests.active[0]?.rigOut).toBe(false);
   });
 
   it("defers Step 6 ready milestone until 1t carbon_ore is stowed and guards Exchange Hall arrival toast", () => {
     const { app, ws } = boot(["tacsim.quests", "port.trade"]);
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
 
     // 1. Hydrate with Step 6 active (not yet mined) and empty hold
     ws.deliver(

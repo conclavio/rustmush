@@ -2190,20 +2190,15 @@ impl PortWalkState {
         need.venue_hint_label()
     }
 
-    /// Returns `Some(true)` once Step 6 post-mine target ore is stowed in ship cargo,
-    /// `Some(false)` when mining finished but 0t target ore is stowed yet (`[RECOVER RIG FIRST]`),
-    /// or `None` if stowage is not loaded or Step 6 post-mine is not active.
+    /// [`QuestSurfaceMiningStatus::ore_stowed`] for the hold, `None` while stowage is not loaded.
     #[must_use]
     pub fn quest_mining_ore_stowed(&self) -> Option<bool> {
         if !self.stowage_loaded {
             return None;
         }
         let qm = self.quest_mining_status.as_ref()?;
-        if !qm.mine_done {
-            return None;
-        }
         let telemetry = self.quest_stowage_telemetry()?;
-        Some(telemetry.commodity_qty(&qm.target_ore_slug) >= 1)
+        qm.ore_stowed(telemetry.commodity_qty(&qm.target_ore_slug))
     }
 
     /// Returns true when the pilot is already docked or ashore at the active quest's corridor
@@ -5817,16 +5812,8 @@ impl PortWalkState {
             ));
         }
         let step_suffix = self.quest_step_badge.as_str();
-        let needs_rig_recovery = self.quest_mining_status.as_ref().is_some_and(|qm| {
-            qm.mine_done
-                && self.stowage_loaded
-                && self.hold_commodity_quantity(&qm.target_ore_slug) == 0
-        });
-        let ore_hold_ready = self.quest_mining_status.as_ref().is_some_and(|qm| {
-            qm.mine_done
-                && self.stowage_loaded
-                && self.hold_commodity_quantity(&qm.target_ore_slug) > 0
-        });
+        let needs_rig_recovery = self.quest_mining_ore_stowed() == Some(false);
+        let ore_hold_ready = self.quest_mining_ore_stowed() == Some(true);
         if let Some(hop) = self.next_quest_hop() {
             let hop_word = if hop.hops == 1 { "hop" } else { "hops" };
             top.push_str(&format!(
@@ -5870,9 +5857,9 @@ impl PortWalkState {
                 None
             };
             let hold_state_tag = if qm.mine_done {
-                match ore_qty {
-                    Some(q) if q > 0 => "[ORE HOLD READY]",
-                    Some(_) => "[RECOVER RIG FIRST]",
+                match self.quest_mining_ore_stowed() {
+                    Some(true) => "[ORE HOLD READY]",
+                    Some(false) => "[RECOVER RIG FIRST]",
                     None => "[QUEST]",
                 }
             } else if docked_restock.is_some() {
@@ -5882,7 +5869,7 @@ impl PortWalkState {
             } else {
                 "[QUEST]"
             };
-            let rig_cmd = if qm.mine_done && ore_hold_ready {
+            let rig_cmd = if qm.mine_done && (ore_hold_ready || !qm.recover_rig) {
                 "+tv/bay out"
             } else if qm.mine_done {
                 "+tv/1 recover go"
@@ -7874,11 +7861,12 @@ impl PortWalkState {
                     }
                 }
                 "bay" => {
-                    let ore_stowed = self.quest_mining_ore_stowed() == Some(true);
                     let mut bay_exit_promoted = false;
                     if let Some(qm) = &self.quest_mining_status {
                         let docked_pre_mine = !qm.mine_done && self.is_docked_at_station_port();
-                        let (lbl, cmd, y_m) = if qm.mine_done && ore_stowed {
+                        let (lbl, cmd, y_m) = if qm.mine_done
+                            && (!qm.recover_rig || self.quest_mining_ore_stowed() == Some(true))
+                        {
                             bay_exit_promoted = true;
                             (
                                 "[Q] Return to Cargo Hold (+tv/bay out)",
@@ -13880,6 +13868,7 @@ mod tests {
             scan_done: true,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         let (bay_top, _) = st.hud_lines("kitty");
         assert!(
@@ -13897,6 +13886,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
         let (bay_done_top, _) = st.hud_lines("kitty");
         assert!(
@@ -14362,6 +14352,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
 
         // 1. Standing right in Rosalind's Exchange Hall ashore -> routes to Berth Gallery (Board Ship)
@@ -14402,6 +14393,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
         let lift_off = st.next_quest_hop().expect("expected Bridge lift-off route");
         assert_eq!(lift_off.next_room_entry, "bridge");
@@ -14717,6 +14709,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         term.draw(|f| st.draw_drawer_box(f, f.area(), true))
             .expect("draw jobs drawer mining");
@@ -14908,6 +14901,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries, now);
         assert_eq!(CORRIDORS[st.corridor_idx].0, "commons");
@@ -15075,6 +15069,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         assert_eq!(
             st.interactables[0].label,
@@ -15150,6 +15145,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
 
         let mut bay_amb = std::collections::BTreeMap::new();
@@ -15849,6 +15845,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
 
         // 1. Mined ore still in rig hopper (hold 0t) -> [RECOVER RIG FIRST]
@@ -16020,6 +16017,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
 
         // 1. Landed at Freeport Commons with 0t carbon_ore stowed -> LightRed [RECOVER RIG FIRST] + v emits +tv/1 recover go
@@ -16109,6 +16107,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
         if !st.ship_rooms.iter().any(|r| r.entry_id == "bay") {
             st.ship_rooms.push(RoomGeom {
@@ -16284,6 +16283,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
 
         // 1. Post-mine with 0t ore stowed while on bridge -> [RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)] [Step 6/7]
@@ -16371,6 +16371,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
@@ -16484,6 +16485,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
         st.observe_port_trade(
             &json!({
@@ -16681,6 +16683,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         }));
 
         // 1. Step 6 post-mine with 0t ore stowed -> Vehicle Bay HUD suppresses premature Return:,
@@ -16981,6 +16984,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         st.observe_quest_step_badge("[Step 6/7]".into());
         st.observe_port_trade(
@@ -17101,6 +17105,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         }));
         st.observe_quest_step_badge("[Step 6/7]".into());
         st.observe_port_trade(

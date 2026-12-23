@@ -842,6 +842,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
 
   it("adapts suggested quest commands to live stowage on Steps 3, 5, and 6 (Buy Cargo -> Plan, Clear Hold -> Refit, Recover -> Plan Ceres)", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_id: "#18",
@@ -977,6 +978,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
 
   it("surfaces cargo shortfall in sailing preflight, shows Step 6 recover-rig hint, and hides redundant Recover Rig prep once ore is stowed", () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_id: "#18",
@@ -1082,6 +1084,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
 
   it("guards Quest Dialog, Quest Log Active cards, and 7-step Roadmap against premature Step 6 Complete while 0t ore is stowed", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_id: "#19",

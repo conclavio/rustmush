@@ -343,6 +343,12 @@ server figures. The faults above are all in text parsing, copied figures or unty
 
 ### 3.4 Rules text: the rule cards and the help pages
 
+**Since then (2026-12-22): the cards are gone.** Unit CL.5 wrote what players need into the help pages and
+deleted all 510 cards on both clients, with two more of the same kind. Each trade tab has a help link in
+their place, and the trade window shows that page in a panel. Unity redraws its Industry tab only when its
+data changes. This section keeps the present tense of the survey, and describes the clients at `2f8cec7a2`.
+[53b](53b-rule-cards-sorted.md) has the sorting list and the counts.
+
 A rule card is a fixed paragraph in a client that restates a server rule. There were none at the base
 commit. There are now 510 in the web client, each with a C# twin in Unity, and no design doc mentions
 them. The server's own rules text, the help pages, had one page edited in the same two weeks
@@ -891,6 +897,23 @@ simulator never reads the packs and fills unknown parts with invented figures
 design: they add routes to the lane, raise payload ceilings on five terrain vehicles and give them
 spacecraft drives, drop shared lore tags from the casts, and invent speech styles. The corridor healer's
 new routes are ones the loader refuses.
+
+Since this survey, the healers of the corridor, storefront, charter, cast, industry, supply chain and region
+packs were withdrawn on both clients. So were the full heals of the goods, hardware, look, arena, relay network,
+tariff, cab, resource and tool packs, the release graph's heal, and the buttons that wrote cast dialogue, evened
+hit weights and raised heat figures. The healers of units, hulls,
+sensors, encounters, mind scripts, the relay service, the proving conduct and outer bodies were rewritten, and
+now change only what the loader refuses, or a pin that is out of date. So do the single repairs of arenas,
+hardware, tools and resource codes. A name that the loader does not know stays as written. Heal All mends quests, resolution tables,
+rounds, cores, plants, sensors, hull recipes, encounters, the relay service, the proving conduct and outer
+bodies. The web shows each change and asks, and one Undo takes them all back. The healers of guns, ship fits and
+space mounts put a stock name or stock figures in place of an unknown one, and that of units moves a part whose
+section it does not know. So Heal All leaves these four out.
+A web test runs every healer that a button calls over every shipped file
+(`web/src/lib/content/healers.test.ts`), and over a list of legal but unusual values and misspelled names. Heal
+All finds no change. One single heal still changes shipped files:
+`healStationDetails` writes prose in four stations. Its mend belongs to the station tools.
+Some of the audits show no letter. Those of units, hulls, sensors, guns, fits, mounts, goods and hardware still do.
 
 **The wizards.** Twelve wizards build a new draft, and clone and batch tools copy or change many. A Rust
 test loads the output of some of them (`content_studio.rs:6454`), offline.

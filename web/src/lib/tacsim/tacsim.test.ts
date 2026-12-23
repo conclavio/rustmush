@@ -3343,6 +3343,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.view3dOpen = true;
     app.tacsim.isAboardShip = true;
     app.tacsim.seatedAtBridgeHelm = true;
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3643,6 +3644,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
 
     // 1. Step 3 with 0/5t metals at Ceres -> [CHECK HOLD], then with 5/5t metals -> [RUN +SHIP/PLAN]
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3772,6 +3774,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       provisionsCrewDays: 10,
       cargoLines: [],
     };
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3923,6 +3926,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       provisionsMaxCrewDays: 120,
       cargoLines: [],
     };
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
       active: [

@@ -2893,7 +2893,7 @@ namespace TacSim.UI
             if (entries == null) return result;
 
             // The server looks for a giver without `npc_pack` in the quest's own pack.
-            string selfPackId = doc["manifest"].Str("id", string.Empty);
+            string selfPackId = doc["manifest"].IsObject ? doc["manifest"].Str("id", string.Empty) : string.Empty;
 
             var keys = new List<string>(entries.Keys);
             keys.Sort(StringComparer.Ordinal);

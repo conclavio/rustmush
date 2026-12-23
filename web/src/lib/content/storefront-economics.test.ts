@@ -3,14 +3,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { GoodCatalogEntry } from "./store";
 import {
+  STOREFRONT_VENDOR_PRESETS,
   analyzePortStorefrontEconomics,
   analyzePortStorefrontReadiness,
-  healPortStorefrontFull,
-  repairPortInvertedSpreads,
-  repairPortStorefrontIssues,
-  simulatePortSolvencyStress,
-  stabilizePortSolvency,
   stampStorefrontVendorPreset,
+  storefrontPresetBlocker,
 } from "./storefront-economics";
 
 function makePortDef(): Record<string, unknown> {
@@ -61,15 +58,9 @@ describe("storefront-economics", () => {
     expect(v.mills[0]?.dailyOutputT).toBe(16);
     expect(v.mills[0]?.marginPerOutputCr).toBe(25);
     expect(v.mills[0]?.dailyProfitCr).toBe(400);
-
-    const { nextDef, fixedCount } = repairPortInvertedSpreads(makePortDef(), 10);
-    expect(fixedCount).toBe(1);
-    const clean = analyzePortStorefrontEconomics(nextDef);
-    expect(clean.samePortArbitrageGoods).toEqual([]);
-    expect(clean.vendors[0]?.invertedSpreadCount).toBe(0);
   });
 
-  it("accounts for shipped process-mill co-inputs, guards unpriced quotes, and heals all storefront issues in one click", () => {
+  it("accounts for shipped process-mill co-inputs, and guards unpriced quotes", () => {
     const portDef: Record<string, unknown> = {
       venue: "stickney",
       orgs: [{ id: "stickney_yards", capital_major: 50000 }],
@@ -117,24 +108,9 @@ describe("storefront-economics", () => {
     expect(mill?.withUnitCostCr).toBe(60);
     expect(mill?.marginPerOutputCr).toBe(11);
     expect(mill?.dailyProfitCr).toBe(5500);
-
-    const healed = repairPortStorefrontIssues(portDef, [
-      { id: "volatiles", reference_major: 100 },
-    ]);
-    expect(healed.repairedPrices).toBe(1);
-    expect(healed.seededStock).toBe(1);
-    expect(healed.fixedSpreads).toBe(1);
-    expect(healed.totalFixed).toBe(3);
-
-    const after = analyzePortStorefrontEconomics(healed.nextDef, [
-      { id: "volatiles", reference_major: 100 },
-    ]);
-    expect(after.samePortArbitrageGoods).toEqual([]);
-    expect(after.totalUnpricedQuotes).toBe(0);
-    expect(after.totalUnstockedAsks).toBe(0);
   });
 
-  it("breaks 1-credit ask/bid inverted spread loops by lifting ask floor to 2 and flags invalid mill configs", () => {
+  it("flags 1-credit ask and bid loops, invalid mills, and duplicate quotes", () => {
     const edgePort: Record<string, unknown> = {
       venue: "Edge Depot",
       orgs: [{ id: "o", capital_major: 100000 }],
@@ -154,12 +130,6 @@ describe("storefront-economics", () => {
     expect(rep.samePortArbitrageGoods).toEqual(["cheap_scrap"]);
     expect(rep.vendors[0]?.warnings.some((w) => w.includes("identical input and output"))).toBe(true);
     expect(rep.vendors[0]?.warnings.some((w) => w.includes("positive ratio"))).toBe(true);
-
-    const fixed = repairPortInvertedSpreads(edgePort, 10);
-    expect(fixed.fixedCount).toBeGreaterThanOrEqual(1);
-    const after = analyzePortStorefrontEconomics(fixed.nextDef);
-    expect(after.samePortArbitrageGoods).toEqual([]);
-    expect(after.vendors[0]?.invertedSpreadCount).toBe(0);
 
     // Duplicate asks/bids on one vendor keep min positive ask and max positive bid (matching Pass 1)
     const dupQuotesPort: Record<string, unknown> = {
@@ -189,49 +159,7 @@ describe("storefront-economics", () => {
     expect(dupRep.vendors[0]?.spreads[0]?.intakeQty).toBe(50);
   });
 
-  it("stabilizes insolvent and stockout port storefronts to 100% 30-day solvency with zero spread exploits", () => {
-    let port: Record<string, unknown> = {
-      venue: "Thin Hub",
-      area: "neighborhood.thin_hub",
-      orgs: [{ id: "thin_buyer", name: "Thin Buyer", capital_major: 10000, faction: "freeport" }],
-      vendors: [
-        {
-          org: "thin_buyer",
-          storefront: "neighborhood.thin_hub.item.thin",
-          stock: [],
-          asks: [],
-          bids: [
-            {
-              good: "structural_alloys",
-              price_major: 500,
-              intake: 60,
-              boards: ["exchange"],
-              refresh: { per_ic_day: 10, cap: 60 },
-            },
-          ],
-        },
-      ],
-    };
-    port = stampStorefrontVendorPreset(port, "water_chandlery", "thin_hub").nextDef;
-    const before = simulatePortSolvencyStress(port, [], 30, 100);
-    const res = stabilizePortSolvency(port, [], 30, 100, 20);
-    const after = simulatePortSolvencyStress(res.nextDef, [], 30, 100);
-    const afterEcon = analyzePortStorefrontEconomics(res.nextDef, []);
-    const second = stabilizePortSolvency(res.nextDef, [], 30, 100, 20);
-
-    expect(res.beforeScore).toBe(50);
-    expect(res.afterScore).toBe(100);
-    expect(after.insolventVendorCount).toBe(0);
-    expect(after.stockoutVendorCount).toBe(0);
-    expect(afterEcon.samePortArbitrageGoods).toHaveLength(0);
-    expect(second.vendorsStabilized).toBe(0);
-    expect(before.vendors[0]?.minCashCr).toBe(-140000);
-    expect(res.totalCapitalInjectedCr).toBe(168000);
-    expect(res.restockBidsAdded).toBe(2);
-    expect(after.vendors[0]?.projectedEndingCapitalCr).toBe(28000);
-  });
-
-  it("scores broken & empty ports and runs 5-stage full port economy healer idempotently", () => {
+  it("reads broken and empty ports, and says nothing about a mining site (B-186)", () => {
     const goods: Array<Pick<GoodCatalogEntry, "id" | "reference_major">> = [
       { id: "metal_ore", reference_major: 70 },
       { id: "metals", reference_major: 200 },
@@ -270,57 +198,63 @@ describe("storefront-economics", () => {
     const before = analyzePortStorefrontReadiness(brokenPort, goods, 30, 100);
     expect(before.totalErrors).toBe(6);
     expect(before.totalWarnings).toBe(4);
-    expect(before.autoFixableCount).toBe(10);
     expect(before.readinessScore).toBe(0);
-    expect(before.grade).toBe("F");
 
-    const healed = healPortStorefrontFull(brokenPort, goods, "broken_port", 30, 100);
-    expect(healed.changed).toBe(true);
-    expect(healed.synthesizedOrgsCount).toBe(1);
-    expect(healed.repairedMillsCount).toBe(4);
-    expect(healed.repairedQuotesAndStockCount).toBe(2);
-    expect(healed.afterScore).toBe(100);
-    expect(healed.afterGrade).toBe("A");
-    expect(healed.afterReadiness.readyForRelease).toBe(true);
-    expect(healed.afterReadiness.autoFixableCount).toBe(0);
-    expect(healPortStorefrontFull(healed.nextDef, goods, "broken_port", 30, 100).changed).toBe(false);
+    const empty = analyzePortStorefrontReadiness({ venue: "New Outpost", orgs: [], vendors: [] }, goods, 30, 50);
+    expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_STOREFRONT_PORT"]);
 
-    // Empty port bootstrap
-    const emptyPort: Record<string, unknown> = {
-      venue: "New Outpost",
-      area: "neighborhood.outpost",
-      orgs: [],
-      vendors: [],
-    };
-    const emptyBefore = analyzePortStorefrontReadiness(emptyPort, goods, 30, 50);
-    expect(emptyBefore.totalErrors).toBe(1);
-    expect(emptyBefore.grade).toBe("B");
-    expect(emptyBefore.readyForRelease).toBe(false);
-    const emptyHeal = healPortStorefrontFull(emptyPort, goods, "new_outpost", 30, 50);
-    expect(emptyHeal.changed).toBe(true);
-    expect(emptyHeal.bootstrappedVendor).toBe(true);
-    expect(emptyHeal.afterScore).toBe(100);
-    expect(emptyHeal.afterGrade).toBe("A");
-    expect(healPortStorefrontFull(emptyHeal.nextDef, goods, "new_outpost", 30, 50).changed).toBe(false);
+    const lane = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, "../../../../crates/tacsim/content/lane/ceres_phobos.json"), "utf8"),
+    ) as { entries: Record<string, { kind: string; def: Record<string, unknown> }> };
+    const sites = Object.values(lane.entries).filter((e) => e.kind === "port" && e.def.site);
+    expect(sites.length).toBeGreaterThanOrEqual(7);
+    for (const site of sites) {
+      expect(analyzePortStorefrontReadiness(site.def, goods).findings).toEqual([]);
+      expect(stampStorefrontVendorPreset(site.def, "water_chandlery").nextDef).toBe(site.def);
+    }
   });
 
-  it("heals all major trade ports in shipped lane/ceres_phobos.json to Grade A idempotently", () => {
-    const repoRoot = path.resolve(__dirname, "../../../..");
-    const goodsRaw = JSON.parse(
-      fs.readFileSync(path.join(repoRoot, "crates/tacsim/content/market/goods.json"), "utf8"),
-    ) as { goods: GoodCatalogEntry[] };
-    const laneRaw = JSON.parse(
-      fs.readFileSync(path.join(repoRoot, "crates/tacsim/content/lane/ceres_phobos.json"), "utf8"),
-    ) as { entries: Record<string, { kind: string; def: Record<string, unknown> }> };
-
-    for (const portId of ["ceres_port", "stickney_port", "luna_port", "deimos_port", "isidis_port", "titan_port"]) {
-      const def = laneRaw.entries[portId]?.def;
-      expect(def).toBeDefined();
-      const healed = healPortStorefrontFull(def!, goodsRaw.goods, portId, 30, 50);
-      expect(healed.afterScore).toBe(100);
-      expect(healed.afterGrade).toBe("A");
-      expect(healed.afterReadiness.readyForRelease).toBe(true);
-      expect(healPortStorefrontFull(healed.nextDef, goodsRaw.goods, portId, 30, 50).changed).toBe(false);
+  it("stamps presets the loader takes: a known mill kind, one clerk, and picked objects (B-185)", () => {
+    const port: Record<string, unknown> = {
+      venue: "ceres",
+      rooms: { exchange: "neighborhood.ceres_freeport.room.c07_exchange" },
+      orgs: [{ id: "occator", name: "Occator", capital_major: 1000 }],
+      vendors: [],
+      refinery: { operator: "occator" },
+    };
+    const picked = {
+      storefront: "neighborhood.ceres_freeport.item.exchange_manifold",
+      signatory: "neighborhood.ceres_freeport.npc.sondergaard",
+    };
+    for (const preset of STOREFRONT_VENDOR_PRESETS) {
+      const res = stampStorefrontVendorPreset(port, preset.id, "ceres_port", picked);
+      expect(res.blocked, preset.id).toBeNull();
+      const vendor = (res.nextDef.vendors as Array<Record<string, unknown>>)[0]!;
+      expect(vendor.storefront).toBe(picked.storefront);
+      expect(vendor.signatory).toBe(picked.signatory);
+      const asks = (vendor.asks as Array<{ good: string; boards: string[] }>).map((a) => a.good);
+      const bids = (vendor.bids as Array<{ good: string }>).map((b) => b.good);
+      const boards = [...(vendor.asks as Array<{ boards: string[] }>), ...(vendor.bids as Array<{ boards: string[] }>)];
+      expect(boards.every((line) => line.boards.every((b) => b === "exchange"))).toBe(true);
+      for (const mill of (vendor.mill ?? []) as Array<Record<string, unknown>>) {
+        // The server's kinds are mill, refine and process; a row with no kind is a mill.
+        expect(["mill", "refine", "process"]).toContain(mill.kind ?? "mill");
+        expect(bids).toContain(mill.ore);
+        expect(asks).toContain(mill.into);
+        const ratio = mill.ratio as { ore: number; product: number };
+        expect(ratio.product).toBeLessThanOrEqual(ratio.ore);
+        expect((mill.batch_t as number) % ratio.ore).toBe(0);
+        if (mill.kind === "refine") expect(vendor.org).toBe("occator");
+      }
+      const orgIds = (res.nextDef.orgs as Array<{ id: string }>).map((o) => o.id);
+      expect(new Set(orgIds).size).toBe(orgIds.length);
+      expect(orgIds).toContain(vendor.org);
     }
+
+    const withClerk = { ...port, vendors: [{ org: "occator", agent: "ceres_port.clerk" }] };
+    const second = stampStorefrontVendorPreset(withClerk, "ore_smelter", "other", picked);
+    expect((second.nextDef.vendors as Array<{ agent: string }>)[1]!.agent).toBe("ceres_port.clerk");
+    expect(storefrontPresetBlocker(withClerk, "alloy_foundry")).toContain("already keep a storefront");
+    expect(storefrontPresetBlocker({ ...port, refinery: undefined }, "alloy_foundry")).toContain("has none");
   });
 });

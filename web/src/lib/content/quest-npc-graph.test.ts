@@ -5,10 +5,9 @@ import {
   buildNpcNetworkGraph,
   buildQuestDagLayout,
   computeNpcByteBudgets,
-  rebalanceQuestGiverWorkload,
 } from "./quest-npc-graph";
 import { emptyCatalog } from "./store";
-import type { QuestEditorModel } from "./quest-editor";
+import { extractQuestModels, type QuestEditorModel } from "./quest-editor";
 import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
 
 function sampleQuest(
@@ -206,7 +205,7 @@ describe("quest-npc-graph", () => {
     expect(budgets[0]?.over).toBe(false);
   });
 
-  it("audits overloaded quest givers and rebalances excess quests idempotently across quest-capable cast (PR 244)", () => {
+  it("audits overloaded quest givers", () => {
     const catalog = emptyCatalog();
     catalog.npcs = [
       {
@@ -251,13 +250,8 @@ describe("quest-npc-graph", () => {
         "quest.d": { kind: "quest", def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title: "D", checkpoints: [] } },
       },
     };
-    const reb1 = rebalanceQuestGiverWorkload(doc, catalog, 3);
-    expect(reb1.changed).toBe(true);
-    expect(reb1.reassignedCount).toBe(1);
-    expect(reb1.moves[0]?.toNpcId).toBe("npc.akintola");
-    expect(reb1.afterReport.balanced).toBe(true);
-    expect(reb1.afterReport.grade).toBe("A");
+    const report = auditQuestGiverWorkload(extractQuestModels(doc), catalog, 3);
+    expect([report.maxGiverLoad, report.overloadedGiverCount, report.balanced]).toEqual([4, 1, false]);
     expect(auditQuestGiverWorkload([sampleQuest("quest.a")], catalog).balanced).toBe(true);
-    expect(rebalanceQuestGiverWorkload(reb1.doc, catalog, 3).changed).toBe(false);
   });
 });

@@ -4,7 +4,6 @@ import {
   analyzeLookVisualReadiness,
   auditLookSilhouette,
   autoCenterLookFrames,
-  healLookVisualQuality,
   syncLookSizeToModel,
 } from "./look-silhouette-audit";
 
@@ -210,7 +209,7 @@ describe("auditLookSilhouette & autoCenterLookFrames", () => {
     expect(noop.doc).toBe(centeredDoc);
   });
 
-  it("analyzes look visual readiness and heals doll, stale model, unknown glyphs, empty/missing facings, centering, team livery, and contrast idempotently", () => {
+  it("counts the visual defects of a broken look", () => {
     const models = [
       { id: "mc.lt.fox_biped", size_cm: [963, 1100] as [number, number], asset_pack: "Mechs", bytes: 1000, has_sheet: true },
     ];
@@ -252,26 +251,5 @@ describe("auditLookSilhouette & autoCenterLookFrames", () => {
     expect(before.missingRequiredFacings).toEqual(["right"]);
     expect(before.unknownPaletteGlyphs).toEqual(["Q"]);
     expect(before.autoFixableCount).toBe(9);
-
-    const healed = healLookVisualQuality(broken, models);
-    expect(healed.changed).toBe(true);
-    expect(healed.modelRepaired).toBe(true);
-    expect(healed.dollCentered).toBe(true);
-    expect(healed.dollMirrored).toBe(true);
-    expect(healed.unknownGlyphsRegistered).toBe(1);
-    expect(healed.emptyFacingsRepaired).toBe(1);
-    expect(healed.missingFacingsSeeded).toBe(1);
-    expect(healed.spriteFramesCentered).toBe(3);
-    expect(healed.teamLiveryBoosted).toBe(true);
-
-    const after = analyzeLookVisualReadiness(healed.doc, models);
-    expect(after.readinessScore).toBe(100);
-    expect(after.grade).toBe("A");
-    expect(after.readyForRelease).toBe(true);
-    expect(after.autoFixableCount).toBe(0);
-
-    const second = healLookVisualQuality(healed.doc, models);
-    expect(second.changed).toBe(false);
-    expect(second.doc).toBe(healed.doc);
   });
 });

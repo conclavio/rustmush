@@ -408,31 +408,24 @@ namespace TacSim.Tests
                 Assert.IsFalse(TacSimWorkspaceQualityRollupModel.HealStagedPacks(files, catalog).Healed);
                 foreach (var row in TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(files, catalog).Rows.Where(r => r.Id == "fit" || r.Id == "gun"))
                     Assert.AreEqual((0, 0, true), (row.BaselineErrors, row.CurrentErrors, row.CurrentReady), row.Id);
-                // A fit with a fault of its own gets that fault mended, and keeps its mount and its hull.
-                var faulty = GunboatFitPack();
-                DefOf(faulty, GunboatFitId)["mounts"][0].RemoveKey("mode");
-                var mended = TacSimWorkspaceQualityRollupModel.HealStagedPacks(
-                    files.Select(f => f.Id == "fit" ? Staged("fit", f.RepoPath, faulty) : f).ToList(), catalog).HealedFiles;
-                Assert.AreEqual("fit", mended.Single().Id);
-                Assert.AreEqual(GunboatFitPack().ToJson(), mended.Single().NextDoc.ToJson());
             }
 
-            // A gun that lacks the pin of its staged ammunition gets that pin and keeps its shell.
+            // The rollup judges a gun by the same packs as its own tool does.
             all[1] = Staged("gun", "weapons/cannon_120.json", NewGunPack());
             var rows = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(all, ServerUnits()).Rows;
             var alone = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(NewGunPack(), null, TacSimGunCatalogModel.Lay(others));
             Assert.AreEqual(alone.ReadinessScore, rows.Single(r => r.Id == "gun").ReadinessScore);
-            var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(all, ServerUnits()).HealedFiles;
-            Assert.AreEqual("gun", healed.Single().Id);
-            Assert.AreEqual(gun.ToJson(), healed.Single().NextDoc.ToJson());
 
             // While a server pack is unread, nobody can say that a reference leads nowhere.
             var unread = ServerUnits();
             unread.GunPacksUnread = true;
             own[1] = all[1];
-            Assert.IsFalse(TacSimWorkspaceQualityRollupModel.HealStagedPacks(own, unread).Healed);
-            Assert.AreEqual(2, TacSimWorkspaceQualityRollupModel.HealStagedPacks(own, ServerUnits()).HealedFiles.Count);
+            CollectionAssert.IsEmpty(Faulted(unread));
+            CollectionAssert.AreEquivalent(new[] { "fit", "gun" }, Faulted(ServerUnits()));
 
+            List<string> Faulted(ContentStudioCatalog catalog) =>
+                TacSimWorkspaceQualityRollupModel.AnalyzeRollup(own, catalog).Rows
+                    .Where(r => !r.ReadyForRelease).Select(r => r.Id).ToList();
         }
 
         private static StagedContentFile Staged(string id, string path, JsonNode doc) =>
@@ -451,12 +444,12 @@ namespace TacSim.Tests
                 Staged("unit", "units/gunboat.json", GunboatPack()),
             };
 
-            var clone = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
+            var clone = TacSimPackClonerModel.CloneWithFreshEntryIds(
                 fit, "tacsim.pack.gunboat_fit", "space/gunboat_fit.json", "patrol_fit", "", ServerUnits(), files);
             var family = TacSimPackClonerModel.CloneVariantFamilyBatch(
                 fit, "tacsim.pack.gunboat_fit", "space/gunboat_fit.json",
                 TacSimPackClonerModel.ParseVariantFamilySpecs("patrol_fit, raider_fit"), ServerUnits(), files);
-            Assert.AreEqual((0, 0), (clone.BeforeVerification.QualityErrorCount, clone.DomainHealActions));
+            Assert.AreEqual(0, clone.Verification.QualityErrorCount);
             Assert.AreEqual(2, family.ReadyCount);
             var variants = family.CombinedWizardResult;
             foreach (var made in new[] { clone.Result.Primary, variants.Primary }.Concat(variants.Companions))
@@ -466,17 +459,13 @@ namespace TacSim.Tests
                 Assert.AreEqual(DefOf(fit, GunboatFitId)["mounts"].ToJson(), def["mounts"].ToJson());
             }
 
-            // The gun lacks the pin of its ammunition's pack: the heal adds it and changes no shell.
+            // The guard judges the gun as the audit of the whole workspace does.
             var affected = TacSimBatchRebalanceModel.PreviewBatchMacro(
                 files, new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleWeaponCycleHeat, DeltaPct = 10 }).AffectedFiles;
             Assert.AreEqual("gun", affected.Single().Id);
             var guard = TacSimBatchRebalanceModel.EvaluateBatchSafetyGuard(files, affected, ServerUnits()).Rows.Single();
             var row = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, ServerUnits()).Rows.Single(r => r.Id == "gun");
             Assert.AreEqual((row.ErrorCount, row.ReadinessScore), (guard.ErrorsBefore, guard.ScoreBefore));
-            var wanted = affected[0].NextDoc.Clone();
-            wanted["manifest"]["requires"] = NewGunPack("tacsim.pack.he_120")["manifest"]["requires"];
-            var healed = TacSimBatchRebalanceModel.ApplyBatchWithRegressionHeal(files, affected, ServerUnits());
-            Assert.AreEqual(wanted.ToJson(), healed.FinalUpdates.Single().NextDoc.ToJson());
         }
 
         [Test]

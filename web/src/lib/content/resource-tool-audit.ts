@@ -87,6 +87,9 @@ export interface ToolSortieAnalysis {
 
 const REF_USABLE_BATTERY_CU = 95_000; // Mk1 battery 100k cu minus 5% reserve
 const REF_DRILL_CYCLE_CU = 2_000;
+/** The loader's bounds: definitions/tools.rs and definitions/resources.rs. */
+const MAX_TOOL_CU = 1_000_000;
+const MAX_RESOURCE_CODE_BYTES = 8;
 
 function asRecord(val: unknown): Record<string, unknown> {
   return val && typeof val === "object" && !Array.isArray(val)
@@ -203,44 +206,25 @@ export function auditResourceTable(
 }
 
 /**
- * 1-click repair: uppercase and deduplicate resource ticker codes in `resources.json`.
+ * Mend the resource codes that `ResourceTable::load` refuses: an empty one takes the first letters of its
+ * family, and one over eight bytes is cut. The server takes any other code, two the same among them.
  */
 export function normalizeResourceCodes(doc: JsonValue): {
   doc: JsonValue;
   fixedCount: number;
 } {
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const list = Array.isArray(clone.resources) ? clone.resources : [];
-  const used = new Set<string>();
   let fixedCount = 0;
-
-  for (const raw of list) {
+  for (const raw of Array.isArray(clone.resources) ? clone.resources : []) {
     const r = asRecord(raw);
-    const orig = String(r.code ?? "");
-    let clean = orig.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (clean.length < 2) {
-      const seed = String(r.family ?? r.id ?? "RES")
-        .toUpperCase()
-        .replace(/[^A-Z0-9]/g, "");
-      clean = (seed.slice(0, 3) || "RES").padEnd(3, "X");
-    } else if (clean.length > 4) {
-      clean = clean.slice(0, 4);
-    }
-    let candidate = clean;
-    let suffix = 2;
-    while (used.has(candidate)) {
-      const sfx = String(suffix++);
-      const prefixLen = Math.max(1, 4 - sfx.length);
-      candidate = `${clean.slice(0, prefixLen)}${sfx}`;
-    }
-    used.add(candidate);
-    if (candidate !== orig) {
-      r.code = candidate;
+    let code = String(r.code ?? "");
+    if (!code) code = String(r.family ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) || "RES";
+    while (new TextEncoder().encode(code).length > MAX_RESOURCE_CODE_BYTES) code = [...code].slice(0, -1).join("");
+    if (code !== r.code) {
+      r.code = code;
       fixedCount++;
     }
   }
-
-  clone.resources = list;
   return { doc: clone as unknown as JsonValue, fixedCount };
 }
 
@@ -418,8 +402,9 @@ export function analyzeToolSortie(doc: JsonValue | null): ToolSortieAnalysis {
 }
 
 /**
- * 1-click repair: normalize monotonic drill yields, clamp battery reserve into
- * `[50, 250]` permille, or order scanner radii (`quiet <= sound <= scan`).
+ * Mend the figures of a tool that `ToolDef::check` refuses (crates/tacsim/src/definitions/tools.rs): the order of
+ * the drill's yields and of the scanner's radii, and a figure out of its bounds. A high reserve or a slow
+ * recharge is legal.
  */
 export function normalizeToolSortieParams(doc: JsonValue): {
   doc: JsonValue;
@@ -464,13 +449,13 @@ export function normalizeToolSortieParams(doc: JsonValue): {
       fixedCount++;
     }
     const rawRecharge = Number(b.bay_recharge_cu_per_ic_hour ?? 0);
-    if (rawRecharge <= 0 || cap / rawRecharge > 8) {
-      b.bay_recharge_cu_per_ic_hour = Math.ceil(cap / 8);
+    if (rawRecharge <= 0 || rawRecharge > MAX_TOOL_CU) {
+      b.bay_recharge_cu_per_ic_hour = rawRecharge > 0 ? MAX_TOOL_CU : Math.ceil(cap / 8);
       fixedCount++;
     }
     const pm = Number(b.reserve_permille ?? 50);
-    if (pm < 50 || pm > 250) {
-      b.reserve_permille = Math.max(50, Math.min(250, Math.round(pm || 50)));
+    if (pm < 1 || pm > 999) {
+      b.reserve_permille = pm < 1 ? 50 : 999;
       fixedCount++;
     }
     role.battery = b;
@@ -479,12 +464,12 @@ export function normalizeToolSortieParams(doc: JsonValue): {
     const rawScanR = Number(s.scan_radius_cells ?? 48);
     const rawSoundR = Number(s.sound_radius_cells ?? 16);
     const rawQuietR = Number(s.quiet_radius_cells ?? 8);
-    const scanR = Math.max(4, rawScanR);
+    const scanR = Math.max(1, rawScanR);
     if (scanR !== rawScanR) {
       s.scan_radius_cells = scanR;
       fixedCount++;
     }
-    let soundR = Math.max(2, rawSoundR);
+    let soundR = Math.max(1, rawSoundR);
     if (soundR > scanR) {
       soundR = scanR;
     }
@@ -1111,7 +1096,7 @@ export function applyOptimalMiningPreset(
 }
 
 // =========================================================================
-// Resource Table & Mining Tool Readiness Scorecards & 4-Stage Healers (PR 205)
+// Resource Table & Mining Tool Readiness Scorecards (PR 205)
 // =========================================================================
 
 export type ResourceToolReadinessGrade = "A" | "B" | "C" | "D" | "F";
@@ -1132,22 +1117,6 @@ export interface ResourceTableReadinessReport {
   nextPriorityAction: string;
 }
 
-export interface ResourceTableHealResult {
-  doc: JsonValue;
-  changed: boolean;
-  repairedMetadataRows: number;
-  normalizedScaleRows: number;
-  normalizedCodeRows: number;
-  synthesizedFamilyRows: number;
-  synthesizedFamilies: string[];
-  totalActions: number;
-  scoreBefore: number;
-  scoreAfter: number;
-  gradeBefore: ResourceToolReadinessGrade;
-  gradeAfter: ResourceToolReadinessGrade;
-  summary: string;
-}
-
 export interface MiningToolReadinessReport {
   sortie: ToolSortieAnalysis;
   benchmark: MiningToolBenchmarkReport;
@@ -1164,21 +1133,6 @@ export interface MiningToolReadinessReport {
   nextPriorityAction: string;
 }
 
-export interface MiningToolHealResult {
-  doc: JsonValue;
-  changed: boolean;
-  repairedMetadata: number;
-  synthesizedRole: number;
-  repairedRoleParams: number;
-  normalizedSortieFields: number;
-  totalActions: number;
-  scoreBefore: number;
-  scoreAfter: number;
-  gradeBefore: ResourceToolReadinessGrade;
-  gradeAfter: ResourceToolReadinessGrade;
-  summary: string;
-}
-
 function ordinalCompareRt(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -1189,19 +1143,6 @@ function rtGradeFromScore(score: number): ResourceToolReadinessGrade {
   if (score >= 70) return "C";
   if (score >= 60) return "D";
   return "F";
-}
-
-function humanizeFamilyLabel(family: string): string {
-  const parts = family
-    .split(/[_\-\s]+/)
-    .filter((p) => p.length > 0)
-    .map((p) => p[0]!.toUpperCase() + p.slice(1).toLowerCase());
-  return parts.length > 0 ? parts.join(" ") : "Resource";
-}
-
-function sanitizeSlug(raw: string): string {
-  const cleaned = raw.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
-  return cleaned.length > 0 ? cleaned : "resource";
 }
 
 function isScaleValid(rawScale: unknown): boolean {
@@ -1311,190 +1252,6 @@ export function analyzeResourceTableReadiness(
 }
 
 /**
- * 1-click idempotent 4-stage Doc 10 resource table healer:
- * 1. Repairs missing id/family/label metadata and deduplicates colliding resource IDs.
- * 2. Normalizes invalid decimal scales into integer `0..6`.
- * 3. Formats and deduplicates 2-4 char uppercase resource ticker codes.
- * 4. Synthesizes missing resource rows for uncovered `goodsCatalog` families.
- */
-export function healResourceTable(
-  doc: JsonValue,
-  goodsCatalog: readonly GoodCatalogEntry[] = [],
-): ResourceTableHealResult {
-  const before = analyzeResourceTableReadiness(doc, goodsCatalog);
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
-    return {
-      doc,
-      changed: false,
-      repairedMetadataRows: 0,
-      normalizedScaleRows: 0,
-      normalizedCodeRows: 0,
-      synthesizedFamilyRows: 0,
-      synthesizedFamilies: [],
-      totalActions: 0,
-      scoreBefore: before.readinessScore,
-      scoreAfter: before.readinessScore,
-      gradeBefore: before.grade,
-      gradeAfter: before.grade,
-      summary: "No resource table available to heal.",
-    };
-  }
-
-  let workingDoc = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const list = Array.isArray(workingDoc.resources) ? [...workingDoc.resources] : [];
-  workingDoc.resources = list;
-
-  let repairedMetadataRows = 0;
-  let normalizedScaleRows = 0;
-  let normalizedCodeRows = 0;
-  let synthesizedFamilyRows = 0;
-  const synthesizedFamilies: string[] = [];
-
-  // Stage 1: Repair missing id/family/label metadata & deduplicate IDs
-  const seenIds = new Set<string>();
-  for (let i = 0; i < list.length; i++) {
-    const r = { ...asRecord(list[i]) };
-    let rowChanged = false;
-    let family = String(r.family ?? "").trim();
-    let id = String(r.id ?? "").trim();
-    let label = String(r.label ?? "").trim();
-
-    if (!family) {
-      family = id ? sanitizeSlug(id.replace(/^tacsim\./, "")) : `resource_${i + 1}`;
-      r.family = family;
-      rowChanged = true;
-    }
-    if (!id) {
-      id = `tacsim.${sanitizeSlug(family)}`;
-      r.id = id;
-      rowChanged = true;
-    }
-    if (seenIds.has(id)) {
-      let suffix = 2;
-      let cand = `${id}_${suffix}`;
-      while (seenIds.has(cand)) {
-        suffix++;
-        cand = `${id}_${suffix}`;
-      }
-      id = cand;
-      r.id = id;
-      rowChanged = true;
-    }
-    seenIds.add(id);
-
-    if (!label) {
-      label = humanizeFamilyLabel(id.replace(/^tacsim\./, ""));
-      r.label = label;
-      rowChanged = true;
-    }
-
-    if (rowChanged) {
-      repairedMetadataRows++;
-    }
-    list[i] = r;
-  }
-
-  // Stage 2: Normalize decimal scale into integer 0..6
-  for (let i = 0; i < list.length; i++) {
-    const r = { ...asRecord(list[i]) };
-    if (!isScaleValid(r.scale)) {
-      const n = Number(r.scale);
-      r.scale = Number.isFinite(n) ? Math.max(0, Math.min(6, Math.round(n))) : 0;
-      normalizedScaleRows++;
-      list[i] = r;
-    }
-  }
-  workingDoc.resources = list;
-
-  // Stage 3: Format and deduplicate ticker codes
-  const codeNorm = normalizeResourceCodes(workingDoc as unknown as JsonValue);
-  if (codeNorm.fixedCount > 0) {
-    workingDoc = codeNorm.doc as unknown as Record<string, unknown>;
-    normalizedCodeRows = codeNorm.fixedCount;
-  }
-
-  // Stage 4: Synthesize missing rows for uncovered goodsCatalog families
-  const rowsAfterCode = Array.isArray(workingDoc.resources) ? [...workingDoc.resources] : [];
-  const presentFamilies = new Set<string>();
-  const usedIds = new Set<string>();
-  const usedCodes = new Set<string>();
-  for (const raw of rowsAfterCode) {
-    const r = asRecord(raw);
-    const fam = String(r.family ?? "").trim();
-    const id = String(r.id ?? "").trim();
-    const code = String(r.code ?? "").trim().toUpperCase();
-    if (fam) presentFamilies.add(fam);
-    if (id) usedIds.add(id);
-    if (code) usedCodes.add(code);
-  }
-  const goodsFamiliesSet = new Set<string>();
-  for (const g of goodsCatalog) {
-    const fam = typeof g.family === "string" ? g.family.trim() : "";
-    if (fam) goodsFamiliesSet.add(fam);
-  }
-  const missingFams = Array.from(goodsFamiliesSet)
-    .filter((f) => !presentFamilies.has(f))
-    .sort(ordinalCompareRt);
-
-  for (const fam of missingFams) {
-    const baseId = `tacsim.${sanitizeSlug(fam)}`;
-    let newId = baseId;
-    let idSfx = 2;
-    while (usedIds.has(newId)) newId = `${baseId}_${idSfx++}`;
-    usedIds.add(newId);
-
-    const alpha = fam.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const baseCode = (alpha.slice(0, 3) || "RES").padEnd(3, "X");
-    let newCode = baseCode;
-    let codeSfx = 2;
-    while (usedCodes.has(newCode)) {
-      const sfx = String(codeSfx++);
-      const prefLen = Math.max(1, 4 - sfx.length);
-      newCode = `${baseCode.slice(0, prefLen)}${sfx}`;
-    }
-    usedCodes.add(newCode);
-
-    rowsAfterCode.push({
-      id: newId,
-      family: fam,
-      code: newCode,
-      label: humanizeFamilyLabel(fam),
-      scale: 0,
-      note: `Synthesized resource row for market goods family '${fam}'.`,
-    });
-    presentFamilies.add(fam);
-    synthesizedFamilies.push(fam);
-    synthesizedFamilyRows++;
-  }
-  workingDoc.resources = rowsAfterCode;
-
-  const totalActions =
-    repairedMetadataRows + normalizedScaleRows + normalizedCodeRows + synthesizedFamilyRows;
-  const changed = totalActions > 0;
-  const outDoc = changed ? (workingDoc as unknown as JsonValue) : doc;
-  const after = analyzeResourceTableReadiness(outDoc, goodsCatalog);
-  const summary = changed
-    ? `Healed resource table (${totalActions} action(s): ${repairedMetadataRows} metadata row(s), ${normalizedScaleRows} scale fix(es), ${normalizedCodeRows} ticker code(s), ${synthesizedFamilyRows} synthesized family row(s); ${before.readinessScore}% ${before.grade} -> ${after.readinessScore}% ${after.grade}).`
-    : `Resource table already clean (${after.readinessScore}% Grade ${after.grade}).`;
-
-  return {
-    doc: outDoc,
-    changed,
-    repairedMetadataRows,
-    normalizedScaleRows,
-    normalizedCodeRows,
-    synthesizedFamilyRows,
-    synthesizedFamilies,
-    totalActions,
-    scoreBefore: before.readinessScore,
-    scoreAfter: after.readinessScore,
-    gradeBefore: before.grade,
-    gradeAfter: after.grade,
-    summary,
-  };
-}
-
-/**
  * Evaluates Doc 20 mining tool compliance & field readiness: metadata, role block,
  * full role parameter bounds (including rock_factor, drive draw, survey timing/mast/energy),
  * 9-cell shift reachability, and sortie audit warnings.
@@ -1588,162 +1345,6 @@ export function analyzeMiningToolReadiness(
     grade,
     readyForRelease,
     nextPriorityAction,
-  };
-}
-
-/**
- * 1-click idempotent 4-stage Doc 20 mining tool compliance healer:
- * 1. Repairs missing version/id/label metadata.
- * 2. Synthesizes canonical role block when unknown/missing.
- * 3. Repairs role-specific physics bounds (rock_factor, drive draw, survey times/mast/energy, unroutable battery capacity).
- * 4. Runs `normalizeToolSortieParams` (monotonic yields, reserve 50..250, <= 8h recharge, quiet <= sound <= scan).
- */
-export function healMiningTool(
-  doc: JsonValue,
-  shiftHours = 8,
-): MiningToolHealResult {
-  const before = analyzeMiningToolReadiness(doc, shiftHours);
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
-    return {
-      doc,
-      changed: false,
-      repairedMetadata: 0,
-      synthesizedRole: 0,
-      repairedRoleParams: 0,
-      normalizedSortieFields: 0,
-      totalActions: 0,
-      scoreBefore: before.readinessScore,
-      scoreAfter: before.readinessScore,
-      gradeBefore: before.grade,
-      gradeAfter: before.grade,
-      summary: "No mining tool document available to heal.",
-    };
-  }
-
-  let workingDoc = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  let repairedMetadata = 0;
-  let synthesizedRole = 0;
-  let repairedRoleParams = 0;
-  let normalizedSortieFields = 0;
-
-  // Stage 2 (Role inference first so Stage 1 can name missing id/label accurately)
-  const preRoleKind = analyzeToolSortie(workingDoc as unknown as JsonValue).roleKind;
-  let resolvedRoleKind = preRoleKind;
-  if (preRoleKind === "unknown") {
-    const hay = `${String(workingDoc.id ?? "")} ${String(workingDoc.label ?? "")}`.toLowerCase();
-    const presetId =
-      hay.includes("battery") || hay.includes("cell") || hay.includes("pack")
-        ? "battery_mk1_pack"
-        : hay.includes("scan") || hay.includes("mast") || hay.includes("probe")
-          ? "scanner_mk1_mast"
-          : "drill_mk1_core";
-    workingDoc = applyMiningToolPreset(workingDoc as unknown as JsonValue, presetId) as unknown as Record<string, unknown>;
-    resolvedRoleKind = analyzeToolSortie(workingDoc as unknown as JsonValue).roleKind;
-    synthesizedRole = 1;
-  }
-
-  // Stage 1: Repair missing version/id/label metadata
-  {
-    const id = typeof workingDoc.id === "string" ? workingDoc.id.trim() : "";
-    const label = typeof workingDoc.label === "string" ? workingDoc.label.trim() : "";
-    if (!id) {
-      workingDoc.id = `tacsim.tool.${resolvedRoleKind === "unknown" ? "drill" : resolvedRoleKind}`;
-      repairedMetadata++;
-    }
-    if (!label) {
-      workingDoc.label =
-        resolvedRoleKind === "battery"
-          ? "Mk1 rig battery"
-          : resolvedRoleKind === "scanner"
-            ? "Mk1 survey mast"
-            : "Mk1 core drill";
-      repairedMetadata++;
-    }
-    if (workingDoc.version === undefined || Number(workingDoc.version) < 1) {
-      workingDoc.version = 1;
-    }
-  }
-
-  // Stage 3: Repair role-specific physics bounds & unroutable battery capacity
-  {
-    const role = asRecord(workingDoc.role);
-    if (resolvedRoleKind === "drill" && role.drill && typeof role.drill === "object") {
-      const d = asRecord(role.drill);
-      if (d.rock_factor !== undefined && Number(d.rock_factor) < 1) {
-        d.rock_factor = 2;
-        repairedRoleParams++;
-      }
-      role.drill = d;
-    } else if (resolvedRoleKind === "battery" && role.battery && typeof role.battery === "object") {
-      const b = asRecord(role.battery);
-      if (b.drive_cu_per_nominal_cell !== undefined && Number(b.drive_cu_per_nominal_cell) <= 0) {
-        b.drive_cu_per_nominal_cell = 15;
-        repairedRoleParams++;
-      }
-      const curBench = benchmarkMiningToolMatrix(workingDoc as unknown as JsonValue, { shiftHours });
-      if (curBench.reachableCellCount === 0 && Number(b.capacity_cu ?? 0) < 100000) {
-        b.capacity_cu = 100000;
-        repairedRoleParams++;
-      }
-      role.battery = b;
-    } else if (resolvedRoleKind === "scanner" && role.scanner && typeof role.scanner === "object") {
-      const s = asRecord(role.scanner);
-      if (s.scan_s !== undefined && Number(s.scan_s) <= 0) {
-        s.scan_s = 600;
-        repairedRoleParams++;
-      }
-      if (s.sound_s !== undefined && Number(s.sound_s) <= 0) {
-        s.sound_s = 1200;
-        repairedRoleParams++;
-      }
-      if (s.mast_cm !== undefined && Number(s.mast_cm) <= 0) {
-        s.mast_cm = 250;
-        repairedRoleParams++;
-      }
-      if (s.scan_cu !== undefined && Number(s.scan_cu) <= 0) {
-        s.scan_cu = 1000;
-        repairedRoleParams++;
-      }
-      if (s.sound_cu !== undefined && Number(s.sound_cu) <= 0) {
-        s.sound_cu = 2000;
-        repairedRoleParams++;
-      }
-      role.scanner = s;
-    }
-    workingDoc.role = role;
-  }
-
-  // Stage 4: Run normalizeToolSortieParams
-  {
-    const norm = normalizeToolSortieParams(workingDoc as unknown as JsonValue);
-    if (norm.fixedCount > 0) {
-      workingDoc = norm.doc as unknown as Record<string, unknown>;
-      normalizedSortieFields = norm.fixedCount;
-    }
-  }
-
-  const totalActions =
-    repairedMetadata + synthesizedRole + repairedRoleParams + normalizedSortieFields;
-  const changed = totalActions > 0;
-  const outDoc = changed ? (workingDoc as unknown as JsonValue) : doc;
-  const after = analyzeMiningToolReadiness(outDoc, shiftHours);
-  const summary = changed
-    ? `Healed mining tool (${totalActions} action(s): ${repairedMetadata} metadata, ${synthesizedRole} role synthesis, ${repairedRoleParams} physics param(s), ${normalizedSortieFields} sortie bound(s); ${before.readinessScore}% ${before.grade} -> ${after.readinessScore}% ${after.grade}).`
-    : `Mining tool already clean (${after.readinessScore}% Grade ${after.grade}).`;
-
-  return {
-    doc: outDoc,
-    changed,
-    repairedMetadata,
-    synthesizedRole,
-    repairedRoleParams,
-    normalizedSortieFields,
-    totalActions,
-    scoreBefore: before.readinessScore,
-    scoreAfter: after.readinessScore,
-    gradeBefore: before.grade,
-    gradeAfter: after.grade,
-    summary,
   };
 }
 

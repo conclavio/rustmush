@@ -8,7 +8,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave QH: Dray-P Vehicle Bay Fit & Surface Sortie Pairing Planner + Combat Hull Armor, Section Consequence & Repair Priority Matrix.
+    /// Wave QH: Dray-P Vehicle Bay Fit & Surface Sortie Pairing Planner.
     /// </summary>
     public sealed class TacSimWaveQHDrayPBayAndHullArmorTriageTests
     {
@@ -64,29 +64,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void HullArmorConsequenceMatrix_FlagsTurretCoreDestructionAndBipedHeadLethality()
-        {
-            var anatomy = TacSimEconomyParsers.BuildHullArmorConsequenceMatrix(BuildWaveQHTradeFixture("dray_p"));
-            Assert.AreEqual(7, anatomy.Rows.Count);
-            Assert.AreEqual(2, anatomy.TurretCoreDestructionHulls);
-            Assert.AreEqual(2, anatomy.HeadLethalHulls);
-
-            var heavy = anatomy.Rows.Find(r => r.HullId == "heavy_mk1");
-            Assert.IsNotNull(heavy);
-            Assert.AreEqual(700, heavy.FrontArmor);
-            Assert.IsFalse(heavy.TurretDestroysCore);
-
-            var biped2 = anatomy.Rows.Find(r => r.HullId == "biped_mk2");
-            Assert.IsNotNull(biped2);
-            Assert.IsTrue(biped2.HeadDestroysUnit);
-            Assert.AreEqual(170, biped2.TurretOrHeadFrontArmor);
-
-            Assert.AreEqual("+bay ship", anatomy.CheckBayCommand);
-            Assert.AreEqual("+bay/quote ship", anatomy.QuoteBayCommand);
-            Assert.AreEqual("+core", anatomy.CheckCoreCommand);
-        }
-
-        [Test]
         public void EconomyPanels_WiresWaveQHButtonsAndResetsState()
         {
             var root = new GameObject("WaveQHRoot");
@@ -104,32 +81,23 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(panels.LatestDrayPBayPairings);
                 Assert.AreEqual("bay_equipped", panels.LatestDrayPBayPairings.Status);
-                Assert.IsNotNull(panels.LatestHullArmorConsequence);
-                Assert.AreEqual("anatomy_matrix_ready", panels.LatestHullArmorConsequence.Status);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bay_pair_tv", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bay_pair_ship", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bay_pair_coop", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("armor_matrix_bay", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("armor_matrix_quote", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("armor_matrix_core", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+tv",
                         "+ship",
-                        "+coop",
-                        "+bay ship",
-                        "+bay/quote ship",
-                        "+core"
+                        "+coop"
                     },
                     emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestDrayPBayPairings);
-                Assert.IsNull(panels.LatestHullArmorConsequence);
             }
             finally
             {

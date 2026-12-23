@@ -211,7 +211,7 @@ reads the scene back, and is not taken as the line you were composing.
              the weather, the in-character clock and the exits.
   2 sheet    Your character sheet, walked from the ruleset's schema.
   3 mail     Your inbox: number, unread marker, sender, subject. Enter on a
-             row opens the box with `@mail <n>` ready; `s` starts a send,
+             row opens the box with `@mail id:<id>` ready; `s` starts a send,
              `d` a delete of the highlighted message.
   4 chan     Your channels on the left, in-character ones (green frame) above
              the out-of-character ones (yellow frame): alias, name, unread

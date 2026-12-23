@@ -39,10 +39,9 @@ fn err(msg: impl Into<String>) -> RichText {
 ///   "quota": { used, max } | null   // null for quota-exempt staff
 /// } }`.
 ///
-/// `index` is the 1-based position `@mail <n>` resolves in that folder, so
-/// a panel row can submit `Line("@mail <index>")` — but only against the
-/// player's **current** folder selection; the panel should switch first
-/// (`Line("@mail/folder <name>")`) when listing another folder.
+/// `index` is the 1-based position `@mail <n>` resolves in the player's
+/// **current** folder, which can be another one than the folder listed here.
+/// So a panel row names its message by `id`: `Line("@mail id:<id>")`.
 pub struct ListQuery;
 
 impl QueryHandler for ListQuery {

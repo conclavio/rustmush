@@ -5,7 +5,7 @@ import CorridorStudio from "./CorridorStudio.svelte";
 import type { JsonValue } from "$lib/proto";
 
 describe("CorridorStudio Network Audit (PR 46)", () => {
-  it("opens Network Audit tab, surfaces isolated port and asymmetric routes, and symmetrizes in one click", async () => {
+  it("opens Network Audit tab, and reports an asymmetric pair with no button that changes it", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.lane.audit_test", version: 1, kind: "campaign_seed" },
       entries: {
@@ -62,7 +62,7 @@ describe("CorridorStudio Network Audit (PR 46)", () => {
     };
 
     const onChange = vi.fn();
-    const { getByRole, getByTestId } = render(CorridorStudio, {
+    const { getByRole, getByTestId, queryByRole } = render(CorridorStudio, {
       props: { documentJson: doc, catalog: null, onChange },
     });
 
@@ -71,25 +71,10 @@ describe("CorridorStudio Network Audit (PR 46)", () => {
     expect(panel.textContent).toContain("700,000 cr org capital");
     expect(panel.textContent).toContain("ASYMMETRIC_ROUTE_PAIR");
 
-    await fireEvent.click(
-      getByRole("button", { name: /Symmetrize Asymmetric Routes/i }),
-    );
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = (onChange.mock.calls[0]?.[0] ?? {}) as Record<
-      string,
-      Record<string, Record<string, Record<string, unknown>>>
-    >;
-    const fwdLegs = updated.entries?.ceres_orbital_fwd?.def?.legs as
-      | Array<{ base_s: number }>
-      | undefined;
-    const revLegs = updated.entries?.ceres_orbital_rev?.def?.legs as
-      | Array<{ base_s: number }>
-      | undefined;
-    expect(fwdLegs?.[0]?.base_s).toBe(150000);
-    expect(revLegs?.[0]?.base_s).toBe(150000);
+    expect(queryByRole("button", { name: /Symmetrize/i })).toBeNull();
   });
 
-  it("displays Corridor Service Readiness and heals missing return legs, supplies, and thin capital in one click", async () => {
+  it("reports missing return legs, supplies and thin capital as advice, with no button that adds them", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.lane.heal_ui", version: 1, kind: "campaign_seed" },
       entries: {
@@ -115,7 +100,7 @@ describe("CorridorStudio Network Audit (PR 46)", () => {
       },
     };
     const onChange = vi.fn();
-    const { getByRole, getByTestId, queryByTestId, rerender } = render(CorridorStudio, {
+    const { getByRole, getByTestId, queryByRole } = render(CorridorStudio, {
       props: { documentJson: doc, catalog: null, onChange },
     });
 
@@ -124,11 +109,7 @@ describe("CorridorStudio Network Audit (PR 46)", () => {
     expect(bar.textContent).toContain("1 one-way leg");
     expect(bar.textContent).toContain("1 thin hub");
 
-    await fireEvent.click(getByTestId("corridor-heal-services-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const healedDoc = onChange.mock.calls[0]?.[0] as JsonValue;
-    await rerender({ documentJson: healedDoc, catalog: null, onChange });
-    expect(getByTestId("corridor-service-readiness").textContent).toContain("Grade A (100%)");
-    expect(queryByTestId("corridor-heal-services-btn")).toBeNull();
+    expect(bar.textContent).not.toMatch(/Grade|ready/i);
+    expect(queryByRole("button", { name: /Heal|Return Routes/i })).toBeNull();
   });
 });

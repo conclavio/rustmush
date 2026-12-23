@@ -1,15 +1,17 @@
 <script lang="ts">
   // Visual Station Storefront P&L, Bid/Ask Spread Exploit Guard, Capital Coverage,
   // Ore Mill Daily Throughput, Vendor Archetype Presets, and 30d Solvency Stress Telemetry.
-  import type { GoodCatalogEntry } from "../lib/content/store";
+  import type {
+    GoodCatalogEntry,
+    NpcCatalogEntry,
+    StationCatalogEntry,
+  } from "../lib/content/store";
   import {
     STOREFRONT_VENDOR_PRESETS,
     analyzePortStorefrontReadiness,
-    healPortStorefrontFull,
-    repairPortInvertedSpreads,
-    repairPortStorefrontIssues,
-    stabilizePortSolvency,
+    isSitePort,
     stampStorefrontVendorPreset,
+    storefrontPresetBlocker,
     type StorefrontVendorPresetId,
   } from "../lib/content/storefront-economics";
 
@@ -17,16 +19,45 @@
     portDef,
     portId = "",
     goods = [],
+    stations = [],
+    npcs = [],
     onPatchDef,
   }: {
     portDef: Record<string, unknown>;
     portId?: string;
     goods?: ReadonlyArray<Pick<GoodCatalogEntry, "id" | "reference_major">>;
+    stations?: ReadonlyArray<StationCatalogEntry>;
+    npcs?: ReadonlyArray<NpcCatalogEntry>;
     onPatchDef: (nextDef: Record<string, unknown>) => void;
   } = $props();
 
   let selectedPreset = $state<StorefrontVendorPresetId>("water_chandlery");
+  let pickedCounter = $state<string>("");
+  let pickedSignatory = $state<string>("");
   let stressFillPct = $state<number>(50);
+
+  const isSite = $derived(isSitePort(portDef));
+  const area = $derived(typeof portDef.area === "string" ? portDef.area.trim() : "");
+  const presetBlocker = $derived(storefrontPresetBlocker(portDef, selectedPreset));
+
+  // A vendor names a counter and a signing person that the port's own station already has. One
+  // object backs one vendor's store, so a counter in use is left out.
+  const counters = $derived.by(() => {
+    const vendors = Array.isArray(portDef.vendors) ? portDef.vendors : [];
+    const used = new Set(vendors.map((v) => (v as Record<string, unknown> | null)?.storefront));
+    return (stations.find((s) => s.pack_id === area)?.items ?? [])
+      .map((item) => ({ ref: `${area}.${item.id}`, name: item.name }))
+      .filter((item) => !used.has(item.ref));
+  });
+  const signatories = $derived(
+    npcs
+      .filter((n) => n.room_pack === area)
+      .map((n) => ({ ref: `${area}.${n.entry_id}`, name: n.name })),
+  );
+  const counter = $derived(counters.some((c) => c.ref === pickedCounter) ? pickedCounter : "");
+  const signatory = $derived(
+    signatories.some((s) => s.ref === pickedSignatory) ? pickedSignatory : "",
+  );
 
   const readiness = $derived(
     analyzePortStorefrontReadiness(portDef, goods, 30, stressFillPct),
@@ -37,41 +68,21 @@
     new Map(solvency.vendors.map((vs) => [vs.vendorIndex, vs])),
   );
 
-  function handleHealFull() {
-    const res = healPortStorefrontFull(portDef, goods, portId, 30, stressFillPct);
-    if (res.changed) {
-      onPatchDef(res.nextDef);
-    }
-  }
-
-  function handleFixSpreads() {
-    const { nextDef, fixedCount } = repairPortInvertedSpreads(portDef, 10);
-    if (fixedCount > 0) {
-      onPatchDef(nextDef);
-    }
-  }
-
-  function handleHealAll() {
-    const { nextDef, totalFixed } = repairPortStorefrontIssues(portDef, goods, 10, 100);
-    if (totalFixed > 0) {
-      onPatchDef(nextDef);
-    }
-  }
-
   function handleStampPreset() {
-    const { nextDef } = stampStorefrontVendorPreset(portDef, selectedPreset, portId);
-    onPatchDef(nextDef);
-  }
-
-  function handleStabilizeSolvency() {
-    const res = stabilizePortSolvency(portDef, goods, 30, stressFillPct, 20);
-    if (res.vendorsStabilized > 0) {
-      onPatchDef(res.nextDef);
-    }
+    const { nextDef, blocked } = stampStorefrontVendorPreset(portDef, selectedPreset, portId, {
+      storefront: counter,
+      signatory,
+    });
+    if (!blocked) onPatchDef(nextDef);
   }
 </script>
 
 <div class="sf-econ" aria-label="Storefront economics and mill throughput">
+  {#if isSite}
+    <div class="muted" data-testid="storefront-site-note">
+      This port is a mining site. A site keeps no orgs and no vendors, so there is no storefront to look at.
+    </div>
+  {:else}
   <div class="sf-head">
     <strong>
       Storefront Economics &amp; Mill Yield ({report.vendors.length} storefront{report.vendors.length === 1 ? "" : "s"})
@@ -86,35 +97,59 @@
           <option value={preset.id}>{preset.label}</option>
         {/each}
       </select>
-      <button type="button" class="stamp-btn" onclick={handleStampPreset}>
+      <select
+        class="preset-select"
+        aria-label="Counter for the new storefront"
+        value={counter}
+        onchange={(e) => (pickedCounter = e.currentTarget.value)}
+      >
+        <option value="">Pick a counter</option>
+        {#each counters as c (c.ref)}
+          <option value={c.ref}>{c.name}</option>
+        {/each}
+      </select>
+      <select
+        class="preset-select"
+        aria-label="Signatory for the new storefront"
+        value={signatory}
+        onchange={(e) => (pickedSignatory = e.currentTarget.value)}
+      >
+        <option value="">Pick a signatory</option>
+        {#each signatories as s (s.ref)}
+          <option value={s.ref}>{s.name}</option>
+        {/each}
+      </select>
+      <button
+        type="button"
+        class="stamp-btn"
+        disabled={presetBlocker !== null || !counter || !signatory}
+        onclick={handleStampPreset}
+      >
         + Stamp Storefront
       </button>
     </div>
   </div>
+  {#if presetBlocker}
+    <div class="muted" data-testid="storefront-preset-blocker">{presetBlocker}</div>
+  {:else if counters.length === 0 || signatories.length === 0}
+    <div class="muted" data-testid="storefront-preset-blocker">
+      A new storefront needs a free counter item and a person at this port's station. Add them to the station and its cast first.
+    </div>
+  {/if}
 
   <div class="stress-bar" data-testid="storefront-readiness-bar">
     <div class="stress-metrics">
       <span
         class="pill"
-        class:ok={readiness.readyForRelease}
-        class:warn={!readiness.readyForRelease && readiness.readinessScore >= 60}
+        class:ok={readiness.readinessScore >= 80}
+        class:warn={readiness.readinessScore >= 60 && readiness.readinessScore < 80}
         class:err={readiness.readinessScore < 60}
       >
-        Storefront Readiness: <strong>Grade {readiness.grade} ({readiness.readinessScore}%)</strong>
+        Storefront advice: <strong>{readiness.readinessScore}%</strong>
       </span>
       <span class="muted">
         {readiness.totalErrors} err / {readiness.totalWarnings} warn · {readiness.nextPriorityAction}
       </span>
-      {#if readiness.autoFixableCount > 0}
-        <button
-          type="button"
-          class="fix-btn heal"
-          data-testid="storefront-heal-full-btn"
-          onclick={handleHealFull}
-        >
-          Heal Port Economy ({readiness.autoFixableCount})
-        </button>
-      {/if}
     </div>
   </div>
 
@@ -133,16 +168,8 @@
         <span class="pill err">
           Exploit Loop: {report.samePortArbitrageGoods.join(", ")}
         </span>
-        <button type="button" class="fix-btn" onclick={handleFixSpreads}>
-          Fix Inverted Spreads
-        </button>
       {:else}
         <span class="pill ok">Spreads Clean</span>
-      {/if}
-      {#if report.samePortArbitrageGoods.length > 0 || report.totalUnstockedAsks > 0 || report.totalUnpricedQuotes > 0}
-        <button type="button" class="fix-btn heal" onclick={handleHealAll}>
-          Heal Storefronts
-        </button>
       {/if}
     </div>
 
@@ -162,11 +189,6 @@
         <span class="muted">
           {solvency.healthyVendorCount} healthy · {solvency.stockoutVendorCount} stockout · {solvency.insolventVendorCount} insolvent
         </span>
-        {#if solvency.insolventVendorCount > 0 || solvency.stockoutVendorCount > 0}
-          <button type="button" class="fix-btn heal" onclick={handleStabilizeSolvency}>
-            Stabilize Solvency
-          </button>
-        {/if}
       </div>
       <div class="stress-load" role="group" aria-label="Demand load intensity">
         <span class="muted">Traffic:</span>
@@ -236,8 +258,9 @@
     </div>
   {:else}
     <div class="muted">
-      No vendor storefronts configured yet. Stamp a canonical storefront archetype above to add a pre-balanced org, stock, bids/asks, and mill.
+      No vendor storefronts configured yet. Stamp one of the presets above to add an org, stock, bids and asks, and a mill.
     </div>
+  {/if}
   {/if}
 </div>
 
@@ -337,14 +360,9 @@
     border: 1px solid rgba(148, 163, 184, 0.25);
     font-size: 10px;
   }
-  .fix-btn {
-    background: rgba(245, 158, 11, 0.24);
-    border: 1px solid #f59e0b;
-    color: #fde68a;
-    border-radius: 4px;
-    padding: 2px 8px;
-    font-size: 11px;
-    cursor: pointer;
+  .stamp-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
   .sf-cards {
     display: grid;

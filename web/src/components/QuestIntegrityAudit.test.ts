@@ -33,8 +33,19 @@ const SAMPLE_QUEST_PACK: JsonValue = {
   },
 };
 
-describe("QuestStudio Pack Integrity & Auto-Fix Room", () => {
-  it("flags broken checkpoint room against live station catalog and repairs it in one click", async () => {
+describe("QuestStudio pack audit and heal", () => {
+  const props = (documentJson: JsonValue, catalog = emptyCatalog()) => ({
+    packId: "tacsim.quests.sample",
+    latchedVersion: 1,
+    documentJson,
+    catalog,
+    rpc: null,
+    onChange: vi.fn(),
+    onStatus: vi.fn(),
+    onError: vi.fn(),
+  });
+
+  it("reports a missing checkpoint room and offers no heal that would pick another room", () => {
     const cat = emptyCatalog();
     cat.stations.push({
       pack_id: "neighborhood.ceres_freeport",
@@ -50,139 +61,45 @@ describe("QuestStudio Pack Integrity & Auto-Fix Room", () => {
         },
       ],
     });
+    const { getByText, queryByTestId } = render(QuestStudio, { props: props(SAMPLE_QUEST_PACK, cat) });
 
-    const onChange = vi.fn();
-    const onStatus = vi.fn();
-    const { getByRole, getByText } = render(QuestStudio, {
-      props: {
-        packId: "tacsim.quests.sample",
-        latchedVersion: 1,
-        documentJson: SAMPLE_QUEST_PACK,
-        catalog: cat,
-        rpc: null,
-        onChange,
-        onStatus,
-        onError: vi.fn(),
-      },
-    });
-
-    expect(getByText(/Quest Pack Integrity:/i)).toBeTruthy();
+    expect(getByText(/Quest pack advice score:/i)).toBeTruthy();
     expect(getByText(/BROKEN_CHECKPOINT_ROOM/i)).toBeTruthy();
-
-    await fireEvent.click(getByRole("button", { name: /Auto-Fix Broken Room/i }));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onStatus).toHaveBeenCalledWith(
-      "Rebound 1 broken checkpoint room(s) on quest.broken_room.",
-    );
-
-    await fireEvent.click(getByRole("button", { name: /Heal Quest Issues/i }));
-    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(queryByTestId("quest-heal-pack-btn")).toBeNull();
   });
 
-  it("displays campaign readiness summary and heals the entire quest pack in one click", async () => {
-    const cat = emptyCatalog();
-    cat.stations.push({
-      pack_id: "neighborhood.ceres_freeport",
-      version: 4,
-      latched_version: 4,
-      rooms: [
-        {
-          id: "room.c05_registry",
-          name: "Registry Desk",
-          zone: "public",
-          tags: [],
-          details: ["hull registry board"],
-        },
-      ],
-    });
+  it("shows each change of a heal and makes it only once the author accepts", async () => {
+    const doc = JSON.parse(JSON.stringify(SAMPLE_QUEST_PACK));
+    doc.entries["quest.broken_room"].def.turn_in_destination = "stickney";
+    const p = props(doc);
+    const { getByTestId, queryByTestId } = render(QuestStudio, { props: p });
 
-    const onChange = vi.fn();
-    const onStatus = vi.fn();
-    const { getByTestId } = render(QuestStudio, {
-      props: {
-        packId: "tacsim.quests.sample",
-        latchedVersion: 1,
-        documentJson: SAMPLE_QUEST_PACK,
-        catalog: cat,
-        rpc: null,
-        onChange,
-        onStatus,
-        onError: vi.fn(),
-      },
-    });
-
-    expect(getByTestId("quest-campaign-readiness")).toBeTruthy();
     await fireEvent.click(getByTestId("quest-heal-pack-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onStatus).toHaveBeenCalledWith(
-      expect.stringContaining("Healed quest pack across 1 quest(s)"),
-    );
+    expect(p.onChange).not.toHaveBeenCalled();
+    expect(getByTestId("heal-preview").textContent).toContain("turn_in_destination");
+
+    await fireEvent.click(getByTestId("heal-cancel-btn"));
+    expect(queryByTestId("heal-preview")).toBeNull();
+    expect(p.onChange).not.toHaveBeenCalled();
+
+    await fireEvent.click(getByTestId("quest-heal-pack-btn"));
+    await fireEvent.click(getByTestId("heal-accept-btn"));
+    expect(p.onChange).toHaveBeenCalledTimes(1);
+    expect(p.onStatus).toHaveBeenCalledWith("Mended 1 fault(s) in 1 quest(s).");
   });
 
-  it("displays Giver Workload summary and rebalances overloaded givers in 1 click (PR 244)", async () => {
-    const cat = emptyCatalog();
-    cat.npcs.push(
-      {
-        pack_id: "tacsim.cast.ceres",
-        entry_id: "npc.oduya",
-        name: "Oduya",
-        room_pack: "neighborhood.ceres_freeport",
-        room: "room.c05_registry",
-        tier: "major",
-        role: "station",
-        interfaces: ["quest"],
-        command_refs: ["+quest"],
-        tags: [],
-        quest_count: 4,
-        code_bound: false,
-        code_bindings: [],
-        latched: false,
-      },
-      {
-        pack_id: "tacsim.cast.ceres",
-        entry_id: "npc.akintola",
-        name: "Akintola",
-        room_pack: "neighborhood.ceres_freeport",
-        room: "room.c08_chandlery",
-        tier: "major",
-        role: "station",
-        interfaces: ["quest"],
-        command_refs: ["+quest"],
-        tags: [],
-        quest_count: 0,
-        code_bound: false,
-        code_bindings: [],
-        latched: false,
-      },
-    );
-    const overloadedDoc = {
-      manifest: { id: "tacsim.quests.overloaded", version: 1 },
-      entries: {
-        "quest.a": { kind: "quest", def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title: "A", checkpoints: [] } },
-        "quest.b": { kind: "quest", def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title: "B", checkpoints: [] } },
-        "quest.c": { kind: "quest", def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title: "C", checkpoints: [] } },
-        "quest.d": { kind: "quest", def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title: "D", checkpoints: [] } },
-      },
-    };
-
-    const onChange = vi.fn();
-    const onStatus = vi.fn();
-    const { getByTestId } = render(QuestStudio, {
-      props: {
-        packId: "tacsim.quests.overloaded",
-        latchedVersion: 1,
-        documentJson: overloadedDoc,
-        catalog: cat,
-        rpc: null,
-        onChange,
-        onStatus,
-        onError: vi.fn(),
-      },
+  it("shows the giver workload and never moves a quest to another giver", () => {
+    const quest = (title: string) => ({
+      kind: "quest",
+      def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title, checkpoints: [] },
     });
+    const doc = {
+      manifest: { id: "tacsim.quests.sample", version: 1 },
+      entries: { "quest.a": quest("A"), "quest.b": quest("B"), "quest.c": quest("C"), "quest.d": quest("D") },
+    };
+    const { getByTestId, queryByTestId } = render(QuestStudio, { props: props(doc) });
 
     expect(getByTestId("quest-giver-workload-bar").textContent).toContain("max 4 (cap 3)");
-    await fireEvent.click(getByTestId("quest-rebalance-givers-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Rebalanced 1 quest(s)"));
+    expect(queryByTestId("quest-rebalance-givers-btn")).toBeNull();
   });
 });

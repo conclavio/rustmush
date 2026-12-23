@@ -188,7 +188,7 @@ namespace TacSim.UI
             public Text Label;
             public Button ReadBtn;
             public Button DeleteBtn;
-            public int BoundIndex;
+            public long BoundId;
         }
 
         private sealed class PooledChannelRow
@@ -730,18 +730,18 @@ namespace TacSim.UI
                 var row = new PooledMailRow { Root = rowGo, Bg = rowGo.GetComponent<Image>(), Label = lbl };
                 row.ReadBtn = CreateButton(rowGo.transform, "READ", new Color(0.16f, 0.44f, 0.56f), () =>
                 {
-                    if (row.BoundIndex <= 0) return;
+                    if (row.BoundId <= 0) return;
                     _mailReaderLines.Clear();
                     _mailCaptureUntilUnscaled = Time.unscaledTime + 4.0f;
-                    OnCommandRequested?.Invoke($"@mail {row.BoundIndex}");
+                    OnCommandRequested?.Invoke($"@mail id:{row.BoundId}");
                     OnRefreshMailRequested?.Invoke(_activeMailFolder);
                 });
                 SetRect(row.ReadBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 2f), new Vector2(-50f, -2f));
 
                 row.DeleteBtn = CreateButton(rowGo.transform, "DEL", new Color(0.44f, 0.18f, 0.20f), () =>
                 {
-                    if (row.BoundIndex <= 0) return;
-                    OnCommandRequested?.Invoke($"@mail/delete {row.BoundIndex}");
+                    if (row.BoundId <= 0) return;
+                    OnCommandRequested?.Invoke($"@mail/delete id:{row.BoundId}");
                     OnRefreshMailRequested?.Invoke(_activeMailFolder);
                 });
                 SetRect(row.DeleteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-46f, 2f), new Vector2(-4f, -2f));
@@ -1805,10 +1805,7 @@ namespace TacSim.UI
             switch (ActiveTab)
             {
                 case SocialModalTab.OnlineWho: OnRefreshWhoRequested?.Invoke(); break;
-                case SocialModalTab.Mail:
-                    // READ and DEL name a row number, which the server counts in its own current folder.
-                    SwitchMailFolder(_activeMailFolder);
-                    break;
+                case SocialModalTab.Mail: OnRefreshMailRequested?.Invoke(_activeMailFolder); break;
                 case SocialModalTab.Channels: OnRefreshComsysRequested?.Invoke(); break;
                 case SocialModalTab.PartySquad: RequestPartyRefresh(); break;
                 case SocialModalTab.LogAndLaw:
@@ -2709,7 +2706,7 @@ namespace TacSim.UI
                 if (i < _mailEntries.Count)
                 {
                     var e = _mailEntries[i];
-                    row.BoundIndex = e.Index;
+                    row.BoundId = e.Id;
                     bool unread = !string.Equals(e.Status, "read", StringComparison.OrdinalIgnoreCase);
                     bool urgent = string.Equals(e.Status, "urgent", StringComparison.OrdinalIgnoreCase);
                     row.Bg.color = unread
@@ -2721,7 +2718,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    row.BoundIndex = 0;
+                    row.BoundId = 0;
                     row.Root.SetActive(false);
                 }
             }

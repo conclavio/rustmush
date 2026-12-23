@@ -8,6 +8,7 @@ import {
   AVATAR_GEAR,
   createDefaultAvatar,
   encodeAvatarSpec,
+  loadLocalAvatar,
   parseAvatarSpec,
   saveLocalAvatar,
   switchAvatarArchetype,
@@ -123,7 +124,7 @@ describe("Wave N: Server-Synced 3D Character Customizer", () => {
     expect(sent[1]).toBe("+avatar/reset");
   });
 
-  it("keeps the look saved here when the server holds none, sends it once, and leaves an edit alone (B-126)", () => {
+  it("drops the look kept here when the server holds none, sends nothing, and leaves an edit alone (B-126)", () => {
     const sent: string[] = [];
     const store = new TacsimPortStore({
       hasPanel: () => true,
@@ -132,29 +133,28 @@ describe("Wave N: Server-Synced 3D Character Customizer", () => {
       selfCharacterId: () => "#31",
     });
     const none = { schema_version: 1, self_id: "#31", self_avatar: null, avatars: {} };
-    store.observeAvatarPanel(none);
-    expect(sent).toEqual([]); // the default look needs no command
 
     const astra = createDefaultAvatar("astra");
     saveLocalAvatar(astra, "#32");
     const keyframe = { ...none, self_id: "#32" };
+    // The player reset the look on another device, while this browser still held a copy.
     store.observeAvatarPanel(keyframe);
-    store.observeAvatarPanel(keyframe);
-    expect(store.selfAvatar.archetype).toBe("astra");
-    expect(sent).toEqual([`+avatar/set ${encodeAvatarSpec(astra)}`]);
+    expect(store.selfAvatar.archetype).toBe("trooper_f");
+    expect(loadLocalAvatar("#32").archetype).toBe("trooper_f");
 
     // A room view brings a keyframe while the player edits.
     store.previewSelfAvatar(createDefaultAvatar("celeste"));
+    store.observeAvatarPanel(keyframe);
+    expect(store.selfAvatar.archetype).toBe("celeste");
     store.observeAvatarPanel({ ...keyframe, self_avatar: encodeAvatarSpec(astra) });
     expect(store.selfAvatar.archetype).toBe("celeste");
     store.discardAvatarEdits();
     expect(store.selfAvatar.archetype).toBe("astra");
 
-    // Only the server's own reset clears it.
+    // The server's own reset clears it.
     store.observeAvatarPanel({ schema_version: 1, self_id: "#32", updates: { "#32": null } });
     expect(store.selfAvatar.archetype).toBe("trooper_f");
-    store.observeAvatarPanel(keyframe);
-    expect(sent).toHaveLength(1);
+    expect(sent).toEqual([]);
   });
 
   it("renders TacsimAvatarModal with Astra/Celeste options and syncs edits via +avatar/set", async () => {
