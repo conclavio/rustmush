@@ -4485,6 +4485,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         "  Condition: operational.\n" +
         "    hull_front                   damaged       40/100\n" +
         "      autocannon_30mm            nominal 120/200 rounds\n" +
+        "  armor hull_front                    120.00cr  4h00\n" +
         "  all                                 120.00cr  4h00\n" +
         "  Order 5: workshop for 120.00cr, open, done in 3h30.",
     ];
@@ -5845,7 +5846,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
     const metalsMargin = screen.getByLabelText("refining margin for metals");
     expect(metalsMargin.textContent).toContain("Inputs Ready");
-    expect(metalsMargin.textContent).toContain("+540.00 Cr value-add");
+    expect(metalsMargin.textContent).toContain("+540.00 Cr before works fee");
     expect(metalsMargin.textContent).toContain("700.00 Cr in → 1,240.00 Cr @ Stickney Yards");
 
     const carbonMargin = screen.getByLabelText("refining margin for carbon_feedstock");
@@ -6578,7 +6579,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const refBar = screen.getByRole("status", { name: "ore refining value-add advisor" });
     expect(refBar.textContent).toContain("Refining (10:4)");
     expect(refBar.textContent).toContain("20t → 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw)");
-    expect(refBar.textContent).toContain("+680cr value-add");
+    expect(refBar.textContent).toContain("+680cr before works fee");
 
     // 2. Sell Here (1) chip filters stowed list down to Metal Ore only
     const sellHereBtn = screen.getByRole("button", { name: "Sell Here (1)" });
@@ -6588,7 +6589,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(listPane.textContent).not.toContain("Strategic Ore");
 
     // 3. Clicking Open Works (+680cr) jumps to Trade modal Works sub-view and emits +works
-    const worksBtn = within(refBar).getByRole("button", { name: "Open Works (+680cr)" });
+    const worksBtn = within(refBar).getByRole("button", { name: "Open Works" });
     await fireEvent.click(worksBtn);
     expect(app.tacsim.activeModal).toBe("trade");
     expect(onCmd).toHaveBeenCalledWith("+works");
@@ -6643,7 +6644,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     // 1. 50t metal_ore fits 5x Mill Metals batches (10t -> 4t each; +540cr/batch -> +2,700.00 Cr total)
     const metalsMargin = screen.getByLabelText("refining margin for metals");
-    expect(metalsMargin.textContent).toContain("Hold fits 5x (+2,700.00 Cr total)");
+    expect(metalsMargin.textContent).toContain("Hold fits 5x (+2,700.00 Cr total before works fee)");
 
     // 2. Quote 5x & Book 5x buttons emit +works/quote metals 5 and +works/order metals 5
     await fireEvent.click(screen.getByRole("button", { name: "Quote 5 batches of Metal ore milling" }));

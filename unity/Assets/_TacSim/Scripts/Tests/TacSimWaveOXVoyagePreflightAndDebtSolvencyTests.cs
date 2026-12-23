@@ -57,7 +57,8 @@ namespace TacSim.Tests
             "Condition: operational.",
             "hull  damaged  300/400",
             "      cannon_105  intact  10/40 rounds",
-            "armor hull  400.00cr  2h00"
+            "armor hull  400.00cr  2h00",
+            "rearm cannon_105 (30 rounds, 30 ammo_he_105)  7.50cr  0h30"
         };
 
         private static readonly string[] DebtEchoLines =
