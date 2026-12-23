@@ -1881,6 +1881,7 @@
       {/if}
       {#if block}
         {@const activeSlot = q.selectedRig ?? 1}
+        {@const surfaceMindLaunchCmd = formatSurfaceMindLaunchCommand(activeSlot, surfaceMindDraft, surfaceMindOrgDraft, true)}
         {@const scrapWreckCmd = formatSurfaceFieldRecoveryCommand(activeSlot, "scrap", surfaceRecoveryTargetDraft, true)}
         {@const forgetSiteCmd = formatSurfaceForgetCommand(activeRegistrySiteSlug, true)}
         {@const parsedCycles = Number.parseInt(surfaceMineCyclesDraft, 10)}
@@ -2022,10 +2023,8 @@
             <button
               type="button"
               class="mini-pin-btn mine"
-              onclick={() =>
-                prefill(
-                  formatSurfaceMindLaunchCommand(activeSlot, surfaceMindDraft, surfaceMindOrgDraft, true),
-                )}
+              disabled={surfaceMindLaunchCmd === null}
+              onclick={() => surfaceMindLaunchCmd && prefill(surfaceMindLaunchCmd)}
             >
               Launch Sealed
             </button>

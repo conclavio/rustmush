@@ -210,7 +210,6 @@
     formatSortieActiveCommand,
     formatSortieDeactivateCommand,
     formatSortieDiscardDraftCommand,
-    formatSortieHistoryCommand,
     formatSortieInvitationsCommand,
     formatSortieOperationCommand,
     formatSortiePlanInspectCommand,
@@ -228,7 +227,6 @@
     MIND_DOCTRINE_PRESETS,
     MIND_LAUNCH_RECIPES,
     MIND_PROVING_SCENARIOS,
-    formatJourneyDepartCommand,
     formatJourneyListCommand,
     formatJourneyPlanCommand,
     formatJourneyShowCommand,
@@ -401,11 +399,11 @@
     parseSailingPlanLines,
     parseSalvageDeskLines,
     parseSortieBoardLines,
+    bindsPlayer,
     isPageTo,
     PASSAGE_NOT_KNOWN,
     planLabel,
     resolveJobCommandWithHull,
-    SequentialBatchDispatcher,
     SIM_UNIT_CHASSIS,
     SURVEY_OFFERS,
     WORKS_RECIPES,
@@ -557,6 +555,11 @@
   const ABORT_NAMES = "calls the match off for everyone in it";
   const buyLicense = (): void => sendTwice(LICENSE_BUY, "", "+license/buy");
   const leaseRig = (): void => sendTwice(RIG_LEASE, "", "+tv/lease");
+  /** A page waits in the input line for its words. */
+  function writePage(cmd: string): void {
+    app.tacsim.closeModal();
+    app.fillComposer(cmd);
+  }
   /** A plain act takes one press. */
   function sendNow(cmd: string | null): void {
     if (cmd) onCmd(cmd);
@@ -593,7 +596,7 @@
   let treasuryToAcctDraft = $state<string>("");
   let treasuryAmountCrDraft = $state<number>(100);
   let treasuryAssetOrReasonDraft = $state<string>("");
-  let treasuryContractCondDraft = $state<number>(1);
+  let treasuryContractCondDraft = $state<number | null>(null);
   // Wave OF: Fleet Asset Custody, Vaults & Hull Unit-Grants state
   let custodyObjIdDraft = $state<string>("");
   let custodyPrincipalDraft = $state<string>("");
@@ -637,6 +640,11 @@
   let indClaimEnforceDraft = $state<IndustryClaimEnforceAction>("contest");
   // Wave OI: Wreck Stranded-Lot Salvage, Endpoint Pool/Reservations & Ship-Mind Berth Sealing
   let wreckLedgerOpen = $state<boolean>(false);
+  /** A desk's lines when the player hid it. The next answer makes new lines, which show the desk again. */
+  let hiddenLines = $state.raw<ReadonlySet<readonly string[]>>(new Set());
+  function hideLines(lines: readonly string[]): void {
+    hiddenLines = new Set([...hiddenLines, lines]);
+  }
   let wreckIdDraft = $state<string>("");
   let wreckFromEpDraft = $state<string>("");
   let wreckLotIdDraft = $state<string>("");
@@ -1068,10 +1076,8 @@
   const stalePersonalListings = $derived(
     parsedPersonalMarket.listings.filter((item) => Boolean(personalListingAudits.get(item.listingId)?.isStale)),
   );
-  const localBatchDispatcher = new SequentialBatchDispatcher();
   function clearBatches(): void {
-    localBatchDispatcher.clear();
-    app.tacsim.batchDispatcher?.clear();
+    app.tacsim.logStoppedBatch("The window closed.", app.tacsim.batchDispatcher.clear());
   }
   // Review B-172: a paced batch ends when the dialog closes and when this component goes. It lives
   // through a change of dialog: a run queued at the Exchange shows the sailing desk while it files.
@@ -1087,8 +1093,7 @@
       onComplete?.();
       return;
     }
-    const disp = app.tacsim.batchDispatcher ?? localBatchDispatcher;
-    disp.enqueue(clean, sendCmd, onComplete, (reason, dropped) => {
+    app.tacsim.batchDispatcher.enqueue(clean, sendCmd, onComplete, (reason, dropped) => {
       app.tacsim.logStoppedBatch(reason, dropped);
       onComplete?.();
     });
@@ -1730,6 +1735,10 @@
   // Wave NX: Lot Inspector, Listing Detail / Vendor Directory, Buy Bid Escrow & Direct Locker Sell
   const parsedInventoryLots = $derived(
     parseInventoryLotsLines(app.tacsim.inventoryLotsLines ?? []),
+  );
+  const showsLots = $derived(
+    !hiddenLines.has(app.tacsim.inventoryLotsLines) &&
+      Boolean(parsedInventoryLots.lots.length > 0 || parsedInventoryLots.inspectedDetail || parsedInventoryLots.empty || parsedInventoryLots.notice),
   );
   const parsedMarketDirectory = $derived(
     parseMarketDirectoryLines(app.tacsim.marketDirectoryLines ?? []),
@@ -3038,6 +3047,10 @@
 
 <svelte:window onkeydown={onWindowKeyDown} />
 
+{#snippet notShown(count: number | undefined)}
+  {#if count}<p class="muted">{count} more not shown.</p>{/if}
+{/snippet}
+
 <!-- What the server answered. Every dialog draws it, since it covers the scrollback. -->
 {#snippet serverLines()}
   {#if app.tacsim.modalLog.length > 0}
@@ -3144,7 +3157,7 @@
                 if (questHistoryCode) {
                   historyGood = questHistoryCode;
                 }
-                fillTab(formatMarketHistoryCommand(historyGood));
+                fillTab(formatMarketHistoryCommand(historyGood, historyDepthVenue));
               }}
             >
               24-Week History
@@ -3799,6 +3812,7 @@
                 onclick={() => {
                   if (lotInspectorOpen) {
                     lotInspectorOpen = false;
+                    hideLines(app.tacsim.inventoryLotsLines);
                   } else {
                     openVaultLotsInspector(st.vaultId ?? trade.locker?.vaultId);
                   }
@@ -3813,7 +3827,7 @@
             </div>
           </div>
 
-          {#if postListingOpen || postBidOpen || lotInspectorOpen || parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0 || parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders || parsedPersonalMarket.notice || parsedInventoryLots.lots.length > 0 || parsedInventoryLots.inspectedDetail || parsedInventoryLots.empty || parsedInventoryLots.notice || parsedMarketDirectory.listingDetail || parsedMarketDirectory.vendors.length > 0 || parsedMarketDirectory.emptyVendors || parsedMarketDirectory.notice}
+          {#if postListingOpen || postBidOpen || lotInspectorOpen || parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0 || parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders || parsedPersonalMarket.notice || showsLots || parsedMarketDirectory.listingDetail || parsedMarketDirectory.vendors.length > 0 || parsedMarketDirectory.emptyVendors || parsedMarketDirectory.notice}
             <section class="personal-desk" aria-label="my listings and open quotes">
               <div class="card-section-head">
                 <h3>
@@ -4167,7 +4181,7 @@
                   {/if}
                 </div>
               {/if}
-              {#if lotInspectorOpen || parsedInventoryLots.lots.length > 0 || parsedInventoryLots.inspectedDetail || parsedInventoryLots.empty || parsedInventoryLots.notice}
+              {#if lotInspectorOpen || showsLots}
                 <div class="post-pricing-assistant" aria-label="inventory lot inspector and operations">
                   <div class="ppa-row">
                     <strong>
@@ -5703,11 +5717,7 @@
                   class="qbtn-gold"
                   onclick={() => {
                     activeJobFilter = questJobGuidance.filterId;
-                    onCmd(
-                      questJobGuidance.filterId === "survey"
-                        ? "+market/jobs survey"
-                        : "+market/jobs haul",
-                    );
+                    onCmd(formatMarketJobsCommand(questJobGuidance.filterId, jobsVenueFilter));
                   }}
                 >
                   {questJobGuidance.btnLabel}
@@ -5748,7 +5758,7 @@
                     class="qbtn-gold"
                     onclick={() => {
                       activeJobFilter = "haul";
-                      runQuery("+market/jobs haul");
+                      runQuery(formatMarketJobsCommand("haul", jobsVenueFilter));
                     }}
                   >
                     Haulage Contracts
@@ -5758,7 +5768,7 @@
                     class="ghost sm"
                     onclick={() => {
                       activeJobFilter = "survey";
-                      runQuery("+market/jobs survey");
+                      runQuery(formatMarketJobsCommand("survey", jobsVenueFilter));
                     }}
                   >
                     Survey Commissions
@@ -5891,10 +5901,8 @@
                                 : resolvedPrimaryCmd ?? undefined}
                           onclick={() => {
                             if (!canSubmitJob || !resolvedPrimaryCmd) return;
-                            if (isPageTo(job.primaryCommand)) {
-                              app.tacsim.closeModal();
-                              app.fillComposer(resolvedPrimaryCmd);
-                            } else onCmd(resolvedPrimaryCmd);
+                            if (isPageTo(resolvedPrimaryCmd)) writePage(resolvedPrimaryCmd);
+                            else onCmd(resolvedPrimaryCmd);
                           }}
                         >
                           {missingHullForJob
@@ -6558,6 +6566,11 @@
                           </div>
                         </div>
                         <div class="ac-btns">
+                          {#if s.historyRef}
+                            <button type="button" class="ghost sm" onclick={() => runQuery(`+sortie/history ${s.historyRef}`)}>
+                              History
+                            </button>
+                          {/if}
                           {#if s.seatCommand && (s.controllerKind === "npc" || s.needsNpcSeat)}
                             <button
                               type="button"
@@ -7279,7 +7292,7 @@
               </button>
             </div>
 
-            {#if wreckLedgerOpen || parsedWreckAndLedger.hasData}
+            {#if wreckLedgerOpen || (parsedWreckAndLedger.hasData && !hiddenLines.has(app.tacsim.wreckAndLedgerLines))}
               <section class="card-section bay-panel" aria-label="ship mind berth sealing wreck salvage and vault ledger">
                 <div class="card-section-head">
                   <h3>Ship Mind Berth, Wreck Lot Salvage &amp; Vault Ledger (+ship/mind · @salvage · @inv)</h3>
@@ -7312,7 +7325,7 @@
                     >
                       Reservations
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => (wreckLedgerOpen = false)}>Hide</button>
+                    <button type="button" class="ghost sm" onclick={() => { wreckLedgerOpen = false; hideLines(app.tacsim.wreckAndLedgerLines); }}>Hide</button>
                   </div>
                 </div>
 
@@ -8282,9 +8295,6 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatSortieInvitationsCommand())}>
                       Invitations
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatSortieHistoryCommand())}>
-                      History
-                    </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatStationsListCommand())}>
                       My Billets
                     </button>
@@ -8633,7 +8643,7 @@
               </section>
             {/if}
 
-            {#if journeyWorkshopOpen || parsedJourneyWorkshop.hasData}
+            {#if journeyWorkshopOpen || (parsedJourneyWorkshop.hasData && !hiddenLines.has(app.tacsim.journeyWorkshopLines))}
               <section class="card-section bay-panel" aria-label="carrier journeys and mind workshop desk">
                 <div class="card-section-head">
                   <h3>Carrier Journeys &amp; Mind Workshop (@journey · @mind)</h3>
@@ -8650,7 +8660,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatMindDoctrineCommand())}>
                       Doctrine Library
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => (journeyWorkshopOpen = false)}>Hide</button>
+                    <button type="button" class="ghost sm" onclick={() => { journeyWorkshopOpen = false; hideLines(app.tacsim.journeyWorkshopLines); }}>Hide</button>
                   </div>
                 </div>
 
@@ -8674,7 +8684,7 @@
                   <input
                     type="text"
                     class="mini-input"
-                    placeholder="Legs: place[:secs] ..."
+                    placeholder="Staff only: place[:secs] ..."
                     bind:value={journeyLegsDraft}
                   />
                   <button
@@ -8702,17 +8712,6 @@
                     }}
                   >
                     Dry-Run Plan
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    disabled={!formatJourneyDepartCommand(effectiveJourneyCarrier, journeyRouteDraft, journeyLegsDraft)}
-                    onclick={() =>
-                      sendTwice(formatJourneyDepartCommand( effectiveJourneyCarrier, journeyRouteDraft, journeyLegsDraft, ))}
-                  >
-                    {twice.armed(formatJourneyDepartCommand( effectiveJourneyCarrier, journeyRouteDraft, journeyLegsDraft, ))
-                      ? "Confirm Depart"
-                      : "Depart Carrier"}
                   </button>
                 </div>
 
@@ -9034,6 +9033,9 @@
                 </div>
 
                 {#if parsedJourneyWorkshop.checkReports.length > 0}
+                  {#if app.tacsim.mindCheckedDraft}
+                    <div class="muted">Check of draft {app.tacsim.mindCheckedDraft}</div>
+                  {/if}
                   <div class="order-cards" aria-label="mind check reports">
                     {#each parsedJourneyWorkshop.checkReports as rep, idx (`chk-${idx}`)}
                       <div class="order-card">
@@ -9217,7 +9219,7 @@
               </section>
             {/if}
 
-            {#if recoveryContactsOpen || parsedRecoveryContacts.hasData}
+            {#if recoveryContactsOpen || (parsedRecoveryContacts.hasData && !hiddenLines.has(app.tacsim.recoveryAndContactsLines))}
               <section class="card-section bay-panel" aria-label="loss recovery loaners and sensor contacts desk">
                 <div class="card-section-head">
                   <h3>Loss Recovery Loaners &amp; Sensor Contacts (@recovery · +contacts · @prop/envelopes)</h3>
@@ -9239,7 +9241,7 @@
                     >
                       Traffic Envelopes
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => (recoveryContactsOpen = false)}>Hide</button>
+                    <button type="button" class="ghost sm" onclick={() => { recoveryContactsOpen = false; hideLines(app.tacsim.recoveryAndContactsLines); }}>Hide</button>
                   </div>
                 </div>
 
@@ -9458,7 +9460,7 @@
               </section>
             {/if}
 
-            {#if campaignOpsOpen || parsedCampaignOps.hasData}
+            {#if campaignOpsOpen || (parsedCampaignOps.hasData && !hiddenLines.has(app.tacsim.campaignForcesOpsLines))}
               <section class="card-section bay-panel" aria-label="fleet order of battle and declared operations desk">
                 <div class="card-section-head">
                   <h3>Fleet Order of Battle &amp; Declared Operations (@formation · @force · @op)</h3>
@@ -9469,7 +9471,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatOpListCommand())}>
                       List Operations
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => (campaignOpsOpen = false)}>Hide</button>
+                    <button type="button" class="ghost sm" onclick={() => { campaignOpsOpen = false; hideLines(app.tacsim.campaignForcesOpsLines); }}>Hide</button>
                   </div>
                 </div>
 
@@ -10674,8 +10676,19 @@
                         <div class="act-row muted">
                           <strong>[{sj.kind}]</strong> {sj.subject} · Pays <strong>{sj.payText}</strong>
                           {#if sj.primaryCommand}
-                            <button type="button" class="ghost sm" onclick={() => onCmd(sj.primaryCommand)}>
-                              {sj.primaryLabel}
+                            {@const takeCmd = resolveJobCommandWithHull(sj.primaryCommand, app.tacsim.activeHullRef)}
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              disabled={takeCmd === null}
+                              title={takeCmd ?? "Board or charter a hull before accepting an escort contract"}
+                              onclick={() => {
+                                if (takeCmd && isPageTo(takeCmd)) writePage(takeCmd);
+                                else if (takeCmd && !bindsPlayer(takeCmd)) onCmd(takeCmd);
+                                else sendTwice(takeCmd);
+                              }}
+                            >
+                              {twice.armed(takeCmd) ? `Confirm ${sj.primaryLabel}` : sj.primaryLabel}
                             </button>
                           {/if}
                         </div>
@@ -10767,7 +10780,10 @@
                           <button type="button" class="ghost sm" onclick={() => runQuery(sc.inspectCommand)}>Inspect</button>
                           <button type="button" class="ghost sm" onclick={() => runQuery(sc.blackBoxCommand)}>Black Box</button>
                           {#if sc.claimCommand}
-                            <button type="button" class="buybtn sm" onclick={() => runQuery(sc.claimCommand!)}>File Claim</button>
+                            {@const fileCmd = formatSalvageClaimCommand(sc.hullRef, true)}
+                            <button type="button" class="buybtn sm" onclick={() => sendTwice(fileCmd, "", sc.claimCommand!)}>
+                              {twice.armed(fileCmd) ? "Confirm File Claim" : "File Claim"}
+                            </button>
                           {/if}
                         </div>
                       {/each}
@@ -13397,7 +13413,7 @@
               </section>
             {/if}
 
-            {#if extractionDeskOpen || parsedExtractionDesk.hasData}
+            {#if extractionDeskOpen || (parsedExtractionDesk.hasData && !hiddenLines.has(app.tacsim.extractionDeskLines))}
               <section class="card-section bay-panel" aria-label="ore deposits claims extraction and license desk">
                 <div class="card-section-head">
                   <h3>Ore Deposits, Claim Tenure &amp; Extraction (@deposit / @claim / @extract)</h3>
@@ -13417,7 +13433,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatLicenseShowCommand())}>
                       License Standing
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => (extractionDeskOpen = false)}>Hide</button>
+                    <button type="button" class="ghost sm" onclick={() => { extractionDeskOpen = false; hideLines(app.tacsim.extractionDeskLines); }}>Hide</button>
                   </div>
                 </div>
 
@@ -13594,7 +13610,7 @@
               </section>
             {/if}
 
-            {#if facilityWoOpen || parsedFacilityWorkOrders.hasData}
+            {#if facilityWoOpen || (parsedFacilityWorkOrders.hasData && !hiddenLines.has(app.tacsim.facilityWorkOrderLines))}
               <section class="card-section bay-panel" aria-label="industrial facilities and custom work orders">
                 <div class="card-section-head">
                   <h3>Facilities &amp; Work-Order Workbench (@facility / @wo)</h3>
@@ -13623,7 +13639,7 @@
                         More WOs
                       </button>
                     {/if}
-                    <button type="button" class="ghost sm" onclick={() => (facilityWoOpen = false)}>Hide</button>
+                    <button type="button" class="ghost sm" onclick={() => { facilityWoOpen = false; hideLines(app.tacsim.facilityWorkOrderLines); }}>Hide</button>
                   </div>
                 </div>
 
@@ -14784,13 +14800,15 @@
                               {orderAudit.canAffordNextLine ? "Pay Bill" : "Short Bill"}
                             </button>
                           {/if}
-                          {#if ord.phase === "ready"}
+                          {#if ord.phase === "ready" || ord.phase === "closed"}
                             <button
                               type="button"
                               class="sellbtn sm"
                               onclick={() => onCmd(ord.collectCommand)}
                             >
-                              {ord.facility === "yard" ? "Commission Hull" : "Collect Output"}
+                              {ord.phase === "closed"
+                                ? "Collect Returned Goods"
+                                : ord.facility === "yard" ? "Commission Hull" : "Collect Output"}
                             </button>
                           {/if}
                           {#if ord.phase !== "ready" && ord.phase !== "closed"}
@@ -15909,6 +15927,7 @@
                             class="ghost sm"
                             onclick={() => {
                               onCmd(ord.skipCommand);
+                              runQuery("+ship/orders");
                             }}
                           >
                             Skip
@@ -16538,6 +16557,7 @@
                   <button type="button" class="ghost sm" onclick={() => runQuery(acct.holdsCommand)}>Holds</button>
                 </div>
               {/each}
+              {@render notShown(parsedTreasuryDesk.notShown.accounts)}
             </div>
           {/if}
           {#if parsedTreasuryDesk.approvals.length > 0}
@@ -16569,6 +16589,7 @@
                   </button>
                 </div>
               {/each}
+              {@render notShown(parsedTreasuryDesk.notShown.approvals)}
             </div>
           {/if}
           {#if parsedTreasuryDesk.holds.length > 0}
@@ -16602,6 +16623,7 @@
                   {/if}
                 </div>
               {/each}
+              {@render notShown(parsedTreasuryDesk.notShown.holds)}
             </div>
           {/if}
           {#if parsedTreasuryDesk.obligations.length > 0}
@@ -16640,6 +16662,7 @@
                   </button>
                 </div>
               {/each}
+              {@render notShown(parsedTreasuryDesk.notShown.obligations)}
             </div>
           {/if}
           {#if parsedTreasuryDesk.contracts.length > 0}
@@ -16667,13 +16690,14 @@
                       class="mini-input num"
                       aria-label="contract attest condition index"
                       bind:value={treasuryContractCondDraft}
-                      min="1"
+                      min="0"
                       step="1"
                     />
                     <button
                       type="button"
                       class="buybtn sm"
                       class:armed={twice.armed(formatContractActionCommand(c.id, "attest", treasuryContractCondDraft))}
+                      disabled={!formatContractActionCommand(c.id, "attest", treasuryContractCondDraft)}
                       onclick={() => sendTwice(formatContractActionCommand(c.id, "attest", treasuryContractCondDraft))}
                     >
                       {twice.armed(formatContractActionCommand(c.id, "attest", treasuryContractCondDraft)) ? `Confirm Attest #${treasuryContractCondDraft}` : "Attest"}
@@ -16717,6 +16741,7 @@
                   {/if}
                 </div>
               {/each}
+              {@render notShown(parsedTreasuryDesk.notShown.contracts)}
             </div>
           {/if}
         </section>
@@ -16844,16 +16869,17 @@
               {#if ad.stolenText}
                 {" "}· <strong class="warn">STOLEN: {ad.stolenText}</strong>
               {/if}
-              {#if ad.encumbranceCount > 0}
+              {#each { length: ad.encumbranceCount }, i}
+                {@const releaseCmd = formatAssetReleaseCommand(ad.id, i + 1)}
                 <button
                   type="button"
                   class="sellbtn sm"
-                  class:armed={twice.armed(formatAssetReleaseCommand(ad.id, 1))}
-                  onclick={() => sendTwice(formatAssetReleaseCommand(ad.id, 1))}
+                  class:armed={twice.armed(releaseCmd)}
+                  onclick={() => sendTwice(releaseCmd)}
                 >
-                  {twice.armed(formatAssetReleaseCommand(ad.id, 1)) ? "Confirm Release #1" : "Release Claim #1"}
+                  {twice.armed(releaseCmd) ? `Confirm Release #${i + 1}` : `Release Claim #${i + 1}`}
                 </button>
-              {/if}
+              {/each}
             </div>
           {/if}
 

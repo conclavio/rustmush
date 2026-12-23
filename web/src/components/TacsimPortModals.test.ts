@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { tick } from "svelte";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { fromStore, writable } from "svelte/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -97,6 +98,148 @@ function fileEachOrder(app: GameApp): void {
 
 afterEach(() => {
   featureSwitches.tradeLoops = false;
+});
+
+/** The buttons and lists of the trade desks (review 53a, unit T-2). */
+describe("TacsimPortModals desk buttons and lists", () => {
+  async function trade(tab: string, set: (tacsim: GameApp["tacsim"]) => void = () => {}) {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "trade");
+    set(app.tacsim);
+    render(TacsimPortModals, { props: { app, onCmd } });
+    if (tab) await fireEvent.click(screen.getByRole("button", { name: tab }));
+    onCmd.mockClear();
+    return { app, onCmd };
+  }
+  const press = (name: string | RegExp, box: ReturnType<typeof within> | typeof screen = screen) =>
+    fireEvent.click(box.getByRole("button", { name }));
+
+  it("says how many commands were left when the dialog closes in a run (B-229)", async () => {
+    const { app } = await trade("");
+    app.tacsim.batchDispatcher.enqueue(["+market/withdraw 1", "+market/withdraw 2", "+market/withdraw 3"], () => {});
+    app.tacsim.activeModal = null;
+    await tick();
+    expect(app.tacsim.logStoppedBatch).toHaveBeenCalledWith("The window closed.", 2);
+  });
+
+  it("dry-runs an authored route by its id, and departs only from a dry run (B-242)", async () => {
+    const { onCmd } = await trade("Works & Yard", (t) => (t.journeyWorkshopLines = ["No carrier journeys."]));
+    const desk = within(screen.getByLabelText("carrier journey planner controls"));
+    await fireEvent.input(desk.getByPlaceholderText("Carrier (#id or name)"), { target: { value: "#77" } });
+    await fireEvent.input(desk.getByPlaceholderText(/^Route id/), { target: { value: "ceres_stickney" } });
+    await press("Dry-Run Plan", desk);
+    expect(onCmd.mock.calls).toEqual([["@journey/plan #77=ceres_stickney"]]);
+    expect(desk.queryByRole("button", { name: /Depart/ })).toBeNull();
+  });
+
+  it("asks for the history of one flight (B-245)", async () => {
+    const { onCmd } = await trade("Jobs & Crew", (t) => {
+      t.sortieBoardLines = [
+        "Open operation 12:4:3; accepted draft revision 2.\nSlot 1: unit #201 — last confirmed field; history: +sortie/history #201:1.",
+      ];
+    });
+    await press("History", within(screen.getByLabelText("sortie roster slots")));
+    expect(onCmd.mock.calls).toEqual([["+sortie/history #201:1"]]);
+  });
+
+  it("shows under a treasury list how many rows are left out (B-246)", () => {
+    const app = makeApp(new QuestsStore(), "coop");
+    app.tacsim.treasuryDeskLines = ["#1 Ops cr = 9.00cr [Active]", "(3 more)", "Approval required: request #9. Nothing has moved."];
+    render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    expect(screen.getByLabelText("visible treasury accounts").textContent).toContain("3 more not shown.");
+    expect(screen.getByText("Approval required: request #9. Nothing has moved.")).toBeTruthy();
+  });
+
+  it("reads the plan again after a skip (B-250)", async () => {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "sailing");
+    app.tacsim.sailingOrderLines = ["Sailing plan for Starling (rev 3, active):\n1. depart stickney — next"];
+    render(TacsimPortModals, { props: { app, onCmd } });
+    onCmd.mockClear();
+    await press("Skip");
+    expect(onCmd.mock.calls).toEqual([["+ship/order skip 1"], ["+ship/orders"]]);
+  });
+
+  it("hides a desk with data until the next answer (B-263)", async () => {
+    const { app } = await trade("Works & Yard", (t) => (t.journeyWorkshopLines = ["No carrier journeys."]));
+    const desk = () => screen.queryByLabelText("carrier journeys and mind workshop desk");
+    await press("Hide", within(desk()!));
+    expect(desk()).toBeNull();
+    // The desk's own data stays for the cards that read it.
+    expect(app.tacsim.journeyWorkshopLines).toHaveLength(1);
+  });
+
+  it("asks every board question of the chosen port (B-265)", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1, active: [], available: [],
+      completed: GUIDED_TOUR_KEYS.map((k, i) => ({ key: k, title: `Step ${i + 1}` })),
+    });
+    const onCmd = vi.fn();
+    render(TacsimPortModals, { props: { app: makeApp(quests, "trade"), onCmd } });
+    await press("24-Week History");
+    await fireEvent.change(screen.getByLabelText("public depth venue"), { target: { value: "stickney" } });
+    onCmd.mockClear();
+    await press("24-Week History");
+    expect(onCmd.mock.calls).toEqual([["+market/history tacsim:volatiles market=stickney"]]);
+    await press("Jobs & Crew");
+    await fireEvent.change(screen.getByLabelText("job board venue"), { target: { value: "luna" } });
+    onCmd.mockClear();
+    await press("Haulage Contracts");
+    await press("Survey Commissions");
+    expect(onCmd.mock.calls).toEqual([["+market/jobs haul market=luna"], ["+market/jobs survey market=luna"]]);
+  });
+
+  it("takes a stacked escort in the player's own hull, on the second press (B-261)", async () => {
+    const { app, onCmd } = await trade("Works & Yard", (t) => {
+      t.jobBoardLines = [
+                "Escort: escort Slack Water to Stickney Yards. Pays 900.00cr.",
+        "  3 IC days; posted by Capt. Take it: +escort/accept 402 with=<hull>",
+      ];
+    });
+    await press("Smelt & Route Advisor");
+    await press("Accept Escort");
+    expect(onCmd).not.toHaveBeenCalled();
+    await press("Confirm Accept Escort");
+    expect(onCmd.mock.calls).toEqual([["+escort/accept 402 with=#99 go"]]);
+    expect(app.tacsim.activeHullRef).toBe("#99");
+  });
+
+  it("previews a salvage claim, and files it on the second press (B-262)", async () => {
+    const { onCmd } = await trade("Works & Yard", (t) => {
+      t.salvageDeskLines = ["#901 the Prospector Alpha — recovered at Kerwan, in the Phoenix's bay; unfiled; salvor."];
+    });
+    await press("Smelt & Route Advisor");
+    await press("File Claim");
+    await press("Confirm File Claim");
+    expect(onCmd.mock.calls).toEqual([["+salvage/claim #901"], ["+salvage/claim #901 go"]]);
+  });
+
+  it("collects the goods of an order that was canceled or failed (B-268)", async () => {
+    const { onCmd } = await trade("Works & Yard", (t) => {
+      t.industryOrderLines = ["The works here: 3 slots, 1 free.", "  Order 5: smelt_metals x2, cancelled.", "  Order 6: smelt_metals x1, failed."];
+    });
+    for (const button of screen.getAllByRole("button", { name: "Collect Returned Goods" })) await fireEvent.click(button);
+    expect(onCmd.mock.calls).toEqual([["+works/collect 5"], ["+works/collect 6"]]);
+  });
+
+  it("releases each claim on an asset, and attests the condition that the player names (B-270)", async () => {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "coop");
+    app.tacsim.fleetCustodyLines = ["asset #77 — title #42 [Active]", "  encumbrances: 2"];
+    app.tacsim.treasuryDeskLines = ['#14 "Tow" — active (2 parties)'];
+    render(TacsimPortModals, { props: { app, onCmd } });
+    onCmd.mockClear();
+    await press("Release Claim #2");
+    await press("Confirm Release #2");
+    expect(onCmd.mock.calls).toEqual([["@asset/release #77=2"]]);
+    const attest = () => screen.getByRole("button", { name: /Attest/ }) as HTMLButtonElement;
+    expect(attest().disabled).toBe(true);
+    await fireEvent.input(screen.getByLabelText("contract attest condition index"), { target: { value: "0" } });
+    await fireEvent.click(attest());
+    await fireEvent.click(attest());
+    expect(onCmd).toHaveBeenLastCalledWith("@contract/attest #14=0");
+  });
 });
 
 describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", () => {

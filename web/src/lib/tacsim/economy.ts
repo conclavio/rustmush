@@ -1196,6 +1196,8 @@ const JOB_LINE_RE =
 const JOB_TAKE_RE = /^\s*(.+?);\s*posted by\s+(.+?)\.\s*Take it:\s*(\+\S+(?:\s+.*)?|page\s+\S.*)$/i;
 /** The start of a page. A button puts it in the input line, for the player to finish. */
 export const isPageTo = (command: string): boolean => /^page\s/i.test(command);
+/** Whether a job's command binds the player: it commits, or it hires. The others only ask or board. */
+export const bindsPlayer = (command: string): boolean => /\sgo$|^\+sortie\/hire\s/i.test(command);
 const CREW_HEADER_RE = /^\s*([^:()\r\n]{2,60}?)\s+\(#(\d+)\):\s*(.+)$/;
 const CREW_HIRE_CMD_RE = /^\s*Accept:\s*(\+sortie\/hire\s+#\d+)\s*$/i;
 const CREW_BOARD_CMD_RE = /^\s*Board:\s*(\+sortie\/board\s+#\d+)\s*$/i;
@@ -2688,6 +2690,8 @@ const SAILING_STRUCK_RE = /^Order\s+(\d+)\s+is\s+struck\s+from\s+the\s+sailing\s
 // Review B-19: match real server strings from `crates/tacsim/src/port/orders.rs:791, 825, 831, 833`.
 const SAILING_CLEARED_RE =
   /^(?:The\s+sailing\s+plan\s+is\s+cleared|Sailing\s+plan\s+cleared|No\s+sailing\s+plan\s+is\s+filed\s+for|The\s+.+?\s+has\s+no\s+sailing\s+plan|No\s+sailing\s+orders)/i;
+/** `CLEARED_INFLIGHT` in `crates/tacsim/src/port/orders.rs`. */
+const SAILING_CLEARED_INFLIGHT_RE = / Order (\d+), being carried out, stays\.$/;
 const SAILING_RESUMED_RE =
   /^The\s+sailing\s+plan\s+(?:is\s+resumed|runs\s+again\b)/i;
 
@@ -2703,16 +2707,22 @@ export function foldSailingOrderLines(
   const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (sublines.length === 0) return null;
 
-  if (sublines.some((l) => SAILING_CLEARED_RE.test(l))) {
-    return [];
+  const rowOf = (id: string) => new RegExp(`^(?:Order\\s+)?${id}(?:[.:]\\s+|\\s+filed:)`, "i");
+  const clearedLine = sublines.find((l) => SAILING_CLEARED_RE.test(l));
+  if (clearedLine) {
+    const inflight = SAILING_CLEARED_INFLIGHT_RE.exec(clearedLine)?.[1];
+    if (!inflight) return [];
+    const stays = rowOf(inflight);
+    return current
+      .flatMap((block) => block.split(/\r?\n/))
+      .filter((l) => SAILING_HEADER_RE.test(l.trim()) || stays.test(l.trim()));
   }
 
   const struckLine = sublines.find((l) => SAILING_STRUCK_RE.test(l));
   if (struckLine) {
     const m = SAILING_STRUCK_RE.exec(struckLine);
     if (m && m[1]) {
-      const struckId = m[1];
-      const dropRow = new RegExp(`^(?:Order\\s+)?${struckId}(?:[.:]\\s+|\\s+filed:)`, "i");
+      const dropRow = rowOf(m[1]);
       return current.filter((block) =>
         !block.split(/\r?\n/).some((l) => dropRow.test(l.trim())),
       );
@@ -3095,6 +3105,11 @@ export interface ParsedActiveRoster {
 
 const CREW_CONTRACT_HEAD_RE =
   /^Crew\s+contract\s+[—-]\s+NPC\s+#(\d+);\s*employer\s+#(\d+);\s*(.+?)\.?$/i;
+/**
+ * A hire that ended (`crates/tacsim/src/detachment/crew/discharge.rs`): `STANDING_DEBT` names the crew member by
+ * number, and `RETURNED`, the answer to a discharge, by name.
+ */
+const CREW_CONTRACT_ENDED_RE = /^(?:No crew contract with #(\d+) stands;|The contract is ended\. )/;
 const CREW_WAGE_LINE_RE = /^(?:Wage:\s*.+|No\s+wage\s+is\s+charged:.+)$/i;
 const PASSAGE_ROW_RE =
   /^([^:\r\n]{2,64}):\s*(fare\s+reserved;\s*ready\s+to\s+board|awaiting\s+fare\s+reservation|aboard|arrived\s+and\s+paid|arrived;\s*payment\s+settling|canceled[^.]*)\.\s*Passage\s+to\s+(.+?)\s+aboard\s+([^;]+);\s*agreed\s+fare\s+(.+?)\.?$/i;
@@ -3102,10 +3117,12 @@ const NO_PASSAGE_RE = /^You\s+have\s+no\s+passage\s+agreement/i;
 
 /**
  * Wave F: Rolling line accumulator for `+sortie/contract` & `+passage` active roster updates.
+ * `discharged`: the number of the crew member that the player discharged last.
  */
 export function foldActiveRosterLines(
   current: readonly string[],
   rawLine: string,
+  discharged = "",
 ): string[] | null {
   const trimmed = rawLine.trim();
   if (!trimmed) return null;
@@ -3117,6 +3134,19 @@ export function foldActiveRosterLines(
       (block) => !block.split(/\r?\n/).some((l) => PASSAGE_ROW_RE.test(l.trim()) || NO_PASSAGE_RE.test(l.trim())),
     );
     return [...crewOnly, "You have no passage agreement."];
+  }
+
+  const over = CREW_CONTRACT_ENDED_RE.exec(trimmed);
+  if (over) {
+    const ended = over[1] ?? discharged;
+    let theirs = false;
+    return current
+      .flatMap((block) => block.split(/\r?\n/))
+      .filter((l) => {
+        const head = CREW_CONTRACT_HEAD_RE.exec(l.trim());
+        if (head || !CREW_WAGE_LINE_RE.test(l.trim())) theirs = head?.[1] === ended;
+        return !theirs;
+      });
   }
 
   const relevant = sublines.some(
@@ -3254,6 +3284,12 @@ export function foldActiveContractsLines(
   const dropKind = (re: RegExp) =>
     current.filter((blk) => !blk.split(/\r?\n/).some((l) => re.test(l.trim())));
 
+  // The server's reply is one block, and only one of its rows ends.
+  const dropRow = (re: RegExp, id: string) =>
+    current
+      .map((blk) => blk.split(/\r?\n/).filter((l) => re.exec(l.trim())?.[1] !== id).join("\n"))
+      .filter((blk) => blk.length > 0);
+
   if (sublines.some((l) => /^You have no hauls\.?$/i.test(l))) {
     return [...dropKind(HAUL_ROW_RE), "You have no hauls."];
   }
@@ -3269,13 +3305,11 @@ export function foldActiveContractsLines(
     trimmed,
   );
   if (haulDone && (haulDone[1] || haulDone[2])) {
-    const id = (haulDone[1] || haulDone[2])!;
-    return current.filter((blk) => !blk.includes(id));
+    return dropRow(HAUL_ROW_RE, (haulDone[1] || haulDone[2])!);
   }
   const escortDone = /^Escort\s+([A-Za-z0-9_#-]+)\s+is\s+withdrawn/i.exec(trimmed);
   if (escortDone && escortDone[1]) {
-    const id = escortDone[1];
-    return current.filter((blk) => !blk.includes(id));
+    return dropRow(ESCORT_ROW_RE, escortDone[1]);
   }
 
   if (sublines.some((l) => /^Your hauls, posted and taken:?$/i.test(l))) {
@@ -3921,6 +3955,9 @@ export function parseMarketDirectoryLines(lines: readonly string[]): ParsedMarke
   };
 }
 
+/** More than the longest reply has, since a row without its header is not the player's own. */
+const PERSONAL_MARKET_LINES = 512;
+
 /**
  * Wave G: Rolling accumulator for `+market/mine` & `+market/orders` replies.
  */
@@ -3973,9 +4010,7 @@ export function foldPersonalMarketLines(
     return [...ordersOnly, trimmed];
   }
   if (sublines.some((l) => /^Listed as\s+.+:$/i.test(l))) {
-    const next = [...current, trimmed];
-    if (next.length > 48) next.splice(0, next.length - 48);
-    return next;
+    return [...current, trimmed].slice(-PERSONAL_MARKET_LINES);
   }
 
   // Review B-20: Accept listing rows ONLY while inside an active `"Your listings:"` or
@@ -4006,9 +4041,7 @@ export function foldPersonalMarketLines(
     );
   if (!isCountOrQuote && !isListingRow) return null;
 
-  const next = [...current, trimmed];
-  if (next.length > 48) next.splice(0, next.length - 48);
-  return next;
+  return [...current, trimmed].slice(-PERSONAL_MARKET_LINES);
 }
 
 /**
@@ -6745,6 +6778,8 @@ const BATCH_QUEUED_RE = /^queued\.?$/i;
 const BATCH_DONE_RE = /^done\.?$/i;
 /** `BID_WITHDRAWN` in `crates/mush-market/src/seller.rs`. A withdrawn bid stages nothing, so no "Queued." follows. */
 const BATCH_BID_WITHDRAWN_RE = /^Withdrew bid #\d+;/;
+/** `collect` in `crates/tacsim/src/port/works.rs`: the order is done, and it stages nothing, so no "Queued." follows. */
+const WORKS_ESCROW_EMPTY_RE = /^Order \d+ is closed; its escrow was empty\.$/;
 const BATCH_REFUSAL_RE =
   /(?:your earlier action is still committing|too many commands|doing that too fast|too many actions are committing|still settling|insufficient|not enough|no room|cannot\b|refused|usage:|no such\b|that order\b|that hold\b|you have no\b|is already\b|not docked|expired\b|closed\b|not found\b|not allowed\b|permission denied|error:|could not\b|failed\b)/i;
 const BATCH_NOISE_RE = /^(?:>\s|\S+\s+(?:says|whispers|pages),|\S+\s+(?:arrives|leaves)\b)/i;
@@ -6825,6 +6860,7 @@ export class SequentialBatchDispatcher {
     if (!trimmed) return "ignored";
     if (!isError && BATCH_NOISE_RE.test(trimmed)) return "ignored";
 
+    if (WORKS_ESCROW_EMPTY_RE.test(trimmed)) return this.#finishCurrentAndAdvance();
     if (isError || isBatchServerRefusalLine(trimmed)) {
       return this.#abort(trimmed);
     }
@@ -6857,15 +6893,17 @@ export class SequentialBatchDispatcher {
     return this.#finishCurrentAndAdvance() === "advanced";
   }
 
-  clear(): void {
+  /** Drops the run, and gives the number of commands that were not sent. */
+  clear(): number {
     this.#clearWatchdog();
-    this.#queue.length = 0;
+    const dropped = this.#queue.splice(0).length;
     this.#inFlight = false;
     this.#currentCmd = "";
     this.#currentIsAuthoritative = false;
     this.#seenQueued = false;
     this.#onCompleteQueue.length = 0;
     this.#onAbortFn = null;
+    return dropped;
   }
 
   #finishCurrentAndAdvance(): "advanced" | "completed" {
@@ -7400,15 +7438,11 @@ export function formatSurfaceMindLaunchCommand(
   mindRef: string,
   orgName: string,
   confirm: boolean,
-): string {
+): string | null {
   const n = normalizeRigSlot(rigSlot);
-  const parts: string[] = [`+tv/${n} launch`];
-  const cleanMind = mindRef.trim().replace(/\s+/g, "");
-  if (cleanMind) parts.push(`mind=${cleanMind}`);
-  const cleanOrg = orgName.trim().replace(/\s+/g, "");
-  if (cleanOrg) parts.push(`org=${cleanOrg}`);
-  if (confirm) parts.push("go");
-  return parts.join(" ");
+  // The organization holds the license of the mind, so without a mind the server takes none.
+  if (!mindRef.trim()) return `+tv/${n} launch${confirm ? " go" : ""}`;
+  return formatTvLaunchMindCommand(n, mindRef, orgName, confirm);
 }
 
 /** Wave OB: `+tv/<n> posture [return|guard|hold]` — unattended rig autonomy posture. */
@@ -7619,12 +7653,9 @@ export function formatContractActionCommand(
   if (action === "agree_settle") return `@contract/agree #${id}=settle`;
   if (action === "agree_refund") return `@contract/agree #${id}=refund`;
   if (action === "attest") {
-    const idx =
-      typeof conditionIndex === "number" && Number.isFinite(conditionIndex)
-        ? Math.trunc(conditionIndex)
-        : 0;
-    if (idx <= 0) return null;
-    return `@contract/attest #${id}=${idx}`;
+    // `@contract/show` numbers the conditions from 0.
+    if (typeof conditionIndex !== "number" || !Number.isFinite(conditionIndex) || conditionIndex < 0) return null;
+    return `@contract/attest #${id}=${Math.trunc(conditionIndex)}`;
   }
   return `@contract/${action} #${id}`;
 }
@@ -7707,6 +7738,8 @@ export interface ParsedTreasuryGovernanceDesk {
   holds: ParsedTreasuryHoldRow[];
   obligations: ParsedTreasuryObligationRow[];
   contracts: ParsedTreasuryContractRow[];
+  /** How many rows of a list the server left out. */
+  notShown: Partial<Record<"accounts" | "approvals" | "holds" | "obligations" | "contracts", number>>;
   statusNotices: string[];
   latestNotice: string | null;
   hasData: boolean;
@@ -7723,7 +7756,9 @@ const TREASURY_OBLIGATION_ROW_RE =
 const TREASURY_CONTRACT_ROW_RE =
   /^#(\d+)\s+"([^"]+)"\s+[—-]\s+(.+?)(?:\s+\((\d+)\s+part(?:y|ies)\))?$/i;
 const TREASURY_EMPTY_OR_NOTICE_RE =
-  /^(?:No accounts\.|No approval requests await you\.|No holds\.|No obligations\.|No contracts\.|Account #\d+|Approval #\d+|Request #\d+|Hold #\d+|Obligation #\d+|Contract #\d+|Paid\b|Transferred\b|Released\b|Captured\b|\(store \[ECONOMY FROZEN\]\)|\.\.\.\s+and\s+\d+\s+more\.)/i;
+  /^(?:No accounts\.|No approval requests await you\.|No holds\.|No obligations\.|No contracts\.|Account #\d+|Approval #\d+|Request #\d+|Hold #\d+|Obligation #\d+|Contract #\d+|Approval required: request #\d+|Approved request #\d+|Denied request #\d+|Paid\b|Transferred\b|Released\b|Captured\b|\(store \[ECONOMY FROZEN\]\))/i;
+/** The end of a list that was cut (`emit_list` in `crates/mush-economy/src/commands.rs`). It names no list. */
+const TREASURY_CUT_RE = /^\((\d+) more\)$/;
 
 export function isTreasuryGovernanceLine(rawLine: string): boolean {
   const s = (rawLine ?? "").trim();
@@ -7734,6 +7769,7 @@ export function isTreasuryGovernanceLine(rawLine: string): boolean {
     TREASURY_HOLD_ROW_RE.test(s) ||
     TREASURY_OBLIGATION_ROW_RE.test(s) ||
     TREASURY_CONTRACT_ROW_RE.test(s) ||
+    TREASURY_CUT_RE.test(s) ||
     TREASURY_EMPTY_OR_NOTICE_RE.test(s)
   );
 }
@@ -7750,10 +7786,19 @@ export function parseTreasuryGovernanceLines(
   const obligationsById = new Map<string, ParsedTreasuryObligationRow>();
   const contractsById = new Map<string, ParsedTreasuryContractRow>();
   const statusNotices: string[] = [];
+  const notShown: ParsedTreasuryGovernanceDesk["notShown"] = {};
+  let list: keyof typeof notShown | null = null;
 
   for (const raw of lines) {
     const s = (raw ?? "").trim();
     if (!s) continue;
+
+    const cut = TREASURY_CUT_RE.exec(s);
+    if (cut) {
+      if (list) notShown[list] = Number(cut[1]);
+      list = null;
+      continue;
+    }
 
     if (/^No accounts\.$/i.test(s)) {
       accountsById.clear();
@@ -7783,6 +7828,7 @@ export function parseTreasuryGovernanceLines(
 
     const mAcct = s.match(TREASURY_ACCOUNT_ROW_RE);
     if (mAcct) {
+      list = "accounts";
       const id = mAcct[1]!;
       accountsById.set(id, {
         id,
@@ -7800,6 +7846,7 @@ export function parseTreasuryGovernanceLines(
 
     const mAppr = s.match(TREASURY_APPROVAL_ROW_RE);
     if (mAppr) {
+      list = "approvals";
       const id = mAppr[1]!;
       const isYours = /\(yours\)/i.test(s);
       const alreadyApproved = /\[approved\]/i.test(s);
@@ -7819,6 +7866,7 @@ export function parseTreasuryGovernanceLines(
 
     const mHold = s.match(TREASURY_HOLD_ROW_RE);
     if (mHold) {
+      list = "holds";
       const id = mHold[1]!;
       const status = mHold[4]!.trim().toLowerCase();
       holdsById.set(id, {
@@ -7835,6 +7883,7 @@ export function parseTreasuryGovernanceLines(
 
     const mObl = s.match(TREASURY_OBLIGATION_ROW_RE);
     if (mObl) {
+      list = "obligations";
       const id = mObl[1]!;
       const status = mObl[5]!.trim();
       obligationsById.set(id, {
@@ -7854,6 +7903,7 @@ export function parseTreasuryGovernanceLines(
 
     const mCon = s.match(TREASURY_CONTRACT_ROW_RE);
     if (mCon) {
+      list = "contracts";
       const id = mCon[1]!;
       const partyCount = mCon[4] ? Number.parseInt(mCon[4], 10) : null;
       contractsById.set(id, {
@@ -7897,6 +7947,7 @@ export function parseTreasuryGovernanceLines(
     holds,
     obligations,
     contracts,
+    notShown,
     statusNotices: statusNotices.slice(-6),
     latestNotice,
     hasData,
@@ -11215,10 +11266,6 @@ export function formatSortieInvitationsCommand(): string {
   return "+sortie/invitations";
 }
 
-export function formatSortieHistoryCommand(): string {
-  return "+sortie/history";
-}
-
 export function formatSortiePlanInspectCommand(draftRef: string): string | null {
   const m = (draftRef ?? "").trim().match(SORTIE_DRAFT_REF_RE);
   if (!m) return null;
@@ -11854,6 +11901,7 @@ export function formatJourneyShowCommand(carrier: string): string | null {
   return `@journey/show ${clean}`;
 }
 
+/** An authored route goes by its id alone; the server takes a place list only from staff, for a route of their own. */
 export function formatJourneyPlanCommand(
   carrier: string,
   routeId: string,
@@ -11862,20 +11910,8 @@ export function formatJourneyPlanCommand(
   const c = cleanSingleLineToken(carrier, 64);
   const r = cleanSingleLineToken(routeId, 64);
   const l = cleanSingleLineToken(legsSpec, 160);
-  if (!c || !r || !l || /[=]/.test(c) || /\s/.test(r)) return null;
-  return `@journey/plan ${c}=${r} ${l}`;
-}
-
-export function formatJourneyDepartCommand(
-  carrier: string,
-  routeId: string,
-  legsSpec: string,
-): string | null {
-  const c = cleanSingleLineToken(carrier, 64);
-  const r = cleanSingleLineToken(routeId, 64);
-  const l = cleanSingleLineToken(legsSpec, 160);
-  if (!c || !r || !l || /[=]/.test(c) || /\s/.test(r)) return null;
-  return `@journey/depart ${c}=${r} ${l}`;
+  if (!c || !r || /[=]/.test(c) || /\s/.test(r)) return null;
+  return `@journey/plan ${c}=${r} ${l}`.trimEnd();
 }
 
 export function formatMindListCommand(): string {
@@ -12069,6 +12105,7 @@ const MIND_INFO_RE =
   /^([^:\r\n]+?):\s+(\d+)\s+bytes;\s+class\s+([^;]+);\s+edit\s+(\d+);\s+revision\s+([^;]+);\s+(\d+)\s+named versions\.$/i;
 /** The answer to a save. It names no draft. */
 export const MIND_SAVED_RE = /^Saved revision \d+ \([0-9a-f]+\)$/i;
+export const MIND_JOB_QUEUED_RE = /^Authoring job \d+ queued\.$/;
 const MIND_CHECK_REPORT_RE =
   /^(\S+)\s+(armed|unarmed):\s+ops\s+(\d+);\s+fees\s+(\d+);\s+(\d+)\s+intents;\s+fault\s+(.+?)\.?$/i;
 const MIND_RESERVE_FILE_RE =
@@ -12322,6 +12359,13 @@ export function parseJourneyAndMindWorkshopLines(
       continue;
     }
 
+    // A new job: the reports are of the one before it.
+    if (MIND_JOB_QUEUED_RE.test(s)) {
+      checkReports.length = 0;
+      latestNotice = s;
+      continue;
+    }
+
     const mResFile = s.match(MIND_RESERVE_FILE_RE);
     if (mResFile) {
       pendingReserveFileCommand = mResFile[1]!.trim();
@@ -12352,7 +12396,8 @@ export function parseJourneyAndMindWorkshopLines(
       const id = mRun[1]!;
       const status = mRun[2]!;
       const isComplete = /^complete$/i.test(status);
-      const isTerminal = /^(?:complete|failed|canceled|cancelled)$/i.test(status);
+      // `terminal` in `crates/tacsim/src/minds/bulk/model.rs`; a run that is being canceled takes no second cancel.
+      const canCancel = !/^(?:complete|failed|cancelled|interrupted|cancelrequested)$/i.test(status);
       runMap.set(id, {
         id,
         status,
@@ -12361,7 +12406,7 @@ export function parseJourneyAndMindWorkshopLines(
         isDetailed: Boolean(mRun[4]),
         provingCommand: `@mind/proving ${id}`,
         reportCommand: isComplete ? `@mind/report ${id}` : null,
-        cancelCommand: isTerminal ? null : `@mind/cancel ${id}`,
+        cancelCommand: canCancel ? `@mind/cancel ${id}` : null,
         forgetCommand: `@mind/forget ${id}`,
       });
       continue;
@@ -13170,6 +13215,7 @@ const DESK_LISTS: readonly { desk: string; command: string; rows: readonly RegEx
   { desk: "treasuryDesk", command: "@hold/list", rows: [TREASURY_HOLD_ROW_RE, /^No holds\.$/i] },
   { desk: "treasuryDesk", command: "@obligation/list", rows: [TREASURY_OBLIGATION_ROW_RE, /^No obligations\.$/i] },
   { desk: "treasuryDesk", command: "@contract/list", rows: [TREASURY_CONTRACT_ROW_RE, /^No contracts\.$/i] },
+  { desk: "personalMarket", command: "+market/orders", rows: [OPEN_QUOTE_ROW_RE, /^You have no orders\.$/i] },
   { desk: "fleetCustody", command: "@asset/list", rows: [FLEET_ASSET_ROW_RE, /^No assets\.$/i], more: FLEET_ASSET_MORE_RE },
   { desk: "fleetCustody", command: "@vault/list", rows: [FLEET_VAULT_ROW_RE, /^No vaults\.$/i] },
   { desk: "fleetCustody", command: "@unitgrant/list", rows: [/^\{.*"grantee".*\}$/, /^No visible unit grants\.$/i], more: FLEET_GRANT_MORE_RE },
@@ -13211,9 +13257,12 @@ export function startDeskList(
     const cursor = sent.split(/\s+/).slice(1).at(-1);
     const isMore = (line: string): boolean => list.more?.test(line) ?? false;
     const nextPage = cursor !== undefined && lines.some((line) => isMore(line.trim()) && line.includes(cursor));
+    let kept = true;
     lines = lines.filter((line) => {
       const s = line.trim();
-      return !isMore(s) && (nextPage || !list.rows.some((row) => row.test(s)));
+      // The end of a cut list names no list, so it goes with the row before it.
+      if (!TREASURY_CUT_RE.test(s)) kept = !isMore(s) && (nextPage || !list.rows.some((row) => row.test(s)));
+      return kept;
     });
   }
   return lines;
@@ -22117,7 +22166,8 @@ export interface PolityCustomsDutyPlan {
 function parseWavePpLicenseState(raw: string | null | undefined): { valid: boolean | null; label: string } {
   const s = (raw ?? "").trim().toLowerCase();
   if (!s) return { valid: null, label: "Unverified" };
-  if (s === "active" || s.includes("in force")) return { valid: true, label: "Active" };
+  // `+license` of the works ends with the word: "Extraction license in <instrument>: Active."
+  if (/(?:^|: )active\.?$/.test(s) || s.includes("in force")) return { valid: true, label: "Active" };
   if (s === "grace" || s.includes("grace")) return { valid: true, label: "In Grace" };
   if (s === "suspended" || s.includes("suspend")) return { valid: false, label: "Suspended" };
   if (s === "lapsed" || s.includes("lapsed") || s.includes("expired")) return { valid: false, label: "Lapsed" };

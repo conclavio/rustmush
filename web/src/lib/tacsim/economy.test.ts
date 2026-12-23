@@ -127,7 +127,6 @@ import {
   formatSortieActiveCommand,
   formatSortieDeactivateCommand,
   formatSortieDiscardDraftCommand,
-  formatSortieHistoryCommand,
   formatSortieInvitationsCommand,
   formatSortieOperationCommand,
   formatSortiePlanInspectCommand,
@@ -142,7 +141,6 @@ import {
   formatStationsListCommand,
   parseSortiePlanningAndStationLines,
   foldJourneyAndMindWorkshopLines,
-  formatJourneyDepartCommand,
   formatJourneyListCommand,
   formatJourneyPlanCommand,
   formatJourneyShowCommand,
@@ -376,6 +374,7 @@ import {
   parseSailingPlanLines,
   parseSalvageDeskLines,
   parseSortieBoardLines,
+  bindsPlayer,
   resolveJobCommandWithHull,
   SIM_UNIT_CHASSIS,
   SIMULATOR_CHASSIS_IDS,
@@ -1147,6 +1146,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "+escort/accept 42 with=#99",
     );
     expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", null)).toBeNull();
+    // What binds the player asks again (Q-53-7).
+    expect(["+haul/accept 42 go", "+sortie/hire #802"].map(bindsPlayer)).toEqual([true, true]);
+    expect(["+passage/offer Leila", "+sortie/board #802", "page Mara="].map(bindsPlayer)).toEqual([false, false, false]);
     expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>")).toBeNull();
 
     // B-18: Real fine in grace line with `(about N real hours)` (`tacsim/src/port/record.rs:350`)
@@ -1987,11 +1989,15 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatSurfaceRoutePlanCommand(1, ["C-NW"], "auto", true)).toBe("");
     expect(formatSurfacePlanShowCommand(3)).toBe("+tv/3 plan show");
     expect(formatSurfaceMindLaunchCommand(1, "filed:kestrel_1", "house_kestrel", true)).toBe(
-      "+tv/1 launch mind=filed:kestrel_1 org=house_kestrel go",
+      "+tv/1/launch mind=filed:kestrel_1 org=house_kestrel go",
     );
     expect(formatSurfaceMindLaunchCommand(1, "draft:prospector_v2", "", false)).toBe(
-      "+tv/1 launch mind=draft:prospector_v2",
+      "+tv/1/launch mind=draft:prospector_v2",
     );
+    // The server takes no organization without a mind, and a name with a space is two words to it (53a B-247).
+    expect(formatSurfaceMindLaunchCommand(1, " ", "house_kestrel", true)).toBe("+tv/1 launch go");
+    expect(formatSurfaceMindLaunchCommand(1, "draft:my scout", "", true)).toBeNull();
+    expect(formatSurfaceMindLaunchCommand(1, "draft:scout", "house kestrel", true)).toBeNull();
     expect(formatSurfacePostureCommand(2, "guard")).toBe("+tv/2 posture guard");
     expect(formatSurfacePostureCommand(2, "")).toBe("+tv/2 posture");
     expect(formatSurfacePermissionsCommand(1, true)).toBe("+tv/1/permissions go");
@@ -2696,7 +2702,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave OM: formats +sortie/* planning/operation & +stations/@station/* commands and parses server replies", () => {
     expect(formatSortiePlansCommand()).toBe("+sortie/plans");
     expect(formatSortieInvitationsCommand()).toBe("+sortie/invitations");
-    expect(formatSortieHistoryCommand()).toBe("+sortie/history");
     expect(formatSortiePlanInspectCommand("42:1")).toBe("+sortie/plan 42:1");
     expect(formatSortieActiveCommand("42:1")).toBe("+sortie/active 42:1");
     expect(formatSortieWorkpointCommand("1:2", 120, 88, false)).toBe("+sortie/workpoint 1:2=120,88");
@@ -2764,12 +2769,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave ON: formats @journey/* & @mind/* workshop/proving/doctrine commands and parses server replies", () => {
     expect(formatJourneyListCommand()).toBe("@journey");
     expect(formatJourneyShowCommand("#77")).toBe("@journey/show #77");
-    expect(formatJourneyPlanCommand("#77", "ceres_stickney", "stickney:3600")).toBe(
-      "@journey/plan #77=ceres_stickney stickney:3600",
-    );
-    expect(formatJourneyDepartCommand("#77", "ceres_stickney", "stickney:3600")).toBe(
-      "@journey/depart #77=ceres_stickney stickney:3600",
-    );
+    // The server refuses a place list on an authored route (53a B-242).
+    expect(formatJourneyPlanCommand("#77", "ceres_stickney", " ")).toBe("@journey/plan #77=ceres_stickney");
+    expect(formatJourneyPlanCommand("#77", "staff_hop", "#91:3600")).toBe("@journey/plan #77=staff_hop #91:3600");
+    expect(formatJourneyPlanCommand("#77", "", "")).toBeNull();
     expect(formatMindListCommand()).toBe("@mind/list");
     expect(formatMindInfoCommand("scout")).toBe("@mind/info scout");
     expect(formatMindNewCommand("scout", "Standard")).toBe("@mind/new scout FROM Standard");
