@@ -47,7 +47,9 @@ use crate::definitions::content::{
 };
 use crate::definitions::goods::{GOODS_JSON, GoodsTable, goods_digest, goods_table};
 use crate::definitions::resources::ResourceTable;
-use crate::definitions::templates::{CAB_TEMPLATES_JSON, cab_templates_digest, parse_templates};
+use crate::definitions::templates::{
+    self, CAB_TEMPLATES_JSON, cab_templates_digest, parse_templates,
+};
 use crate::definitions::tools::{ToolDef, tool_digest};
 use crate::definitions::workshop::{
     WORKSHOP_TARIFF_JSON, WorkshopTariffDoc, workshop_tariff_digest,
@@ -2999,6 +3001,30 @@ fn resolve_sibling_bytes(tacsim_store: Option<&TacsimStore>, sibling_path: &str)
     shipped.map(|d| d.bytes.to_owned())
 }
 
+/// Give each design of the running game its cab from `table`, as the next build does with the file.
+fn check_templates_apply(
+    table: &BTreeMap<String, templates::CabTemplate>,
+    catalog: &Catalog,
+) -> Result<(), Vec<String>> {
+    let mut refusals = Vec::new();
+    for (design, stored) in &catalog.specs {
+        let mut spec = stored.clone();
+        // The cab that the running game's own table gave is not the design's.
+        if spec.logistics.as_ref().is_some_and(|l| l.derived_mass) {
+            spec.logistics = None;
+            spec.interior = None;
+        }
+        if let Err(err) = templates::apply(table, design, &mut spec) {
+            refusals.push(err.to_string());
+        }
+    }
+    if refusals.is_empty() {
+        Ok(())
+    } else {
+        Err(refusals)
+    }
+}
+
 fn not_compared(id: &str, pin: &str, sibling_path: &str) -> String {
     format!(
         "{id}: `{pin}` was not compared, because the server has no `{sibling_path}`: publish that file first"
@@ -3064,6 +3090,7 @@ fn validate_doctrine_manifest(
     // sibling `.rhai` and `.envelope.json` documents (matching `launch::content`).
     let store = ctx.w.module_state::<TacsimStore>();
     if let Some(stem) = repo_path.strip_suffix(".manifest.json") {
+        let is_house_recipe = repo_path.starts_with("minds/house/");
         let rhai_path = format!("{stem}.rhai");
         if let Some(rhai_bytes) = resolve_sibling_bytes(store, &rhai_path) {
             let actual_sha = mush_roll::source_digest(&rhai_bytes).to_hex();
@@ -3073,18 +3100,23 @@ fn validate_doctrine_manifest(
                      If the script is edited, publish it first"
                 ));
             }
-            if let Some(expected_len) = obj.get("source_bytes").and_then(Value::as_u64)
-                && expected_len != u64::try_from(rhai_bytes.len()).unwrap_or(u64::MAX)
-            {
-                return Err(format!(
-                    "{id}: `source_bytes` ({expected_len}) does not match sibling `{rhai_path}` ({} bytes)",
-                    rhai_bytes.len()
-                ));
+            let actual_len = u64::try_from(rhai_bytes.len()).unwrap_or(u64::MAX);
+            match obj.get("source_bytes").and_then(Value::as_u64) {
+                Some(expected_len) if expected_len != actual_len => {
+                    return Err(format!(
+                        "{id}: `source_bytes` ({expected_len}) does not match sibling `{rhai_path}` ({actual_len} bytes)"
+                    ));
+                }
+                None if is_house_recipe => {
+                    return Err(format!(
+                        "{id}: house launch recipe manifest requires `source_bytes`, which is {actual_len}"
+                    ));
+                }
+                _ => {}
             }
         } else {
             return Err(not_compared(id, "source_sha256", &rhai_path));
         }
-        let is_house_recipe = repo_path.starts_with("minds/house/");
         if is_house_recipe && obj.get("content_version").and_then(Value::as_u64) != Some(3) {
             return Err(format!(
                 "{id}: house launch recipe manifest requires `content_version: 3`"
@@ -3162,14 +3194,19 @@ fn try_validate_encounter_table(
                 ));
             }
             let rhai_path = format!("minds/{doctrine}.rhai");
-            if let Some(src) = resolve_sibling_bytes(store, &rhai_path) {
-                let bytes: [u8; 32] = Sha256::digest(src.as_bytes()).into();
-                let actual: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-                if sha != actual {
-                    return Err(format!(
-                        "{id}: `{actor}.doctrine_sha256` ({sha}) does not match `{rhai_path}` ({actual})"
-                    ));
-                }
+            let Some(src) = resolve_sibling_bytes(store, &rhai_path) else {
+                return Err(not_compared(
+                    id,
+                    &format!("{actor}.doctrine_sha256"),
+                    &rhai_path,
+                ));
+            };
+            let bytes: [u8; 32] = Sha256::digest(src.as_bytes()).into();
+            let actual: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            if sha != actual {
+                return Err(format!(
+                    "{id}: `{actor}.doctrine_sha256` ({sha}) does not match `{rhai_path}` ({actual})"
+                ));
             }
             Ok(())
         };
@@ -3332,7 +3369,10 @@ fn validate_document(
             });
         }
         if id == "industry/cab_templates.json" || repo_path == "industry/cab_templates.json" {
-            parse_templates(&encoded).map_err(|e| vec![e.to_string()])?;
+            let table = parse_templates(&encoded).map_err(|e| vec![e.to_string()])?;
+            if let Some(store) = ctx.w.module_state::<TacsimStore>() {
+                check_templates_apply(&table, store.definitions())?;
+            }
             let digest = cab_templates_digest(&encoded)
                 .map_err(|e| vec![e.to_string()])?
                 .to_hex();
@@ -6301,6 +6341,98 @@ mod tests {
             };
             check!(!refusals.is_empty());
 
+            Ok(())
+        })
+    }
+
+    /// 53a, B-438: the game refuses each of these files when it loads them, so Check refuses them too.
+    #[test]
+    fn check_refuses_the_cab_templates_that_the_catalog_refuses()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let id = "industry/cab_templates.json";
+            let shipped: Value = serde_json::from_str(CAB_TEMPLATES_JSON)?;
+            check_eq!(
+                validate_and_sign(ctx, id, shipped.clone(), true).err(),
+                None
+            );
+            for (design, reason) in [
+                (
+                    "tacsim.unit.biped_mk1",
+                    "is not of the armour_cab template's class",
+                ),
+                (
+                    "tacsim.unit.dray",
+                    "authors its own logistics or interior and is named by the armour_cab template",
+                ),
+            ] {
+                let mut table = shipped.clone();
+                table["templates"]["walker_cab"]["applies"] = json!([]);
+                table["templates"]["armour_cab"]["applies"] = json!([design]);
+                let refusals = validate_and_sign(ctx, id, table, true)
+                    .err()
+                    .ok_or_else(|| format!("a cab for {design} passed"))?;
+                check!(
+                    refusals.len() == 1
+                        && refusals[0].contains(design)
+                        && refusals[0].contains(reason),
+                    "{refusals:?}"
+                );
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn check_refuses_a_house_manifest_without_the_length_of_its_script()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let id = "minds/house/safe_conduct.manifest.json";
+            let mut manifest: Value = serde_json::from_str(include_str!(
+                "../content/minds/house/safe_conduct.manifest.json"
+            ))?;
+            check_eq!(
+                validate_and_sign(ctx, id, manifest.clone(), true).err(),
+                None
+            );
+            manifest
+                .as_object_mut()
+                .and_then(|fields| fields.remove("source_bytes"))
+                .ok_or("a length")?;
+            let refusals = validate_and_sign(ctx, id, manifest, true)
+                .err()
+                .ok_or("a manifest without `source_bytes` passed")?;
+            check!(
+                refusals
+                    .iter()
+                    .any(|line| line.contains("requires `source_bytes`")),
+                "{refusals:?}"
+            );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn check_refuses_a_picket_doctrine_whose_script_is_not_there()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let id = "space/picket_cast.json";
+            let shipped: Value =
+                serde_json::from_str(include_str!("../content/space/picket_cast.json"))?;
+            for actor in ["corvette", "drone"] {
+                let mut cast = shipped.clone();
+                cast[actor]["doctrine"] = json!("no_such_doctrine");
+                let refusals = validate_and_sign(ctx, id, cast, true)
+                    .err()
+                    .ok_or_else(|| format!("{actor}: a digest of no script passed"))?;
+                check!(
+                    refusals.iter().any(|line| {
+                        line.contains(&format!("`{actor}.doctrine_sha256` was not compared"))
+                            && line.contains("minds/no_such_doctrine.rhai")
+                    }),
+                    "{refusals:?}"
+                );
+            }
             Ok(())
         })
     }
