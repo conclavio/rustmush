@@ -740,8 +740,10 @@ describe("the trade planners", () => {
   };
 
   it("give no days, fuel, stores or profit for a passage that the server has not priced (B-105)", () => {
-    const source = readFileSync(resolve(process.cwd(), "src/lib/tacsim/economy.ts"), "utf8");
-    expect(source).not.toMatch(/roundTripDays|propTonnes|roundTripIcDays|estPropellantTonnes/);
+    for (const name of ["economy.ts", "economyLines.ts"]) {
+      const source = readFileSync(resolve(process.cwd(), "src/lib/tacsim", name), "utf8");
+      expect(source, name).not.toMatch(/roundTripDays|propTonnes|roundTripIcDays|estPropellantTonnes/);
+    }
     const [circuit] = buildRoundTripCircuitPlan(boards);
     const figures = /days|fuel|propellant|provisions|operating|net|stores/i;
     expect(Object.keys(circuit!).filter((key) => figures.test(key))).toEqual([]);

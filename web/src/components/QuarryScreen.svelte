@@ -47,7 +47,7 @@
     formatSurfaceRoutePlanCommand,
     formatSurfaceTargetedMineCommand,
     parseMiningClaimsLines,
-  } from "$lib/tacsim/economy";
+  } from "$lib/tacsim/economyLines";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     compareGroundWashFamilies,
