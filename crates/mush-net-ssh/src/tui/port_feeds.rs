@@ -1189,12 +1189,12 @@ mod tests {
         );
     }
 
-    /// The desks still read text. When one of them has moved, the server notes no command here.
+    /// The party still reads text. When it has moved, the server notes no command here.
     #[test]
     fn the_recorded_server_notes_the_commands_that_a_window_sends_by_itself() {
         let mut server = RecordedServer::new();
-        server.press(b"\x1b[24~");
-        assert_eq!(server.commands, ["+factions", "+standing"]);
+        server.press(b"\x02");
+        assert_eq!(server.commands, ["+party"]);
         server.pass(ANSWERED);
         assert_eq!(asked(&mut server), []);
     }

@@ -90,7 +90,7 @@ Nav mode (the box is closed):
                bottom (`l look`, `r refresh`, `s send`, …).
   Shift+1–8    The action bar: what you can do where you stand. A slot opens
                a window or the box with a line ready.
-  Ctrl-B       The Squad desk; again to close it.
+  Ctrl-B       The Squad desk (see "The desks" below); again to close it.
   Ctrl-F       Your avatar's look; again to close it.
   Ctrl-Y       Put the first offer shown above the box, such as a quest you
                can accept, in the box. Nothing is sent until you press
@@ -129,9 +129,9 @@ From either mode:
                service where you stand: the market, a locker, a sailing plan.
   F10          The mind workshop.
   F11          Your quests.
-  F12          The World Affairs desk: factions, territory and scenes; again
-               to close it. While this desk, the Squad desk or your avatar's
-               look is open, every key but Ctrl-] is that window's own.
+  F12          The World Affairs desk (see "The desks" below); again to close
+               it. While this desk, the Squad desk or your avatar's look is
+               open, every key but Ctrl-] is that window's own.
   Ctrl-]       Detach to line mode.
 
 A single key in nav mode never sends anything that changes the world: it
@@ -165,6 +165,43 @@ the chat line, Enter the chat line. Each sends the line you would have typed
 (`HEADING`, `SPEED`, `FIRE`, `LOCK`). `p` swaps it for the text cockpit and
 back; the digits switch screens as everywhere and `0` brings the picture back
 as you left it (`help cockpit`, "The picture").
+
+## The desks
+
+F12 opens the World Affairs desk and Ctrl-B the Squad desk. Each has tabs. A
+tab lists first what the game has for you on its subject, then rows that send
+a command or put one in the box. Below the list are the details of the row
+under the cursor, and below those the game's last answers.
+
+  1–6, Tab, Left/Right   Another tab.
+  Up/Down, k/j           Another row. The list goes around at its ends.
+  Enter                  What the row does, as below.
+  r                      Ask the game again.
+  PgUp/PgDn              Scroll the details, or the answers when the cursor is
+                         on a row with a command.
+  Esc                    Close the desk.
+
+On the World Affairs desk:
+
+- **Factions**: every faction you know of, with your standing. Enter on one
+  shows its members, and why you stand with it as you do. A member reads who
+  speaks for it too, and an officer its pools (`help faction`).
+- **Clocks & Map**: who holds which territory, since when, and who contests it.
+- **Compliance**: what you owe, fines too, and the tickets that you opened or
+  that are assigned to you. Enter on a debt pays it. Enter on a ticket shows
+  every comment, yours and theirs. Staff find the rest of the queues they work
+  under **Read Queues** (`+jobs`).
+- **Scene & Intel**: the scene you are in, whose turn it is and how its votes
+  stand, and what your informants told you.
+
+On the Squad desk, **Quarters & Relay** has the relays you know of and what a
+message costs (`help relay`), and **Travel & Cmd** the orders and reports you
+sent or got. Enter on one that waits for you acknowledges it.
+
+Paying and acknowledging take a second Enter: the first one says what the
+second will do. Where you cannot do it, the reason stands in its place. What
+other people wrote in an order or a ticket is only shown, whatever it looks
+like. "unknown" means that the game did not say, not that there is none.
 
 ## The palette
 
