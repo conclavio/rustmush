@@ -35,7 +35,9 @@ namespace TacSim.Tests
 
             Assert.IsNotNull(view.LastProseLintReport);
             Assert.AreEqual(1, view.LastProseLintReport.RoomsChecked);
-            Assert.Less(view.LastProseLintReport.ProseScore, 70);
+            // The server's Check only warns of a banned term (`policy.banned_word`).
+            Assert.AreEqual(100 - 4 * 6, view.LastProseLintReport.ProseScore);
+            Assert.IsFalse(view.LastProseLintReport.Findings.Exists(f => f.IsError));
             Assert.GreaterOrEqual(view.LastProseLintReport.Findings.Count, 3);
             Assert.AreEqual(0, TacSimStationProseLinterModel.FindBannedTermsInText("Hull beams warped under thrust.").Count);
             Object.DestroyImmediate(host);

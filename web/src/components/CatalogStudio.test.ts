@@ -375,6 +375,9 @@ describe("CatalogStudio.svelte", () => {
     };
     render(CatalogStudio, { documentJson: cabDoc, catalog, onChange: onCabChange });
     await fireEvent.click(screen.getByRole("button", { name: "Assign 2 Uncovered Unit(s)" }));
+    // It shows its changes first (Q-53-21).
+    expect(onCabChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onCabChange).toHaveBeenCalledTimes(1);
     const updatedCab = onCabChange.mock.calls[0]?.[0] as {
       templates: { armour_cab: { applies: string[] }; walker_cab: { applies: string[] } };

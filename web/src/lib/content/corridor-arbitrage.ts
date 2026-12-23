@@ -576,7 +576,6 @@ export interface CorridorArbitrageStabilityReport {
   errorCount: number;
   warnCount: number;
   score: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   ready: boolean;
   findings: CorridorArbitrageStabilityFinding[];
   summary: string;
@@ -603,14 +602,6 @@ function resolveStabilityOptions(
       ? Math.max(100, Math.min(1000, Math.round(options.maxDepletionPermille)))
       : 800;
   return { maxMarginPct, maxDepletionPermille };
-}
-
-function gradeFromScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 /**
@@ -853,7 +844,6 @@ export function auditCorridorArbitrageStability(
   }
 
   const score = Math.max(0, 100 - Math.min(100, penalty));
-  const grade = gradeFromScore(score);
   const ready = errorCount === 0;
   const topProfitSharePct =
     totalPositiveHoldProfitCr > 0 && topGoodProfit > 0
@@ -881,7 +871,6 @@ export function auditCorridorArbitrageStability(
     errorCount,
     warnCount,
     score,
-    grade,
     ready,
     findings,
     summary,

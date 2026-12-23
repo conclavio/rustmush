@@ -140,6 +140,15 @@ namespace TacSim.Tests
             Assert.IsNotNull(ecmComp);
             Assert.AreEqual("ecm", ecmComp.RoleKind);
 
+            // B-176: a changed sight brings its thermal channel, or takes the old one away
+            var sight = TacSimUnitDesignerModel.AddComponent(doc, "sight", "hull", "sensor", "tacsim.sensor.visual_mk1");
+            int sightIndex = TacSimUnitDesignerModel.Parse(sight).Components.FindIndex(c => c.Id == "sight");
+            string SightRole(JsonNode d) => d["entries"]["tacsim.unit.dray"]["def"]["components"][sightIndex]["role"].ToJson();
+            var warm = TacSimUnitDesignerModel.UpdateComponentRef(sight, sightIndex, "tacsim.sensor.thermal_mk1");
+            Assert.AreEqual(TacSimUnitDesignerModel.SensorRole("tacsim.sensor.thermal_mk1").ToJson(), SightRole(warm));
+            StringAssert.Contains("powered_permille", SightRole(warm));
+            Assert.AreEqual(SightRole(sight), SightRole(TacSimUnitDesignerModel.UpdateComponentRef(warm, sightIndex, "tacsim.sensor.visual_mk1")));
+
             // Duplicate id auto-suffixes and laser auto-seeds zero thermal sink
             var next = TacSimUnitDesignerModel.AddComponent(doc, "power", "hull", "weapon", "tacsim.weapon.laser_mk1");
             next = TacSimUnitDesignerModel.UpdateUnitIdentity(next, label: "Dray Mk2", note: "Refitted");
@@ -379,7 +388,6 @@ namespace TacSim.Tests
                 var tune1 = view.TriggerAutoTuneForMatchup();
                 Assert.IsTrue(tune1.Changed);
                 Assert.IsTrue(tune1.AfterReport.MeetsGoal);
-                Assert.AreEqual("A", tune1.AfterReport.Grade);
                 Assert.AreEqual(100, tune1.AfterReport.MatchupScore);
 
                 var tune2 = view.TriggerAutoTuneForMatchup();

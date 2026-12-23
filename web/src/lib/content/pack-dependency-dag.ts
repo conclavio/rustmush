@@ -511,8 +511,6 @@ export function formatPackDagSummary(dag: PackDependencyDagReport): string {
   return `${lines.join("\n")}\n`;
 }
 
-export type PackReleaseReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface PackReleaseWave {
   waveIndex: number;
   packIds: string[];
@@ -541,7 +539,6 @@ export interface PackReleaseWavePlan {
   cycleBackEdges: PackCycleBackEdge[];
   unsortedRequiresPackIds: string[];
   releaseReadinessScore: number;
-  releaseReadinessGrade: PackReleaseReadinessGrade;
 }
 
 function compareOrdinalDag(a: string, b: string): number {
@@ -805,7 +802,7 @@ export function planPackReleaseWaves(
     }
   }
 
-  // 6. Release readiness score & grade
+  // 6. Release readiness score
   let penalty = 0;
   penalty += Math.min(35, dag.cyclePackIds.length * 15 + dag.selfCycleCount * 15);
   penalty += Math.min(25, dag.missingCount * 15);
@@ -814,16 +811,6 @@ export function planPackReleaseWaves(
   penalty += Math.min(5, dag.duplicateRequiresCount * 5);
 
   const releaseReadinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const releaseReadinessGrade: PackReleaseReadinessGrade =
-    releaseReadinessScore >= 90
-      ? "A"
-      : releaseReadinessScore >= 75
-        ? "B"
-        : releaseReadinessScore >= 60
-          ? "C"
-          : releaseReadinessScore >= 40
-            ? "D"
-            : "F";
 
   return {
     dag,
@@ -836,14 +823,13 @@ export function planPackReleaseWaves(
     cycleBackEdges,
     unsortedRequiresPackIds,
     releaseReadinessScore,
-    releaseReadinessGrade,
   };
 }
 
 /** Format a PR-ready Markdown release-wave checklist with critical path and conflict notes. */
 export function formatReleaseWaveChecklist(plan: PackReleaseWavePlan): string {
   const lines: string[] = [
-    `### Staged Release Wave Plan (Grade ${plan.releaseReadinessGrade} · ${plan.releaseReadinessScore}%)`,
+    `### Staged Release Wave Plan (advice score ${plan.releaseReadinessScore}%)`,
     `- **Waves**: ${plan.waveCount} · **Max Parallelism**: ${plan.maxParallelism} · **Blocked**: ${plan.blockedPackIds.length} · **Diamond Conflicts**: ${plan.diamondConflicts.length}`,
   ];
   if (plan.criticalPath.length > 0) {

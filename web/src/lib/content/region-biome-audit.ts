@@ -4,8 +4,6 @@
 // theme prose guardrails. It changes nothing.
 import type { JsonValue } from "../proto";
 
-export type RegionBiomeGrade = "A" | "B" | "C" | "D" | "F";
-
 /** The kinds that `RegionDef::region_kind` takes. */
 export const VALID_REGION_KINDS = ["surface", "orbital", "system", "interstellar"] as const;
 /** A locality's kind is any word that `check_word` takes: `lot`, `district`, `port`. */
@@ -56,7 +54,6 @@ export interface RegionBiomeReadinessReport {
   errorCount: number;
   warningCount: number;
   readinessScore: number;
-  grade: RegionBiomeGrade;
   readyForRelease: boolean;
   findings: RegionBiomeFinding[];
   nextPriorityAction: string;
@@ -76,14 +73,6 @@ function roundAwayFromZero(v: number): number {
 
 function round3(v: number): number {
   return roundAwayFromZero(v * 1000) / 1000;
-}
-
-function gradeForScore(score: number): RegionBiomeGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 function parseExtent(raw: unknown): [number, number, number, number] | null {
@@ -313,7 +302,6 @@ export function analyzeRegionBiomeReadiness(
 
   const rawScore = Math.max(0, 100 - errorCount * 20 - warningCount * 8);
   const readinessScore = errorCount > 0 ? Math.min(rawScore, 74) : rawScore;
-  const grade = gradeForScore(readinessScore);
   const readyForRelease = errorCount === 0 && readinessScore >= 80;
   const nextPriorityAction =
     findings.length > 0
@@ -329,7 +317,6 @@ export function analyzeRegionBiomeReadiness(
     errorCount,
     warningCount,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
     nextPriorityAction,
@@ -377,7 +364,6 @@ export interface RegionAtlasPackEntry {
   totalAreaKm2: number;
   has2350ThemeGuardrails: boolean;
   readinessScore: number;
-  grade: RegionBiomeGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -411,7 +397,6 @@ export interface CatalogRegionAtlasReport {
   errorCount: number;
   warningCount: number;
   atlasScore: number;
-  grade: RegionBiomeGrade;
   findings: RegionAtlasFinding[];
   summary: string;
   markdownReport: string;
@@ -559,7 +544,6 @@ export function auditCatalogRegionAtlas(
       totalAreaKm2: readiness.totalAreaKm2,
       has2350ThemeGuardrails: readiness.has2350ThemeGuardrails,
       readinessScore: readiness.readinessScore,
-      grade: readiness.grade,
       readyForRelease: readiness.readyForRelease,
       errorCount: readiness.errorCount,
       warningCount: readiness.warningCount,
@@ -721,7 +705,6 @@ export function auditCatalogRegionAtlas(
     totalPacks === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
-  const grade = gradeForScore(atlasScore);
 
   const summary = `Region Atlas advice ${atlasScore}% · ${totalPacks} pack(s) · ${distinctBodies.length} body(ies) · ${distinctSurfaces.length} surface(s) · ${totalLocalities} locality(ies) · ${totalAreaKm2} km² · ${errorCount}e/${warningCount}w`;
 
@@ -791,7 +774,6 @@ export function auditCatalogRegionAtlas(
     errorCount,
     warningCount,
     atlasScore,
-    grade,
     findings,
     summary,
     markdownReport: mdLines.join("\n"),

@@ -30,7 +30,10 @@ import { healSpaceFitPack } from "./space-fit-audit";
 import { healSpaceMountPack } from "./space-mount-ballistics";
 import { healStationDetails } from "./station-detail-audit";
 import { extractStationBlueprint } from "./station-layout-editor";
+import { optimizeStationPortAccess, repairStationPortBindings } from "./station-port-binding-audit";
+import { cutLongStationProse } from "./station-prose-linter";
 import { healStationReleaseGateFull } from "./station-release-gate";
+import { repairAllWalkabilityIssues } from "./station-walkability";
 import { healUnitHardpointLoadout } from "./unit-hardpoint-audit";
 import { healUnitReleaseGateFull } from "./unit-release-gate";
 import { healUnitVulnerabilityIntegrity } from "./unit-vulnerability";
@@ -102,10 +105,17 @@ function entryIds(doc: JsonValue, kind: string): string[] {
 const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
   healQuestPackIntegrity: { domains: ["quest"], run: (doc, f) => healQuestPackIntegrity(doc, LIVE, f.id).doc },
   healStationReleaseGateFull: { domains: ["station"], run: (doc) => healStationReleaseGateFull(doc, LIVE).doc },
-  healStationDetails: {
+  healStationDetails: { domains: ["station"], run: (doc) => healStationDetails(doc).doc },
+  repairStationPortBindings: {
     domains: ["station"],
-    run: (doc) => healStationDetails(doc, extractStationBlueprint(doc)!).doc,
+    run: (doc) => repairStationPortBindings(doc, extractStationBlueprint(doc), LIVE).doc,
   },
+  optimizeStationPortAccess: {
+    domains: ["station"],
+    run: (doc) => optimizeStationPortAccess(doc, extractStationBlueprint(doc), LIVE).doc,
+  },
+  repairAllWalkabilityIssues: { domains: ["station"], run: (doc) => repairAllWalkabilityIssues(doc).doc },
+  cutLongStationProse: { domains: ["station"], run: (doc) => cutLongStationProse(doc).doc },
   healUnitReleaseGateFull: { domains: ["unit"], run: (doc) => healUnitReleaseGateFull(doc).doc },
   healUnitHardpointLoadout: { domains: ["unit"], run: (doc) => healUnitHardpointLoadout(doc).doc },
   healUnitVulnerabilityIntegrity: { domains: ["unit"], run: (doc) => healUnitVulnerabilityIntegrity(doc).doc },
@@ -170,20 +180,8 @@ const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
   syncLookSizeToModel: { domains: ["look"], run: (doc) => syncLookSizeToModel(doc, LIVE.models).doc },
 };
 
-const STATIONS_IN_HOUSE_STYLE = [
-  "atlas/neighborhood.kirkwood_depot.json",
-  "atlas/neighborhood.malapert_exchange.json",
-  "atlas/neighborhood.mercury_relay.json",
-  "atlas/neighborhood.phobos_exchange.json",
-];
-/**
- * The healer that still changes shipped files: it writes prose. Take it out of this list when it is
- * mended or withdrawn. The pin sync moves a pin of one old version, which the studio does not list.
- */
-const STILL_CHANGED: Record<string, string[]> = {
-  healStationDetails: STATIONS_IN_HOUSE_STYLE,
-  syncStagedRequiresVersions: ["relays/luna_ceres-v1.json"],
-};
+/** The pin sync moves a pin of one old version, which the studio does not list. */
+const OLD_PINS: Record<string, string[]> = { syncStagedRequiresVersions: ["relays/luna_ceres-v1.json"] };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** What the server takes, or a name that only the author can mend. No healer may write it. */
@@ -245,6 +243,15 @@ const interior = (d: any) => d.entries["tacsim.unit.dray"].def.interior;
 const roads = (d: any) => Object.values<any>(d.entries).find((e: any) => e.kind === "arena").def.waypoints;
 /** The same, in packs that Heal All leaves out and that only a button of their own panel repairs. */
 const LEFT_ALONE_BY_A_BUTTON: Array<[string, (doc: any) => void]> = [
+  // The server only warns of a banned term, and a station with no room is the author's to fill (B-055).
+  ["atlas/neighborhood.ceres_freeport.json", (d) => {
+    const { def } = Object.values<any>(d.entries).find((e: any) => e.kind === "room");
+    def.desc = `${def.desc} You see a warp ship on the gravity plating.`;
+    def.details = { ...def.details, "old poster": "An android waves at an alien." };
+  }],
+  ["atlas/neighborhood.ceres_freeport.json", (d) => {
+    for (const [id, e] of Object.entries<any>(d.entries)) if (["room", "exit", "item"].includes(e.kind)) delete d.entries[id];
+  }],
   ["units/line_tank.json", (d) => { front(d).sections[0].section = "huull"; }],
   ["units/line_tank.json", (d) => {
     front(d).sections[0].section = "huull";
@@ -311,6 +318,14 @@ const LEFT_ALONE_BY_A_BUTTON: Array<[string, (doc: any) => void]> = [
   ["resources.json", (d) => { d.resources[0].code = d.resources[1].code; }],
   ["atlas/neighborhood.ceres_freeport.json", (d) => { d.entries["exit.c05_c16"].def.to = "room.c16_authorty"; }],
   ["atlas/neighborhood.ceres_freeport.json", (d) => { d.entries["exit.c05_c16"].def.to = "limbo"; }],
+  // Room prose and details: short, repeated or missing is the author's choice (B-055).
+  ["atlas/neighborhood.ceres_freeport.json", (d) => {
+    const { def } = d.entries["room.c05_registry"];
+    def.desc = "Tiny.";
+    def.short_desc = "";
+    def.details = { "lay board": "Chalk.", pigeonholes: "Full of paper notices.", stamps: "Full of paper notices." };
+    Object.assign(d.entries["room.c07_exchange"].def, { desc: "", details: {} });
+  }],
   ["atlas/neighborhood.ceres_freeport.json", (d) => {
     d.entries["exit.c05_c16"].def.to = "neighborhood.ceres_freeport.room.c16_authority";
   }],
@@ -336,7 +351,7 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       const hit = own.filter((f) => !isDeepStrictEqual(healer.run(f.currentDoc, f), f.currentDoc));
       if (hit.length > 0) changed[name] = hit.map((f) => f.repoPath);
     }
-    expect(changed).toEqual(STILL_CHANGED);
+    expect(changed).toEqual(OLD_PINS);
     for (const catalog of [null, LIVE]) {
       expect(healWorkspaceStagedPacks(files, catalog).healedFiles.map((f) => f.repoPath)).toEqual([]);
       for (const f of files) expect(healWorkspaceStagedPacks([f], catalog).healed, f.repoPath).toBe(false);
@@ -347,7 +362,7 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
     const modules = import.meta.glob("./*.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
     const names = Object.entries(modules)
       .filter(([file]) => !file.endsWith(".test.ts"))
-      .flatMap(([, source]) => [...source.matchAll(/^export function ((?:heal|normalize)\w+)\(/gm)].map((m) => m[1]!));
+      .flatMap(([, source]) => [...source.matchAll(/^export function ((?:heal|normalize|cutLong)\w+)\(/gm)].map((m) => m[1]!));
     const elsewhere = [
       "healWorkspaceStagedPacks",
       // One entry of a pack that a healer above mends whole.

@@ -3,10 +3,13 @@
   "active_hull_id": "#430",
   "commanded_hull_id": "#430",
   "enabled": true,
+  "hull_refused_text": null,
   "hulls": {
     "record_unreadable": false,
     "rows": [
       {
+        "aboard": true,
+        "berth": "under_way",
         "berth_arrears": {
           "ports": [],
           "total_minor": 0,
@@ -16,7 +19,6 @@
         "can_undock": false,
         "class": "Dray",
         "damage_summary": null,
-        "docked": false,
         "hull_id": "#430",
         "hull_name": "Passenger Moth",
         "is_active": true,
@@ -34,10 +36,10 @@
           "recent_log": {
             "rows": [
               {
-                "at_ic": 292559,
-                "at_utc": 292559,
+                "at_ic": 292619,
+                "at_utc": 292619,
                 "step_id": 1,
-                "text": "Clearance granted. 40 t reaction mass and 8 crew-days committed; the Passenger Moth is under way for Ceres Freeport, arrival in 3.1 IC days."
+                "text": "Clearance granted. 41 t reaction mass and 8 crew-days committed; the Passenger Moth is under way for Ceres Freeport, arrival in 3.2 IC days."
               }
             ],
             "total": 1,
@@ -57,15 +59,15 @@
         "port": null,
         "port_name": null,
         "standing": "charter",
-        "status_line": "Aboard the Passenger Moth (FPC-D-0402), under way, leg 1 of 1, ETA 12:11 UTC.",
+        "status_line": "Passenger Moth (Dray): under way for Ceres Freeport, leg 1 of 1; arrives in 3.2 IC days, about 14:19 UTC on 1970-01-07.",
         "undock_blocked_text": "The Passenger Moth is already under way.",
         "unit": "tacsim.unit.dray",
         "venue": null,
         "voyage": {
           "departed": {
-            "burn_t": 40,
+            "burn_t": 41,
             "crew_days": 8,
-            "depart_ic": 292547,
+            "depart_ic": 292607,
             "from": {
               "port": "stickney_port",
               "port_name": "Stickney Yards",
@@ -82,15 +84,15 @@
           "last_seq": 2,
           "passage": {
             "astern": null,
-            "eta_ic_days_text": "3.1",
-            "eta_text": "12:11 UTC on 1970-01-07",
+            "eta_ic_days_text": "3.2",
+            "eta_text": "14:19 UTC on 1970-01-07",
             "from_port_name": "Stickney Yards",
             "leg": 1,
             "legs": 1,
             "progress_permille": 0,
-            "remaining_utc_secs": 269701,
+            "remaining_utc_secs": 277326,
             "status": "under_way",
-            "summary": "→ Ceres Freeport (leg 1/1) · ETA 3.1d (~12:11 UTC on 1970-01-07)",
+            "summary": "→ Ceres Freeport (leg 1/1) · ETA 3.2d (~14:19 UTC on 1970-01-07)",
             "to_port_name": "Ceres Freeport"
           },
           "pending": null,
@@ -101,8 +103,13 @@
     "total": 1,
     "truncated": false
   },
-  "now_ic": 292559,
-  "now_utc": 292559,
+  "now_ic": 292619,
+  "now_utc": 292619,
+  "params": {
+    "sections": [
+      "hulls"
+    ]
+  },
   "port": null,
   "port_name": null,
   "schema": {

@@ -27,6 +27,7 @@
     removeNpcFromDoc,
     utf8ByteLength,
   } from "$lib/content/npc-editor";
+  import { SUITE_SCOPE_NOTE } from "$lib/content/shipped-guns";
   import {
     buildNpcNetworkGraph,
     computeNpcByteBudgets,
@@ -128,7 +129,7 @@
     if (!catalogCharterPortfolio) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogCharterPortfolio.markdownReport);
+        await navigator.clipboard.writeText(`${catalogCharterPortfolio.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         charterPortfolioCopyNote = "Copied Charter Portfolio (.md)";
         return;
       } catch {
@@ -701,7 +702,8 @@
           <strong>{catalogCharterPortfolio.portfolioScore}%</strong> ·
           {catalogCharterPortfolio.readyPackCount}/{catalogCharterPortfolio.totalCharterPacks} packs ·
           {catalogCharterPortfolio.activeCrewCount} crew ({catalogCharterPortfolio.coveredDuties.length}/4 duties) ·
-          {catalogCharterPortfolio.activePassengerCount} passengers ({catalogCharterPortfolio.returnSymmetryPct}% return, {catalogCharterPortfolio.totalActiveFundingCr} cr)
+          {catalogCharterPortfolio.activePassengerCount} passengers ({catalogCharterPortfolio.returnSymmetryPct}% return, {catalogCharterPortfolio.totalActiveFundingCr} cr) ·
+          {SUITE_SCOPE_NOTE}
           <button
             type="button"
             class="sync-cmd-btn"
@@ -1407,18 +1409,19 @@
                 Prompt &amp; Dialogue Simulator (~{activePromptPreview.estimatedTokens} / {activePromptPreview.tierTokenCap} tokens · {activePromptPreview.attachedLoreCount} lore lines)
               </strong>
               <div class="sim-actions">
-                {#if activePromptPreview.missingCommands.length > 0}
-                  <button
-                    type="button"
-                    class="small-btn"
-                    onclick={() =>
-                      commitNpc({
-                        ...activeNpc,
-                        commandRefs: syncRecommendedCommands(activeNpc),
-                      })}
+                {#if documentJson && activePromptPreview.missingCommands.length > 0}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() =>
+                      applyNpcModelToDoc(
+                        documentJson!,
+                        { ...activeNpc, commandRefs: syncRecommendedCommands(activeNpc) },
+                        catalog.packs,
+                      )}
+                    onAccept={onChange}
                   >
                     Sync Commands ({activePromptPreview.missingCommands.join(", ")})
-                  </button>
+                  </HealButton>
                 {/if}
                 <button
                   type="button"

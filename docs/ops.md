@@ -3666,7 +3666,7 @@ advertises (who / channels / mail / `<ruleset>.sheet`) — carried from the
 server's boot `Hello` over the `[ipc]` boundary and cached in the gateway,
 refreshed on every server restart.
 
-**What a visit downloads** (doc 53 unit CL.15). The login page loads about 3 MB of script and styles, and
+**What a visit downloads** (doc 53 unit CL.15). The login page loads about 2.5 MB of script and styles, and
 the studios, the trade desk and the mind workshop come when they are opened. CI fails when the login page
 passes 5 MB (`web/README.md`, "What loads when"). The files are compressed in two places:
 
@@ -3715,11 +3715,17 @@ on. The code is `crates/mush-net-web/src/content_pr.rs`.
 verify. A `/pr` request works in a temporary worktree, so the checkout's own files are not touched, and
 unless it is a `dry_run` it commits to a new `content-studio/<name>-<random>` branch, so a name can be used
 again. Preflight and status read the
-checkout directly; preflight and `/pr` first fetch the base branch from `origin`, if there is one.
+checkout directly; preflight and `/pr` first fetch the base branch and the studio branches from `origin`, if
+there is one.
+
+The token is checked before the body is read, and a body that takes longer than `[web] request_timeout_ms` (30
+seconds) is refused. The body of a request that is refused for its token is read and dropped, so that the client
+gets the answer. When the server stops in the middle of a `/pr` request, the temporary worktree stays
+behind. The next start removes the worktrees of this kind that belong to the checkout and whose process is gone.
 
 | Route | What it does |
 |---|---|
-| `GET /api/content-studio/repo-status` | says whether the service is on, the base branch, and the open studio branches |
+| `GET /api/content-studio/repo-status` | says whether the service is on, the base branch and its commit, and the open studio branches; it does not fetch, so these are as the last fetch left them |
 | `POST /api/content-studio/preflight` | compares the files with the base branch |
 | `POST /api/content-studio/pr` | commits, and pushes if pushing is on; `dry_run` returns the diff only |
 
@@ -3727,6 +3733,13 @@ checkout directly; preflight and `/pr` first fetch the base branch from `origin`
 moved on since, or has deleted the file, `/pr` answers 409, commits nothing, and sends the base branch's
 text so that the author can go on from it. A shallow clone cannot show whether a missing file was deleted,
 so there the request is refused too; `git fetch --unshallow` mends the checkout.
+
+**A base branch that could not be fetched is named.** The request goes on with the last commit that the checkout
+knows, which may be old. The reply says so with the error of `git fetch`: preflight in `base_stale`, which both
+clients show, and `/pr` in `notes`, or at the end of `error` when it refuses. The log has a warning.
+
+**The studio branches** that preflight lists are those in the checkout and those on `origin`, without the ones
+that are merged into the base branch.
 
 **A pin on a version that is in no file is refused.** A pack loads only with the exact versions that it
 pins. So each pin of a submitted pack must name the version of a pack in the same request, or else the
@@ -3751,10 +3764,37 @@ then merged and built. The world keeps the digest over `10`, and the file has th
 version. The boot then says that the world holds another text under the version of the shipped pack. The values
 are the same. Only the lane pack has such numbers today. The warning ends with the next version of that pack.
 
-**Without the service, files are written whole.** The bundle that a client gives out, and the scripts that
-apply it, hold what the studio sent. So a small edit makes a large diff there, in the studio's own layout. Only
-a file with the same values as one in the checkout keeps its text. The web client's scripts do that for a kept
-`-vN`, and it holds only when the checkout has the version that the author started from.
+**Without the service, a program does the same to a checkout.** While the service is off, a client gives out
+`content-studio-pr-bundle.json`: the web client as a download, the Unity client in the clipboard. It holds the
+files and a hash of the text that each edit started from. Save it at the root of a checkout, and run there:
+
+```sh
+cargo run -q -p mush-net-web --bin apply-content-bundle -- content-studio-pr-bundle.json .
+```
+
+"Copy PR Commands" in the web client gives this line with the `git` and `gh` steps around it. They are for Git
+Bash or another POSIX shell, since Windows PowerShell 5.1 cannot read them. Each run starts a new branch, so they
+can be run again after a refusal, which leaves an empty branch behind.
+
+The program keeps the rules above for what is accepted, for stale files, packs and old versions. It changes only
+the edited lines, signs the digest again, and prints the notes. When it refuses, it names the file, writes nothing
+and fails, so the steps after it do not run. To keep both a stale edit and the newer work, apply the bundle to the commit that the
+author's server was built from, and merge. A bundle can hold any number of files: the limits of 32 files and
+4 MiB in all are for a request to the service.
+
+"PR Waves" in the workspace drawer splits a large set over several branches. Its two scripts, one for bash and one
+for Windows PowerShell 5.1, call the same program once for each wave. A script first commits each wave to its
+branch, and then pushes the branches and opens the pull requests. It stops at the first wave that is refused.
+Nothing is pushed by then, so the script can be run again. When a push or a pull request fails, run the lines that
+are left by hand, since a second run makes the commits again and their push is rejected.
+
+The program runs no git, so two things differ from the service:
+- It cannot tell a deleted file from one that was never merged. So it refuses the edit of a file that is not in
+  the checkout. If the file was never merged, take its `baseline_sha256` out of the bundle. In a script of
+  "PR Waves" the bundle is the JSON in the line above the program. A design from the
+  Unit Designer names only the texts that were sent before. So it is written as a new file, and a note says that
+  this brings the file back if it was deleted.
+- It does not look for a pin on a version that is in no file. Such a pack fails later, when it is loaded.
 
 **When a push works and the pull request fails,** the reply is still a success. `pushed` is true, `pr_error`
 says what went wrong, and `next_command` is the `gh pr create` that is left to run.

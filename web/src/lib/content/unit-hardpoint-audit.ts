@@ -554,8 +554,6 @@ export function autoTuneUnitThermalSink(doc: JsonValue): {
     dissipationPerS: targetDiss,
   };
 }
-
-export type UnitLoadoutReadinessGrade = "A" | "B" | "C" | "D" | "F";
 export type UnitEwProtectionTier = "dual_ew" | "ecm_only" | "eccm_only" | "unprotected";
 
 export interface UnitLoadoutReadinessReport {
@@ -571,7 +569,6 @@ export interface UnitLoadoutReadinessReport {
   recommendedDissipationPerS: number;
   ewProtectionTier: UnitEwProtectionTier;
   loadoutReadinessScore: number;
-  loadoutReadinessGrade: UnitLoadoutReadinessGrade;
   needsHealing: boolean;
 }
 
@@ -675,16 +672,6 @@ export function analyzeUnitLoadoutReadiness(
   if (missingPowerPlant) penalty += 10;
 
   const loadoutReadinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const loadoutReadinessGrade: UnitLoadoutReadinessGrade =
-    loadoutReadinessScore >= 90
-      ? "A"
-      : loadoutReadinessScore >= 75
-        ? "B"
-        : loadoutReadinessScore >= 60
-          ? "C"
-          : loadoutReadinessScore >= 40
-            ? "D"
-            : "F";
 
   const needsHealing = audit.errorCount > 0;
 
@@ -701,7 +688,6 @@ export function analyzeUnitLoadoutReadiness(
     recommendedDissipationPerS,
     ewProtectionTier,
     loadoutReadinessScore,
-    loadoutReadinessGrade,
     needsHealing,
   };
 }

@@ -725,8 +725,6 @@ export function simulateSensorDetectionEnvelope(
 // Sensor & EW Pack Readiness Scorecard & Pack Healer (PR 203)
 // =========================================================================
 
-export type SensorEwReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface SensorEwPackReadinessReport {
   isSensorPack: boolean;
   sensorCount: number;
@@ -744,7 +742,6 @@ export interface SensorEwPackReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: SensorEwReadinessGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
 }
@@ -755,21 +752,11 @@ export interface SensorEwPackHealResult {
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: SensorEwReadinessGrade;
-  gradeAfter: SensorEwReadinessGrade;
   summary: string;
 }
 
 function ordinalCompare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function sensorGradeFromScore(score: number): SensorEwReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 function hasEwFloorDrift(def: Record<string, unknown>): boolean {
@@ -901,7 +888,6 @@ export function analyzeSensorEwPackReadiness(
     sensorCount === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - totalErrors * 15 - totalWarnings * 6));
-  const grade = sensorGradeFromScore(readinessScore);
   const readyForRelease =
     sensorCount > 0 && totalErrors === 0 && totalWarnings === 0 && readinessScore >= 90;
   const autoFixableCount = mendSensorPack(doc).fixedCount;
@@ -940,7 +926,6 @@ export function analyzeSensorEwPackReadiness(
     totalWarnings,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction,
   };
@@ -968,8 +953,6 @@ export function healSensorEwPack(doc: JsonValue): SensorEwPackHealResult {
     totalActions: fixedCount,
     scoreBefore: before.readinessScore,
     scoreAfter: after.readinessScore,
-    gradeBefore: before.grade,
-    gradeAfter: after.grade,
     summary:
       fixedCount > 0
         ? `Mended ${fixedCount} sensor figure(s) that the server refuses (advice score ${before.readinessScore}% -> ${after.readinessScore}%).`
@@ -1043,7 +1026,6 @@ export interface CatalogSensorEwSuiteReport {
   errorCount: number;
   warningCount: number;
   suiteScore: number;
-  grade: SensorEwReadinessGrade;
   entries: SensorEwCatalogRow[];
   findings: SensorEwSuiteFinding[];
   summary: string;
@@ -1058,14 +1040,6 @@ function cmpOrdinalSensor(a: string, b: string): number {
 
 function roundIntAwaySensor(val: number): number {
   return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
-}
-
-function sensorSuiteGradeForScore(score: number): SensorEwReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 /** Returns true if `doc` contains at least one `kind: "sensor"` rules entry. */
@@ -1098,7 +1072,6 @@ export function auditCatalogSensorEwSuite(
   interface PackMeta {
     packId: string;
     readinessScore: number;
-    grade: SensorEwReadinessGrade;
     ready: boolean;
     errorCount: number;
     warningCount: number;
@@ -1120,7 +1093,6 @@ export function auditCatalogSensorEwSuite(
     packMetas.push({
       packId,
       readinessScore: packReadiness.readinessScore,
-      grade: packReadiness.grade,
       ready: packReadiness.readyForRelease,
       errorCount: packReadiness.totalErrors,
       warningCount: packReadiness.totalWarnings,
@@ -1313,7 +1285,7 @@ export function auditCatalogSensorEwSuite(
           severity: "error",
           code: "SENSOR_PACK_NOT_READY",
           targetId: pm.packId,
-          message: `Sensor pack '${pm.packId}' is not release-ready (Grade ${pm.grade} ${pm.readinessScore}%, ${pm.errorCount}e/${pm.warningCount}w).`,
+          message: `Sensor pack '${pm.packId}' needs work (advice score ${pm.readinessScore}%, ${pm.errorCount}e/${pm.warningCount}w).`,
         });
       }
     }
@@ -1384,15 +1356,14 @@ export function auditCatalogSensorEwSuite(
     totalEntries === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
-  const grade = sensorSuiteGradeForScore(suiteScore);
 
-  const summary = `Sensor EW Suite Grade ${grade} (${suiteScore}%) · ${totalEntries} entry(s) in ${totalPacks} pack(s) · ${sightCount} sight / ${jammerCount} jammer / ${filterCount} filter · Triad ${triadClearRangeM}m -> ${triadJammedOnePodRangeM}m -> ${triadBurnThroughOnePodRangeM}m (+${filterNetRecoveryPct}%) · ${errorCount}e/${warningCount}w`;
+  const summary = `Sensor EW Suite: advice score ${suiteScore}% · ${totalEntries} entry(s) in ${totalPacks} pack(s) · ${sightCount} sight / ${jammerCount} jammer / ${filterCount} filter · Triad ${triadClearRangeM}m -> ${triadJammedOnePodRangeM}m -> ${triadBurnThroughOnePodRangeM}m (+${filterNetRecoveryPct}%) · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Sensor & Electronic Warfare Suite Coverage & Countermeasure Matrix",
     "",
-    `- **Score:** Grade ${grade} (${suiteScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Suite:** ${totalEntries} entry(s) across ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} release-ready) · ${sightCount} sight / ${jammerCount} jammer / ${filterCount} filter`,
+    `- **Advice score:** ${suiteScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Suite:** ${totalEntries} entry(s) across ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} clear) · ${sightCount} sight / ${jammerCount} jammer / ${filterCount} filter`,
     `- **Role Coverage:** ${coveredRoles.length}/3 (${coveredRoles.length > 0 ? coveredRoles.join(", ") : "none"}) · full triad: ${hasFullEwTriad ? "yes" : "no"}`,
     `- **Cross-Pack Triad Duel:** ${triadClearRangeM} m clear -> ${triadJammedOnePodRangeM} m (1 pod) -> ${triadBurnThroughOnePodRangeM} m (1 pod + filter, +${filterNetRecoveryPct}%) · 2 pods + filter: ${triadBurnThroughTwoPodsRangeM} m · light woods restored: ${triadRestoresLightWoods ? "yes" : "no"} · balanced: ${countermeasureBalanced ? "yes" : "no"}`,
   ];
@@ -1443,7 +1414,6 @@ export function auditCatalogSensorEwSuite(
     errorCount,
     warningCount,
     suiteScore,
-    grade,
     entries: rows,
     findings,
     summary,

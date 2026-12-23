@@ -147,7 +147,7 @@ describe("analyzeSpaceMountBallistics & normalizeSpaceMountBounds", () => {
     expect(noop.doc).toBe(fixed.doc);
   });
 
-  it("scores the real shipped space/mounts.json at 100% Grade A and adds no stock mount to a small pack", () => {
+  it("scores the real shipped space/mounts.json at 100% and adds no stock mount to a small pack", () => {
     const shippedPath = path.resolve(
       __dirname,
       "../../../../crates/tacsim/content/space/mounts.json",
@@ -165,7 +165,6 @@ describe("analyzeSpaceMountBallistics & normalizeSpaceMountBounds", () => {
     expect(shipped.totalErrors).toBe(0);
     expect(shipped.totalWarnings).toBe(0);
     expect(shipped.readinessScore).toBe(100);
-    expect(shipped.grade).toBe("A");
     expect(shipped.readyForRelease).toBe(true);
     expect(shipped.autoFixableCount).toBe(0);
     expect(healSpaceMountPack(shippedDoc).changed).toBe(false);
@@ -177,7 +176,6 @@ describe("analyzeSpaceMountBallistics & normalizeSpaceMountBounds", () => {
     const emptyBefore = analyzeSpaceMountPackReadiness(emptyPack);
     expect(emptyBefore.mountCount).toBe(0);
     expect(emptyBefore.readinessScore).toBe(0);
-    expect(emptyBefore.grade).toBe("F");
     expect(emptyBefore.missingFamilies).toEqual(["tubes", "laser", "spinal", "point_defence"]);
 
     // The stock mounts belong to the shipped pack, and one id in two packs is refused.

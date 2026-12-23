@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TacSim.World;
 
 namespace TacSim.Arena
 {
@@ -180,7 +181,7 @@ namespace TacSim.Arena
             bool hasFiniteAmmo = weapon.RoundsMax > 0;
             if (hasFiniteAmmo)
             {
-                int pct = (int)Math.Round((weapon.Rounds * 100.0) / weapon.RoundsMax);
+                int pct = TacSimTradeAndShipState.RoundHalfUpInt((weapon.Rounds * 100.0) / weapon.RoundsMax);
                 result.AmmoPercent = Math.Max(0, Math.Min(100, pct));
                 result.OutOfAmmo = weapon.Rounds <= 0;
                 result.LowAmmo = !result.OutOfAmmo && result.AmmoPercent <= 20;
@@ -190,7 +191,7 @@ namespace TacSim.Arena
             if (maxHeat > 0)
             {
                 int nextHeat = currentHeat + weapon.HeatPerShot;
-                int proj = (int)Math.Round((nextHeat * 100.0) / maxHeat);
+                int proj = TacSimTradeAndShipState.RoundHalfUpInt((nextHeat * 100.0) / maxHeat);
                 result.ProjectedHeatPercent = Math.Max(0, Math.Min(150, proj));
                 // Review B-40: Server refuses heat strictly above ceiling (`now + per_shot > max`, `tacsim/src/arena/heat.rs:143`).
                 result.WouldOverheat = !result.IsColdGun && (overheated || nextHeat > maxHeat);
@@ -213,7 +214,7 @@ namespace TacSim.Arena
             };
             if (res.Max <= 0) return res;
 
-            res.Percent = Math.Max(0, Math.Min(100, (int)Math.Round((res.Current * 100.0) / res.Max)));
+            res.Percent = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt((res.Current * 100.0) / res.Max)));
             res.Headroom = Math.Max(0, res.Max - res.Current);
 
             int readyHeat = 0;
@@ -229,7 +230,7 @@ namespace TacSim.Arena
                 }
             }
             res.ReadyVolleyHeat = readyHeat;
-            int proj = (int)Math.Round(((res.Current + readyHeat) * 100.0) / res.Max);
+            int proj = TacSimTradeAndShipState.RoundHalfUpInt(((res.Current + readyHeat) * 100.0) / res.Max);
             res.VolleyProjectedPercent = Math.Max(res.Percent, Math.Min(100, proj));
             res.VolleyWouldOverheat = readyHeat > 0 && (overheated || (res.Current + readyHeat) > res.Max);
             return res;
@@ -417,7 +418,7 @@ namespace TacSim.Arena
 
             if (s.HeatMax > 0)
             {
-                int heatPct = Math.Max(0, Math.Min(100, (int)Math.Round((s.Heat * 100.0) / s.HeatMax)));
+                int heatPct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt((s.Heat * 100.0) / s.HeatMax)));
                 bool canVent = s.Armed || (!s.Immobile && !powerNotOnline);
                 if (s.Overheated)
                 {
@@ -986,7 +987,7 @@ namespace TacSim.Arena
             }
             var pctByFacet = new Dictionary<string, int>(6, StringComparer.OrdinalIgnoreCase);
             foreach (var kv in maxByFacet)
-                pctByFacet[kv.Key] = Math.Max(0, Math.Min(100, (int)Math.Round((curByFacet[kv.Key] * 100.0) / kv.Value)));
+                pctByFacet[kv.Key] = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt((curByFacet[kv.Key] * 100.0) / kv.Value)));
             return pctByFacet;
         }
 
@@ -1006,7 +1007,7 @@ namespace TacSim.Arena
                     internalDmg = true;
             }
 
-            int overallPct = Math.Max(0, Math.Min(100, (int)Math.Round((allCur * 100.0) / allMax)));
+            int overallPct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt((allCur * 100.0) / allMax)));
             string weakestFacet = "front";
             int weakestPct = 101;
             foreach (var kv in pctByFacet)
@@ -1322,7 +1323,7 @@ namespace TacSim.Arena
                 var sec = sections[i];
                 if (sec == null) continue;
                 string cond = (sec.Condition ?? string.Empty).Trim().ToLowerInvariant();
-                int pct = sec.InternalsMax > 0 ? (int)Math.Round(sec.Internals * 100.0 / sec.InternalsMax) : 100;
+                int pct = sec.InternalsMax > 0 ? TacSimTradeAndShipState.RoundHalfUpInt(sec.Internals * 100.0 / sec.InternalsMax) : 100;
                 if (pct <= 0 || cond == "destroyed") destroyed++;
                 else if (pct < 45 || cond == "crippled") crit++;
                 else if (pct < 80 || cond == "damaged" || cond == "scarred") scarred++;
@@ -1508,7 +1509,7 @@ namespace TacSim.Arena
         {
             if (s == null) return string.Empty;
             int shots = s.MatchHits + s.MatchMisses;
-            int accPct = shots > 0 ? (int)Math.Round((s.MatchHits * 100.0) / shots) : 0;
+            int accPct = shots > 0 ? TacSimTradeAndShipState.RoundHalfUpInt((s.MatchHits * 100.0) / shots) : 0;
             string accStr = shots > 0 ? $"{s.MatchHits}/{shots} ({accPct}%)" : "0/0";
             string modeWord = string.IsNullOrWhiteSpace(s.Mode) ? "SKIRMISH" : s.Mode.Trim().ToUpperInvariant();
             string matchLabel = s.MatchId > 0 ? $"Match #{s.MatchId}" : "Arena";
@@ -1530,11 +1531,11 @@ namespace TacSim.Arena
             if (speedKph < 0f)
             {
                 float revCap = Math.Max(1f, Math.Abs(reverseSpeedKph));
-                int pct = Math.Min(100, Math.Max(1, (int)Math.Round(Math.Abs(speedKph) * 100.0 / revCap)));
+                int pct = Math.Min(100, Math.Max(1, TacSimTradeAndShipState.RoundHalfUpInt(Math.Abs(speedKph) * 100.0 / revCap)));
                 return $"[REV {pct}%]";
             }
             float fwdCap = Math.Max(1f, maxSpeedKph);
-            int fwdPct = Math.Min(100, Math.Max(1, (int)Math.Round(speedKph * 100.0 / fwdCap)));
+            int fwdPct = Math.Min(100, Math.Max(1, TacSimTradeAndShipState.RoundHalfUpInt(speedKph * 100.0 / fwdCap)));
             return fwdPct >= 85 ? $"[FLANK {fwdPct}%]" : $"[CRUISE {fwdPct}%]";
         }
 

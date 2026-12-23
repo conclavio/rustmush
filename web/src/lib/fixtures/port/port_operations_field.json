@@ -50,6 +50,13 @@
   "enabled": true,
   "now_ic": 0,
   "now_utc": 0,
+  "params": {
+    "sections": [
+      "rigs",
+      "claims",
+      "active_fields"
+    ]
+  },
   "port": null,
   "port_name": null,
   "rigs": {

@@ -1,4 +1,4 @@
-// Unified Station Release Gate Scorecard & 1-Click 5-Stage Full Station Healer
+// Unified Station Release Gate Scorecard & Full Station Healer
 // (Content Studio PR 217 — Engine #99).
 // Composes layout schema validation, walkability/evacuation, theme prose linting,
 // room examine details readiness, port-role access readiness, and structural
@@ -11,7 +11,6 @@ import {
   MAX_ATLAS_NAME_BYTES,
   rectEdgeDistanceM,
   rectsShareEdge,
-  findStationSpot,
   validateStationBlueprint,
   type StationBlueprint,
   type StationRoomNode,
@@ -28,7 +27,7 @@ import {
   type StationWalkabilityReport,
 } from "./station-walkability";
 import {
-  autoSanitizeStationProse,
+  cutLongStationProse,
   lintStationProse,
   type StationProseLintReport,
 } from "./station-prose-linter";
@@ -39,11 +38,10 @@ import {
 } from "./station-detail-audit";
 import {
   analyzeStationPortAccessReadiness,
+  missingPortRooms,
   optimizeStationPortAccess,
   type StationPortAccessReadinessReport,
 } from "./station-port-binding-audit";
-
-export type StationReleaseGrade = "A" | "B" | "C" | "D" | "F";
 
 export type StationReleasePillar =
   | "layout"
@@ -96,13 +94,11 @@ export interface StationReleaseGateReport {
   detailScore: number;
   portAccessScore: number;
   resilienceScore: number;
-  resilienceGrade: StationReleaseGrade;
   layoutErrorCount: number;
   errorCount: number;
   warningCount: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: StationReleaseGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
   findings: StationReleaseGateFinding[];
@@ -117,7 +113,6 @@ export interface StationReleaseGateReport {
 export interface StationReleaseGateHealResult {
   doc: JsonValue;
   healed: boolean;
-  bootstrappedEmptyStation: boolean;
   layoutSchemaFixes: number;
   portAccessFixes: number;
   walkabilityFixes: number;
@@ -127,8 +122,6 @@ export interface StationReleaseGateHealResult {
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: StationReleaseGrade;
-  gradeAfter: StationReleaseGrade;
   reportBefore: StationReleaseGateReport;
   reportAfter: StationReleaseGateReport;
   summary: string;
@@ -173,16 +166,15 @@ function truncateUtf8(text: string, maxBytes: number): string {
   return out;
 }
 
-function gradeForScore(score: number): StationReleaseGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
-
 function countDetailErrors(r: StationDetailReadinessReport): number {
   return r.missingRoomProseCount + r.emptyKeywordCount + r.overflowDetailCount;
+}
+
+function countPortFaults(r: StationPortAccessReadinessReport): { errors: number; warnings: number } {
+  return {
+    errors: r.audit.errorCount + (r.galleryReachableFromArrivals ? 0 : 1),
+    warnings: r.audit.warningCount + r.extraDockMarkerRoomIds.length + r.crossDeckDoorExitIds.length,
+  };
 }
 
 /** Layout errors that no other pillar of the gate reports. */
@@ -226,18 +218,18 @@ function resolveNextPriorityAction(
   findings: readonly StationReleaseGateFinding[],
 ): string {
   if (findings.length === 0) {
-    return "Station passes release gate — ready for PR";
+    return "No fault found here. The server's Check decides whether the station can go live";
   }
   const has = (code: StationReleaseGateFindingCode): boolean =>
     findings.some((f) => f.code === code);
   if (has("EMPTY_STATION_LAYOUT")) {
-    return "Bootstrap starter berth room and dock layout";
+    return "Add the first room with Add Room. The repairs write no room";
   }
   if (has("LAYOUT_SCHEMA_ERROR")) {
     return "Repair station layout schema and portal geometry errors";
   }
   if (has("PORT_BINDING_ERROR")) {
-    return "Restore missing berth gallery, dock markers, or port role bindings";
+    return "Mend the port bindings. A port room that is not here has its own Add button";
   }
   if (has("UNREACHABLE_ROOMS")) {
     return "Bridge unreachable rooms back into the walkable station graph";
@@ -246,7 +238,7 @@ function resolveNextPriorityAction(
     return "Install emergency bulkhead escape hatches for trapped public rooms";
   }
   if (has("PROSE_LINT_ERROR")) {
-    return "Sanitize banned theme terms, empty descriptions, or byte-limit overflows";
+    return "Mend what the prose audit names. An empty description is yours to write";
   }
   if (has("DETAIL_READINESS_ERROR")) {
     return "Repair missing room prose, blank detail keywords, or detail byte overflows";
@@ -258,7 +250,7 @@ function resolveNextPriorityAction(
     return "Normalize port dock markers and cross-deck vertical portals";
   }
   if (has("PROSE_LINT_WARNING")) {
-    return "Expand under-length room description stubs";
+    return "Reword the banned terms, and mend the descriptions that are very short or long";
   }
   if (has("DETAIL_READINESS_WARNING")) {
     return "Seed missing examine details and differentiate duplicate detail prose";
@@ -305,8 +297,8 @@ export function analyzeStationReleaseGate(
       code: "EMPTY_STATION_LAYOUT",
       focusId: "",
       count: 1,
-      autoFixable: true,
-      message: "Station pack defines zero rooms; bootstrap a starter berth layout before shipping.",
+      autoFixable: false,
+      message: "This station has no room. The author adds the first one with Add Room.",
     };
     const findings: StationReleaseGateFinding[] = [emptyFinding];
     return {
@@ -326,13 +318,11 @@ export function analyzeStationReleaseGate(
       detailScore: 0,
       portAccessScore: portAccess.matchedPort ? portAccess.readinessScore : 0,
       resilienceScore: 0,
-      resilienceGrade: "F",
       layoutErrorCount: 1,
       errorCount: 1,
       warningCount: 0,
-      autoFixableCount: 1,
+      autoFixableCount: 0,
       readinessScore: 0,
-      grade: "F",
       readyForRelease: false,
       nextPriorityAction: resolveNextPriorityAction(findings),
       findings,
@@ -437,23 +427,20 @@ export function analyzeStationReleaseGate(
       code: "PROSE_LINT_ERROR",
       focusId: proseErrors[0]!.roomId,
       count: proseErrors.length,
-      autoFixable: true,
-      message: `${proseErrors.length} blocking theme prose error(s) (banned terms, empty desc, or byte overflow).`,
+      // An empty description is the author's to write.
+      autoFixable: cutLongStationProse(doc).totalFixes > 0,
+      message: `${proseErrors.length} blocking theme prose error(s) (empty desc or byte overflow).`,
     });
   }
   const proseWarnings = proseLint.findings.filter((f) => f.severity === "warning");
   if (proseWarnings.length > 0) {
-    const shortStubCount = bp.rooms.filter((r) => {
-      const d = r.desc.trim();
-      return d.length > 0 && d.length < 24;
-    }).length;
     findings.push({
       severity: "warning",
       pillar: "prose",
       code: "PROSE_LINT_WARNING",
       focusId: proseWarnings[0]!.roomId,
       count: proseWarnings.length,
-      autoFixable: shortStubCount > 0,
+      autoFixable: false,
       message: `${proseWarnings.length} theme prose style warning(s) across station rooms.`,
     });
   }
@@ -468,7 +455,8 @@ export function analyzeStationReleaseGate(
       code: "DETAIL_READINESS_ERROR",
       focusId: firstErr?.roomId ?? "",
       count: detailErrorCount,
-      autoFixable: true,
+      // Missing prose is the author's to write.
+      autoFixable: detailReadiness.emptyKeywordCount + detailReadiness.overflowDetailCount > 0,
       message: `${detailErrorCount} room prose/detail error(s) (missing prose, blank keywords, or byte overflow).`,
     });
   }
@@ -487,16 +475,21 @@ export function analyzeStationReleaseGate(
       code: "DETAIL_READINESS_WARNING",
       focusId,
       count: detailWarningCount,
-      // A gap in authored details is the author's to fill: no healer writes prose for a sound room.
-      autoFixable: detailErrorCount > 0,
+      autoFixable: false,
       message: `${detailWarningCount} examine detail coverage/uniqueness warning(s) across station rooms.`,
     });
   }
 
   // 5. Port Binding & Access Readiness (when matched to a lane port)
   if (portAccess.matchedPort) {
-    const portErrorCount =
-      portAccess.audit.errorCount + (portAccess.galleryReachableFromArrivals ? 0 : 1);
+    const { errors: portErrorCount, warnings: portWarningCount } = countPortFaults(portAccess);
+    const mended = countPortFaults(
+      analyzeStationPortAccessReadiness(
+        extractStationBlueprint(optimizeStationPortAccess(doc, bp, catalog).doc),
+        catalog,
+      ),
+    );
+    const missingRooms = missingPortRooms(portAccess.audit).map((f) => f.roomId);
     if (portErrorCount > 0) {
       const firstErr = portAccess.audit.findings.find((f) => f.severity === "error");
       findings.push({
@@ -505,14 +498,14 @@ export function analyzeStationReleaseGate(
         code: "PORT_BINDING_ERROR",
         focusId: firstErr?.roomId ?? portAccess.audit.galleryRoomId,
         count: portErrorCount,
-        autoFixable: true,
-        message: `${portErrorCount} port binding/berth access error(s) for "${portAccess.audit.matchedPortId}".`,
+        autoFixable: mended.errors < portErrorCount,
+        message:
+          `${portErrorCount} port binding/berth access error(s) for "${portAccess.audit.matchedPortId}".` +
+          (missingRooms.length > 0
+            ? ` Not in this station, and yours to add: ${missingRooms.join(", ")}.`
+            : ""),
       });
     }
-    const portWarningCount =
-      portAccess.audit.warningCount +
-      portAccess.extraDockMarkerRoomIds.length +
-      portAccess.crossDeckDoorExitIds.length;
     if (portWarningCount > 0) {
       const firstWarn = portAccess.audit.findings.find((f) => f.severity === "warning");
       const focusId =
@@ -526,7 +519,7 @@ export function analyzeStationReleaseGate(
         code: "PORT_ACCESS_WARNING",
         focusId,
         count: portWarningCount,
-        autoFixable: true,
+        autoFixable: mended.warnings < portWarningCount,
         message: `${portWarningCount} port access warning(s) (stray dock markers, unreachable role, or horizontal cross-deck portal).`,
       });
     }
@@ -567,7 +560,6 @@ export function analyzeStationReleaseGate(
   if (errorCount > 0 && readinessScore > 89) {
     readinessScore = 89;
   }
-  const grade = gradeForScore(readinessScore);
   const readyForRelease = errorCount === 0 && readinessScore >= 75;
 
   return {
@@ -587,13 +579,11 @@ export function analyzeStationReleaseGate(
     detailScore,
     portAccessScore,
     resilienceScore: resilience.resilienceScore,
-    resilienceGrade: resilience.resilienceGrade,
     layoutErrorCount: layoutSchemaErrors.length,
     errorCount,
     warningCount,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction: resolveNextPriorityAction(findings),
     findings,
@@ -604,46 +594,6 @@ export function analyzeStationReleaseGate(
     detailReadiness,
     portAccess,
   };
-}
-
-function bootstrapStarterStationRoom(doc: JsonValue): { doc: JsonValue; bootstrapped: boolean } {
-  const bp = extractStationBlueprint(doc);
-  if (!bp || bp.rooms.length > 0) return { doc, bootstrapped: false };
-  const deck = {
-    structureId: bp.primaryStructureId,
-    floorIndex: bp.decks.find((d) => d.structureId === bp.primaryStructureId)?.index ?? 0,
-  };
-  const spot = findStationSpot(doc, bp, deck, { w: 30, h: 25 }, [100, 100]);
-  if (!spot) return { doc, bootstrapped: false };
-  const root =
-    doc && typeof doc === "object" && !Array.isArray(doc)
-      ? (JSON.parse(JSON.stringify(doc)) as Record<string, unknown>)
-      : ({} as Record<string, unknown>);
-  const entries = asObj(root.entries) ?? {};
-  root.entries = entries;
-
-  const stationLabel = bp.name.trim() || "Station";
-  const def: Record<string, unknown> = {
-    name: "Berth Concourse",
-    short_desc: `Pressurized arrival berth concourse serving ${stationLabel}.`,
-    desc: `Bolted deck plates and cargo guide rails span the ${stationLabel} berth concourse beside the main docking seal and customs desk.`,
-    kind: bp.primaryStructureId ? "indoor" : "outdoor",
-    access: "public",
-    surface: bp.primaryStructureId ? { floor: [deck.structureId, deck.floorIndex] } : "ground",
-    footprint: {
-      rect: [
-        spot,
-        [spot[0] + 30, spot[1] + 25],
-      ],
-    },
-    markers: ["port.dock"],
-    details: {
-      "berth manifest": `Stamped cargo chits and arrival timestamps pinned beside the ${stationLabel} docking pressure seal.`,
-    },
-  };
-  if (bp.primarySiteId) def.site = bp.primarySiteId;
-  entries["room.berth_concourse"] = { kind: "room", def };
-  return { doc: root as JsonValue, bootstrapped: true };
 }
 
 function repairStationLayoutSchema(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
@@ -834,12 +784,13 @@ function repairStationLayoutSchema(doc: JsonValue): { doc: JsonValue; fixedCount
 }
 
 /**
- * 1-click deterministic, strictly idempotent 5-stage full station healer:
- * Stage 1: Empty station bootstrap & layout schema pre-repair
+ * Deterministic, strictly idempotent 5-stage full station healer. It writes no room and no words:
+ * those are the author's (Q-53-21 of doc 53).
+ * Stage 1: Layout schema pre-repair
  * Stage 2: Port binding & berth access optimization (when matched to a lane port)
  * Stage 3: Walkability repair (asymmetric exits, orphans, overlaps) & trapped evacuation hatches
  * Stage 4: Post-topology layout schema & portal geometry polish (access, portal.at, distance_m)
- * Stage 5: Theme prose sanitization & examine detail polish
+ * Stage 5: Overlong prose and detail text & blank detail keywords
  */
 export function healStationReleaseGateFull(
   doc: JsonValue,
@@ -847,7 +798,6 @@ export function healStationReleaseGateFull(
 ): StationReleaseGateHealResult {
   const reportBefore = analyzeStationReleaseGate(doc, catalog);
   let curDoc = doc;
-  let bootstrappedEmptyStation = false;
   let layoutSchemaFixes = 0;
   let portAccessFixes = 0;
   let walkabilityFixes = 0;
@@ -855,12 +805,7 @@ export function healStationReleaseGateFull(
   let proseFixes = 0;
   let detailFixes = 0;
 
-  // Stage 1: Bootstrap empty station + layout schema pre-repair
-  const bootRes = bootstrapStarterStationRoom(curDoc);
-  if (bootRes.bootstrapped) {
-    curDoc = bootRes.doc;
-    bootstrappedEmptyStation = true;
-  }
+  // Stage 1: Layout schema pre-repair
   const preSchema = repairStationLayoutSchema(curDoc);
   if (preSchema.fixedCount > 0) {
     curDoc = preSchema.doc;
@@ -913,23 +858,17 @@ export function healStationReleaseGateFull(
     }
   }
 
-  // Stage 5: Theme prose sanitization + examine details polish
-  const proseRes = autoSanitizeStationProse(curDoc);
+  // Stage 5: What the loader refuses in the room prose and the examine details
+  const proseRes = cutLongStationProse(curDoc);
   if (proseRes.totalFixes > 0) {
     curDoc = proseRes.doc;
     proseFixes += proseRes.totalFixes;
   }
-  const bpDetails = extractStationBlueprint(curDoc);
-  if (bpDetails && countDetailErrors(analyzeStationDetailReadiness(bpDetails)) > 0) {
-    const detRes = healStationDetails(curDoc, bpDetails);
-    if (detRes.totalFixes > 0) {
-      curDoc = detRes.doc;
-      detailFixes += detRes.totalFixes;
-    }
-  }
+  const detRes = healStationDetails(curDoc);
+  curDoc = detRes.doc;
+  detailFixes += detRes.totalFixes;
 
   const totalActions =
-    (bootstrappedEmptyStation ? 1 : 0) +
     layoutSchemaFixes +
     portAccessFixes +
     walkabilityFixes +
@@ -944,7 +883,6 @@ export function healStationReleaseGateFull(
     return {
       doc,
       healed: false,
-      bootstrappedEmptyStation: false,
       layoutSchemaFixes: 0,
       portAccessFixes: 0,
       walkabilityFixes: 0,
@@ -954,16 +892,13 @@ export function healStationReleaseGateFull(
       totalActions: 0,
       scoreBefore: reportBefore.readinessScore,
       scoreAfter: reportBefore.readinessScore,
-      gradeBefore: reportBefore.grade,
-      gradeAfter: reportBefore.grade,
       reportBefore,
       reportAfter,
-      summary: `Station "${reportBefore.stationName}" already passes all automated release-gate checks (Grade ${reportBefore.grade} ${reportBefore.readinessScore}%).`,
+      summary: `Nothing in station "${reportBefore.stationName}" can be mended here (advice score ${reportBefore.readinessScore}%).`,
     };
   }
 
   const parts: string[] = [];
-  if (bootstrappedEmptyStation) parts.push("bootstrapped starter berth");
   if (layoutSchemaFixes > 0) parts.push(`${layoutSchemaFixes} layout/portal fix(es)`);
   if (portAccessFixes > 0) parts.push(`${portAccessFixes} port access fix(es)`);
   if (walkabilityFixes > 0) parts.push(`${walkabilityFixes} walkability fix(es)`);
@@ -974,7 +909,6 @@ export function healStationReleaseGateFull(
   return {
     doc: curDoc,
     healed: true,
-    bootstrappedEmptyStation,
     layoutSchemaFixes,
     portAccessFixes,
     walkabilityFixes,
@@ -984,11 +918,9 @@ export function healStationReleaseGateFull(
     totalActions,
     scoreBefore: reportBefore.readinessScore,
     scoreAfter: reportAfter.readinessScore,
-    gradeBefore: reportBefore.grade,
-    gradeAfter: reportAfter.grade,
     reportBefore,
     reportAfter,
-    summary: `Healed station "${reportAfter.stationName}" (${totalActions} action(s): ${parts.join(", ")}) — Grade ${reportBefore.grade} (${reportBefore.readinessScore}%) -> Grade ${reportAfter.grade} (${reportAfter.readinessScore}%).`,
+    summary: `Healed station "${reportAfter.stationName}" (${totalActions} action(s): ${parts.join(", ")}) — advice score ${reportBefore.readinessScore}% -> ${reportAfter.readinessScore}%.`,
   };
 }
 
@@ -1028,7 +960,6 @@ export interface StationPortfolioRow {
   isMajorHub: boolean;
   placedNpcCount: number;
   readinessScore: number;
-  grade: StationReleaseGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -1058,10 +989,11 @@ export interface CatalogStationPortfolioMatrixReport {
   totalNpcs: number;
   placedNpcCount: number;
   orphanNpcCount: number;
+  /** NPCs of a station that neither these files nor the server's catalog holds, when there is no catalog. */
+  uncheckedNpcCount: number;
   errorCount: number;
   warningCount: number;
   portfolioScore: number;
-  grade: StationReleaseGrade;
   stations: StationPortfolioRow[];
   casts: CastPortfolioRow[];
   findings: StationPortfolioFinding[];
@@ -1109,7 +1041,8 @@ export function isCastPackDoc(doc: JsonValue | null | undefined): boolean {
  * Cross-audits a multi-pack portfolio of station neighborhood layouts (`atlas/neighborhood.*.json`)
  * and character cast packs (`cast/*.json`), verifying release-gate readiness across every station,
  * live cross-pack room-placement integrity for every cast member, major hub population coverage,
- * and duplicate pack/character IDs.
+ * and duplicate pack/character IDs. A station or a cast that is not among the files is looked up in the
+ * catalog, so a shipped one never counts as missing.
  */
 export function auditCatalogStationPortfolioMatrix(
   inputs: readonly StationPortfolioPackInput[],
@@ -1171,7 +1104,6 @@ export function auditCatalogStationPortfolioMatrix(
       isMajorHub: gate.roomCount >= MAJOR_STATION_ROOM_THRESHOLD,
       placedNpcCount: 0,
       readinessScore: gate.readinessScore,
-      grade: gate.grade,
       readyForRelease: gate.readyForRelease,
       errorCount: gate.errorCount,
       warningCount: gate.warningCount,
@@ -1179,7 +1111,19 @@ export function auditCatalogStationPortfolioMatrix(
     });
   }
 
-  const hasStations = stationRows.length > 0;
+  const roomsByShippedPack = new Map<string, Set<string>>();
+  for (const st of catalog?.stations ?? []) {
+    if (!roomsByStationPack.has(st.pack_id)) roomsByShippedPack.set(st.pack_id, new Set(st.rooms.map((r) => r.id)));
+  }
+  const castPackIds = new Set(validPacks.filter((vp) => vp.hasNpcs).map((vp) => vp.manifestId || vp.packId));
+  const shippedNpcs = (catalog?.npcs ?? []).filter((n) => !castPackIds.has(n.pack_id));
+  const isPopulated = (sr: StationPortfolioRow): boolean =>
+    sr.placedNpcCount > 0 ||
+    shippedNpcs.some(
+      (n) => n.room_pack === sr.stationPackId && roomsByStationPack.get(sr.stationPackId)!.has(n.room),
+    );
+
+  const hasStations = stationRows.length > 0 || roomsByShippedPack.size > 0;
   const npcIdOwners = new Map<string, string[]>();
   const castRows: CastPortfolioRow[] = [];
   const crossNpcFindings: StationPortfolioFinding[] = [];
@@ -1226,7 +1170,9 @@ export function auditCatalogStationPortfolioMatrix(
 
       if (!hasStations) continue;
 
-      const stationRooms = roomPack ? roomsByStationPack.get(roomPack) : undefined;
+      const stationRooms = roomsByStationPack.get(roomPack) ?? roomsByShippedPack.get(roomPack);
+      // Without the server's stations, a station that is not among the files may well exist.
+      if (roomPack && !stationRooms && roomsByShippedPack.size === 0) continue;
       if (!roomPack || !stationRooms) {
         packOrphan += 1;
         orphanNpcCount += 1;
@@ -1296,7 +1242,7 @@ export function auditCatalogStationPortfolioMatrix(
     if (sr.readyForRelease) readyStationCount += 1;
     if (sr.isMajorHub) {
       majorHubCount += 1;
-      if (sr.placedNpcCount > 0) populatedHubCount += 1;
+      if (isPopulated(sr)) populatedHubCount += 1;
     }
     totalRooms += sr.roomCount;
     totalExits += sr.exitCount;
@@ -1323,7 +1269,7 @@ export function auditCatalogStationPortfolioMatrix(
           severity: "error",
           code: "STATION_PACK_NOT_READY",
           targetId: sr.stationPackId,
-          message: `Station '${sr.stationPackId}' (${sr.stationName}) is not release-ready (Grade ${sr.grade} ${sr.readinessScore}%, ${sr.errorCount}e/${sr.warningCount}w).`,
+          message: `Station '${sr.stationPackId}' (${sr.stationName}) needs work (advice score ${sr.readinessScore}%, ${sr.errorCount}e/${sr.warningCount}w).`,
         });
       }
     }
@@ -1364,9 +1310,9 @@ export function auditCatalogStationPortfolioMatrix(
     );
     findings.push(...crossNpcFindings);
 
-    if (stationPackCount > 0 && castPackCount > 0) {
+    if (stationPackCount > 0 && (castPackCount > 0 || shippedNpcs.length > 0)) {
       for (const sr of stationRows) {
-        if (sr.isMajorHub && sr.placedNpcCount === 0) {
+        if (sr.isMajorHub && !isPopulated(sr)) {
           findings.push({
             severity: "warning",
             code: "UNPOPULATED_MAJOR_STATION",
@@ -1377,14 +1323,14 @@ export function auditCatalogStationPortfolioMatrix(
       }
     }
 
-    if (stationPackCount > 0 && castPackCount === 0) {
+    if (stationPackCount > 0 && castPackCount === 0 && shippedNpcs.length === 0) {
       findings.push({
         severity: "warning",
         code: "MISSING_STATION_OR_CAST_HALF",
         targetId: "casts",
         message: "Station packs supplied without any cast packs; stage cast/*.json to cross-verify character room placement.",
       });
-    } else if (castPackCount > 0 && stationPackCount === 0) {
+    } else if (castPackCount > 0 && stationPackCount === 0 && roomsByShippedPack.size === 0) {
       findings.push({
         severity: "warning",
         code: "MISSING_STATION_OR_CAST_HALF",
@@ -1394,6 +1340,7 @@ export function auditCatalogStationPortfolioMatrix(
     }
   }
 
+  const uncheckedNpcCount = totalNpcs - placedNpcCount - orphanNpcCount;
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warningCount = findings.filter((f) => f.severity !== "error").length;
   const baseScore = stationPackCount > 0 ? averageStationScore : 100;
@@ -1401,16 +1348,15 @@ export function auditCatalogStationPortfolioMatrix(
     totalPacks === 0
       ? 0
       : Math.max(0, Math.min(100, baseScore - errorCount * 15 - warningCount * 5));
-  const grade = gradeForScore(portfolioScore);
 
-  const summary = `Station Portfolio Grade ${grade} (${portfolioScore}%) · ${readyStationCount}/${stationPackCount} stations (${totalRooms} rooms, ${populatedHubCount}/${majorHubCount} hubs) · ${placedNpcCount}/${totalNpcs} cast placed · ${errorCount}e/${warningCount}w`;
+  const summary = `Station portfolio: advice score ${portfolioScore}% · ${readyStationCount}/${stationPackCount} stations clear (${totalRooms} rooms, ${populatedHubCount}/${majorHubCount} hubs) · ${placedNpcCount}/${totalNpcs} cast placed${uncheckedNpcCount > 0 ? ` (${uncheckedNpcCount} not checked)` : ""} · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Multi-Pack Station Portfolio & Cast Placement Matrix",
     "",
-    `- **Score:** Grade ${grade} (${portfolioScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Stations:** ${stationPackCount} pack(s) (${readyStationCount}/${stationPackCount} release-ready · ${majorHubCount} major hubs [${populatedHubCount} populated] / ${outpostCount} outposts · ${totalRooms} rooms · ${totalExits} exits · avg ${averageStationScore}%)`,
-    `- **Cast Roster:** ${totalNpcs} character(s) across ${castPackCount} pack(s) (${placedNpcCount}/${totalNpcs} placed · ${orphanNpcCount} orphan(s))`,
+    `- **Advice score:** ${portfolioScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Stations:** ${stationPackCount} pack(s) (${readyStationCount}/${stationPackCount} clear · ${majorHubCount} major hubs [${populatedHubCount} populated] / ${outpostCount} outposts · ${totalRooms} rooms · ${totalExits} exits · avg ${averageStationScore}%)`,
+    `- **Cast Roster:** ${totalNpcs} character(s) across ${castPackCount} pack(s) (${placedNpcCount}/${totalNpcs} placed · ${orphanNpcCount} orphan(s)${uncheckedNpcCount > 0 ? ` · ${uncheckedNpcCount} not checked` : ""})`,
   ];
 
   if (stationRows.length > 0) {
@@ -1418,12 +1364,12 @@ export function auditCatalogStationPortfolioMatrix(
       "",
       "### Station Neighborhoods (Weakest First)",
       "",
-      "| Station | Tier | Rooms / Exits | Cast Placed | Readiness | Status |",
+      "| Station | Tier | Rooms / Exits | Cast Placed | Advice Score | Status |",
       "| :--- | :---: | :---: | :---: | :---: | :---: |",
     );
     for (const sr of stationRows) {
       mdLines.push(
-        `| \`${sr.stationPackId}\` (${sr.stationName}) | ${sr.isMajorHub ? "hub" : "outpost"} | ${sr.roomCount} / ${sr.exitCount} | ${sr.placedNpcCount} | ${sr.grade} (${sr.readinessScore}%) | ${sr.readyForRelease ? "ready" : "blocked"} |`,
+        `| \`${sr.stationPackId}\` (${sr.stationName}) | ${sr.isMajorHub ? "hub" : "outpost"} | ${sr.roomCount} / ${sr.exitCount} | ${sr.placedNpcCount} | ${sr.readinessScore}% | ${sr.readyForRelease ? "clear" : "needs work"} |`,
       );
     }
   }
@@ -1465,10 +1411,10 @@ export function auditCatalogStationPortfolioMatrix(
     totalNpcs,
     placedNpcCount,
     orphanNpcCount,
+    uncheckedNpcCount,
     errorCount,
     warningCount,
     portfolioScore,
-    grade,
     stations: stationRows,
     casts: castRows,
     findings,

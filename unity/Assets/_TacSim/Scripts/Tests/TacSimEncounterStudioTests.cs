@@ -371,7 +371,6 @@ namespace TacSim.Tests
                 });
             Assert.AreEqual(0, empty.TotalPacks);
             Assert.AreEqual(0, empty.PortfolioScore);
-            Assert.AreEqual("F", empty.Grade);
             Assert.AreEqual(1, empty.ErrorCount);
             Assert.AreEqual("EMPTY_ENCOUNTER_PORTFOLIO", empty.Findings[0].Code);
         }

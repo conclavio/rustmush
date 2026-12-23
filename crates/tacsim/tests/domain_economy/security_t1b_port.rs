@@ -419,7 +419,8 @@ fn high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders() 
     // A client is told before it asks, and in the same words (B-486).
     let order_blocked = |rig: &mut Rig, who: ObjId| {
         let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
-        let frame = crate::support::pull_feed(&mut rig.tw, who, feed, serde_json::json!({}));
+        let asked = serde_json::json!({ "sections": ["facilities"] });
+        let frame = crate::support::pull_feed(&mut rig.tw, who, feed, asked);
         let works = &frame["facilities"]["works"];
         let why = works["order_blocked_text"].as_str().map(str::to_owned);
         assert_eq!(works["may_order"], why.is_none(), "{works}");
@@ -531,9 +532,11 @@ fn high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders() 
         )
     };
     let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
-    let frame = crate::support::pull_feed(&mut rig.tw, keen, feed, serde_json::json!({}));
+    let asked = serde_json::json!({ "sections": ["facilities", "recipes"] });
+    let frame = crate::support::pull_feed(&mut rig.tw, keen, feed, asked);
     let works = &frame["facilities"]["works"];
-    let recipes = works["recipes"]["rows"].as_array().expect("the recipes");
+    let recipes = frame["recipes"]["works"]["rows"].as_array();
+    let recipes = recipes.expect("the recipes");
     let row = recipes.iter().find(|row| row["recipe"] == "fittings");
     let row = row.expect("the recipe");
     let (pack, version) = (row["pack"].as_str().expect("a pack"), &row["version"]);

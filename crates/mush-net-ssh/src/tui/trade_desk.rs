@@ -220,6 +220,10 @@ impl StowageItemDetail {
     }
 }
 
+/// What is shown when `port.trade` has no locker at a port. The server sends one there, open or not,
+/// unless the goods in it do not read (B-432).
+pub const LOCKER_UNREAD: &str = "Your port locker cannot be read right now.";
+
 /// Decoded `port.trade.locker` snapshot (Wave H).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LockerState {

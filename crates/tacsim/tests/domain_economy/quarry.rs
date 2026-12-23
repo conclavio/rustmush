@@ -1282,6 +1282,8 @@ fn sm9_the_ground_frame_is_the_registry_wash() {
         (f, f),
         "the Commons and Occator share the Freeport's province"
     );
+    // B-562: the walker is at the registry, which is a room of the Freeport.
+    assert_eq!(frame["you"], json!(f));
     let at = |cell: [u32; 2]| {
         glyph_at(
             &rows,

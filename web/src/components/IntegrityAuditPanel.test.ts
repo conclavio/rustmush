@@ -116,7 +116,7 @@ describe("IntegrityAuditPanel.svelte", () => {
     });
 
     const box = screen.getByTestId("catalog-12domain-coverage");
-    expect(box.textContent).toContain("12-Domain Coverage Grade F (0%)");
+    expect(box.textContent).toContain("12-Domain Coverage: advice score 0%");
     expect(box.textContent).toContain("Next: station wizard");
 
     await fireEvent.click(screen.getByTestId("launch-next-domain-wizard-btn"));

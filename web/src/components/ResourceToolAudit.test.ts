@@ -70,7 +70,7 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     expect(updated.role?.scanner?.quiet_radius_cells).toBe(8);
   });
 
-  it("renders 9-cell Mining Tool Field Envelope Benchmark and upgrades to optimal preset in one click", async () => {
+  it("renders 9-cell Mining Tool Field Envelope Benchmark and upgrades to the optimal preset once the author accepts", async () => {
     let drillDoc: JsonValue = {
       version: 1,
       id: "tacsim.tool.slow_drill",
@@ -90,10 +90,14 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     });
 
     const benchBefore = getByTestId("mining-tool-benchmark");
-    expect(benchBefore.textContent).toContain("38% (Grade D · Rank #4)");
+    expect(benchBefore.textContent).toContain("38% (Rank #4)");
     expect(benchBefore.textContent).toContain("Fast Regolith Auger");
 
+    const authored = structuredClone(drillDoc);
     await fireEvent.click(getByRole("button", { name: /Apply Optimal Preset/i }));
+    // It shows the new figures first (Q-53-21).
+    expect(drillDoc).toEqual(authored);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     await rerender({
       documentJson: drillDoc,
       catalog: null,
@@ -103,7 +107,7 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     });
 
     const benchAfter = getByTestId("mining-tool-benchmark");
-    expect(benchAfter.textContent).toContain("100% (Grade A · Rank #1)");
+    expect(benchAfter.textContent).toContain("100% (Rank #1)");
   });
 
   it("renders the resource table and mining tool readiness bars and offers no full heal", async () => {
@@ -118,9 +122,7 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     const resView = render(CatalogStudio, {
       props: { documentJson: resDoc, catalog: null, onChange: onChangeRes },
     });
-    expect(resView.getByTestId("resource-table-readiness-bar").textContent).toContain(
-      "Resource Table Readiness Grade F",
-    );
+    expect(resView.getByTestId("resource-table-readiness-bar").textContent).toMatch(/Resource table advice score \d+%/);
     expect(resView.queryByTestId("resource-table-heal-btn")).toBeNull();
 
     const badTool: JsonValue = {
@@ -140,9 +142,7 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     const toolView = render(CatalogStudio, {
       props: { documentJson: badTool, catalog: null, onChange: onChangeTool },
     });
-    expect(toolView.getByTestId("mining-tool-readiness-bar").textContent).toContain(
-      "Tool Compliance Grade F (30%)",
-    );
+    expect(toolView.getByTestId("mining-tool-readiness-bar").textContent).toContain("Tool advice score 30%");
     expect(toolView.queryByTestId("mining-tool-heal-btn")).toBeNull();
   });
 

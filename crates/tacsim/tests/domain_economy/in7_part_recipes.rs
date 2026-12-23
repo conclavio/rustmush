@@ -597,7 +597,8 @@ async fn in7_strategic_ore_boards_and_fittings_become_ten_sights_at_stickney() {
     // (B-488).
     let feed = |rig: &mut Rig| {
         let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
-        crate::support::pull_feed(&mut rig.tw, captain, feed, serde_json::json!({}))
+        let asked = serde_json::json!({ "sections": ["orders", "recipes"] });
+        crate::support::pull_feed(&mut rig.tw, captain, feed, asked)
     };
     let told = |frame: &serde_json::Value| {
         let row = &frame["orders"]["rows"][0];
@@ -612,7 +613,7 @@ async fn in7_strategic_ore_boards_and_fittings_become_ten_sights_at_stickney() {
     let frame = feed(&mut rig);
     let settling = tacsim::port::works::SETTLING;
     assert_eq!(told(&frame), serde_json::json!([true, false, settling]));
-    let recipes = frame["facilities"]["works"]["recipes"]["rows"].as_array();
+    let recipes = frame["recipes"]["works"]["rows"].as_array();
     let mut limits = std::collections::BTreeSet::new();
     for row in recipes.expect("the recipes") {
         let (recipe, most) = (row["recipe"].as_str().expect("one"), &row["max_order_qty"]);

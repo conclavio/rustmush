@@ -5596,20 +5596,16 @@ namespace TacSim.Tests
                 // 5. [J] Quest Journal capture, tab queries & Pinned Objective Tracker card
                 var journalCmds = new List<string>();
                 hud.QuestJournal.OnCommandRequested += journalCmds.Add;
-                hud.QuestJournal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                hud.QuestJournal.SetOpen(true);
                 Assert.IsTrue(hud.QuestJournal.IsOpen);
                 Assert.IsTrue(hud.IsModalOpen);
                 Assert.Contains("+quest", journalCmds);
 
                 Assert.IsTrue(hud.QuestJournal.IngestServerOutput("Deliver 10t volatiles to Stickney Yards", null));
                 Assert.IsTrue(hud.QuestJournal.IngestServerOutput("Reward: 4,200 cr", null));
-                Assert.AreEqual(2, hud.QuestJournal.GetTabLineCount(TacSim.UI.QuestJournalTab.Quests));
+                Assert.AreEqual(2, hud.QuestJournal.QuestLineCount);
 
-                hud.QuestJournal.SelectTab(TacSim.UI.QuestJournalTab.Claims, queryServer: true);
-                Assert.Contains("+claim/list", journalCmds);
-
-                hud.QuestJournal.SelectTab(TacSim.UI.QuestJournalTab.Quests, queryServer: false);
-                hud.QuestJournal.PinActiveTabSummary();
+                hud.QuestJournal.PinActiveQuestSummary();
                 Assert.IsTrue(hud.QuestJournal.HasPinnedObjective);
                 StringAssert.Contains("Stickney", hud.QuestJournal.PinnedTitle);
 
@@ -10199,7 +10195,7 @@ namespace TacSim.Tests
                 hud.Overlays.BindControllers(null, arena, null);
                 hud.DisplayOptions.BindSubsystems(audio, null);
 
-                // 1. Lobby Quick Match Presets emit exact verified `sim ai` + `sim mode` sequences and update checklist
+                // 1. A lobby preset sends the mode and then the AI fill (B-318), and updates the checklist
                 var cmds = new List<string>();
                 hud.Overlays.OnCommandRequested += cmds.Add;
                 hud.Overlays.ShowArenaLobbyModal(true);
@@ -10220,7 +10216,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("HOLD", hud.Overlays.LobbySummarySnapshot);
 
                 CollectionAssert.AreEqual(
-                    new[] { "sim ai 1", "sim mode skirmish", "sim ai 4", "sim mode skirmish", "sim ai 6", "sim mode hold" },
+                    new[] { "sim mode skirmish", "sim ai 1", "sim mode skirmish", "sim ai 4", "sim mode hold", "sim ai 6" },
                     cmds);
 
                 // 2. [Esc] Audio Mixer `TEST HIT/KILL` preview alternates hit-confirm tick and kill-confirm chord cleanly
@@ -13062,7 +13058,7 @@ namespace TacSim.Tests
                 }")));
 
                 // Active & Available Journal sub-tabs + NPC Dialog display Optional · Restartable
-                hud.QuestJournal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("active");
                 StringAssert.Contains("Optional · Restartable", hud.QuestJournal.JournalBodySnapshot);
 
@@ -15253,7 +15249,7 @@ namespace TacSim.Tests
                 }")));
 
                 // 1. Active sub-tab auto-focuses ready turn-in Step 2/7 ahead of side parcel
-                journal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
                 StringAssert.Contains("Stock the Locker and Tanks", journal.JournalBodySnapshot);
                 StringAssert.Contains("[Step 2/7]", journal.JournalBodySnapshot);
@@ -15680,7 +15676,7 @@ namespace TacSim.Tests
                     ""active"": [],
                     ""available"": []
                 }")));
-                journal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
                 Assert.IsTrue(journal.IsJournalPrefillVisible);
                 Assert.AreEqual("SAIL STICKNEY", journal.JournalPrefillLabelSnapshot);
@@ -15689,7 +15685,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(journal.TriggerJournalSuggestedPrefill());
                 Assert.AreEqual("+ship/plan stickney", prefilled);
 
-                journal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
                 journal.TriggerJournalWayfinder();
                 Assert.AreEqual("room.p07_receiving", wayfinderRoom);
@@ -15705,7 +15701,7 @@ namespace TacSim.Tests
                         ""giver_name"": ""Maren Halvorsen""
                     }]
                 }")));
-                journal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
                 Assert.AreEqual("VIEW OFFERS (1)", journal.JournalPrimaryLabelSnapshot);
             }
@@ -15974,7 +15970,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Guided Tour Complete", hud.CharacterSheet.PilotSummarySnapshot);
 
                 // 2. Quest Journal empty Active tab celebrates Corridor Captain, offers JOBS BOARD (+market/jobs) & COMPLETED (7)
-                hud.QuestJournal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("active");
                 StringAssert.Contains("CORRIDOR CAPTAIN", hud.QuestJournal.JournalBodySnapshot);
                 Assert.IsFalse(hud.QuestJournal.JournalBodySnapshot.Contains("Maren Halvorsen"), "Mastered 7/7 player must not see novice Maren prompt");
@@ -15987,7 +15983,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TriggerJournalSuggestedPrefill());
                 Assert.AreEqual("+market/jobs", prefillCmd);
 
-                hud.QuestJournal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("active");
                 hud.QuestJournal.TriggerJournalPrimaryActionForTests();
                 Assert.AreEqual("completed", hud.QuestJournal.ActiveQuestSubTab);
@@ -16347,7 +16343,7 @@ namespace TacSim.Tests
                     ""available"": [],
                     ""completed"": []
                 }")));
-                hud.QuestJournal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                hud.QuestJournal.SetOpen(true);
                 StringAssert.Contains("[ORE HOLD READY] CARBON ORE: 2/1 t", hud.QuestJournal.JournalBodySnapshot);
 
                 // 2. Step 7 cross-port delivery with 0d provisions -> [CHECK BEFORE UNDOCK] in Journal & Dialog
@@ -27118,6 +27114,13 @@ namespace TacSim.Tests
                 StringAssert.Contains("SIMULATOR HONORS:", hud.CharacterSheet.PilotSummarySnapshot);
                 StringAssert.Contains("3/3 Cleared", hud.CharacterSheet.PilotSummarySnapshot);
                 StringAssert.Contains("Chase Gold: Hold the Crossing", hud.CharacterSheet.PilotSummarySnapshot);
+                // The simulator center refuses drills, so the sheet names none there (B-471).
+                arena.IsShipSimBay = false;
+                hud.CharacterSheet.SetOpen(false);
+                hud.CharacterSheet.SetOpen(true);
+                StringAssert.Contains("3/3 Cleared", hud.CharacterSheet.PilotSummarySnapshot);
+                StringAssert.DoesNotContain("Chase Gold", hud.CharacterSheet.PilotSummarySnapshot);
+                arena.IsShipSimBay = true;
 
                 // 4. All Ace -> switches to Defend Ace on lowest-score Ace drill
                 arena.TournamentDrills[1].MyBestScore = 10600;
@@ -27326,15 +27329,12 @@ namespace TacSim.Tests
                         { ""id"": ""ship_gamma"", ""kind"": ""ship"", ""x_km"": 20.0, ""y_km"": -5.0, ""z_km"": 0.0 }
                     ]
                 }"));
-                Assert.IsTrue(space.TryCycleNextRadarContact(out string s1, out bool r1, +1));
+                Assert.IsTrue(space.TryCycleNextRadarContact(out string s1, +1));
                 Assert.AreEqual("ship_alpha", s1);
-                Assert.IsFalse(r1);
-                Assert.IsTrue(space.TryCycleNextRadarContact(out string s2, out bool r2, +1));
-                Assert.AreEqual("ROCK_BETA", s2);
-                Assert.IsTrue(r2);
-                Assert.IsTrue(space.TryCycleNextRadarContact(out string s3, out bool r3, -1));
+                Assert.IsTrue(space.TryCycleNextRadarContact(out string s2, +1));
+                Assert.AreEqual("ship_gamma", s2, "The ring skips the rock (B-314)");
+                Assert.IsTrue(space.TryCycleNextRadarContact(out string s3, -1));
                 Assert.AreEqual("ship_alpha", s3);
-                Assert.IsFalse(r3);
             }
             finally
             {
@@ -32700,7 +32700,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("1 IN T-7s", summary);
                 StringAssert.Contains("Rail 4/8", summary);
 
-                // 2. Dry-dV rock approach guard on Tab cycling suppresses +helm/approach when dV == 0 and surfaces callout
+                // 2. Dry-dV rock approach guard on a holo rock click suppresses +helm/approach when dV == 0 and surfaces callout
                 coord.Player.IsSeatedAtHelm = true;
                 coord.SyncStageDirectorForTests(isAboardShip: true);
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
@@ -32709,8 +32709,11 @@ namespace TacSim.Tests
                     ""rocks"": [ { ""id"": ""R9"", ""label"": ""Silicate"", ""x_km"": -12, ""y_km"": 0, ""z_km"": 0 } ]
                 }"));
                 cmds.Clear();
-                coord.CycleTargetForTest(1);
-                Assert.AreEqual(0, cmds.Count, "Tab cycling onto asteroid rock must not emit +helm/approach when dV == 0");
+                var rockMarker = rootGo.AddComponent<TacSim.World.BridgeHoloMarker>();
+                rockMarker.TargetId = "R9";
+                rockMarker.IsRock = true;
+                Assert.IsTrue(coord.ShipInterior.TryHandleHoloMarkerClick(rockMarker));
+                Assert.AreEqual(0, cmds.Count, "A click on a rock must not emit +helm/approach when dV == 0");
                 Assert.AreEqual("OUT OF PROPELLANT (0 m/s dV)", coord.Hud.FloatingCallouts.LastShownText);
             }
             finally
@@ -33385,7 +33388,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveGO_DryDvSkipsRocksInTabCycleAndSpaceMinimapAndShowsZeroDvBadge()
+        public void WaveGO_TabCycleSkipsRocksAndDryDvSpaceMinimapShowsZeroDvBadge()
         {
             var rootGo = new UnityEngine.GameObject("WaveGOTestRoot");
             try
@@ -33409,13 +33412,11 @@ namespace TacSim.Tests
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat""
                 }"));
 
-                // 1. Tab target cycling skips asteroid rocks when dV == 0 and cycles strictly on ships
-                Assert.IsTrue(coord.SpaceStage.TryCycleNextRadarContact(out string firstId, out bool firstRock));
+                // 1. Tab target cycling skips asteroid rocks and cycles strictly on ships
+                Assert.IsTrue(coord.SpaceStage.TryCycleNextRadarContact(out string firstId));
                 Assert.AreEqual("raider_go", firstId);
-                Assert.IsFalse(firstRock);
-                Assert.IsTrue(coord.SpaceStage.TryCycleNextRadarContact(out string secondId, out bool secondRock));
-                Assert.AreEqual("raider_go", secondId, "Second Tab press at 0 dV must skip rock R9");
-                Assert.IsFalse(secondRock);
+                Assert.IsTrue(coord.SpaceStage.TryCycleNextRadarContact(out string secondId));
+                Assert.AreEqual("raider_go", secondId, "Second Tab press must skip rock R9");
 
                 // 2. Space Minimap surfaces [0 dV] header badge and suppresses dry rock clicks while preserving ship lock clicks
                 coord.Hud.Minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
@@ -33429,7 +33430,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.Minimap.HandleClickAtUv(new UnityEngine.Vector2(0.50f, 0.73f)), "Clicking ship at 0 dV must remain clickable");
                 CollectionAssert.AreEqual(new[] { "ship:raider_go" }, clicked);
 
-                // 3. Restoring propellant removes [0 dV] badge and re-enables rock clicks & Tab rock cycling
+                // 3. Restoring propellant removes [0 dV] badge and re-enables rock clicks
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 150, ""emcon"": ""combat""
                 }"));
@@ -36546,7 +36547,7 @@ namespace TacSim.Tests
 
                 cmds.Clear();
                 overlays.ApplyLobbyQuickPreset(6, "hold");
-                CollectionAssert.AreEqual(new[] { "sim ai 3", "sim mode hold" }, cmds);
+                CollectionAssert.AreEqual(new[] { "sim mode hold", "sim ai 3" }, cmds);
 
                 // 2. Own-slot MY MIND cycler emits sim mind Standard profile <Profile> and wraps back to sim mind none
                 Assert.AreEqual("MY MIND: DEFAULT", overlays.LobbyOwnMindLabelSnapshot);
@@ -41768,7 +41769,15 @@ namespace TacSim.Tests
                 arena.IsShipSimBay = false;
                 overlays.RefreshLobbySelectionHighlights();
                 Assert.IsTrue(overlays.IsLobbyStartInteractable, "Station OOC Simulator Center must not be blocked by ship hull wreck");
-                Assert.IsTrue(overlays.IsLobbyDrillsInteractable);
+                Assert.IsFalse(overlays.IsLobbyDrillsInteractable, "The server refuses a drill in the simulator center (B-471)");
+                Assert.IsFalse(overlays.IsLobbyRecommendedDrillInteractable);
+                cmds.Clear();
+                overlays.LaunchTournamentDrillForTests("gunnery");
+                Assert.IsEmpty(cmds);
+                StringAssert.Contains("Drills launch from the simulator bay in your ship's Engineering", overlays.LobbyRelaySnapshot);
+                overlays.SelectTournamentLeaderboardFilter("gauntlet");
+                StringAssert.Contains("No verified runs recorded yet", overlays.LobbyTournamentSnapshot);
+                StringAssert.DoesNotContain("above", overlays.LobbyTournamentSnapshot);
                 Assert.IsTrue(overlays.IsLobbyModeInteractable);
                 Assert.IsTrue(overlays.IsLobbyQuickPresetInteractable);
             }
@@ -46828,7 +46837,7 @@ namespace TacSim.Tests
             Assert.IsTrue(fr.Snapshot.Rigs.Exists(r => r.LeaseStatus == "unlisted"));
             Assert.IsTrue(fr.Snapshot.Rigs.Exists(r => r.LeaseStatus == "relay_cargo"));
 
-            // B-185: +home funding/inspection, +relay capitalization pending, +relaypair uncommissioned, +relayfleet absent, +jobs Showing, +recap/archive
+            // B-185: +home funding/inspection, +relay capitalization pending, +relaypair uncommissioned, +relayfleet absent, +jobs Showing
             var qr = new TacSim.UI.TacSimQuartersAndRelayState();
             Assert.IsTrue(qr.IngestOutput("Tenancy #12 — Hab 4B (property #301) · active"));
             Assert.IsTrue(qr.IngestOutput("  funding: auto-pay active (50.00cr/mo)"));
@@ -46843,10 +46852,6 @@ namespace TacSim.Tests
             Assert.IsTrue(comp.IngestOutput("Job   Queue     Status  Title                  Opener / Assignee"));
             Assert.IsTrue(comp.IngestOutput("12    support   Open    Dock issue             Nick / Staff"));
             Assert.IsTrue(comp.IngestOutput("Showing 1 of 1 jobs."));
-
-            var sni = new TacSim.UI.TacSimSceneAndNpcIntelState();
-            Assert.IsTrue(sni.IngestOutput("Nothing of scene #9 is archived yet; its whole log is still live (+timestop/log)."));
-            Assert.IsTrue(sni.IngestOutput("No such archive page."));
 
             // B-186: +party (nobody) consumed and PrepareFreshPartyQuery clears stale parties on invite-only reply
             var sq = new TacSim.UI.TacSimSquadAndLogState();
@@ -46910,10 +46915,10 @@ namespace TacSim.Tests
                 sceneModal.SelectTab(TacSim.UI.SceneIntelTab.FieldRigs);
                 Assert.AreEqual(0, sceneCmds.Count, "B-162: Must NOT auto-send +field/+tv while friendly-fire void offer is armed");
 
-                // B-188 & B-186: SocialModal Quarters tab sends 4 commands (not 6), throttles bounce, and prepares fresh party query
+                // B-188 & B-186: SocialModal Quarters tab sends 3 commands (not 5), throttles bounce, and prepares fresh party query
                 socialCmds.Clear();
                 socialModal.SetOpen(true, TacSim.UI.SocialModalTab.QuartersRelay);
-                Assert.AreEqual(4, socialCmds.Count, "B-188: QuartersRelay auto-open must not burst foundry/fleet queries");
+                Assert.AreEqual(3, socialCmds.Count, "B-188: QuartersRelay auto-open must not burst foundry/fleet queries");
                 socialCmds.Clear();
                 socialModal.SelectTab(TacSim.UI.SocialModalTab.OnlineWho, autoRefresh: true);
                 socialModal.SelectTab(TacSim.UI.SocialModalTab.QuartersRelay, autoRefresh: true);

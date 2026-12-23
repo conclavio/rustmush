@@ -289,8 +289,8 @@ describe("CL.8: the bridge", () => {
         const want = seats.includes(seat) ? order : undefined;
         expect([...new Set(verbs())], `${seat}: ${button}`).toEqual(want ? [want] : []);
       }
-      // The next contact is one that the station can act on: a rock for the helm, a ship for the sensors.
-      const next = sense.includes(seat) ? [["+tac/lock raider.14.2"]] : seat === "helm" ? [["+helm/approach A"]] : [];
+      // The next contact is a ship to lock, never a rock to burn for (B-314).
+      const next = sense.includes(seat) ? [["+tac/lock raider.14.2"]] : [];
       onCmd.mockClear();
       screen.getByRole("button", { name: "cycle next orbital target" }).click();
       expect(onCmd.mock.calls, `${seat}: Next Target`).toEqual(next);

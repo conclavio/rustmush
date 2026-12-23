@@ -710,14 +710,19 @@ mod high19_tests {
         }))?)
     }
 
+    /// An engine off the stack of the test, whose frame CI bounds.
+    fn boxed_engine(slot: Arc<Mutex<Option<CommerceFamilies>>>) -> TestResult<Box<Engine>> {
+        Ok(Box::new(Engine::with_modules(
+            World::new_minimal(),
+            Registry::new(),
+            vec![Box::new(FamiliesMod(slot))],
+        )?))
+    }
+
     #[test]
     fn high19_charter_transfer_prunes_expired_and_caps_active_offers() -> TestResult {
         let slot = Arc::new(Mutex::new(None));
-        let mut engine = Engine::with_modules(
-            World::new_minimal(),
-            Registry::new(),
-            vec![Box::new(FamiliesMod(slot.clone()))],
-        )?;
+        let mut engine = boxed_engine(slot.clone())?;
         let f = slot.lock().map_err(|_| "lock")?.clone().ok_or("families")?;
         let charter = CharterId::new(7)?;
         let ownership = CharterOwnershipRef {

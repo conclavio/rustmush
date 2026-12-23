@@ -643,8 +643,6 @@ export function simulateSalvoInterception(
 
 export const CANONICAL_SPACE_MOUNTS_PACK_ID = "tacsim.pack.space_mounts";
 
-export type SpaceFitReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface SpaceFitUnitRef {
   unit_id: string;
   label?: string;
@@ -672,7 +670,6 @@ export interface SpaceFitPackReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: SpaceFitReadinessGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
 }
@@ -687,21 +684,11 @@ export interface SpaceFitPackHealResult {
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: SpaceFitReadinessGrade;
-  gradeAfter: SpaceFitReadinessGrade;
   summary: string;
 }
 
 function ordinalCompare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function spaceFitGradeFromScore(score: number): SpaceFitReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 /**
@@ -922,7 +909,6 @@ export function analyzeSpaceFitPackReadiness(
     fitCount === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - totalErrors * 15 - totalWarnings * 6));
-  const grade = spaceFitGradeFromScore(readinessScore);
   const readyForRelease =
     fitCount > 0 && totalErrors === 0 && totalWarnings === 0 && readinessScore >= 90;
   const autoFixableCount = totalErrors + (missingSpaceMountsRequire ? 1 : 0);
@@ -968,7 +954,6 @@ export function analyzeSpaceFitPackReadiness(
     totalWarnings,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction,
   };
@@ -998,8 +983,6 @@ export function healSpaceFitPack(
       totalActions: 0,
       scoreBefore: before.readinessScore,
       scoreAfter: before.readinessScore,
-      gradeBefore: before.grade,
-      gradeAfter: before.grade,
       summary: "No space-fit document available to heal.",
     };
   }
@@ -1117,8 +1100,8 @@ export function healSpaceFitPack(
   const outDoc = changed ? (workingDoc as JsonValue) : doc;
   const after = analyzeSpaceFitPackReadiness(outDoc, unitsCatalog, guns);
   const summary = changed
-    ? `Healed space fit fleet pack (${totalActions} action(s): ${repairedMountRefs} mount ref(s), ${repairedUnitRefs} unit ref(s), ${repairedFitFields} fit field(s), ${pinnedManifestRequires} manifest pin(s); ${before.readinessScore}% ${before.grade} -> ${after.readinessScore}% ${after.grade}).`
-    : `Space fit fleet pack already clean (${after.readinessScore}% Grade ${after.grade}).`;
+    ? `Healed space fit fleet pack (${totalActions} action(s): ${repairedMountRefs} mount ref(s), ${repairedUnitRefs} unit ref(s), ${repairedFitFields} fit field(s), ${pinnedManifestRequires} manifest pin(s); advice score ${before.readinessScore}% -> ${after.readinessScore}%).`
+    : `Space fit fleet pack already clean (advice score ${after.readinessScore}%).`;
 
   return {
     doc: outDoc,
@@ -1130,8 +1113,6 @@ export function healSpaceFitPack(
     totalActions,
     scoreBefore: before.readinessScore,
     scoreAfter: after.readinessScore,
-    gradeBefore: before.grade,
-    gradeAfter: after.grade,
     summary,
   };
 }
@@ -1217,7 +1198,6 @@ export interface CatalogSpaceOrdnanceSuiteReport {
   errorCount: number;
   warningCount: number;
   suiteScore: number;
-  grade: SpaceFitReadinessGrade;
   fits: SpaceFitOrdnanceRow[];
   mounts: SpaceMountUsageRow[];
   findings: SpaceOrdnanceSuiteFinding[];
@@ -1240,14 +1220,6 @@ function round1AwaySpace(val: number): number {
   const scaled = val * 10;
   const r = scaled >= 0 ? Math.floor(scaled + 0.5) : -Math.floor(-scaled + 0.5);
   return r / 10;
-}
-
-function ordnanceSuiteGradeForScore(score: number): SpaceFitReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 /** Returns true if `doc` contains at least one `kind: "space_fit"` rules entry. */
@@ -1293,7 +1265,6 @@ export function auditCatalogSpaceOrdnanceSuite(
     packId: string;
     kind: "fit" | "mount";
     readinessScore: number;
-    grade: SpaceFitReadinessGrade;
     ready: boolean;
     errorCount: number;
     warningCount: number;
@@ -1342,7 +1313,6 @@ export function auditCatalogSpaceOrdnanceSuite(
       packId: vp.packId,
       kind: "mount",
       readinessScore: mPack.readinessScore,
-      grade: mPack.grade,
       ready: mPack.readyForRelease,
       errorCount: mPack.totalErrors,
       warningCount: mPack.totalWarnings,
@@ -1404,7 +1374,6 @@ export function auditCatalogSpaceOrdnanceSuite(
       packId: vp.packId,
       kind: "fit",
       readinessScore: fPack.readinessScore,
-      grade: fPack.grade,
       ready: fPack.readyForRelease,
       errorCount: fPack.totalErrors,
       warningCount: fPack.totalWarnings,
@@ -1593,7 +1562,7 @@ export function auditCatalogSpaceOrdnanceSuite(
           severity: "error",
           code: "SPACE_FIT_PACK_NOT_READY",
           targetId: fp.packId,
-          message: `Space fit pack '${fp.packId}' is not release-ready (Grade ${fp.grade} ${fp.readinessScore}%, ${fp.errorCount}e/${fp.warningCount}w).`,
+          message: `Space fit pack '${fp.packId}' needs work (advice score ${fp.readinessScore}%, ${fp.errorCount}e/${fp.warningCount}w).`,
         });
       }
     }
@@ -1603,7 +1572,7 @@ export function auditCatalogSpaceOrdnanceSuite(
           severity: "error",
           code: "SPACE_MOUNT_PACK_NOT_READY",
           targetId: mp.packId,
-          message: `Space mount pack '${mp.packId}' is not release-ready (Grade ${mp.grade} ${mp.readinessScore}%, ${mp.errorCount}e/${mp.warningCount}w).`,
+          message: `Space mount pack '${mp.packId}' needs work (advice score ${mp.readinessScore}%, ${mp.errorCount}e/${mp.warningCount}w).`,
         });
       }
     }
@@ -1686,15 +1655,14 @@ export function auditCatalogSpaceOrdnanceSuite(
     totalFits === 0 && totalMounts === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 15 - warningCount * 6));
-  const grade = ordnanceSuiteGradeForScore(suiteScore);
 
-  const summary = `Space Ordnance Matrix Grade ${grade} (${suiteScore}%) · ${totalFits} fit(s) (${warshipFitCount} warship / ${haulerFitCount} hauler) × ${totalMounts} mount(s) (${coveredFamilies.length}/4 families) · ${resolvedSlotCount}/${totalSlotCount} slots linked · ${errorCount}e/${warningCount}w`;
+  const summary = `Space Ordnance Matrix: advice score ${suiteScore}% · ${totalFits} fit(s) (${warshipFitCount} warship / ${haulerFitCount} hauler) × ${totalMounts} mount(s) (${coveredFamilies.length}/4 families) · ${resolvedSlotCount}/${totalSlotCount} slots linked · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Space Ship-Fit & Mount Cross-Pack Ordnance Matrix",
     "",
-    `- **Score:** Grade ${grade} (${suiteScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Packs:** ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} release-ready · ${fitPackCount} fit pack(s) / ${mountPackCount} mount pack(s))`,
+    `- **Advice score:** ${suiteScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Packs:** ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} clear · ${fitPackCount} fit pack(s) / ${mountPackCount} mount pack(s))`,
     `- **Ship Fits:** ${totalFits} fit(s) (${warshipFitCount} warship / ${haulerFitCount} hauler / ${unscreenedFitCount} unscreened) · ${resolvedSlotCount}/${totalSlotCount} mount slot(s) linked (${unresolvedSlotCount} unresolved)`,
     `- **Space Mounts:** ${totalMounts} mount(s) (${usedMountCount} fitted / ${unusedMountCount} unused) · Families ${coveredFamilies.length}/4 (${coveredFamilies.length > 0 ? coveredFamilies.join(", ") : "none"})`,
   ];
@@ -1757,7 +1725,6 @@ export function auditCatalogSpaceOrdnanceSuite(
     errorCount,
     warningCount,
     suiteScore,
-    grade,
     fits: fitRows,
     mounts: mountRows,
     findings,

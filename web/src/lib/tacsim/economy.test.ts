@@ -44,37 +44,6 @@ import {
   formatVaultShowCommand,
   formatVaultWithdrawCommand,
   parseFleetCustodyLines,
-  foldFacilityWorkOrderLines,
-  formatFacilityListCommand,
-  formatFacilityShowCommand,
-  formatFacilityTermsCommand,
-  formatWorkOrderCancelCommand,
-  formatWorkOrderDeliverCommand,
-  formatWorkOrderDraftCommand,
-  formatWorkOrderListCommand,
-  formatWorkOrderQuoteCommand,
-  formatWorkOrderReclaimCommand,
-  formatWorkOrderRestampCommand,
-  formatWorkOrderShowCommand,
-  formatWorkOrderSubmitCommand,
-  normalizeWorkOrderId,
-  parseFacilityWorkOrderLines,
-  foldExtractionDeskLines,
-  formatDepositListCommand,
-  formatDepositShowCommand,
-  formatDepositSurveyCommand,
-  formatExtractCycleCommand,
-  formatExtractStartCommand,
-  formatExtractStopCommand,
-  formatIndustryClaimEnforceCommand,
-  formatIndustryClaimFileCommand,
-  formatIndustryClaimPledgeCommand,
-  formatIndustryClaimShowCommand,
-  formatIndustryClaimTransferCommand,
-  formatLicenseShowCommand,
-  normalizeIndustryClaimId,
-  normalizeOreDepositId,
-  parseExtractionDeskLines,
   foldWreckAndLedgerLines,
   formatInvReservationsCommand,
   formatInvSalvageRecoverCommand,
@@ -98,15 +67,15 @@ import {
   formatTvPermissionsCommand,
   formatTvPostureCommand,
   parseAutonomyAndCaptivesLines,
-  foldCorridorAtlasAndClockLines,
   formatCorridorDomainCommand,
   formatCorridorRulesCommand,
   formatCorridorShowCommand,
   formatRulesPackListCommand,
   formatRulesPackShowCommand,
+  foldVendorCustodyLines,
   formatVendorCustodySellCommand,
+  parseVendorCustodyLines,
   formatWorldTimeShowCommand,
-  parseCorridorAtlasAndClockLines,
   SHIPPED_CORRIDOR_PRESETS,
   foldMindMarketLines,
   formatMindAttestCommand,
@@ -122,27 +91,13 @@ import {
   formatMindsResellAcceptCommand,
   formatMindsResellOfferCommand,
   parseMindMarketLines,
-  foldSortiePlanningAndStationLines,
-  formatSortieActivateCommand,
-  formatSortieActiveCommand,
-  formatSortieDeactivateCommand,
-  formatSortieDiscardDraftCommand,
-  formatSortieHistoryCommand,
-  formatSortieInvitationsCommand,
-  formatSortieOperationCommand,
-  formatSortiePlanInspectCommand,
-  formatSortiePlansCommand,
-  formatSortiePreflightCommand,
-  formatSortieSavePresetCommand,
-  formatSortieSlotActionCommand,
-  formatSortieWorkpointCommand,
   formatStationCancelCommand,
   formatStationReleaseCommand,
+  foldStationLines,
   formatStationShowCommand,
+  parseStationLines,
   formatStationsListCommand,
-  parseSortiePlanningAndStationLines,
   foldJourneyAndMindWorkshopLines,
-  formatJourneyDepartCommand,
   formatJourneyListCommand,
   formatJourneyPlanCommand,
   formatJourneyShowCommand,
@@ -169,15 +124,12 @@ import {
   formatMindUpdateCommand,
   formatMindWithdrawCommand,
   parseJourneyAndMindWorkshopLines,
-  foldRecoveryAndContactsLines,
   formatContactInspectCommand,
+  foldContactsAndTrafficLines,
   formatContactsListCommand,
+  parseContactsAndTrafficLines,
   formatOrderReportCommand,
   formatPropEnvelopesCommand,
-  formatRecoveryApplyCommand,
-  formatRecoveryReturnCommand,
-  formatRecoveryStatusCommand,
-  parseRecoveryAndContactsLines,
   foldCampaignForcesAndOpsLines,
   formatForceAssignCommand,
   formatForceAttachCommand,
@@ -350,7 +302,6 @@ import {
   SequentialBatchDispatcher,
   foldSailingOrderLines,
   foldSalvageDeskLines,
-  foldSortieBoardLines,
   HISTORY_GOODS,
   isIndustryOrderCancelPastHalf,
   isStandingOrderEligibleGood,
@@ -375,7 +326,7 @@ import {
   parsePilotConditionLines,
   parseSailingPlanLines,
   parseSalvageDeskLines,
-  parseSortieBoardLines,
+  bindsPlayer,
   resolveJobCommandWithHull,
   SIM_UNIT_CHASSIS,
   SIMULATOR_CHASSIS_IDS,
@@ -393,7 +344,6 @@ import {
   buildCargoLiquidationPlan,
   buildCoopBuyoutForecast,
   buildDebtSolvencyPlan,
-  buildFacilityWorkOrderRouter,
   buildIndustryQueueTracker,
   buildJobAndTradeStackPlan,
   buildLockerEconomicsAdvisor,
@@ -428,7 +378,7 @@ import {
   PORT_TRADE_FEED,
   resolveSailingPlanTerminalPortId,
   TACSIM_CONTENT_FEED,
-} from "./trade";
+} from "./tradePlans";
 
 class FakeSocket implements WebSocketLike {
   readyState = 0;
@@ -1030,67 +980,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(standing.license?.badgeLabel).toBe("Active · 94d left");
   });
 
-  it("Wave K: parses verbatim +sortie plans, active roster, preflight lights, operation flights, and pilot medical condition", () => {
-    let lines: string[] = [];
-    for (const raw of [
-      "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4",
-      "Discard: +sortie/discard 4:2",
-      "Work point: cell 120,84. An NPC commander advances the detachment there if the cell is on the site.",
-      "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).",
-      "Slot 1: unit #201 — player #12.",
-      "Slot 2: unit #202 — NPC #802.",
-      "Arrange NPC station: +sortie/seat 4:3=2",
-      "Launch preflight for draft 4, activation revision 3 (accepted draft revision 2, Mining).",
-      "Accepted unit/person reservations intact: yes.",
-      "Carrier surface berth: Freeport Commons; Pad Ramp A.",
-      "Slot 1: unit #201; operator #12.",
-      "  Unit currently aboard selected carrier: yes.",
-      "  Your Deploy authority: allowed now.",
-      "  Operator OperateCrew authority: allowed now.",
-      "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.",
-      "  Player currently aboard selected carrier: yes; accepted physical helm station present: yes.",
-      "Slot 2: unit #202; operator #802.",
-      "  Unit currently aboard selected carrier: yes.",
-      "  NPC personnel: aboard now; accepted contract and duty still match.",
-    ]) {
-      lines = foldSortieBoardLines(lines, raw) ?? lines;
-    }
-    const board = parseSortieBoardLines(lines);
-    expect(board.hasData).toBe(true);
-    expect(board.drafts).toHaveLength(1);
-    expect(board.drafts[0]?.own?.activateMiningCommand).toBe("+sortie/activate 4:2=mining");
-    expect(board.activeDraftId).toBe(4);
-    expect(board.activationRev).toBe(3);
-    expect(board.reservationsOk).toBe(true);
-    expect(board.berthReady).toBe(true);
-    expect(board.preflightCommand).toBe("+sortie/preflight 4:3");
-    expect(board.launchAllCommand).toBe("+sortie/launch 4:3=all");
-    expect(board.slots).toHaveLength(2);
-    expect(board.slots[0]?.personnelOk).toBe(true);
-    expect(board.slots[1]?.seatCommand).toBe("+sortie/seat 4:3=2");
-    expect(board.slots[1]?.personnelOk).toBe(true);
-
-    // Operation state with slot in field -> enables recover
-    let opLines = foldSortieBoardLines(
-      lines,
-      "Open operation 12:4:3; accepted draft revision 2.\nSlot 1: unit #201 — last confirmed field; history: +sortie/history #201:1.",
-    )!;
-    const opBoard = parseSortieBoardLines(opLines);
-    expect(opBoard.activeState).toBe("open_op");
-    expect(opBoard.slots[0]?.flightPhase).toBe("field");
-    expect(opBoard.slots[0]?.recoverCommand).toBe("+sortie/recover 12:4:3=1");
-    expect(opBoard.endOperationCommand).toBe("+sortie/end 12:4:3");
-
-    // B-035: another organizer's operation names that organizer, and offers only the slot's own act.
-    const theirs = parseSortieBoardLines(foldSortieBoardLines(
-      opLines,
-      "Open operation 42:4:3; accepted draft revision 2.\nSlot 1: unit #301 — last confirmed field; history: +sortie/history #301:1.",
-    )!);
-    expect(theirs.slots[0]?.recoverCommand).toBe("+sortie/recover 42:4:3=1");
-    expect(theirs.operationCommand).toBe("+sortie/operation 42:4:3");
-    expect([theirs.endOperationCommand, theirs.launchAllCommand, theirs.preflightCommand]).toEqual([null, null, null]);
-    expect(theirs.slots[0]?.launchCommand).toBeNull();
-
+  it("Wave K: parses verbatim pilot medical condition", () => {
     // Pilot medical & condition parser
     const injured = parsePilotConditionLines(
       foldPilotConditionLines(
@@ -1147,6 +1037,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "+escort/accept 42 with=#99",
     );
     expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", null)).toBeNull();
+    // What binds the player asks again (Q-53-7).
+    expect(["+haul/accept 42 go", "+sortie/hire #802"].map(bindsPlayer)).toEqual([true, true]);
+    expect(["+passage/offer Leila", "+sortie/board #802", "page Mara="].map(bindsPlayer)).toEqual([false, false, false]);
     expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>")).toBeNull();
 
     // B-18: Real fine in grace line with `(about N real hours)` (`tacsim/src/port/record.rs:350`)
@@ -1712,7 +1605,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mixedPlan.isQueueFull).toBe(false);
   });
 
-  it("Wave NX: formats buy bids, OTC/org asks, @inv lot ops, parses lot lineage, listing show, vendors, and bid withdrawal", () => {
+  it("Wave NX: formats buy bids, OTC/org asks, @inv lot ops, parses lot lineage, listing show, and bid withdrawal", () => {
     // 1. Upgraded Post Ask with private OTC, org seller, and venue override
     expect(
       formatPersonalPostCommand("lot#0123456789abcdef", 250, 14, "Vex", "house_kestrel", "stickney"),
@@ -1756,13 +1649,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(parsedLots.inspectedDetail?.lineageDepth).toBe(2);
     expect(parsedLots.inspectedDetail?.lineageLines).toEqual(["origin: tacsim/extract/abcd1234"]);
 
-    // 5. Listing detail (`+market/show`) & Vendor directory (`+market/vendors`) fold & parse
+    // 5. Listing detail (`+market/show`) fold & parse
     let dirAcc: string[] = [];
     for (const line of [
       "#77 Refined Metals — wanted 25 × 240.00cr [ceres] at Occator Smelter (private offer)",
       "  supply: a standing bid, escrowed; the bidder buys this",
-      "#12 Occator Smelter — ceres",
-      "#15 Stickney Yard Factor — stickney",
     ]) {
       const next = foldMarketDirectoryLines(dirAcc, line);
       if (next) dirAcc = next;
@@ -1772,8 +1663,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(parsedDir.listingDetail?.isPrivate).toBe(true);
     expect(parsedDir.listingDetail?.shopName).toBe("Occator Smelter");
     expect(parsedDir.listingDetail?.supplyText).toBe("a standing bid, escrowed; the bidder buys this");
-    expect(parsedDir.vendors).toHaveLength(2);
-    expect(parsedDir.vendors[1]?.name).toBe("Stickney Yard Factor");
+    // The vendor list is typed, and only the log shows it.
+    expect(foldMarketDirectoryLines(dirAcc, "#15 Stickney Yard Factor — stickney")).toBeNull();
 
     // 6. Bid withdrawal pruning ("Withdrew bid #901; what it still held is yours again.") & org/private tags
     let pmAcc: string[] = [];
@@ -1987,11 +1878,15 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatSurfaceRoutePlanCommand(1, ["C-NW"], "auto", true)).toBe("");
     expect(formatSurfacePlanShowCommand(3)).toBe("+tv/3 plan show");
     expect(formatSurfaceMindLaunchCommand(1, "filed:kestrel_1", "house_kestrel", true)).toBe(
-      "+tv/1 launch mind=filed:kestrel_1 org=house_kestrel go",
+      "+tv/1/launch mind=filed:kestrel_1 org=house_kestrel go",
     );
     expect(formatSurfaceMindLaunchCommand(1, "draft:prospector_v2", "", false)).toBe(
-      "+tv/1 launch mind=draft:prospector_v2",
+      "+tv/1/launch mind=draft:prospector_v2",
     );
+    // The server takes no organization without a mind, and a name with a space is two words to it (53a B-247).
+    expect(formatSurfaceMindLaunchCommand(1, " ", "house_kestrel", true)).toBe("+tv/1 launch go");
+    expect(formatSurfaceMindLaunchCommand(1, "draft:my scout", "", true)).toBeNull();
+    expect(formatSurfaceMindLaunchCommand(1, "draft:scout", "house kestrel", true)).toBeNull();
     expect(formatSurfacePostureCommand(2, "guard")).toBe("+tv/2 posture guard");
     expect(formatSurfacePostureCommand(2, "")).toBe("+tv/2 posture");
     expect(formatSurfacePermissionsCommand(1, true)).toBe("+tv/1/permissions go");
@@ -2271,149 +2166,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.permissionCheckNotice).toBe("Unit permission is currently allowed.");
   });
 
-  it("Wave OG: formats facility terms & @wo work-order commands and parses facility/order/quote outputs", () => {
-    expect(normalizeWorkOrderId("00000000000000ab")).toBe("wo#00000000000000ab");
-    expect(normalizeWorkOrderId("WO#DEADBEEF01234567")).toBe("wo#deadbeef01234567");
-    expect(normalizeWorkOrderId("bad")).toBe("");
-
-    expect(formatFacilityListCommand()).toBe("@facility/list");
-    expect(formatFacilityListCommand("#40")).toBe("@facility/list =40");
-    // Bare u32 without `#` matching `cmd_facility` show handler
-    expect(formatFacilityShowCommand("#40")).toBe("@facility/show 40");
-    expect(formatFacilityTermsCommand("#40", "public", 150)).toBe("@facility/terms 40=public margin=150");
-    expect(formatFacilityTermsCommand("40", "owner")).toBe("@facility/terms 40=owner");
-
-    expect(formatWorkOrderListCommand()).toBe("@wo/list");
-    expect(formatWorkOrderListCommand("wo#0000000000000009")).toBe("@wo/list =wo#0000000000000009");
-    expect(formatWorkOrderShowCommand("0000000000000009")).toBe("@wo/show wo#0000000000000009");
-    expect(formatWorkOrderQuoteCommand("wo#0000000000000009")).toBe("@wo/quote wo#0000000000000009");
-    expect(
-      formatWorkOrderDraftCommand({
-        pack: "tacsim.industry",
-        recipe: "refine_metals",
-        version: 2,
-        facilityId: "#40",
-        quantity: 5,
-        accountId: "#12",
-        sourceVaultId: "#7",
-        destVaultId: "#8",
-        beneficiary: "org:3",
-      }),
-    ).toBe("@wo/draft tacsim.industry/refine_metals/2=40 5 12 7 8 org:3");
-    expect(formatWorkOrderSubmitCommand("0000000000000009")).toBe("@wo/submit wo#0000000000000009");
-    expect(formatWorkOrderDeliverCommand("wo#0000000000000009")).toBe("@wo/deliver wo#0000000000000009");
-    expect(formatWorkOrderCancelCommand("wo#0000000000000009")).toBe("@wo/cancel wo#0000000000000009");
-    expect(formatWorkOrderRestampCommand("wo#0000000000000009", "emergency-restart")).toBe(
-      "@wo/restamp wo#0000000000000009=emergency-restart",
-    );
-    expect(formatWorkOrderReclaimCommand("#40")).toBe("@wo/reclaim 40");
-
-    const rawLines = [
-      "Facility #40: 4 slots (2 available)",
-      "Facility #40: 4 slots (2 available), owner org:3, capabilities [refine, fabricate]",
-      "Facility #40: customers public, margin 150 per mille; policy revision 7.",
-      "(more: @facility/list =40)",
-      "wo#0000000000000009: Draft",
-      "wo#0000000000000009: Draft at facility #40, quantity 5.",
-      "wo#0000000000000009: fee 320 cr, duration 18 work units.",
-      "wo#000000000000000a: Completed",
-      'wo#000000000000000b: Interrupted { reason: "drift" }',
-      "(more: @wo/list =wo#000000000000000b)",
-    ];
-    let folded: string[] = [];
-    for (const line of rawLines) {
-      const next = foldFacilityWorkOrderLines(folded, line);
-      expect(next).not.toBeNull();
-      folded = next!;
-    }
-    const desk = parseFacilityWorkOrderLines(folded);
-    expect(desk.hasData).toBe(true);
-    expect(desk.facilities).toHaveLength(1);
-    expect(desk.facilities[0]?.owner).toBe("org:3");
-    expect(desk.facilities[0]?.capabilities).toEqual(["refine", "fabricate"]);
-    expect(desk.facilities[0]?.marginPermille).toBe(150);
-    expect(desk.facilitiesNextAfter).toBe("40");
-    expect(desk.workOrders).toHaveLength(3);
-    expect(desk.workOrders[0]?.isDraft).toBe(true);
-    expect(desk.workOrders[0]?.facilityId).toBe("40");
-    expect(desk.workOrders[0]?.quantity).toBe(5);
-    expect(desk.workOrders[0]?.quoteSummary).toBe("fee 320 cr, duration 18 work units");
-    expect(desk.workOrders[1]?.isTerminal).toBe(true);
-    expect(desk.workOrders[2]?.isInterrupted).toBe(true);
-    expect(desk.workOrdersNextAfter).toBe("wo#000000000000000b");
-  });
-
-  it("Wave OH: formats @deposit, @survey, @claim, @extract, & @license commands and parses server replies", () => {
-    expect(normalizeOreDepositId("00000000000000f1")).toBe("deposit#00000000000000f1");
-    expect(normalizeIndustryClaimId("CLAIM#00000000000000C2")).toBe("claim#00000000000000c2");
-
-    expect(formatDepositListCommand()).toBe("@deposit/list");
-    expect(formatDepositListCommand("#305", "00000000000000f1")).toBe(
-      "@deposit/list #305=deposit#00000000000000f1",
-    );
-    expect(formatDepositShowCommand("00000000000000f1")).toBe("@deposit/show deposit#00000000000000f1");
-    expect(formatDepositSurveyCommand("deposit#00000000000000f1")).toBe("@survey deposit#00000000000000f1");
-    expect(formatLicenseShowCommand()).toBe("@license/show");
-    expect(formatLicenseShowCommand("org:3")).toBe("@license/show org:3");
-
-    expect(formatExtractStartCommand("00000000000000f1", "#12")).toBe(
-      "@extract/start deposit#00000000000000f1=12",
-    );
-    expect(formatExtractCycleCommand("deposit#00000000000000f1")).toBe(
-      "@extract/cycle deposit#00000000000000f1",
-    );
-    expect(formatExtractStopCommand("deposit#00000000000000f1")).toBe(
-      "@extract/stop deposit#00000000000000f1",
-    );
-
-    expect(formatIndustryClaimShowCommand("00000000000000c2")).toBe("@claim/show claim#00000000000000c2");
-    expect(
-      formatIndustryClaimFileCommand({
-        subject: "deposit#00000000000000f1",
-        issuer: "sys:ceres_registry",
-        holder: "org:3",
-        exclusivity: "exclusive",
-        priority: 2,
-        termSecs: 604800,
-        transferability: "transferable",
-      }),
-    ).toBe("@claim/file deposit#00000000000000f1=sys:ceres_registry/org:3/exclusive/2/604800/transferable");
-    expect(formatIndustryClaimTransferCommand("00000000000000c2", "obj:88")).toBe(
-      "@claim/transfer claim#00000000000000c2=obj:88",
-    );
-    expect(formatIndustryClaimPledgeCommand("claim#00000000000000c2", "#14")).toBe(
-      "@claim/pledge claim#00000000000000c2=14",
-    );
-    expect(formatIndustryClaimEnforceCommand("claim#00000000000000c2", "contest", "14")).toBe(
-      "@claim/contest claim#00000000000000c2=14",
-    );
-
-    const rawLines = [
-      "deposit#00000000000000f1 - metal_ore at #305",
-      "  grade band high | reserve band rich",
-      "(more: @deposit/list #305=deposit#00000000000000f1)",
-      "claim#00000000000000c2 - an ore body | issuer sys:ceres_registry | holder org:3 | priority 2 | uncontested",
-      "claim#00000000000000c2 is pledged.",
-      "Extraction license in tacsim:extract: Active.",
-    ];
-    let folded: string[] = [];
-    for (const line of rawLines) {
-      const next = foldExtractionDeskLines(folded, line);
-      expect(next).not.toBeNull();
-      folded = next!;
-    }
-    const desk = parseExtractionDeskLines(folded);
-    expect(desk.hasData).toBe(true);
-    expect(desk.deposits).toHaveLength(1);
-    expect(desk.deposits[0]?.gradeBand).toBe("high");
-    expect(desk.deposits[0]?.reserveBand).toBe("rich");
-    expect(desk.depositsNextAfter).toBe("deposit#00000000000000f1");
-    expect(desk.claims).toHaveLength(1);
-    expect(desk.claims[0]?.holder).toBe("org:3");
-    expect(desk.claims[0]?.isPledged).toBe(true);
-    expect(desk.licenseStatus).toBe("Extraction license in tacsim:extract: Active.");
-  });
-
   it("Wave OI: formats @salvage/*, @inv/show|reservations, & +ship/mind commands and parses server replies", () => {
     expect(normalizeInventoryLotId("00000000000000a9")).toBe("lot#00000000000000a9");
     expect(formatInvSalvageStatusCommand()).toBe("@salvage/status");
@@ -2543,7 +2295,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(afterDesk.captives).toHaveLength(0);
   });
 
-  it("Wave OK: formats @corridor/*, direct vendor custody sell, & @tacsim/time|pack commands and parses server replies", () => {
+  it("Wave OK: formats @corridor/*, direct vendor custody sell, & @tacsim/time|pack commands and parses the vendor's offer", () => {
     expect(SHIPPED_CORRIDOR_PRESETS.some((p) => p.id === "ceres_stickney")).toBe(true);
     expect(formatCorridorShowCommand("ceres_stickney")).toBe("@corridor/show ceres_stickney");
     expect(formatCorridorRulesCommand("ceres_stickney")).toBe("@corridor/rules ceres_stickney");
@@ -2565,53 +2317,17 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "@tacsim/pack show tacsim.lane.ceres_phobos@1 ceres_stickney",
     );
 
-    const rawLines = [
-      "Corridor ceres_stickney: #10 -> #20, 2 legs, drive class coast_hauler, propellant 0. Held by unclaimed.",
-      "  direct chord at the epoch: 210000000 km (1.404 AU) between ceres and phobos; the kepler sky at epoch 2314-01-01 (doc 19).",
-      "  leg 1: -> #15 (61776s unladen); ceres to kirkwood, 0.210 AU at the epoch.",
-      "  leg 2: -> #20 (942997s unladen)",
-      "Corridor ceres_stickney: interdicted.",
-      "  leg 1: hazard 4, interdiction 3 — crossing this boundary raises an interception",
-      "  leg 2: hazard 0, interdiction 0",
-      "Corridor ceres_stickney: 2 legs.",
-      "  leg 1: #15 is a domain host; an interception here can promote",
-      "  leg 2: #20 hosts no domain; an interception here raises nothing",
-      "Offered. Contract #551 already holds the vendor's payment — the money is committed before the goods move. Accept it (@contract/accept #551), then hand the goods over with @vault/deposit. The vendor buys CUSTODY: your title record, and anything recorded against it, survives the sale.",
-      "World time: generation 3, 24 IC seconds per real second (anchored at IC 1796200000).",
-      "  journeys: catch_up",
-      "  production: catch_up",
-      "tacsim.lane.ceres_phobos@1 [rules] 92 entries, digest deadbeef1234",
-      "tacsim.lane.ceres_phobos@1 [rules]",
-      "  ceres_stickney (route) ceres_freeport -> stickney_yards",
-      "(60 more entries; @tacsim/pack show tacsim.lane.ceres_phobos@1 ceres_stickney_direct)",
-    ];
-    let folded: string[] = [];
-    for (const line of rawLines) {
-      const next = foldCorridorAtlasAndClockLines(folded, line);
-      expect(next).not.toBeNull();
-      folded = next!;
-    }
-    const desk = parseCorridorAtlasAndClockLines(folded);
-    expect(desk.hasData).toBe(true);
-    expect(desk.corridorId).toBe("ceres_stickney");
-    expect(desk.interdictedVerdict).toBe("interdicted");
-    expect(desk.legs).toHaveLength(2);
-    expect(desk.legs[0]?.hazard).toBe(4);
-    expect(desk.legs[0]?.interdiction).toBe(3);
-    expect(desk.legs[0]?.raisesInterception).toBe(true);
-    expect(desk.legs[0]?.domainStatus).toBe("promotes");
-    expect(desk.legs[1]?.domainStatus).toBe("no_domain");
-    expect(desk.vendorCustodyOffer?.contractId).toBe("551");
-    expect(desk.vendorCustodyOffer?.acceptCommand).toBe("@contract/accept #551");
-    expect(desk.worldTime.generation).toBe(3);
-    expect(desk.worldTime.icSecondsPerRealSecond).toBe(24);
-    expect(desk.worldTime.policies).toHaveLength(2);
-    expect(desk.packs).toHaveLength(1);
-    expect(desk.packs[0]?.showCommand).toBe("@tacsim/pack show tacsim.lane.ceres_phobos@1");
-    expect(desk.packEntries).toHaveLength(1);
-    expect(desk.packNextShowCommand).toBe(
-      "@tacsim/pack show tacsim.lane.ceres_phobos@1 ceres_stickney_direct",
-    );
+    const offer = "Offered. Contract #551 already holds the vendor's payment — the money is committed before the goods move. Accept it (@contract/accept #551), then hand the goods over with @vault/deposit. The vendor buys CUSTODY: your title record, and anything recorded against it, survives the sale.";
+    const lines = foldVendorCustodyLines([], offer)!;
+    expect(parseVendorCustodyLines(lines)).toEqual({
+      contractId: "551",
+      acceptCommand: "@contract/accept #551",
+      showCommand: "@contract/show #551",
+    });
+    expect(parseVendorCustodyLines(foldVendorCustodyLines(lines, offer.replaceAll("551", "552"))!)?.contractId).toBe("552");
+    expect(parseVendorCustodyLines([])).toBeNull();
+    // What is only read is not kept.
+    expect(foldVendorCustodyLines(lines, "Corridor ceres_stickney: interdicted.")).toBeNull();
   });
 
   it("Wave OL: formats +minds/* and @mind/publish|attest|fork commands and parses marketplace, renewal & resale replies", () => {
@@ -2693,67 +2409,25 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.privateTradeOffers[0]?.acceptCommand).toBe("+minds/resell/accept 77 price=125.50");
   });
 
-  it("Wave OM: formats +sortie/* planning/operation & +stations/@station/* commands and parses server replies", () => {
-    expect(formatSortiePlansCommand()).toBe("+sortie/plans");
-    expect(formatSortieInvitationsCommand()).toBe("+sortie/invitations");
-    expect(formatSortieHistoryCommand()).toBe("+sortie/history");
-    expect(formatSortiePlanInspectCommand("42:1")).toBe("+sortie/plan 42:1");
-    expect(formatSortieActiveCommand("42:1")).toBe("+sortie/active 42:1");
-    expect(formatSortieWorkpointCommand("1:2", 120, 88, false)).toBe("+sortie/workpoint 1:2=120,88");
-    expect(formatSortieWorkpointCommand("1:2", 600, 10, false)).toBeNull();
-    expect(formatSortieWorkpointCommand("1:2", null, null, true)).toBe("+sortie/workpoint 1:2=none");
-    expect(formatSortieSavePresetCommand("1:2", "Mining Escort")).toBe("+sortie/save 1:2=Mining Escort");
-    expect(formatSortieDiscardDraftCommand("1:2")).toBe("+sortie/discard 1:2");
-    expect(formatSortieActivateCommand("1:2", "mining")).toBe("+sortie/activate 1:2=mining");
-    expect(formatSortieDeactivateCommand("1:3")).toBe("+sortie/deactivate 1:3");
-    expect(formatSortiePreflightCommand("1:3")).toBe("+sortie/preflight 1:3");
-    expect(formatSortieOperationCommand("1:3", "operation")).toBe("+sortie/operation 1:3");
-    expect(formatSortieOperationCommand("1:3", "command-grants")).toBe("+sortie/command-grants 1:3");
-    expect(formatSortieOperationCommand("1:3", "end")).toBe("+sortie/end 1:3");
-    expect(formatSortieSlotActionCommand("1:3", "launch", "all")).toBe("+sortie/launch 1:3=all");
-    expect(formatSortieSlotActionCommand("1:3", "recover", 2)).toBe("+sortie/recover 1:3=2");
-    expect(formatSortieSlotActionCommand("1:3", "recover", "all")).toBeNull();
+  it("Wave OM: formats +stations/@station/* commands and parses server replies", () => {
     expect(formatStationsListCommand()).toBe("+stations");
     expect(formatStationShowCommand()).toBe("@station/show");
     expect(formatStationReleaseCommand("88", "helm")).toBe("@station/release #88/helm");
     expect(formatStationCancelCommand("88", "helm")).toBe("@station/cancel #88/helm");
 
     const rawLines = [
-      "Preset 5: Escort Wing (revision 2) — +sortie/load 5:2; +sortie/copy 5:2=<new name>; +sortie/drop-preset 5:2",
-      "Draft 1, revision 2, organizer #42 — +sortie/plan 42:1",
-      "Work point: cell 120,88. An NPC commander advances the detachment there if the cell is on the site.",
-      "Discard: +sortie/discard 1:2",
-      "+sortie/accept 42:1:2:abcdef1234",
-      "+sortie/ready 42:1:2:abcdef1234",
-      "+sortie/decline 42:1:2:abcdef1234",
-      "Prepared detachment for draft 1, activation revision 3 (source draft revision 2, duty Mining).",
-      "Slot 1: unit #88 — NPC #501.",
-      "Arrange NPC station: +sortie/seat 1:3=1",
-      "Inspect launch: +sortie/preflight 1:3",
-      "Release: +sortie/deactivate 1:3",
       "Your billets:",
       "  Occator Rig (#88) — `helm` (operator) [FOCUSED]",
       "You are driving `helm` on Occator Rig (#88).",
     ];
     let folded: string[] = [];
     for (const line of rawLines) {
-      const next = foldSortiePlanningAndStationLines(folded, line);
+      const next = foldStationLines(folded, line);
       expect(next).not.toBeNull();
       folded = next!;
     }
-    const desk = parseSortiePlanningAndStationLines(folded);
+    const desk = parseStationLines(folded);
     expect(desk.hasData).toBe(true);
-    expect(desk.presets).toHaveLength(1);
-    expect(desk.presets[0]?.loadCommand).toBe("+sortie/load 5:2");
-    expect(desk.drafts).toHaveLength(1);
-    expect(desk.drafts[0]?.planCommand).toBe("+sortie/plan 42:1");
-    expect(desk.editableDraftRev).toBe("1:2");
-    expect(desk.consentFences.acceptCommand).toBe("+sortie/accept 42:1:2:abcdef1234");
-    expect(desk.consentFences.readyCommand).toBe("+sortie/ready 42:1:2:abcdef1234");
-    expect(desk.consentFences.declineCommand).toBe("+sortie/decline 42:1:2:abcdef1234");
-    expect(desk.activeRoster?.slots).toHaveLength(1);
-    expect(desk.activeRoster?.slots[0]?.seatCommand).toBe("+sortie/seat 1:3=1");
-    expect(desk.activeRoster?.deactivateCommand).toBe("+sortie/deactivate 1:3");
     expect(desk.billets).toHaveLength(1);
     expect(desk.billets[0]?.focused).toBe(true);
     expect(desk.billets[0]?.releaseCommand).toBe("@station/release #88/helm");
@@ -2764,12 +2438,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave ON: formats @journey/* & @mind/* workshop/proving/doctrine commands and parses server replies", () => {
     expect(formatJourneyListCommand()).toBe("@journey");
     expect(formatJourneyShowCommand("#77")).toBe("@journey/show #77");
-    expect(formatJourneyPlanCommand("#77", "ceres_stickney", "stickney:3600")).toBe(
-      "@journey/plan #77=ceres_stickney stickney:3600",
-    );
-    expect(formatJourneyDepartCommand("#77", "ceres_stickney", "stickney:3600")).toBe(
-      "@journey/depart #77=ceres_stickney stickney:3600",
-    );
+    // The server refuses a place list on an authored route (53a B-242).
+    expect(formatJourneyPlanCommand("#77", "ceres_stickney", " ")).toBe("@journey/plan #77=ceres_stickney");
+    expect(formatJourneyPlanCommand("#77", "staff_hop", "#91:3600")).toBe("@journey/plan #77=staff_hop #91:3600");
+    expect(formatJourneyPlanCommand("#77", "", "")).toBeNull();
     expect(formatMindListCommand()).toBe("@mind/list");
     expect(formatMindInfoCommand("scout")).toBe("@mind/info scout");
     expect(formatMindNewCommand("scout", "Standard")).toBe("@mind/new scout FROM Standard");
@@ -2814,13 +2486,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "Run 9: Complete; 30 games; 4.250 unit-minutes.",
       "Run 9 report, page 1/2.",
       "Win rate: 63.3% (19-11)",
-      "Stickney teaching library: Standard Doctrine",
-      "  Hunter: Pairs its range band with a short hunting delay and permissive firing odds.",
-      "Stickney teaching library: Standard Doctrine / Hunter",
-      "Pairs its range band with a short hunting delay and permissive firing odds.",
-      "Current configured card, armed example:",
-      "range_band = close [inert]",
-      "This page only reads teaching content; it does not change your choice, draft or running sortie.",
     ];
     let folded: string[] = [];
     for (const line of rawLines) {
@@ -2828,7 +2493,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       expect(next).not.toBeNull();
       folded = next!;
     }
-    expect(foldJourneyAndMindWorkshopLines(folded, "Random chatter in room.")).toBeNull();
+    expect(foldJourneyAndMindWorkshopLines([], "Random chatter in room.")).toBeNull();
 
     const desk = parseJourneyAndMindWorkshopLines(folded);
     expect(desk.hasData).toBe(true);
@@ -2852,16 +2517,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.provingReport?.page).toBe(1);
     expect(desk.provingReport?.nextCommand).toBe("@mind/report 9 2");
     expect(desk.provingReport?.lines).toContain("Win rate: 63.3% (19-11)");
-    expect(desk.doctrineLessons).toHaveLength(1);
-    expect(desk.doctrinePage?.preset).toBe("Hunter");
-    expect(desk.doctrinePage?.cardLines).toContain("range_band = close [inert]");
   });
 
-  it("Wave OO: formats @recovery/* & +contacts/+order/report/@prop/envelopes commands and parses replies", () => {
-    expect(formatRecoveryStatusCommand()).toBe("@recovery/status");
-    expect(formatRecoveryApplyCommand()).toBe("@recovery/apply");
-    expect(formatRecoveryApplyCommand("freighter")).toBe("@recovery/apply freighter");
-    expect(formatRecoveryReturnCommand()).toBe("@recovery/return");
+  it("Wave OO: formats +contacts/+order/report/@prop/envelopes commands and parses replies", () => {
     expect(formatContactsListCommand()).toBe("+contacts");
     expect(formatContactInspectCommand("A1B2C3D4")).toBe("+contact a1b2c3d4");
     expect(formatContactInspectCommand("xyz")).toBeNull();
@@ -2869,12 +2527,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatPropEnvelopesCommand("me")).toBe("@prop/envelopes me");
 
     const rawLines = [
-      "Recovery: 3 waiting, 5 loaners out, tiers [skiff, freighter].",
-      "You applied for `freighter` and are #2 in the queue.",
-      "You hold loaner #120 on tier `freighter`, leased under contract #45.",
-      "That loss was recorded as an approved-operation loss, so no cooldown applies to it.",
-      "You are eligible (0 accessible operational assets).",
-      "Your cooldown runs to IC second 95000.",
       "2 contact(s):",
       "a1b2c3d4e5f6  gen 2 rev 7  held  12s  radar  local",
       "998877665544  gen 1 rev 3  lost  stale  -  reported, 45s old",
@@ -2884,23 +2536,14 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     ];
     let folded: string[] = [];
     for (const line of rawLines) {
-      const next = foldRecoveryAndContactsLines(folded, line);
+      const next = foldContactsAndTrafficLines(folded, line);
       expect(next).not.toBeNull();
       folded = next!;
     }
-    expect(foldRecoveryAndContactsLines(folded, "Random chat line")).toBeNull();
+    expect(foldContactsAndTrafficLines(folded, "Random chat line")).toBeNull();
 
-    const desk = parseRecoveryAndContactsLines(folded);
+    const desk = parseContactsAndTrafficLines(folded);
     expect(desk.hasData).toBe(true);
-    expect(desk.waitingCount).toBe(3);
-    expect(desk.loanersOut).toBe(5);
-    expect(desk.tiers).toEqual(["skiff", "freighter"]);
-    expect(desk.queuePosition).toBe(2);
-    expect(desk.activeLoaner?.loanerId).toBe("120");
-    expect(desk.activeLoaner?.contractShowCommand).toBe("@contract/show 45");
-    expect(desk.lossCovered).toBe(true);
-    expect(desk.eligible).toBe(true);
-    expect(desk.cooldownUntilIc).toBe("95000");
     expect(desk.contacts).toHaveLength(2);
     expect(desk.contacts[0]?.state).toBe("held");
     expect(desk.contacts[1]?.state).toBe("lost");
@@ -2964,7 +2607,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.operations[1]?.noticeOnly).toBe(true);
   });
 
-  it("Wave OQ: computes refining margins, corridor hazard trade opportunities, and bay damage triage presets", () => {
+  it("Wave OQ: computes refining margins, corridor hazard trade opportunities, and the player's own pick of bay jobs", () => {
     const trade = {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
       portName: "Ceres Freeport",
@@ -3033,20 +2676,16 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "all  10,900.00cr  9h00",
     ]);
     const triage = buildBayTriagePlan(bayReport, 100_000, ["hull", "reactor"]);
-    expect(triage.flightReady.jobCount).toBe(2);
-    expect(triage.flightReady.estimatedCostMinor).toBe(105_000);
-    expect(triage.flightReady.affordable).toBe(false);
-    expect(triage.flightReady.shortfallMinor).toBe(5_000);
-    expect(triage.flightReady.estimatedTimeText).toBe("5h30");
-    expect(triage.combatReady.jobCount).toBe(2);
-    expect(triage.combatReady.estimatedCostMinor).toBe(35_000);
-    expect(triage.combatReady.leftOut).toBe("1 without a part in the stores");
-    expect(triage.combatReady.tokens).toEqual(["autocannon", "pdc"]);
-    expect(triage.combatReady.missingStorePartsCount).toBe(1);
     expect(triage.fullOverhaul.jobCount).toBe(4);
+    expect(triage.fullOverhaul.leftOut).toBe("1 without a part in the stores");
+    expect(triage.fullOverhaul.missingStorePartsCount).toBe(1);
     // The server's own total, with the sight at its list price.
     expect(buildBayStripVsRepairPlan(bayReport, null).totalRepairCostMinor).toBe(1_090_000);
     expect(triage.selected.jobCount).toBe(2);
+    expect(triage.selected.estimatedCostMinor).toBe(105_000);
+    expect(triage.selected.affordable).toBe(false);
+    expect(triage.selected.shortfallMinor).toBe(5_000);
+    expect(triage.selected.estimatedTimeText).toBe("5h30");
     expect(triage.selected.orderCommand).toBe("+bay/order #77=hull,reactor");
   });
 
@@ -3413,17 +3052,13 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       },
     };
 
-    const extDesk = parseExtractionDeskLines([
-      "deposit#0123456789abcdef - metal_ore at #42",
-      "deposit#0123456789abcdef: grade band rich | reserve band deep",
-    ]);
     const claims = parseMiningClaimsLines([
       "Your claims (2 of 4):",
       "kerwan block A: term to day 90; worked 20 of 20 t.",
       "kerwan block B: term to day 95; worked 5 of 20 t.",
     ]);
 
-    const mining = buildMiningYieldAdvisor(trade, extDesk, claims);
+    const mining = buildMiningYieldAdvisor(trade, claims);
     expect(mining.ores).toHaveLength(4);
     expect(mining.bestOreGood).toBe("strategic_ore"); // 100t * 600cr = 60,000cr/hold
     expect(mining.bestFullHoldRevenueMinor).toBe(6_000_000);
@@ -3431,10 +3066,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(metalOre?.fullHoldRawValueMinor).toBe(700_000);
     expect(metalOre?.fullHoldRefinedValueMinor).toBe(880_000); // 100t -> 40t metals @ 220cr, before the fee
     expect(metalOre?.stowedTonnes).toBe(20);
-    expect(metalOre?.matchingDepositCount).toBe(1);
-    expect(metalOre?.topDepositGradeBand).toBe("rich");
-    expect(metalOre?.surveyCommand).toBe("@survey deposit#0123456789abcdef");
-    expect(metalOre?.cycleCommand).toBe("@extract/cycle deposit#0123456789abcdef");
     expect(metalOre?.worksQuoteCommand).toBe("+works/quote metals 2");
     expect(mining.claimsUrgency.totalClaims).toBe(2);
     expect(mining.claimsUrgency.renewalReadyCount).toBe(1);
@@ -3790,7 +3421,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     // Stack a 20t Stickney haulage job (pays 4,000cr, bond 500cr) + ignore a Luna job
     const jobs = [
-      { id: "h1", kind: "haul", subject: "20 t alloys to Stickney Yards", payText: "4,000.00cr", bondText: "500.00cr", termText: "10d", poster: "Exchange", takeCommand: "+haul/accept #501", primaryLabel: "Take Haul", primaryCommand: "+haul/accept #501", previewCommand: null },
+      { id: "h1", kind: "haul", subject: "carry 20 structural alloy stock to Stickney Yards", payText: "4,000.00cr", bondText: "500.00cr", termText: "10d", poster: "Exchange", takeCommand: "+haul/accept #501", primaryLabel: "Take Haul", primaryCommand: "+haul/accept #501", previewCommand: null },
       { id: "h2", kind: "haul", subject: "carry 30 water ice to Aitken Highport", payText: "5,000.00cr", bondText: "500.00cr", termText: "14d", poster: "Exchange", takeCommand: "+haul/accept #502", primaryLabel: "Take Haul", primaryCommand: "+haul/accept #502", previewCommand: null },
     ];
     const stacked = buildJobAndTradeStackPlan(jobs, trade, "stickney");
@@ -3801,29 +3432,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stacked.combinedVoyageGrossMinor).toBe(stacked.guaranteedJobPayMinor + stacked.speculativeCargoProfitMinor);
   });
 
-  it("Wave OZ: routes facility slots by lowest margin and compares restored salvage hulls against new-build BOM", () => {
-    const facDesk = parseFacilityWorkOrderLines([
-      "Facility #41: 4 slots (0 available)",
-      "Facility #41: customers public, margin 20 per mille; policy revision 1.",
-      "Facility #42: 6 slots (3 available)",
-      "Facility #42: customers public, margin 80 per mille; policy revision 2.",
-      "Facility #43: 4 slots (2 available)",
-      "Facility #43: customers public, margin 35 per mille; policy revision 1.",
-      "wo#1111222233334444: AwaitingDelivery at facility #43, quantity 2.",
-      "wo#5555666677778888: Draft at facility #42, quantity 1.",
-    ]);
-    const router = buildFacilityWorkOrderRouter(facDesk);
-    expect(router.facilityCount).toBe(3);
-    expect(router.totalSlots).toBe(14);
-    expect(router.availableSlots).toBe(5);
-    // Facility #43 has open slots (2) and lower margin (35‰) than #42 (80‰); #41 is full (0 avail)
-    expect(router.bestFacilityId).toBe("43");
-    expect(router.bestFacilityMarginPermille).toBe(35);
-    expect(router.readyWorkOrderCount).toBe(1);
-    expect(router.draftWorkOrderCount).toBe(1);
-    expect(router.priorityActionCommand).toBe("@wo/deliver wo#1111222233334444");
-    expect(router.priorityRequiresConfirm).toBe(false);
-
+  it("Wave OZ: compares restored salvage hulls against new-build BOM", () => {
     const salvageDesk = parseSalvageDeskLines([
       "#901 the Prospector Alpha — recovered at Kerwan, in the Phoenix's bay; unfiled; salvor.",
       "#902 the Line Tank Bravo — recovered at Stickney, in the Phoenix's bay; filed as contract #88, open 12h, 1 contest(s); salvor.",
@@ -4031,17 +3640,13 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         cargoMaxL: 120_000, // 120,000 L free hold
       },
     };
-    const extDesk = parseExtractionDeskLines([
-      "deposit#0123456789abcdef - strategic_ore at #55",
-      "deposit#0123456789abcdef: grade band Rich | reserve band Large",
-    ]);
     const autoDesk = parseAutonomyAndCaptivesLines([
       "Rig 1 now holds GUARD.",
       "Your order does not reach Rig 2: the relay to it is jammed. It still holds RETURN.",
       "Occator offers rig 1 operational loans under the recorded agreement. Confirm with +tv/1/permissions go",
     ]);
 
-    const rigPlan = buildMiningRigCyclePlanner(trade, extDesk, autoDesk);
+    const rigPlan = buildMiningRigCyclePlanner(trade, autoDesk);
     expect(rigPlan.trackedRigCount).toBe(2);
     expect(rigPlan.jammedRigCount).toBe(1);
     expect(rigPlan.pendingLoanOfferCommand).toBe("+tv/1/permissions go");
@@ -4057,8 +3662,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(strat?.rigHopperTonnes).toBe(12); // 12t mass-limited!
     expect(strat?.hopperConstraint).toBe("mass");
     expect(strat?.tripsToFillCarrier).toBe(10); // 120t / 12t = 10 trips!
-    expect(strat?.surveyCommand).toBe("@survey deposit#0123456789abcdef");
-    expect(strat?.cycleCommand).toBe("@extract/cycle deposit#0123456789abcdef");
 
     const custodyDesk = parseFleetCustodyLines([
       "#77 Phoenix — player [Active]",
@@ -4076,22 +3679,17 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const wrkDesk = parseWreckAndLedgerLines([
       "Sentinel is sealed aboard the Phoenix under license 12, at Class II.",
     ]);
-    const recDesk = parseRecoveryAndContactsLines([
-      "You hold loaner #605 on tier `Starter`, leased under contract #99.",
-    ]);
 
-    const readiness = buildFleetBayReadinessAdvisor(custodyDesk, bayReport, wrkDesk, recDesk, "#77");
+    const readiness = buildFleetBayReadinessAdvisor(custodyDesk, bayReport, wrkDesk, "#77");
     expect(readiness.totalAssets).toBe(2);
     expect(readiness.frozenAssetCount).toBe(1);
     expect(readiness.activeVaultCount).toBe(1);
     expect(readiness.hullDamaged).toBe(true);
     expect(readiness.ordnanceShort).toBe(true);
     expect(readiness.shipMindSealed).toBe(true);
-    expect(readiness.activeRecoveryLoanerId).toBe("605");
     expect(readiness.verdict).toBe("asset_frozen");
     expect(readiness.readinessScorePct).toBe(0);
     expect(readiness.unsealMindConfirmCommand).toBe("+ship/mind off go");
-    expect(readiness.returnLoanerCommand).toBe("@recovery/return");
     expect(readiness.rearmBayCommand).toBe("+bay/order #77=rearm");
   });
 
@@ -4165,7 +3763,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(returnPlan.returnBaleCommand).toBe("+bay/return #77");
   });
 
-  it("Wave PE: tracks mind license renewal urgency/escrows and flags unescorted hauls on interdicted corridors", () => {
+  it("Wave PE: tracks mind license renewal urgency/escrows and counts active contracts", () => {
     const mindDesk = parseMindMarketLines([
       "Your mind licenses:",
       "license 77  pilot-alpha  Pilot Alpha  sealed  active",
@@ -4199,19 +3797,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "Your hauls:",
       "#501 20 structural_alloys on hire from Ceres to Stickney: loaded, ready to sail",
     ]);
-    const corridor = parseCorridorAtlasAndClockLines([
-      "Corridor ceres_stickney: interdicted.",
-      "leg 1: hazard 4, interdiction 3 — crossing this boundary raises an interception",
-    ]);
-    const portPlan = buildActiveContractPortfolioAdvisor(contracts, corridor);
+    const portPlan = buildActiveContractPortfolioAdvisor(contracts);
     expect(portPlan.totalActiveCount).toBe(1);
     expect(portPlan.haulCount).toBe(1);
     expect(portPlan.escortCount).toBe(0);
-    expect(portPlan.corridorInterdicted).toBe(true);
-    expect(portPlan.unescortedHaulRisk).toBe(true);
-    expect(portPlan.status).toBe("unescorted_interdicted");
+    expect(portPlan.status).toBe("active_commitments");
     expect(portPlan.findEscortsCommand).toBe("+market/jobs escort");
-    expect(portPlan.inspectCorridorRulesCommand).toBe("@corridor/rules ceres_stickney");
   });
 
   it("Wave PF: computes treasury free liquidity with governance priority and plans wreck recovery destination endpoints", () => {
@@ -4400,7 +3991,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
           { goodSlug: "volatiles", requiredQty: 5, isPart: false }, // covered in locker (6t) -> @inv/move 501/volatiles:5=201
           { goodSlug: "structural_alloys", requiredQty: 3, isPart: false }, // +1 from bay damage = 4t, buy locally @ 400cr = 1,600cr > 1,000cr cash!
           { goodSlug: "carbon_feedstock", requiredQty: 3, isPart: false }, // no local ask, source @ kirkwood
-          { goodSlug: "strategic_ore", requiredQty: 8, isPart: false }, // raw ore, no bulletin -> @deposit/list
+          { goodSlug: "strategic_ore", requiredQty: 8, isPart: false }, // raw ore, no bulletin -> its depth here
         ],
         icDaysText: "1.0 IC days",
         workUnits: 2,
@@ -4436,7 +4027,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Ceres clears no ship for Deimos, so the card names the source and offers no plan.
     expect(bySlug.get("carbon_feedstock")?.actionCommand).toBeNull();
     expect(bySlug.get("strategic_ore")?.coverageStatus).toBe("mine_or_craft");
-    expect(bySlug.get("strategic_ore")?.actionCommand).toBe("@deposit/list");
+    expect(bySlug.get("strategic_ore")?.actionCommand).toBe("+market/depth tacsim:strategic_ore");
   });
 
   it("Wave PI: plans mining claim work-floor trips/renewal reserves and compiles multi-leg autopilot sailing order sequences", () => {
@@ -4514,7 +4105,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(seqHeld.resumePlanCommand).toBe("+ship/order resume");
   });
 
-  it("Wave PJ: computes full net-worth capital allocation without double-counting locker and sequences priority bay repairs by cashflow", () => {
+  it("Wave PJ: computes full net-worth capital allocation without double-counting locker and fits bay repairs to the cash, cheapest first", () => {
     // 3t in the hold and 6t in the locker, against a bid of 1,000cr for all 9t: 9,000cr combined
     const cargo = buildCargoLiquidationPlan({
       bids: [{ listingId: 1, goodId: "metals", quantity: 9, unitPriceMinor: 100_000, funded: true }],
@@ -4572,7 +4163,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(nw.idleCapitalPct).toBe(48); // round(1000/2100*100) = 48% >= 40%
     expect(nw.status).toBe("capital_trapped");
 
-    // Bay repair cashflow sequencer: flight-critical first, skips missing-part jobs, caps at cash limit
+    // Bay repairs that fit the cash: cheapest first, without the jobs whose part is missing
     const bay = parseBayLines([
       "Phoenix (#77) stands in a workshop.",
       "Condition: operational.",
@@ -4585,22 +4176,21 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "mend paint  150.00cr  0h30",
     ]);
     // Cash 800.00cr (80,000 minor):
-    // Priority order:
-    //  1. mend drive (Flight Critical, 300cr) -> cum 300cr (FUNDED)
-    //  2. rebuild hull (Flight Critical, 400cr) -> cum 700cr (FUNDED)
-    //  3. rearm autocannon (Combat/Sensors, 250cr) -> cum 950cr > 800cr (CASH BREAK!)
-    //  4. replace radar (Combat/Sensors, 500cr, BLOCKED by missing store part)
-    //  5. mend paint (Utility, 150cr) -> cum 850cr > 800cr (UNFUNDED)
+    //  1. mend paint (150cr) -> cum 150cr (FUNDED)
+    //  2. rearm autocannon (250cr) -> cum 400cr (FUNDED)
+    //  3. mend drive (300cr) -> cum 700cr (FUNDED)
+    //  4. rebuild hull (400cr) -> cum 1,100cr > 800cr (CASH BREAK!)
+    //  5. replace radar (500cr, BLOCKED by missing store part)
     const seq = buildRefitCashflowSequencer(bay, 80_000, "#77");
     expect(seq.totalJobCount).toBe(5);
-    expect(seq.affordableJobCount).toBe(2);
+    expect(seq.affordableJobCount).toBe(3);
     expect(seq.blockedByPartCount).toBe(1);
-    expect(seq.unaffordableJobCount).toBe(2);
+    expect(seq.unaffordableJobCount).toBe(1);
     expect(seq.affordableBatchCostMinor).toBe(70_000);
     expect(seq.remainingCashAfterAffordableMinor).toBe(10_000);
     expect(seq.status).toBe("partial_funded");
-    expect(seq.firstLiquidityBreakJob).toContain("autocannon");
-    expect(seq.maxAffordableOrderCommand).toBe("+bay/order #77=drive,hull");
+    expect(seq.firstLiquidityBreakJob).toContain("hull");
+    expect(seq.maxAffordableOrderCommand).toBe("+bay/order #77=paint,autocannon,drive");
   });
 
   it("Wave PK: benchmarks bay quotes against workshop_tariff.json 0.5x-2.0x schedule and computes order-book VWAP slippage", () => {
@@ -4786,7 +4376,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rel.craftableBlanksNow).toBe(2); // min(floor(4/2), 2) = 2
     expect(rel.craftablePairsNow).toBe(1); // min(1 blank, floor(2/2) boards) = 1
     expect(rel.status).toBe("ready_to_craft");
-    expect(rel.listFacilitiesCommand).toBe("@facility/list");
     expect(rel.relayBlankDepthCommand).toBe("+market/depth tacsim:relay_blank");
   });
 
@@ -4795,6 +4384,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
       creditsMinor: 700_000,
       stowage: {
+        charterLocked: true,
         cargoLines: [
           { good: "metals", qty: 10 }, // wide spread: bid 200cr, ask 240cr -> undercut 239cr beats 5% fee!
           { good: "volatiles", qty: 10 }, // tight spread: bid 100cr, ask 104cr -> undercut 103cr loses after 5% fee -> hit bid!
@@ -4891,17 +4481,17 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(blocked.holdDutiableUnits).toBe(12);
     expect(blocked.holdDutiableCatalogMinor).toBe(320_000);
     expect(blocked.kirkwoodTransitDutyMinor).toBe(6_400);
-    // Isidis 5% Belt exports: strategic_ore 2*60k*5%=6,000 + propellant 20*4k*5%=4,000 + volatiles 10*10k*5%=5,000 = 15,000
-    expect(blocked.isidisDutiableUnits).toBe(32);
-    expect(blocked.isidisImportDutyMinor).toBe(15_000);
+    // Isidis 5% Belt exports: strategic_ore 2*60k*5%=6,000 + volatiles 10*10k*5%=5,000. The 20 t in the tank are not cargo.
+    expect(blocked.isidisDutiableUnits).toBe(12);
+    expect(blocked.isidisImportDutyMinor).toBe(11_000);
     expect(blocked.restrictedStatus).toBe("blocked");
     expect(blocked.status).toBe("restricted_risk");
     expect(blocked.checkTerritoryCommand).toBe("+territory");
     expect(blocked.checkLawCommand).toBe("+law");
     expect(blocked.checkLicenseCommand).toBe("+license");
 
-    // With active license + registered claim -> papers_ready, duty_exposure status
-    const cleared = buildPolityCustomsDutyAdvisor(trade, "active", [
+    // An active license and a claim on the ground: the claim is not one on a strategic rock.
+    const claimed = buildPolityCustomsDutyAdvisor(trade, "active", [
       {
         site: "ahuna_mons",
         block: "A",
@@ -4915,14 +4505,15 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         releaseCommand: "+claim/release ahuna_mons A",
       },
     ]);
-    expect(cleared.restrictedStatus).toBe("papers_ready");
-    expect(cleared.status).toBe("duty_exposure");
-    expect(cleared.statusLabel).toMatch(/^If the Republic Holds: Kirkwood /);
+    expect(claimed.restrictedStatus).toBe("verify_papers");
+    expect(claimed.status).toBe("restricted_risk");
+    expect(claimed.statusLabel).toBe("Claim Not Checked");
     expect(blocked.advisoryNote).toContain("Only under Republic hold: Kirkwood transit duty ");
 
     // Small hold hits 50.00cr (5,000 minor) Kirkwood floor
     const smallHold = buildPolityCustomsDutyAdvisor({ stowage: { cargoLines: [{ good: "metals", qty: 1 }] } });
     expect(smallHold.kirkwoodTransitDutyMinor).toBe(5_000);
+    expect(smallHold.statusLabel).toMatch(/^If the Republic Holds: Kirkwood /);
 
     // 2. Emergency Stockout & Reach Premium Scanner
     const spikes = buildEmergencyReachPremiumAdvisor(trade);
@@ -5124,8 +4715,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(upkeep.lowestUpkeepFacility?.idleDailyCostMinor).toBe(12_287);
     expect(upkeep.lowestUpkeepFacility?.reopenReserve7dMinor).toBe(86_009);
     expect(upkeep.cashCoversReopenCount).toBe(3); // workshop (86,009) + refinery (93,681) + works (118,517) <= 120,000; yard & recovery > 120,000
-    expect(upkeep.listFacilitiesCommand).toBe("@facility/list");
-    expect(upkeep.listWorkOrdersCommand).toBe("@wo/list");
     expect(upkeep.listAccountsCommand).toBe("@account/list");
   });
 
@@ -5317,7 +4906,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ceresReady.tenderServiceReachMeters).toBe(15);
     expect(ceresReady.status).toBe("ceres_full_support_ready");
     expect(ceresReady.checkCrewCommand).toBe("+sortie/crew");
-    expect(ceresReady.checkPlansCommand).toBe("+sortie/plans");
     expect(ceresReady.checkTvCommand).toBe("+tv");
 
     // Low cash at Ceres -> crew still 0cr, flags deposit gap to Tender
@@ -5457,11 +5045,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stowedOre.checkDepthCommand).toBe("+market/depth tacsim:strategic_ore");
     expect(stowedOre.checkMarketCommand).toBe("+market");
 
-    // Empty hold -> ranks by daily spread (Stickney volatiles 40t/d * 100cr = 400k/d > Stickney metals 40t/d * 80cr = 320k/d)
+    // Empty hold -> ranks by daily spread: Stickney metals 40t/d * 80cr = 320k/d. The volatiles bid there never refills.
     const emptyHold = buildProcessMillFeedstockAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres });
     expect(emptyHold.status).toBe("mill_arbitrage_open");
-    expect(emptyHold.topArbitrageRow.id).toBe("stickney_volatiles");
-    expect(emptyHold.topArbitrageRow.dailySpreadValueMinor).toBe(400_000);
+    expect(emptyHold.topArbitrageRow.id).toBe("stickney_metals");
+    expect(emptyHold.topArbitrageRow.dailySpreadValueMinor).toBe(320_000);
 
     // 2. Sensor & EW Refit Pod Comparison
     const ewPlan = buildSensorEwRefitAdvisor({
@@ -5801,16 +5389,16 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(plants.topPerWuRecipeId).toBe("plant_light");
 
     const light = plants.rows.find((r) => r.recipeId === "plant_light")!;
-    expect(light.bomCostMinor).toBe(44_500); // 400 + 45 = 445cr
+    expect(light.bomCostMinor).toBe(45_000); // 400 + 50 = 450cr
     expect(light.sellableQty).toBe(4); // the port buys 4 of the 5
     expect(light.batchBuybackMinor).toBe(1_200_000); // 4 * 3,000cr = 12,000cr
-    expect(light.batchOverInputsMinor).toBe(1_155_500); // 11,555cr before the works fee
-    expect(light.overInputsPerWuMinor).toBe(19_258); // ~192.58cr/WU
+    expect(light.batchOverInputsMinor).toBe(1_155_000); // 11,550cr before the works fee
+    expect(light.overInputsPerWuMinor).toBe(19_250); // 192.50cr/WU
 
     const hauler = plants.rows.find((r) => r.recipeId === "plant_hauler")!;
-    expect(hauler.bomCostMinor).toBe(1_329_000); // 25*40k + 8*40k + 2*4.5k = 13,290cr
-    expect(hauler.batchOverInputsMinor).toBe(471_000); // 18,000 - 13,290 = 4,710cr before the works fee
-    expect(hauler.overInputsPerWuMinor).toBe(981); // ~9.81cr/WU
+    expect(hauler.bomCostMinor).toBe(1_330_000); // 25*40k + 8*40k + 2*5k = 13,300cr
+    expect(hauler.batchOverInputsMinor).toBe(470_000); // 18,000 - 13,300 = 4,700cr before the works fee
+    expect(hauler.overInputsPerWuMinor).toBe(979); // ~9.79cr/WU
     expect(plants.quoteTopPlantCommand).toBe("+works/quote plant_light");
     expect(plants.quoteVehiclePlantCommand).toBe("+works/quote plant_vehicle");
     expect(plants.checkBayCommand).toBe("+bay ship");
@@ -5834,9 +5422,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const atCeres = buildCorridorPassengerDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres });
     expect(atCeres.status).toBe("local_traveler_available");
     expect(atCeres.localTraveler?.name).toBe("Nadia Okafor-Sato");
-    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(19_000); // 300 - 110 = 190cr
-    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(39_000); // 500 - 110 = 390cr
-    expect(atCeres.roundTripMaxNetMinor).toBe(78_000); // 780cr round-trip max net
+    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(18_000); // 300 - 120 = 180cr
+    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(38_000); // 500 - 120 = 380cr
+    expect(atCeres.roundTripMaxNetMinor).toBe(76_000); // 760cr round-trip max net
     expect(atCeres.checkPassageCommand).toBe("+passage");
     expect(atCeres.checkQuestCommand).toBe("+quest");
     expect(atCeres.planPassageLegCommand).toBe("+ship/plan stickney");
@@ -5935,7 +5523,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rook.canMine).toBe(false);
     expect(rook.canEscortCombat).toBe(true);
     expect(atCeres.checkSortieCrewCommand).toBe("+sortie/crew");
-    expect(atCeres.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(atCeres.checkTvCommand).toBe("+tv");
   });
 

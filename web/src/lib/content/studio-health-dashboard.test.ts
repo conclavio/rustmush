@@ -232,7 +232,7 @@ describe("buildStudioExecutiveDashboard", () => {
     expect(stPillar.focusPackId).toBe("neighborhood.second_three_empty");
   });
 
-  it("synthesizes prioritized Studio Authoring Backlog with Wizard & Editor routes and scores clear catalog at Grade A 100% (PR 246)", () => {
+  it("synthesizes prioritized Studio Authoring Backlog with Wizard & Editor routes and scores clear catalog at 100% (PR 246)", () => {
     const emptyPlan = buildAuthoringBacklogPlan(emptyCatalog(), []);
     expect(emptyPlan.totalItems).toBeGreaterThan(0);
     expect(emptyPlan.wizardLaunchCount).toBeGreaterThan(0);
@@ -247,7 +247,6 @@ describe("buildStudioExecutiveDashboard", () => {
     const unloaded = buildAuthoringBacklogPlan(null, []);
     expect(unloaded.totalItems).toBe(0);
     expect(unloaded.coverageScore).toBe(100);
-    expect(unloaded.coverageGrade).toBe("A");
   });
 
   it("audits all 12 Content Studio creation wizard domains and tracks newly staged wizard drafts (PR 262)", () => {
@@ -255,7 +254,6 @@ describe("buildStudioExecutiveDashboard", () => {
     expect(emptyRep.totalDomains).toBe(12);
     expect(emptyRep.missingDomainCount).toBe(12);
     expect(emptyRep.coverageScore).toBe(0);
-    expect(emptyRep.coverageGrade).toBe("F");
     expect(emptyRep.recommendedNextWizardDomain).toBe("station");
     expect(emptyRep.markdownMatrix).toContain("## 12-Domain Content Studio Catalog Coverage Matrix");
 

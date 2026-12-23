@@ -19,7 +19,6 @@ import { unitCatalogRow } from "./unit-ship-editor";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 import {
   detectWorkspacePackDomain,
-  type WorkspaceQualityGrade,
 } from "./workspace-quality-rollup";
 
 export type CrossPackOverlayFileInput = Pick<
@@ -91,7 +90,6 @@ export interface WorkspaceCrossPackAuditReport {
   causedByStagedEditCount: number;
   autoSyncableCount: number;
   consistencyScore: number;
-  grade: WorkspaceQualityGrade;
   clean: boolean;
   findings: WorkspaceCrossPackFinding[];
   summary: string;
@@ -117,14 +115,6 @@ function cmpOrdinal(a: string, b: string): number {
 
 function isObj(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
-}
-
-function gradeForScore(score: number): WorkspaceQualityGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 function readManifestId(doc: unknown, fallbackId: string): string {
@@ -898,7 +888,6 @@ export function auditWorkspaceCrossPackRefs(
   const causedByStagedEditCount = findings.filter((x) => x.causedByStagedEdit).length;
   const autoSyncableCount = findings.filter((x) => x.autoSyncable).length;
   const consistencyScore = Math.max(0, 100 - Math.min(100, brokenLinksCount * 15));
-  const grade = gradeForScore(consistencyScore);
   const clean = brokenLinksCount === 0;
   const summary = clean
     ? `All ${totalLinksChecked} cross-pack link(s) consistent across staged overlay.`
@@ -911,7 +900,6 @@ export function auditWorkspaceCrossPackRefs(
     causedByStagedEditCount,
     autoSyncableCount,
     consistencyScore,
-    grade,
     clean,
     findings,
     summary,

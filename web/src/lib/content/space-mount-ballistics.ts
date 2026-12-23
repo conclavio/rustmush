@@ -825,8 +825,6 @@ export function applySpaceMountPreset(
 // Space Mount Ordnance Pack Readiness Scorecard & Pack Healer (PR 202)
 // =========================================================================
 
-export type SpaceMountReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface SpaceMountPackReadinessReport {
   isSpaceMountPack: boolean;
   mountCount: number;
@@ -844,7 +842,6 @@ export interface SpaceMountPackReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: SpaceMountReadinessGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
 }
@@ -857,8 +854,6 @@ export interface SpaceMountPackHealResult {
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: SpaceMountReadinessGrade;
-  gradeAfter: SpaceMountReadinessGrade;
   summary: string;
 }
 
@@ -868,14 +863,6 @@ function ordinalCompare(a: string, b: string): number {
 
 function roundAwayFromZero(val: number): number {
   return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
-}
-
-function spaceMountGradeFromScore(score: number): SpaceMountReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 function inferPresetForUnknownMount(entryId: string, label: string): SpaceMountPresetId {
@@ -957,7 +944,6 @@ export function analyzeSpaceMountPackReadiness(
     mountCount === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - totalErrors * 15 - totalWarnings * 6));
-  const grade = spaceMountGradeFromScore(readinessScore);
   const readyForRelease =
     mountCount > 0 && totalErrors === 0 && totalWarnings === 0 && readinessScore >= 90;
   const autoFixableCount = totalErrors;
@@ -994,7 +980,6 @@ export function analyzeSpaceMountPackReadiness(
     totalWarnings,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction,
   };
@@ -1016,8 +1001,6 @@ export function healSpaceMountPack(doc: JsonValue): SpaceMountPackHealResult {
       totalActions: 0,
       scoreBefore: before.readinessScore,
       scoreAfter: before.readinessScore,
-      gradeBefore: before.grade,
-      gradeAfter: before.grade,
       summary: "No space-mount document available to heal.",
     };
   }
@@ -1065,8 +1048,8 @@ export function healSpaceMountPack(doc: JsonValue): SpaceMountPackHealResult {
   const outDoc = changed ? (workingDoc as unknown as JsonValue) : doc;
   const after = analyzeSpaceMountPackReadiness(outDoc);
   const summary = changed
-    ? `Healed space mount ordnance pack (${totalActions} action(s): ${repairedUnknownFamilies} family repair(s), ${normalizedBoundFields} bound fix(es); ${before.readinessScore}% ${before.grade} -> ${after.readinessScore}% ${after.grade}).`
-    : `Space mount ordnance pack already clean (${after.readinessScore}% Grade ${after.grade}).`;
+    ? `Healed space mount ordnance pack (${totalActions} action(s): ${repairedUnknownFamilies} family repair(s), ${normalizedBoundFields} bound fix(es); advice score ${before.readinessScore}% -> ${after.readinessScore}%).`
+    : `Space mount ordnance pack already clean (advice score ${after.readinessScore}%).`;
 
   return {
     doc: outDoc,
@@ -1076,8 +1059,6 @@ export function healSpaceMountPack(doc: JsonValue): SpaceMountPackHealResult {
     totalActions,
     scoreBefore: before.readinessScore,
     scoreAfter: after.readinessScore,
-    gradeBefore: before.grade,
-    gradeAfter: after.grade,
     summary,
   };
 }

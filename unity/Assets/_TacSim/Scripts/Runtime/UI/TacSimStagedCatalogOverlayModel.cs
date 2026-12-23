@@ -60,7 +60,6 @@ namespace TacSim.UI
             public int CausedByStagedEditCount;
             public int AutoSyncableCount;
             public int ConsistencyScore = 100;
-            public string Grade = "A";
             public bool Clean = true;
             public readonly List<StudioWorkspaceCrossPackFinding> Findings = new List<StudioWorkspaceCrossPackFinding>();
             public string Summary = string.Empty;
@@ -84,15 +83,6 @@ namespace TacSim.UI
 
         private static readonly Regex RoomPrefixRegex =
             new Regex(@"^room\.([a-z]+\d+)_", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static string GradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
 
         private static string ReadManifestId(JsonNode doc, string fallbackId)
         {
@@ -983,7 +973,6 @@ namespace TacSim.UI
                 if (rep.Findings[i].AutoSyncable) rep.AutoSyncableCount++;
             }
             rep.ConsistencyScore = Math.Max(0, 100 - Math.Min(100, rep.BrokenLinksCount * 15));
-            rep.Grade = GradeForScore(rep.ConsistencyScore);
             rep.Clean = rep.BrokenLinksCount == 0;
             rep.Summary = rep.Clean
                 ? $"All {rep.TotalLinksChecked} cross-pack link(s) consistent across staged overlay."

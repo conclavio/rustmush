@@ -91,7 +91,7 @@ import {
   resolveUnambiguousNpcAddressName,
   supportsKirkwoodViaOption,
   TACSIM_CONTENT_FEED,
-} from "./trade";
+} from "./tradePlans";
 import {
   computeOrbitalMiningCollarState,
   decodeSpaceFireFeed,
@@ -156,6 +156,17 @@ HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
 HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.open = false;
 };
+
+/** B-319: a clipboard that refuses the first copy, so the text is shown, and takes the next. */
+async function refuseOneCopy(button: HTMLElement, text?: string): Promise<void> {
+  const writeText = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  await fireEvent.click(button);
+  const shown = (await screen.findByLabelText("text to copy")) as HTMLTextAreaElement;
+  expect(shown.value).toBe(text ?? writeText.mock.calls[0]?.[0]);
+  shown.closest("dialog")!.dispatchEvent(new Event("close"));
+  await vi.waitFor(() => expect(shown.isConnected).toBe(false));
+}
 
 describe("Track 4A spatial pack parsers & BFS navigation", () => {
   it("parses real Ceres Freeport, Dray, and Dray-P packs and resolves multi-hop BFS paths", () => {
@@ -8825,10 +8836,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     }
   });
 
-  it("Wave 209: unified forward/reverse target cycling wraps cleanly across orbital rocks/ships and ground hostiles", async () => {
+  it("Wave 209: unified forward/reverse target cycling wraps cleanly across orbital ships and ground hostiles", async () => {
     const {
       extractOrbitalTargets,
-      orbitalTargetCommand,
       pickNextOrbitalTarget,
     } = await import("./space-fire");
     const {
@@ -8849,20 +8859,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
 
     const orbitalTargets = extractOrbitalTargets(holotank);
-    expect(orbitalTargets.map((t) => t.id)).toEqual(["ROCK_BETA", "pirate_01", "escort_02"]);
+    expect(orbitalTargets.map((t) => t.id)).toEqual(["pirate_01", "escort_02"]);
 
-    const first = pickNextOrbitalTarget(holotank, null, 1);
-    expect(first?.target.id).toBe("ROCK_BETA");
-    expect(orbitalTargetCommand(first!.target)).toBe("+helm/approach ROCK_BETA");
+    expect(pickNextOrbitalTarget(holotank, null, 1)?.target.id).toBe("pirate_01");
+    expect(pickNextOrbitalTarget(holotank, "pirate_01", 1)?.target.id).toBe("escort_02");
 
-    const second = pickNextOrbitalTarget(holotank, "ROCK_BETA", 1);
-    expect(second?.target.id).toBe("pirate_01");
-    expect(orbitalTargetCommand(second!.target)).toBe("+tac/lock pirate_01");
-
-    const revWrap = pickNextOrbitalTarget(holotank, "ROCK_BETA", -1);
+    const revWrap = pickNextOrbitalTarget(holotank, "pirate_01", -1);
     expect(revWrap?.target.id).toBe("escort_02");
-    expect(revWrap?.index).toBe(3);
-    expect(revWrap?.total).toBe(3);
+    expect(revWrap?.index).toBe(2);
+    expect(revWrap?.total).toBe(2);
 
     const contacts = [
       { designator: "F1", friendly: true, relation: "friend", reads_dead: false },
@@ -8998,7 +9003,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
   });
 
   it("Wave 212: formats verified Sim Run Receipt and wires Copy Receipt + Share in Chat prefill", async () => {
-    const { formatShipSimRunReceipt } = await import("./trade");
+    const { formatShipSimRunReceipt } = await import("./tradePlans");
     const TacsimPortModals = (await import("../../components/TacsimPortModals.svelte")).default;
 
     const receipt = formatShipSimRunReceipt({
@@ -9094,9 +9099,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     try {
       const copyBtn = screen.getByRole("button", { name: /Copy Receipt/i });
+      await refuseOneCopy(copyBtn, receipt);
+      expect(copyBtn.textContent).toContain("Copy Receipt");
       await fireEvent.click(copyBtn);
-      await tick();
-      expect(screen.getByRole("button", { name: /Copied!/i })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: /Copied!/i })).toBeTruthy();
 
       const shareBtn = screen.getByRole("button", { name: /Share in Chat/i });
       await fireEvent.click(shareBtn);
@@ -10683,9 +10689,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(heaveToBtn.disabled).toBe(false);
     const copyLogBtn = screen.getByLabelText("copy naval combat engagement log") as HTMLButtonElement;
     expect(copyLogBtn.getAttribute("aria-pressed")).toBe("false");
+    await refuseOneCopy(copyLogBtn);
+    expect(copyLogBtn.getAttribute("aria-pressed")).toBe("false");
     await fireEvent.click(copyLogBtn);
-    await tick();
-    expect(copyLogBtn.getAttribute("aria-pressed")).toBe("true");
+    await vi.waitFor(() => expect(copyLogBtn.getAttribute("aria-pressed")).toBe("true"));
 
     // Wave FM: Incoming torpedo alert strip disables All Lasers Defense without lasers, disables Evade Burn at 0 dV, and marks active states
     app.picture.observeSpaceHolotank({
@@ -12908,7 +12915,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("Wave IU: Fire Beam/Railgun target locked ID, Next Target works in rock clusters, Keys ? documents Tab/Z, and 3D Holo-Tank classifies disabled derelicts", async () => {
+  it("Wave IU: Fire Beam/Railgun target locked ID, Next Target and Tab order no burn for a rock (B-314), Keys ? documents Tab/Z, and 3D Holo-Tank classifies disabled derelicts", async () => {
     const app = new GameApp({
       url: "ws://test/ws",
       webSocketFactory: (u) => new FakeSocket(u),
@@ -12979,7 +12986,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(keysText).toContain("Space/F1 Beam");
     expect(keysText).not.toContain("Space/z/F1 Beam");
 
-    // 3. Rock-only asteroid cluster still exposes enabled Next Target when dV > 0
+    // 3. B-314: in a cluster with rocks alone, Next Target and Tab order nothing
     app.picture.spaceHolotankData = {
       range_km: 100,
       contacts: [
@@ -13002,10 +13009,26 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     const nextRockBtn = screen.getByRole("button", { name: "cycle next orbital target" }) as HTMLButtonElement;
-    expect(nextRockBtn.disabled).toBe(false);
+    expect(nextRockBtn.disabled).toBe(true);
     sent.length = 0;
+    await fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(sent).toEqual([]);
+
+    // With a ship among the rocks, both lock the ship and leave the approach alone.
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", label: "Rock A", kind: "rock", x_km: 5, y_km: 0, z_km: 0 },
+        { id: "B", label: "Rock B", kind: "rock", x_km: 8, y_km: 0, z_km: 0 },
+        { id: "hauler_iu", label: "Hauler", kind: "ship", relation: "neutral", x_km: 9, y_km: 0, z_km: 0 },
+      ],
+    };
+    await tick();
+    expect(nextRockBtn.disabled).toBe(false);
     await fireEvent.click(nextRockBtn);
-    expect(sent).toContain("+helm/approach B");
+    await fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(sent).toEqual(["+tac/lock hauler_iu", "+tac/lock hauler_iu"]);
 
     helmSpy.mockRestore();
     deck.unmount();
@@ -16245,7 +16268,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 12, is_current_port: false },
           ],
           carbon_ore: [
             { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", best_bid_qty: 300, is_current_port: false },
@@ -16311,7 +16334,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect((screen.getByLabelText("orbital cluster rock selector").querySelector("button.cr-top-cta") as HTMLButtonElement).disabled).toBe(true);
 
-    // 3. Matched on Top Ore Rock A (820cr/t * 75t free = ~61500cr upside), redundant Approach Top Ore CTA hides
+    // 3. Matched on Top Ore Rock A (820cr/t * the 12t that the bid takes = ~9840cr upside), redundant Approach Top Ore CTA hides
     app.tacsim.observeSpaceCockpit({
       seated: true,
       hull_pct: 98,
@@ -16319,7 +16342,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       mining: { matched_rock: "A", active_drones: 1 },
     });
     await tick();
-    expect(screen.getByLabelText("orbital mining collar reticle").textContent).toContain("Free Hold Upside: ~61500cr");
+    expect(screen.getByLabelText("orbital mining collar reticle").textContent).toContain("Free Hold Upside: ~9840cr");
     expect(screen.getByLabelText("orbital cluster rock selector").querySelector("button.cr-top-cta")).toBeNull();
 
     // 4. Full hold (100/100t) displays Hold Full — Return to Port alert and disables extract & drone CTAs
@@ -17248,7 +17271,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
   });
 
   it("Review PR5 (B-44): arbitrage and ask resale previews return empty/null when remote port bulletins are absent", async () => {
-    const { computeBulletinArbitrageOpportunities, computeAskTradePreview } = await import("./trade");
+    const { computeBulletinArbitrageOpportunities, computeAskTradePreview } = await import("./tradePlans");
     const goods = parseGoodsJson(readRepoContent("market/goods.json"));
     const stow = {
       cargoKg: 0,
@@ -17422,7 +17445,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.observeAvatarPanel({
       self_id: "#7",
       avatars: {
-        "#7": app.tacsim.avatarSyncedWire,
+        "#7": (await import("./avatar")).encodeAvatarSpec(customChar7),
         "#88": "v1:a=trooper_m;f=0;h=0;b=0;hc=0;ht=0;e=0;o=0;g=0;p=365a82;x=33ddff",
       },
     });

@@ -144,6 +144,7 @@ namespace TacSim.Tests
             var desk = Desk(sent, lines);
             Assert.IsNull(Find(desk, "ARMOR"), "B-071: the quote has no armor work");
             Find(desk, "REARM").onClick.Invoke();
+            Find(desk, "CONFIRM").onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "+bay/order #88=rearm" }, sent.Where(c => c.StartsWith("+bay/order")));
             Assert.IsNotNull(Find(Desk(sent, lines.Append("  armor hull                            120.00cr  4h00").ToArray()), "ARMOR"));
         }
@@ -162,7 +163,7 @@ namespace TacSim.Tests
                 {
                     TacSimEconomyParsers.BuildMunitionsRestockPlan(null, bay, "#7").BayRearmCommand,
                     TacSimEconomyParsers.BuildVoyagePreflightChecklist(null, "stickney", bay, "#7").RearmBayCommand,
-                    TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(null, bay, null, null, "#7").RearmBayCommand
+                    TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(null, bay, null, "#7").RearmBayCommand
                 };
             }
             var none = new[] { string.Empty, string.Empty, string.Empty };
@@ -464,52 +465,5 @@ namespace TacSim.Tests
                     StringAssert.IsMatch($@"\n    ""{m.Groups[2].Value}"": \{{", has[m.Groups[1].Value], $"B-064 {Path.GetFileName(file)}: {m.Value}");
         }
 
-        [Test]
-        public void AWorkOrderIsDeliveredCanceledAndClosedAsTheServerDoes()
-        {
-            string workorder = Rust("mush-industry/src/workorder.rs");
-            string provider = Rust("mush-industry/src/provider.rs");
-            // `@wo/list` prints the state as Rust writes it, with the fields that some carry.
-            var states = Regex.Matches(One(workorder, @"pub enum WorkOrderState \{([\s\S]*?)\n\}"), @"^ {4}([A-Z][A-Za-z]+)( \{)?", RegexOptions.Multiline)
-                .Cast<Match>().Select(m => m.Groups[2].Success ? m.Groups[1].Value + " { cause: TimelineChanged }" : m.Groups[1].Value).ToList();
-            Assert.AreEqual(9, states.Count);
-            ParsedFacilityWorkOrderDesk Orders(string state) =>
-                TacSimEconomyParsers.ParseFacilityWorkOrderLines(new[] { $"wo#1111222233334444: {state} at facility #43, quantity 2." });
-            string[] Where(System.Func<ParsedWorkOrderRow, bool> rule) =>
-                states.Where(s => rule(Orders(s).WorkOrders.Single())).Select(s => s.Split(' ')[0]).ToArray();
-            string[] Names(string source) => Regex.Matches(source, "WorkOrderState::([A-Za-z]+)").Cast<Match>().Select(m => m.Groups[1].Value).ToArray();
-
-            string deliver = provider.Substring(provider.IndexOf("fn wo_deliver(", System.StringComparison.Ordinal));
-            CollectionAssert.AreEquivalent(Names(One(deliver, @"match order\.state\(\) \{\s*([^=]+)=> \{\}")), Where(r => r.IsDeliverable), "B-078");
-            string[] terminal = Names(One(workorder, @"fn is_terminal[\s\S]*?matches!\(([\s\S]*?)\)\s*\}"));
-            CollectionAssert.AreEquivalent(terminal, Where(r => r.IsTerminal));
-            string[] done = Names(One(provider, @"fn cancel_cutoff\([^{]*\{\s*if \*order\.state\(\) == ([^{]+)\{"));
-            CollectionAssert.AreEquivalent(terminal.Concat(done), Where(r => !r.IsCancelable));
-
-            var desk = Desk(new List<string>(), "wo#1111222233334444: AwaitingDelivery at facility #43, quantity 2.");
-            Assert.IsNotNull(Find(desk, "DELIVER"));
-            Assert.IsNull(Find(desk, "CANCEL"));
-            Assert.AreEqual("@wo/deliver wo#1111222233334444", TacSimEconomyParsers.BuildFacilityWorkOrderRouter(Orders("AwaitingDelivery")).PriorityActionCommand);
-            Assert.IsTrue(string.IsNullOrEmpty(TacSimEconomyParsers.BuildFacilityWorkOrderRouter(Orders("Running")).PriorityActionCommand));
-        }
-
-        [Test]
-        public void TheRecoveryDeskReadsEachRefusal_AndStartsAgainAtEachStatus()
-        {
-            string body = One(Rust("mush-campaign/src/recovery.rs"), @"pub const fn public\(self\)[^{]*\{([\s\S]*?)\n {4}\}");
-            var refusals = Regex.Matches(body, @"""([^""]+)""").Cast<Match>().Select(m => m.Groups[1].Value)
-                .Where(line => !line.StartsWith("Recovery is not enabled")).ToList();
-            Assert.AreEqual(3, refusals.Count);
-            const string status = "Recovery: 0 waiting, 1 loaners out, tiers [scout].";
-            const string eligible = "You are eligible (0 accessible operational assets).";
-            foreach (string refusal in refusals)
-            {
-                var desk = TacSimEconomyParsers.ParseRecoveryAndContactsLines(new[] { status, eligible, status, refusal });
-                Assert.AreEqual(((bool?)false, refusal, (int?)null), (desk.Eligible, desk.EligibilityText, desk.AccessibleAssets), "B-066");
-                Assert.IsTrue(Desk(new List<string>(), status, refusal).GetComponentsInChildren<Text>(true)
-                    .Any(t => t.text == refusal && t.transform.parent.name == "RecoveryEligibilityCard"), refusal);
-            }
-            Assert.IsNull(TacSimEconomyParsers.ParseRecoveryAndContactsLines(new[] { status, eligible, status }).Eligible);
-        }
     }
 }

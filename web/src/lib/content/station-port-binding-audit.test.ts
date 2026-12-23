@@ -1,13 +1,18 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
-import { emptyCatalog } from "./store";
-import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
+import { emptyCatalog, type PortCatalogEntry } from "./store";
+import { extractStationBlueprint, removeStationRoom, validateStationBlueprint } from "./station-layout-editor";
 import {
+  addPortRoom,
   analyzeStationPortAccessReadiness,
   auditStationPortBindings,
+  missingPortRooms,
   optimizeStationPortAccess,
   repairStationPortBindings,
 } from "./station-port-binding-audit";
+import { healStationReleaseGateFull } from "./station-release-gate";
 
 function makeSampleCatalog() {
   const cat = emptyCatalog();
@@ -102,7 +107,7 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
     expect(repairStationPortBindings(doc, bp, cat).fixedCount).toBe(0);
   });
 
-  it("flags missing gallery dock marker, missing role room, and repairs both in one click", () => {
+  it("flags missing gallery dock marker and missing role room, and repairs the marker only", () => {
     const broken: JsonValue = {
       manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "campaign_seed" },
       entries: {
@@ -145,14 +150,14 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
     expect(before.missingRoles).toBe(2);
 
     const { doc: fixed, fixedCount } = repairStationPortBindings(broken, bp, cat);
-    expect(fixedCount).toBe(3);
+    expect(fixedCount).toBe(1);
 
     const afterBp = extractStationBlueprint(fixed);
     const after = auditStationPortBindings(afterBp, cat);
-    expect(after.errorCount).toBe(0);
-    expect(after.warningCount).toBe(0);
-    expect(after.bindingScore).toBe(100);
     expect(after.galleryHasDockMarker).toBe(true);
+    // A port room that the station lacks is the author's to add (Q-53-21, B-055).
+    expect(after.findings.map((f) => f.code)).toEqual(["MISSING_PORT_ROLE_ROOM", "MISSING_PORT_ROLE_ROOM"]);
+    expect(afterBp!.rooms).toHaveLength(bp!.rooms.length);
 
     // Qualified exit room refs traverse cleanly during port reachability audit
     const qualifiedExitDoc: JsonValue = {
@@ -197,7 +202,7 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
     expect(qRep.unreachableRoles).toBe(0);
     expect(qRep.bindingScore).toBe(100);
 
-    // Scaffolding into a 0-room station promotes the first scaffolded room as anchor and wires all roles
+    // A station with no room gets none.
     const emptyStation: JsonValue = {
       manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "neighborhood" },
       entries: {
@@ -205,12 +210,75 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
       },
     };
     const emptyBp = extractStationBlueprint(emptyStation);
-    const { doc: scaffolded, fixedCount: scFixes } = repairStationPortBindings(emptyStation, emptyBp, cat);
-    expect(scFixes).toBe(4);
-    const afterEmpty = auditStationPortBindings(extractStationBlueprint(scaffolded), cat);
-    expect(afterEmpty.errorCount).toBe(0);
-    expect(afterEmpty.unreachableRoles).toBe(0);
-    expect(afterEmpty.bindingScore).toBe(100);
+    expect(repairStationPortBindings(emptyStation, emptyBp, cat)).toEqual({ doc: emptyStation, fixedCount: 0 });
+
+    // The port names a gallery that is not here. The dock marker that is here may be the only one, so it stays.
+    const noGallery = structuredClone(qualifiedExitDoc) as { entries: Record<string, { def: Record<string, unknown> }> };
+    delete noGallery.entries["room.c01_berth_gallery"];
+    delete noGallery.entries["exit.q1"];
+    noGallery.entries["room.c03_arrivals"]!.def.markers = ["port.dock"];
+    const noGalleryDoc = noGallery as unknown as JsonValue;
+    expect(optimizeStationPortAccess(noGalleryDoc, extractStationBlueprint(noGalleryDoc), cat).doc).toEqual(noGalleryDoc);
+  });
+
+  it("adds back any port room of the shipped stations under the id that the port names (B-055)", () => {
+    const content = path.resolve(__dirname, "../../../../crates/tacsim/content");
+    const read = (file: string) => JSON.parse(readFileSync(path.join(content, file), "utf8")) as JsonValue;
+    const lane = read("lane/ceres_phobos.json") as { entries: Record<string, { def: Partial<PortCatalogEntry> }> };
+    const cat = emptyCatalog();
+    cat.ports = Object.entries(lane.entries)
+      .filter(([, e]) => e.def.gallery)
+      .map(([id, { def }]) => ({ id, venue: id, location: "", orgs: [], vendors: [], ...def }) as PortCatalogEntry);
+    expect(cat.ports.length).toBeGreaterThan(6);
+
+    for (const port of cat.ports) {
+      const doc = read(`atlas/${port.area}.json`);
+      const bp = extractStationBlueprint(doc)!;
+      expect(missingPortRooms(auditStationPortBindings(bp, cat)), port.id).toEqual([]);
+      for (const ref of new Set([port.gallery!, ...Object.values(port.rooms ?? {})])) {
+        const roomId = ref.slice(bp.packId.length + 1);
+        const cut = removeStationRoom(doc, roomId);
+        const missing = missingPortRooms(auditStationPortBindings(extractStationBlueprint(cut), cat));
+        expect(missing.map((f) => f.roomId), ref).toEqual([roomId]);
+
+        const added = addPortRoom(cut, missing[0]!, bp.rooms.find((r) => r.id === roomId)!.floorIndex);
+        expect(added, ref).toMatchObject({ roomId });
+        const joined = optimizeStationPortAccess(added.doc, extractStationBlueprint(added.doc), cat).doc;
+        const after = extractStationBlueprint(joined)!;
+        expect(auditStationPortBindings(after, cat).findings, ref).toEqual([]);
+        const isSpine = ref === port.rooms?.spine;
+        expect(after.rooms.find((r) => r.id === roomId)!.access === "restricted", ref).toBe(isSpine);
+        // The spine is the staff room of the stock clerk. No repair opens a way into it, and the author is told so.
+        const issues = validateStationBlueprint(after).filter((i) => i.focusId === roomId);
+        expect(issues.map((i) => i.code), ref).toEqual(isSpine ? ["unreachable_room"] : []);
+        const healed = extractStationBlueprint(healStationReleaseGateFull(joined, cat).doc)!;
+        if (isSpine) expect(healed.exits.filter((e) => e.from === roomId || e.to === roomId), ref).toEqual([]);
+      }
+    }
+  });
+
+  it("says why a port room cannot be added, and leaves a room of another pack to that pack", () => {
+    const doc = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: {
+            footprint: [[0, 0], [15, 0], [15, 15], [0, 15]],
+            floors: [{ index: 1, name: "Public Deck", z_offset_m: 6, height_m: 4 }],
+          },
+        },
+      },
+    } as unknown as JsonValue;
+    const cat = makeSampleCatalog();
+    cat.ports[0]!.rooms!.exchange = "neighborhood.phobos.room.p08_exchange";
+    const missing = missingPortRooms(auditStationPortBindings(extractStationBlueprint(doc), cat));
+    expect(missing.map((f) => f.roomId)).toEqual(["room.c01_berth_gallery", "room.c03_arrivals", "room.c15_maintenance"]);
+    expect(addPortRoom(doc, missing[0]!, 1)).toEqual({
+      doc,
+      roomId: "",
+      error: "Deck 1 has no free 20 by 10 m inside the hull.",
+    });
   });
 
   it("detects shared role rooms, strips extra port.dock markers when no gallery is set, and optimizes idempotently", () => {
@@ -275,7 +343,6 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
     const after = analyzeStationPortAccessReadiness(afterBp, cat);
     expect(after.extraDockMarkerRoomIds).toEqual([]);
     expect(after.readinessScore).toBe(100);
-    expect(after.readinessGrade).toBe("A");
 
     const second = optimizeStationPortAccess(opt.doc, afterBp, cat);
     expect(second.optimized).toBe(false);
@@ -296,19 +363,17 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
         },
         "room.c01_berth_gallery": room([[0, 0], [20, 20]], { markers: ["port.dock"] }),
         "room.c03_arrivals": room([[20, 0], [40, 20]]),
-        "room.c07_exchange": room([[40, 0], [60, 20]]),
+        "room.c07_exchange": room([[40, 0], [60, 20]], { surface: { floor: ["structure.hub", 0] } }),
         "exit.a": { kind: "exit", def: { from: "room.c01_berth_gallery", to: "room.c03_arrivals", names: ["In;in", "Out;out"], portal: { mode: "door" } } },
-        "exit.b": { kind: "exit", def: { from: "room.c03_arrivals", to: "room.c07_exchange", names: ["Exchange;x", "Hall;h"], portal: { mode: "door" } } },
       },
     };
     const { doc: fixed, fixedCount } = repairStationPortBindings(doc, extractStationBlueprint(doc)!, makeSampleCatalog());
     expect(fixedCount).toBe(1);
     const bp = extractStationBlueprint(fixed)!;
-    const added = bp.exits.find((e) => e.id !== "exit.a" && e.id !== "exit.b")!;
-    const { portal, lock } = (fixed as { entries: Record<string, { def: { portal: { at: unknown[]; mode: string }; lock?: string } }> }).entries[added.id]!.def;
+    const added = bp.exits.find((e) => e.id !== "exit.a")!;
+    const { portal } = (fixed as { entries: Record<string, { def: { portal: { at: unknown[]; mode: string } } }> }).entries[added.id]!.def;
     expect(portal.at).toHaveLength(2);
     expect(portal.mode).not.toBe("door");
-    expect(lock).toBe("staff");
     expect(validateStationBlueprint(bp).filter((i) => i.focusId === added.id)).toEqual([]);
   });
 

@@ -1,13 +1,14 @@
 <script lang="ts">
   // Wave P: Visual Squad & Log Desk — Party/Squadron Management (+party),
-  // Hull Black Box Flight Recorder (+hull/box), Customs & Law Receipts (+law),
-  // and Captain's Character Notes (+notes / +note).
+  // Customs & Law Receipts (+law), and Captain's Character Notes (+notes / +note). A hull's black box
+  // (+hull/box) and the relay receipts are only read, so the server's words show below the window.
 
   import { untrack } from "svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import {
+    buildBlackBoxCommand,
     buildLawReportCommand,
     prepareLawReportPreview,
     buildNoteDeleteCommand,
@@ -128,6 +129,14 @@
   const hullId = $derived(app.tacsim.trade.hullId ?? "");
   const hullName = $derived(app.tacsim.trade.hullName ?? app.tacsim.ambient.hullName ?? "Active Hull");
 
+  /** Asks for something that is only read. The answer shows below the window, as it came. */
+  function read(cmd: string | null): void {
+    if (!cmd) return;
+    twice.disarm();
+    app.tacsim.logRead(cmd);
+    onCmd(cmd);
+  }
+
   function refreshCurrentTab(tab: SquadTab, force = false): void {
     if (tab === "quarters" || tab === "billets" || tab === "relay") {
       app.tacsim.refreshQuartersAndRelay(tab, force);
@@ -135,7 +144,7 @@
       app.tacsim.refreshTravelSeatsOrders(tab, force);
     } else if (tab === "field") {
       app.tacsim.refreshFieldAndRigs(force);
-    } else {
+    } else if (tab !== "blackbox") {
       app.tacsim.refreshSquadAndLog(tab, force);
     }
   }
@@ -294,6 +303,7 @@
       <button
         type="button"
         class="sq-btn"
+        disabled={activeTab === "blackbox"}
         onclick={() => {
           twice.disarm();
           refreshCurrentTab(activeTab, true);
@@ -402,9 +412,6 @@
       onclick={() => selectTab("blackbox")}
     >
       Hull Black Box
-      {#if squad.blackBoxTrips.length > 0}
-        <span class="sq-pill">{squad.blackBoxTrips.length}</span>
-      {/if}
     </button>
     <button
       type="button"
@@ -812,25 +819,10 @@
           </div>
         {/if}
 
-        <div class="sq-section-title">Arrived Relay Receipts</div>
-        {#if qr.relayReceipts.length === 0}
-          <div class="sq-empty">No arrived relay traffic receipts on record.</div>
-        {:else}
-          <div class="sq-list">
-            {#each qr.relayReceipts as rec, idx (idx)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div class="sq-card-name">
-                    {rec.pair} · {rec.kind}
-                    <span class="sq-badge">{rec.trafficClass}</span>
-                  </div>
-                  <span class="sq-sub">{rec.units} units</span>
-                </div>
-                <div class="sq-sub">{rec.timing}</div>
-              </div>
-            {/each}
-          </div>
-        {/if}
+        <div class="sq-card-row">
+          <div class="sq-section-title">Arrived Relay Receipts</div>
+          <button type="button" class="sq-btn accent" onclick={() => read("+relay/receipts")}>Read Receipts</button>
+        </div>
       </section>
 
       <section class="sq-section">
@@ -1787,7 +1779,7 @@
             type="button"
             class="sq-btn accent"
             disabled={!hullId}
-            onclick={() => app.tacsim.refreshSquadAndLog("blackbox", true)}
+            onclick={() => read(buildBlackBoxCommand(hullId, 24))}
           >
             Read Recorder
           </button>
@@ -1795,37 +1787,6 @@
 
         {#if !hullId}
           <div class="sq-empty">No titled or leased hull detected yet. Open Ship Trade or board a hull first.</div>
-        {:else if squad.blackBoxTrips.length === 0}
-          <div class="sq-empty">
-            {squad.blackBoxNotice || "No readable black box entries yet for this hull."}
-          </div>
-        {:else}
-          <div class="sq-timeline">
-            {#each squad.blackBoxTrips as trip, idx (idx)}
-              <div class="sq-trip" class:out={trip.direction === "out"} class:in={trip.direction === "in"}>
-                <div class="sq-card-row">
-                  <div class="sq-trip-head">
-                    <span class="sq-badge" class:accent={trip.direction === "out"}>
-                      {trip.direction === "out" ? "Departure" : "Recovery"}
-                    </span>
-                    <span class="sq-trip-ts">{trip.timestamp}</span>
-                    <span class="sq-trip-line">{trip.headline}</span>
-                  </div>
-                  {#if trip.hasNoSeal}
-                    <span class="sq-badge warn">No Seal</span>
-                  {:else if trip.ungoverned}
-                    <span class="sq-badge danger">Ungoverned</span>
-                  {/if}
-                </div>
-                {#if trip.sealDetail}
-                  <div class="sq-seal-line">{trip.sealDetail}</div>
-                {/if}
-              </div>
-            {/each}
-          </div>
-          {#if squad.blackBoxFooter}
-            <div class="sq-footer-note">{squad.blackBoxFooter}</div>
-          {/if}
         {/if}
       </section>
     {:else if activeTab === "law"}
@@ -2124,15 +2085,13 @@
     font-size: 0.79rem;
   }
 
-  .sq-list,
-  .sq-timeline {
+  .sq-list {
     display: flex;
     flex-direction: column;
     gap: 9px;
   }
 
-  .sq-card,
-  .sq-trip {
+  .sq-card {
     background: rgba(15, 29, 46, 0.8);
     border: 1px solid rgba(112, 174, 216, 0.22);
     border-radius: 8px;
@@ -2149,14 +2108,6 @@
 
   .sq-card.locked {
     border-color: rgba(242, 174, 62, 0.48);
-  }
-
-  .sq-trip.out {
-    border-left: 3px solid #56dff0;
-  }
-
-  .sq-trip.in {
-    border-left: 3px solid #5ee59e;
   }
 
   .sq-card-row {
@@ -2266,38 +2217,6 @@
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
-  }
-
-  .sq-trip-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .sq-trip-ts {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.77rem;
-    color: #88d8e8;
-  }
-
-  .sq-trip-line {
-    font-size: 0.84rem;
-    color: #eef7ff;
-    font-weight: 600;
-  }
-
-  .sq-seal-line {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.76rem;
-    color: #9ec5dd;
-    padding-left: 6px;
-  }
-
-  .sq-footer-note {
-    font-size: 0.78rem;
-    color: #9bb8cf;
-    font-style: italic;
   }
 
   .sq-preview-banner {

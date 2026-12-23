@@ -16,11 +16,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
-use super::backend::sanitize_control_sequences as sanitize;
 use super::keys::Key;
-use super::world_desk::DeskAction;
-
-const LOG_CAP: usize = 120;
+use super::world_desk::{DeskAction, keep_server_line};
 
 /// Active tab inside [`SquadDeskState`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,12 +77,13 @@ impl SquadDeskTab {
         }
     }
 
-    /// Silent background hydration queries run on tab entry (Wave A).
+    /// Silent background hydration queries run on tab entry (Wave A). What is only read (the law
+    /// receipts, the notes, the black box, the relay receipts) waits for its row (53c Q-53-30).
     #[must_use]
     pub const fn refresh_queries(self) -> &'static [&'static str] {
         match self {
             Self::Party => &["+party"],
-            Self::LogLaw => &["+law", "+notes"],
+            Self::LogLaw => &[],
             Self::QuartersRelay => &["+home", "+guest", "+seat/list", "+relay"],
             Self::TravelCommand => &["+travel/status", "+stakeout", "+orders", "+seat/list"],
             Self::FoundryMuster => &["+relayfleet"],
@@ -426,18 +424,8 @@ impl SquadDeskState {
 
     /// Capture incoming `OutputEvent::Sys` lines into the desk's scrollable live output pane.
     pub fn observe_sys_line(&mut self, raw: &str) {
-        if !self.open {
-            return;
-        }
-        for part in raw.lines() {
-            let line = sanitize(part).trim().to_string();
-            if line.is_empty() {
-                continue;
-            }
-            if self.log_lines.len() >= LOG_CAP {
-                self.log_lines.pop_front();
-            }
-            self.log_lines.push_back(line);
+        if self.open {
+            keep_server_line(&mut self.log_lines, raw);
         }
     }
 
@@ -545,6 +533,10 @@ impl SquadDeskState {
                         self.armed_idx = None;
                         out.commands.push(act.command.to_string());
                     }
+                }
+                // The answer goes on at the end of the log: show it, not the page that was read.
+                if !out.commands.is_empty() {
+                    self.log_scroll = 0;
                 }
             }
             _ => {}
@@ -672,7 +664,11 @@ impl SquadDeskState {
         let start = end.saturating_sub(log_h);
         let log_rows: Vec<Line<'static>> = if total == 0 {
             vec![Line::from(Span::styled(
-                "Awaiting server output (press r to refresh)...",
+                if self.tab.refresh_queries().is_empty() {
+                    "Select an action and press Enter: the answer shows here."
+                } else {
+                    "Awaiting server output (press r to refresh)..."
+                },
                 Style::default().fg(Color::DarkGray),
             ))]
         } else {
@@ -730,6 +726,62 @@ mod tests {
         assert_eq!(q2, vec!["+field", "+tv"]);
         let out2 = desk.handle_key(Key::Enter);
         assert_eq!(out2.commands, vec!["+field"]);
+    }
+
+    /// 53c Q-53-30: what is only read is asked for by a row, and its answer hides nothing.
+    #[test]
+    fn what_is_only_read_waits_for_its_row() {
+        let mut desk = SquadDeskState::default();
+        assert!(desk.open_on(SquadDeskTab::LogLaw).is_empty());
+        let rows = LOG_LAW_ACTIONS.iter().chain(&QUARTERS_RELAY_ACTIONS);
+        let rows: Vec<&str> = rows.map(|act| act.command).collect();
+        for read in [
+            "+hull/box #",
+            "+law",
+            "+notes",
+            "+relay/outbox",
+            "+relay/receipts",
+        ] {
+            assert!(rows.contains(&read), "{read} has no row");
+            for tab in SquadDeskTab::ALL {
+                assert!(
+                    !tab.refresh_queries().contains(&read),
+                    "{tab:?} asks {read}"
+                );
+            }
+            assert!(!super::super::chat_offers::is_background_ui_query(read));
+        }
+
+        let backend = ratatui::backend::TestBackend::new(100, 30);
+        let mut terminal = ratatui::Terminal::new(backend).expect("term");
+        terminal.draw(|f| desk.draw(f, f.area())).expect("draw");
+        let screen = format!("{:?}", terminal.backend().buffer());
+        assert!(
+            screen.contains("press Enter: the answer shows here."),
+            "{screen}"
+        );
+    }
+
+    /// A place that the player scrolled back to holds only until the next command.
+    #[test]
+    fn the_answer_to_a_row_shows_after_reading_back() {
+        // A row that is sent at once, and one that waits for a second press.
+        for (tab, row) in [(SquadDeskTab::FieldRigs, 0), (SquadDeskTab::FieldRigs, 3)] {
+            let mut desk = SquadDeskState::default();
+            let _ = desk.open_on(tab);
+            for n in 0..200 {
+                desk.observe_sys_line(&format!("Event {n}"));
+            }
+            for _ in 0..30 {
+                let _ = desk.handle_key(Key::PgUp);
+            }
+            desk.cursor = row;
+            while desk.handle_key(Key::Enter).commands.is_empty() {
+                assert!(desk.log_scroll > 0, "{tab:?}: nothing was asked yet");
+            }
+            desk.observe_sys_line("The answer");
+            assert_eq!(desk.log_scroll, 0, "{tab:?} row {row}");
+        }
     }
 
     #[test]

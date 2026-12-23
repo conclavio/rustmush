@@ -449,7 +449,6 @@ describe("quest-integrity-audit", () => {
 
     const emptyRep = auditCatalogQuestCoverage([], cat);
     expect(emptyRep.score).toBe(0);
-    expect(emptyRep.grade).toBe("F");
     expect(emptyRep.findings.some((f) => f.code === "EMPTY_QUEST_SUITE")).toBe(true);
     expect(emptyRep.portCoveragePct).toBe(0);
 

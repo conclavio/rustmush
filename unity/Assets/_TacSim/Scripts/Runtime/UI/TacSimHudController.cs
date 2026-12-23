@@ -4559,7 +4559,7 @@ namespace TacSim.UI
                 QuestJournal.OpenQuestDialogByKey(_roomQuestBannerKey);
             else if (QuestJournal.ActiveQuestCount == 0 && QuestJournal.TryGetNextGuidedOffer(out _))
             {
-                QuestJournal.SetOpen(true, QuestJournalTab.Quests);
+                QuestJournal.SetOpen(true);
                 QuestJournal.SelectQuestSubTab("completed");
             }
             else
@@ -8136,6 +8136,7 @@ namespace TacSim.UI
             EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
             EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
             EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
+            EconomyPanels?.RefreshIndustryCards();
             if (EconomyPanels != null && EconomyPanels.IsPersonalBidOpen) EconomyPanels.RefreshPersonalBidEscrowPreview();
             RefreshSailingLegPreview();
             if (_quickActionsContainer != null &&
@@ -11017,6 +11018,7 @@ namespace TacSim.UI
                 {
                     _twice.Disarm();
                     OnCommandSubmitted?.Invoke(skipCmd);
+                    OnCommandSubmitted?.Invoke("+ship/orders");
                 };
                 void ShowStrikeWaits(bool waits)
                 {
@@ -11461,15 +11463,23 @@ namespace TacSim.UI
         /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
         /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
         /// marked as its own offers in this line. `tabLine` is what the tab logs keep in place of `richLine`: the
-        /// server's own words from a line that also quotes a player.
+        /// server's own words from a line that also quotes a player. `unasked` marks what is no answer to the player's last
+        /// command (speech, a mail, a notice, the answer to a query that a window sent by itself): the panes that show
+        /// what a player asked to read leave it out.
         /// </summary>
         public void AppendModalResponseLine(
             string richLine,
             bool resetPreviousResponses = false,
             bool playerText = false,
             IReadOnlyList<string> serverOffers = null,
-            string tabLine = null)
+            string tabLine = null,
+            bool unasked = false)
         {
+            if (!unasked)
+            {
+                SceneIntelModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
+                SocialModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
+            }
             // The echo of the help button clears nothing: the tab's cards are drawn from its lines.
             bool helpEcho = resetPreviousResponses && _askingForTradeHelp;
             if (_tradePanel != null && _tradePanel.activeSelf && !helpEcho)

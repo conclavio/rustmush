@@ -179,7 +179,6 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(brokenTariff, "", catalog);
                 Assert.IsNotNull(view.LastWorkshopReadiness);
-                Assert.AreEqual("F", view.LastWorkshopReadiness.Grade);
 
                 var brokenCab = JsonNode.Parse(@"{
                     ""version"": 2,
@@ -193,7 +192,6 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(brokenCab, "custom_cab", catalog);
                 Assert.IsNotNull(view.LastCabTemplatesReadiness);
-                Assert.AreEqual("F", view.LastCabTemplatesReadiness.Grade);
                 Assert.AreEqual(50, view.LastCabTemplatesReadiness.FleetCoveragePct);
             }
             finally

@@ -287,8 +287,9 @@ fn escort_load(component: &str) -> i64 {
 }
 
 /// `port.industry` as `who`'s client pulls it.
-fn industry_feed(rig: &mut Rig, who: ObjId, args: serde_json::Value) -> serde_json::Value {
+fn industry_feed(rig: &mut Rig, who: ObjId, mut args: serde_json::Value) -> serde_json::Value {
     let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    args["sections"] = serde_json::json!(["facilities", "bay"]);
     crate::support::pull_feed(&mut rig.tw, who, feed, args)
 }
 
@@ -2273,6 +2274,10 @@ async fn b153_yard_deliver_all_moves_bulk_and_parts_atomically() {
     );
     let hold = VaultId(dray.hold.expect("the Dray-P's hold"));
     let escort_order = booked(&mut rig, captain, "+yard/order tv_escort");
+    // B-458: more lots than a move takes, of a good that the bill does not name, stand first.
+    for lot in 98_860..98_900 {
+        seed_lot(&mut rig, hold, "metals", 1, LotId(lot));
+    }
     seed_pool(&mut rig, hold, ALLOYS, 3, LotId(98_910));
     seed_pool(&mut rig, hold, FITTINGS, 1, LotId(98_911));
     let parts = [

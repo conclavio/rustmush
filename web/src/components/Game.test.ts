@@ -476,6 +476,16 @@ describe("a window whose code is fetched when it first opens (doc 53 unit CL.15)
     expect(screen.getByRole("dialog", { name: "port terminal dialog" })).toBeTruthy();
   });
 
+  it("takes the first press of the cargo key, and says so while the desk loads", async () => {
+    const { app } = await mountGame([...PANELS, "port.trade"]);
+    vi.useRealTimers();
+    await fireEvent.keyDown(window, { key: "I", shiftKey: true });
+    expect(app.tacsim.activeModal).toBe("inventory");
+    expect(screen.getByRole("dialog", { name: "this window" }).textContent).toContain("Loading this window…");
+    expect(await screen.findByRole("dialog", { name: "port terminal dialog" })).toBeTruthy();
+    expect(app.tacsim.activeModal, "the desk that the key asked for").toBe("inventory");
+  });
+
   it("draws the mind workshop after F10, and the scene behind it takes no keys", async () => {
     const { app } = await mountGame([...PANELS, "arena.mind", "port.trade"]);
     vi.useRealTimers();

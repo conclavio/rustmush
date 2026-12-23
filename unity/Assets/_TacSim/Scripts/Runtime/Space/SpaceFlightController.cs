@@ -515,47 +515,25 @@ namespace TacSim.Space
         private readonly List<OrbitalRadarBlip> _radarBlips = new List<OrbitalRadarBlip>();
         private int _cycleBlipIndex = -1;
 
-        public bool TryCycleNextRadarContact(out string id, out bool isRock)
-        {
-            return TryCycleNextRadarContact(out id, out isRock, direction: 1);
-        }
-
         /// <summary>
         /// Wave 209: Cycles orbital radar contacts forward (`+1`, `[Tab]`) or reverse (`-1`, `[Shift+Tab]`),
-        /// skipping torpedoes and wrapping seamlessly across the contact ring.
+        /// skipping torpedoes and wrapping seamlessly across the contact ring. A rock takes a burn and not a
+        /// lock, so the ring skips it too (B-314).
         /// </summary>
-        public bool TryCycleNextRadarContact(out string id, out bool isRock, int direction)
+        public bool TryCycleNextRadarContact(out string id, int direction = 1)
         {
             id = null;
-            isRock = false;
             int count = _radarBlips.Count;
             if (count == 0) return false;
             int dir = direction < 0 ? -1 : 1;
             if (_cycleBlipIndex < 0 || _cycleBlipIndex >= count)
                 _cycleBlipIndex = dir < 0 ? 0 : -1;
-            bool skipDryRocks = HasDeltaV && DeltaVMps <= 0;
-            if (skipDryRocks)
-            {
-                bool hasShipOrDerelict = false;
-                for (int i = 0; i < count; i++)
-                {
-                    var cand = _radarBlips[i];
-                    if (!cand.IsTorpedo && !cand.IsRock && !string.IsNullOrEmpty(cand.Id))
-                    {
-                        hasShipOrDerelict = true;
-                        break;
-                    }
-                }
-                if (!hasShipOrDerelict) skipDryRocks = false;
-            }
             for (int step = 0; step < count; step++)
             {
                 _cycleBlipIndex = (_cycleBlipIndex + dir + count) % count;
                 var b = _radarBlips[_cycleBlipIndex];
-                if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
-                if (skipDryRocks && b.IsRock) continue;
+                if (b.IsTorpedo || b.IsRock || string.IsNullOrEmpty(b.Id)) continue;
                 id = b.Id;
-                isRock = b.IsRock;
                 return true;
             }
             return false;

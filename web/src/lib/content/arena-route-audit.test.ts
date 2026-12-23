@@ -252,7 +252,7 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(def.modes[0]!.hold_ms).toBe(10000);
   });
 
-  it("verifies all three shipped TacSim arena packs pass Grade A release readiness with zero auto-fixable defects", () => {
+  it("verifies all three shipped TacSim arena packs score at least 90% with zero auto-fixable defects", () => {
     const arenasRoot = path.resolve(process.cwd(), "../crates/tacsim/content/arenas");
     for (const file of ["proving_ground.json", "mars_canyon.json", "winter_valley.json"]) {
       const doc = JSON.parse(readFileSync(path.join(arenasRoot, file), "utf8")) as JsonValue;
@@ -260,7 +260,7 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
       expect(rep.isArenaPack, file).toBe(true);
       expect(rep.totalErrors, `${file} errors`).toBe(0);
       expect(rep.autoFixableCount, `${file} autoFixable`).toBe(0);
-      expect(rep.grade, `${file} grade`).toBe("A");
+      expect(rep.readinessScore, `${file} score`).toBeGreaterThanOrEqual(90);
       expect(rep.readyForRelease, `${file} ready`).toBe(true);
     }
   });
@@ -321,16 +321,14 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     ]);
     expect(bench.warningCount).toBe(3);
     expect(bench.playlistScore).toBe(82);
-    expect(bench.grade).toBe("B");
     expect(bench.markdownReport).toContain("## Arena Map Suite Diversity & Balance Benchmark");
     expect(bench.markdownReport).toContain("tacsim.arena.mars_canyon");
   });
 
-  it("reports EMPTY_ARENA_SUITE with Grade F (0%) when no valid arena packs are provided", () => {
+  it("reports EMPTY_ARENA_SUITE with a score of 0% when no valid arena packs are provided", () => {
     const empty = benchmarkArenaSuite([]);
     expect(empty.totalMaps).toBe(0);
     expect(empty.playlistScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.errorCount).toBe(1);
     expect(empty.findings[0]?.code).toBe("EMPTY_ARENA_SUITE");
   });

@@ -1,0 +1,85 @@
+//! The `listings` section of `port.trade`: a page of what the reader may trade.
+
+use mush_core::{ObjId, World};
+use mush_market::{ListingId, MARKET_PAGE, MarketFilter, MarketStore, Supply};
+use serde_json::{Value, json};
+
+use super::format_price;
+use crate::store::TacsimStore;
+
+/// One page of what `actor` may trade at `venue`, and where the next page starts.
+pub(super) fn build_listings_json(
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    venue: Option<&mush_market::MarketId>,
+    after: Option<u64>,
+) -> (Vec<Value>, Option<u64>) {
+    let Some((market_store, venue)) = w.module_state::<MarketStore>().zip(venue) else {
+        return (Vec::new(), None);
+    };
+    let filter = MarketFilter::Market(venue.clone());
+    let after = after.map(ListingId);
+    let page = mush_market::visible(w, actor, Some(&filter), MARKET_PAGE, after);
+    let goods = store.goods();
+    let mut listings_json = Vec::new();
+    for id in &page.ids {
+        let Some(l) = market_store.listing(*id) else {
+            continue;
+        };
+        let summary = mush_market::summarize_listing(w, l);
+        let is_bid = l.source.is_wanted();
+        let side = if is_bid { "bid" } else { "ask" };
+        // B-493: a bid is good for what its buyer can pay for, as in the bulletin.
+        let available_qty = if is_bid {
+            mush_market::bid_units(w, l)
+        } else {
+            l.quantity
+        };
+        let supply_kind = if l.object.is_some() {
+            "asset"
+        } else {
+            match &l.source {
+                Supply::Stock { .. } => "stock",
+                Supply::Lot { .. } => "lot",
+                Supply::Wanted { .. } => "wanted",
+                Supply::Market { .. } => "market",
+                Supply::Procurement { .. } => "procurement",
+            }
+        };
+        let is_exact_lot = l.source.exact_lot().is_some();
+        let is_private = l.private_to.is_some();
+        let grade = l.source.lot().map(|(_, _, g)| g);
+        let good_code = l.catalog.code.to_string();
+        let good_label = goods
+            .and_then(|g| {
+                mush_core::CanonicalId::new(&good_code)
+                    .ok()
+                    .and_then(|cid| g.good(&cid))
+            })
+            .map_or_else(|| good_code.clone(), |row| row.label.clone());
+        let seller_display = if summary.seller_name.is_empty() {
+            l.market.as_str().to_owned()
+        } else {
+            summary.seller_name
+        };
+        listings_json.push(json!({
+            "id": l.id.0,
+            "side": side,
+            "supply_kind": supply_kind,
+            "is_exact_lot": is_exact_lot,
+            "is_private": is_private,
+            "grade": grade,
+            "good": good_code,
+            "good_label": good_label,
+            "vendor_name": seller_display,
+            "is_personal": l.is_personal(),
+            "funded": available_qty > 0,
+            "unit_price_minor": summary.price.minor(),
+            "price_text": format_price(w, summary.instrument.as_ref(), summary.price),
+            "available_qty": available_qty,
+            "wanted_qty": is_bid.then_some(l.quantity),
+        }));
+    }
+    (listings_json, page.next.map(|id| id.0))
+}
