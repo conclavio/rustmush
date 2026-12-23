@@ -9,6 +9,23 @@ import { parseChartFrame } from "../chart";
 import { TacsimPortStore } from "../stores/tacsim.svelte";
 import {
   buildCoopDormancyAndReleaseGuard,
+  buildFleetBayReadinessAdvisor,
+  buildFuelBunkeringAdvisor,
+  buildGovernedCoreDieChainAdvisor,
+  buildHistoryPriceSignalAdvisor,
+  buildLoopAutopilotSequencer,
+  buildPersonalOrderBookAdvisor,
+  buildPolityCustomsDutyAdvisor,
+  buildRelayManufacturingAdvisor,
+  buildRelayServiceTariffAdvisor,
+  buildRoundTripCircuitPlan,
+  buildVendorOreIntakeSaturationAdvisor,
+  parseBayLines,
+  parseMarketHistoryLines,
+  parsePersonalMarketLines,
+  PASSAGE_NOT_KNOWN,
+  rankCorridorTradeOpportunities,
+  salvageAuthorityEnd,
   buildInterplanetaryCorridorMatrixPlanner,
   buildJobAndTradeStackPlan,
   buildLandingTwrAndThrottleOptimizer,
@@ -28,7 +45,7 @@ import {
   planLabel,
   SequentialBatchDispatcher,
 } from "./economy";
-import { CORRIDOR_DESTINATIONS, venueNamed } from "./trade";
+import { CORRIDOR_DESTINATIONS, goodCodeNamed, parseGoodsJson, venueNamed } from "./trade";
 
 const rust = (path: string) => readFileSync(resolve(process.cwd(), "../crates", path), "utf8");
 const one = (source: string, pattern: RegExp): string => {
@@ -288,5 +305,209 @@ describe("a paced run of commands", () => {
     port.logStoppedBatch("That is not yours to sell.", 2);
     port.logStoppedBatch("Nothing was left.", 0);
     expect(port.modalLog).toEqual(["That is not yours to sell. 2 more commands were not sent."]);
+  });
+});
+
+describe("what a card says of a price", () => {
+  const goods = parseGoodsJson(rust("tacsim/content/market/goods.json"));
+  const quote = (portId: string, over: object) => ({
+    venue: portId, portId, portName: venueNamed(portId)!.label, isCurrentPort: false,
+    bestBidMinor: null, bidQty: 0, bestAskMinor: null, askQty: 0, ...over,
+  });
+
+  it("judges the ore of another port by no Ceres buyer, and names the best known bid (B-068)", () => {
+    const hold = { cargoLines: [{ good: "metal_ore", qty: 86 }] };
+    const bids = [quote("ceres", { bestBidMinor: 7_000, bidQty: 240 }), quote("stickney", { bestBidMinor: 6_000, bidQty: 40 })];
+    const away = buildVendorOreIntakeSaturationAdvisor({
+      venueId: "kerwan", portName: "Kerwan Floor", stowage: hold, marketBulletins: { byGood: { metal_ore: bids } },
+    });
+    expect(away).toMatchObject({ status: "sold_elsewhere", overflowCount: 0, saturatedCount: 0, totalOverflowTonnes: 0 });
+    expect(away.advisoryNote).toBe("86t Metal Ore: Ceres Freeport pays 70cr/t for 240t.");
+    expect(away.topAttentionRow).toMatchObject({ oreSlug: "metal_ore", depthCommand: "+market/depth tacsim:metal_ore market=ceres" });
+    const unknown = buildVendorOreIntakeSaturationAdvisor({ venueId: "kerwan", stowage: hold });
+    expect(unknown.advisoryNote).toBe("86t Metal Ore: no bid is known.");
+    // At Ceres the card is about the buyers there, as before.
+    expect(buildVendorOreIntakeSaturationAdvisor({ venueId: "ceres", stowage: hold }).status).toBe("overflow_blocked");
+  });
+
+  it("offers no fuel and no stores where nobody sells them, and says who does (B-075)", () => {
+    const empty = { propellantKg: 0, propellantMaxKg: 80_000, provisionsCrewDays: 0, provisionsMaxCrewDays: 120 };
+    const ahuna = {
+      venueId: "ahuna", portName: "Ahuna Flank", clearedVenues: ["ceres"], stowage: empty,
+      marketBulletins: {
+        byGood: {
+          propellant: [quote("luna", { bestAskMinor: 3_000, askQty: 90 }), quote("ceres", { bestAskMinor: 4_000, askQty: 90 })],
+          provisions: [quote("ceres", { bestAskMinor: 1_000, askQty: 90 })],
+        },
+      },
+    };
+    const plan = buildFuelBunkeringAdvisor(ahuna);
+    expect(plan).toMatchObject({
+      verdict: "not_sold_here", buyFuelCommand: null, buyStoresCommand: null, planCheapestFuelPortCommand: "+ship/plan ceres",
+    });
+    // Ceres is one passage away, and Luna is cheaper but further off.
+    expect(plan.advisoryNote).toBe(
+      "No fuel is sold here. Ceres Freeport asks 40cr/t. No stores are sold here. Ceres Freeport asks 10cr/day.",
+    );
+    expect(buildFuelBunkeringAdvisor({ venueId: "ahuna", stowage: empty }).advisoryNote).toContain(
+      "No bulletin names a port that sells it.",
+    );
+    const asks = [
+      { listingId: 1, goodId: "propellant", quantity: 200, unitPriceMinor: 4_000 },
+      { listingId: 2, goodId: "provisions", quantity: 200, unitPriceMinor: 1_000 },
+    ];
+    // A full tank gets no advice on fuel.
+    const full = buildFuelBunkeringAdvisor({ venueId: "ceres", asks, stowage: { ...empty, propellantKg: 80_000 } });
+    expect(full).toMatchObject({ verdict: "stores_short", buyFuelCommand: null, buyStoresCommand: "+market/buy provisions 120" });
+    expect(full.advisoryNote).toBe("The tank is full (80/80t). Stores need 120 crew-days (1,200cr).");
+    expect(buildFuelBunkeringAdvisor({ venueId: "ceres", asks, stowage: empty })).toMatchObject({
+      verdict: "bunker_now", buyFuelCommand: "+market/buy propellant 80",
+    });
+  });
+
+  it("prices instrument boards and the pair's two more boards, the same on each card (B-076)", () => {
+    const recipe = JSON.parse(rust("tacsim/content/relays/manufacture-v1.json")) as object;
+    expect(JSON.stringify(recipe)).toContain("instrument_boards");
+    const price = (id: string) => goods.get(id)!.referencePriceCr * 100;
+    const blank = 2 * price("structural_alloys") + price("instrument_boards");
+    const pair = blank + 2 * price("instrument_boards");
+    expect(buildRelayServiceTariffAdvisor(null).pairInputBomMinor).toBe(pair);
+    expect(buildRelayManufacturingAdvisor(null)).toMatchObject({ blankCraftInputMinor: blank, pairTotalChainInputMinor: pair });
+    // The dies of a Class III core take 4 boards and 2 strategic ore.
+    const classThree = buildGovernedCoreDieChainAdvisor(null).rows[2]!;
+    expect(classThree.dieChainBomMinor).toBe(4 * price("instrument_boards") + 2 * price("strategic_ore"));
+    // Every reference price is the goods table's own, and a good without one is not priced.
+    const cargo = [...goods.keys()].map((good) => ({ good, qty: 1 }));
+    const customs = buildPolityCustomsDutyAdvisor({ venueId: "ceres", stowage: { cargoLines: cargo } });
+    for (const row of customs.rows) expect(row.catalogRefUnitMinor, row.goodSlug).toBe(price(row.goodSlug));
+    expect(customs.advisoryNote).toContain("no catalog price here");
+    expect(customs.advisoryNote).toContain("tacsim.hull_kit.dray");
+    expect(customs.rows.length).toBe([...goods.keys()].filter((id) => !id.startsWith("tacsim.")).length);
+  });
+
+  it("counts the labor of a bay quote alone in the saving at another port (B-077)", () => {
+    const bay = parseBayLines([
+      "Phoenix (#77) stands in a workshop.",
+      "  replace radar                          480.00cr  4h00",
+      "    the part                             2500.00cr  from the workshop's stores",
+      "  all                                    2980.00cr  4h00",
+    ]);
+    const card = buildPortServicesAndReleaseFeeAdvisor({ venueId: "ceres", creditsMinor: 10_000_000 }, bay);
+    expect(card).toMatchObject({ laborQuoteMinor: 48_000, stickneyLaborMinor: 40_000, stickneyLaborSavingsMinor: 8_000 });
+    expect(card.statusLabel).toBe("Save 80cr @ Stickney");
+    // A site has no workshop of its own, so there is no rate to compare.
+    expect(buildPortServicesAndReleaseFeeAdvisor({ venueId: "kerwan", creditsMinor: 10_000_000 }, bay).stickneyLaborSavingsMinor).toBe(0);
+  });
+
+  it("knows each shipped good by the name that the server prints (B-083)", () => {
+    expect(goods.size).toBeGreaterThan(50);
+    for (const good of goods.values()) expect(goodCodeNamed(good.label, goods), good.label).toBe(good.id);
+    // Before the whole table is here the bulk goods are still known, and no name makes a code up.
+    expect(goodCodeNamed("metal concentrate", null)).toBe("metals");
+    expect(goodCodeNamed("line tank hull kit", null)).toBeNull();
+    expect(goodCodeNamed("", goods)).toBeNull();
+
+    const listing = parsePersonalMarketLines(["Your listings:", "#5 metal concentrate — 20 × 180.00cr [ceres]", "#6 Slack Water — 1 × 9,000.00cr [ceres]"]);
+    const asks = [
+      { listingId: 5, goodId: "metals", quantity: 20, unitPriceMinor: 18_000 },
+      { listingId: 9, goodId: "metals", quantity: 50, unitPriceMinor: 16_000 },
+    ];
+    const book = buildPersonalOrderBookAdvisor(listing, { venueId: "ceres", asks }, goods);
+    expect(book.rows.find((row) => row.listingId === "5")).toMatchObject({ status: "undercut", depthCommand: "+market/depth tacsim:metals" });
+    expect(book.rows.find((row) => row.listingId === "6")).toMatchObject({ goodId: null, depthCommand: "+market/show 6" });
+  });
+
+  it("weighs a history against the prices here only when it is of the port here (B-083, B-097)", () => {
+    const HISTORY = rust("mush-market/src/history.rs");
+    const head = (name: string) => say(one(HISTORY, /HISTORY_HEAD: &str = "([^"]+)"/), { good: name, n: "2" });
+    const row = one(HISTORY, /HISTORY_ROW: &str = "([^"]+)"/);
+    const rows = ["this IC week", "last IC week"].map((when) => say(row, { when, ask: "200.00cr", bid: "180.00cr" }));
+    const { port } = store();
+    port.goodsById = goods;
+    port.trade = {
+      ...port.trade, venueId: "ceres",
+      asks: [{ listingId: 9, side: "ask", goodId: "metals", itemName: "metal concentrate", quantity: 50, unitPriceMinor: 15_000 }] as never,
+    };
+    const card = () =>
+      buildHistoryPriceSignalAdvisor(parseMarketHistoryLines(port.marketHistoryLines), port.trade, port.marketHistorySource, goods);
+    answer(port, "+market/history tacsim:metals", head("metal concentrate"), ...rows);
+    expect(card()).toMatchObject({
+      goodId: "metals", liveAskMinor: 15_000, liveAskVsAvgPct: -25, verdict: "buy_dip", depthCommand: "+market/depth tacsim:metals",
+    });
+    answer(port, "+market/history tacsim:metals market=stickney", head("metal concentrate"), ...rows);
+    expect(port.marketHistorySource).toEqual({ goodId: "metals", venueId: "stickney" });
+    expect(card()).toMatchObject({
+      goodLabel: "metal concentrate at Stickney Yards", verdict: "other_port", liveAskVsAvgPct: null, buyDipQuoteCommand: null,
+      refreshHistoryCommand: "+market/history tacsim:metals market=stickney",
+    });
+    // Two questions at once: each answer goes with its own, and the first can have none.
+    port.recordOutboundCommand("+market/history tacsim:torpedo");
+    port.recordOutboundCommand("+market/history tacsim:volatiles");
+    port.observeSys(head("water ice"));
+    expect(port.marketHistorySource).toEqual({ goodId: "volatiles", venueId: "ceres" });
+  });
+
+  it("calls no hull ready before its bay report is read (B-098)", () => {
+    const card = (bay: ReturnType<typeof parseBayLines> | null) => buildFleetBayReadinessAdvisor(null, bay, null, null);
+    expect(card(null)).toMatchObject({ readinessScorePct: null, verdict: "not_inspected", verdictLabel: "Bay Not Inspected" });
+    const sound = parseBayLines(["Phoenix (#77) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing."]);
+    expect(card(sound)).toMatchObject({ readinessScorePct: 100, verdict: "fleet_ready" });
+  });
+});
+
+describe("the trade planners", () => {
+  const stickney = { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestAskMinor: null, askQty: 0, isCurrentPort: false };
+  const boards = {
+    venueId: "ceres", portName: "Ceres Freeport", clearedVenues: ["stickney"], creditsMinor: 100_000_000, hasCreditBalance: true,
+    stowage: { cargoKg: 0, cargoMaxKg: 100_000, cargoL: 0, cargoMaxL: 120_000 },
+    asks: [
+      { listingId: 1, goodId: "industrial_parts", itemName: "yard fittings, crated", quantity: 500, unitPriceMinor: 40_000 },
+      { listingId: 2, goodId: "ammo_ap_30", itemName: "30 mm AP rounds", quantity: 500, unitPriceMinor: 1_000 },
+    ],
+    marketBulletins: {
+      byGood: {
+        industrial_parts: [
+          { ...stickney, bestBidMinor: 52_000, bidQty: 500 },
+        ],
+        ammo_ap_30: [
+          { ...stickney, bestBidMinor: 1_500, bidQty: 500 },
+        ],
+      },
+    },
+  };
+
+  it("give no days, fuel, stores or profit for a passage that the server has not priced (B-105)", () => {
+    const source = readFileSync(resolve(process.cwd(), "src/lib/tacsim/economy.ts"), "utf8");
+    expect(source).not.toMatch(/roundTripDays|propTonnes|roundTripIcDays|estPropellantTonnes/);
+    const [circuit] = buildRoundTripCircuitPlan(boards);
+    const figures = /days|fuel|propellant|provisions|operating|net|stores/i;
+    expect(Object.keys(circuit!).filter((key) => figures.test(key))).toEqual([]);
+    expect(circuit).toMatchObject({ destPortId: "stickney", grossLoopProfitMinor: 52 * 12_000 });
+    const loop = buildLoopAutopilotSequencer(boards, null, [circuit!], []);
+    expect(loop.advisoryNote).toContain(PASSAGE_NOT_KNOWN);
+    expect(Object.keys(loop).filter((key) => figures.test(key))).toEqual([]);
+  });
+
+  it("recommend no more than the hold takes, by volume and by each good's own mass (B-106)", () => {
+    const rank = (stowage = boards.stowage) =>
+      rankCorridorTradeOpportunities({ ...boards, stowage }, 6, parseGoodsJson(rust("tacsim/content/market/goods.json")));
+    // A yard fitting is 2,300 L, so 52 go in the 120,000 L of an empty Dray, not the 100 that its mass allows.
+    expect(rank()[0]).toMatchObject({ goodId: "industrial_parts", recommendedQty: 52, tripProfitMinor: 624_000 });
+    // A round is one kilogram and one liter: 500 of them are no 500 tonnes.
+    expect(rank().find((row) => row.goodId === "ammo_ap_30")?.recommendedQty).toBe(500);
+    expect(rank({ ...boards.stowage, cargoL: 118_000 }).map((row) => row.goodId)).toEqual(["ammo_ap_30"]);
+    expect(rank({ ...boards.stowage, cargoKg: 100_000 })).toEqual([]);
+  });
+});
+
+describe("a salvage authorization", () => {
+  it("ends on the clock that the server reads for its kind (B-094)", () => {
+    const CLAIM = rust("tacsim/src/surface/claim.rs");
+    expect(CLAIM).toContain("+salvage/authorize <hull>=<who> [until=<UTC seconds>]");
+    expect(CLAIM).toContain("+salvage/authorize <site>/<block>=<who> [until=<IC seconds>]");
+    const clock = { nowMs: 1_800_000_000_000, icNow: 5_000 };
+    expect(salvageAuthorityEnd("#801", 1, clock)).toBe(1_800_086_400);
+    expect(salvageAuthorityEnd("occator/A", 1.5, clock)).toBe(5_000 + 129_600);
+    expect(salvageAuthorityEnd("occator/A", 1, { ...clock, icNow: null })).toBeNull();
   });
 });

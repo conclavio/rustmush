@@ -551,6 +551,25 @@ export function parseGoodsJson(rawJson: string): Map<string, GoodItemDef> {
   return out.size > 0 ? out : buildFallbackGoodsTable();
 }
 
+/**
+ * The code of the good that the server prints as `name`, or null when no good is known by it. The server prints a
+ * good's name from the goods table ("metal concentrate"), and no shipped name is its code (53a B-083).
+ */
+export function goodCodeNamed(
+  name: string | null | undefined,
+  goodsById: ReadonlyMap<string, GoodItemDef> | null | undefined,
+): string | null {
+  const key = (name ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+  if (!key) return null;
+  for (const good of goodsById?.values() ?? []) {
+    const code = good.id.replace(/^tacsim:/i, "");
+    if (code.toLowerCase() === key || good.label.trim().toLowerCase() === key) return code;
+  }
+  // Until the pack with the whole table arrives, the bulk goods are known by the names above.
+  const bulk = canonicalCargoGoodSlug(name);
+  return bulk !== key.replace(/,.*$/, "").replace(/[\s-]+/g, "_") ? bulk : null;
+}
+
 export function emptyStowageSnapshot(): StowageSnapshot {
   return {
     cargoKg: 0,

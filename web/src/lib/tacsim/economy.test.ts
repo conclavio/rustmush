@@ -3718,7 +3718,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ranked[0]?.readinessPct).toBe(100);
   });
 
-  it("Wave OS: computes volume-clamped round-trip net profit circuits and Co-op buyout progress forecast", () => {
+  it("Wave OS: computes volume-clamped round-trip cargo circuits and Co-op buyout progress", () => {
     const coop = parseCoopStatementLines([
       "Statement: the Phoenix (CR-77), First Captain program.",
       "Terms: stake 5,000.00cr; 250‰ of trading margin; buyout 50,000.00cr.",
@@ -3760,7 +3760,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       },
     };
 
-    const circuits = buildRoundTripCircuitPlan(trade, coop, 2, 5);
+    const circuits = buildRoundTripCircuitPlan(trade, coop, 5);
     expect(circuits).toHaveLength(1);
     const c = circuits[0]!;
     expect(c.destPortId).toBe("stickney");
@@ -3777,32 +3777,23 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(c.backhaul?.limitReason).toBe("volume");
     expect(c.backhaul?.legGrossProfitMinor).toBe(520_000); // 52 * 100cr
     // Gross loop = 1,320,000 (13,200cr)
-    // Operating (ceres<->stickney 24d, 24t prop, 2 crew): 24*4000 (96,000) + 48*1000 (48,000) = 144,000 (1,440cr)
     // Co-op share (250‰ of 1,320,000) = 330,000 (3,300cr)
-    // Net take-home = 1,320,000 - 144,000 - 330,000 = 846,000 (8,460cr)
     expect(c.grossLoopProfitMinor).toBe(1_320_000);
-    expect(c.operatingCostMinor).toBe(144_000);
     expect(c.coopShareDeductionMinor).toBe(330_000);
-    expect(c.netTakeHomeMinor).toBe(846_000);
     expect(c.plotRouteCommand).toBe("+ship/plan stickney");
     expect(c.inspectCorridorCommand).toBe("@corridor/rules ceres_stickney");
 
     // Buyout forecaster: shortfall = 50,000cr - 20,000cr = 30,000cr (3,000,000 minor)
-    // ceil(3,000,000 / 846,000) = 4 trips * 24d = 96 IC days
-    const forecast = buildCoopBuyoutForecast(coop, trade, circuits);
+    const forecast = buildCoopBuyoutForecast(coop, trade);
     expect(forecast.hasCharter).toBe(true);
     expect(forecast.progressPct).toBe(40);
     expect(forecast.remainingShortfallMinor).toBe(3_000_000);
     expect(forecast.readyForBuyout).toBe(false);
-    expect(forecast.tripsToBuyout).toBe(4);
-    expect(forecast.estIcDaysToBuyout).toBe(96);
     expect(forecast.buyoutCommand).toBeNull();
 
     // Once captain has 50,000cr+, buyout becomes ready and emits +coop/buyout
-    const readyForecast = buildCoopBuyoutForecast(coop, { ...trade, creditsMinor: 5_200_000 }, circuits);
+    const readyForecast = buildCoopBuyoutForecast(coop, { ...trade, creditsMinor: 5_200_000 });
     expect(readyForecast.readyForBuyout).toBe(true);
-    expect(readyForecast.tripsToBuyout).toBe(0);
-    expect(readyForecast.estIcDaysToBuyout).toBe(0);
     expect(readyForecast.buyoutCommand).toBe("+coop/buyout");
   });
 
@@ -4252,33 +4243,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       { id: "19", amountText: "1,000.00cr", creditor: "Ceres Port", state: "due" as const, payCommand: "+debts/pay 19" },
       { id: "42", amountText: "3,000.00cr", creditor: "Co-op Trust", state: "delinquent" as const, payCommand: "+debts/pay 42" },
     ];
-    const mockCircuit = {
-      id: "ceres_stickney",
-      originPortId: "ceres",
-      originPortName: "Ceres Freeport",
-      destPortId: "stickney",
-      destPortName: "Stickney Yards",
-      corridorId: "ceres_stickney",
-      riskTier: "high" as const,
-      hazardHint: "hazard 4",
-      roundTripIcDays: 24,
-      estPropellantTonnes: 24,
-      estProvisionsCrewDays: 48,
-      propellantCostMinor: 96_000,
-      provisionsCostMinor: 48_000,
-      operatingCostMinor: 144_000,
-      outbound: { goodId: "metals", itemLabel: "Metals", buyPortName: "Ceres", sellPortName: "Stickney", buyUnitMinor: 15_000, sellUnitMinor: 23_000, unitMarginMinor: 8_000, recommendedQty: 100, limitReason: "mass" as const, volumePerUnitL: 400, legGrossProfitMinor: 800_000, buyListingId: null, marketQuoteCommand: null },
-      backhaul: null,
-      grossLoopProfitMinor: 800_000,
-      coopSharePermille: 0,
-      coopShareDeductionMinor: 0,
-      netTakeHomeMinor: 80_000, // 800cr/trip
-      netMinorPerIcDay: 3_333,
-      plotRouteCommand: "+ship/plan stickney",
-      inspectCorridorCommand: "@corridor/rules ceres_stickney",
-    };
-
-    const solvency = buildDebtSolvencyPlan(debts, trade, [mockCircuit]);
+    const solvency = buildDebtSolvencyPlan(debts, trade);
     expect(solvency.status).toBe("delinquent_urgent");
     expect(solvency.delinquentCount).toBe(1);
     expect(solvency.totalObligationsMinor).toBe(400_000);
@@ -4286,9 +4251,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Delinquent #42 MUST sort first!
     expect(solvency.priorityDebt?.id).toBe("42");
     expect(solvency.priorityDebt?.payCommand).toBe("+debts/pay 42");
-    // 150,000 / 80,000 -> 2 trips * 24d = 48 IC days
-    expect(solvency.tripsToDebtFree).toBe(2);
-    expect(solvency.estIcDaysToDebtFree).toBe(48);
   });
 
   it("Wave OY: solves optimal dense+bulky cargo mix bonus and stacks same-destination haulage contracts", () => {
@@ -4458,7 +4420,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "Charter: in force.",
     ]);
 
-    const loops = buildTriangleTradeLoopPlan(trade, coop, 1, 4);
+    const loops = buildTriangleTradeLoopPlan(trade, coop, 4);
     expect(loops.length).toBeGreaterThanOrEqual(1);
     const best = loops[0]!;
     expect(best.portBId).toBe("stickney");
@@ -4469,7 +4431,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(best.leg3?.goodId).toBe("instrument_boards");
     expect(best.coopSharePermille).toBe(250);
     expect(best.coopShareDeductionMinor).toBeGreaterThan(0);
-    expect(best.netTakeHomeMinor).toBeGreaterThan(0);
+    expect(best.grossLoopProfitMinor).toBeGreaterThan(0);
     expect(best.leg1QuoteCommand).toBe("+market/quote 1601=80");
     expect(best.leg1PlotCommand).toBe("+ship/plan stickney");
     expect(best.leg1CorridorRulesCommand).toBe("@corridor/rules ceres_stickney");
@@ -4481,7 +4443,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "  last IC week: ask 200.00 cr, bid 180.00 cr",
       "  2 IC weeks ago: ask 210.00 cr, bid 190.00 cr",
     ]);
-    const dipSig = buildHistoryPriceSignalAdvisor(dipHistory, trade);
+    const dipSig = buildHistoryPriceSignalAdvisor(dipHistory, trade, { goodId: "metals", venueId: "ceres" });
     expect(dipSig.hasHistory).toBe(true);
     expect(dipSig.verdict).toBe("buy_dip");
     expect(dipSig.liveAskVsAvgPct).toBe(-25);
@@ -4495,7 +4457,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "  last IC week: ask 1040.00 cr, bid 990.00 cr",
       "  2 IC weeks ago: ask 1060.00 cr, bid 1010.00 cr",
     ]);
-    const peakSig = buildHistoryPriceSignalAdvisor(peakHistory, trade);
+    const peakSig = buildHistoryPriceSignalAdvisor(peakHistory, trade, { goodId: "instrument_boards", venueId: "ceres" });
     expect(peakSig.verdict).toBe("sell_peak");
     expect(peakSig.liveBidVsAvgPct).toBe(20);
     expect(peakSig.stowedQty).toBe(10);
@@ -4519,33 +4481,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         provisionsCrewDays: 18, // 18 / 3 souls = 6d runway (< 14d -> needs 42 - 18 = 24d top-up)
       },
     };
-    const mockCircuit = {
-      id: "ceres_stickney",
-      originPortId: "ceres",
-      originPortName: "Ceres",
-      destPortId: "stickney",
-      destPortName: "Stickney",
-      corridorId: "ceres_stickney",
-      riskTier: "high" as const,
-      hazardHint: "hazard 4",
-      roundTripIcDays: 24,
-      estPropellantTonnes: 24,
-      estProvisionsCrewDays: 72,
-      propellantCostMinor: 96_000,
-      provisionsCostMinor: 72_000,
-      operatingCostMinor: 168_000,
-      outbound: { goodId: "metals", itemLabel: "Metals", buyPortName: "Ceres", sellPortName: "Stickney", buyUnitMinor: 15_000, sellUnitMinor: 25_000, unitMarginMinor: 10_000, recommendedQty: 100, limitReason: "mass" as const, volumePerUnitL: 400, legGrossProfitMinor: 1_000_000, buyListingId: null, marketQuoteCommand: null },
-      backhaul: null,
-      grossLoopProfitMinor: 1_000_000,
-      coopSharePermille: 0,
-      coopShareDeductionMinor: 0,
-      netTakeHomeMinor: 832_000,
-      netMinorPerIcDay: 35_000, // 350cr/d > 200cr/d crew wages -> +150cr/d net surplus!
-      plotRouteCommand: "+ship/plan stickney",
-      inspectCorridorCommand: "@corridor/rules ceres_stickney",
-    };
-
-    const payroll = buildCrewPayrollBurnAdvisor(roster, trade, [mockCircuit]);
+    const payroll = buildCrewPayrollBurnAdvisor(roster, trade);
     expect(payroll.crewCount).toBe(1);
     expect(payroll.activePassengerCount).toBe(1);
     expect(payroll.readyToBoardPassengerCount).toBe(1);
@@ -4558,8 +4494,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(payroll.missingProvisionsDays).toBe(24);
     expect(payroll.topUpProvisionsCommand).toBe("+market/quote 1701=24");
     expect(payroll.boardNextPassengerCommand).toBeTruthy();
-    expect(payroll.status).toBe("profitable");
-    expect(payroll.dailyNetCashflowMinor).toBe(15_000);
+    expect(payroll.status).toBe("active");
 
     // Core upgrade planner: Class I in hand (#401), buy-back quoted at 5,000cr, Class II buy quoted at 18,000cr -> net 13,000cr <= 15,000cr cash!
     // Class III blocked because end-user status is unlisted!
@@ -4673,8 +4608,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave PD: flags undercut/outbid personal listings and plans field repair bale return or spares restock", () => {
     const personalDesk = parsePersonalMarketLines([
       "Your listings:",
-      "#2001 Metals — 20 × 180.00cr [ceres]",
-      "#2002 Volatiles — wanted 10 × 90.00cr [ceres]",
+      "#2001 metal concentrate — 20 × 180.00cr [ceres]",
+      "#2002 water ice — wanted 10 × 90.00cr [ceres]",
       "You hold 2 of the 6 listings a seller may.",
     ]);
     const trade = {
@@ -4880,19 +4815,15 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       ores: [],
       refreshClaimsCommand: "+claim/list",
     };
-    const refitPlan = buildHullVariantRefitAdvisor(drydock, mockMining, [], "#77");
+    const refitPlan = buildHullVariantRefitAdvisor(drydock, mockMining, "#77");
     expect(refitPlan.currentVariant).toBe("standard");
     expect(refitPlan.allDrydockChecksGreen).toBe(true);
-    expect(refitPlan.recommendedVariant).toBe("prospector");
     expect(refitPlan.canRefitProspector).toBe(true);
     expect(refitPlan.refitProspectorCommand).toBe("+coop/refit prospector");
     expect(refitPlan.refitStandardCommand).toBeNull();
 
     // With freight not priced there is nothing to compare, so the permanent refit is not recommended.
-    const uncompared = buildHullVariantRefitAdvisor(drydock, mockMining, null, "#77");
-    expect(uncompared.recommendedVariant).toBe("keep");
-    expect(uncompared.recommendationLabel).toBe("Not Compared");
-    expect(uncompared.bestFreightLoopNetMinor).toBeNull();
+    expect(refitPlan.recommendationLabel).toBe("Not Compared");
 
     const journeyDesk = parseJourneyAndMindWorkshopLines([
       "Planned journey #44 for Phoenix on route `ceres_stickney` — planned, leg 0/2.",
@@ -5127,7 +5058,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         debtCount: 1, delinquentCount: 0, totalDebtMinor: 100_000, delinquentTotalMinor: 0,
         lockerArrearsMinor: 0, totalObligationsMinor: 100_000, creditsMinor: 500_000,
         canClearDelinquentNow: true, canClearAllNow: true, shortfallToDebtFreeMinor: 0,
-        postClearanceCashMinor: 400_000, tripsToDebtFree: 0, estIcDaysToDebtFree: 0,
+        postClearanceCashMinor: 400_000,
         status: "clearable_now", statusLabel: "Clearable", priorityDebt: null, orderedDebts: [],
         refreshDebtsCommand: "+debts",
       },
@@ -5848,7 +5779,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     // 1. Entanglement Relay Service Tariff & Payback
     const relay = buildRelayServiceTariffAdvisor(trade);
-    expect(relay.pairInputBomMinor).toBe(170_000); // 2*40k + 90k
+    expect(relay.pairInputBomMinor).toBe(350_000); // 2*40k + 3*90k
     expect(relay.relayPairCommand).toBe("+relaypair");
     expect(relay.relayStockCommand).toBe("+relaypair");
     expect(relay.relayFleetCommand).toBe("+relayfleet");
@@ -5909,7 +5840,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // At Ceres (1.20x workshop) with a 1,200cr repair quote -> Stickney (1.00x) saves exactly 200cr!
     const ceresBayReport = parseBayLines([
       "Salt Moth (#12) stands in a workshop.",
-      "all  1,200.00cr  6h00",
+      "  mend reactor                         1,200.00cr  6h00",
+      "  all                                  1,200.00cr  6h00",
     ]);
     const ceresDivert = buildPortServicesAndReleaseFeeAdvisor(
       {
@@ -5922,9 +5854,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ceresDivert.releaseFeeMinor).toBe(150_000);
     expect(ceresDivert.lockerDailyRentMinor).toBe(400);
     expect(ceresDivert.lockerRent7dMinor).toBe(2_800);
-    expect(ceresDivert.liveRepairQuoteMinor).toBe(120_000);
-    expect(ceresDivert.stickneyEquivalentRepairMinor).toBe(100_000);
-    expect(ceresDivert.stickneyRepairSavingsMinor).toBe(20_000);
+    expect(ceresDivert.laborQuoteMinor).toBe(120_000);
+    expect(ceresDivert.stickneyLaborMinor).toBe(100_000);
+    expect(ceresDivert.stickneyLaborSavingsMinor).toBe(20_000);
     expect(ceresDivert.status).toBe("divert_stickney_saves");
     expect(ceresDivert.checkBayCommand).toBe("+bay ship");
     expect(ceresDivert.checkLockerCommand).toBe("+locker");

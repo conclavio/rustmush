@@ -149,3 +149,43 @@ describe("the mind workshop", () => {
     expect(rate().textContent?.trim()).toBe("Rate @2");
   });
 });
+
+describe("a salvage authorization", () => {
+  const form = async (target: string, days: string) => {
+    const { app, onCmd } = open("trade");
+    await fireEvent.click(button("Jobs & Crew"));
+    await fireEvent.click(button("Salvage Claims"));
+    await fireEvent.input(screen.getByLabelText("salvage authority target"), { target: { value: target } });
+    await fireEvent.input(screen.getByLabelText("salvage authority player"), { target: { value: "Maren" } });
+    await fireEvent.input(screen.getByLabelText("salvage authority days"), { target: { value: days } });
+    onCmd.mockClear();
+    return { app, onCmd };
+  };
+
+  it("asks for a duration, previews the end that it makes, and sends that same line (B-094)", async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ["Date"] });
+    const { onCmd } = await form("#801", "1");
+    await fireEvent.click(button("Authorize"));
+    const line = "+salvage/authorize #801=Maren until=1800086400";
+    expect(onCmd.mock.calls).toEqual([[line]]);
+    expect(document.querySelector(".second-press")?.textContent).toContain("until 2027-01-16 08:00 UTC");
+    // The clock goes on between the presses, and the second still sends what the first one showed.
+    vi.setSystemTime(1_800_000_004_000);
+    await fireEvent.click(button("Confirm Authorize"));
+    expect(onCmd.mock.calls).toEqual([[line], [`${line} go`]]);
+    vi.useRealTimers();
+  });
+
+  it("reckons a block's end from the IC clock of a new sky chart (B-094)", async () => {
+    const { app, onCmd } = await form("occator/A", "2");
+    const asked = vi.spyOn(app, "refreshChart").mockImplementation(() => undefined);
+    await fireEvent.click(button("Authorize"));
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(onCmd).not.toHaveBeenCalled();
+    app.tacsim.icClock = { icNow: 1_000 };
+    flushSync();
+    expect(onCmd.mock.calls).toEqual([["+salvage/authorize occator/A=Maren until=173800"]]);
+    await fireEvent.click(button("Confirm Authorize"));
+    expect(onCmd).toHaveBeenLastCalledWith("+salvage/authorize occator/A=Maren until=173800 go");
+  });
+});

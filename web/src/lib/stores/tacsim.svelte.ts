@@ -60,8 +60,11 @@ import {
   foldCampaignForcesAndOpsLines,
   deskListOf,
   isValidHullDbref,
+  marketHistoryAsked,
+  parseMarketHistoryLines,
   SequentialBatchDispatcher,
   startDeskList,
+  type MarketHistorySource,
 } from "../tacsim/economy";
 import {
   mergeSimHistoryReplays,
@@ -105,6 +108,7 @@ import {
   parseGoodsJson,
   PORT_TRADE_FEED,
   resolvePendingQuoteFromFeed,
+  goodCodeNamed,
   suggestUniqueHullName,
   venueNamed,
   TACSIM_CONTENT_FEED,
@@ -599,6 +603,9 @@ export class TacsimPortStore {
   modalLog = $state<string[]>([]);
   /** The latest whole `+market/history` reply (heading plus every week row). */
   marketHistoryLines = $state<string[]>([]);
+  /** The good and the venue of `marketHistoryLines`, from the question that they answer. */
+  marketHistorySource = $state<MarketHistorySource | null>(null);
+  #marketHistoryAsked: MarketHistorySource[] = [];
   /** Latest `+market/depth` order-book ladder & 7d trade tape reply lines. */
   marketDepthLines = $state<string[]>([]);
   /** Latest `+market/jobs` and `+sortie/crew` reply lines for interactive Job Board cards. */
@@ -930,6 +937,8 @@ export class TacsimPortStore {
     this.detailModal = null;
     this.modalLog = [];
     this.marketHistoryLines = [];
+    this.marketHistorySource = null;
+    this.#marketHistoryAsked = [];
     this.marketDepthLines = [];
     this.jobBoardLines = [];
     this.industryOrderLines = [];
@@ -1006,6 +1015,7 @@ export class TacsimPortStore {
     this.#deskListsAsked.clear();
     this.#chart = null;
     this.#chartAskedFor = null;
+    this.icClock = null;
     this.#recentQuerySentAtMs.clear();
     this.#mailReadState = "idle";
     this.#inRecapStream = false;
@@ -1042,6 +1052,8 @@ export class TacsimPortStore {
   recordOutboundCommand(rawCmd: string, silent = false, nowMs = Date.now()): void {
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
+    const asked = marketHistoryAsked(rawCmd, this.trade.venueId);
+    if (asked) this.#marketHistoryAsked = [...this.#marketHistoryAsked, asked].slice(-8);
     const list = deskListOf(rawCmd);
     if (list) this.#deskListsAsked.set(list, rawCmd.trim());
     const trimmed = rawCmd.trim().toLowerCase();
@@ -1058,6 +1070,13 @@ export class TacsimPortStore {
         silent: keepSilent,
       });
     }
+  }
+
+  /** The question that this heading answers: the first one about its good. A question can go without an answer. */
+  #historyAnswered(heading: readonly string[]): MarketHistorySource | null {
+    const code = goodCodeNamed(parseMarketHistoryLines(heading).goodLabel, this.goodsById);
+    const at = this.#marketHistoryAsked.findIndex((asked) => asked.goodId === code);
+    return this.#marketHistoryAsked.splice(at, 1)[0] ?? null;
   }
 
   /** A desk's kept lines, without the old answer when `line` starts the new one. */
@@ -1429,6 +1448,7 @@ export class TacsimPortStore {
     if (pHist) {
       const history = foldMarketHistoryLine(this.marketHistoryLines, line);
       if (history !== null) {
+        if (history.length === 1) this.marketHistorySource = this.#historyAnswered(history);
         this.marketHistoryLines = history;
         markConsumed(pHist);
       }
@@ -1955,7 +1975,11 @@ export class TacsimPortStore {
   /** The port the chart was last asked for, so that one port asks once. */
   #chartAskedFor: string | null = null;
 
+  /** The IC clock at the last sky chart. Each chart sets a new one. */
+  icClock = $state.raw<{ icNow: number } | null>(null);
+
   observeSkyChart(frame: ChartFrame): void {
+    this.icClock = { icNow: frame.chart.ic_now };
     this.#chart = {
       port: venueNamed(frame.chart.vantage.port)?.id ?? "",
       venues: frame.chart.routes.map((route) => route.venue),

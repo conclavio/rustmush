@@ -6719,6 +6719,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     });
     app.tacsim.trade.creditsMinor = 100_000;
     app.tacsim.trade.venueId = "ceres";
+    (app.tacsim as { marketHistorySource?: unknown }).marketHistorySource = { goodId: "metals", venueId: "ceres" };
     app.tacsim.trade.asks = [
       {
         listingId: 701,

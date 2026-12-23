@@ -103,6 +103,7 @@
     formatSailingOrderLegCommand,
     formatSalvageAskConsentCommand,
     formatSalvageAuthorizeCommand,
+    salvageAuthorityEnd,
     formatSalvageBuyCommand,
     formatSalvageClaimCommand,
     formatSalvageContestCommand,
@@ -402,6 +403,7 @@
     parseSalvageDeskLines,
     parseSortieBoardLines,
     isPageTo,
+    PASSAGE_NOT_KNOWN,
     planLabel,
     resolveJobCommandWithHull,
     SequentialBatchDispatcher,
@@ -492,6 +494,7 @@
     suggestUniqueHullName,
     summarizeShipSimCareer,
     supportsKirkwoodViaOption,
+    venueNamed,
     type CargoLine,
     type ExchangeQuickFilter,
     type InventoryCategory,
@@ -803,7 +806,7 @@
   let salvageRetrieveFeeDraft = $state<string>("");
   let salvageAuthTargetDraft = $state<string>("");
   let salvageAuthWhoDraft = $state<string>("");
-  let salvageAuthUntilDraft = $state<string>("");
+  let salvageAuthDaysDraft = $state<string | number | null>("");
   let salvageRegistrySiteDraft = $state<string>("");
   /** A box's whole number, or null when it holds none. A number box stores a number, and null when it is empty. */
   const wholeOrNull = (draft: string | number | null): number | null => {
@@ -818,14 +821,44 @@
       true,
     ),
   );
-  const salvageAuthorizeCmd = $derived(
-    formatSalvageAuthorizeCommand(
-      salvageAuthTargetDraft,
-      salvageAuthWhoDraft,
-      wholeOrNull(salvageAuthUntilDraft),
-      true,
-    ),
-  );
+  // The server reads when an authorization ends, and the player gives how long it lasts (53a B-094). The first press
+  // reckons the end and asks for the server's preview, and the second sends that same line with `go`.
+  const salvageAuthForm = $derived(JSON.stringify([salvageAuthTargetDraft, salvageAuthWhoDraft, salvageAuthDaysDraft]));
+  let salvageAuthPressed = $state<{ form: string; cmd: string; names: string } | null>(null);
+  const salvageAuthReady = $derived(salvageAuthPressed?.form === salvageAuthForm ? salvageAuthPressed : null);
+  let salvageAuthWaitsForClock = $state(false);
+  function authorizeSalvage(): void {
+    if (salvageAuthReady && twice.armed(salvageAuthReady.cmd, salvageAuthReady.names)) {
+      sendTwice(salvageAuthReady.cmd, salvageAuthReady.names);
+      return;
+    }
+    // A block's authorization ends on the IC clock, which the sky chart gives.
+    salvageAuthWaitsForClock = Number(salvageAuthDaysDraft) > 0 && salvageAuthTargetDraft.includes("/");
+    if (salvageAuthWaitsForClock) app.refreshChart();
+    else previewSalvageAuthorize(null);
+  }
+  function previewSalvageAuthorize(icNow: number | null): void {
+    const days = Number(salvageAuthDaysDraft);
+    const nowMs = Date.now();
+    const end = days > 0 ? salvageAuthorityEnd(salvageAuthTargetDraft, days, { nowMs, icNow }) : null;
+    const line = (go: boolean): string => formatSalvageAuthorizeCommand(salvageAuthTargetDraft, salvageAuthWhoDraft, end, go);
+    const names =
+      end === null
+        ? "with no end"
+        : salvageAuthTargetDraft.includes("/")
+          ? `for ${days} IC ${days === 1 ? "day" : "days"} from now`
+          : `until ${new Date(end * 1_000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+    salvageAuthPressed = { form: salvageAuthForm, cmd: line(true), names };
+    sendTwice(line(true), names, line(false));
+  }
+  $effect(() => {
+    const clock = app.tacsim.icClock;
+    untrack(() => {
+      if (!clock || !salvageAuthWaitsForClock) return;
+      salvageAuthWaitsForClock = false;
+      previewSalvageAuthorize(clock.icNow);
+    });
+  });
   const salvageRefuseCmd = $derived(
     formatSalvageRefuseConsentCommand(salvageAuthTargetDraft, salvageAuthWhoDraft, true),
   );
@@ -929,11 +962,23 @@
     { id: "titan", label: "Ligeia (Titan)" },
   ];
   const priceChartGeo = $derived(buildPriceChartGeometry(parsedHistory));
+  // An average is weighed against the prices here only when it is of this port and this good.
+  const historyIsOfHere = $derived(
+    parsedHistory.rowsNewestFirst.length > 0 &&
+      app.tacsim.marketHistorySource?.goodId === historyGood &&
+      app.tacsim.marketHistorySource.venueId === app.tacsim.trade.venueId,
+  );
+  const historyTitle = $derived(
+    (parsedHistory.goodLabel ?? historyGood) +
+      (app.tacsim.marketHistorySource && app.tacsim.marketHistorySource.venueId !== app.tacsim.trade.venueId
+        ? ` at ${venueNamed(app.tacsim.marketHistorySource.venueId)?.label ?? app.tacsim.marketHistorySource.venueId}`
+        : ""),
+  );
   const historyLiveCtx = $derived(
     evaluateHistoryLiveBookContext(
       historyGood,
-      parsedHistory.rowsNewestFirst.length > 0 ? parsedHistory.askAvgMajor : null,
-      parsedHistory.rowsNewestFirst.length > 0 ? parsedHistory.bidAvgMajor : null,
+      historyIsOfHere ? parsedHistory.askAvgMajor : null,
+      historyIsOfHere ? parsedHistory.bidAvgMajor : null,
       app.tacsim.trade,
       app.tacsim.trade.stowage,
     ),
@@ -1387,7 +1432,9 @@
       "",
   );
   const liveRefiningMargins = $derived(analyzeRefiningMargins(app.tacsim.trade));
-  const liveCorridorTradeOpps = $derived(rankCorridorTradeOpportunities(app.tacsim.trade, 6));
+  const liveCorridorTradeOpps = $derived(
+    rankCorridorTradeOpportunities(app.tacsim.trade, 6, app.tacsim.goodsById),
+  );
   const leavesOut = (order: { leftOut: string }): string => (order.leftOut ? ` · leaves out ${order.leftOut}` : "");
   const liveBayTriagePlan = $derived(
     buildBayTriagePlan(
@@ -1411,13 +1458,12 @@
       ? buildRoundTripCircuitPlan(
           app.tacsim.trade,
           parsedCoopStatement,
-          1 + (parsedActiveRoster.crew?.length ?? 0),
           5,
         )
       : [],
   );
   const liveCoopBuyoutForecast = $derived(
-    buildCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade, liveRoundTripCircuits),
+    buildCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade),
   );
   const liveBayRefitParts = $derived(
     buildBayRefitPartsPlan(
@@ -1470,7 +1516,6 @@
     buildDebtSolvencyPlan(
       parsedDebtLedger.settledEmpty || parsedDebtLedger.debts.length > 0 ? parsedDebtLedger.debts : null,
       app.tacsim.trade,
-      liveRoundTripCircuits,
     ),
   );
   const liveJobAndTradeStack = $derived(
@@ -1497,16 +1542,20 @@
       ? buildTriangleTradeLoopPlan(
           app.tacsim.trade,
           parsedCoopStatement,
-          1 + (parsedActiveRoster.crew?.length ?? 0),
           4,
         )
       : [],
   );
   const liveHistoryPriceSignal = $derived(
-    buildHistoryPriceSignalAdvisor(parsedHistory, app.tacsim.trade),
+    buildHistoryPriceSignalAdvisor(
+      parsedHistory,
+      app.tacsim.trade,
+      app.tacsim.marketHistorySource,
+      app.tacsim.goodsById,
+    ),
   );
   const liveCrewPayrollBurn = $derived(
-    buildCrewPayrollBurnAdvisor(parsedActiveRoster, app.tacsim.trade, liveRoundTripCircuits),
+    buildCrewPayrollBurnAdvisor(parsedActiveRoster, app.tacsim.trade),
   );
   const liveCoreUpgradePlanner = $derived(
     buildCoreUpgradePlanner(parsedCoreDesk, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
@@ -1524,7 +1573,7 @@
     ),
   );
   const livePersonalOrderBook = $derived(
-    buildPersonalOrderBookAdvisor(parsedPersonalMarket, app.tacsim.trade),
+    buildPersonalOrderBookAdvisor(parsedPersonalMarket, app.tacsim.trade, app.tacsim.goodsById),
   );
   const liveFieldRepairBale = $derived(
     buildFieldRepairBalePlanner(parsedBayReport, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
@@ -1545,7 +1594,6 @@
     buildHullVariantRefitAdvisor(
       coopDrydockReadiness,
       liveMiningYieldAdvisor,
-      featureSwitches.tradeLoops ? liveRoundTripCircuits : null,
       app.tacsim.trade.hullId || "ship",
     ),
   );
@@ -5477,7 +5525,7 @@
                 <div class="chart-card" aria-label="24-week graphical price chart">
                   <div class="chart-head">
                     <div class="chart-title-group">
-                      <strong>{parsedHistory.goodLabel ?? historyGood} — 24-Week Price Curve</strong>
+                      <strong>{historyTitle} — 24-Week Price Curve</strong>
                       {#if parsedHistory.signalLabel}
                         <span
                           class="hist-signal {parsedHistory.signalKind}"
@@ -5496,7 +5544,7 @@
                     class="price-svg"
                     viewBox={`0 0 ${priceChartGeo.width} ${priceChartGeo.height}`}
                     role="img"
-                    aria-label={`24-week ask and bid trend for ${parsedHistory.goodLabel ?? historyGood}`}
+                    aria-label={`24-week ask and bid trend for ${historyTitle}`}
                   >
                     <line x1="12" y1="10" x2={priceChartGeo.width - 12} y2="10" class="grid-line" />
                     <line x1="12" y1={priceChartGeo.height / 2} x2={priceChartGeo.width - 12} y2={priceChartGeo.height / 2} class="grid-line" />
@@ -5527,7 +5575,7 @@
               {/if}
               <div class="spark-grid">
                 <div class="spark-card">
-                  <span class="muted">House Ask Trend ({parsedHistory.goodLabel ?? historyGood})</span>
+                  <span class="muted">House Ask Trend ({historyTitle})</span>
                   <div class="spark-line ask">{parsedHistory.askSparkline}</div>
                   <span class="muted">
                     Latest: <strong>{parsedHistory.latestAsk}</strong> · Band: {parsedHistory.askRange}
@@ -5540,7 +5588,7 @@
                   </span>
                 </div>
                 <div class="spark-card">
-                  <span class="muted">House Bid Trend ({parsedHistory.goodLabel ?? historyGood})</span>
+                  <span class="muted">House Bid Trend ({historyTitle})</span>
                   <div class="spark-line bid">{parsedHistory.bidSparkline}</div>
                   <span class="muted">
                     Latest: <strong>{parsedHistory.latestBid}</strong> · Band: {parsedHistory.bidRange}
@@ -6286,20 +6334,25 @@
                     />
                     <input
                       type="number"
-                      min="1"
-                      step="1"
+                      min="0"
+                      step="any"
                       class="mini-input"
-                      aria-label="salvage authority until seconds"
-                      placeholder="Until sec (opt)"
-                      bind:value={salvageAuthUntilDraft}
+                      aria-label="salvage authority days"
+                      placeholder={salvageAuthTargetDraft.includes("/") ? "IC days (opt)" : "Real days (opt)"}
+                      title="How long the authorization lasts. Empty: it has no end."
+                      bind:value={salvageAuthDaysDraft}
                     />
                     <button
                       type="button"
                       class="buybtn sm"
                       disabled={!salvageAuthTargetDraft.trim() || !salvageAuthWhoDraft.trim()}
-                      onclick={() => sendTwice(salvageAuthorizeCmd)}
+                      onclick={authorizeSalvage}
                     >
-                      {twice.armed(salvageAuthorizeCmd) ? "Confirm Authorize" : "Authorize"}
+                      {salvageAuthReady && twice.armed(salvageAuthReady.cmd, salvageAuthReady.names)
+                        ? "Confirm Authorize"
+                        : salvageAuthWaitsForClock
+                          ? "Reading the Clock"
+                          : "Authorize"}
                     </button>
                     <button
                       type="button"
@@ -9982,26 +10035,23 @@
 
                 {#if featureSwitches.tradeLoops}
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Round-Trip Net Profit Circuits (Volume, Fuel, Stores &amp; Charter Share)</h4>
+                  <h4>Round-Trip Cargo Circuits (Volume &amp; Charter Share)</h4>
                 </div>
                 {#if liveRoundTripCircuits.length > 0}
+                  <p class="muted">{PASSAGE_NOT_KNOWN}</p>
                   <div class="order-cards" aria-label="round-trip net profit circuits">
                     {#each liveRoundTripCircuits as cir (`rtcir-${cir.id}`)}
                       <div class="order-card">
                         <div class="order-card-head">
                           <strong>{cir.originPortName} ⇄ {cir.destPortName}</strong>
-                          <span
-                            class="badge"
-                            data-tone={cir.netTakeHomeMinor > 0 ? (cir.riskTier === "high" ? "warn" : "ok") : "warn"}
-                          >
-                            Net {cir.netTakeHomeMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(cir.netTakeHomeMinor)} ({formatMinorCreditsCompact(cir.netMinorPerIcDay)}/day)
+                          <span class="badge" data-tone="neutral">
+                            Cargo +{formatMinorCreditsCompact(cir.grossLoopProfitMinor)} before the passage
                           </span>
-                          <span class="muted">
-                            {cir.roundTripIcDays}d · Fuel {cir.estPropellantTonnes}t ({formatMinorCreditsCompact(cir.propellantCostMinor)}) · Stores {cir.estProvisionsCrewDays}d ({formatMinorCreditsCompact(cir.provisionsCostMinor)})
-                            {#if cir.coopShareDeductionMinor > 0}
-                              {" "}· Co-op {cir.coopSharePermille}‰ (-{formatMinorCreditsCompact(cir.coopShareDeductionMinor)})
-                            {/if}
-                          </span>
+                          {#if cir.coopShareDeductionMinor > 0}
+                            <span class="muted">
+                              Co-op {cir.coopSharePermille}‰ (-{formatMinorCreditsCompact(cir.coopShareDeductionMinor)})
+                            </span>
+                          {/if}
                           {#if cir.outbound.marketQuoteCommand}
                             <button type="button" class="ghost sm" onclick={() => runQuery(cir.outbound.marketQuoteCommand!)}>
                               Quote Out ×{cir.outbound.recommendedQty}
@@ -10071,21 +10121,11 @@
                       {/if}
                     {:else}
                       <strong>No Active Co-op Charter Loaded</strong>
-                      <span class="muted">Click Refresh Charter (+coop/statement) to calculate trips remaining to hull ownership.</span>
+                      <span class="muted">Click Refresh Charter (+coop/statement) to read what the buyout still needs.</span>
                     {/if}
                   </div>
-                  {#if liveCoopBuyoutForecast.hasCharter && liveCoopBuyoutForecast.tripsToBuyout !== null}
-                    <div class="muted">
-                      {#if liveCoopBuyoutForecast.readyForBuyout}
-                        Ready to sign buyout at the Registry &amp; Co-op desk!
-                      {:else if liveCoopBuyoutForecast.bestCircuitLabel && liveCoopBuyoutForecast.bestCircuitNetMinor !== null}
-                        At top circuit ({liveCoopBuyoutForecast.bestCircuitLabel}, +{formatMinorCreditsCompact(liveCoopBuyoutForecast.bestCircuitNetMinor)}/trip net):
-                        <strong>{liveCoopBuyoutForecast.tripsToBuyout} round trip(s)</strong>
-                        {#if liveCoopBuyoutForecast.estIcDaysToBuyout !== null}
-                          {" "}(~{liveCoopBuyoutForecast.estIcDaysToBuyout} IC days)
-                        {/if}
-                      {/if}
-                    </div>
+                  {#if liveCoopBuyoutForecast.readyForBuyout}
+                    <div class="muted">Ready to sign buyout at the Registry &amp; Co-op desk!</div>
                   {/if}
                 </div>
 
@@ -10555,9 +10595,7 @@
                       {#if liveDebtSolvency.lockerArrearsMinor > 0}
                         {" "}· Locker arrears {formatMinorCreditsCompact(liveDebtSolvency.lockerArrearsMinor)}
                       {/if}
-                      {#if liveDebtSolvency.tripsToDebtFree !== null && liveDebtSolvency.tripsToDebtFree > 0}
-                        {" "}· Est. <strong>{liveDebtSolvency.tripsToDebtFree} circuit(s)</strong> (~{liveDebtSolvency.estIcDaysToDebtFree ?? 0}d)
-                      {:else if liveDebtSolvency.canClearAllNow && liveDebtSolvency.totalObligationsMinor > 0}
+                      {#if liveDebtSolvency.canClearAllNow && liveDebtSolvency.totalObligationsMinor > 0}
                         {" "}· Post-pay cash {formatMinorCreditsCompact(liveDebtSolvency.postClearanceCashMinor)}
                       {/if}
                     </span>
@@ -10754,7 +10792,7 @@
                 {#if featureSwitches.tradeLoops}
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>3-Port Triangle Trade Loop Finder</h4>
-                  <span class="muted">Closed A → B → C → A circuits net of 3-leg fuel, provisions &amp; Co-op share</span>
+                  <span class="muted">Closed A → B → C → A circuits. {PASSAGE_NOT_KNOWN}</span>
                 </div>
                 {#if liveTriangleTradeLoops.length === 0}
                   <p class="muted empty">
@@ -10766,11 +10804,11 @@
                       <div class="order-card" aria-label={`triangle loop ${tri.routeLabel}`}>
                         <div class="order-card-head">
                           <strong>{tri.routeLabel}</strong>
-                          <span class="badge" data-tone={tri.netTakeHomeMinor > 0 ? "ok" : "warn"}>
-                            Net {tri.netTakeHomeMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(tri.netTakeHomeMinor)} ({formatMinorCreditsCompact(tri.netMinorPerIcDay)}/d)
+                          <span class="badge" data-tone="neutral">
+                            Cargo +{formatMinorCreditsCompact(tri.grossLoopProfitMinor)} before the passage
                           </span>
                           <span class="muted">
-                            {tri.loadedLegsCount}/3 loaded · {tri.totalIcDays}d · Fuel/Stores -{formatMinorCreditsCompact(tri.operatingCostMinor)}
+                            {tri.loadedLegsCount}/3 loaded
                             {#if tri.coopShareDeductionMinor > 0}
                               {" "}· Share -{formatMinorCreditsCompact(tri.coopShareDeductionMinor)}
                             {/if}
@@ -10916,7 +10954,7 @@
                     <strong>{liveCrewPayrollBurn.totalSoulsAboard} Aboard ({liveCrewPayrollBurn.crewCount} crew · {liveCrewPayrollBurn.activePassengerCount} pax)</strong>
                     <span
                       class="badge"
-                      data-tone={liveCrewPayrollBurn.status === "profitable" || liveCrewPayrollBurn.status === "solo" ? "ok" : liveCrewPayrollBurn.status === "bleeding" ? "warn" : "neutral"}
+                      data-tone={liveCrewPayrollBurn.status === "solo" ? "ok" : "neutral"}
                     >
                       {liveCrewPayrollBurn.statusLabel}
                     </span>
@@ -11118,7 +11156,9 @@
                 </div>
                 <div class="order-card" aria-label="fleet custody and carrier bay readiness">
                   <div class="order-card-head">
-                    <strong>Readiness {liveFleetBayReadiness.readinessScorePct}%</strong>
+                    <strong>
+                      {liveFleetBayReadiness.readinessScorePct === null ? "Readiness not known" : `Readiness ${liveFleetBayReadiness.readinessScorePct}%`}
+                    </strong>
                     <span
                       class="badge"
                       data-tone={liveFleetBayReadiness.verdict === "fleet_ready" ? "ok" : "warn"}
@@ -11464,9 +11504,6 @@
                     </span>
                     <span class="muted">
                       Mine Hold {formatMinorCreditsCompact(liveHullVariantRefit.bestMiningHoldRevenueMinor)}
-                      {#if liveHullVariantRefit.bestFreightLoopNetMinor !== null}
-                        {" "}vs Freight Loop {formatMinorCreditsCompact(liveHullVariantRefit.bestFreightLoopNetMinor)}
-                      {/if}
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHullVariantRefit.advisoryNote}</p>
@@ -11752,7 +11789,7 @@
                     </span>
                     {#if liveLoopAutopilotSequence.orderCount > 0}
                       <span class="muted">
-                        Est +{formatMinorCreditsCompact(liveLoopAutopilotSequence.estNetProfitMinor)} ({formatMinorCreditsCompact(liveLoopAutopilotSequence.estNetPerIcDayMinor)}/d) · Leg 1 Cash {formatMinorCreditsCompact(liveLoopAutopilotSequence.leg1CapitalNeededMinor)}
+                        Cargo +{formatMinorCreditsCompact(liveLoopAutopilotSequence.grossProfitMinor)} before the passage · Leg 1 Cash {formatMinorCreditsCompact(liveLoopAutopilotSequence.leg1CapitalNeededMinor)}
                       </span>
                     {/if}
                   </div>
@@ -11986,7 +12023,7 @@
                     {/if}
                     {#if liveFuelBunkering.planCheapestFuelPortCommand}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveFuelBunkering.planCheapestFuelPortCommand!)}>
-                        Plan Cheap Fuel
+                        {planLabel(liveFuelBunkering.planCheapestFuelPortCommand)}
                       </button>
                     {/if}
                   </div>

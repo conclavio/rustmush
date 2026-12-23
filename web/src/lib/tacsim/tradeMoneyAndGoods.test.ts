@@ -332,8 +332,9 @@ describe("sales and deliveries take from where the server takes them (B-042)", (
   const signal = (trade: PortTradeSnapshot) => {
     const week = { week: "w1", askMajor: null, bidMajor: 1 };
     return buildHistoryPriceSignalAdvisor(
-      { goodLabel: "metals", rowsNewestFirst: [week, week], askAvgMajor: null, bidAvgMajor: 100 } as never,
+      { goodLabel: "metal concentrate", rowsNewestFirst: [week, week], askAvgMajor: null, bidAvgMajor: 100 } as never,
       trade,
+      { goodId: "metals", venueId: trade.venueId },
     );
   };
 
