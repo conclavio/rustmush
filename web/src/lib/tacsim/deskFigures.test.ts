@@ -7,7 +7,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   analyzeRefiningMargins,
+  buildBayRefitPartsPlan,
   buildBidVsAskNetProceedsAdvisor,
+  buildCoopDormancyAndReleaseGuard,
   buildCorridorPassengerDirectoryAdvisor,
   buildCrewPayrollBurnAdvisor,
   buildExportFaucetDemandSinkAdvisor,
@@ -21,6 +23,7 @@ import {
   buildIndustryQueueTracker,
   buildJobAndTradeStackPlan,
   buildModuleCraftVsBuyAdvisor,
+  buildMunitionsRestockPlan,
   buildOrbitalClusterMiningPlanner,
   buildOreHaulPipelinePlan,
   buildPassengerBerthEconomicsAdvisor,
@@ -704,13 +707,20 @@ describe("one cheap listing (B-041)", () => {
     const halves = fuel([ask("propellant", 30, 6_000), ask("propellant", 31, 6_100)]);
     expect(halves).toMatchObject({ verdict: "bunker_now", buyFuelCommand: "+market/buy propellant 31" });
     expect(halves.advisoryNote).toContain("top up 31t (1,891cr, the most that one seller here has)");
-    const short = fuel([ask("propellant", 1, 100), ask("propellant", 30, 6_000)], [askQuote("ceres", 4_000, 500)]);
+    const short = fuel([ask("propellant", 1, 100), ask("propellant", 30, 5_000)], [askQuote("ceres", 4_000, 500)]);
     expect(short).toMatchObject({
       verdict: "part_here", verdictLabel: "Only 31t Here", buyFuelCommand: "+market/buy propellant 30", planCheapestFuelPortCommand: "+ship/plan ceres",
     });
     expect(short.advisoryNote).toBe(
-      "Of the 60t missing, only 31t is sold here. One order takes 30t (1,800cr, the most that one seller here has). ceres asks 40cr/t.",
+      "Of the 60t missing, only 31t is sold here. One order takes 30t (1,500cr, the most that one seller here has). ceres asks 40cr/t.",
     );
+    // A dear price is named first, also where the port is a tonne short of the need.
+    for (const onSale of [59, 60]) {
+      expect(fuel([ask("propellant", onSale, 12_000)], [askQuote("ceres", 4_000, 500)]), `${onSale}`).toMatchObject({
+        verdict: "buy_minimum_only", verdictLabel: "Markup +200% — Buy Min", buyFuelCommand: "+market/buy propellant 20",
+      });
+    }
+    expect(fuel([ask("propellant", 19, 12_000)], [askQuote("ceres", 4_000, 500)]).verdictLabel).toBe("Only 19t Here");
     // One tonne at 1 cr does not fill the tank.
     expect(fuel([ask("propellant", 1, 100)], [askQuote("ceres", 4_000, 500)])).toMatchObject({
       verdict: "part_here", verdictLabel: "Only 1t Here", planCheapestFuelPortCommand: "+ship/plan ceres",
@@ -724,6 +734,94 @@ describe("one cheap listing (B-041)", () => {
     // Another port's tonne at 1 cr is no cheaper place to fill 60 t.
     expect(fuel([ask("propellant", 500, 6_000)], [askQuote("ceres", 100, 1)])).toMatchObject({ verdict: "bunker_now", fuelFillSavingsMinor: 0 });
     expect(fuel([ask("propellant", 500, 6_000)], [askQuote("ceres", 4_000, 500)])).toMatchObject({ localFuelMarkupPct: 50, fuelFillSavingsMinor: 120_000 });
+  });
+
+  it("is not all that a port has, to a player aboard who reads only its bulletin", () => {
+    // Stickney has 1 t at 1 cr beside 500 t at 60 cr. The bulletin prices the tonne alone.
+    expect(read("src/port/bulletin.rs")).toContain("How much is on offer at `best_ask_minor`");
+    const quote = (port: string, price: number, qty: number, total: number) => ({
+      venue: port, port_id: port, port_name: port, best_ask_minor: price, best_ask_qty: qty, ask_qty: total, is_current_port: false,
+    });
+    const aboard = (good: string, price = 100) =>
+      ({
+        ...decodePortTradeFeed(
+          {
+            venue: null, port_name: null, aboard_docked_port: "stickney", balance_minor: 100_000, listings: [],
+            ship: {
+              hull_id: "#77", docked: true, port: "stickney_port",
+              stowage: { tank_kg: 20_000, tank_limit_kg: 80_000, stores_days: 60, stores_limit_days: 120, items: [], supplies: [] },
+            },
+            market_bulletins: { by_good: { [good]: [quote("stickney", price, 1, 501), quote("ceres", 4_000, 500, 500)] } },
+          },
+          new Map(),
+          emptyPortTradeSnapshot(),
+        ),
+        clearedVenues: ["ceres"],
+      }) as Trade;
+    const fuel = buildFuelBunkeringAdvisor(aboard("propellant"));
+    expect(fuel).toMatchObject({ verdict: "not_read", verdictLabel: "Bulletin: 1t at 1cr/t", buyFuelCommand: null, planCheapestFuelPortCommand: null });
+    expect(fuel.advisoryNote).toContain("The bulletin has 1t here at 1cr/t, its best price. What dearer sellers have is not read.");
+    // Ceres is cheaper than the best price here, and so than every price here.
+    expect(buildFuelBunkeringAdvisor(aboard("propellant", 12_000))).toMatchObject({ verdict: "not_read", planCheapestFuelPortCommand: "+ship/plan ceres" });
+    expect(buildFuelBunkeringAdvisor(aboard("provisions")).advisoryNote).toContain("(1cr for 1, all that the bulletin prices here)");
+
+    const orders = parseIndustryOrderLines(["The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."]);
+    const supply = buildSupplyChainBottleneckAdvisor(aboard("structural_alloys"), orders);
+    expect(supply.materials[0]).toMatchObject({ coverageLabel: "1t at Bulletin Price, Rest Not Read", localFillQty: 1, actionCommand: null });
+    expect(supply.advisoryNote).toContain("(~1cr to buy what is priced here)");
+  });
+
+  it("does not price a restock of the magazines, or a works batch beside it", () => {
+    // The rotary lacks 8 boxes. One is for sale at 1 cr.
+    const bay = parseBayLines(["Escort (#88) stands in a workshop.", "  hull      intact     400/400", "      pdc_rotary  intact  0/4000 rounds"]);
+    const ref = (good: string) => GOODS.find((g) => g.id === good)!.reference_major * 100;
+    const restock = (...asks: ReturnType<typeof ask>[]) => {
+      const plan = buildMunitionsRestockPlan({ venueId: "ceres", asks }, bay);
+      return { total: plan.totalEstimatedBuyCostMinor, row: plan.rows.find((row) => row.goodId === "pd_box")! };
+    };
+    const inputs = [ask("structural_alloys", 9, 40_000), ask("carbon_ore", 9, 5_000), ask("volatiles", 9, 10_000)];
+    const beside = restock(ask("pd_box", 1, 100), ...inputs);
+    expect(beside.row).toMatchObject({ shortfallUnits: 8, buyShortfallCostMinor: 100 + 7 * ref("pd_box"), worksEstimatedCostMinor: 55_000 });
+    expect(beside.total).toBe(100 + 7 * ref("pd_box"));
+    // A batch is 24 boxes, and only one of them costs 1 cr.
+    expect(beside.row).toMatchObject({ verdict: "ask_fee", verdictLabel: "Quote Works Fee" });
+    // The works makes none from inputs that nobody here sells.
+    expect(restock(ask("pd_box", 1, 100)).row).toMatchObject({ verdict: "buy_local", worksEstimatedCostMinor: null });
+    expect(restock().row).toMatchObject({ verdict: "unquoted", verdictLabel: "Check Works" });
+  });
+
+  it("does not price the fuel and the stores that stay with a hull", () => {
+    const trade: Trade = {
+      venueId: "ceres", hullId: "#77", asks: [ask("propellant", 1, 100)],
+      stowage: { propellantKg: 50_000, propellantMaxKg: 80_000, provisionsCrewDays: 30, provisionsMaxCrewDays: 120, cargoLines: [] },
+    };
+    const value = 100 + 49 * 4_000 + 30 * 1_000;
+    const charter = parseCoopStatementLines(["Statement: the Salt Moth (FPC-D-01-01), First Captain program.", "Charter: in force."]);
+    expect(buildCoopDormancyAndReleaseGuard(trade, charter)).toMatchObject({
+      forfeitValueMinor: value, status: "high_forfeit_exposure", statusLabel: "Forfeit Risk 2,261cr",
+    });
+    const resale = buildHullResaleReadinessAdvisor(trade);
+    expect(resale.fuelAndStoresForfeitMinor).toBe(value);
+    expect(resale.advisoryNote).toContain("Include 2,261cr of onboard fuel/stores");
+  });
+
+  it("does not say that a good is sold here when its price is from elsewhere", () => {
+    const from = "priced from the bulletin and the catalog";
+    const plan = (trade: Trade) => buildRecipeProcurementPlan(trade, "fittings", 1)!.soldHere;
+    const carbon = ask("carbon_ore", 9, 5_000);
+    expect(plan({ venueId: "ceres" })).toBe(`None sold here, ${from}`);
+    expect(plan({ venueId: "ceres", asks: [carbon] })).toBe(`Partial local stock, the rest ${from}`);
+    expect(plan({ venueId: "ceres", asks: [carbon, ask("structural_alloys", 5, 45_000)] })).toBe("");
+    // Aboard, the exchange is not read.
+    expect(plan({ portName: "ceres" })).toBe(`Exchange not read, ${from}`);
+
+    // The bay's parts: the works makes one only from inputs that can be had here.
+    const cannon = "tacsim.part.weapon.cannon_105";
+    const part = (...asks: ReturnType<typeof ask>[]) => buildBayRefitPartsPlan({ venueId: "ceres", asks }).find((row) => row.partId === cannon)!;
+    expect(part(ask(cannon, 2, 2_800_000))).toMatchObject({ verdictLabel: "Buy Local", worksEstimatedCostMinor: null });
+    expect(part()).toMatchObject({ verdictLabel: "Check Works", worksEstimatedCostMinor: null });
+    const inputs = [ask("structural_alloys", 50, 40_000), ask("industrial_parts", 50, 45_000)];
+    expect(part(ask(cannon, 2, 2_800_000), ...inputs)).toMatchObject({ verdictLabel: "Quote Works Fee" });
   });
 
   it("does not count more ore than the best bid takes", () => {

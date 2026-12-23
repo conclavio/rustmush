@@ -14616,6 +14616,8 @@ export interface RecipeProcurementPlan {
   /** What the readiness and the cost leave out. */
   leavesOut: string;
   allLocallyBuyable: boolean;
+  /** What the exchange here has of the shortfall, and where the rest of its price is from. Empty when it has it all. */
+  soldHere: string;
   estimatedShortfallCostMinor: number | null;
   creditsMinor: number;
   affordable: boolean;
@@ -14707,6 +14709,9 @@ export function buildRecipeProcurementPlan(
   const creditShortfallMinor =
     estimatedShortfallCostMinor !== null ? Math.max(0, estimatedShortfallCostMinor - creditsMinor) : 0;
   const affordable = estimatedShortfallCostMinor !== null && creditShortfallMinor === 0;
+  const someSoldHere = ingredients.some((ing) => ing.shortfallQty > 0 && ing.localAvailableQty > 0);
+  const stockHere = someSoldHere ? "Partial local stock, the rest" : trade?.venueId ? "None sold here," : "Exchange not read,";
+  const soldHere = allLocallyBuyable ? "" : `${stockHere} priced from the bulletin and the catalog`;
 
   const quoteRecipeCommand = isYard
     ? `+yard/quote ${recipe.id}`
@@ -14735,6 +14740,7 @@ export function buildRecipeProcurementPlan(
     allStowed,
     leavesOut: isYard ? BULK_MATERIALS_ONLY : BEFORE_WORKS_FEE,
     allLocallyBuyable,
+    soldHere,
     estimatedShortfallCostMinor,
     creditsMinor,
     affordable,
@@ -15244,7 +15250,8 @@ export function buildBayRefitPartsPlan(
     const bom = buildRecipeProcurementPlan(trade, def.worksRecipeId, 1);
     const worksWorkUnits = bom?.totalWorkUnits ?? 60;
     const worksBomReadinessPct = bom?.readinessPct ?? 0;
-    const worksEstimatedCostMinor = bom?.estimatedShortfallCostMinor ?? null;
+    // A works makes it only from inputs that can be had here.
+    const worksEstimatedCostMinor = bom?.allLocallyBuyable ? bom.estimatedShortfallCostMinor : null;
 
     let verdict: RefitPartSourcingVerdict = "unquoted";
     if (stowedQty > 0) verdict = "stowed";
@@ -15635,7 +15642,7 @@ export function buildMiningYieldAdvisor(
 }
 
 export interface ShippedMunitionDef {
-  goodId: string;
+  goodId: PricedGood;
   label: string;
   ledgerUnit: string;
   roundsPerUnit: number;
@@ -15670,7 +15677,7 @@ export interface MunitionsRestockRow {
   localAskListingId: number | null;
   localAskUnitMinor: number | null;
   localAskQty: number;
-  buyShortfallCostMinor: number | null;
+  buyShortfallCostMinor: number;
   worksRecipeId: string;
   worksBatchesNeeded: number;
   worksOutputUnitsTotal: number;
@@ -15748,23 +15755,20 @@ export function buildMunitionsRestockPlan(
     const localAskQty = matchingAsks.reduce((acc, a) => acc + Math.max(0, Math.trunc(a.quantity)), 0);
 
     const targetQtyForQuote = shortfallUnits > 0 ? shortfallUnits : 1;
-    const buyShortfallCostMinor =
-      localAskUnitMinor !== null ? localAskUnitMinor * (shortfallUnits > 0 ? shortfallUnits : def.worksOutputUnits) : null;
-    if (shortfallUnits > 0 && localAskUnitMinor !== null) {
-      totalEstimatedBuyCostMinor += localAskUnitMinor * shortfallUnits;
-    }
+    const buyShortfallCostMinor = costOfNeed(trade, def.goodId, shortfallUnits);
+    totalEstimatedBuyCostMinor += buyShortfallCostMinor;
 
     const worksBatchesNeeded =
       shortfallUnits > 0 ? Math.max(1, Math.ceil(shortfallUnits / Math.max(1, def.worksOutputUnits))) : 1;
     const bom = buildRecipeProcurementPlan(trade, def.worksRecipeId, worksBatchesNeeded);
     const worksWorkUnits = bom?.totalWorkUnits ?? 122 * worksBatchesNeeded;
     const worksBomReadinessPct = bom?.readinessPct ?? 0;
-    const worksEstimatedCostMinor = bom?.estimatedShortfallCostMinor ?? null;
+    const worksEstimatedCostMinor = bom?.allLocallyBuyable ? bom.estimatedShortfallCostMinor : null;
 
     let verdict: RefitPartSourcingVerdict = "unquoted";
     if (unitsNeededForBay > 0 && shortfallUnits === 0) verdict = "stowed";
     else if (localAskUnitMinor !== null && worksEstimatedCostMinor !== null) {
-      const buyBatchEquiv = localAskUnitMinor * (worksBatchesNeeded * def.worksOutputUnits);
+      const buyBatchEquiv = costOfNeed(trade, def.goodId, worksBatchesNeeded * def.worksOutputUnits);
       verdict = worksEstimatedCostMinor < buyBatchEquiv ? "ask_fee" : "buy_local";
     } else if (localAskUnitMinor !== null) {
       verdict = "buy_local";
@@ -19655,9 +19659,11 @@ export function buildSupplyChainBottleneckAdvisor(
         actionLabel = "Check Locker";
         actionCommand = "+locker";
       }
-    } else if (localFillQty >= shortfallQty) {
+    } else if (localFillQty >= shortfallQty || (localFillQty > 0 && !trade?.venueId)) {
       coverageStatus = "buy_local";
-      coverageLabel = `Buy ${shortfallQty}t Local`;
+      // Aboard, the bulletin counts only the units at its best price, so more can be on sale (53a B-041).
+      coverageLabel =
+        localFillQty >= shortfallQty ? `Buy ${shortfallQty}t Local` : `${localFillQty}t at Bulletin Price, Rest Not Read`;
       shortfallMaterialCount += 1;
       totalLocalProcurementMinor += localFillMinor;
       // One order takes one seller. The first is for the cheapest listing, so that the cost above holds.
@@ -19746,7 +19752,7 @@ export function buildSupplyChainBottleneckAdvisor(
     } else {
       status = "procurement_needed";
       statusLabel = `${shortfallMaterialCount} Shortfall(s)`;
-      advisoryNote = `${shortfallMaterialCount} material(s) short across hold + locker${totalLocalProcurementMinor > 0 ? ` (~${formatMinorCreditsCompact(totalLocalProcurementMinor)} to buy what is sold here)` : ""}.`;
+      advisoryNote = `${shortfallMaterialCount} material(s) short across hold + locker${totalLocalProcurementMinor > 0 ? ` (~${formatMinorCreditsCompact(totalLocalProcurementMinor)} to buy what is priced here)` : ""}.`;
     }
   }
 
@@ -21416,7 +21422,7 @@ export function buildFuelBunkeringAdvisor(
     storesMissingDays === 0
       ? ""
       : storesBuy
-        ? `Stores need ${storesMissingDays} crew-days (${formatMinorCreditsCompact(storesBuy.qty * storesBuy.unitMinor)}${storesBuy.qty < storesMissingDays ? ` for ${storesBuy.qty}, the most that one seller here has` : ""}).`
+        ? `Stores need ${storesMissingDays} crew-days (${formatMinorCreditsCompact(storesBuy.qty * storesBuy.unitMinor)}${storesBuy.qty < storesMissingDays ? ` for ${storesBuy.qty}, ${atExchange ? "the most that one seller here has" : "all that the bulletin prices here"}` : ""}).`
         : atExchange
           ? notHere("No stores are sold here.", whereSold(trade, otherPortsSelling(trade, "provisions")), "day")
           : notRead;
@@ -21427,6 +21433,7 @@ export function buildFuelBunkeringAdvisor(
   let buyFuelQty = fuelBuy?.qty ?? 0;
   const orderT = `${buyFuelQty}t (${formatMinorCreditsCompact(buyFuelQty * (fuelHere ?? 0))}${buyFuelQty < fuelOnSaleT ? ", the most that one seller here has" : ""})`;
   let fuelPort: PortAsk | null = cheaper;
+  const transitMinT = Math.min(fuelMissingT, 20, Math.ceil(fuelMaxT * 0.25));
   if (fuelMissingT === 0) {
     fuelPort = null;
     verdict = storesMissingDays === 0 ? "tanks_full" : "stores_short";
@@ -21441,6 +21448,16 @@ export function buildFuelBunkeringAdvisor(
     verdict = "not_sold_here";
     verdictLabel = "No Fuel Here";
     fuelNote = notHere("No fuel is sold here.", fuelPort, "t");
+  } else if (localFuelMarkupPct > 25 && fuelOnSaleT >= transitMinT && cheaper && CORRIDOR_VENUE_WORD_SET.has(cheaper.portId)) {
+    verdict = "buy_minimum_only";
+    verdictLabel = `Markup +${localFuelMarkupPct}% — Buy Min`;
+    buyFuelQty = Math.min(buyFuelQty, transitMinT);
+    fuelNote = `Local fuel (${formatMinorCreditsCompact(fuelHere)}/t) is +${localFuelMarkupPct}% above ${cheaper.portName} (${formatMinorCreditsCompact(cheaper.unitMinor)}/t) — buy ${buyFuelQty}t transit minimum here and save ${formatMinorCreditsCompact(fuelFillSavingsMinor)} bunkering at ${cheaper.portName}.`;
+  } else if (fuelOnSaleT < fuelMissingT && !atExchange) {
+    // The bulletin counts only the units at its best price, so what else is on sale here is not known (53a B-041).
+    verdict = "not_read";
+    verdictLabel = `Bulletin: ${fuelOnSaleT}t at ${formatMinorCreditsCompact(fuelHere)}/t`;
+    fuelNote = `The bulletin has ${fuelOnSaleT}t here at ${formatMinorCreditsCompact(fuelHere)}/t, its best price. What dearer sellers have is not read.`;
   } else if (fuelOnSaleT < fuelMissingT) {
     fuelPort = cheaper ?? whereSold(trade, fuelElsewhere);
     verdict = "part_here";
@@ -21450,11 +21467,6 @@ export function buildFuelBunkeringAdvisor(
     verdict = "bunker_now";
     verdictLabel = "Bunker Full Here";
     fuelNote = `Cheap local propellant (${formatMinorCreditsCompact(fuelHere)}/t) — top up ${buyFuelQty < fuelMissingT ? "" : "all "}${orderT} before sailing.`;
-  } else if (localFuelMarkupPct > 25 && cheaper && CORRIDOR_VENUE_WORD_SET.has(cheaper.portId)) {
-    verdict = "buy_minimum_only";
-    verdictLabel = `Markup +${localFuelMarkupPct}% — Buy Min`;
-    buyFuelQty = Math.min(buyFuelQty, Math.max(1, Math.min(20, Math.ceil(fuelMaxT * 0.25))));
-    fuelNote = `Local fuel (${formatMinorCreditsCompact(fuelHere)}/t) is +${localFuelMarkupPct}% above ${cheaper.portName} (${formatMinorCreditsCompact(cheaper.unitMinor)}/t) — buy ${buyFuelQty}t transit minimum here and save ${formatMinorCreditsCompact(fuelFillSavingsMinor)} bunkering at ${cheaper.portName}.`;
   } else {
     verdict = "fair_local";
     verdictLabel = "Fair Fuel Price";
@@ -24147,18 +24159,8 @@ export function buildHullResaleReadinessAdvisor(
     if (s === "provisions" && provisionsDaysAboard === 0) provisionsDaysAboard = q;
   }
 
-  const resolveConsumableAsk = (slug: "propellant" | "provisions", fallbackMinor: number): number => {
-    let best: number | null = null;
-    for (const a of trade?.asks ?? []) {
-      if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
-      const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
-      if (s === slug && (best === null || a.unitPriceMinor < best)) best = a.unitPriceMinor;
-    }
-    return best ?? fallbackMinor;
-  };
-  const fuelAsk = resolveConsumableAsk("propellant", 4_000);
-  const provAsk = resolveConsumableAsk("provisions", 1_000);
-  const fuelAndStoresForfeitMinor = fuelTonnesAboard * fuelAsk + provisionsDaysAboard * provAsk;
+  const fuelAndStoresForfeitMinor =
+    costOfNeed(trade, "propellant", fuelTonnesAboard) + costOfNeed(trade, "provisions", provisionsDaysAboard);
 
   const gates: HullResaleGateRow[] = [
     {
@@ -25526,17 +25528,8 @@ export function buildCoopDormancyAndReleaseGuard(
     }
   }
 
-  let propAsk: number | null = null;
-  let provAsk: number | null = null;
-  for (const a of trade?.asks ?? []) {
-    if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
-    const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
-    if (s === "propellant" && (propAsk === null || a.unitPriceMinor < propAsk)) propAsk = a.unitPriceMinor;
-    if (s === "provisions" && (provAsk === null || a.unitPriceMinor < provAsk)) provAsk = a.unitPriceMinor;
-  }
-  const propUnitMinor = propAsk ?? 4_000;
-  const provUnitMinor = provAsk ?? 1_000;
-  const forfeitValueMinor = propellantTonnesAboard * propUnitMinor + provisionsDaysAboard * provUnitMinor;
+  const forfeitValueMinor =
+    costOfNeed(trade, "propellant", propellantTonnesAboard) + costOfNeed(trade, "provisions", provisionsDaysAboard);
 
   const gates: CoopReleaseGateRow[] = [
     {

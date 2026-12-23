@@ -9989,8 +9989,8 @@
                           {#if !liveBomProcurementPlan.affordable}
                             {" "}(short {formatMinorCreditsCompact(liveBomProcurementPlan.creditShortfallMinor)})
                           {/if}
-                          {#if !liveBomProcurementPlan.allLocallyBuyable}
-                            {" "}· Partial local stock
+                          {#if liveBomProcurementPlan.soldHere}
+                            {" "}· {liveBomProcurementPlan.soldHere}
                           {/if}
                         {:else}
                           {" "}· Missing local ask quotes
