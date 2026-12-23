@@ -323,6 +323,14 @@ pub fn pending_of(w: &World, hull: ObjId) -> Option<&PendingVoyage> {
     }
 }
 
+/// **Where `hull` is bound by a clearance that no step of a plan filed** (`+ship/undock`). The port runs
+/// no step of her plan until she has docked there, though she still lies at her berth.
+pub(crate) fn cleared_for(w: &World, hull: ObjId) -> Option<&CanonicalId> {
+    pending_of(w, hull)
+        .filter(|pending| pending.order.is_none())
+        .map(|pending| &pending.to_venue)
+}
+
 // ---- the texts ---------------------------------------------------------------------
 
 /// The crew hear the launch (doc 18 §2 step 11): `{name}`.

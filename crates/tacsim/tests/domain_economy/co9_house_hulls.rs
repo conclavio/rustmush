@@ -298,6 +298,10 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
         let asked = serde_json::json!({ "sections": ["hulls"], "hull_id": dray.to_string() });
         let fleet = crate::support::pull_feed(&mut rig.tw, who, feed, asked);
         assert_eq!(fleet["hulls"]["rows"][0]["may_trade_hold"], may, "{fleet}");
+        // A plan that is filed whole asks the same of each of its orders.
+        let said = run(&mut rig.tw, who, "+ship/order check stop; sell metals 1");
+        let refused = said.contains("Order 2 of these: You may fly the ");
+        assert_eq!(refused, !may, "{said}");
         let said = run(&mut rig.tw, who, "+ship/order sell metals 1");
         let taken = [
             said.contains(" filed: "),

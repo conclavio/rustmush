@@ -1686,7 +1686,10 @@ pub(crate) fn forecasts(
     let Berth::Docked { map, def } = berth_of(reads.world(), view.hull()) else {
         return seen;
     };
-    if orders.inflight.is_some() {
+    // Cleared to leave, she trades at the next port.
+    if orders.inflight.is_some()
+        || crate::port::voyage::cleared_for(reads.world(), view.hull()).is_some()
+    {
         return seen;
     }
     let start = orders.cursor.and_then(|id| orders.position(id));
@@ -1777,7 +1780,9 @@ pub(crate) fn plan_queue(
         "The sailing plan from order {cursor}, as it stands now:"
     )];
     let mut after_depart: Vec<u32> = Vec::new();
-    let mut depart_port: Option<String> = None;
+    // Cleared to leave, she runs none of it before the next port.
+    let mut depart_port: Option<String> = crate::port::voyage::cleared_for(w, view.hull())
+        .map(|venue| crate::port::voyage::venue_name(w, venue));
     // Doc 20 cut SM.11: an await before the depart narrows its bay gate.
     let mut awaited: Option<crate::port::voyage::RigSkip> = None;
     for (index, order) in orders.orders.iter().enumerate().skip(start) {

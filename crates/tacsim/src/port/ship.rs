@@ -81,7 +81,9 @@ pub const SHIP_HELP: &str = "+ship  --  Your chartered Dray: where it is, what i
      <qty|fill> [max=<cr>] [short=…] | depart <port> [at=now|HH:MM|daily HH:MM|+Nh|+Nm] \
      [until=+Nh|+Nm] | stop | del <n> | move <n>=<pos> | clear | pause | resume | skip <n>  aboard \
      your Dray, or in the port where she is docked: file and amend the sailing plan the port \
-     runs under your signature while you are off watch.\n+ship/captives  the people you hold \
+     runs under your signature while you are off watch.\n+ship/order file <order>; <order>; …  \
+     file up to 16 of them together, or none; check in place of file says what is wrong and what \
+     the buys can spend, and files nothing (help orders).\n+ship/captives  the people you hold \
      aboard: a crew taken in a hull your carrier loaded.\n+ship/release <who>  let one of them \
      go, for nothing: docked at a port they are set down in its arrivals; anywhere else they \
      ride on as a passenger.\n+ship/mind  the mind sealed aboard.\n+ship/mind filed:<license> \
@@ -795,6 +797,13 @@ pub(crate) fn ship_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .is_some_and(TacsimStore::enabled);
     if !enabled {
         return Err(CmdError::msg(NOT_ENABLED));
+    }
+    // A plan filed whole asks the gate below by itself, so that its answer says that too.
+    if ctx.switches.has("order") {
+        let raw = ctx.args.raw().to_owned();
+        if let Some(draft) = crate::port::draft::asked(&raw) {
+            return crate::port::draft::draft_cmd(ctx, &draft);
+        }
     }
     // Doc 42 cut CR.0 (Q-42-2): boarding and leaving move the character; every other switch
     // operates the hull. The two reads, the bare status and `/orders`, pass.

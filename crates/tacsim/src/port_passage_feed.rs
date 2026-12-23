@@ -57,7 +57,8 @@ struct PassageParams {
     throttle: Option<u32>,
 }
 
-/// Register `port.passage` and its query.
+/// Register `port.passage` and its query, and `port.plan`, which answers a plan that is filed whole and
+/// is not asked for.
 ///
 /// # Errors
 ///
@@ -65,6 +66,7 @@ struct PassageParams {
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     drop(reg.panel_feed(PORT_PASSAGE_FEED)?);
     reg.query_handler(PORT_PASSAGE_FEED, Arc::new(PassageQuery::default()))?;
+    drop(reg.panel_feed(crate::port::draft::PLAN_FEED)?);
     Ok(())
 }
 

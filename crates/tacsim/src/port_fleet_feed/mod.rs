@@ -17,7 +17,7 @@
 //! it until they explicitly query `port.fleet`.
 
 mod crew_status;
-mod hulls;
+pub(crate) mod hulls;
 mod passengers;
 
 use std::sync::Arc;

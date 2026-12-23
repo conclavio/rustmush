@@ -164,7 +164,7 @@ fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) 
 
 /// What one step of a plan does. The stored form keeps whole credits and bare object numbers, so the
 /// step is written out here in the feed's own.
-fn build_step_what_json(w: &World, what: &What) -> Value {
+pub(crate) fn build_step_what_json(w: &World, what: &What) -> Value {
     let goods = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
     let label = |good: &CanonicalId| goods.map(|goods| label_of(goods, good));
     let unit_price = |major: Option<u64>| major.and_then(|m| minor_of(m, credit_scale(w)));
@@ -236,7 +236,7 @@ fn build_step_what_json(w: &World, what: &What) -> Value {
 }
 
 /// What one step would trade as things stand, or why nothing.
-fn build_forecast_json(w: &World, trade: Result<Trade, String>) -> Value {
+pub(crate) fn build_forecast_json(w: &World, trade: Result<Trade, String>) -> Value {
     let (units, at, cut_by) = match trade {
         Ok(trade) => {
             let cut_by = trade.cut_by();

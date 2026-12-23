@@ -43,8 +43,9 @@ use crate::port::executor::MAX_ORDER_REFUSALS;
 use crate::port::families::{TicketId, strict_decimal_u32};
 use crate::port::ship::{Berth, berth_of, hull_view, off_the_lanes};
 use crate::port::voyage::{
-    Passage, VoyageState, aboard, journey_venue, lane_ports, match_waypoint, parse_throttle,
-    passage_of, souls_aboard, ticket_at, utc_day_word, utc_hhmm, venue_name, waypoint_label,
+    Passage, VoyageState, aboard, cleared_for, journey_venue, lane_ports, match_waypoint,
+    parse_throttle, passage_of, souls_aboard, ticket_at, utc_day_word, utc_hhmm, venue_name,
+    waypoint_label,
 };
 use crate::port::when::{
     MAX_WINDOW_SECS, NotBefore, hhmm_minutes, parse_at, parse_until, render_due, resolve_due,
@@ -398,7 +399,7 @@ impl OrdersState<'_> {
 }
 
 /// Whether an order is unfinished (the cursor's states, L16).
-fn unfinished(state: OrderState) -> bool {
+pub(crate) fn unfinished(state: OrderState) -> bool {
     matches!(
         state,
         OrderState::Pending | OrderState::Inflight | OrderState::Held
@@ -785,7 +786,7 @@ pub fn orders_state(w: &World, hull: ObjId) -> OrdersState<'_> {
 // ---- the texts (the planner's wording, owner item O1) ------------------------------
 
 /// `+ship/order`'s grammar.
-pub const ORDER_USAGE: &str = "Usage: +ship/order sell <good> <qty|all> [min=<cr>] [short=partial|skip|hold] | buy <good> <qty|fill> [max=<cr>] [short=partial|skip|hold] | depart <port> [at=now|HH:MM|daily HH:MM|+Nh|+Nm] [until=+Nh|+Nm] [via=<place>] [throttle=<permille>] | stop | await tv [<slot>|all] [until=<IC hours>] | del <n> | move <n>=<pos> | clear | pause | resume | skip <n>";
+pub const ORDER_USAGE: &str = "Usage: +ship/order sell <good> <qty|all> [min=<cr>] [short=partial|skip|hold] | buy <good> <qty|fill> [max=<cr>] [short=partial|skip|hold] | depart <port> [at=now|HH:MM|daily HH:MM|+Nh|+Nm] [until=+Nh|+Nm] [via=<place>] [throttle=<permille>] | stop | await tv [<slot>|all] [until=<IC hours>] | file <order>; <order>; … | check <order>; <order>; … | del <n> | move <n>=<pos> | clear | pause | resume | skip <n>";
 /// Anything the vocabulary does not take (lead note 2g; doc 20 cut SM.11 adds `await tv`).
 pub const NOT_ORDERABLE: &str = "The sailing plan takes sell, buy, depart, await tv and stop. Boarding, leaving, enrolling and buying out are done in person.";
 /// Away from the hull and its port (Q-18-28): `{name}`.
@@ -990,12 +991,12 @@ pub(crate) fn await_which(slot: Option<u8>) -> String {
 }
 
 /// The layer's goods table.
-fn goods_of(w: &World) -> Option<&GoodsTable> {
+pub(crate) fn goods_of(w: &World) -> Option<&GoodsTable> {
     w.module_state::<TacsimStore>().and_then(TacsimStore::goods)
 }
 
 /// Say one line to the actor under the `tacsim` tag.
-fn say(ctx: &mut Ctx<'_>, line: impl Into<String>) {
+pub(crate) fn say(ctx: &mut Ctx<'_>, line: impl Into<String>) {
     let actor = ctx.actor;
     ctx.out.sys_to_actor(actor, "tacsim", line.into());
 }
@@ -1009,7 +1010,7 @@ pub(crate) struct RunsAt {
 
 /// The port each order of `orders` will run at, from the cursor on —
 /// `None` for finished orders and where it is not known (lead note 2j(i)): the walk
-/// starts at the hull's berth (or, under way, the passage's destination) and switches
+/// starts at the hull's berth (or, under way or cleared to leave, the passage's destination) and switches
 /// to each open depart's destination after it. Off the lanes she may dock at any port, so it
 /// starts nowhere.
 pub(crate) fn ports_of_orders(w: &World, orders: &Orders) -> Vec<Option<RunsAt>> {
@@ -1019,10 +1020,13 @@ pub(crate) fn ports_of_orders(w: &World, orders: &Orders) -> Vec<Option<RunsAt>>
             venue: journey_venue(w, hull),
             name: port,
         }),
-        (_, Berth::Docked { def, .. }) => Some(RunsAt {
-            venue: Some(def.venue.clone()),
-            name: port_name(def),
-        }),
+        (_, Berth::Docked { def, .. }) => {
+            let venue = cleared_for(w, hull).unwrap_or(&def.venue);
+            Some(RunsAt {
+                venue: Some(venue.clone()),
+                name: venue_name(w, venue),
+            })
+        }
         (_, Berth::UnderWay | Berth::Elsewhere) => None,
     };
     let start = orders
@@ -1341,8 +1345,6 @@ enum Edit {
     Skip(u32),
 }
 
-/// A good by id (case-insensitive) or by a case-insensitive prefix of exactly one
-/// label.
 /// **The goods a standing order trades** (doc 39 cut IN.1): every row but a part, which is an
 /// identified lot the market sells as itself (doc 39 §4.11), never a quantity of a pool.
 fn orderable(goods: &GoodsTable) -> impl Iterator<Item = &crate::definitions::GoodDef> {
@@ -1354,6 +1356,8 @@ fn orderable(goods: &GoodsTable) -> impl Iterator<Item = &crate::definitions::Go
     })
 }
 
+/// A good by id (case-insensitive) or by a case-insensitive prefix of exactly one
+/// label.
 fn match_good(goods: &GoodsTable, word: &str) -> Option<CanonicalId> {
     let lower = word.to_lowercase();
     if let Some(good) = orderable(goods).find(|good| good.id.as_str().eq_ignore_ascii_case(&lower))
@@ -1368,7 +1372,7 @@ fn match_good(goods: &GoodsTable, word: &str) -> Option<CanonicalId> {
 
 /// The lane port `word` names: its venue word, or a case-insensitive prefix of its
 /// name; `Err` with every lane port's name.
-fn match_port(w: &World, word: &str) -> Result<CanonicalId, String> {
+pub(crate) fn match_port(w: &World, word: &str) -> Result<CanonicalId, String> {
     let ports: Vec<&PortDef> = lane_ports(w).into_iter().map(|(def, _)| def).collect();
     let lower = word.trim().to_lowercase();
     let found = (!lower.is_empty())
@@ -1585,6 +1589,29 @@ fn parse_await(args: &[&str]) -> Result<What, CmdError> {
     })
 }
 
+/// **One order as `+ship/order` takes it by itself**, for a plan that is filed whole: the grammar, and
+/// whether `actor` may trade from the hold of `hull`.
+///
+/// # Errors
+///
+/// The refusal of `+ship/order`.
+pub(crate) fn parse_order(
+    w: &World,
+    goods: &GoodsTable,
+    (hull, actor): (ObjId, ObjId),
+    text: &str,
+) -> Result<What, CmdError> {
+    let edit = parse_edit(w, goods, text)?;
+    if !may_file_edit(w, hull, actor, &edit) {
+        let line = ORDERS_NO_TRADE.replace("{name}", &name_of(w, hull));
+        return Err(CmdError::msg(line));
+    }
+    match edit {
+        Edit::File(what) => Ok(what),
+        _ => Err(CmdError::msg(NOT_ORDERABLE)),
+    }
+}
+
 /// Parse one `+ship/order` line (grammar only; the document's rules come after).
 fn parse_edit(w: &World, goods: &GoodsTable, raw: &str) -> Result<Edit, CmdError> {
     let words: Vec<&str> = raw.split_whitespace().collect();
@@ -1791,6 +1818,85 @@ pub(crate) fn resume_open(orders: &Orders) -> Result<(), CmdError> {
     }
 }
 
+/// **Put `what` at the end of `orders`** as a new order, and its id. A departure lists whoever is
+/// aboard now, the author aside (L11). A full plan drops its oldest finished order for it.
+///
+/// # Errors
+///
+/// [`ORDERS_FULL`]; [`ORDERS_DARK`] when the ids run out.
+pub(crate) fn append(w: &World, orders: &mut Orders, mut what: What) -> Result<u32, CmdError> {
+    if let What::Depart { crew, .. } = &mut what {
+        *crew = hull_view(w, orders.hull)
+            .and_then(|view| view.airlock())
+            .map(|airlock| souls_aboard(w, airlock))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|person| *person != orders.author)
+            .take(MAX_DEPART_CREW)
+            .collect();
+    }
+    if orders.orders.len() >= MAX_ORDERS {
+        // Make room: the oldest finished order goes first.
+        let Some(index) = orders
+            .orders
+            .iter()
+            .position(|order| !unfinished(order.state))
+        else {
+            return Err(CmdError::msg(ORDERS_FULL));
+        };
+        orders.orders.remove(index);
+    }
+    let id = orders.next_id;
+    orders.next_id = id
+        .checked_add(1)
+        .ok_or_else(|| CmdError::msg(ORDERS_DARK.replace("{name}", &name_of(w, orders.hull))))?;
+    orders.orders.push(Order {
+        id,
+        state: OrderState::Pending,
+        attempt: 1,
+        refusals: 0,
+        retry_at: None,
+        announced: false,
+        reached: None,
+        what,
+        awaited: None,
+    });
+    orders.derive_cursor();
+    Ok(id)
+}
+
+/// Whether order `id`, just filed, is carried out on the next tick.
+pub(crate) fn fires_next(w: &World, orders: &Orders, id: u32) -> bool {
+    let due_now = orders.order(id).is_some_and(|order| match &order.what {
+        What::Buy { .. } | What::Sell { .. } => true,
+        What::Depart { not_before, .. } => *not_before == NotBefore::Now,
+        What::Stop | What::AwaitTv { .. } => false,
+    });
+    due_now
+        && orders.cursor == Some(id)
+        && orders.state == PlanState::Running
+        && matches!(berth_of(w, orders.hull), Berth::Docked { .. })
+}
+
+/// **The one write of an edit**: the cursor, the next revision, and the whole document, checked.
+///
+/// # Errors
+///
+/// [`ORDERS_DARK`] when the document does not check (logged); then nothing is written.
+pub(crate) fn write_edit(ctx: &mut Ctx<'_>, orders: &mut Orders) -> Result<(), CmdError> {
+    let dark = CmdError::msg(ORDERS_DARK.replace("{name}", &name_of(ctx.w, orders.hull)));
+    orders.derive_cursor();
+    let Some(rev) = orders.rev.checked_add(1) else {
+        return Err(dark);
+    };
+    orders.rev = rev;
+    if let Err(error) = put_orders(ctx, orders) {
+        tracing::error!(hull = orders.hull.0, %error, "tacsim: +ship/order: the edited sailing plan does not check; nothing was written");
+        return Err(dark);
+    }
+    Ok(())
+}
+
 /// **`+ship/order <sub-verb> …`** (doc 18 §4.4 "Verbs"; the IC11 brief's item 3):
 /// every gate in the brief's order — the charter, the document, where, the grammar and
 /// the document's rules — then ONE `put_orders` with `rev` bumped and the reply. Every
@@ -1830,71 +1936,12 @@ pub(crate) fn order_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let mut replies: Vec<String> = Vec::new();
     match edit {
         Edit::File(what) => {
-            let what = match what {
-                What::Depart {
-                    to,
-                    not_before,
-                    not_after_s,
-                    on_fail,
-                    throttle_permille,
-                    via,
-                    ..
-                } => {
-                    // L11: the listed passengers are whoever is aboard at filing, the
-                    // pilot aside.
-                    let crew: Vec<ObjId> = hull_view(ctx.w, hull)
-                        .and_then(|view| view.airlock())
-                        .map(|airlock| souls_aboard(ctx.w, airlock))
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter(|person| *person != actor)
-                        .take(MAX_DEPART_CREW)
-                        .collect();
-                    What::Depart {
-                        to,
-                        not_before,
-                        not_after_s,
-                        on_fail,
-                        crew,
-                        throttle_permille,
-                        via,
-                    }
-                }
-                other => other,
-            };
-            if orders.orders.len() >= MAX_ORDERS {
-                // Make room: the oldest finished order goes first.
-                let Some(index) = orders.orders.iter().position(|order| {
-                    matches!(order.state, OrderState::Done | OrderState::Skipped)
-                }) else {
-                    return Err(CmdError::msg(ORDERS_FULL));
-                };
-                orders.orders.remove(index);
-            }
-            let id = orders.next_id;
-            orders.next_id = id.checked_add(1).ok_or_else(dark)?;
+            let summary = order_summary(ctx.w, &goods, &what);
             let depart_before = orders
                 .orders
                 .iter()
                 .any(|order| unfinished(order.state) && matches!(order.what, What::Depart { .. }));
-            let summary = order_summary(ctx.w, &goods, &what);
-            let due_now = match &what {
-                What::Buy { .. } | What::Sell { .. } => true,
-                What::Depart { not_before, .. } => *not_before == NotBefore::Now,
-                What::Stop | What::AwaitTv { .. } => false,
-            };
-            orders.orders.push(Order {
-                id,
-                state: OrderState::Pending,
-                attempt: 1,
-                refusals: 0,
-                retry_at: None,
-                announced: false,
-                reached: None,
-                what,
-                awaited: None,
-            });
-            orders.derive_cursor();
+            let id = append(ctx.w, &mut orders, what)?;
             let rev = orders.rev.checked_add(1).ok_or_else(dark)?;
             replies.push(
                 ORDER_FILED
@@ -1902,9 +1949,7 @@ pub(crate) fn order_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     .replace("{summary}", &summary)
                     .replace("{rev}", &rev.to_string()),
             );
-            let docked = matches!(berth_of(ctx.w, hull), Berth::Docked { .. });
-            if orders.cursor == Some(id) && orders.state == PlanState::Running && docked && due_now
-            {
+            if fires_next(ctx.w, &orders, id) {
                 replies.push(ORDER_FIRES_NEXT.replace("{n}", &id.to_string()));
             }
             if depart_before {
@@ -2037,12 +2082,7 @@ pub(crate) fn order_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         }
     }
     // 6. The cursor, ONE checked write with `rev` bumped, and the reply.
-    orders.derive_cursor();
-    orders.rev = orders.rev.checked_add(1).ok_or_else(dark)?;
-    if let Err(error) = put_orders(ctx, &orders) {
-        tracing::error!(hull = hull.0, %error, "tacsim: +ship/order: the edited sailing plan does not check; nothing was written");
-        return Err(dark());
-    }
+    write_edit(ctx, &mut orders)?;
     for line in replies {
         say(ctx, line);
     }

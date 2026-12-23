@@ -159,6 +159,8 @@ pub mod consume;
 pub mod coop;
 pub mod credit;
 pub mod def;
+/// A sailing plan filed whole, and the frame that answers it (doc 53c §3.4).
+pub mod draft;
 /// Doc 23 cut S.2: the ship's seal epoch on the port voyage — the `tacsim.port` tick's epoch
 /// arm and the `tacsim_voyage_epoch` action (doc 23 §6, §7).
 pub mod epoch;
