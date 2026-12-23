@@ -850,8 +850,6 @@ export function autoAssignUncoveredCabUnits(
 // Workshop Tariff & Cab Fleet Coverage Readiness (Engine #80 / PR 198)
 // =========================================================================
 
-export type WorkshopCabReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface WorkshopTariffReadinessReport {
   audit: WorkshopTariffAuditReport;
   versionValid: boolean;
@@ -866,7 +864,6 @@ export interface WorkshopTariffReadinessReport {
   maxArchetypeDurationHours: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: WorkshopCabReadinessGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
 }
@@ -882,7 +879,6 @@ export interface CabTemplatesReadinessReport {
   emptyRoomTemplates: string[];
   autoFixableCount: number;
   readinessScore: number;
-  grade: WorkshopCabReadinessGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
 }
@@ -906,14 +902,6 @@ const CANONICAL_TARIFF_FIELDS: ReadonlyArray<{
   { key: "min_multiplier_permille", fallback: 500, maxVal: MAX_TARIFF_MULTIPLIER_PERMILLE, kind: "mult" },
   { key: "max_multiplier_permille", fallback: 2000, maxVal: MAX_TARIFF_MULTIPLIER_PERMILLE, kind: "mult" },
 ];
-
-function workshopCabGrade(score: number): WorkshopCabReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 65) return "C";
-  if (score >= 50) return "D";
-  return "F";
-}
 
 function ordinalCmp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -995,7 +983,6 @@ export function analyzeWorkshopTariffReadiness(
     (hourlyRateSpreadPct > 100 ? 10 : 0) -
     (maxArchetypeDurationHours > 24 ? 10 : 0);
   const readinessScore = Math.max(0, Math.min(100, rawScore));
-  const grade = workshopCabGrade(readinessScore);
   const readyForRelease =
     audit.errorCount === 0 &&
     versionValid &&
@@ -1025,7 +1012,6 @@ export function analyzeWorkshopTariffReadiness(
     maxArchetypeDurationHours,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction,
   };
@@ -1111,7 +1097,6 @@ export function analyzeCabTemplatesReadiness(
     misclassifiedUnits.length * 6 -
     emptyRoomTemplates.length * 8;
   const readinessScore = Math.max(0, Math.min(100, rawScore));
-  const grade = workshopCabGrade(readinessScore);
   const readyForRelease =
     audit.errorCount === 0 &&
     versionValid &&
@@ -1138,7 +1123,6 @@ export function analyzeCabTemplatesReadiness(
     emptyRoomTemplates,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction,
   };

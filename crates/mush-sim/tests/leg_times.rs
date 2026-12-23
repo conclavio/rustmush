@@ -777,6 +777,14 @@ fn ic9_carrier_hooks_narrate_and_refuse_manual_departure() {
     let (mut tw, fx, mut log) = scene(Some(probe.clone()), 1_000);
     drain(&mut tw, &mut log);
     let mark = log.len();
+    // The dry run says so too, and offers no departure (53a B-242).
+    let plan_line = depart_line(&fx).replace("/depart", "/plan");
+    let t = ok(&mut tw, &plan_line);
+    assert!(
+        t.contains("Nothing was written. Hooks refuse corridor."),
+        "{t}"
+    );
+    assert!(!t.contains("commits it"), "{t}");
     let t = refused(&mut tw, &depart_line(&fx));
     assert!(t.contains("Hooks refuse corridor."), "{t}");
     assert_eq!(

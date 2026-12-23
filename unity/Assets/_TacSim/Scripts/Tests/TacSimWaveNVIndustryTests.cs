@@ -145,6 +145,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogQuoteForTests());
                 Assert.AreEqual("+works/quote metals 3", emitted[emitted.Count - 1]);
                 Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogOrderForTests());
+                Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogOrderForTests());
                 Assert.AreEqual("+works/order metals 3", emitted[emitted.Count - 1]);
 
                 // 3. Custom batch qty & org beneficiary on Works
@@ -193,11 +194,14 @@ namespace TacSim.Tests
                 Assert.AreEqual("+bay/stow PROS-09=#10", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(hud.EconomyPanels.TriggerBookQuotedForTests());
+                Assert.IsTrue(hud.EconomyPanels.TriggerBookQuotedForTests());
                 Assert.AreEqual("+yard/order tv_prospector=HouseVane", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(hud.EconomyPanels.TriggerTakePrivateAskForTests());
+                Assert.IsTrue(hud.EconomyPanels.TriggerTakePrivateAskForTests());
                 Assert.AreEqual("+yard/buy 14=industrial_parts", emitted[emitted.Count - 1]);
 
+                Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderShortfallBuyForTests(1));
                 Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderShortfallBuyForTests(1));
                 Assert.AreEqual("+yard/buy 14=industrial_parts", emitted[emitted.Count - 1]);
             }

@@ -143,7 +143,7 @@
         class:ok={arenaReadiness.readyForRelease}
         class:warn={!arenaReadiness.readyForRelease}
       >
-        Arena Readiness: <strong>Grade {arenaReadiness.grade} ({arenaReadiness.readinessScore}%)</strong>
+        Arena advice score: <strong>{arenaReadiness.readinessScore}%</strong>
       </span>
       <span class="pill">
         Routes {arenaReadiness.routeHealthScore}% · Fairness {arenaReadiness.matchFairnessScore}% · {arenaReadiness.totalErrors} err / {arenaReadiness.totalWarnings} warn
@@ -155,10 +155,10 @@
         class:ok={suiteBenchmark.errorCount === 0 && suiteBenchmark.warningCount === 0}
         class:warn={suiteBenchmark.errorCount > 0 || suiteBenchmark.warningCount > 0}
       >
-        Playlist Benchmark: <strong>Grade {suiteBenchmark.grade} ({suiteBenchmark.playlistScore}%)</strong>
+        Playlist advice score: <strong>{suiteBenchmark.playlistScore}%</strong>
       </span>
       <span class="pill">
-        {suiteBenchmark.totalMaps} map(s) · {suiteBenchmark.readyMapCount}/{suiteBenchmark.totalMaps} ready · Scales {suiteBenchmark.coveredScaleTiers.length}/3 · Pacings {suiteBenchmark.coveredPacingTiers.length}/3 · {suiteBenchmark.distinctUnitHulls.length} hull(s)
+        {suiteBenchmark.totalMaps} map(s) · {suiteBenchmark.readyMapCount}/{suiteBenchmark.totalMaps} clear · Scales {suiteBenchmark.coveredScaleTiers.length}/3 · Pacings {suiteBenchmark.coveredPacingTiers.length}/3 · {suiteBenchmark.distinctUnitHulls.length} hull(s)
       </span>
       <button
         type="button"
@@ -219,7 +219,7 @@
     {#if fairnessReport}
       <div class="arena-diag" data-testid="arena-match-fairness">
         <strong>
-          Match Fairness: {fairnessReport.matchFairnessScore}% (Grade {fairnessReport.fairnessGrade})
+          Match Fairness: {fairnessReport.matchFairnessScore}%
         </strong>
         {#each fairnessReport.holdWindows as hw (hw.modeIndex)}
           <span class="diag-tag" class:err={!hw.contestedBeforeCapture}>
@@ -228,16 +228,9 @@
           </span>
         {/each}
         {#if fairnessReport.spawnDelta > 0 || fairnessReport.uncontestableModeCount > 0 || fairnessReport.entryAreaDeltaPct > 25 || fairnessReport.holdWindows.length === 0}
-          <button
-            type="button"
-            class="action-btn"
-            onclick={() => {
-              const { doc: balanced, fixesCount } = autoBalanceArenaFairness(doc);
-              if (fixesCount > 0) onChange(balanced);
-            }}
-          >
+          <HealButton doc={doc} heal={() => autoBalanceArenaFairness(doc).doc} onAccept={onChange}>
             Auto-Balance Fairness
-          </button>
+          </HealButton>
         {/if}
       </div>
     {/if}

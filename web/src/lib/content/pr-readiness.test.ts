@@ -423,7 +423,6 @@ describe("pr-readiness", () => {
     const cleanPrep = analyzeWorkspaceReleasePrep([cleanFile], []);
     expect(cleanPrep.needsAutoPrep).toBe(false);
     expect(cleanPrep.prepScore).toBe(100);
-    expect(cleanPrep.prepGrade).toBe("A");
     expect(prepareWorkspaceForPr([cleanFile], []).prepared).toBe(false);
 
     const basePack = makeStaged({
@@ -460,7 +459,7 @@ describe("pr-readiness", () => {
   it("splits multi-domain staged files into dependency-safe parallel + stacked PR waves while keeping Mind triads atomic", () => {
     const empty = planWorkspacePrWaves([]);
     expect(empty.totalWaves).toBe(0);
-    expect(empty.grade).toBe("F");
+    expect(empty.planScore).toBe(0);
     expect(empty.findings[0]?.code).toBe("EMPTY_WORKSPACE");
 
     const reg = makeStaged({
@@ -503,7 +502,6 @@ describe("pr-readiness", () => {
     expect(plan.independentWaveCount).toBe(2);
     expect(plan.stackedWaveCount).toBe(1);
     expect(plan.mindTriadGroupsKeptAtomic).toBe(1);
-    expect(plan.grade).toBe("A");
     expect(plan.planScore).toBe(100);
     expect(plan.waves[0]?.hasMindTriad).toBe(true);
     expect(plan.waves[0]?.fileCount).toBe(3);
@@ -537,7 +535,7 @@ describe("pr-readiness", () => {
     expect(exp.totalWaves).toBe(2);
     expect(exp.executableWaveCount).toBe(2);
     expect(exp.readyToExecute).toBe(true);
-    expect(exp.grade).toBe("A");
+    expect(exp.exportScore).toBe(100);
     expect(exp.bashScript).toContain("git checkout -B 'content/wave-1-region' 'main'");
     expect(exp.bashScript).toContain("git checkout -B 'content/wave-2-station' 'content/wave-1-region'");
     expect(exp.bashScript).toContain("'crates/tacsim/content/atlas/region.vesta_ridge.json'");

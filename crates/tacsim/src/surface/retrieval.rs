@@ -92,10 +92,16 @@ pub const JOBS_HEAD: &str = "Open retrieval jobs:";
 /// One job: `{job}`, `{name}`, `{lies}`, `{port}`, `{fee}`, `{days}`, `{who}`.
 pub const JOB_LINE: &str =
     "  {job}  {name} — lies {lies}; to {port}; fee {fee}; {days} IC days left{who}";
-/// The post's preview: `{name}`, `{port}`, `{fee}`, `{floor}`, `{days}`.
+/// The post's preview: `{name}`, `{port}`, `{fee}`, `{floor}`, `{days}`, and `{after}`
+/// ([`POST_THEN_HOUSE`] or [`POST_THEN_BOARD`]).
 pub const POST_PREVIEW: &str = "Post a retrieval of {name} to {port} for {fee} (Tycho Mutual's \
      quote, the floor, is {floor}). The fee is escrowed now and paid on delivery; anyone may \
-     accept within {days} IC days, then Tycho Mutual takes it. Add go to post.";
+     accept within {days} IC days. {after} Add go to post.";
+/// What becomes of an unaccepted job bound for Tycho Mutual's own port.
+pub const POST_THEN_HOUSE: &str = "If nobody does, Tycho Mutual takes it.";
+/// What becomes of one bound elsewhere: `{home}`.
+pub const POST_THEN_BOARD: &str = "Tycho Mutual takes only jobs bound for {home}, so this one \
+     stays on the board for others, and your fee comes back if nobody does it.";
 /// The post, done: `{name}`, `{job}`, `{fee}`.
 pub const POSTED: &str = "Retrieval job {job} posted for {name}: {fee} escrowed, paid on \
      delivery. +salvage/jobs lists it.";
@@ -1206,7 +1212,12 @@ pub(crate) fn retrieve_cmd(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError>
         return Err(CmdError::msg(ALREADY_POSTED.replace("{job}", &order.job())));
     }
     if !go {
+        let after = match house(ctx.w).filter(|house| house.port != destination) {
+            Some(house) => POST_THEN_BOARD.replace("{home}", &port_name(ctx.w, &house.port)),
+            None => POST_THEN_HOUSE.to_owned(),
+        };
         let line = POST_PREVIEW
+            .replace("{after}", &after)
             .replace("{name}", &name(ctx.w, hull))
             .replace("{port}", &port_name(ctx.w, &destination))
             .replace("{fee}", &crate::port::coop::money_minor(ctx, fee_minor))

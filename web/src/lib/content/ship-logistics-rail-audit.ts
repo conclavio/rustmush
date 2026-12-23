@@ -388,7 +388,6 @@ export function repairShipLogisticsRail(
 }
 
 export type ShipMissionProfileId = "belt_local" | "inner_corridor" | "deep_roundtrip";
-export type ShipEnduranceGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface ShipMissionProfileSpec {
   id: ShipMissionProfileId;
@@ -472,7 +471,6 @@ export interface ShipMissionEnvelopeReport {
   provisionsDeficitKg: number;
   meetsTargetMission: boolean;
   enduranceScore: number;
-  enduranceGrade: ShipEnduranceGrade;
   loadCurve: ShipLoadRangePoint[];
   legCapabilities: ShipCorridorLegCapability[];
 }
@@ -542,7 +540,6 @@ export function analyzeShipMissionEnvelope(
     provisionsDeficitKg: 0,
     meetsTargetMission: false,
     enduranceScore: 0,
-    enduranceGrade: "F",
     loadCurve: [],
     legCapabilities: [],
   };
@@ -691,16 +688,6 @@ export function analyzeShipMissionEnvelope(
     penalty += (CORRIDOR_BENCHMARK_LEGS.length - oneWayClearedCount) * 8;
   }
   const enduranceScore = Math.max(0, Math.min(100, 100 - penalty));
-  const enduranceGrade: ShipEnduranceGrade =
-    enduranceScore >= 90
-      ? "A"
-      : enduranceScore >= 75
-        ? "B"
-        : enduranceScore >= 60
-          ? "C"
-          : enduranceScore >= 40
-            ? "D"
-            : "F";
 
   return {
     hasMissionProfile: true,
@@ -725,7 +712,6 @@ export function analyzeShipMissionEnvelope(
     provisionsDeficitKg,
     meetsTargetMission,
     enduranceScore,
-    enduranceGrade,
     loadCurve,
     legCapabilities,
   };
@@ -870,7 +856,6 @@ export interface ShipFlightReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: ShipEnduranceGrade;
   readyForFlight: boolean;
   nextPriorityAction: string;
 }
@@ -884,17 +869,7 @@ export interface ShipFlightHealResult {
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: ShipEnduranceGrade;
-  gradeAfter: ShipEnduranceGrade;
   summary: string;
-}
-
-function flightGradeFromScore(score: number): ShipEnduranceGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 /**
@@ -944,7 +919,6 @@ export function analyzeShipFlightReadiness(
       );
     }
   }
-  const grade = flightGradeFromScore(readinessScore);
   const readyForFlight =
     hasLogistics &&
     rail.hasFlipDrive &&
@@ -990,7 +964,6 @@ export function analyzeShipFlightReadiness(
     totalWarnings,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForFlight,
     nextPriorityAction,
   };
@@ -1017,8 +990,6 @@ export function healShipFlightLogistics(
       totalActions: 0,
       scoreBefore: before.readinessScore,
       scoreAfter: before.readinessScore,
-      gradeBefore: before.grade,
-      gradeAfter: before.grade,
       summary: "No ship logistics block available to heal.",
     };
   }
@@ -1054,7 +1025,7 @@ export function healShipFlightLogistics(
   const outDoc = changed ? workingDoc : doc;
   const after = analyzeShipFlightReadiness(outDoc, profile.id);
   const summary = changed
-    ? `Healed ship flight logistics for ${profile.id} (${totalActions} action(s): ${repairedDryMass} dry-mass, ${repairedRailFields} rail field(s); ${before.readinessScore}% ${before.grade} -> ${after.readinessScore}% ${after.grade}).`
+    ? `Healed ship flight logistics for ${profile.id} (${totalActions} action(s): ${repairedDryMass} dry-mass, ${repairedRailFields} rail field(s); advice score ${before.readinessScore}% -> ${after.readinessScore}%).`
     : "No logistics figure here is out of bounds.";
 
   return {
@@ -1066,8 +1037,6 @@ export function healShipFlightLogistics(
     totalActions,
     scoreBefore: before.readinessScore,
     scoreAfter: after.readinessScore,
-    gradeBefore: before.grade,
-    gradeAfter: after.grade,
     summary,
   };
 }
@@ -1302,7 +1271,6 @@ export interface MultiLegShipMissionReport {
   warningCount: number;
   feasible: boolean;
   missionScore: number;
-  grade: ShipEnduranceGrade;
   legs: ShipConvoyLegOutcome[];
   findings: ShipConvoyFinding[];
   summary: string;
@@ -1347,7 +1315,7 @@ export function planMultiLegShipMission(
       legId: "",
       message: "Ship requires a valid logistics block and flip drive to simulate multi-leg voyages.",
     };
-    const summary = `${route.label} (${cargoLoadPct}% cargo): Grade F (0%) · BLOCKED · no flip drive`;
+    const summary = `${route.label} (${cargoLoadPct}% cargo): advice score 0% · BLOCKED · no flip drive`;
     return {
       hasMissionPlan: false,
       routeId: route.id,
@@ -1377,7 +1345,6 @@ export function planMultiLegShipMission(
       warningCount: 0,
       feasible: false,
       missionScore: 0,
-      grade: "F",
       legs: [],
       findings: [finding],
       summary,
@@ -1572,23 +1539,13 @@ export function planMultiLegShipMission(
   const warningCount = findings.filter((f) => f.severity !== "error").length;
   const feasible = errorCount === 0;
   const missionScore = Math.max(0, Math.min(100, 100 - errorCount * 22 - warningCount * 7));
-  const grade: ShipEnduranceGrade =
-    missionScore >= 90
-      ? "A"
-      : missionScore >= 80
-        ? "B"
-        : missionScore >= 70
-          ? "C"
-          : missionScore >= 60
-            ? "D"
-            : "F";
 
-  const summary = `${route.label} (${cargoLoadPct}% cargo): Grade ${grade} (${missionScore}%) · ${feasible ? "FEASIBLE" : "BLOCKED"} · ${totalDistanceAu} AU / ${totalMissionDays}d · ${totalBurnTonnes}t burn (${refuelStopCount} refuel) · ${clearedLandingCount}/${legs.length} landings · ${errorCount}e/${warningCount}w`;
+  const summary = `${route.label} (${cargoLoadPct}% cargo): advice score ${missionScore}% · ${feasible ? "FEASIBLE" : "BLOCKED"} · ${totalDistanceAu} AU / ${totalMissionDays}d · ${totalBurnTonnes}t burn (${refuelStopCount} refuel) · ${clearedLandingCount}/${legs.length} landings · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     `## Multi-Leg Convoy Mission Plan — ${route.label}`,
     "",
-    `- **Verdict:** Grade ${grade} (${missionScore}%) — ${feasible ? "FEASIBLE" : "BLOCKED"} (${errorCount} error(s), ${warningCount} warning(s))`,
+    `- **Verdict:** ${feasible ? "FEASIBLE" : "BLOCKED"} (advice score ${missionScore}%, ${errorCount} error(s), ${warningCount} warning(s))`,
     `- **Loadout:** ${loadedCargoTonnes}t cargo (${cargoLoadPct}%) · ${propellantTankTonnes}t tank · ${provisionsKg} kg provisions (${provisionsSurplusKg >= 0 ? "+" : ""}${provisionsSurplusKg} kg vs ${provisionsRequiredKg} kg needed)`,
     `- **Totals:** ${totalDistanceAu} AU · ${totalMissionDays}d (${totalFlightDays}d flight + ${totalLayoverDays}d layover) · ${totalDeltaVKms} km/s dV · ${totalBurnTonnes}t burn · ${totalRefuelTonnes}t refueled across ${refuelStopCount} stop(s)`,
     "",
@@ -1641,7 +1598,6 @@ export function planMultiLegShipMission(
     warningCount,
     feasible,
     missionScore,
-    grade,
     legs,
     findings,
     summary,

@@ -5,7 +5,7 @@ import CatalogStudio from "./CatalogStudio.svelte";
 import type { JsonValue } from "$lib/proto";
 
 describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
-  it("flags CC.2 cycle floor and beam muzzle violations and normalizes them in one click", async () => {
+  it("flags CC.2 cycle floor and beam muzzle violations and normalizes them once the author accepts", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.laser_mk1", version: 1 },
       entries: {
@@ -37,6 +37,8 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     expect(box.textContent).toContain("BANDS_NOT_ASCENDING");
 
     await fireEvent.click(screen.getByRole("button", { name: "Normalize Weapon Bounds" }));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0]?.[0] as Record<string, unknown>;
     const entries = updated.entries as Record<string, Record<string, unknown>>;
@@ -78,11 +80,11 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     expect(envBox.textContent).toContain("91.7%");
     expect(envBox.textContent).toContain("3 lockouts/min");
     expect(envBox.textContent).toContain("60/60 · cools 3/s");
-    expect(envBox.textContent).toContain("Grade A");
+    expect(envBox.textContent).toMatch(/advice score (9\d|100)%/);
     expect(envBox.querySelector("button")).toBeNull();
   });
 
-  it("renders weapon arsenal readiness bar and pins the missing ammo pack in one click, leaving the heat", async () => {
+  it("renders weapon arsenal readiness bar and pins the missing ammo pack once the author accepts, leaving the heat", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.arsenal_ui", version: 1, requires: [] },
       entries: {
@@ -105,11 +107,13 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     render(CatalogStudio, { props: { documentJson: doc, onChange } });
 
     const bar = screen.getByTestId("weapon-arsenal-readiness-bar");
-    expect(bar.textContent).toContain("Arsenal Readiness Grade");
+    expect(bar.textContent).toMatch(/Arsenal advice score \d+%/);
     expect(bar.textContent).toContain("Missing requires: tacsim.pack.laser_charge");
     expect(bar.textContent).toContain("1 pull-overheat");
 
     await fireEvent.click(screen.getByTestId("weapon-heal-arsenal-btn"));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const healed = onChange.mock.calls[0]?.[0] as {
       manifest: { requires: Array<{ id: string; version: number }> };

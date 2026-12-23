@@ -17,7 +17,6 @@ namespace TacSim.Tests
         {
             Assert.AreEqual("+sortie/plans", TacSimEconomyParsers.FormatSortiePlansCommand());
             Assert.AreEqual("+sortie/invitations", TacSimEconomyParsers.FormatSortieInvitationsCommand());
-            Assert.AreEqual("+sortie/history", TacSimEconomyParsers.FormatSortieHistoryCommand());
             Assert.AreEqual("+sortie/plan 42:1", TacSimEconomyParsers.FormatSortiePlanInspectCommand("42:1"));
             Assert.AreEqual("+sortie/active 42:1", TacSimEconomyParsers.FormatSortieActiveCommand("42:1"));
             Assert.AreEqual("+sortie/workpoint 1:2=120,88", TacSimEconomyParsers.FormatSortieWorkpointCommand("1:2", 120, 88, false));

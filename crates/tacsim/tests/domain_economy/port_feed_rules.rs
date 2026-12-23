@@ -427,7 +427,7 @@ fn an_empty_request_gets_the_header_alone() {
         ),
         (
             tacsim::port_fleet_feed::PORT_FLEET_FEED,
-            &["active_hull_id", "commanded_hull_id"],
+            &["active_hull_id", "commanded_hull_id", "hull_refused_text"],
         ),
         (tacsim::port_operations_feed::PORT_OPERATIONS_FEED, &[]),
         (tacsim::port_network_feed::PORT_NETWORK_FEED, &[]),

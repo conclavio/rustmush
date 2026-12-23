@@ -219,19 +219,26 @@ fn own(ctx: &Ctx<'_>, npc: ObjId) -> Result<Booking, String> {
         .ok_or_else(|| "You have no passage agreement with that traveler.".into())
 }
 
-pub(crate) fn board(ctx: &mut Ctx<'_>, npc: ObjId) -> Result<String, String> {
-    let row = own(ctx, npc)?;
-    if row.phase != Phase::Booked || !economy::active(ctx.w, &row) {
+/// **Whether `row`'s passenger may be invited aboard now**: the first checks of [`board`], before
+/// anybody walks. `port.fleet` asks it too.
+pub(crate) fn boarding_open(w: &World, row: &Booking) -> Result<(), String> {
+    if row.phase != Phase::Booked || !economy::active(w, row) {
         return Err("The passage must be booked and its fare reserved before boarding.".into());
     }
-    if !captain_here(ctx.w, &row)
-        || !docked_at(ctx.w, row.hull, &row.origin)
-        || crate::port::voyage::voyage_blocks(ctx.w, row.hull)
+    if !captain_here(w, row)
+        || !docked_at(w, row.hull, &row.origin)
+        || crate::port::voyage::voyage_blocks(w, row.hull)
     {
         return Err(
             "Board at the agreed origin with your ship alongside, before filing clearance.".into(),
         );
     }
+    Ok(())
+}
+
+pub(crate) fn board(ctx: &mut Ctx<'_>, npc: ObjId) -> Result<String, String> {
+    let row = own(ctx, npc)?;
+    boarding_open(ctx.w, &row)?;
     if crate::port::voyage::aboard(ctx.w, row.hull, npc) {
         store::stage_transition(ctx, &row, Phase::Aboard, None)?;
         return Ok("The passenger is already aboard; the manifest is being confirmed.".into());
@@ -346,15 +353,22 @@ fn ashore(ctx: &mut Ctx<'_>, row: &Booking, port: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn cancel(ctx: &mut Ctx<'_>, npc: ObjId) -> Result<String, String> {
-    let row = own(ctx, npc)?;
+/// **Whether `row` may be canceled now**: the first checks of [`cancel`], before anybody goes ashore.
+/// `port.fleet` asks it too.
+pub(crate) fn cancellation_open(w: &World, row: &Booking) -> Result<(), String> {
     if !matches!(row.phase, Phase::Booked | Phase::Aboard)
-        || !captain_here(ctx.w, &row)
-        || !docked_at(ctx.w, row.hull, &row.origin)
-        || crate::port::voyage::voyage_blocks(ctx.w, row.hull)
+        || !captain_here(w, row)
+        || !docked_at(w, row.hull, &row.origin)
+        || crate::port::voyage::voyage_blocks(w, row.hull)
     {
         return Err("Cancel before departure, alongside the original port.".into());
     }
+    economy::release_open(w, row)
+}
+
+pub(crate) fn cancel(ctx: &mut Ctx<'_>, npc: ObjId) -> Result<String, String> {
+    let row = own(ctx, npc)?;
+    cancellation_open(ctx.w, &row)?;
     economy::prepare_cancellation(ctx, &row)?;
     ashore(ctx, &row, &row.origin)?;
     store::stage_transition(ctx, &row, Phase::Cancelled, None)?;

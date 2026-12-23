@@ -533,7 +533,6 @@ namespace TacSim.UI
             public int CyclomaticComplexity = 1;
             public int LineToCallCount;
             public int QualityScore = 100;
-            public string QualityGrade = "A";
             public readonly List<StudioMindCallGraphFinding> Findings = new List<StudioMindCallGraphFinding>();
         }
 
@@ -803,7 +802,6 @@ namespace TacSim.UI
                 - (analysis.ForbiddenSymbols.Count > 0 ? 25 : 0)
                 - (analysis.UnknownCalls.Count > 0 ? 15 : 0);
             rep.QualityScore = Math.Max(0, score);
-            rep.QualityGrade = rep.QualityScore >= 90 ? "A" : rep.QualityScore >= 75 ? "B" : rep.QualityScore >= 55 ? "C" : "D";
             return rep;
         }
 

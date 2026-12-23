@@ -11,7 +11,7 @@
     "expected_undercut_ask_cr": 101,
     "expected_match_bid_cr": 99,
     "expected_competitiveness_kind": "instant",
-    "expected_est_hold_proceeds_minor": 93575,
+    "expected_est_hold_proceeds_minor": 93560,
     "audit_listing_id": "#901",
     "audit_my_price_text": "110.00cr",
     "expected_audit_status_kind": "undercut",

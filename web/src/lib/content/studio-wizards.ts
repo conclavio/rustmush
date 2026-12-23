@@ -1503,7 +1503,7 @@ export function buildNewCorridorDraft(opts: {
 /**
  * Generate a complete, engine-valid Quest Pack (`quests/<slug>.json`) with
  * UTF-8 budget-compliant narrative prose, pack-qualified prerequisites,
- * zero cycles, and balanced choice groups scoring Grade A 100% across
+ * zero cycles, and balanced choice groups scoring an advice score of 100% across
  * `auditQuestPack`, `analyzeQuestPackCampaignReadiness`, and pre-stage gates.
  */
 export function buildNewQuestPackDraft(opts: {
@@ -1950,7 +1950,7 @@ export function buildNewArenaDraft(opts: {
 /**
  * Generate a Schema-5 Frontier Raider Encounter table (`field/<slug>.json`) with
  * valid carrier ramp reach, monotonically escalating director threat gates, heavy-wave
- * cooldown respite, and bounded resolve scoring Grade A 100% across all Encounter
+ * cooldown respite, and bounded resolve scoring an advice score of 100% across all Encounter
  * auditors, campaign curve checks, and pre-stage workspace gates.
  *
  * The server refuses this file, so no client offers it (`UNOFFERED_WIZARDS`): the engine reads
@@ -2217,7 +2217,7 @@ export function buildNewEncounterDraft(opts: {
  * Generate a standalone Station Cast & Lore Pool pack (`cast/<slug>.json`) with
  * 3 distinct station regulars (1 major + 2 minor), synced interface commands,
  * distinct personas/speech styles/fallbacks, and 1 subscribed multi-fact Lore Pool
- * scoring Grade A 100% across all Cast Release Gate & Workspace Quality auditors.
+ * scoring an advice score of 100% across all Cast Release Gate & Workspace Quality auditors.
  */
 export function buildNewCastPackDraft(opts: {
   slug: string;
@@ -2509,7 +2509,7 @@ export function buildNewCastPackDraft(opts: {
 /**
  * Generate a standalone Region Biome & Locality pack (`atlas/region.<slug>.json`)
  * with valid extent geometry, surface relief metadata, canonical TacSim 2350 theme
- * prose guardrails, and 2 in-bounds localities scoring Grade A 100% across Region
+ * prose guardrails, and 2 in-bounds localities scoring an advice score of 100% across Region
  * Biome Readiness and pre-stage workspace quality gates.
  */
 export function buildNewRegionBiomeDraft(opts: {
@@ -2726,7 +2726,7 @@ export function buildNewRegionBiomeDraft(opts: {
  * Generate a complete, canonical-ABI, SHA-256-synced 3-file Tactical Mind Doctrine
  * triad (`minds/house/<slug>.manifest.json` + `<slug>.envelope.json` + `<slug>.rhai`)
  * across Core Class I (`skirmish_picket`, 1500 ops), Class II (`armored_vanguard`,
- * 3000 ops), and Class III (`command_overwatch`, 4500 ops) that scores Grade A 100%
+ * 3000 ops), and Class III (`command_overwatch`, 4500 ops) that scores an advice score of 100%
  * across Mind Suite Readiness, Triad Auditor, Fleet Matrix, and Wizard Quality Preview
  * (PR 261 / Engine #143).
  */

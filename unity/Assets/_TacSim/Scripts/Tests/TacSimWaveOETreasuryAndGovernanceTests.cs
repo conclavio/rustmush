@@ -44,7 +44,9 @@ namespace TacSim.Tests
             Assert.AreEqual("@contract/list", TacSimEconomyParsers.FormatContractListCommand());
             Assert.AreEqual("@contract/accept #31", TacSimEconomyParsers.FormatContractActionCommand("#31", "accept"));
             Assert.AreEqual("@contract/attest #31=2", TacSimEconomyParsers.FormatContractActionCommand("31", "attest", 2));
-            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatContractActionCommand("31", "attest", 0));
+            // `@contract/show` numbers the conditions from 0 (53a B-270).
+            Assert.AreEqual("@contract/attest #31=0", TacSimEconomyParsers.FormatContractActionCommand("31", "attest", 0));
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatContractActionCommand("31", "attest"));
             Assert.AreEqual("@contract/agree #31=settle", TacSimEconomyParsers.FormatContractActionCommand("31", "agree_settle"));
             Assert.AreEqual("@contract/agree #31=refund", TacSimEconomyParsers.FormatContractActionCommand("31", "agree_refund"));
             Assert.AreEqual("@contract/dispute #31", TacSimEconomyParsers.FormatContractActionCommand("31", "dispute"));
@@ -205,12 +207,20 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.ClickTreasuryHoldActionForTests("77", capture: true));
                 Assert.AreEqual("@hold/capture #77=#20 7500", sent[sent.Count - 1]);
 
-                // Delinquent obligation reinstate (1-click) and contract attest (1-click)
+                // Delinquent obligation reinstate and contract attest, each on the second press
+                Assert.IsTrue(panels.ClickTreasuryObligationActionForTests("14", "reinstate"));
                 Assert.IsTrue(panels.ClickTreasuryObligationActionForTests("14", "reinstate"));
                 Assert.AreEqual("@obligation/reinstate #14", sent[sent.Count - 1]);
 
+                int before = sent.Count;
                 Assert.IsTrue(panels.ClickTreasuryContractActionForTests("31", "attest"));
-                Assert.AreEqual("@contract/attest #31=1", sent[sent.Count - 1]);
+                Assert.IsTrue(panels.ClickTreasuryContractActionForTests("31", "attest"));
+                Assert.AreEqual(before, sent.Count, "no condition is named yet");
+                foreach (var box in root.GetComponentsInChildren<UnityEngine.UI.InputField>(true))
+                    if (box.gameObject.name == "Input_Cond #") box.text = "0";
+                Assert.IsTrue(panels.ClickTreasuryContractActionForTests("31", "attest"));
+                Assert.IsTrue(panels.ClickTreasuryContractActionForTests("31", "attest"));
+                Assert.AreEqual("@contract/attest #31=0", sent[sent.Count - 1]);
 
                 // Reset clears Wave OE state cleanly
                 panels.ResetSessionState();

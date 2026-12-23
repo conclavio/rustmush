@@ -17,7 +17,6 @@ namespace TacSim.UI
         public string Domain = "unsupported";
         public bool Supported;
         public int ReadinessScore = 100;
-        public string Grade = "A";
         public bool ReadyForRelease = true;
         public int ErrorCount;
         public int WarningCount;
@@ -39,7 +38,6 @@ namespace TacSim.UI
         public int LowestScore = 100;
         public int AverageScore = 100;
         public int OverallScore = 100;
-        public string OverallGrade = "A";
         public bool ReadyForRelease = true;
         public string WorstFileId = string.Empty;
         public readonly List<StudioWorkspaceFileQualityRow> Rows = new List<StudioWorkspaceFileQualityRow>();
@@ -54,8 +52,6 @@ namespace TacSim.UI
         public int ActionsCount;
         public int ScoreBefore;
         public int ScoreAfter;
-        public string GradeBefore = "A";
-        public string GradeAfter = "A";
         public JsonNode NextDoc;
     }
 
@@ -66,8 +62,6 @@ namespace TacSim.UI
         public int TotalActions;
         public int ScoreBefore;
         public int ScoreAfter;
-        public string GradeBefore = "A";
-        public string GradeAfter = "A";
         public readonly List<StudioWorkspaceBatchHealFileSummary> HealedFiles = new List<StudioWorkspaceBatchHealFileSummary>();
         public StudioWorkspaceQualityRollupReport ReportBefore;
         public StudioWorkspaceQualityRollupReport ReportAfter;
@@ -78,21 +72,6 @@ namespace TacSim.UI
     {
         private static int RoundAwayFromZero(double v) =>
             (int)Math.Round(v, MidpointRounding.AwayFromZero);
-
-        private static string GradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
-
-        private static string NormalizeGrade(string raw, int fallbackScore)
-        {
-            if (raw == "A" || raw == "B" || raw == "C" || raw == "D" || raw == "F") return raw;
-            return GradeForScore(fallbackScore);
-        }
 
         public static string DetectPackDomain(JsonNode doc, string repoPath = "")
         {
@@ -260,7 +239,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.ErrorCount,
                         WarningCount = r.WarningCount,
@@ -275,7 +253,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.ErrorCount,
                         WarningCount = r.WarningCount,
@@ -293,7 +270,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.CampaignReadinessScore,
-                        Grade = NormalizeGrade(r.CampaignReadinessGrade, r.CampaignReadinessScore),
                         ReadyForRelease = r.Audit.ErrorCount == 0 && r.CampaignReadinessScore >= 75,
                         ErrorCount = r.Audit.ErrorCount,
                         WarningCount = r.Audit.WarningCount,
@@ -311,7 +287,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.Audit != null ? r.Audit.ErrorCount : 0,
                         WarningCount = r.Audit != null ? r.Audit.WarningCount : 0,
@@ -326,7 +301,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -341,7 +315,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -356,7 +329,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -371,7 +343,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -391,7 +362,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -408,7 +378,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -430,7 +399,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.ReadinessGrade, r.ReadinessScore),
                         ReadyForRelease = ready,
                         ErrorCount = r.NetworkErrorCount,
                         WarningCount = warnCount,
@@ -447,7 +415,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -462,7 +429,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -477,7 +443,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.Audit != null ? r.Audit.ErrorCount : 0,
                         WarningCount = (r.Audit != null ? r.Audit.WarningCount : 0) +
@@ -493,7 +458,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -508,7 +472,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -523,7 +486,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -538,7 +500,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -553,7 +514,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.ReadinessGrade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrorCount,
                         WarningCount = r.TotalWarningCount,
@@ -568,7 +528,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.WeaponErrorCount,
                         WarningCount = r.WeaponWarningCount + r.UnknownAmmoWeaponIds.Count +
@@ -584,7 +543,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -599,7 +557,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -614,7 +571,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
@@ -629,7 +585,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = (r.Audit != null ? r.Audit.ErrorCount : 0) +
                                      (r.VersionValid ? 0 : 1) + r.MissingFieldKeys.Count,
@@ -645,7 +600,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = (r.Audit != null ? r.Audit.ErrorCount : 0) +
                                      (r.VersionValid ? 0 : 1) + r.UnknownTemplateClasses.Count,
@@ -662,7 +616,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.ErrorCount,
                         WarningCount = r.WarningCount,
@@ -677,7 +630,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.ErrorCount,
                         WarningCount = r.WarningCount,
@@ -693,7 +645,7 @@ namespace TacSim.UI
                         return new StudioWorkspaceFileQualityRow
                         {
                             Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
-                            ReadinessScore = 100, Grade = "A", ReadyForRelease = true,
+                            ReadinessScore = 100, ReadyForRelease = true,
                             ErrorCount = 0, WarningCount = 0, AutoFixableCount = 0,
                             NextAction = "No relay_network entry found in document",
                         };
@@ -705,7 +657,6 @@ namespace TacSim.UI
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
                         ReadinessScore = r.ReadinessScore,
-                        Grade = NormalizeGrade(r.ReadinessGrade, r.ReadinessScore),
                         ReadyForRelease = r.Audit.ErrorCount == 0 && r.ReadinessScore >= 75,
                         ErrorCount = r.Audit.ErrorCount,
                         WarningCount = r.Audit.WarningCount,
@@ -719,7 +670,7 @@ namespace TacSim.UI
                     return new StudioWorkspaceFileQualityRow
                     {
                         Id = id, RepoPath = repoPath, Domain = "unsupported", Supported = false,
-                        ReadinessScore = 100, Grade = "A", ReadyForRelease = true,
+                        ReadinessScore = 100, ReadyForRelease = true,
                         ErrorCount = 0, WarningCount = 0, AutoFixableCount = 0,
                         NextAction = "Checked via server dry-run & schema validator",
                     };
@@ -900,7 +851,6 @@ namespace TacSim.UI
             if ((rep.BlockedFiles > 0 || rep.TotalErrors > 0) && overallScore > 89)
                 overallScore = 89;
             rep.OverallScore = overallScore;
-            rep.OverallGrade = GradeForScore(overallScore);
             rep.ReadyForRelease = rep.BlockedFiles == 0 && rep.TotalErrors == 0;
             rep.WorstFileId = rep.AuditedFiles > 0 && rep.Rows.Count > 0 ? rep.Rows[0].Id : string.Empty;
             rep.MarkdownSummary = BuildRollupMarkdown(rep);
@@ -926,14 +876,12 @@ namespace TacSim.UI
             {
                 ReportBefore = reportBefore,
                 ScoreBefore = reportBefore.OverallScore,
-                GradeBefore = reportBefore.OverallGrade,
             };
 
             if (stagedFiles == null || stagedFiles.Count == 0)
             {
                 result.ReportAfter = reportBefore;
                 result.ScoreAfter = reportBefore.OverallScore;
-                result.GradeAfter = reportBefore.OverallGrade;
                 result.Summary = "Heal All found nothing to change in 0 audited pack(s).";
                 return result;
             }
@@ -971,8 +919,6 @@ namespace TacSim.UI
                         ActionsCount = actionsCount,
                         ScoreBefore = beforeRow.ReadinessScore,
                         ScoreAfter = afterRow.ReadinessScore,
-                        GradeBefore = beforeRow.Grade,
-                        GradeAfter = afterRow.Grade,
                         NextDoc = nextDoc,
                     });
                     result.TotalActions += actionsCount;
@@ -996,7 +942,6 @@ namespace TacSim.UI
             result.HealedFilesCount = result.HealedFiles.Count;
             result.ReportAfter = result.Healed ? AnalyzeRollup(nextFiles, catalog, besideFiles) : reportBefore;
             result.ScoreAfter = result.ReportAfter.OverallScore;
-            result.GradeAfter = result.ReportAfter.OverallGrade;
             result.Summary = result.Healed
                 ? $"Heal All: {result.TotalActions} change(s) in {result.HealedFilesCount} pack(s) (advice score {result.ScoreBefore}% -> {result.ScoreAfter}%)."
                 : $"Heal All found nothing to change in {reportBefore.AuditedFiles} audited pack(s).";
@@ -1018,8 +963,6 @@ namespace TacSim.UI
             public int BaselineScore = 100;
             public int CurrentScore = 100;
             public int ScoreDelta;
-            public string BaselineGrade = "A";
-            public string CurrentGrade = "A";
             public int BaselineErrors;
             public int CurrentErrors;
             public int ErrorDelta;
@@ -1178,7 +1121,6 @@ namespace TacSim.UI
                         Id = id, RepoPath = repoPath, Domain = cur.Domain,
                         Supported = false, HasBaseline = baseDoc != null,
                         BaselineScore = 100, CurrentScore = 100, ScoreDelta = 0,
-                        BaselineGrade = "A", CurrentGrade = "A",
                         BaselineReady = true, CurrentReady = true, Trend = "generic",
                     });
                     continue;
@@ -1192,7 +1134,6 @@ namespace TacSim.UI
                         Id = id, RepoPath = repoPath, Domain = cur.Domain,
                         Supported = true, HasBaseline = false,
                         BaselineScore = 0, CurrentScore = cur.ReadinessScore, ScoreDelta = cur.ReadinessScore,
-                        BaselineGrade = "F", CurrentGrade = cur.Grade,
                         BaselineErrors = 0, CurrentErrors = cur.ErrorCount, ErrorDelta = cur.ErrorCount,
                         BaselineWarnings = 0, CurrentWarnings = cur.WarningCount, WarningDelta = cur.WarningCount,
                         BaselineReady = false, CurrentReady = cur.ReadyForRelease, Trend = "new",
@@ -1226,7 +1167,6 @@ namespace TacSim.UI
                     Id = id, RepoPath = repoPath, Domain = cur.Domain,
                     Supported = true, HasBaseline = true,
                     BaselineScore = baseRow.ReadinessScore, CurrentScore = cur.ReadinessScore, ScoreDelta = scoreDelta,
-                    BaselineGrade = baseRow.Grade, CurrentGrade = cur.Grade,
                     BaselineErrors = baseRow.ErrorCount, CurrentErrors = cur.ErrorCount, ErrorDelta = errorDelta,
                     BaselineWarnings = baseRow.WarningCount, CurrentWarnings = cur.WarningCount, WarningDelta = warningDelta,
                     BaselineReady = baseRow.ReadyForRelease, CurrentReady = cur.ReadyForRelease, Trend = trend,
@@ -1377,7 +1317,6 @@ namespace TacSim.UI
             public string Label = string.Empty;
             public int PackCount;
             public int Score;
-            public string Grade = "F";
             public int ErrorCount;
             public int WarningCount;
             public string Status = "ready";
@@ -1418,7 +1357,6 @@ namespace TacSim.UI
             public int AverageDomainScore;
             public int LowestDomainScore;
             public int ExecutiveScore;
-            public string Grade = "F";
             public string Verdict = "NO_MATRIX_DOMAINS";
             public readonly List<StudioExecutiveDomainScoreRow> Domains = new List<StudioExecutiveDomainScoreRow>();
             public readonly List<StudioExecutiveBlockerRow> TopBlockers = new List<StudioExecutiveBlockerRow>();
@@ -1616,11 +1554,10 @@ namespace TacSim.UI
             var allBlockers = new List<StudioExecutiveBlockerRow>();
             var localCodesByDomain = codesByDomain;
 
-            Action<string, string, int, int, string, int, int, string> addDomain =
-                (domainId, label, packCount, score, rawGrade, errorCount, warningCount, summary) =>
+            Action<string, string, int, int, int, int, string> addDomain =
+                (domainId, label, packCount, score, errorCount, warningCount, summary) =>
                 {
                     int clamped = Math.Max(0, Math.Min(100, score));
-                    string grade = NormalizeGrade(rawGrade, clamped);
                     string status = ExecutiveStatusFor(clamped, errorCount, warningCount);
                     domains.Add(new StudioExecutiveDomainScoreRow
                     {
@@ -1628,7 +1565,6 @@ namespace TacSim.UI
                         Label = label,
                         PackCount = packCount,
                         Score = clamped,
-                        Grade = grade,
                         ErrorCount = errorCount,
                         WarningCount = warningCount,
                         Status = status,
@@ -1672,7 +1608,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimGroundWeaponAuditModel.StudioGroundWeaponCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimGroundWeaponAuditModel.AuditCatalogWeaponArsenal(inputs, null, guns);
-                addDomain("ground_weapons", "Ground Weapons Arsenal", rep.TotalPacks, rep.ArsenalScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("ground_weapons", "Ground Weapons Arsenal", rep.TotalPacks, rep.ArsenalScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("ground_weapons", "Ground Weapons Arsenal", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1687,7 +1623,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimSensorEwMatrixModel.StudioSensorEwCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimSensorEwMatrixModel.AuditCatalogSensorEwSuite(inputs);
-                addDomain("sensor_ew", "Sensor & EW Suite", rep.TotalPacks, rep.SuiteScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("sensor_ew", "Sensor & EW Suite", rep.TotalPacks, rep.SuiteScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("sensor_ew", "Sensor & EW Suite", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1702,7 +1638,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimUnitReleaseGateModel.StudioUnitCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimUnitReleaseGateModel.AuditCatalogUnitFleetMatrix(inputs, "inner_corridor");
-                addDomain("unit_fleet", "Unit Fleet Matrix", rep.TotalPacks, rep.FleetScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("unit_fleet", "Unit Fleet Matrix", rep.TotalPacks, rep.FleetScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("unit_fleet", "Unit Fleet Matrix", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
                 for (int i = 0; i < rep.Units.Count; i++)
@@ -1738,7 +1674,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(inputs, guns);
-                addDomain("space_ordnance", "Space Ordnance & Fits", rep.TotalPacks, rep.SuiteScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("space_ordnance", "Space Ordnance & Fits", rep.TotalPacks, rep.SuiteScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("space_ordnance", "Space Ordnance & Fits", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1755,7 +1691,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimSupplyChainModel.StudioEconomyNetworkPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimSupplyChainModel.AuditCatalogEconomyNetwork(inputs, catalog != null ? catalog.Goods : null);
-                addDomain("economy_supply", "Economy & Supply Network", rep.TotalPacks, rep.NetworkScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("economy_supply", "Economy & Supply Network", rep.TotalPacks, rep.NetworkScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("economy_supply", "Economy & Supply Network", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1772,7 +1708,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimStationReleaseGateModel.StudioStationPortfolioPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(inputs, effectiveCatalog);
-                addDomain("stations_casts", "Stations & Cast Portfolio", rep.TotalPacks, rep.PortfolioScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("stations_casts", "Stations & Cast Portfolio", rep.TotalPacks, rep.PortfolioScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("stations_casts", "Stations & Cast Portfolio", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1787,7 +1723,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(inputs);
-                addDomain("ground_support", "Ground Support & Power Suite", rep.TotalSupportPacks, rep.SuiteScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("ground_support", "Ground Support & Power Suite", rep.TotalSupportPacks, rep.SuiteScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("ground_support", "Ground Support & Power Suite", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1802,7 +1738,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimHardwareRelayModel.AuditCatalogRelayHardwareEcosystem(inputs, effectiveGoods);
-                addDomain("relay_hardware", "Relay & Hardware Ecosystem", rep.TotalEcosystemPacks, rep.EcosystemScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("relay_hardware", "Relay & Hardware Ecosystem", rep.TotalEcosystemPacks, rep.EcosystemScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("relay_hardware", "Relay & Hardware Ecosystem", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1817,7 +1753,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(inputs, catalog != null ? catalog.Ports : null);
-                addDomain("charter_corridor", "Charter & Corridor Portfolio", rep.TotalCharterPacks, rep.PortfolioScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("charter_corridor", "Charter & Corridor Portfolio", rep.TotalCharterPacks, rep.PortfolioScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("charter_corridor", "Charter & Corridor Portfolio", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1837,7 +1773,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(inputs, effectiveGoods, effectiveUnits);
-                addDomain("field_ops", "Surface Mining & Field-Ops Suite", rep.TotalFieldOpsPacks, rep.SuiteScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("field_ops", "Surface Mining & Field-Ops Suite", rep.TotalFieldOpsPacks, rep.SuiteScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("field_ops", "Surface Mining & Field-Ops Suite", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1857,7 +1793,7 @@ namespace TacSim.UI
             if (questPacks.Count > 0)
             {
                 var rep = TacSimQuestIntegrityModel.AuditCatalogQuestCoverage(questPacks, effectiveCatalog);
-                addDomain("quest_campaign", "Quest Campaign & Port Coverage", rep.PackCount, rep.Score, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("quest_campaign", "Quest Campaign & Port Coverage", rep.PackCount, rep.Score, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("quest_campaign", "Quest Campaign & Port Coverage", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1872,7 +1808,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimRegionBiomeAuditModel.StudioRegionAtlasPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimRegionBiomeAuditModel.AuditCatalogRegionAtlas(inputs);
-                addDomain("region_atlas", "Region & Biome Atlas", rep.TotalPacks, rep.AtlasScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("region_atlas", "Region & Biome Atlas", rep.TotalPacks, rep.AtlasScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("region_atlas", "Region & Biome Atlas", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1907,7 +1843,7 @@ namespace TacSim.UI
                 var bundles = new List<TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput>(stems.Count);
                 for (int i = 0; i < stems.Count; i++) bundles.Add(mindByStem[stems[i]]);
                 var rep = TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(bundles);
-                addDomain("mind_doctrines", "Mind Doctrines & ABI Fleet", rep.TotalDoctrines, rep.FleetScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("mind_doctrines", "Mind Doctrines & ABI Fleet", rep.TotalDoctrines, rep.FleetScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("mind_doctrines", "Mind Doctrines & ABI Fleet", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].DoctrineId, rep.Findings[i].Message);
             }
@@ -1922,7 +1858,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimEncounterStudioModel.StudioEncounterCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(inputs, effectiveCatalog, doctrineSources);
-                addDomain("encounters_proving", "Encounters & Proving Suite", rep.TotalPacks, rep.PortfolioScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("encounters_proving", "Encounters & Proving Suite", rep.TotalPacks, rep.PortfolioScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("encounters_proving", "Encounters & Proving Suite", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
             }
@@ -1937,7 +1873,7 @@ namespace TacSim.UI
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimArenaRouteAuditModel.StudioArenaSuitePackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
                 var rep = TacSimArenaRouteAuditModel.BenchmarkArenaSuite(inputs);
-                addDomain("arena_playlist", "Tactical Arena Playlist", rep.TotalMaps, rep.PlaylistScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                addDomain("arena_playlist", "Tactical Arena Playlist", rep.TotalMaps, rep.PlaylistScore, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("arena_playlist", "Tactical Arena Playlist", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].ArenaId, rep.Findings[i].Message);
             }
@@ -2031,7 +1967,6 @@ namespace TacSim.UI
                 int capped = (totalErrors > 0 || blockedDomainCount > 0) ? Math.Min(raw, 89) : raw;
                 executiveScore = Math.Max(0, Math.Min(100, capped));
             }
-            string grade = GradeForScore(executiveScore);
             string verdict = evaluatedDomainCount == 0
                 ? "NO_MATRIX_DOMAINS"
                 : (totalErrors > 0 || blockedDomainCount > 0)
@@ -2058,7 +1993,6 @@ namespace TacSim.UI
                 AverageDomainScore = averageDomainScore,
                 LowestDomainScore = lowestDomainScore,
                 ExecutiveScore = executiveScore,
-                Grade = grade,
                 Verdict = verdict,
                 AutoHealableActionCount = autoHealableCount,
                 ManualActionCount = manualCount,
@@ -2133,8 +2067,6 @@ namespace TacSim.UI
             public int BaselineScore;
             public int CurrentScore;
             public int ScoreDelta;
-            public string BaselineGrade = "F";
-            public string CurrentGrade = "F";
             public int BaselineErrors;
             public int CurrentErrors;
             public int ErrorDelta;
@@ -2289,8 +2221,6 @@ namespace TacSim.UI
                         BaselineScore = 0,
                         CurrentScore = cRow.Score,
                         ScoreDelta = 0,
-                        BaselineGrade = "F",
-                        CurrentGrade = cRow.Grade,
                         BaselineErrors = 0,
                         CurrentErrors = cRow.ErrorCount,
                         ErrorDelta = cRow.ErrorCount,
@@ -2317,8 +2247,6 @@ namespace TacSim.UI
                         BaselineScore = bRow.Score,
                         CurrentScore = 0,
                         ScoreDelta = -bRow.Score,
-                        BaselineGrade = bRow.Grade,
-                        CurrentGrade = "F",
                         BaselineErrors = bRow.ErrorCount,
                         CurrentErrors = 0,
                         ErrorDelta = -bRow.ErrorCount,
@@ -2374,8 +2302,6 @@ namespace TacSim.UI
                         BaselineScore = bRow.Score,
                         CurrentScore = cRow.Score,
                         ScoreDelta = scoreDelta,
-                        BaselineGrade = bRow.Grade,
-                        CurrentGrade = cRow.Grade,
                         BaselineErrors = bRow.ErrorCount,
                         CurrentErrors = cRow.ErrorCount,
                         ErrorDelta = errorDelta,

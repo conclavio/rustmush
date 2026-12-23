@@ -113,8 +113,8 @@ export interface ScreenDef {
 /**
  * Verbs a bare key may send (D-I-18): every one reads state only.
  *
- * Four are bound today — `look`, `inventory`, `+roll/last`, `+contacts` —
- * and the rest are reserved for the screens a ruleset declares. Look-back
+ * Three were bound first — `look`, `inventory`, `+contacts` — and the rest
+ * are reserved for the screens a ruleset declares. Look-back
  * LB-16 took two off it: `@mail <n>` MARKS THE MESSAGE READ (`mush-mail`)
  * and `+orders` writes work orders, so neither belonged on a list whose
  * whole promise is that a bare key mutates nothing. `@mail` was unreachable
@@ -145,7 +145,6 @@ export const RUN_ALLOWLIST: readonly string[] = [
   "+actions",
   "+scene",
   "+recap",
-  "+roll/last",
   "help",
   "view",
   "contacts",
@@ -223,7 +222,6 @@ export const BUILTIN_SCREENS: readonly ScreenDef[] = [
     label: "rolls",
     keys: [
       { key: "r", label: "roll", action: { kind: "prefill", line: "+roll " } },
-      { key: "h", label: "history", action: { kind: "run", cmd: "+roll/last" } },
       { key: "v", label: "refresh vitals", action: { kind: "local", action: "refresh" } },
     ],
     exitsAreKeys: false,

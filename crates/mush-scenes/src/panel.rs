@@ -18,7 +18,7 @@ use mush_core::output::obj_ref;
 use mush_core::{Ctx, EventHook, HookReadContext, ObjId, QueryHandler, World};
 use mush_proto::{OutputEvent, PanelFrameKind, RichText, SmolStr};
 
-use crate::commands::can_see_actor;
+use crate::commands::{can_see_actor, reads_votes};
 use crate::data::{SceneRecord, ScenesState};
 
 /// The panel feed and query name.
@@ -42,6 +42,26 @@ pub(crate) fn glance(w: &World, viewer: ObjId, rec: &SceneRecord) -> serde_json:
         "round": rec.round,
         "turn": rec.turn,
         "current_actor": current_actor,
+    })
+}
+
+/// Who answered what in the scene's consent requests, for whom `+timestop/who` tells it: `null` for
+/// everybody else. `who` is null for a voter whom the viewer may not see.
+fn votes(w: &World, viewer: ObjId, rec: &SceneRecord) -> Option<Vec<serde_json::Value>> {
+    reads_votes(w, viewer, rec).then(|| {
+        rec.consent
+            .iter()
+            .map(|vote| {
+                let who = can_see_actor(w, viewer, vote.participant)
+                    .then(|| obj_ref(w, vote.participant));
+                serde_json::json!({
+                    "who": who,
+                    "about": vote.about,
+                    "choice": vote.choice,
+                    "round": vote.round,
+                })
+            })
+            .collect()
     })
 }
 
@@ -82,9 +102,17 @@ pub(crate) fn keyframe(w: &World, viewer: ObjId, rec: &SceneRecord) -> serde_jso
             "ended_at".into(),
             serde_json::to_value(rec.ended_at).unwrap_or_default(),
         );
-        // D6: the consent tally as counts per subject — never who voted what
-        // (that is the facilitator's, in `+timestop/who`).
+        object.insert(
+            "pause_reason".into(),
+            serde_json::to_value(rec.pause_reason).unwrap_or_default(),
+        );
+        // D6: the consent tally as counts per subject, for everybody. Who voted
+        // what is in `votes`, for the facilitator and staff alone.
         object.insert("consent".into(), rec.consent_summary());
+        object.insert(
+            "votes".into(),
+            serde_json::to_value(votes(w, viewer, rec)).unwrap_or_default(),
+        );
         object.insert(
             "nudge_after_s".into(),
             serde_json::to_value(rec.nudge_after_s).unwrap_or_default(),

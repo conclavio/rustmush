@@ -154,6 +154,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("@extract/cycle deposit#0123456789abcdef", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fleet_rearm", string.Empty));
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fleet_rearm", string.Empty));
                 Assert.AreEqual("+bay/order #77=rearm", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fleet_unseal_preview", string.Empty));

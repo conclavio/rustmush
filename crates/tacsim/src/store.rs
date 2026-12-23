@@ -1965,16 +1965,27 @@ impl TacsimStore {
         Ok(())
     }
 
-    /// The whole pack set that `incoming` is judged in (`P2-TSW-44`): the compiled-in
-    /// `fielded_sources()`, then the newest loaded pack of each id, then `incoming` by id. A rules
-    /// pack takes effect at the next build, so it is judged with the other rules packs that wait
-    /// for it; a world pack takes effect now, so it is not.
+    /// The whole pack set that `incoming` is judged in (`P2-TSW-44`), with `incoming` by its id. A
+    /// rules pack takes effect at the next build, so it is judged with the other rules packs that
+    /// wait for it; a world pack takes effect now, so it is not.
     fn studio_merged_packs(
         &self,
         incoming: &LoadedPack,
     ) -> Result<Vec<LoadedPack>, crate::definitions::DefinitionError> {
-        let waiting = (incoming.pack.manifest().kind() == mush_content::PackKind::RulesDefinition)
-            .then_some(&self.studio_rules);
+        let manifest = incoming.pack.manifest();
+        let mut by_id =
+            self.studio_packs(manifest.kind() == mush_content::PackKind::RulesDefinition)?;
+        by_id.insert(manifest.id().clone(), incoming.clone());
+        Ok(by_id.into_values().collect())
+    }
+
+    /// The compiled-in `fielded_sources()`, then the newest loaded pack of each id, and for the next
+    /// build then the rules packs that wait for it.
+    fn studio_packs(
+        &self,
+        next_build: bool,
+    ) -> Result<BTreeMap<CanonicalId, LoadedPack>, crate::definitions::DefinitionError> {
+        let waiting = next_build.then_some(&self.studio_rules);
         let mut by_id: BTreeMap<CanonicalId, LoadedPack> = BTreeMap::new();
         for src in crate::definitions::content::fielded_sources() {
             let pack = crate::pack::load_pack(&src.bytes).map_err(|error| {
@@ -1998,8 +2009,26 @@ impl TacsimStore {
             }
             by_id.insert(id.clone(), loaded.clone());
         }
-        by_id.insert(incoming.pack.manifest().id().clone(), incoming.clone());
-        Ok(by_id.into_values().collect())
+        Ok(by_id)
+    }
+
+    /// The unit designs of the next build as their packs have them, so without the cab that a class
+    /// template gives.
+    pub(crate) fn next_build_units(
+        &self,
+    ) -> Result<
+        BTreeMap<CanonicalId, crate::definitions::UnitSpec>,
+        crate::definitions::DefinitionError,
+    > {
+        let packs = self.studio_packs(true)?;
+        Ok(packs
+            .values()
+            .flat_map(|loaded| loaded.pack.entries())
+            .filter_map(|(id, entry)| match entry {
+                PackEntry::Unit(def) => Some((id.clone(), def.clone())),
+                _ => None,
+            })
+            .collect())
     }
 
     /// Dry-run the catalog build that `incoming` belongs to, without mutating `self` (`P2-TSW-44`).

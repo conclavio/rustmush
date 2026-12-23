@@ -976,7 +976,6 @@ export function applyStandardConvoy(doc: JsonValue): JsonValue {
 // =========================================================================
 
 export type RelayConductSuiteKind = "relay_service" | "proving_conduct";
-export type RelayConductReadinessGrade = "A" | "B" | "C" | "D" | "F";
 
 export type RelayConductReadinessFindingCode =
   | RelayServiceAuditCode
@@ -1004,7 +1003,6 @@ export interface RelayConductSuiteReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: RelayConductReadinessGrade;
   readyForRelease: boolean;
   findings: RelayConductReadinessFinding[];
   nextPriorityAction: string;
@@ -1028,14 +1026,6 @@ function nextAction(findingCount: number, autoFixableCount: number): string {
   return autoFixableCount > 0
     ? `The heal can repair ${autoFixableCount} field(s) that the server refuses.`
     : `Review ${findingCount} finding(s).`;
-}
-
-function gradeFromRelayConductScore(score: number): RelayConductReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 /**
@@ -1082,7 +1072,6 @@ export function analyzeRelayConductSuiteReadiness(
     const totalWarnings = findings.length - totalErrors;
     const autoFixableCount = repairRelayServiceSla(doc).fixedCount;
     const readinessScore = Math.max(0, 100 - totalErrors * 15 - totalWarnings * 6);
-    const grade = gradeFromRelayConductScore(readinessScore);
     const readyForRelease = totalErrors === 0 && readinessScore >= 80;
 
     return {
@@ -1097,7 +1086,6 @@ export function analyzeRelayConductSuiteReadiness(
       totalWarnings,
       autoFixableCount,
       readinessScore,
-      grade,
       readyForRelease,
       findings,
       nextPriorityAction: nextAction(findings.length, autoFixableCount),
@@ -1122,7 +1110,6 @@ export function analyzeRelayConductSuiteReadiness(
   const totalWarnings = findings.length - totalErrors;
   const autoFixableCount = repairProvingConduct(doc).fixedCount;
   const readinessScore = Math.max(0, 100 - totalErrors * 15 - totalWarnings * 6);
-  const grade = gradeFromRelayConductScore(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 80;
 
   return {
@@ -1137,7 +1124,6 @@ export function analyzeRelayConductSuiteReadiness(
     totalWarnings,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
     nextPriorityAction: nextAction(findings.length, autoFixableCount),

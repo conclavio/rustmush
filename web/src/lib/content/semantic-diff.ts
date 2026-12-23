@@ -289,7 +289,6 @@ export interface WorkspaceBreakingChangeReport {
   totalRemovedEntries: number;
   totalModifiedEntries: number;
   safetyScore: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   safeForFastMerge: boolean;
   files: WorkspaceFileChangeClassification[];
   hazards: SemanticMigrationHazard[];
@@ -306,14 +305,6 @@ function semverRank(b: SemverBumpKind): number {
   if (b === "minor") return 2;
   if (b === "patch") return 1;
   return 0;
-}
-
-function migrationGradeFromScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 function extractRequireIds(manifest: Record<string, unknown>): string[] {
@@ -575,7 +566,6 @@ export function classifyWorkspaceBreakingChanges(
 
   const penalty = Math.min(100, breakingCount * 24 + cautionCount * 8);
   const safetyScore = Math.max(0, 100 - penalty);
-  const grade = migrationGradeFromScore(safetyScore);
   const riskTier: MigrationRiskTier =
     breakingCount >= 2 || safetyScore < 50
       ? "critical"
@@ -611,7 +601,7 @@ export function classifyWorkspaceBreakingChanges(
     reviewerChecklist.push("Sanity-check >=50% numeric balance swings for accidental typos.");
   }
 
-  const summary = `Grade ${grade} (${safetyScore}%): SemVer ${topSemver} | Risk ${riskTier} | ${breakingCount} breaking, ${cautionCount} caution across ${sortedFiles.length} file(s)`;
+  const summary = `Advice score ${safetyScore}%: SemVer ${topSemver} | Risk ${riskTier} | ${breakingCount} breaking, ${cautionCount} caution across ${sortedFiles.length} file(s)`;
 
   return {
     fileCount: sortedFiles.length,
@@ -624,7 +614,6 @@ export function classifyWorkspaceBreakingChanges(
     totalRemovedEntries,
     totalModifiedEntries,
     safetyScore,
-    grade,
     safeForFastMerge: breakingCount === 0 && cautionCount === 0,
     files: classifications,
     hazards,
