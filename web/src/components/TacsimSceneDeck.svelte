@@ -133,6 +133,7 @@
     formatVoyageRealCountdown,
     getSpectralOreFamilyOptions,
     resolveSpectralOreMarket,
+    oreSaleMinor,
     resolveWashFamilyOreMarket,
     summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
@@ -2295,9 +2296,7 @@
     ) {
       return null;
     }
-    return Math.round(
-      (orbitalHoldTelemetry.freeT * orbitalCollarSpectralMarket.bestBidMinor) / 100,
-    );
+    return Math.round(oreSaleMinor(orbitalCollarSpectralMarket, orbitalHoldTelemetry.freeT) / 100);
   });
   const orbitalOreReturn = $derived.by(() => {
     const inClusterOrFlight =

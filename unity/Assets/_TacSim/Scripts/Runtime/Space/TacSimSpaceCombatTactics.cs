@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using TacSim.Net;
+using TacSim.World;
 using UnityEngine;
 
 namespace TacSim.Space
@@ -654,7 +655,7 @@ namespace TacSim.Space
             double pdcRangeKm = 0.0)
         {
             int safeHull = Math.Max(0, Math.Min(100, hullPct));
-            int safeHeatPct = Math.Max(0, Math.Min(100, (int)Math.Round(Math.Max(0, Math.Min(1000, heatPermille)) / 10.0)));
+            int safeHeatPct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(Math.Max(0, Math.Min(1000, heatPermille)) / 10.0)));
             int safeDv = Math.Max(0, deltaVMps);
             string hullCol = safeHull < 30 ? "#FF5555" : (safeHull < 60 ? "#FFCC55" : "#66FFAA");
             string heatCol = safeHeatPct >= 85 ? "#FF5555" : (safeHeatPct >= 65 ? "#FFBB44" : "#66DDFF");
@@ -863,7 +864,7 @@ namespace TacSim.Space
                 }
                 if (heatPermille >= 850)
                 {
-                    int heatPct = Math.Max(0, Math.Min(100, (int)Math.Round(heatPermille / 10.0)));
+                    int heatPct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(heatPermille / 10.0)));
                     alerts.Add(new SpaceCombatAlertItem
                     {
                         Id = "heat_critical",

@@ -128,6 +128,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+bay #77", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_rearm", string.Empty));
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_rearm", string.Empty));
                 Assert.AreEqual("+bay/order #77=rearm", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_plot", string.Empty));

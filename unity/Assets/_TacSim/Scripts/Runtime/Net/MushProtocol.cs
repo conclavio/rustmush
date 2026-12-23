@@ -118,7 +118,7 @@ namespace TacSim.Net
         public string NextDrillTitle;
         public long FinishedAtSeconds;
 
-        public int AccuracyPct => Shots > 0 ? Math.Min(100, Math.Max(0, (int)Math.Round(Hits * 100.0 / Shots))) : 0;
+        public int AccuracyPct => Shots > 0 ? Math.Min(100, Math.Max(0, World.TacSimTradeAndShipState.RoundHalfUpInt(Hits * 100.0 / Shots))) : 0;
 
         public static TacSimShipSimDebrief TryParse(JsonNode node)
         {

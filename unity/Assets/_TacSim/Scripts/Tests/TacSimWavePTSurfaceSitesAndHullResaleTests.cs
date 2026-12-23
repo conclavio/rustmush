@@ -117,7 +117,7 @@ namespace TacSim.Tests
             var root = new GameObject("WavePTRoot");
             try
             {
-                var trade = BuildWavePTTradeFixture(800000L, withCargo: true);
+                var trade = BuildWavePTTradeFixture(950000L, withCargo: true);
                 var hud = root.AddComponent<TacSimHudController>();
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);

@@ -452,17 +452,26 @@ namespace TacSim.World
         public string SelectedDestinationPort { get; set; } = "stickney";
         public bool PreferViaKirkwood { get; set; }
 
+        /// <summary>`CLEARED_INFLIGHT` in `crates/tacsim/src/port/orders.rs`.</summary>
+        private static readonly Regex RxClearedInflight = new Regex(@" Order (\d+), being carried out, stays\.$", RegexOptions.Compiled);
+
         public string ActiveVenue { get; private set; } = string.Empty;
+        private string _portName = string.Empty;
+        /// <summary>The port here by the server's name for it, or nothing away from a port. A command takes the id instead.</summary>
+        public string PortHereName =>
+            _portName.Length > 0 ? _portName
+            : AboardDockedPortHint.Length > 0 ? AboardDockedPortHint
+            : FormatArrivalPortDisplayName(ActiveVenue.Length > 0 ? ActiveVenue : ShipDockedPort);
         public string AboardDockedPortHint { get; private set; } = string.Empty;
         public string ShipDockedPort { get; private set; } = string.Empty;
         public ulong? NextAfterListingId { get; private set; }
 
-        // Review B-88: Shared half-up (away from zero) rounding helpers matching JS `Math.round()`
-        // on non-negative values so Unity and Web agree on every `.50` midpoint credit/percent.
+        // Review B-88: Shared half-up rounding helpers matching JS `Math.round()`, below zero too (53a B-231),
+        // so Unity and Web agree on every `.50` midpoint credit/percent.
         public static long RoundHalfUp(double value)
         {
             if (double.IsNaN(value) || double.IsInfinity(value)) return 0L;
-            return (long)Math.Round(value, MidpointRounding.AwayFromZero);
+            return (long)(value < 0.0 ? Math.Floor(value + 0.5) : Math.Round(value, MidpointRounding.AwayFromZero));
         }
 
         public static long RoundHalfUp(decimal value)
@@ -470,17 +479,15 @@ namespace TacSim.World
             return (long)Math.Round(value, MidpointRounding.AwayFromZero);
         }
 
-        public static int RoundHalfUpInt(double value)
-        {
-            if (double.IsNaN(value) || double.IsInfinity(value)) return 0;
-            return (int)Math.Round(value, MidpointRounding.AwayFromZero);
-        }
+        public static int RoundHalfUpInt(double value) => (int)RoundHalfUp(value);
 
         // Review B-78 / B-82 / B-83: Authoritative server proceeds & Port Locker constants
         // (`crates/tacsim/src/port/proceeds.rs:92-109`, `crates/mush-market/src/fees.rs:29-33`,
         // `crates/tacsim/src/port/import_duty.rs:9-10`, `crates/tacsim/src/port/locker.rs:40-42`).
         public const int CoopDefaultSharePermille = 250;
         public const int PersonalListingFeePermille = 10;
+        /// <summary>The least listing fee at a port, 10 cr (`berth.rs`, `LISTING_FLOOR_CR`).</summary>
+        public const long PersonalListingFeeFloorMinor = 1000L;
         public const int PersonalSaleCutPermille = 30;
         public const int PersonalSaleLevyPermille = 10;
         public const long PortLockerMaxKg = 20000L;
@@ -524,6 +531,10 @@ namespace TacSim.World
             public long TotalDeductionsMinor;
             public long NetProceedsMinor;
         }
+
+        /// <summary>What a personal listing of <paramref name="grossMinor"/> costs to post (53a B-235).</summary>
+        public static long PersonalListingFeeMinor(long grossMinor) =>
+            grossMinor <= 0L ? 0L : Math.Max(PersonalListingFeeFloorMinor, (grossMinor * PersonalListingFeePermille) / 1000L);
 
         public long ResolveGoodReferencePriceMinor(string goodCodeOrName, long fallbackBidMinor = 0L)
         {
@@ -630,6 +641,8 @@ namespace TacSim.World
 
         // Live hull capacity gauges
         public bool HasAuthoritativeStowage { get; private set; }
+        /// <summary>The last frame had no ship, so there is no hold and no tank (53a B-276). Before a frame the limits are a Dray's.</summary>
+        public bool HasNoShip => !HasAuthoritativeStowage && string.IsNullOrEmpty(ShipHullId) && HoldMassLimitTonnes == 0 && TankLimitTonnes == 0;
         public long HoldMassKg { get; private set; }
         public long HoldMassLimitKg { get; private set; }
         public long HoldVolumeL { get; private set; }
@@ -2526,19 +2539,18 @@ namespace TacSim.World
             return def != null && def.ReferencePriceCr > 0m ? (long)Math.Round(def.ReferencePriceCr * 100m) : fallbackMinor;
         }
 
+        /// <summary>The best bid for a good at one port, or 0 when that port has none (53a B-347).</summary>
         private long LookupBulletinBestBidMinor(string slug, string portId)
         {
             if (BulletinByGood == null || !BulletinByGood.TryGetValue(slug, out var qs) || qs == null) return 0L;
-            long best = 0L;
             for (int i = 0; i < qs.Count; i++)
             {
                 var q = qs[i];
                 if (q == null || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
                 if (string.Equals((q.PortId ?? q.Venue ?? string.Empty).Trim(), portId, StringComparison.OrdinalIgnoreCase))
                     return q.BestBidMinor.Value;
-                if (q.BestBidMinor.Value > best) best = q.BestBidMinor.Value;
             }
-            return best;
+            return 0L;
         }
 
         /// <summary>
@@ -3270,6 +3282,8 @@ namespace TacSim.World
             public string TopOreSlug;
             public string TopOreLabel;
             public long BestBidMinor;
+            /// <summary>Units that sell at the bid (53a B-041).</summary>
+            public int WantedQty;
             public string BestPortLabel;
             public bool IsLiveBulletin;
         }
@@ -3564,6 +3578,7 @@ namespace TacSim.World
                 TopOreSlug = bestQuote.OreSlug,
                 TopOreLabel = bestQuote.OreLabel,
                 BestBidMinor = bestQuote.BestBidMinor,
+                WantedQty = bestQuote.WantedQty,
                 BestPortLabel = bestQuote.BestPortLabel,
                 IsLiveBulletin = bestQuote.IsLiveBulletin
             };
@@ -3614,10 +3629,13 @@ namespace TacSim.World
             return total;
         }
 
-        private long ResolveWorksInputUnitPriceMinor(string goodSlug)
+        /// <summary>
+        /// The prices for a works input, in the order that a buyer takes them: the asks here, then the other ports' best asks,
+        /// and past them, with no limit, the best bid in the bulletins or the reference price (53a B-041).
+        /// </summary>
+        private List<PricedUnits> WorksInputLevels(string goodSlug)
         {
-            if (string.IsNullOrWhiteSpace(goodSlug)) return 0L;
-            long bestAsk = 0L;
+            var levels = new List<PricedUnits>();
             if (Listings != null)
             {
                 for (int i = 0; i < Listings.Count; i++)
@@ -3628,35 +3646,32 @@ namespace TacSim.World
                     if (price <= 0) continue;
                     string g = CanonicalCargoGoodSlug(row.GoodCode);
                     if (string.IsNullOrEmpty(g)) g = CanonicalCargoGoodSlug(row.ItemName);
-                    if (string.Equals(g, goodSlug, StringComparison.Ordinal) && (bestAsk == 0L || price < bestAsk))
-                        bestAsk = price;
+                    if (string.Equals(g, goodSlug, StringComparison.Ordinal)) levels.Add(new PricedUnits(price, row.Quantity));
                 }
             }
-            if (bestAsk > 0L) return bestAsk;
+            levels.Sort((a, b) => a.UnitMinor.CompareTo(b.UnitMinor));
 
-            var quotes = GetBulletinQuotesForGood(goodSlug);
-            if (quotes != null)
+            bool soldHere = levels.Count > 0;
+            long bestBulletinBid = 0L;
+            var posted = new List<PricedUnits>();
+            foreach (var q in GetBulletinQuotesForGood(goodSlug) ?? new List<PortBulletinQuote>())
             {
-                long bestBulletinBid = 0L;
-                for (int i = 0; i < quotes.Count; i++)
-                {
-                    var q = quotes[i];
-                    if (q == null) continue;
-                    if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0 && q.AskQuantity > 0)
-                    {
-                        if (bestAsk == 0L || q.BestAskMinor.Value < bestAsk)
-                            bestAsk = q.BestAskMinor.Value;
-                    }
-                    if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0 && q.BidQuantity > 0)
-                    {
-                        if (q.BestBidMinor.Value > bestBulletinBid)
-                            bestBulletinBid = q.BestBidMinor.Value;
-                    }
-                }
-                if (bestAsk > 0L) return bestAsk;
-                if (bestBulletinBid > 0L) return bestBulletinBid;
+                if (q == null) continue;
+                if (q.BestAskMinor > 0L && q.AskQuantity > 0 && !(q.IsCurrentPort && soldHere))
+                    posted.Add(new PricedUnits(q.BestAskMinor.Value, q.AskQuantity));
+                if (q.BidQuantity > 0) bestBulletinBid = Math.Max(bestBulletinBid, q.BestBidMinor ?? 0L);
             }
+            posted.Sort((a, b) => a.UnitMinor.CompareTo(b.UnitMinor));
+            levels.AddRange(posted);
+            levels.Add(new PricedUnits(bestBulletinBid > 0L ? bestBulletinBid : WorksInputReferenceMinor(goodSlug), int.MaxValue));
+            return levels;
+        }
 
+        private long ResolveWorksInputUnitPriceMinor(string goodSlug) =>
+            string.IsNullOrWhiteSpace(goodSlug) ? 0L : WorksInputLevels(goodSlug)[0].UnitMinor;
+
+        private static long WorksInputReferenceMinor(string goodSlug)
+        {
             switch (goodSlug)
             {
                 case "metal_ore": return 7000L;
@@ -3749,7 +3764,13 @@ namespace TacSim.World
                 var def = CanonicalWorksRefiningRecipes[i];
                 if (!string.Equals(def.id, key, StringComparison.Ordinal)) continue;
 
-                long inputTotal = 0L;
+                long InputsFor(int batches)
+                {
+                    long total = 0L;
+                    foreach (var (slug, qty) in def.inputs) total += PricedUnits.PriceFromBook(WorksInputLevels(slug), qty * batches, out _);
+                    return total;
+                }
+                long inputTotal = InputsFor(1);
                 bool allReady = true;
                 bool anyInHold = false;
                 int minBatches = int.MaxValue;
@@ -3757,8 +3778,6 @@ namespace TacSim.World
                 for (int k = 0; k < def.inputs.Length; k++)
                 {
                     var inp = def.inputs[k];
-                    long unit = ResolveWorksInputUnitPriceMinor(inp.slug);
-                    inputTotal += unit * inp.qty;
                     int held = GetHoldQuantityForSlug(inp.slug);
                     if (held > 0) anyInHold = true;
                     int batchesForInput = inp.qty > 0 ? Math.Max(0, held / inp.qty) : 0;
@@ -3800,7 +3819,7 @@ namespace TacSim.World
                     HasPartialInputsInHold = anyInHold && !allReady,
                     HoldReadinessText = holdTxt,
                     MaxCraftableBatches = maxBatches,
-                    MaxBatchValueAddMinor = outUnit > 0L ? maxOutTotal - inputTotal * maxBatches : 0L,
+                    MaxBatchValueAddMinor = outUnit > 0L ? maxOutTotal - InputsFor(maxBatches) : 0L,
                     MaxBatchOutputValueMinor = maxOutTotal
                 };
                 return true;
@@ -4038,7 +4057,6 @@ namespace TacSim.World
 
             // Wave OC: Compare live raw-ore sale value against milling full batches at Works
             // (`10 metal_ore -> 4 metals`, `20 ice_ore -> 8 volatiles`, `5 carbon_ore -> 4 carbon_feedstock`).
-            long refinedTotalMinor = 0L;
             bool hasCraftableMillBatch = false;
             string topRecipeId = string.Empty;
             int topRecipeBatches = 0;
@@ -4088,11 +4106,7 @@ namespace TacSim.World
                     batchOreT = 5; recipeId = "carbon_feedstock"; outSlug = "carbon_feedstock"; yieldT = 4; outFallback = 11000L;
                 }
 
-                if (batchOreT <= 0 || kv.Value < batchOreT)
-                {
-                    refinedTotalMinor += rawAllValue;
-                    continue;
-                }
+                if (batchOreT <= 0 || kv.Value < batchOreT) continue;
 
                 hasCraftableMillBatch = true;
                 int batches = Math.Min(99, kv.Value / batchOreT);
@@ -4100,26 +4114,19 @@ namespace TacSim.World
                 long milledValue = BestSaleValueMinor(outSlug, batches * yieldT, outFallback) +
                                    BestSaleValueMinor(kv.Key, remainderOre, rawFallback);
                 long uplift = milledValue - rawAllValue;
-                if (uplift > 0L)
+                if (uplift > topRecipeUpliftMinor)
                 {
-                    refinedTotalMinor += milledValue;
-                    if (uplift > topRecipeUpliftMinor)
-                    {
-                        topRecipeUpliftMinor = uplift;
-                        topRecipeId = recipeId;
-                        topRecipeBatches = batches;
-                    }
-                }
-                else
-                {
-                    refinedTotalMinor += rawAllValue;
+                    topRecipeUpliftMinor = uplift;
+                    topRecipeId = recipeId;
+                    topRecipeBatches = batches;
                 }
             }
 
-            long refinedEstGrossMinor = Math.Max(bestGross, refinedTotalMinor);
-            long refinedUpliftMinor = Math.Max(0L, refinedEstGrossMinor - bestGross);
-            string recRecipeId = refinedUpliftMinor > 0L ? topRecipeId : string.Empty;
-            int recBatches = refinedUpliftMinor > 0L ? topRecipeBatches : 0;
+            // What the named recipe adds, and not what the other ores bring at another port (53a B-334).
+            long refinedUpliftMinor = topRecipeUpliftMinor;
+            long refinedEstGrossMinor = bestGross + refinedUpliftMinor;
+            string recRecipeId = topRecipeId;
+            int recBatches = topRecipeBatches;
             string recSummary = string.Empty;
             if (refinedUpliftMinor > 0L && !string.IsNullOrEmpty(recRecipeId))
             {
@@ -4405,7 +4412,7 @@ namespace TacSim.World
 
             // Review B-79: Show personal post hold proceeds net of 1% listing fee + 3% operator cut + 1% sink levy (+ Co-op share if chartered).
             long estGrossMinor = holdQty > 0 && draftMinor > 0L ? draftMinor * holdQty : 0L;
-            long estListingFeeMinor = estGrossMinor > 0L ? (estGrossMinor * PersonalListingFeePermille) / 1000L : 0L;
+            long estListingFeeMinor = PersonalListingFeeMinor(estGrossMinor);
             long estHoldProceedsMinor = 0L;
             if (estGrossMinor > 0L)
             {
@@ -5668,7 +5675,8 @@ namespace TacSim.World
             string simPort = ResolveCanonicalVenuePortId(
                 !string.IsNullOrWhiteSpace(ActiveVenue) ? ActiveVenue : ShipDockedPort);
 
-            var plannedBoughtQty = new Dictionary<string, int>(StringComparer.Ordinal);
+            // One hold through the whole plan: a buy adds to it and a sale takes from it (53a B-333).
+            var aboard = new Dictionary<string, int>(StringComparer.Ordinal);
             int remainingLegs = 0;
             int buyLegs = 0;
             int sellLegs = 0;
@@ -5730,13 +5738,12 @@ namespace TacSim.World
                 string slug = CanonicalCargoGoodSlug(goodTok);
                 if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
 
+                if (!aboard.TryGetValue(slug, out int aboardQty)) aboardQty = GetHoldQuantityForSlug(slug);
                 int qty = 0;
                 if (int.TryParse(qtyTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedQty) && parsedQty > 0)
                     qty = parsedQty;
                 else if (qtyTok == "all")
-                {
-                    qty = GetHoldQuantityForSlug(slug) + (plannedBoughtQty.TryGetValue(slug, out int pq) ? pq : 0);
-                }
+                    qty = aboardQty;
                 if (qty <= 0) continue;
 
                 if (action == "buy")
@@ -5747,7 +5754,7 @@ namespace TacSim.World
                         buyLegs++;
                         int bought = Math.Min(qty, ask.Quantity);
                         totalBuyMinor += ask.UnitMinor * bought;
-                        plannedBoughtQty[slug] = (plannedBoughtQty.TryGetValue(slug, out int cur) ? cur : 0) + bought;
+                        aboard[slug] = aboardQty + bought;
                     }
                 }
                 else if (action == "sell")
@@ -5756,12 +5763,9 @@ namespace TacSim.World
                     if (bid.UnitMinor > 0L)
                     {
                         sellLegs++;
-                        bool planned = plannedBoughtQty.TryGetValue(slug, out int cur);
-                        int aboard = planned ? cur + GetHoldQuantityForSlug(slug) : qty;
-                        int sold = Math.Min(qty, Math.Min(aboard, bid.Quantity));
+                        int sold = Math.Min(qty, Math.Min(aboardQty, bid.Quantity));
                         totalSellMinor += bid.UnitMinor * sold;
-                        if (planned)
-                            plannedBoughtQty[slug] = Math.Max(0, cur - sold);
+                        aboard[slug] = aboardQty - sold;
                     }
                 }
             }
@@ -6011,6 +6015,7 @@ namespace TacSim.World
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
             ActiveVenue = string.Empty;
+            _portName = string.Empty;
             _chartPort = string.Empty;
             _chartAskedFor = string.Empty;
             AboardDockedPortHint = string.Empty;
@@ -6320,6 +6325,7 @@ namespace TacSim.World
             }
 
             ActiveVenue = data.Str("venue", string.Empty);
+            _portName = data.Str("port_name", string.Empty);
             AboardDockedPortHint = data.Str("aboard_docked_port", string.Empty);
 
             var nextNode = data["next_after"];
@@ -7344,7 +7350,9 @@ namespace TacSim.World
                          line.IndexOf("has no orders", StringComparison.OrdinalIgnoreCase) >= 0 ||
                          line.IndexOf("No orders are filed", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    SailingOrderLines.Clear();
+                    var inflight = RxClearedInflight.Match(line);
+                    SailingOrderLines.RemoveAll(row => !inflight.Success ||
+                        !Regex.IsMatch(row, $@"^\s*(?:Order\s+)?{inflight.Groups[1].Value}(?:[.:]\s|\s+filed:)", RegexOptions.IgnoreCase));
                     SailingPlanMetaLines.Clear();
                     SailingPlanRead = true;
                     consumedShipAndSailing = true;

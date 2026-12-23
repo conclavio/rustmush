@@ -153,6 +153,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+claim/list", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_claim_renew", string.Empty));
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_claim_renew", string.Empty));
                 Assert.IsTrue(emitted[emitted.Count - 1].Contains("kerwan"));
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_ore_survey", "metal_ore"));
@@ -164,6 +165,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_ore_smelt", "metal_ore"));
                 Assert.AreEqual("+works/quote metals 2", emitted[emitted.Count - 1]);
 
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("munitions_rearm", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("munitions_rearm", string.Empty));
                 Assert.AreEqual("+bay/order #88=rearm", emitted[emitted.Count - 1]);
 

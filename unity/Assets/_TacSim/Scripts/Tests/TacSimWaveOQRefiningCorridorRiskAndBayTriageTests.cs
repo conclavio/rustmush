@@ -143,6 +143,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerBayTriagePresetForTests("flight_ready"));
                 Assert.IsTrue(panels.BayTriageBudgetSnapshot.Contains("2 job(s)"));
                 Assert.IsTrue(panels.TriggerBayTriagePresetForTests("order_selected"));
+                Assert.IsTrue(panels.TriggerBayTriagePresetForTests("order_selected"));
                 Assert.AreEqual("+bay/order #77=hull,reactor", emitted[emitted.Count - 1]);
 
                 panels.SetProfitAdvisorOpen(true);

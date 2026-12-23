@@ -16254,7 +16254,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 12, is_current_port: false },
           ],
           carbon_ore: [
             { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", best_bid_qty: 300, is_current_port: false },
@@ -16320,7 +16320,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect((screen.getByLabelText("orbital cluster rock selector").querySelector("button.cr-top-cta") as HTMLButtonElement).disabled).toBe(true);
 
-    // 3. Matched on Top Ore Rock A (820cr/t * 75t free = ~61500cr upside), redundant Approach Top Ore CTA hides
+    // 3. Matched on Top Ore Rock A (820cr/t * the 12t that the bid takes = ~9840cr upside), redundant Approach Top Ore CTA hides
     app.tacsim.observeSpaceCockpit({
       seated: true,
       hull_pct: 98,
@@ -16328,7 +16328,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       mining: { matched_rock: "A", active_drones: 1 },
     });
     await tick();
-    expect(screen.getByLabelText("orbital mining collar reticle").textContent).toContain("Free Hold Upside: ~61500cr");
+    expect(screen.getByLabelText("orbital mining collar reticle").textContent).toContain("Free Hold Upside: ~9840cr");
     expect(screen.getByLabelText("orbital cluster rock selector").querySelector("button.cr-top-cta")).toBeNull();
 
     // 4. Full hold (100/100t) displays Hold Full — Return to Port alert and disables extract & drone CTAs
