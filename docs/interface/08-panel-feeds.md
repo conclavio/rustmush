@@ -351,9 +351,10 @@ work them out. Send `hull_id` to get them for another hull.
 - **`cost_minor`** is the labor, and `part_minor` the price of a part or of rounds from the workshop's
   stores. The order takes both together. `part_minor` is null when the hold and the stores together are
   short of the rounds.
-- **`fits`** of a `replace` has the loose parts in the carrier's hold that are made for the slot. Its
-  `selector` is what `+bay/fit <hull>=` takes. Such an order pays `cost_minor` alone. `fits` is null for
-  other jobs, and where no hold serves her. Of a hold with more than 32 lots in it, 32 are looked at.
+- **`fits`** of a `replace` has the loose parts in the carrier's hold that are made for the slot, in the
+  shape of [a list that can be cut](#lists). A row's `selector` is what `+bay/fit <hull>=` takes. Such an
+  order pays `cost_minor` alone. `fits` is null for other jobs, while the `can_order` of the hull's row is
+  false, and where no hold serves the player and her.
 - **`total`** is for `+bay/order <hull>=all`, which is all that this place can do. `draws` is what that
   takes, and `source` says from where: `"hold"` or `"stores"`. Rounds of which the two together are
   short are not in it. `bale_after` is the loose material that is hers when it is done. `total` is null
@@ -376,13 +377,15 @@ The flags work as those above. Each is beside the `…_blocked_text` of the same
 | A row of `stow_targets` | `can_stow` | `+bay/stow <hull>=<hull_id>` |
 
 `credit_minor` of `scrap` and of `bale_return` is what the workshop pays the player, and null while the
-act is refused. `stow_targets` is null for a hull that is stowed already and held for nobody.
+act is refused. `stow_targets` is null for a hull that is stowed already and held for nobody. The carrier
+that she came off is not in it when that carrier will not take her back for the player, as after a sale
+of the hull in the workshop.
 
 **Who reads what.** The whole row is for the ship's crew, a rig's title holder and staff. One whose
 business her work is reads the quote, the flags, `facility`, `magazines` and `held_for` too: they hold a
-right over her, booked her last order, or are the one she is held for. To anybody else what `+bay`
-would not tell them is null, and so is the quote. The one who booked the last order reads that order
-whole.
+right over her, or are the one she is held for. To anybody else what `+bay` would not tell them is null,
+and so is the quote. The one who booked the last order reads that order whole and has `can_cancel`, also
+when they hold no right over her any more.
 
 ## Debts and contracts
 
@@ -524,6 +527,7 @@ cap is cut only when the frame is too large.
 | `port.industry` `orders` | 64 | Open before closed, own, newest |
 | `works` and `yard` of `recipes` | none | By pack and code |
 | `bay` | 16 | The ship, then rigs under the player's right (by a grant last), then other rigs in the room |
+| `fits` of a job in the bay | 32 | By lot |
 | `port.finance` `accounts` | 32 | Open before closed, own, lowest number |
 | `obligations` | 48 | Own, then in grace or delinquent, then newest |
 | `contracts` | 48 | Live before finished, own, newest |

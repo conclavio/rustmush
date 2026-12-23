@@ -3038,16 +3038,19 @@ pub fn stow(ctx: &mut Ctx<'_>, hull: ObjId, carrier: Option<ObjId>) -> Result<Ob
 }
 
 /// **The carriers that `actor` might stow `hull` in**: the one she came off, then each that they
-/// have the run of and that stands where she does. None for a hull that is stowed already. Whether
-/// one takes her now is [`check_stow`]'s to say.
-pub(crate) fn stow_candidates(w: &World, actor: ObjId, hull: ObjId) -> Option<Vec<ObjId>> {
+/// have the run of and that stands where she does. None for a hull that is stowed already. The one she
+/// came off is no candidate, and is not named, when she does not serve `actor` ([`berth_stands`]).
+/// Whether one takes her now is [`check_stow`]'s to say.
+pub(crate) fn stow_candidates(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<Vec<ObjId>> {
+    let w = ctx.world();
     let record = record_of(w, hull).ok()?;
     if record.berth.is_none() && record.held_for.is_none() {
         return None;
     }
     let facility = facility_of(w, hull).ok()?;
     let here = facility.port.or_else(|| standing(w, facility.carrier?));
-    let home = record.berth.and_then(|berth| berth.carrier);
+    let home = berth_stands(ctx, actor, &record).ok();
+    let home = home.and_then(|()| record.berth?.carrier);
     let others = bay_carriers(w).into_iter().filter(|carrier| {
         Some(*carrier) != home
             && Some(*carrier) != facility.carrier

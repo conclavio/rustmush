@@ -859,8 +859,8 @@ async fn gc8b_a_stripped_part_carries_its_provenance_and_a_hot_part_is_refused()
     for (slot, can) in [(&gun, false), (&cannon, true)] {
         let job = jobs.iter().find(|job| job["target"] == slot.as_str());
         let fits = &job.expect("a part to replace")["fits"];
-        assert_eq!(fits.as_array().map(Vec::len), Some(1), "{fits}");
-        assert_eq!(fits[0]["can_fit"], can, "{fits}");
+        assert_eq!(fits["total"], 1, "{fits}");
+        assert_eq!(fits["rows"][0]["can_fit"], can, "{fits}");
     }
     let refused = run(
         &mut rig.tw,

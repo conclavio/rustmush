@@ -369,6 +369,8 @@ the table above in this:
   digits of most lots. The `lots` of CL.28d need the same.
 - `quote`, the flags and what stands beside them go to one whose business the work is. One who only stands by the hull
   gets her condition, sections and parts.
+- `fits` tells what is in somebody's hold, so it goes only to one who may order there now, on a berth that still
+  stands. It is a list with `total` and `truncated`.
 - An order that the player cannot pay is refused before a contract is written, and a stow into the bay she came from
   before anything moves when its slot is taken. So the flags can say so.
 - The change of a hull is told to one who works on her by a grant over that hull alone only for their own orders. Org's

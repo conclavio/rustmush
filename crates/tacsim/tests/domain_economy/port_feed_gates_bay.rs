@@ -10,9 +10,8 @@
 
 use std::collections::BTreeMap;
 
-use mush_core::{Audience, GOD, ObjId};
+use mush_core::{GOD, ObjId};
 use mush_inventory::LotId;
-use mush_proto::OutputEvent;
 use mush_tactics::field_ops::{ComponentCondition, ProvenanceLegalityStatus};
 use mush_tactics::{CellAddr, ComponentId, TacticalUnit, UnitMutationOp};
 use serde_json::{Value, json};
@@ -23,7 +22,7 @@ use crate::driving_rig::{
 };
 use crate::in8_mass_scrap::{damage, put, record, settled, title_to, two_titled_hulls, unit};
 
-use crate::bay_gates::{agree, offered, offers, row};
+use crate::bay_gates::{agree, hints, offered, offers, row};
 
 #[path = "../support/port_sample.rs"]
 mod port_sample;
@@ -181,10 +180,13 @@ async fn port_feed_gates_match_the_commands() {
     let (seen, _) = agree(&mut rig.tw, captain, escort);
     let quote = &seen["quote"];
     let replace = of(&quote["jobs"], "target", gun.as_str());
-    let fits = replace["fits"].as_array().expect("the loose guns");
-    assert_eq!(fits.len(), 2, "{replace}");
+    assert_eq!(replace["fits"]["total"], 2, "{replace}");
     for (lot, condition) in [(sound, "intact"), (worn, "damaged")] {
-        let fit = of(&replace["fits"], "selector", &format!("{gun} {lot}"));
+        let fit = of(
+            &replace["fits"]["rows"],
+            "selector",
+            &format!("{gun} {lot}"),
+        );
         assert_eq!(fit["can_fit"], true, "{fit}");
         assert_eq!(fit["condition"], condition, "{fit}");
     }
@@ -363,6 +365,98 @@ async fn port_feed_gates_match_the_commands() {
     }
 }
 
+/// **What lies in a hold, and which carrier a hull came off, are told to those whom they serve.** That
+/// is one who may order there, on a berth that still stands. The new holder of a hull that was sold in
+/// the workshop is told of neither. Nor is the seller, whose order was her last: all that the seller
+/// may do is to cancel it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hold_is_told_to_those_whom_it_serves() {
+    let mut rig = stocked();
+    let (captain, dray, escort, _) = two_titled_hulls(&mut rig);
+    let hold = hold_vault_of(&rig.tw, &dray);
+    let [workshop, exchange] = ["room.c14_dockmaster", "room.c07_exchange"]
+        .map(|at| station_room(&rig.tw, "ceres_port", at));
+    let u = unit(&rig, escort);
+    let [cannon, gun] = ["cannon", "machine_gun"].map(|local| part(&u, local));
+    let shot_up = vec![
+        in_condition(&cannon, ComponentCondition::Jammed),
+        in_condition(&gun, ComponentCondition::Destroyed),
+    ];
+    damage(&mut rig, escort, shot_up);
+    put(&mut rig, captain, workshop, false);
+    let said = run(&mut rig.tw, captain, &format!("+bay/berth {escort}"));
+    assert!(said.contains("berthed in the workshop"), "{said}");
+    // More loose parts of another kind lie before the one that fits than a move takes.
+    let (mg, cannon_good) = (
+        "tacsim.part.weapon.mg_coax",
+        "tacsim.part.weapon.cannon_105",
+    );
+    let most = u64::try_from(tacsim::port::works::MAX_MOVE_LOTS).expect("a count");
+    let loose = LotId(9_801 + most);
+    let others = (9_801..loose.0).map(|lot| (LotId(lot), cannon_good));
+    for (lot, good) in others.chain([(loose, mg)]) {
+        let clean = ProvenanceLegalityStatus::CleanTitle;
+        seed_part(&mut rig, hold, good, lot, ComponentCondition::Intact, clean);
+    }
+    let fits = |row: &Value| of(&row["quote"]["jobs"], "target", gun.as_str())["fits"].clone();
+    let by_good = |good: &str| format!("+bay/fit {escort}={gun} {good}");
+
+    // From another room nothing can be fitted, and nothing is said of the hold.
+    put(&mut rig, captain, exchange, false);
+    let (seen, _) = agree(&mut rig.tw, captain, escort);
+    assert_eq!(fits(&seen), Value::Null, "{seen}");
+    let said = run(&mut rig.tw, captain, &by_good("structural_alloys"));
+    assert_eq!(seen["order_blocked_text"], said.trim(), "{seen}");
+
+    put(&mut rig, captain, workshop, false);
+    let (seen, _) = agree(&mut rig.tw, captain, escort);
+    let found = fits(&seen);
+    assert_eq!(
+        (&found["total"], &found["truncated"]),
+        (&json!(1), &json!(false))
+    );
+    assert_eq!(found["rows"][0]["selector"], format!("{gun} {loose}"));
+    assert_eq!(
+        seen["stow_targets"][0]["hull_id"],
+        ObjId(dray.hull).to_string()
+    );
+    let said = run(&mut rig.tw, captain, &by_good(mg));
+    assert!(said.contains("taken in the workshop"), "{said}");
+    let settle = |rig: &mut Rig| {
+        for _ in 0..6 {
+            let (_, queued) = fire(rig);
+            land_quietly(rig, &queued);
+        }
+    };
+    settle(&mut rig);
+    let cancel = offered(&mut rig.tw, captain, escort, "cancel");
+    let _ = run(&mut rig.tw, captain, &cancel);
+    settle(&mut rig);
+
+    let buyer = rig.tw.spawn_player("Buyer");
+    title_to(&mut rig, escort, buyer);
+    put(&mut rig, buyer, workshop, false);
+    let (seen, _) = agree(&mut rig.tw, buyer, escort);
+    assert_eq!(seen["can_order"], true, "{seen}");
+    assert_eq!(fits(&seen), Value::Null, "{seen}");
+    assert_eq!(seen["stow_targets"], json!([]), "{seen}");
+    for good in [mg, "structural_alloys"] {
+        let said = run(&mut rig.tw, buyer, &by_good(good));
+        assert!(
+            said.contains("carrier is not yours to use"),
+            "{good}: {said}"
+        );
+    }
+
+    let beside = row(&mut rig.tw, captain, escort);
+    assert!(beside["last_order"]["jobs"].is_array(), "{beside}");
+    let acts = offers(&beside).into_iter().map(|offer| offer.command);
+    assert_eq!(acts.collect::<Vec<_>>(), [cancel]);
+    for kept in ["right", "quote", "facility", "magazines", "stow_targets"] {
+        assert!(beside[kept].is_null(), "{kept}: {beside}");
+    }
+}
+
 /// The gates in the clients' samples of the bay are all in the table (doc 53c §3).
 #[test]
 fn every_gate_of_a_sample_is_in_the_table() {
@@ -379,27 +473,6 @@ fn every_gate_of_a_sample_is_in_the_table() {
         let shown = rows.iter().map(|row| offers(row).len()).sum::<usize>();
         assert!(shown > 0, "{name}");
     }
-}
-
-/// Who gets a frame of `panel.changed` now, with the number that it has for the bay.
-fn hints(rig: &mut Rig) -> BTreeMap<ObjId, u64> {
-    let now = rig.tw.world().now().saturating_add(2);
-    rig.tw.set_now(now);
-    let mut out = mush_core::Outbox::new();
-    let engine = rig.tw.engine_mut();
-    mush_core::panel_changes::send_due(&mut engine.world, &engine.registry, &mut out);
-    out.events()
-        .iter()
-        .filter_map(|(audience, event)| match (audience, event) {
-            (Audience::Actor(who), OutputEvent::Panel { feed, data, .. })
-                if feed.as_str() == "panel.changed" =>
-            {
-                let count = data["revisions"]["port.industry/bay"].as_u64();
-                Some((*who, count.unwrap_or(0)))
-            }
-            _ => None,
-        })
-        .collect()
 }
 
 /// **A change of a hull in the bay is told to those who read her row** (doc 53c §4): her title
@@ -420,27 +493,27 @@ async fn a_change_in_the_bay_is_told_to_those_who_read_it() {
         put(&mut rig, who, workshop, false);
     }
     // Everybody who is on gets a first frame, and then nobody one without a change.
-    assert!(hints(&mut rig).contains_key(&elsewhere));
-    assert_eq!(hints(&mut rig), BTreeMap::new());
+    assert!(hints(&mut rig.tw).contains_key(&elsewhere));
+    assert_eq!(hints(&mut rig.tw), BTreeMap::new());
 
     let said = run(&mut rig.tw, captain, &format!("+bay/berth {escort}"));
     assert!(said.contains("berthed"), "{said}");
-    assert_eq!(hints(&mut rig), [(captain, 1), (bystander, 1)].into());
+    assert_eq!(hints(&mut rig.tw), [(captain, 1), (bystander, 1)].into());
     let refused = run(
         &mut rig.tw,
         bystander,
         &format!("+bay/order {escort}=unjam"),
     );
     assert!(refused.contains("no right"), "{refused}");
-    assert_eq!(hints(&mut rig), BTreeMap::new());
+    assert_eq!(hints(&mut rig.tw), BTreeMap::new());
     let said = run(&mut rig.tw, captain, &format!("+bay/order {escort}=unjam"));
     assert!(said.contains("taken"), "{said}");
-    assert_eq!(hints(&mut rig), [(captain, 2), (bystander, 2)].into());
+    assert_eq!(hints(&mut rig.tw), [(captain, 2), (bystander, 2)].into());
     // What her record says of a claim is on no line of `+bay`.
     staff_hand(&mut rig, |ctx| {
         tacsim::port::bay_work::strip::list_under_claim(ctx, escort, LotId(1), 7).expect("listed");
     });
-    assert_eq!(hints(&mut rig), [(captain, 3)].into());
+    assert_eq!(hints(&mut rig.tw), [(captain, 3)].into());
     // The holder is told wherever they are, and one who has left the room no more.
     let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
     for who in [captain, bystander] {
@@ -449,7 +522,7 @@ async fn a_change_in_the_bay_is_told_to_those_who_read_it() {
     let due = record(&rig, escort).order.expect("the order").due_ic;
     let _ = to_ic(&mut rig, due + 60);
     let _ = to_ic(&mut rig, due + 600);
-    let told = hints(&mut rig);
+    let told = hints(&mut rig.tw);
     assert_eq!(
         told.keys().copied().collect::<Vec<_>>(),
         [captain],
@@ -459,9 +532,9 @@ async fn a_change_in_the_bay_is_told_to_those_who_read_it() {
     assert_eq!(last, tacsim::port::bay_work::OrderStatus::Done);
     // Her last order is still the captain's, and she is not.
     title_to(&mut rig, escort, elsewhere);
-    let _ = hints(&mut rig);
+    let _ = hints(&mut rig.tw);
     staff_hand(&mut rig, |ctx| {
         tacsim::port::bay_work::strip::list_under_claim(ctx, escort, LotId(2), 7).expect("listed");
     });
-    assert_eq!(hints(&mut rig), [(elsewhere, 1)].into());
+    assert_eq!(hints(&mut rig.tw), [(elsewhere, 1)].into());
 }

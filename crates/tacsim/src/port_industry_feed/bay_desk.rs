@@ -4,8 +4,9 @@
 //! Each `can_*` is the answer of the check that the command itself makes, in
 //! [`crate::port::bay_work`], and the text beside it is the line with which the command refuses.
 
-use mush_core::{HookReadContext, ObjId, World};
-use mush_inventory::record::EndpointRef;
+use std::collections::BTreeSet;
+
+use mush_core::{CanonicalId, HookReadContext, ObjId, World};
 use serde_json::{Value, json};
 
 use super::bay::build_job_line_json;
@@ -15,9 +16,12 @@ use crate::port::bay_work::{
     self, Bale, BayJob, BayQuote, Bench, Facility, FacilityClass, QuotedJob, act, magazines, strip,
 };
 use crate::port::coop::name_of;
-use crate::port::works::{self, LotLines};
-use crate::port_feed_wire::merged;
+use crate::port::works::LotLines;
+use crate::port_feed_wire::{capped, merged};
 use crate::store::TacsimStore;
+
+/// The most loose parts that one job shows. Each is held to the workshop's engine.
+const MAX_FITS: usize = 32;
 
 /// The fields that [`BayDesk::build`] sends.
 pub(super) const DESK: [&str; 10] = [
@@ -78,13 +82,18 @@ impl<'a, 'w> BayDesk<'a, 'w> {
         self.refused.clone().map_or_else(check, Err)
     }
 
+    /// Whether they may cancel her open order. The one who booked it needs no right over her.
+    pub(super) fn build_cancel_json(&self) -> Value {
+        let cancel = self.ask(|| bay_work::check_cancel(self.hook, self.actor, self.hull));
+        gate("cancel", &cancel)
+    }
+
     /// The fields of [`DESK`]. `bale` is the loose material her record keeps for her, `Err` when
     /// the record does not read.
     pub(super) fn build(&self, bale: Result<Option<Bale>, ()>) -> Value {
         let (hook, actor, hull) = (self.hook, self.actor, self.hull);
         let w = hook.world();
         let bench = self.ask(|| bay_work::order_gate(hook, actor, hull));
-        let cancel = self.ask(|| bay_work::check_cancel(hook, actor, hull));
         let berth = self.ask(|| bay_work::check_berth(hook, actor, hull));
         let scrap = self.ask(|| strip::plan_scrap(hook, actor, hull));
         let scrap = scrap.map(|plan| plan.scrapped.credit_minor);
@@ -93,7 +102,7 @@ impl<'a, 'w> BayDesk<'a, 'w> {
         let sale = |act, credit: &Result<u64, String>| {
             merged(gate(act, credit), amount(w, "credit", credit.clone().ok()))
         };
-        let stow_targets = bay_work::stow_candidates(w, actor, hull).map(|carriers| {
+        let stow_targets = bay_work::stow_candidates(hook, actor, hull).map(|carriers| {
             let row = |carrier: ObjId| {
                 let stow = self.ask(|| bay_work::check_stow(hook, actor, hull, Some(carrier)));
                 merged(
@@ -110,7 +119,7 @@ impl<'a, 'w> BayDesk<'a, 'w> {
             "stow_targets": stow_targets,
         });
         let desk = merged(desk, gate("order", &bench));
-        let desk = merged(desk, gate("cancel", &cancel));
+        let desk = merged(desk, self.build_cancel_json());
         merged(desk, gate("berth", &berth))
     }
 
@@ -128,15 +137,13 @@ impl<'a, 'w> BayDesk<'a, 'w> {
         // Away from port nobody is paid.
         let charged = !facility.away();
         // The loose parts in the hold, which one walk of the lots finds for every slot.
-        let replaces = |job: &QuotedJob| matches!(job.job, BayJob::Replace { .. });
-        let loose = quote
-            .jobs
-            .iter()
-            .chain(&quote.elsewhere)
-            .any(replaces)
-            .then(|| bay_work::source_hold(w, hull, &facility).ok())
-            .flatten()
-            .and_then(|hold| works::escrow_lots(hook, EndpointRef(hold)).ok());
+        let jobs = quote.jobs.iter().chain(&quote.elsewhere);
+        let goods: BTreeSet<CanonicalId> = jobs.filter_map(|job| part_for(w, hull, job)).collect();
+        let bay = bench.as_ref().ok().filter(|_| !goods.is_empty());
+        let loose = bay.and_then(|bay| {
+            let loose = bay_work::loose_parts(hook, self.actor, hull, bay, &goods);
+            loose.ok()
+        });
         let line = |job, class| {
             let line = self.build_quoted_job_json(bench, &facility, job, class, charged);
             merged(
@@ -230,34 +237,36 @@ impl<'a, 'w> BayDesk<'a, 'w> {
         bay_work::check_order(self.hook, self.actor, self.hull, bench, selector)
     }
 
-    /// The parts in the hold that fit the slot a job replaces: none for any other job, and where
-    /// no hold serves her or its lots do not read.
+    /// The parts in the hold that are made for the slot a job replaces: none for any other job, and
+    /// none when the reader was told of no hold.
     fn build_fits_json(
         &self,
         bench: &Result<Bench, String>,
         job: &QuotedJob,
         loose: Option<&LotLines>,
-    ) -> Option<Vec<Value>> {
-        let (BayJob::Replace { component, .. }, Some(loose)) = (&job.job, loose) else {
-            return None;
-        };
+    ) -> Option<Value> {
         let (hook, actor, hull) = (self.hook, self.actor, self.hull);
-        let (good, ..) = bay_work::part_price(hook.world(), hull, component)?;
-        let slot = component.as_str();
-        let fits = loose
-            .iter()
-            .filter(|(_, held, _)| *held == good)
-            .map(|(lot, ..)| {
-                let fit = self.ask(|| bay_work::check_fit(hook, actor, hull, bench, slot, *lot));
-                let part = act::provenance(hook, *lot).ok().flatten();
-                let named = json!({
-                    "selector": format!("{slot} {lot}"),
-                    "condition": part.map(|part| part.condition.as_str()),
-                });
-                merged(named, gate("fit", &fit))
+        let good = part_for(hook.world(), hull, job)?;
+        let slot = job.job.target();
+        let fits = loose?.iter().filter(|(_, held, _)| *held == good);
+        Some(capped(fits.collect(), MAX_FITS, |(lot, ..)| {
+            let fit = self.ask(|| bay_work::check_fit(hook, actor, hull, bench, slot, *lot));
+            let part = act::provenance(hook, *lot).ok().flatten();
+            let named = json!({
+                "selector": format!("{slot} {lot}"),
+                "condition": part.map(|part| part.condition.as_str()),
             });
-        Some(fits.collect())
+            merged(named, gate("fit", &fit))
+        }))
     }
+}
+
+/// The good that is made for the slot a job replaces, none for any other job.
+fn part_for(w: &World, hull: ObjId, job: &QuotedJob) -> Option<CanonicalId> {
+    let BayJob::Replace { component, .. } = &job.job else {
+        return None;
+    };
+    bay_work::part_price(w, hull, component).map(|(good, ..)| good)
 }
 
 /// **Her parts, section by section.** What each is in the workshop's stores and whether it comes

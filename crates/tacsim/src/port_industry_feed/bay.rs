@@ -396,9 +396,9 @@ fn build_bay_json(
     let bay_state = store.bay_hull(hull);
     let bay_record = present(bay_state);
     let booked = free && bay_record.is_some_and(|rec| booked_by(rec, actor));
-    // Whose business her work is: they may order it, or have.
+    // Whose business her work is. One who booked her last order and has no right over her now is told
+    // of that order alone.
     let holder = full
-        || booked
         || (free && (right.is_some() || bay_record.is_some_and(|rec| held_for(w, rec, actor))));
 
     let mut berthed_json = bay_record.and_then(|rec| {
@@ -424,7 +424,7 @@ fn build_bay_json(
         }
     }
 
-    let desk = (whole && holder).then(|| BayDesk::new(hook, store, actor, hull));
+    let desk = (whole && (holder || booked)).then(|| BayDesk::new(hook, store, actor, hull));
     let doll = doll(w, hull);
     let shown = doll.as_ref().filter(|_| whole);
     let sections = shown.map(|doll| {
@@ -439,7 +439,8 @@ fn build_bay_json(
         };
         doll.sections.iter().map(row).collect::<Vec<_>>()
     });
-    let components = shown.map(|doll| build_components_json(w, hull, doll, desk.as_ref()));
+    let components =
+        shown.map(|doll| build_components_json(w, hull, doll, desk.as_ref().filter(|_| holder)));
 
     let bale_json = bay_record.and_then(|rec| {
         rec.bale.map(|b| {
@@ -492,16 +493,22 @@ fn build_bay_json(
         Some(BayHullState::Unreadable) => Err(()),
         _ => Ok(bay_record.and_then(|rec| rec.bale)),
     };
-    let none = || DESK.map(|name| (name.to_owned(), Value::Null));
-    bay = merged(
-        bay,
-        desk.map_or_else(|| none().into_iter().collect(), |desk| desk.build(bale)),
-    );
+    let none = DESK.map(|name| (name.to_owned(), Value::Null));
+    bay = merged(bay, none.into_iter().collect());
+    if let Some(desk) = desk {
+        let told = if holder {
+            desk.build(bale)
+        } else {
+            desk.build_cancel_json()
+        };
+        bay = merged(bay, told);
+    }
     bay = merged(bay, bay_totals(bay_state));
     bay = merged(bay, port_of_entry(w, docked_port.as_ref()));
     if !full {
-        let told: [&[&str]; 3] = [&TOLD_TO_ANYBODY, &TOLD_TO_A_HOLDER, &DESK];
-        withhold(&mut bay, if holder { &told[..] } else { &told[..1] });
+        // What a desk's fields say was made for this reader.
+        let told: [&[&str]; 3] = [&TOLD_TO_ANYBODY, &DESK, &TOLD_TO_A_HOLDER];
+        withhold(&mut bay, if holder { &told[..] } else { &told[..2] });
     }
     bay
 }

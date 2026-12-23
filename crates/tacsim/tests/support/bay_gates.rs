@@ -5,7 +5,10 @@
 // Each binary uses its share of these.
 #![allow(dead_code)]
 
-use mush_core::ObjId;
+use std::collections::BTreeMap;
+
+use mush_core::{Audience, ObjId};
+use mush_proto::OutputEvent;
 use mush_testkit::TestWorld;
 use serde_json::{Value, json};
 
@@ -18,7 +21,11 @@ pub(crate) const GATES: [(&str, &str, &str); 10] = [
     ("/components/*", "strip", "+bay/strip {hull}={component}"),
     ("/quote/total", "order", "+bay/order {hull}=all"),
     ("/quote/jobs/*", "order", "+bay/order {hull}={selector}"),
-    ("/quote/jobs/*/fits/*", "fit", "+bay/fit {hull}={selector}"),
+    (
+        "/quote/jobs/*/fits/rows/*",
+        "fit",
+        "+bay/fit {hull}={selector}",
+    ),
     ("/scrap", "scrap", "+bay/scrap {hull}"),
     ("/bale_return", "return", "+bay/return {hull}"),
     ("/stow_targets/*", "stow", "+bay/stow {hull}={hull_id}"),
@@ -129,4 +136,25 @@ pub(crate) fn offered(tw: &mut TestWorld, who: ObjId, hull: ObjId, act: &str) ->
     let offer = offer.unwrap_or_else(|| panic!("no {start} in {shown}"));
     assert_eq!(offer.blocked, None, "{}", offer.command);
     offer.command.clone()
+}
+
+/// Who gets a frame of `panel.changed` now, with the number that it has for the bay.
+pub(crate) fn hints(tw: &mut TestWorld) -> BTreeMap<ObjId, u64> {
+    let now = tw.world().now().saturating_add(2);
+    tw.set_now(now);
+    let mut out = mush_core::Outbox::new();
+    let engine = tw.engine_mut();
+    mush_core::panel_changes::send_due(&mut engine.world, &engine.registry, &mut out);
+    out.events()
+        .iter()
+        .filter_map(|(audience, event)| match (audience, event) {
+            (Audience::Actor(who), OutputEvent::Panel { feed, data, .. })
+                if feed.as_str() == "panel.changed" =>
+            {
+                let count = data["revisions"]["port.industry/bay"].as_u64();
+                Some((*who, count.unwrap_or(0)))
+            }
+            _ => None,
+        })
+        .collect()
 }

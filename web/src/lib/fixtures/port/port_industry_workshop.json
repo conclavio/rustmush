@@ -244,20 +244,24 @@
               "cost_minor": 48000,
               "cost_text": "480.00cr",
               "duration_ic_secs": 14400,
-              "fits": [
-                {
-                  "can_fit": true,
-                  "condition": "intact",
-                  "fit_blocked_text": null,
-                  "selector": "machine_gun lot#0000000000002649"
-                },
-                {
-                  "can_fit": true,
-                  "condition": "damaged",
-                  "fit_blocked_text": null,
-                  "selector": "machine_gun lot#000000000000264a"
-                }
-              ],
+              "fits": {
+                "rows": [
+                  {
+                    "can_fit": true,
+                    "condition": "intact",
+                    "fit_blocked_text": null,
+                    "selector": "machine_gun lot#0000000000002649"
+                  },
+                  {
+                    "can_fit": true,
+                    "condition": "damaged",
+                    "fit_blocked_text": null,
+                    "selector": "machine_gun lot#000000000000264a"
+                  }
+                ],
+                "total": 2,
+                "truncated": false
+              },
               "job": {
                 "component": "machine_gun",
                 "kind": "replace"
