@@ -61,7 +61,7 @@ import {
   personalListingFeeMinor,
   resolveSpectralOreMarket,
   resolveWashFamilyOreMarket,
-} from "./trade";
+} from "./tradePlans";
 
 const read = (path: string): string => readFileSync(resolve(__dirname, "../../../../crates/tacsim", path), "utf8");
 const content = <T>(path: string): T => JSON.parse(read(`content/${path}`)) as T;

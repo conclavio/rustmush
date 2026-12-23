@@ -18,7 +18,7 @@ import {
   emptyPortTradeSnapshot,
   findBestOutboundArbitrageForPort,
   pickCheapestVendorAsk,
-} from "$lib/tacsim/trade";
+} from "$lib/tacsim/tradePlans";
 
 function makeApp(
   quests: QuestsStore,

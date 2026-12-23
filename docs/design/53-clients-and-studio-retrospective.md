@@ -1245,8 +1245,8 @@ compile in the editor. Nothing in the repository records an editor build of this
   stylesheet from 183 kB to 420 kB. Neither the server nor Caddy compresses, so the larger figure is what
   travels. The login page loads all of it, Content Studio included, because no part of the script is loaded
   on demand. Hashed assets are cached, so the cost falls on a first visit and after each deploy.
-  *(Note, 2026-12-22: unit CL.15 cured this. The main script is 2,186 kB, 648 kB gzipped, and all that
-  the login page loads is 2,959 kB, 822 kB gzipped. `web/README.md` says what loads when.)*
+  *(Note, 2026-12-23: unit CL.15 cured this. The main script is 1,720 kB, 514 kB gzipped, and all that
+  the login page loads is 2,492 kB, 688 kB gzipped. `web/README.md` says what loads when.)*
 - **Web rendering.** The review timed the trade panel in jsdom, which has no layout or paint. Opening
   "Smelt & Route Advisor" took 0.8 to 1.0 s and made 7,693 nodes. While it is open, each trade update
   takes about 115 ms.
@@ -1796,7 +1796,7 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CL.12** | Market facts | `port/bulletin.rs`; `port/proceeds.rs`; `mush-market/src/commands.rs` | Q-53-10, Q-53-11 | One cheap unit no longer prices a port. A story each for burn, delivery, locker move and a new captain shows the right cost |
 | **CL.13** | Damage control and decoys | `space/bubble.rs`, `custody.rs`, `applier.rs`; `port/bay_work/`; `docs/help/space.md` | Q-53-12, Q-53-13; CL.8 | A patch is undone at check-in and quoted by the bay. Spent decoys survive a restart |
 | **CL.14** | Marks and looks | `quest/panel.rs`; `avatar.rs`; the quest and avatar code of each client | Q-53-17, Q-53-18 | The mark and its command call one function. One sample file of looks is read by all three clients' tests. `look` shows the server's line above the player's own section |
-| **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB. **Built 2026-12-22** (B-135): the budget counts minified bytes, the stricter reading of 5 MB, and the login page loads 2.96 MB. The studios, the windows over the scene and the mind workshop load when they are opened. The gateway gzips the client's files, and the Caddy file compresses. **Left:** the trade parsers and planners still load with the login page, and the file-length check comes with them, after the trade desks |
+| **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB. **Built 2026-12-22 and 2026-12-23** (B-135): the budget counts minified bytes, the stricter reading of 5 MB, and the login page loads 2.49 MB. The studios, the windows over the scene with their parsers and planners (`economy.ts`, `tradePlans.ts`), and the mind workshop load when they are opened. The gateway gzips the client's files, and the Caddy file compresses. `long-files.toml` lists the 22 files above 10,000 lines, tests included |
 | **CL.16** | One score for a match | `crates/tacsim/src/match_/replay.rs`; each client's replay and tally code | Q-53-19; CL.2 | One recorded match gives the same shots, hits and kills on all three clients, and the tally survives a reload |
 
 ### 7.2 Waves and chains
