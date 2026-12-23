@@ -9,6 +9,9 @@ import {
   applyArenaScenarioPreset,
   mirrorRedToBlueSpawns,
   moveArenaKeySpot,
+  removeArenaHoldMode,
+  renameArenaKeySpot,
+  setArenaNote,
   updateArenaHoldMode,
   updateArenaTankSpawn,
 } from "./arena-studio";
@@ -164,5 +167,23 @@ describe("arena-studio", () => {
       expect(def.tanks.length).toBeGreaterThan(0);
       for (const tank of def.tanks) expect(shipped, preset.id).toContain(tank.unit);
     }
+  });
+
+  it("renames a key spot together with the hold there, under a name that the server takes", () => {
+    type Def = { key_spots: Array<{ name: string }>; modes?: Array<{ spot: string }>; note?: string };
+    const defOf = (doc: JsonValue) =>
+      (doc as unknown as { entries: Record<string, { def: Def }> }).entries["tacsim.arena.proving_ground"]!.def;
+    const arena = makeSampleArena();
+    const renamed = defOf(renameArenaKeySpot(arena, "The Crossroads", "Old Gate"));
+    expect(renamed.key_spots.map((s) => s.name)).toEqual(["Old Gate", "The Ford"]);
+    expect(renamed.modes![0]!.spot).toBe("Old Gate");
+    // The name is another spot's, or reads as a designator.
+    expect(renameArenaKeySpot(arena, "The Crossroads", "the ford")).toBe(arena);
+    expect(renameArenaKeySpot(arena, "The Crossroads", "RA")).toBe(arena);
+
+    // A ground without a hold is fought to elimination, and its file names no modes.
+    expect("modes" in defOf(removeArenaHoldMode(arena, 0))).toBe(false);
+    expect(defOf(setArenaNote(arena, "Two roads.")).note).toBe("Two roads.");
+    expect("note" in defOf(setArenaNote(setArenaNote(arena, "x"), ""))).toBe(false);
   });
 });

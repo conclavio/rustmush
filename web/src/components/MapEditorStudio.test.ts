@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameApp } from "$lib/game.svelte";
 import { createEditorMap, exportGroundDraftJson } from "$lib/map-editor";
+import { flatMapOf } from "$lib/content/arena-map";
+import type { JsonValue } from "$lib/proto";
 import MapEditorStudio from "./MapEditorStudio.svelte";
 
 vi.mock("../lib/pixel/local", () => ({
@@ -175,5 +179,150 @@ describe("MapEditorStudio (WG.4 ground.draft.v1)", () => {
     await tick();
     const targetPackInput = screen.getByLabelText("Linked pack ID") as HTMLInputElement;
     expect(targetPackInput.value).toBe("neighborhood.ahuna_flank");
+  });
+
+  it("edits the arena of a draft in the arena panel, with one Undo for each edit", async () => {
+    const { app } = mockApp();
+    render(MapEditorStudio, { app });
+    await tick();
+    await fireEvent.change(screen.getByLabelText("Hold mode 1 radius cells"), { target: { value: "9" } });
+    await tick();
+    expect((screen.getByLabelText("Hold mode 1 radius cells") as HTMLInputElement).value).toBe("9");
+    await fireEvent.change(screen.getByLabelText("Spawn red_1 unit"), { target: { value: "tacsim.unit.scout_mk1" } });
+    await tick();
+    expect((screen.getByLabelText("Spawn red_1 unit") as HTMLSelectElement).value).toBe("tacsim.unit.scout_mk1");
+    await fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await tick();
+    expect((screen.getByLabelText("Spawn red_1 unit") as HTMLSelectElement).value).toBe("tacsim.unit.line_tank");
+    expect((screen.getByLabelText("Hold mode 1 radius cells") as HTMLInputElement).value).toBe("9");
+  });
+});
+
+describe("MapEditorStudio on an arena's file (Q-53-24)", () => {
+  const content = path.resolve(__dirname, "../../../crates/tacsim/content");
+  const json = (name: string) => JSON.parse(readFileSync(path.join(content, name), "utf8")) as JsonValue;
+  const FILE = json("arenas/mars_canyon.json");
+
+  beforeEach(() => {
+    // jsdom draws nothing.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  /** The studio as the Content Studio mounts it: an accepted edit comes back as the open file. */
+  async function open(doc: JsonValue, groundDraftFrame: unknown = null, take = true) {
+    const requestGroundDraft = vi.fn();
+    const app = { requestGroundDraft, groundDraftFrame } as unknown as GameApp;
+    const edits: JsonValue[] = [];
+    const props = {
+      app,
+      arenaDoc: doc,
+      onArenaChange: (next: JsonValue) => {
+        edits.push(next);
+        if (take) void view.rerender({ ...props, arenaDoc: next });
+      },
+    };
+    const view = render(MapEditorStudio, props);
+    await tick();
+    const canvas = screen.getByLabelText("map editor canvas") as HTMLCanvasElement;
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 256, height: 256 }) as DOMRect;
+    /** Press on a cell, and let go on another. The canvas has the south at the bottom. */
+    const drag = async (from: [number, number], to = from): Promise<void> => {
+      const at = ([x, y]: [number, number]) => ({ button: 0, clientX: x + 0.5, clientY: 255.5 - y });
+      await fireEvent.mouseDown(canvas, at(from));
+      await fireEvent.mouseMove(canvas, at(to));
+      await fireEvent.mouseUp(canvas, at(to));
+      await tick();
+    };
+    return { edits, requestGroundDraft, drag, view, props };
+  }
+  const defOf = (doc: JsonValue) => Object.values((doc as any).entries as Record<string, any>)[0]!.def;
+  const tool = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  it("opens the file, asks for its ground, and offers no tool that changes the ground", async () => {
+    const { edits, requestGroundDraft } = await open(FILE);
+    expect((screen.getByLabelText("Arena label") as HTMLInputElement).value).toBe(defOf(FILE).label);
+    expect(requestGroundDraft).toHaveBeenCalledWith("mars_canyon");
+    expect(screen.getByTestId("arena-file-note").textContent).toContain("flat until it is here");
+    for (const name of ["Paint", "Sculpt", "Hangar / Room", "Relax Slopes", "Stage to Server", "Undo"]) {
+      expect(screen.queryByRole("button", { name }), name).toBeNull();
+    }
+    expect(screen.queryByTestId("ground-check-report"), "flat ground says nothing of this arena").toBeNull();
+    expect(edits, "to open a file does not change it").toEqual([]);
+  });
+
+  it("writes what a map tool did to the file once for each stroke, and nothing else", async () => {
+    const { edits, drag } = await open(FILE);
+    await tool("Tanks");
+    const [tank] = defOf(FILE).tanks;
+    await drag([tank.x, tank.y], [tank.x + 2, tank.y + 4]);
+    const want = JSON.parse(JSON.stringify(FILE)) as JsonValue;
+    Object.assign(defOf(want).tanks[0], { x: tank.x + 2, y: tank.y + 4 });
+    expect(edits).toEqual([want]);
+
+    await tool("Key Spot");
+    await drag([200, 200]);
+    expect(defOf(edits[1]!).key_spots.at(-1)).toEqual({ name: "Point A", x: 200, y: 200 });
+    // The spot to hold stays, because the server refuses a hold without its spot.
+    const held = defOf(FILE).key_spots.find((s: any) => s.name === defOf(FILE).modes[0].spot);
+    await drag([held.x, held.y]);
+    expect(edits).toHaveLength(2);
+    expect(screen.getByText(/is the spot to hold/)).toBeTruthy();
+  });
+
+  it("writes a new label and a new muster to the file", async () => {
+    const { edits } = await open(FILE);
+    await fireEvent.input(screen.getByLabelText("Arena label"), { target: { value: "Red Gulch" } });
+    const want = JSON.parse(JSON.stringify(FILE)) as JsonValue;
+    defOf(want).label = "Red Gulch";
+    expect(edits).toEqual([want]);
+    await fireEvent.change(screen.getByLabelText("Spawn red_1 unit"), { target: { value: "tacsim.unit.scout_mk1" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Auto-Muster Tanks" }));
+    expect(defOf(edits.at(-1)!).tanks).toHaveLength(12);
+    expect(defOf(edits.at(-1)!).tanks[0].unit).toBe("tacsim.unit.line_tank");
+  });
+
+  it("hands an edit of the panel to the file, and follows an Undo of the Content Studio", async () => {
+    const { edits, view, props } = await open(FILE);
+    await fireEvent.change(screen.getByLabelText("Hold mode 1 hold seconds"), { target: { value: "1800" } });
+    expect(defOf(edits[0]!).modes[0].hold_ms).toBe(1_800_000);
+    await view.rerender({ ...props, arenaDoc: FILE });
+    expect((screen.getByLabelText("Hold mode 1 hold seconds") as HTMLInputElement).value).toBe("120");
+    expect(edits).toHaveLength(1);
+  });
+
+  it("takes a stroke back from the map when the file refused it", async () => {
+    const { edits, drag } = await open(FILE, null, false);
+    await tool("Key Spot");
+    await drag([200, 200]);
+    expect(edits).toHaveLength(1);
+    await drag([210, 210]);
+    expect(defOf(edits[1]!).key_spots, "the first is not on the map any more").toHaveLength(defOf(FILE).key_spots.length + 1);
+  });
+
+  it("lays its ground when the server sends it, and then exports the draft that the file is built from", async () => {
+    const saved: Blob[] = [];
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (b: Blob) => `blob:${saved.push(b)}`, revokeObjectURL: () => {} }));
+    await open(FILE, json("ground/mars_canyon.draft.json"));
+    expect(screen.getByTestId("ground-check-report")).toBeTruthy();
+    expect(screen.getByTestId("arena-file-note").textContent).toContain("ground/mars_canyon.draft.json");
+    await fireEvent.click(screen.getByRole("button", { name: "Export Draft" }));
+    const reader = new FileReader();
+    const read = new Promise((resolve) => (reader.onload = resolve));
+    reader.readAsText(saved[0]!);
+    await read;
+    expect(JSON.parse(String(reader.result))).toMatchObject({
+      schema: "ground.draft.v1",
+      id: "mars_canyon",
+      biome: "mars",
+      provenance: { source: "studio" },
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it("does not take the ground of another arena", async () => {
+    await open(FILE, json("ground/proving_ground.draft.json"));
+    expect(screen.queryByTestId("ground-check-report")).toBeNull();
+    expect(flatMapOf(FILE)!.originM).toEqual([40_000, 40_000]);
   });
 });

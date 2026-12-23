@@ -3,7 +3,8 @@
   // Sub-tabs for NPCs & Cast, Quests, Components & Goods, and Corridor & Relays;
   // live catalog hydration, server-authoritative Check & Sign, Publish to Running
   // World, and Download for Repo (with historical `-vN` preservation and new-pack
-  // Rust registration snippet).
+  // Rust registration snippet). An arena opens in the Terrain & Arena Studio, mounted here on the staged
+  // file, so that every kind of file has one editor (doc 53, Q-53-24).
   import { onMount } from "svelte";
   import type { GameApp } from "$lib/game.svelte";
   import type { JsonValue } from "$lib/proto";
@@ -12,7 +13,9 @@
   import { UnitDesignRpc } from "$lib/designer/rpc";
   import { designOf, drawsUnit, newDesignFrom, type UnitDesign } from "$lib/designer/unit-design";
   import { unitEntryOf } from "$lib/content/unit-ship-editor";
+  import { packKinds } from "$lib/content/arena-studio";
   import { hullUnitsCatalog } from "$lib/content/staged-catalog-overlay";
+  import LazyPanel from "./LazyPanel.svelte";
   import CatalogStudio from "./CatalogStudio.svelte";
   import CorridorStudio from "./CorridorStudio.svelte";
   import NpcStudio from "./NpcStudio.svelte";
@@ -444,6 +447,7 @@
   let designRpc: UnitDesignRpc | null = null;
 
   const openDesign = $derived(designOf(documentJson));
+  const openKinds = $derived(packKinds(documentJson));
   // A look is judged against the units that it draws, also those that are only staged.
   const lookCatalog = $derived(
     subTab === "looks" ? { ...catalog, units: hullUnitsCatalog(stagedFiles, catalog) } : catalog,
@@ -1975,7 +1979,18 @@
           onStatus={(msg) => (statusMessage = msg)}
         />
       {:else if subTab === "components"}
-        <CatalogStudio {documentJson} {catalog} {stagedFiles} onChange={applyStructuredEdit} />
+        {#if openKinds.has("arena")}
+          <div class="arena-map">
+            <LazyPanel
+              name="the Terrain & Arena Studio"
+              load={() => import("./MapEditorStudio.svelte")}
+              props={{ app, arenaDoc: documentJson, onArenaChange: applyStructuredEdit, catalog, stagedFiles }}
+            />
+          </div>
+        {/if}
+        {#if !openKinds.has("arena") || openKinds.size > 1}
+          <CatalogStudio {documentJson} {catalog} {stagedFiles} onChange={applyStructuredEdit} />
+        {/if}
       {:else if subTab === "corridor"}
         <CorridorStudio {documentJson} {catalog} {stagedFiles} onChange={applyStructuredEdit} />
       {/if}
@@ -2009,6 +2024,12 @@
     min-height: 0;
     color: var(--fg, #d8dee9);
     font-size: 12px;
+  }
+
+  /* The map studio fills the height that it is given. */
+  .arena-map {
+    height: min(56rem, 82vh);
+    border: 1px solid var(--border, #2a2f3a);
   }
 
   .studio-header {

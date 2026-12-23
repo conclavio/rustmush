@@ -1,6 +1,25 @@
 <script lang="ts">
+  // The one editor of arenas and of the ground under them (doc 53, Q-53-24). It opens a ground draft
+  // (`ground.draft.v1`), which holds both. With `arenaDoc` it opens an arena's own file, as the Content
+  // Studio does: the ground then comes from the server and cannot be changed, because that file has none.
   import { onMount, untrack } from 'svelte';
   import type { GameApp } from '../lib/game.svelte';
+  import type { JsonValue } from '../lib/proto';
+  import type { CatalogData } from '../lib/content/store';
+  import type { StagedWorkspaceFile } from '../lib/content/workspace-pr';
+  import { holdSquareOverlapsEntryZone, MAX_KEY_SPOTS } from '../lib/content/arena-studio';
+  import { auditArenaRoutes } from '../lib/content/arena-route-audit';
+  import {
+    arenaFileOf,
+    arenaGroundId,
+    arenaPartsOf,
+    flatMapOf,
+    layGround,
+    readArena,
+    takeArenaEdit,
+    writeArena
+  } from '../lib/content/arena-map';
+  import ArenaPanel from './ArenaPanel.svelte';
   import { pixelModule } from '../lib/pixel/local';
   import {
     FEED_COCKPIT,
@@ -36,10 +55,9 @@
     relaxEditorSlopes,
     despeckleEditorMap,
     autoMusterTanks,
+    defaultTanksForZones,
     moveTankSlot,
-    setTankHeadingDeg,
     getHoldObjective,
-    setHoldObjective,
     stampRoomOnGrid,
     updateEditorRoom,
     removeEditorRoom,
@@ -65,10 +83,17 @@
   interface Props {
     app?: GameApp;
     game?: GameApp;
+    /** The arena's file that is open, or nothing for a ground draft. */
+    arenaDoc?: JsonValue | null;
+    onArenaChange?: (nextDoc: JsonValue) => void;
+    catalog?: CatalogData | null;
+    stagedFiles?: readonly StagedWorkspaceFile[];
   }
 
-  let { app, game }: Props = $props();
+  let { app, game, arenaDoc = null, onArenaChange, catalog = null, stagedFiles = [] }: Props = $props();
   const controller = $derived(app ?? game);
+  const fileOpen = $derived(arenaDoc !== null);
+  const groundId = $derived(arenaDoc === null ? '' : arenaGroundId(arenaDoc));
 
   let gridSize = $state<64 | 128 | 256 | 512>(64);
   let editorState = $state<EditorMapState>(createEditorMap(64, 64, 'temperate', 3));
@@ -88,8 +113,27 @@
   let panStartClient = $state<[number, number] | null>(null);
   let panStartNorm = $state<[number, number]>([0.5, 0.5]);
 
-  // Active Tool & Brush State
-  let activeTool = $state<EditorTool>('paint');
+  // Active Tool & Brush State. A ground tool changes the ground, which an arena's file does not hold.
+  const TOOLS: readonly { id: EditorTool; label: string; ground?: true; title?: string }[] = [
+    { id: 'paint', label: 'Paint', ground: true },
+    { id: 'line', label: 'Line', ground: true },
+    { id: 'fill', label: 'Fill', ground: true },
+    { id: 'sculpt', label: 'Sculpt', ground: true },
+    { id: 'spot', label: 'Key Spot' },
+    {
+      id: 'room',
+      label: 'Hangar / Room',
+      ground: true,
+      title: 'Drag a rectangle on the canvas to stamp a MUSH Room or Base Hangar'
+    },
+    { id: 'waypoint', label: 'Waypoints' },
+    { id: 'tanks', label: 'Tanks' },
+    { id: 'camera_pin', label: '3D Pin' },
+    { id: 'pan', label: 'Pan' },
+    { id: 'zone_red', label: 'Red Zone' },
+    { id: 'zone_blue', label: 'Blue Zone' }
+  ];
+  let activeTool = $state<EditorTool>(untrack(() => arenaDoc) === null ? 'paint' : 'pan');
   let selectedClass = $state<TerrainClassCode>(2);
   let sculptMode = $state<SculptMode>('raise');
   let brushShape = $state<BrushShape>('circle');
@@ -136,14 +180,83 @@
   let matchRev = 1;
   let lastLoadedDraftFrame: Record<string, unknown> | null = null;
 
+  /** Whether the map shows the ground that the open arena stands on, and why not. */
+  let groundHere = $state(false);
+  let groundNote = $state('');
+  const builtFromDraft = $derived(fileOpen && SHIPPED_ARENA_IDS.some((a) => a.id === editorState.id));
+
+  // As text, so that a stroke that leaves the arena alone does not judge the arena anew.
+  const draftArena = $derived.by(() => {
+    void renderTick;
+    return fileOpen ? '' : JSON.stringify(arenaFileOf(editorState));
+  });
+  const arenaFile = $derived<JsonValue>(arenaDoc ?? (JSON.parse(draftArena || 'null') as JsonValue));
+  const roads = $derived(auditArenaRoutes(arenaFile)?.objectives[0] ?? null);
+
+  /** Take an edit of the arena panel, which works on the arena's file. */
+  function editArena(next: JsonValue): void {
+    if (fileOpen) {
+      onArenaChange?.(next);
+      return;
+    }
+    pushSnapshot();
+    takeArenaEdit(editorState, next);
+    refreshPreview();
+  }
+
+  let shownFile = '';
+  let shownArena = '';
+
+  /** Show the open file. The map is made anew for another file, and keeps its ground for a new text. */
+  function showArenaFile(doc: JsonValue): void {
+    const flat = flatMapOf(doc);
+    if (!flat) return;
+    const file = JSON.stringify([flat.id, groundId, flat.width, flat.height, flat.cellCm, flat.originM]);
+    if (file === shownFile) {
+      readArena(editorState, doc);
+    } else {
+      shownFile = file;
+      editorState = flat;
+      previewPin = { x: Math.floor(flat.width / 2), y: Math.floor(flat.height / 2), headingDeg: 90 };
+      groundHere = false;
+      groundNote = `Asked the server for the ground ${groundId}. The map is flat until it is here.`;
+      controller?.requestGroundDraft?.(groundId);
+      takeGround(controller?.groundDraftFrame ?? null);
+    }
+    shownArena = JSON.stringify(arenaPartsOf(editorState));
+    refreshPreview();
+  }
+
+  /** Lay the server's draft under the open arena, if it is the draft of its ground. */
+  function takeGround(frame: Record<string, unknown> | null): void {
+    if (!frame || frame.id !== groundId) return;
+    try {
+      groundHere = layGround(editorState, frame as unknown as GroundDraftJson);
+      groundNote = groundHere ? '' : `The ground ${groundId} has another window than this arena, so the map is flat.`;
+    } catch (err) {
+      groundNote = `The ground ${groundId} could not be read: ${(err as Error).message}`;
+    }
+  }
+
+  $effect(() => {
+    const doc = arenaDoc;
+    if (doc !== null) untrack(() => showArenaFile(doc));
+  });
+
+  /** Give the open file what a tool of the map did to the arena. A tool calls it once for each stroke. */
+  function saveArena(): void {
+    const before = arenaDoc;
+    const parts = JSON.stringify(arenaPartsOf(editorState));
+    if (before === null || parts === shownArena) return;
+    shownArena = parts;
+    onArenaChange?.(writeArena(before, editorState));
+    // An edit that was refused must not stay on the map.
+    if (arenaDoc === before) showArenaFile(before);
+  }
+
   let checkReport = $derived.by<GroundCheckReport>(() => {
     void renderTick;
     return untrack(() => checkEditorMap(editorState));
-  });
-
-  let activeHoldMode = $derived.by(() => {
-    void renderTick;
-    return untrack(() => getHoldObjective(editorState));
   });
 
   function syncUndoFlags() {
@@ -258,31 +371,18 @@
 
   function handleAutoMusterTanks() {
     pushSnapshot();
-    const tanks = autoMusterTanks(editorState);
+    // The muster levels the cells round each tank, and an arena's file holds no ground.
+    const tanks = fileOpen
+      ? defaultTanksForZones(editorState.width, editorState.height, editorState.entryZones, editorState.classes)
+      : autoMusterTanks(editorState);
+    editorState.tanks = tanks;
     lastRepairNotice = `Mustered ${tanks.length} tanks in Red & Blue entry zones`;
     refreshPreview();
+    saveArena();
   }
 
-  function handleTankHeadingChange(idx: number, deg: number) {
-    pushSnapshot();
-    if (setTankHeadingDeg(editorState, idx, deg)) {
-      refreshPreview();
-    }
-  }
-
-  function handleHoldObjectiveToggle(enabled: boolean) {
-    pushSnapshot();
-    setHoldObjective(editorState, { enabled });
-    refreshPreview();
-  }
-
-  function handleHoldObjectiveUpdate(patch: {
-    spot?: string;
-    radius_cells?: number;
-    hold_ms?: number;
-  }) {
-    pushSnapshot();
-    setHoldObjective(editorState, { enabled: true, ...patch });
+  function lookFrom(x: number, y: number, headingDeg = previewPin.headingDeg) {
+    previewPin = { x, y, headingDeg };
     refreshPreview();
   }
 
@@ -371,6 +471,13 @@
     const frame = controller?.groundDraftFrame ?? null;
     if (!frame || frame === lastLoadedDraftFrame) return;
     lastLoadedDraftFrame = frame;
+    if (untrack(() => fileOpen)) {
+      untrack(() => {
+        takeGround(frame);
+        refreshPreview();
+      });
+      return;
+    }
     untrack(() => {
       if (typeof frame.error === 'string') {
         statusNotice = `Server draft error: ${frame.error}`;
@@ -422,6 +529,7 @@
     const graph = routeEditorMap(editorState);
     lastRepairNotice = `Routed ${graph.nodes.length} nodes, ${graph.edges.length} edges`;
     refreshPreview();
+    saveArena();
   }
 
   function cellFromPointerEvent(e: MouseEvent): [number, number] | null {
@@ -479,16 +587,22 @@
       }
       refreshPreview();
     } else if (activeTool === 'spot' && isStart) {
-      pushSnapshot();
       const existingIdx = editorState.keySpots.findIndex(
         (s) => Math.abs(s.x - x) <= 1 && Math.abs(s.y - y) <= 1
       );
-      if (existingIdx >= 0) {
+      const existing = editorState.keySpots[existingIdx];
+      if (existing && editorState.modes.some((m) => m.spot === existing.name)) {
+        statusNotice = `${existing.name} is the spot to hold. Give the hold objective another spot first.`;
+      } else if (existing) {
+        pushSnapshot();
         editorState.keySpots.splice(existingIdx, 1);
         markStudioEdited(editorState);
-      } else if (editorState.keySpots.length < 12) {
-        const letter = String.fromCharCode(65 + editorState.keySpots.length);
-        editorState.keySpots.push({ name: `Point ${letter}`, x, y });
+      } else if (editorState.keySpots.length < MAX_KEY_SPOTS) {
+        pushSnapshot();
+        const taken = new Set(editorState.keySpots.map((s) => s.name.toLowerCase()));
+        let n = 0;
+        while (taken.has(`point ${String.fromCharCode(97 + n)}`)) n++;
+        editorState.keySpots.push({ name: `Point ${String.fromCharCode(65 + n)}`, x, y });
         markStudioEdited(editorState);
       }
       refreshPreview();
@@ -714,6 +828,7 @@
     dragStartCell = null;
     draggingWaypointIdx = null;
     draggingTankIdx = null;
+    saveArena();
   }
 
   function refreshPreview() {
@@ -889,22 +1004,30 @@
       ctx.strokeRect(rx, ry, rw, rh);
     }
 
-    // 5b. Hold Objective Ring (around target key spot)
+    // 5b. Hold Objective (the square round its key spot; red where it reaches an entry zone)
     const holdMode = getHoldObjective(editorState);
     if (holdMode) {
       const holdSpot = editorState.keySpots.find((s) => s.name === holdMode.spot);
       if (holdSpot) {
-        const hx = (holdSpot.x + 0.5) * cellW;
-        const hy = ch - (holdSpot.y + 0.5) * cellH;
-        const hr = Math.max(1, holdMode.radius_cells) * cellW;
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
-        ctx.strokeStyle = '#facc15';
+        const r = Math.max(1, holdMode.radius_cells);
+        const x0 = Math.max(0, holdSpot.x - r);
+        const x1 = Math.min(w - 1, holdSpot.x + r);
+        const y0 = Math.max(0, holdSpot.y - r);
+        const y1 = Math.min(h - 1, holdSpot.y + r);
+        const overlaps =
+          holdSquareOverlapsEntryZone(holdSpot.x, holdSpot.y, r, w, h, editorState.entryZones) !== null;
+        ctx.fillStyle = overlaps ? 'rgba(239, 68, 68, 0.22)' : 'rgba(250, 204, 21, 0.14)';
+        ctx.strokeStyle = overlaps ? '#f87171' : '#facc15';
         ctx.lineWidth = 2 / canvasZoom;
+        const box = [
+          x0 * cellW,
+          ch - (y1 + 1) * cellH,
+          (x1 - x0 + 1) * cellW,
+          (y1 - y0 + 1) * cellH
+        ] as const;
+        ctx.fillRect(...box);
         ctx.setLineDash([5 / canvasZoom, 3 / canvasZoom]);
-        ctx.beginPath();
-        ctx.arc(hx, hy, hr, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        ctx.strokeRect(...box);
         ctx.setLineDash([]);
       }
     }
@@ -928,6 +1051,25 @@
       }
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Each side's shortest way by road to the first objective.
+      for (const [ids, color] of [
+        [roads?.redPathNodeIds ?? [], '#f87171'],
+        [roads?.bluePathNodeIds ?? [], '#60a5fa']
+      ] as const) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.6 / canvasZoom;
+        ctx.beginPath();
+        ids.forEach((id, i) => {
+          const n = nodeById.get(id);
+          if (!n) return;
+          const nx = (n.x + 0.5) * cellW;
+          const ny = ch - (n.y + 0.5) * cellH;
+          if (i === 0) ctx.moveTo(nx, ny);
+          else ctx.lineTo(nx, ny);
+        });
+        ctx.stroke();
+      }
 
       editorState.waypoints.nodes.forEach((n, idx) => {
         const nx = (n.x + 0.5) * cellW;
@@ -1141,6 +1283,7 @@
     void selectedTankIdx;
     void selectedRoomIdx;
     void isDragging;
+    void roads;
     untrack(() => draw2DGridCanvas());
   });
 
@@ -1160,6 +1303,8 @@
   });
 
   function handleExportDraftJson() {
+    // The arena came from its file, so the draft is not what its generator or extractor wrote.
+    if (fileOpen) markStudioEdited(editorState);
     const payload = exportGroundDraftJson(editorState);
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1220,11 +1365,12 @@
   <!-- Top Toolbar -->
   <header class="studio-header">
     <div class="studio-brand">
-      <span class="studio-badge">GROUND.DRAFT.V1</span>
+      <span class="studio-badge">{fileOpen ? 'ARENA FILE' : 'GROUND.DRAFT.V1'}</span>
       <input
         class="studio-title-input"
         type="text"
         bind:value={editorState.label}
+        oninput={saveArena}
         aria-label="Arena label"
       />
       <input
@@ -1232,83 +1378,105 @@
         type="text"
         bind:value={editorState.id}
         aria-label="Arena ID"
-        title="Arena ID"
+        title={fileOpen ? 'The id is part of the file and cannot be changed here' : 'Arena ID'}
+        readonly={fileOpen}
       />
     </div>
 
     <div class="studio-controls">
-      <label class="ctrl-item">
-        <span>Biome</span>
-        <select
-          value={editorState.biome}
-          onchange={(e) => handleBiomeChange((e.currentTarget as HTMLSelectElement).value as BiomeName)}
+      {#if fileOpen}
+        <button
+          type="button"
+          class="btn"
+          disabled={!groundHere}
+          onclick={handleExportDraftJson}
+          title="The ground of this arena and the arena on it, as one draft"
         >
-          {#each BIOME_OPTIONS as b (b)}
-            <option value={b}>{b.toUpperCase()}</option>
-          {/each}
-        </select>
-      </label>
+          Export Draft
+        </button>
+      {:else}
+        <label class="ctrl-item">
+          <span>Biome</span>
+          <select
+            value={editorState.biome}
+            onchange={(e) => handleBiomeChange((e.currentTarget as HTMLSelectElement).value as BiomeName)}
+          >
+            {#each BIOME_OPTIONS as b (b)}
+              <option value={b}>{b.toUpperCase()}</option>
+            {/each}
+          </select>
+        </label>
 
-      <label class="ctrl-item">
-        <span>Grid</span>
-        <select
-          aria-label="Grid size"
-          value={gridSize}
-          onchange={(e) =>
-            handleNewMap(
-              Number((e.currentTarget as HTMLSelectElement).value) as 64 | 128 | 256 | 512,
-              editorState.biome
-            )}
+        <label class="ctrl-item">
+          <span>Grid</span>
+          <select
+            aria-label="Grid size"
+            value={gridSize}
+            onchange={(e) =>
+              handleNewMap(
+                Number((e.currentTarget as HTMLSelectElement).value) as 64 | 128 | 256 | 512,
+                editorState.biome
+              )}
+          >
+            <option value={64}>64×64 (640m)</option>
+            <option value={128}>128×128 (1.28km)</option>
+            <option value={256}>256×256 (2.56km)</option>
+            <option value={512}>512×512 (5.12km)</option>
+          </select>
+        </label>
+
+        <label class="ctrl-item">
+          <span>Server Arena</span>
+          <select
+            aria-label="Server arena draft"
+            bind:value={serverDraftId}
+            onchange={() => {
+              editorState.id = serverDraftId;
+            }}
+          >
+            {#each SHIPPED_ARENA_IDS as arena (arena.id)}
+              <option value={arena.id}>{arena.label}</option>
+            {/each}
+          </select>
+        </label>
+
+        <button type="button" class="btn" disabled={!canUndo} onclick={handleUndo} title="Undo">
+          Undo
+        </button>
+        <button type="button" class="btn" disabled={!canRedo} onclick={handleRedo} title="Redo">
+          Redo
+        </button>
+
+        <button type="button" class="btn" onclick={handleLoadServerDraft} title="Load draft from server">
+          Load Server Draft
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          onclick={() => handleStageToServer(true)}
+          title="Sign, stage, and apply this draft to the live server (@ground/stage/apply)"
         >
-          <option value={64}>64×64 (640m)</option>
-          <option value={128}>128×128 (1.28km)</option>
-          <option value={256}>256×256 (2.56km)</option>
-          <option value={512}>512×512 (5.12km)</option>
-        </select>
-      </label>
+          Stage to Server
+        </button>
 
-      <label class="ctrl-item">
-        <span>Server Arena</span>
-        <select
-          aria-label="Server arena draft"
-          bind:value={serverDraftId}
-          onchange={() => {
-            editorState.id = serverDraftId;
-          }}
-        >
-          {#each SHIPPED_ARENA_IDS as arena (arena.id)}
-            <option value={arena.id}>{arena.label}</option>
-          {/each}
-        </select>
-      </label>
-
-      <button type="button" class="btn" disabled={!canUndo} onclick={handleUndo} title="Undo">
-        Undo
-      </button>
-      <button type="button" class="btn" disabled={!canRedo} onclick={handleRedo} title="Redo">
-        Redo
-      </button>
-
-      <button type="button" class="btn" onclick={handleLoadServerDraft} title="Load draft from server">
-        Load Server Draft
-      </button>
-      <button
-        type="button"
-        class="btn btn-primary"
-        onclick={() => handleStageToServer(true)}
-        title="Sign, stage, and apply this draft to the live server (@ground/stage/apply)"
-      >
-        Stage to Server
-      </button>
-
-      <button type="button" class="btn" onclick={handleExportDraftJson}>
-        Export Draft
-      </button>
-      <label class="btn file-btn">
-        Import Draft
-        <input type="file" accept=".json" onchange={handleImportDraftJson} hidden />
-      </label>
+        <button type="button" class="btn" onclick={handleExportDraftJson}>
+          Export Draft
+        </button>
+        <label class="btn file-btn">
+          Import Draft
+          <input type="file" accept=".json" onchange={handleImportDraftJson} hidden />
+        </label>
+      {/if}
     </div>
+    {#if groundNote || builtFromDraft}
+      <p class="file-note" role="status" data-testid="arena-file-note">
+        {groundNote}
+        {#if builtFromDraft}
+          The repository builds this file from <code>ground/{editorState.id}.draft.json</code>, so a pull
+          request needs that draft with the same edit: Export Draft writes it.
+        {/if}
+      </p>
+    {/if}
   </header>
 
   <div class="studio-body">
@@ -1317,226 +1485,145 @@
       <section class="dock-section">
         <h3>Tools</h3>
         <div class="tool-grid">
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'paint'}
-            onclick={() => (activeTool = 'paint')}
-          >
-            Paint
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'line'}
-            onclick={() => (activeTool = 'line')}
-          >
-            Line
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'fill'}
-            onclick={() => (activeTool = 'fill')}
-          >
-            Fill
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'sculpt'}
-            onclick={() => (activeTool = 'sculpt')}
-          >
-            Sculpt
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'spot'}
-            onclick={() => (activeTool = 'spot')}
-          >
-            Key Spot
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'room'}
-            onclick={() => (activeTool = 'room')}
-            title="Drag a rectangle on the canvas to stamp a MUSH Room or Base Hangar"
-          >
-            Hangar / Room
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'waypoint'}
-            onclick={() => (activeTool = 'waypoint')}
-          >
-            Waypoints
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'tanks'}
-            onclick={() => (activeTool = 'tanks')}
-          >
-            Tanks
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'camera_pin'}
-            onclick={() => (activeTool = 'camera_pin')}
-          >
-            3D Pin
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'pan'}
-            onclick={() => (activeTool = 'pan')}
-          >
-            Pan
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'zone_red'}
-            onclick={() => (activeTool = 'zone_red')}
-          >
-            Red Zone
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            class:active={activeTool === 'zone_blue'}
-            onclick={() => (activeTool = 'zone_blue')}
-          >
-            Blue Zone
-          </button>
+          {#each TOOLS.filter((tool) => !fileOpen || !tool.ground) as tool (tool.id)}
+            <button
+              type="button"
+              class="tool-btn"
+              class:active={activeTool === tool.id}
+              title={tool.title}
+              onclick={() => (activeTool = tool.id)}
+            >
+              {tool.label}
+            </button>
+          {/each}
         </div>
       </section>
 
-      <section class="dock-section" data-testid="procedural-generator-panel">
-        <h3>Procedural Generator</h3>
-        <div class="brush-row">
-          <span>Biome Preset</span>
-          <select aria-label="Generator preset" bind:value={selectedPreset}>
-            {#each GENERATOR_PRESETS as preset (preset.id)}
-              <option value={preset.id}>{preset.label}</option>
-            {/each}
-          </select>
-        </div>
-        <div class="seed-row">
-          <label class="seed-label">
-            <span>Seed</span>
-            <input
-              type="number"
-              aria-label="Generator seed"
-              bind:value={presetSeed}
-              disabled={selectedPreset === 'proving_ground'}
-            />
-          </label>
-          <button
-            type="button"
-            class="btn"
-            onclick={handleRandomizeSeed}
-            title="Pick a random seed and generate"
-          >
-            Randomize
-          </button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            onclick={handleGeneratePreset}
-            title="Generate 256×256 preset map"
-          >
-            Generate Preset
-          </button>
-        </div>
-      </section>
-
-      <section class="dock-section">
-        <h3>Brush Settings</h3>
-        <div class="brush-row">
-          <span>Shape</span>
-          <div class="pill-group">
-            <button
-              type="button"
-              class="pill"
-              class:active={brushShape === 'circle'}
-              onclick={() => (brushShape = 'circle')}
-            >
-              Circle
-            </button>
-            <button
-              type="button"
-              class="pill"
-              class:active={brushShape === 'square'}
-              onclick={() => (brushShape = 'square')}
-            >
-              Square
-            </button>
-          </div>
-        </div>
-        <label class="slider-row">
-          <span>Radius: {brushRadius} cells</span>
-          <input type="range" min="0" max="16" step="1" bind:value={brushRadius} />
-        </label>
-
-        {#if activeTool === 'room'}
+      {#if !fileOpen}
+        <section class="dock-section" data-testid="procedural-generator-panel">
+          <h3>Procedural Generator</h3>
           <div class="brush-row">
-            <span>Stamp Role</span>
-            <select aria-label="Stamp room role" bind:value={roomToolRole}>
-              <option value="hangar">Hangar Bay (Sheltered Dock + Base Link)</option>
-              <option value="pad">Landing Pad (Outdoor Dock)</option>
-              <option value="building">Building (Sheltered Room)</option>
-              <option value="bunker">Bunker (Fortified Room)</option>
+            <span>Biome Preset</span>
+            <select aria-label="Generator preset" bind:value={selectedPreset}>
+              {#each GENERATOR_PRESETS as preset (preset.id)}
+                <option value={preset.id}>{preset.label}</option>
+              {/each}
             </select>
           </div>
-          <div class="brush-row">
-            <span>Entrance Side</span>
-            <select aria-label="Stamp room entrance side" bind:value={roomToolSide}>
-              <option value="south">South (Y0)</option>
-              <option value="north">North (Y1)</option>
-              <option value="east">East (X1)</option>
-              <option value="west">West (X0)</option>
-            </select>
-          </div>
-        {/if}
-
-        {#if activeTool === 'sculpt'}
-          <div class="brush-row">
-            <span>Mode</span>
-            <select bind:value={sculptMode}>
-              <option value="raise">Raise (+)</option>
-              <option value="lower">Lower (-)</option>
-              <option value="smooth">Smooth</option>
-              <option value="flatten">Flatten to Target</option>
-            </select>
-          </div>
-          <label class="slider-row">
-            <span>Step: {(brushStrengthCm / 100).toFixed(1)} m</span>
-            <input type="range" min="25" max="1000" step="25" bind:value={brushStrengthCm} />
-          </label>
-          {#if sculptMode === 'flatten'}
-            <label class="slider-row">
-              <span>Target: {(brushTargetElevCm / 100).toFixed(1)} m</span>
+          <div class="seed-row">
+            <label class="seed-label">
+              <span>Seed</span>
               <input
-                type="range"
-                min={DEFAULT_SLIDER_MIN_ELEV_CM}
-                max={DEFAULT_SLIDER_MAX_ELEV_CM}
-                step="100"
-                bind:value={brushTargetElevCm}
+                type="number"
+                aria-label="Generator seed"
+                bind:value={presetSeed}
+                disabled={selectedPreset === 'proving_ground'}
               />
             </label>
-          {/if}
-          <label class="check-row">
-            <input type="checkbox" bind:checked={relaxToPassable} />
-            <span>Relax stroke to passable (≤45%)</span>
-          </label>
-        {/if}
+            <button
+              type="button"
+              class="btn"
+              onclick={handleRandomizeSeed}
+              title="Pick a random seed and generate"
+            >
+              Randomize
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick={handleGeneratePreset}
+              title="Generate 256×256 preset map"
+            >
+              Generate Preset
+            </button>
+          </div>
+        </section>
 
+        <section class="dock-section">
+          <h3>Brush Settings</h3>
+          <div class="brush-row">
+            <span>Shape</span>
+            <div class="pill-group">
+              <button
+                type="button"
+                class="pill"
+                class:active={brushShape === 'circle'}
+                onclick={() => (brushShape = 'circle')}
+              >
+                Circle
+              </button>
+              <button
+                type="button"
+                class="pill"
+                class:active={brushShape === 'square'}
+                onclick={() => (brushShape = 'square')}
+              >
+                Square
+              </button>
+            </div>
+          </div>
+          <label class="slider-row">
+            <span>Radius: {brushRadius} cells</span>
+            <input type="range" min="0" max="16" step="1" bind:value={brushRadius} />
+          </label>
+
+          {#if activeTool === 'room'}
+            <div class="brush-row">
+              <span>Stamp Role</span>
+              <select aria-label="Stamp room role" bind:value={roomToolRole}>
+                <option value="hangar">Hangar Bay (Sheltered Dock + Base Link)</option>
+                <option value="pad">Landing Pad (Outdoor Dock)</option>
+                <option value="building">Building (Sheltered Room)</option>
+                <option value="bunker">Bunker (Fortified Room)</option>
+              </select>
+            </div>
+            <div class="brush-row">
+              <span>Entrance Side</span>
+              <select aria-label="Stamp room entrance side" bind:value={roomToolSide}>
+                <option value="south">South (Y0)</option>
+                <option value="north">North (Y1)</option>
+                <option value="east">East (X1)</option>
+                <option value="west">West (X0)</option>
+              </select>
+            </div>
+          {/if}
+
+          {#if activeTool === 'sculpt'}
+            <div class="brush-row">
+              <span>Mode</span>
+              <select bind:value={sculptMode}>
+                <option value="raise">Raise (+)</option>
+                <option value="lower">Lower (-)</option>
+                <option value="smooth">Smooth</option>
+                <option value="flatten">Flatten to Target</option>
+              </select>
+            </div>
+            <label class="slider-row">
+              <span>Step: {(brushStrengthCm / 100).toFixed(1)} m</span>
+              <input type="range" min="25" max="1000" step="25" bind:value={brushStrengthCm} />
+            </label>
+            {#if sculptMode === 'flatten'}
+              <label class="slider-row">
+                <span>Target: {(brushTargetElevCm / 100).toFixed(1)} m</span>
+                <input
+                  type="range"
+                  min={DEFAULT_SLIDER_MIN_ELEV_CM}
+                  max={DEFAULT_SLIDER_MAX_ELEV_CM}
+                  step="100"
+                  bind:value={brushTargetElevCm}
+                />
+              </label>
+            {/if}
+            <label class="check-row">
+              <input type="checkbox" bind:checked={relaxToPassable} />
+              <span>Relax stroke to passable (≤45%)</span>
+            </label>
+          {/if}
+        </section>
+      {/if}
+
+      <section class="dock-section">
+        <h3>Canvas Overlays & Repair</h3>
         <label class="check-row">
           <input type="checkbox" bind:checked={showContours} />
           <span>Show 5m Contour Lines</span>
@@ -1545,10 +1632,6 @@
           <input type="checkbox" bind:checked={showGridLines} />
           <span>Show Sector Grid</span>
         </label>
-      </section>
-
-      <section class="dock-section">
-        <h3>Canvas Overlays & Repair</h3>
         <div class="brush-row">
           <span>Overlay</span>
           <select bind:value={overlayMode}>
@@ -1574,25 +1657,28 @@
         {/if}
 
         <div class="repair-btn-row">
+          {#if !fileOpen}
+            <button
+              type="button"
+              class="btn"
+              onclick={handleRelaxSlopes}
+              title="Pull steep orthogonal edges down to ≤45% (roads ≤20%)"
+            >
+              Relax Slopes
+            </button>
+            <button
+              type="button"
+              class="btn"
+              onclick={handleDespeckle}
+              title="Replace non-built class islands under 3 cells with their majority neighbour"
+            >
+              Despeckle
+            </button>
+          {/if}
           <button
             type="button"
             class="btn"
-            onclick={handleRelaxSlopes}
-            title="Pull steep orthogonal edges down to ≤45% (roads ≤20%)"
-          >
-            Relax Slopes
-          </button>
-          <button
-            type="button"
-            class="btn"
-            onclick={handleDespeckle}
-            title="Replace non-built class islands under 3 cells with their majority neighbour"
-          >
-            Despeckle
-          </button>
-          <button
-            type="button"
-            class="btn"
+            disabled={fileOpen && !groundHere}
             onclick={handleAutoRoute}
             title="Synthesize patrol waypoints over the tracked cost grid"
           >
@@ -1604,27 +1690,29 @@
         {/if}
       </section>
 
-      <section class="dock-section swatch-section">
-        <h3>Terrain Palette</h3>
-        <div class="swatch-list">
-          {#each TERRAIN_PALETTE as swatch (swatch.code)}
-            <button
-              type="button"
-              class="swatch-item"
-              class:active={selectedClass === swatch.code}
-              onclick={() => {
-                selectedClass = swatch.code;
-                if (activeTool !== 'paint' && activeTool !== 'line' && activeTool !== 'fill') {
-                  activeTool = 'paint';
-                }
-              }}
-            >
-              <span class="swatch-color" style:background={swatch.color}>{swatch.glyph}</span>
-              <span class="swatch-label">{swatch.label}</span>
-            </button>
-          {/each}
-        </div>
-      </section>
+      {#if !fileOpen}
+        <section class="dock-section swatch-section">
+          <h3>Terrain Palette</h3>
+          <div class="swatch-list">
+            {#each TERRAIN_PALETTE as swatch (swatch.code)}
+              <button
+                type="button"
+                class="swatch-item"
+                class:active={selectedClass === swatch.code}
+                onclick={() => {
+                  selectedClass = swatch.code;
+                  if (activeTool !== 'paint' && activeTool !== 'line' && activeTool !== 'fill') {
+                    activeTool = 'paint';
+                  }
+                }}
+              >
+                <span class="swatch-color" style:background={swatch.color}>{swatch.glyph}</span>
+                <span class="swatch-label">{swatch.label}</span>
+              </button>
+            {/each}
+          </div>
+        </section>
+      {/if}
     </aside>
 
     <!-- Center: Interactive 2D Grid & Elevation Canvas -->
@@ -1684,7 +1772,7 @@
           <span>Class: {swatch?.label ?? 'Ground'}</span>
           <span>Elev: {(elev / 100).toFixed(2)} m</span>
         {:else}
-          <span>Drag on canvas to paint or sculpt; wheel to zoom ({canvasZoom}x); Alt-drag or Pan tool to pan.</span>
+          <span>Drag on canvas to {fileOpen ? 'use the tool' : 'paint or sculpt'}; wheel to zoom ({canvasZoom}x); Alt-drag or Pan tool to pan.</span>
         {/if}
         {#if statusNotice}
           <span class="status-notice">{statusNotice}</span>
@@ -1779,485 +1867,338 @@
         {/if}
       </div>
 
-      <section class="dock-section check-report-panel" data-testid="ground-check-report">
-        <div class="report-title-row">
-          <h3>§5 Check Report</h3>
-          <span class="verdict-badge" class:pass={checkReport.passed} class:fail={!checkReport.passed}>
-            {checkReport.passed ? 'PASS' : 'FAIL'}
-          </span>
-        </div>
-        <div class="report-grid">
-          <span>Wire Size</span>
-          <span class:bad={checkReport.map_bytes > checkReport.map_max_bytes}>
-            {(checkReport.map_bytes / 1024).toFixed(1)} / {(checkReport.map_max_bytes / 1024).toFixed(0)} KiB
-          </span>
-          <span>Tracked / Legged</span>
-          <span class:bad={checkReport.tracked_passable_pct < 90 || checkReport.legged_passable_pct < 95}>
-            {checkReport.tracked_passable_pct}% / {checkReport.legged_passable_pct}%
-          </span>
-          <span>Wheeled Reach</span>
-          <span class:bad={!checkReport.key_spots_wheeled_reachable || !checkReport.rooms_wheeled_reachable}>
-            {checkReport.wheeled_passable_pct}% (Spots: {checkReport.key_spots_wheeled_reachable ? 'OK' : 'FAIL'}, Rooms: {checkReport.rooms_wheeled_reachable ? 'OK' : 'FAIL'})
-          </span>
-          <span>Zones Mutual</span>
-          <span class:bad={!checkReport.zones_reachable_tracked || !checkReport.zones_reachable_legged}>
-            T:{checkReport.zones_reachable_tracked ? 'Y' : 'N'} W:{checkReport.zones_reachable_wheeled ? 'Y' : 'N'} L:{checkReport.zones_reachable_legged ? 'Y' : 'N'}
-          </span>
-          <span>Max / Road Grade</span>
-          <span class:bad={checkReport.max_road_grade_pct > 20}>
-            {checkReport.max_grade_pct}% / {checkReport.max_road_grade_pct}% (≤20%)
-          </span>
-          <span>Muster Step</span>
-          <span>{checkReport.max_entry_zone_step_cm} cm</span>
-          <span>Waypoints</span>
-          <span class:bad={!checkReport.waypoints_reachable}>
-            {editorState.waypoints.nodes.length} nodes / {editorState.waypoints.edges.length} edges
-          </span>
-        </div>
-        {#if checkReport.failures.length > 0}
-          <ul class="failure-list">
-            {#each checkReport.failures as fail (fail)}
-              <li>{fail}</li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
-
-      <section class="dock-section" data-testid="hold-objective-panel">
-        <div class="report-title-row">
-          <h3>Hold Objective</h3>
-          <label class="check-row">
-            <input
-              type="checkbox"
-              aria-label="Enable Hold Objective"
-              checked={activeHoldMode !== null}
-              onchange={(e) =>
-                handleHoldObjectiveToggle((e.currentTarget as HTMLInputElement).checked)}
-            />
-            <span>Enabled</span>
-          </label>
-        </div>
-        {#if activeHoldMode}
-          <div class="brush-row">
-            <span>Target Key Spot</span>
-            <select
-              aria-label="Hold objective spot"
-              value={activeHoldMode.spot}
-              onchange={(e) =>
-                handleHoldObjectiveUpdate({
-                  spot: (e.currentTarget as HTMLSelectElement).value
-                })}
-            >
-              {#each editorState.keySpots as spot (spot.name)}
-                <option value={spot.name}>{spot.name} ({spot.x},{spot.y})</option>
+      {#if !fileOpen || groundHere}
+        <section class="dock-section check-report-panel" data-testid="ground-check-report">
+          <div class="report-title-row">
+            <h3>§5 Check Report</h3>
+            <span class="verdict-badge" class:pass={checkReport.passed} class:fail={!checkReport.passed}>
+              {checkReport.passed ? 'PASS' : 'FAIL'}
+            </span>
+          </div>
+          <div class="report-grid">
+            <span>Wire Size</span>
+            <span class:bad={checkReport.map_bytes > checkReport.map_max_bytes}>
+              {(checkReport.map_bytes / 1024).toFixed(1)} / {(checkReport.map_max_bytes / 1024).toFixed(0)} KiB
+            </span>
+            <span>Tracked / Legged</span>
+            <span class:bad={checkReport.tracked_passable_pct < 90 || checkReport.legged_passable_pct < 95}>
+              {checkReport.tracked_passable_pct}% / {checkReport.legged_passable_pct}%
+            </span>
+            <span>Wheeled Reach</span>
+            <span class:bad={!checkReport.key_spots_wheeled_reachable || !checkReport.rooms_wheeled_reachable}>
+              {checkReport.wheeled_passable_pct}% (Spots: {checkReport.key_spots_wheeled_reachable ? 'OK' : 'FAIL'}, Rooms: {checkReport.rooms_wheeled_reachable ? 'OK' : 'FAIL'})
+            </span>
+            <span>Zones Mutual</span>
+            <span class:bad={!checkReport.zones_reachable_tracked || !checkReport.zones_reachable_legged}>
+              T:{checkReport.zones_reachable_tracked ? 'Y' : 'N'} W:{checkReport.zones_reachable_wheeled ? 'Y' : 'N'} L:{checkReport.zones_reachable_legged ? 'Y' : 'N'}
+            </span>
+            <span>Max / Road Grade</span>
+            <span class:bad={checkReport.max_road_grade_pct > 20}>
+              {checkReport.max_grade_pct}% / {checkReport.max_road_grade_pct}% (≤20%)
+            </span>
+            <span>Muster Step</span>
+            <span>{checkReport.max_entry_zone_step_cm} cm</span>
+            <span>Waypoints</span>
+            <span class:bad={!checkReport.waypoints_reachable}>
+              {editorState.waypoints.nodes.length} nodes / {editorState.waypoints.edges.length} edges
+            </span>
+          </div>
+          {#if checkReport.failures.length > 0}
+            <ul class="failure-list">
+              {#each checkReport.failures as fail (fail)}
+                <li>{fail}</li>
               {/each}
-            </select>
-          </div>
-          <label class="slider-row">
-            <span>Radius: {activeHoldMode.radius_cells} cells ({activeHoldMode.radius_cells * 10}m)</span>
-            <input
-              type="range"
-              aria-label="Hold objective radius"
-              min="1"
-              max="32"
-              step="1"
-              value={activeHoldMode.radius_cells}
-              oninput={(e) =>
-                handleHoldObjectiveUpdate({
-                  radius_cells: Number((e.currentTarget as HTMLInputElement).value)
-                })}
-            />
-          </label>
-          <label class="slider-row">
-            <span>Hold Duration: {Math.round(activeHoldMode.hold_ms / 1000)}s</span>
-            <input
-              type="range"
-              aria-label="Hold objective duration"
-              min="10"
-              max="600"
-              step="10"
-              value={Math.round(activeHoldMode.hold_ms / 1000)}
-              oninput={(e) =>
-                handleHoldObjectiveUpdate({
-                  hold_ms: Number((e.currentTarget as HTMLInputElement).value) * 1000
-                })}
-            />
-          </label>
-        {/if}
-      </section>
+            </ul>
+          {/if}
+        </section>
 
-      <section class="dock-section" data-testid="tank-roster-panel">
-        <div class="report-title-row">
-          <h3>Tank Roster ({editorState.tanks.length})</h3>
-          <button
-            type="button"
-            class="btn"
-            onclick={handleAutoMusterTanks}
-            title="Re-muster all 12 tanks onto passable cells inside Red & Blue entry zones"
-          >
-            Auto-Muster Tanks
-          </button>
-        </div>
-        <div class="tank-grid">
-          {#each editorState.tanks as tank, idx (tank.id)}
-            {@const slotNum = tank.id.split('_')[1] ?? String((idx % 6) + 1)}
+      {/if}
+
+      <ArenaPanel
+        doc={arenaFile}
+        {catalog}
+        {stagedFiles}
+        onChange={editArena}
+        selectedSpawn={activeTool === 'tanks' ? selectedTankIdx : -1}
+        onSelectSpawn={(idx) => {
+          selectedTankIdx = idx;
+          activeTool = 'tanks';
+        }}
+        onMuster={handleAutoMusterTanks}
+        onLook={lookFrom}
+      />
+
+      {#if !fileOpen}
+        <section class="dock-section" data-testid="mush-rooms-panel">
+          <div class="report-title-row">
+            <h3>MUSH Rooms & Hangars ({editorState.rooms.length})</h3>
             <button
               type="button"
-              class="tank-chip"
-              class:red={tank.team === 'red'}
-              class:blue={tank.team === 'blue'}
-              class:active={selectedTankIdx === idx}
-              onclick={() => {
-                selectedTankIdx = idx;
-                activeTool = 'tanks';
-              }}
-              title={`${tank.name} at (${tank.x}, ${tank.y})`}
+              class="btn"
+              onclick={handleStampQuickBaseHangar}
+              title="Stamp a Red Base Hangar bay linked to Malapert Exchange Freight Apron"
             >
-              <span>{tank.team === 'red' ? 'R' : 'B'}{slotNum}</span>
-              <small>{tank.x},{tank.y}</small>
-            </button>
-          {/each}
-        </div>
-        {#if editorState.tanks[selectedTankIdx]}
-          {@const selTank = editorState.tanks[selectedTankIdx]!}
-          {@const hdgDeg = Math.round(selTank.heading_mdeg / 1000)}
-          <div class="tank-detail-bar">
-            <span>{selTank.name} ({selTank.x},{selTank.y})</span>
-            <label>
-              <span>Hdg {hdgDeg}°</span>
-              <input
-                type="range"
-                aria-label="Selected tank heading"
-                min="0"
-                max="359"
-                step="5"
-                value={hdgDeg}
-                oninput={(e) =>
-                  handleTankHeadingChange(
-                    selectedTankIdx,
-                    Number((e.currentTarget as HTMLInputElement).value)
-                  )}
-              />
-            </label>
-            <button
-              type="button"
-              class="spot-Jump"
-              onclick={() => {
-                previewPin = {
-                  x: selTank.x,
-                  y: selTank.y,
-                  headingDeg: Math.round(selTank.heading_mdeg / 1000)
-                };
-                refreshPreview();
-              }}
-              title="Jump 3D camera pin to this tank"
-            >
-              Cam
+              + Base Hangar
             </button>
           </div>
-        {/if}
-      </section>
-
-      <section class="dock-section" data-testid="mush-rooms-panel">
-        <div class="report-title-row">
-          <h3>MUSH Rooms & Hangars ({editorState.rooms.length})</h3>
-          <button
-            type="button"
-            class="btn"
-            onclick={handleStampQuickBaseHangar}
-            title="Stamp a Red Base Hangar bay linked to Malapert Exchange Freight Apron"
-          >
-            + Base Hangar
-          </button>
-        </div>
-        {#if editorState.rooms.length > 0}
-          <div class="room-chip-list">
-            {#each editorState.rooms as rm, idx (rm.id)}
-              <button
-                type="button"
-                class="room-chip"
-                class:dock={rm.role === 'hangar' || rm.role === 'pad'}
-                class:active={selectedRoomIdx === idx}
-                onclick={() => {
-                  selectedRoomIdx = idx;
-                  activeTool = 'room';
-                }}
-                title={`${rm.name} (${rm.id}) [${rm.x0},${rm.y0}..${rm.x1},${rm.y1}]`}
-              >
-                <span>[{rm.role.toUpperCase()}] {rm.name}</span>
-                <small>door ({rm.door[0]},{rm.door[1]})</small>
-              </button>
-            {/each}
-          </div>
-          {#if editorState.rooms[selectedRoomIdx]}
-            {@const selRoom = editorState.rooms[selectedRoomIdx]!}
-            {@const selSide = inferEntranceSide(selRoom)}
-            <div class="room-inspector">
-              <div class="room-row-2col">
-                <label class="brush-row">
-                  <span>Room Name</span>
-                  <input
-                    type="text"
-                    aria-label="Room name"
-                    value={selRoom.name}
-                    oninput={(e) =>
-                      handleUpdateSelectedRoom({
-                        name: (e.currentTarget as HTMLInputElement).value
-                      })}
-                  />
-                </label>
-                <label class="brush-row">
-                  <span>Room ID (`room.&lt;id&gt;`)</span>
-                  <input
-                    type="text"
-                    aria-label="Room ID"
-                    value={selRoom.id}
-                    onchange={(e) =>
-                      handleUpdateSelectedRoom({
-                        id: (e.currentTarget as HTMLInputElement).value
-                      })}
-                  />
-                </label>
-              </div>
-              <div class="room-row-2col">
-                <label class="brush-row">
-                  <span>Role</span>
-                  <select
-                    aria-label="Room role"
-                    value={selRoom.role}
-                    onchange={(e) =>
-                      handleUpdateSelectedRoom({
-                        role: (e.currentTarget as HTMLSelectElement).value as EditorRoomRole,
-                        restamp: true
-                      })}
-                  >
-                    <option value="hangar">Hangar Bay (Dock)</option>
-                    <option value="pad">Landing Pad (Dock)</option>
-                    <option value="building">Building (Indoor)</option>
-                    <option value="bunker">Bunker (Fortified)</option>
-                  </select>
-                </label>
-                <label class="brush-row">
-                  <span>Entrance Side</span>
-                  <select
-                    aria-label="Room entrance side"
-                    value={selSide}
-                    onchange={(e) =>
-                      handleUpdateSelectedRoom({
-                        side: (e.currentTarget as HTMLSelectElement).value as EditorEntranceSide,
-                        restamp: true
-                      })}
-                  >
-                    <option value="south">South ({selRoom.door[0]},{selRoom.y0})</option>
-                    <option value="north">North ({selRoom.door[0]},{selRoom.y1})</option>
-                    <option value="east">East ({selRoom.x1},{selRoom.door[1]})</option>
-                    <option value="west">West ({selRoom.x0},{selRoom.door[1]})</option>
-                  </select>
-                </label>
-              </div>
-              <label class="brush-row">
-                <span>Short Description</span>
-                <input
-                  type="text"
-                  aria-label="Room short description"
-                  placeholder="One-line MUSH room glance description..."
-                  value={selRoom.short_desc ?? ''}
-                  oninput={(e) =>
-                    handleUpdateSelectedRoom({
-                      short_desc: (e.currentTarget as HTMLInputElement).value
-                    })}
-                />
-              </label>
-
-              <div class="room-link-box">
-                <div class="report-title-row">
-                  <span>Base / Neighborhood Room Link (`exit.{selRoom.id}_link`)</span>
-                </div>
-                <label class="brush-row">
-                  <span>Quick-Pick Base Room Preset</span>
-                  <select
-                    aria-label="Quick-pick base room preset"
-                    value=""
-                    onchange={(e) => {
-                      const val = (e.currentTarget as HTMLSelectElement).value;
-                      if (val !== '') {
-                        handleApplyBasePreset(Number(val));
-                        (e.currentTarget as HTMLSelectElement).value = '';
-                      }
-                    }}
-                  >
-                    <option value="">— Select Base / Neighborhood Room —</option>
-                    {#each BASE_ROOM_PRESETS as preset, pIdx (preset.label)}
-                      <option value={pIdx}>{preset.label} ({preset.pack}:{preset.room})</option>
-                    {/each}
-                  </select>
-                </label>
+          {#if editorState.rooms.length > 0}
+            <div class="room-chip-list">
+              {#each editorState.rooms as rm, idx (rm.id)}
+                <button
+                  type="button"
+                  class="room-chip"
+                  class:dock={rm.role === 'hangar' || rm.role === 'pad'}
+                  class:active={selectedRoomIdx === idx}
+                  onclick={() => {
+                    selectedRoomIdx = idx;
+                    activeTool = 'room';
+                  }}
+                  title={`${rm.name} (${rm.id}) [${rm.x0},${rm.y0}..${rm.x1},${rm.y1}]`}
+                >
+                  <span>[{rm.role.toUpperCase()}] {rm.name}</span>
+                  <small>door ({rm.door[0]},{rm.door[1]})</small>
+                </button>
+              {/each}
+            </div>
+            {#if editorState.rooms[selectedRoomIdx]}
+              {@const selRoom = editorState.rooms[selectedRoomIdx]!}
+              {@const selSide = inferEntranceSide(selRoom)}
+              <div class="room-inspector">
                 <div class="room-row-2col">
                   <label class="brush-row">
-                    <span>Target Pack (blank = local map)</span>
+                    <span>Room Name</span>
                     <input
                       type="text"
-                      aria-label="Linked pack ID"
-                      placeholder="neighborhood.malapert_exchange"
-                      value={selRoom.connects_to?.pack ?? ''}
+                      aria-label="Room name"
+                      value={selRoom.name}
                       oninput={(e) =>
                         handleUpdateSelectedRoom({
-                          connects_to: {
-                            pack: (e.currentTarget as HTMLInputElement).value.trim() || undefined,
-                            room: selRoom.connects_to?.room ?? 'room.freight_apron',
-                            pack_version: selRoom.connects_to?.pack_version ?? 1,
-                            exit_name: selRoom.connects_to?.exit_name,
-                            back_name: selRoom.connects_to?.back_name
-                          }
+                          name: (e.currentTarget as HTMLInputElement).value
                         })}
                     />
                   </label>
                   <label class="brush-row">
-                    <span>Target Room ID</span>
+                    <span>Room ID (`room.&lt;id&gt;`)</span>
                     <input
                       type="text"
-                      aria-label="Linked room ID"
-                      placeholder="room.freight_apron"
-                      value={selRoom.connects_to?.room ?? ''}
-                      oninput={(e) => {
-                        const roomVal = (e.currentTarget as HTMLInputElement).value.trim();
-                        if (!roomVal) {
-                          handleUpdateSelectedRoom({ connects_to: null });
-                        } else {
+                      aria-label="Room ID"
+                      value={selRoom.id}
+                      onchange={(e) =>
+                        handleUpdateSelectedRoom({
+                          id: (e.currentTarget as HTMLInputElement).value
+                        })}
+                    />
+                  </label>
+                </div>
+                <div class="room-row-2col">
+                  <label class="brush-row">
+                    <span>Role</span>
+                    <select
+                      aria-label="Room role"
+                      value={selRoom.role}
+                      onchange={(e) =>
+                        handleUpdateSelectedRoom({
+                          role: (e.currentTarget as HTMLSelectElement).value as EditorRoomRole,
+                          restamp: true
+                        })}
+                    >
+                      <option value="hangar">Hangar Bay (Dock)</option>
+                      <option value="pad">Landing Pad (Dock)</option>
+                      <option value="building">Building (Indoor)</option>
+                      <option value="bunker">Bunker (Fortified)</option>
+                    </select>
+                  </label>
+                  <label class="brush-row">
+                    <span>Entrance Side</span>
+                    <select
+                      aria-label="Room entrance side"
+                      value={selSide}
+                      onchange={(e) =>
+                        handleUpdateSelectedRoom({
+                          side: (e.currentTarget as HTMLSelectElement).value as EditorEntranceSide,
+                          restamp: true
+                        })}
+                    >
+                      <option value="south">South ({selRoom.door[0]},{selRoom.y0})</option>
+                      <option value="north">North ({selRoom.door[0]},{selRoom.y1})</option>
+                      <option value="east">East ({selRoom.x1},{selRoom.door[1]})</option>
+                      <option value="west">West ({selRoom.x0},{selRoom.door[1]})</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="brush-row">
+                  <span>Short Description</span>
+                  <input
+                    type="text"
+                    aria-label="Room short description"
+                    placeholder="One-line MUSH room glance description..."
+                    value={selRoom.short_desc ?? ''}
+                    oninput={(e) =>
+                      handleUpdateSelectedRoom({
+                        short_desc: (e.currentTarget as HTMLInputElement).value
+                      })}
+                  />
+                </label>
+
+                <div class="room-link-box">
+                  <div class="report-title-row">
+                    <span>Base / Neighborhood Room Link (`exit.{selRoom.id}_link`)</span>
+                  </div>
+                  <label class="brush-row">
+                    <span>Quick-Pick Base Room Preset</span>
+                    <select
+                      aria-label="Quick-pick base room preset"
+                      value=""
+                      onchange={(e) => {
+                        const val = (e.currentTarget as HTMLSelectElement).value;
+                        if (val !== '') {
+                          handleApplyBasePreset(Number(val));
+                          (e.currentTarget as HTMLSelectElement).value = '';
+                        }
+                      }}
+                    >
+                      <option value="">— Select Base / Neighborhood Room —</option>
+                      {#each BASE_ROOM_PRESETS as preset, pIdx (preset.label)}
+                        <option value={pIdx}>{preset.label} ({preset.pack}:{preset.room})</option>
+                      {/each}
+                    </select>
+                  </label>
+                  <div class="room-row-2col">
+                    <label class="brush-row">
+                      <span>Target Pack (blank = local map)</span>
+                      <input
+                        type="text"
+                        aria-label="Linked pack ID"
+                        placeholder="neighborhood.malapert_exchange"
+                        value={selRoom.connects_to?.pack ?? ''}
+                        oninput={(e) =>
                           handleUpdateSelectedRoom({
                             connects_to: {
-                              pack: selRoom.connects_to?.pack,
-                              room: roomVal,
+                              pack: (e.currentTarget as HTMLInputElement).value.trim() || undefined,
+                              room: selRoom.connects_to?.room ?? 'room.freight_apron',
                               pack_version: selRoom.connects_to?.pack_version ?? 1,
                               exit_name: selRoom.connects_to?.exit_name,
                               back_name: selRoom.connects_to?.back_name
                             }
-                          });
-                        }
-                      }}
-                    />
-                  </label>
-                </div>
-                <div class="room-row-2col">
-                  <label class="brush-row">
-                    <span>Exit Name (to Base/Room)</span>
-                    <input
-                      type="text"
-                      aria-label="Exit name to linked room"
-                      placeholder="Base Concourse;concourse;base"
-                      value={selRoom.connects_to?.exit_name ?? ''}
-                      oninput={(e) =>
-                        handleUpdateSelectedRoom({
-                          connects_to: {
-                            pack: selRoom.connects_to?.pack,
-                            room: selRoom.connects_to?.room ?? 'room.freight_apron',
-                            pack_version: selRoom.connects_to?.pack_version ?? 1,
-                            exit_name: (e.currentTarget as HTMLInputElement).value,
-                            back_name: selRoom.connects_to?.back_name
+                          })}
+                      />
+                    </label>
+                    <label class="brush-row">
+                      <span>Target Room ID</span>
+                      <input
+                        type="text"
+                        aria-label="Linked room ID"
+                        placeholder="room.freight_apron"
+                        value={selRoom.connects_to?.room ?? ''}
+                        oninput={(e) => {
+                          const roomVal = (e.currentTarget as HTMLInputElement).value.trim();
+                          if (!roomVal) {
+                            handleUpdateSelectedRoom({ connects_to: null });
+                          } else {
+                            handleUpdateSelectedRoom({
+                              connects_to: {
+                                pack: selRoom.connects_to?.pack,
+                                room: roomVal,
+                                pack_version: selRoom.connects_to?.pack_version ?? 1,
+                                exit_name: selRoom.connects_to?.exit_name,
+                                back_name: selRoom.connects_to?.back_name
+                              }
+                            });
                           }
-                        })}
-                    />
-                  </label>
-                  <label class="brush-row">
-                    <span>Return Exit Name (to Hangar)</span>
-                    <input
-                      type="text"
-                      aria-label="Return exit name"
-                      placeholder="Hangar Bay;hangar;field"
-                      value={selRoom.connects_to?.back_name ?? ''}
-                      oninput={(e) =>
-                        handleUpdateSelectedRoom({
-                          connects_to: {
-                            pack: selRoom.connects_to?.pack,
-                            room: selRoom.connects_to?.room ?? 'room.freight_apron',
-                            pack_version: selRoom.connects_to?.pack_version ?? 1,
-                            exit_name: selRoom.connects_to?.exit_name,
-                            back_name: (e.currentTarget as HTMLInputElement).value
-                          }
-                        })}
-                    />
-                  </label>
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div class="room-row-2col">
+                    <label class="brush-row">
+                      <span>Exit Name (to Base/Room)</span>
+                      <input
+                        type="text"
+                        aria-label="Exit name to linked room"
+                        placeholder="Base Concourse;concourse;base"
+                        value={selRoom.connects_to?.exit_name ?? ''}
+                        oninput={(e) =>
+                          handleUpdateSelectedRoom({
+                            connects_to: {
+                              pack: selRoom.connects_to?.pack,
+                              room: selRoom.connects_to?.room ?? 'room.freight_apron',
+                              pack_version: selRoom.connects_to?.pack_version ?? 1,
+                              exit_name: (e.currentTarget as HTMLInputElement).value,
+                              back_name: selRoom.connects_to?.back_name
+                            }
+                          })}
+                      />
+                    </label>
+                    <label class="brush-row">
+                      <span>Return Exit Name (to Hangar)</span>
+                      <input
+                        type="text"
+                        aria-label="Return exit name"
+                        placeholder="Hangar Bay;hangar;field"
+                        value={selRoom.connects_to?.back_name ?? ''}
+                        oninput={(e) =>
+                          handleUpdateSelectedRoom({
+                            connects_to: {
+                              pack: selRoom.connects_to?.pack,
+                              room: selRoom.connects_to?.room ?? 'room.freight_apron',
+                              pack_version: selRoom.connects_to?.pack_version ?? 1,
+                              exit_name: selRoom.connects_to?.exit_name,
+                              back_name: (e.currentTarget as HTMLInputElement).value
+                            }
+                          })}
+                      />
+                    </label>
+                  </div>
                 </div>
-              </div>
 
-              <div class="room-actions-bar">
-                <span>
-                  Footprint [{selRoom.x0}..{selRoom.x1}, {selRoom.y0}..{selRoom.y1}] · Door ({selRoom.door[0]},{selRoom.door[1]})
-                </span>
-                <div class="pill-group">
-                  <button
-                    type="button"
-                    class="spot-Jump"
-                    onclick={() => {
-                      previewPin = {
-                        x: selRoom.door[0],
-                        y: selRoom.door[1],
-                        headingDeg:
-                          selSide === 'south'
-                            ? 0
-                            : selSide === 'north'
-                              ? 180
-                              : selSide === 'east'
-                                ? 270
-                                : 90
-                      };
-                      refreshPreview();
-                    }}
-                    title="Jump 3D camera pin to this room's doorway"
-                  >
-                    Cam
-                  </button>
-                  <button
-                    type="button"
-                    class="btn"
-                    aria-label="Delete selected room"
-                    onclick={handleDeleteSelectedRoom}
-                  >
-                    Delete Room
-                  </button>
+                <div class="room-actions-bar">
+                  <span>
+                    Footprint [{selRoom.x0}..{selRoom.x1}, {selRoom.y0}..{selRoom.y1}] · Door ({selRoom.door[0]},{selRoom.door[1]})
+                  </span>
+                  <div class="pill-group">
+                    <button
+                      type="button"
+                      class="spot-Jump"
+                      onclick={() => {
+                        previewPin = {
+                          x: selRoom.door[0],
+                          y: selRoom.door[1],
+                          headingDeg:
+                            selSide === 'south'
+                              ? 0
+                              : selSide === 'north'
+                                ? 180
+                                : selSide === 'east'
+                                  ? 270
+                                  : 90
+                        };
+                        refreshPreview();
+                      }}
+                      title="Jump 3D camera pin to this room's doorway"
+                    >
+                      Cam
+                    </button>
+                    <button
+                      type="button"
+                      class="btn"
+                      aria-label="Delete selected room"
+                      onclick={handleDeleteSelectedRoom}
+                    >
+                      Delete Room
+                    </button>
+                  </div>
                 </div>
               </div>
+            {/if}
+          {:else}
+            <div class="room-empty-hint">
+              Use the <strong>Hangar / Room</strong> tool to drag a footprint on the map, or click
+              <strong>+ Base Hangar</strong> to stamp a ready-linked hangar bay.
             </div>
           {/if}
-        {:else}
-          <div class="room-empty-hint">
-            Use the <strong>Hangar / Room</strong> tool to drag a footprint on the map, or click
-            <strong>+ Base Hangar</strong> to stamp a ready-linked hangar bay.
-          </div>
-        {/if}
-      </section>
+        </section>
 
-      <section class="dock-section spots-panel">
-        <h3>Key Spots ({editorState.keySpots.length})</h3>
-        <div class="spots-list">
-          {#each editorState.keySpots as spot, i (i)}
-            <div class="spot-row">
-              <span class="spot-badge">{String.fromCharCode(65 + i)}</span>
-              <input
-                type="text"
-                bind:value={spot.name}
-                oninput={() => {
-                  markStudioEdited(editorState);
-                  refreshPreview();
-                }}
-                aria-label="Spot name"
-              />
-              <span class="spot-coords">({spot.x},{spot.y})</span>
-              <button
-                type="button"
-                class="spot-Jump"
-                onclick={() => {
-                  previewPin = { ...previewPin, x: spot.x, y: spot.y };
-                  refreshPreview();
-                }}
-                title="Jump camera pin here"
-              >
-                Cam
-              </button>
-            </div>
-          {/each}
-        </div>
-      </section>
+      {/if}
     </aside>
   </div>
 </div>
@@ -2284,6 +2225,12 @@
     background: rgba(15, 20, 28, 0.95);
     border-bottom: 1px solid rgba(148, 163, 184, 0.18);
     flex-wrap: wrap;
+  }
+
+  .file-note {
+    flex-basis: 100%;
+    margin: 0;
+    color: #facc15;
   }
 
   .studio-brand {
@@ -2671,48 +2618,6 @@
     font-size: 10px;
   }
 
-  .spots-list {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .spot-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .spot-badge {
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: #facc15;
-    color: #000;
-    font-weight: 700;
-    font-size: 10px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-  }
-
-  .spot-row input {
-    flex: 1;
-    background: #161f2e;
-    border: 1px solid rgba(148, 163, 184, 0.25);
-    color: inherit;
-    padding: 2px 6px;
-    border-radius: 3px;
-    font-family: inherit;
-    font-size: 11px;
-  }
-
-  .spot-coords {
-    color: #64748b;
-    font-size: 10px;
-  }
-
   .spot-Jump {
     background: #1e293b;
     color: #38bdf8;
@@ -2753,50 +2658,6 @@
     display: flex;
     align-items: center;
     gap: 4px;
-  }
-
-  .tank-grid {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 3px;
-  }
-
-  .tank-chip {
-    background: #161f2e;
-    border: 1px solid rgba(148, 163, 184, 0.25);
-    border-radius: 4px;
-    padding: 3px 2px;
-    font-size: 10px;
-    font-weight: 700;
-    cursor: pointer;
-    text-align: center;
-  }
-
-  .tank-chip.red {
-    color: #f87171;
-    border-color: rgba(248, 113, 113, 0.35);
-  }
-
-  .tank-chip.blue {
-    color: #60a5fa;
-    border-color: rgba(96, 165, 250, 0.35);
-  }
-
-  .tank-chip.active {
-    background: rgba(56, 189, 248, 0.2);
-    border-color: #38bdf8;
-    color: #e2e8f0;
-  }
-
-  .tank-detail-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 10px;
-    color: #cbd5e1;
-    background: #161f2e;
-    border-radius: 4px;
-    padding: 4px 6px;
   }
 
   .room-chip-list {
