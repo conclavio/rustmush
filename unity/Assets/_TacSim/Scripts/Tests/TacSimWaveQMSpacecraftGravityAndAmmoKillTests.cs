@@ -12,7 +12,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWaveQMSpacecraftGravityAndAmmoKillTests
     {
-        private static TacSimTradeAndShipState BuildWaveQMTradeFixture(string hullClass = "dray_p")
+        private static TacSimTradeAndShipState BuildWaveQMTradeFixture(string unit = "dray_p")
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{
@@ -24,7 +24,7 @@ namespace TacSim.Tests
                 ""ship"": {{
                     ""hull_id"": ""#12"",
                     ""hull_name"": ""Salt Moth"",
-                    ""hull_class"": ""{hullClass}"",
+                    ""unit"": ""tacsim.unit.{unit}"",
                     ""docked"": true,
                     ""port"": ""ceres""
                 }}
@@ -64,7 +64,6 @@ namespace TacSim.Tests
             Assert.IsTrue(halcyon.HasMobileRelaySocket);
 
             Assert.AreEqual("+ship", ships.CheckShipCommand);
-            Assert.AreEqual("+yard/quote corvette", ships.QuoteCorvetteCommand);
             Assert.AreEqual("+chart", ships.CheckChartCommand);
         }
 
@@ -123,7 +122,6 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_hull_ship", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_hull_yard", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_hull_chart", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ammo_kill_bay", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ammo_kill_105", string.Empty));
@@ -133,7 +131,6 @@ namespace TacSim.Tests
                     new[]
                     {
                         "+ship",
-                        "+yard/quote corvette",
                         "+chart",
                         "+bay ship",
                         "+works/quote he_105",

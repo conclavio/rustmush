@@ -280,6 +280,7 @@
     type OperationTermField,
     analyzeRefiningMargins,
     buildActiveContractPortfolioAdvisor,
+    bayPartsNeeded,
     buildBayRefitPartsPlan,
     buildBayStripVsRepairPlan,
     buildBayTriagePlan,
@@ -1380,6 +1381,7 @@
       8,
     ),
   );
+  const bayPartsUnnamed = $derived(bayPartsNeeded(parsedBayReport, app.tacsim.trade).unnamed);
   const liveBayStripVsRepair = $derived(
     buildBayStripVsRepairPlan(
       parsedBayReport,
@@ -2401,10 +2403,10 @@
     buildVendorOreIntakeSaturationAdvisor(app.tacsim.trade),
   );
   const liveSpaceOrdnanceReadiness = $derived(
-    buildSpaceOrdnanceReadinessAdvisor(app.tacsim.trade, app.tacsim.trade.hullClass),
+    buildSpaceOrdnanceReadinessAdvisor(app.tacsim.trade),
   );
   const liveOrbitalClusterMining = $derived(
-    buildOrbitalClusterMiningPlanner(app.tacsim.trade, app.tacsim.trade.hullClass),
+    buildOrbitalClusterMiningPlanner(app.tacsim.trade),
   );
   const liveRefitPlantAndCore = $derived(
     buildRefitPlantAndCoreBudgetAdvisor(app.tacsim.trade),
@@ -10025,6 +10027,11 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Refit Hardware Sourcing Matrix (Stowed vs Buy Local vs Craft at Works)</h4>
                 </div>
+                {#if bayPartsUnnamed.length > 0}
+                  <p class="muted" style="margin: 0.25rem 0;">
+                    The hull in the bay also needs a part for: {bayPartsUnnamed.join(", ")}. The report does not say which one fits.
+                  </p>
+                {/if}
                 <div class="order-cards" aria-label="refit hardware sourcing matrix">
                   {#each liveBayRefitParts as rp (`refitpart-${rp.partId}`)}
                     <div class="order-card">
@@ -13068,9 +13075,6 @@
                   <div class="act-row">
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpacecraftHullComparison.checkShipCommand)}>
                       Ship Specs
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpacecraftHullComparison.quoteCorvetteCommand)}>
-                      Quote Corvette
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSpacecraftHullComparison.checkChartCommand)}>
                       Chart

@@ -13,7 +13,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWavePQVendorOreIntakeAndSpaceOrdnanceTests
     {
-        private static TacSimTradeAndShipState BuildWavePQTradeFixture()
+        private static TacSimTradeAndShipState BuildWavePQTradeFixture(string unit = "dray_p")
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -35,7 +35,7 @@ namespace TacSim.Tests
                 ""ship"": {
                     ""hull_id"": ""#77"",
                     ""hull_name"": ""Vanguard"",
-                    ""hull_class"": ""dray_p"",
+                    ""unit"": ""tacsim.unit.UNIT"",
                     ""docked"": true,
                     ""port"": ""ceres"",
                     ""stowage"": {
@@ -49,7 +49,7 @@ namespace TacSim.Tests
                         ]
                     }
                 }
-            }"));
+            }".Replace("UNIT", unit)));
             return trade;
         }
 
@@ -95,7 +95,7 @@ namespace TacSim.Tests
             Assert.AreEqual("+market/buy pd_box 5", dray.TopBuyPreviewCommand);
             Assert.AreEqual("+works/quote pd_box", dray.TopCraftQuoteCommand);
 
-            var corv = TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(trade, "corvette");
+            var corv = TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(BuildWavePQTradeFixture("corvette"));
             Assert.AreEqual("corvette", corv.FitId);
             Assert.IsTrue(corv.ScreenStopsLoneSalvoDefault);
             Assert.AreEqual(3, corv.Lines.Count);

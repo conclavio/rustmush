@@ -3804,12 +3804,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "Vanguard (#88) stands in a workshop.",
       "Condition: wreck.",
       "hull  damaged  120/400",
-      "      laser_mount  damaged",
-      "      thermal_sight  intact",
-      "      cannon_105  intact",
+      "      laser  destroyed",
+      "      thermal_sensor  intact",
+      "      cannon  intact",
       "      ecm_pod  destroyed",
       "rebuild hull  45,000.00cr  18h00",
-      "replace thermal_sight  15,000.00cr  4h00",
+      "replace thermal_sensor  15,000.00cr  4h00",
       "The workshop has no thermal sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
       "Her bale after it: 2000 kg of alloys and 1000 kg of fittings left.",
     ]);
@@ -3840,12 +3840,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     };
 
     const refitParts = buildBayRefitPartsPlan(trade, bayReport, "#88", 16);
-    // Damaged laser_mount + missing thermal_sight + destroyed ecm_pod should all be flagged neededByCurrentBay
+    // The destroyed laser and ecm_pod and the thermal sight that the quote replaces are all needed.
     const laserRow = refitParts.find((p) => p.partId === "tacsim.part.weapon.laser_mk1");
     expect(laserRow).toBeDefined();
     expect(laserRow?.neededByCurrentBay).toBe(true);
     expect(laserRow?.verdict).toBe("stowed");
-    expect(laserRow?.fitCommand).toBe("+bay/fit #88=laser_mount tacsim.part.weapon.laser_mk1");
+    expect(laserRow?.fitCommand).toBe("+bay/fit #88=laser tacsim.part.weapon.laser_mk1");
 
     const thermalRow = refitParts.find((p) => p.partId === "tacsim.part.sensor.thermal_mk1");
     expect(thermalRow?.neededByCurrentBay).toBe(true);
@@ -3859,14 +3859,14 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cannonRow?.marketQuoteCommand).toBe("+market/quote 901=1");
     expect(cannonRow?.worksQuoteCommand).toBe("+works/quote mount_105");
 
-    // Strip vs Repair appraisal: crippled hull with 60,000cr repair vs 60,400cr intact/damaged parts -> strip_first!
+    // Strip vs Repair appraisal: crippled hull with 60,000cr repair vs 46,000cr of intact parts -> strip_first!
     const stripPlan = buildBayStripVsRepairPlan(bayReport, trade, "#88");
     expect(stripPlan.verdict).toBe("strip_first");
-    expect(stripPlan.strippableCount).toBe(3); // laser_mount (damaged), thermal_sight (intact), cannon_105 (intact); ecm_pod is destroyed
+    expect(stripPlan.strippableCount).toBe(2); // thermal_sensor and cannon; laser and ecm_pod are destroyed
     expect(stripPlan.totalRepairCostMinor).toBe(6_000_000);
-    expect(stripPlan.totalIntactPartsValueMinor).toBe(6_040_000); // 14,400cr (40% laser) + 18,000cr + 28,000cr
-    const cannonStrip = stripPlan.parts.find((p) => p.componentName === "cannon_105");
-    expect(cannonStrip?.stripCommand).toBe("+bay/strip #88=cannon_105");
+    expect(stripPlan.totalIntactPartsValueMinor).toBe(4_600_000); // 18,000cr + 28,000cr
+    const cannonStrip = stripPlan.parts.find((p) => p.componentName === "cannon");
+    expect(cannonStrip?.stripCommand).toBe("+bay/strip #88=cannon");
     const ecmStrip = stripPlan.parts.find((p) => p.componentName === "ecm_pod");
     expect(ecmStrip?.strippable).toBe(false);
     expect(ecmStrip?.stripCommand).toBeNull();
@@ -3876,7 +3876,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "Vanguard (#88) stands in a workshop.",
       "Condition: operational.",
       "hull  damaged  360/400",
-      "      cannon_105  intact",
+      "      cannon  intact",
       "armor hull  500.00cr  1h00",
     ]);
     const lightPlan = buildBayStripVsRepairPlan(lightBay, trade, "#88");
@@ -5518,7 +5518,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave PQ: tracks Ceres vendor ore intake saturation + overflow refining and plans space hull ordnance reloads + screen defense", () => {
     const trade = {
       venueId: "ceres",
-      hullClass: "dray_p",
+      hullClass: "Dray-P",
+      hullUnit: "tacsim.unit.dray_p",
       creditsMinor: 900_000,
       stowage: {
         cargoLines: [
@@ -5574,7 +5575,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drayOrd.topCraftQuoteCommand).toBe("+works/quote pd_box");
 
     // Corvette fit checks all 3 munitions (12 pd_box, 24 spinal_round, 8 torpedo) + warship screen
-    const corvOrd = buildSpaceOrdnanceReadinessAdvisor(trade, "corvette");
+    const corvOrd = buildSpaceOrdnanceReadinessAdvisor({ ...trade, hullUnit: "tacsim.unit.corvette" });
     expect(corvOrd.fitId).toBe("corvette");
     expect(corvOrd.screenStopsLoneSalvoDefault).toBe(true);
     expect(corvOrd.lines.length).toBe(3);
@@ -5588,7 +5589,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave PR: plans orbital asteroid cluster yields + frontier bloom heat and compares refit power-plant craft ROI + mind core tiers", () => {
     const trade = {
       venueId: "ceres",
-      hullClass: "dray_p",
+      hullClass: "Dray-P",
+      hullUnit: "tacsim.unit.dray_p",
       creditsMinor: 800_000,
       stowage: {
         cargoLines: [
@@ -5625,7 +5627,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(orb.minePingCommand).toBe("+mine/ping");
 
     // Standard Dray gets refit warning
-    const stdDray = buildOrbitalClusterMiningPlanner(trade, "dray");
+    const stdDray = buildOrbitalClusterMiningPlanner({ ...trade, hullClass: "Dray", hullUnit: "tacsim.unit.dray" });
     expect(stdDray.isProspectorHull).toBe(false);
     expect(stdDray.status).toBe("need_dray_p_refit");
 
@@ -6439,7 +6441,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
   it("Wave QH: validates Dray-P 20t/70m3 vehicle bay pairings and models combat hull armor & section consequence triage", () => {
     // 1. Dray-P Vehicle Bay Fit & Surface Sortie Pairing Planner
-    const drayP = buildDrayPBayPairingPlanner({ hullClass: "dray_p" });
+    const drayP = buildDrayPBayPairingPlanner({ hullClass: "Dray-P", hullUnit: "tacsim.unit.dray_p" });
     expect(drayP.isDrayP).toBe(true);
     expect(drayP.status).toBe("bay_equipped");
     expect(drayP.drayPHoldTonnes).toBe(86);
@@ -6690,7 +6692,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
   it("Wave QM: compares spacecraft landing-gravity ceilings across 8 bodies and computes ground ammo shots-to-kill", () => {
     // 1. Spacecraft Hull & Landing-Gravity Capability Matrix
-    const ships = buildSpacecraftHullComparisonMatrix({ hullClass: "dray_p" });
+    const ships = buildSpacecraftHullComparisonMatrix({ hullClass: "Dray-P", hullUnit: "tacsim.unit.dray_p" });
     expect(ships.activeHullClass).toBe("dray_p");
     expect(ships.hulls).toHaveLength(4);
     expect(ships.bodies).toHaveLength(8);
@@ -6715,7 +6717,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(halcyon.bayMassTonnes).toBe(40);
     expect(halcyon.hasMobileRelaySocket).toBe(true);
     expect(ships.checkShipCommand).toBe("+ship");
-    expect(ships.quoteCorvetteCommand).toBe("+yard/quote corvette");
     expect(ships.checkChartCommand).toBe("+chart");
 
     // 2. Ground Ammunition Shots-to-Kill Matrix
@@ -6783,7 +6784,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
   it("Wave QO: evaluates space PD torpedo screen leakage and computes rig battery/drill/mast sortie range budgets", () => {
     // 1. Space Combat Mount & Point-Defense Screen Planner
-    const drayScreen = buildSpaceCombatMountAndScreenPlanner({ hullClass: "dray" });
+    const drayScreen = buildSpaceCombatMountAndScreenPlanner({ hullClass: "Dray", hullUnit: "tacsim.unit.dray" });
     expect(drayScreen.status).toBe("hauler_screen_leaks");
     expect(drayScreen.fits).toHaveLength(6);
     expect(drayScreen.torpedoSalvoSize).toBe(2);
@@ -6799,7 +6800,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drayScreen.quotePdBoxCommand).toBe("+works/quote pd_box");
     expect(drayScreen.quoteTorpedoCommand).toBe("+works/quote torpedo");
 
-    const corvScreen = buildSpaceCombatMountAndScreenPlanner({ hullClass: "corvette" });
+    const corvScreen = buildSpaceCombatMountAndScreenPlanner({ hullUnit: "tacsim.unit.corvette" });
     expect(corvScreen.status).toBe("warship_screen_sealed");
 
     // 2. Rig Battery, Core Drill & Survey Mast Sortie Budget
@@ -7005,7 +7006,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
   it("Wave QU: maps 11 outer-system bodies with 50 mg vs 500 mg landing ceilings and compares 12 ground chassis speeds/stowage", () => {
     // 1. Outer Solar System Bodies & Frontier Belt Gravity Atlas
-    const drayOuter = buildOuterSystemBodiesAtlas({ ship: { hullClass: "dray" } });
+    const drayOuter = buildOuterSystemBodiesAtlas({ hullClass: "Dray", hullUnit: "tacsim.unit.dray" });
     expect(drayOuter.status).toBe("clusters_only_ceiling");
     expect(drayOuter.totalBodyCount).toBe(11);
     expect(drayOuter.clusterCount).toBe(4);
@@ -7021,7 +7022,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drayOuter.checkShipCommand).toBe("+ship");
     expect(drayOuter.checkSurveyCommand).toBe("+survey");
 
-    const corvOuter = buildOuterSystemBodiesAtlas({ hullClass: "corvette" });
+    const corvOuter = buildOuterSystemBodiesAtlas({ hullUnit: "tacsim.unit.corvette" });
     expect(corvOuter.status).toBe("outer_moons_landable");
     expect(corvOuter.currentHullLandableCount).toBe(9);
 
@@ -7043,7 +7044,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
   it("Wave QV: maps all 6 spacecraft interior/stowage layouts and audits 45 catalog goods densities and cube-out traps", () => {
     // 1. Ship Interior Compartments & Stowage Layout Atlas
-    const drayP = buildShipInteriorAndStowageAtlas({ hullClass: "dray_p" });
+    const drayP = buildShipInteriorAndStowageAtlas({ hullClass: "Dray-P", hullUnit: "tacsim.unit.dray_p" });
     expect(drayP.status).toBe("bay_equipped_hull");
     expect(drayP.spacecraftCount).toBe(6);
     expect(drayP.activeEntry.hullId).toBe("dray_p");
@@ -7057,7 +7058,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drayP.checkBayCommand).toBe("+bay ship");
     expect(drayP.checkPassageCommand).toBe("+passage");
 
-    const dray = buildShipInteriorAndStowageAtlas({ hullClass: "dray" });
+    const dray = buildShipInteriorAndStowageAtlas({ hullClass: "Dray", hullUnit: "tacsim.unit.dray" });
     expect(dray.status).toBe("bulk_only_hull");
     expect(dray.activeEntry.cargoMassT).toBe(100);
 
@@ -7190,7 +7191,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
   it("Wave QZ: compares 6 space RCS/magazine fits and catalogs all 28 tacsim.works recipes across 6 tiers", () => {
     // 1. 6-DOF Space RCS & Magazine Budget Atlas
-    const halcyon = buildSpaceRcsAndMagazineAtlas({ hullClass: "halcyon" });
+    const halcyon = buildSpaceRcsAndMagazineAtlas({ hullClass: "Halcyon", hullUnit: "tacsim.unit.halcyon" });
     expect(halcyon.status).toBe("warship_ordnance_fit");
     expect(halcyon.spaceFitCount).toBe(6);
     expect(halcyon.mostAgileFitId).toBe("corvette");
@@ -7202,7 +7203,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(halcyon.checkBayCommand).toBe("+bay ship");
     expect(halcyon.checkMarketCommand).toBe("+market");
 
-    const drayP = buildSpaceRcsAndMagazineAtlas({ hullClass: "dray_p" });
+    const drayP = buildSpaceRcsAndMagazineAtlas({ hullClass: "Dray-P", hullUnit: "tacsim.unit.dray_p" });
     expect(drayP.status).toBe("hauler_defense_fit");
     expect(drayP.activeEntry.transMmpsPerFrame).toBe(32);
     expect(drayP.drayPTransAdvantageMmps).toBe(2);

@@ -1111,7 +1111,6 @@ namespace TacSim.UI
         public SlackLineCrewDirectoryPlan LatestSlackLineCrew { get; private set; }
         // Wave QM: Spacecraft Hull & Landing-Gravity Capability Matrix + Ground Ammunition Damage & Shots-to-Kill Matrix
         private Button _spaceHullShipBtn;
-        private Button _spaceHullYardBtn;
         private Button _spaceHullChartBtn;
         private Button _ammoKillBayBtn;
         private Button _ammoKill105Btn;
@@ -4862,7 +4861,6 @@ namespace TacSim.UI
                 "slack_crew_plans" => _slackCrewPlansBtn,
                 "slack_crew_tv" => _slackCrewTvBtn,
                 "space_hull_ship" => _spaceHullShipBtn,
-                "space_hull_yard" => _spaceHullYardBtn,
                 "space_hull_chart" => _spaceHullChartBtn,
                 "ammo_kill_bay" => _ammoKillBayBtn,
                 "ammo_kill_105" => _ammoKill105Btn,
@@ -8100,7 +8098,6 @@ namespace TacSim.UI
             LatestSpacecraftHullComparison = null;
             LatestGroundAmmoKill = null;
             _spaceHullShipBtn = null;
-            _spaceHullYardBtn = null;
             _spaceHullChartBtn = null;
             _ammoKillBayBtn = null;
             _ammoKill105Btn = null;
@@ -15151,7 +15148,6 @@ namespace TacSim.UI
             LatestSpacecraftHullComparison = null;
             LatestGroundAmmoKill = null;
             _spaceHullShipBtn = null;
-            _spaceHullYardBtn = null;
             _spaceHullChartBtn = null;
             _ammoKillBayBtn = null;
             _ammoKill105Btn = null;
@@ -18921,6 +18917,13 @@ namespace TacSim.UI
                 // Wave OT: Refit Hardware Sourcing Matrix (Stowed vs Buy Local vs Craft at Works)
                 string refitHull = !string.IsNullOrEmpty(bay.HullRef) ? bay.HullRef : (!string.IsNullOrEmpty(tradeForIndustry.ShipHullId) ? tradeForIndustry.ShipHullId : "ship");
                 LatestBayRefitParts = TacSimEconomyParsers.BuildBayRefitPartsPlan(tradeForIndustry, bay, refitHull, 8);
+                TacSimEconomyParsers.BayPartsNeeded(bay, tradeForIndustry, out var unnamedSlots);
+                if (unnamedSlots.Count > 0)
+                {
+                    var usc = CreateCardRow(_industryOrderCardsRoot, "RefitUnnamedSlotsCard", new Color(0.28f, 0.20f, 0.12f, 0.96f), 28f);
+                    var usl = CreateText(usc.transform, $"The hull in the bay also needs a part for: {string.Join(", ", unnamedSlots)}. The report does not say which one fits.", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(usl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
                 for (int rpi = 0; rpi < LatestBayRefitParts.Count; rpi++)
                 {
                     var rp = LatestBayRefitParts[rpi];
@@ -21002,14 +21005,11 @@ namespace TacSim.UI
                 var shc2 = LatestSpacecraftHullComparison;
                 var shc2c = CreateCardRow(_industryOrderCardsRoot, "SpacecraftHullComparisonCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
                 var shc2l = CreateText(shc2c.transform, $"[SPACE HULLS: {shc2.StatusLabel}] {shc2.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(shc2l.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                SetRect(shc2l.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-216f, -2f));
                 string shc2ShipCmd = shc2.CheckShipCommand;
-                string shc2YardCmd = shc2.QuoteCorvetteCommand;
                 string shc2ChartCmd = shc2.CheckChartCommand;
                 _spaceHullShipBtn = CreateButton(shc2c.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(shc2ShipCmd));
-                SetRect(_spaceHullShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
-                _spaceHullYardBtn = CreateButton(shc2c.transform, "CORVETTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shc2YardCmd));
-                SetRect(_spaceHullYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                SetRect(_spaceHullShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _spaceHullChartBtn = CreateButton(shc2c.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shc2ChartCmd));
                 SetRect(_spaceHullChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
 

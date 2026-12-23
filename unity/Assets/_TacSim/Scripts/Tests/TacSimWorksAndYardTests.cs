@@ -141,6 +141,85 @@ namespace TacSim.Tests
             Assert.IsNotNull(Find(Desk(sent, lines.Append("  armor hull                            120.00cr  4h00").ToArray()), "ARMOR"));
         }
 
+        private static TacSimTradeAndShipState Ship(string hullId, string unit, string cls, params string[] hold)
+        {
+            string items = string.Join(",", hold.Select(good => $@"{{ ""good"": ""{good}"", ""label"": ""{good}"", ""qty"": 1, ""unit"": ""each"" }}"));
+            var trade = new TacSimTradeAndShipState();
+            trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{
+                ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                ""ship"": {{ ""hull_id"": ""{hullId}"", ""hull_name"": ""Vanguard"", ""class"": ""{cls}"", ""unit"": ""{unit}"", ""docked"": true, ""port"": ""ceres_port"",
+                    ""stowage"": {{ ""items"": [{items}] }} }}
+            }}"));
+            return trade;
+        }
+
+        [Test]
+        public void ADrayPIsKnownByHerUnitIdOnEveryCard()
+        {
+            string word = One(Rust("tacsim/src/port/ship.rs"), @"const HULL_CLASS_PROSPECTOR: &str = ""([^""]+)""");
+            foreach (var drayP in new[] { Ship("#77", "tacsim.unit.dray_p", word), Ship("#77", string.Empty, word) })
+            {
+                Assert.AreEqual("dray_p", TacSimEconomyParsers.ShipUnitKey(drayP), "B-062");
+                Assert.IsTrue(TacSimEconomyParsers.BuildDrayPBayPairingPlanner(drayP).IsDrayP);
+                Assert.AreEqual("dray_p", TacSimEconomyParsers.BuildShipInteriorAndStowageAtlas(drayP).ActiveEntry.HullId);
+                Assert.AreEqual("dray_p", TacSimEconomyParsers.BuildSpaceRcsAndMagazineAtlas(drayP).ActiveEntry.FitId);
+                Assert.AreEqual("dray_p", TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(drayP).FitId);
+                Assert.IsTrue(TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(drayP).IsProspectorHull);
+                Assert.AreEqual("dray_p", TacSimEconomyParsers.BuildSpacecraftHullComparisonMatrix(drayP).ActiveHullClass);
+                Assert.AreEqual("dray_p", TacSimEconomyParsers.BuildSpaceCombatMountAndScreenPlanner(drayP).ActiveHullClass);
+                Assert.AreEqual("dray_p", TacSimEconomyParsers.BuildOuterSystemBodiesAtlas(drayP).HullClass);
+            }
+        }
+
+        [Test]
+        public void TheRefitPlannerMapsEachSlotToItsOwnPart_OrSaysThatItCanNot()
+        {
+            ParsedBayReport Report(params string[] lines) =>
+                TacSimEconomyParsers.ParseBayLines(new[] { Stands("Scout", 88, Workshop), "  Condition: operational." }.Concat(lines).ToArray());
+            string Needs(ParsedBayReport bay, TacSimTradeAndShipState trade)
+            {
+                var slots = TacSimEconomyParsers.BayPartsNeeded(bay, trade, out var unnamed);
+                return string.Join(",", slots.Select(p => $"{p.Value}={p.Key}").Concat(unnamed.Select(slot => slot + "=?")));
+            }
+
+            int seen = 0;
+            foreach (string file in Directory.GetFiles(Path.GetDirectoryName(TacSimDeadControlTests.RepoPath("crates/tacsim/content/units/dray.json")), "*.json"))
+                foreach (Match slot in Regex.Matches(File.ReadAllText(file), @"""id"":\s*""([a-z_]+)"",\s*""section"":[^{]*\{[^}]*?""(?:weapon|sensor|plant|core)"":\s*""tacsim\.([a-z0-9_.]+)"""))
+                {
+                    string id = slot.Groups[1].Value;
+                    if (Regex.IsMatch(slot.Groups[2].Value, "capital|station")) continue; // No yard builds these plants.
+                    seen++;
+                    string expected = id == "power" || id == "core" ? id + "=?" : $"{id}=tacsim.part.{slot.Groups[2].Value}";
+                    Assert.AreEqual(expected, Needs(Report($"      {id}  destroyed"), null), $"B-067 {Path.GetFileName(file)}");
+                }
+            Assert.Greater(seen, 50);
+
+            var hold = Ship("#1", "tacsim.unit.dray", "Dray", "tacsim.part.weapon.autocannon_30", "tacsim.part.weapon.cannon_105");
+            var plan = TacSimEconomyParsers.BuildBayRefitPartsPlan(hold, Report("      autocannon  destroyed", "      machine_gun  damaged"));
+            CollectionAssert.AreEqual(new[] { "+bay/fit #88=autocannon tacsim.part.weapon.autocannon_30" },
+                plan.Select(r => r.FitCommand).Where(c => !string.IsNullOrEmpty(c)));
+
+            // The workshop's own words name the plant, and so does the player's own ship.
+            string noPart = One(Rust("tacsim/src/port/bay_work/mod.rs"), @"NO_PART: &str =\s*""([^""]+)""").Replace("{part}", "light power plant");
+            Assert.AreEqual("power=tacsim.part.plant.light_mk1",
+                Needs(Report("      power  destroyed", "  replace power                          400.00cr  4h00", "    " + noPart), null));
+            Assert.AreEqual("power=tacsim.part.plant.hauler_mk1", Needs(Report("      power  destroyed"), Ship("#88", "tacsim.unit.dray_p", "Dray-P")));
+        }
+
+        [Test]
+        public void EachFixedWorksOrYardCommandNamesAShippedRecipe()
+        {
+            var has = new Dictionary<string, string>
+            {
+                ["works"] = Rust("tacsim/content/industry/recipes-v2.json"),
+                ["yard"] = Rust("tacsim/content/industry/hulls-v2.json")
+            };
+            string ui = Path.GetDirectoryName(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs"));
+            foreach (string file in Directory.GetFiles(ui, "*.cs"))
+                foreach (Match m in Regex.Matches(File.ReadAllText(file), @"\+(works|yard)/(?:quote|order) ([a-z][a-z0-9_]*)"))
+                    StringAssert.IsMatch($@"\n    ""{m.Groups[2].Value}"": \{{", has[m.Groups[1].Value], $"B-064 {Path.GetFileName(file)}: {m.Value}");
+        }
+
         [Test]
         public void AWorkOrderIsDeliveredCanceledAndClosedAsTheServerDoes()
         {

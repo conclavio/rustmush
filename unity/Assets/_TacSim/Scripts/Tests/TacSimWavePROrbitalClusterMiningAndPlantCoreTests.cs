@@ -13,7 +13,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWavePROrbitalClusterMiningAndPlantCoreTests
     {
-        private static TacSimTradeAndShipState BuildWavePRTradeFixture()
+        private static TacSimTradeAndShipState BuildWavePRTradeFixture(string unit = "dray_p")
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -31,7 +31,7 @@ namespace TacSim.Tests
                 ""ship"": {
                     ""hull_id"": ""#77"",
                     ""hull_name"": ""Vanguard"",
-                    ""hull_class"": ""dray_p"",
+                    ""unit"": ""tacsim.unit.UNIT"",
                     ""docked"": true,
                     ""port"": ""ceres"",
                     ""stowage"": {
@@ -46,7 +46,7 @@ namespace TacSim.Tests
                         ]
                     }
                 }
-            }"));
+            }".Replace("UNIT", unit)));
             return trade;
         }
 
@@ -71,7 +71,7 @@ namespace TacSim.Tests
             Assert.AreEqual("+mine", orb.MineStatusCommand);
             Assert.AreEqual("+mine/ping", orb.MinePingCommand);
 
-            var stdDray = TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(trade, "dray");
+            var stdDray = TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(BuildWavePRTradeFixture("dray"));
             Assert.IsFalse(stdDray.IsProspectorHull);
             Assert.AreEqual("need_dray_p_refit", stdDray.Status);
         }

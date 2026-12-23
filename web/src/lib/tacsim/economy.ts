@@ -13458,6 +13458,8 @@ export interface TradeAnalyzerSnapshotLike {
   portName?: string | null;
   hullId?: string | null;
   hullClass?: string | null;
+  /** The ship's unit id, such as `tacsim.unit.dray_p`. */
+  hullUnit?: string | null;
   hullDocked?: boolean;
   /** The port entry where the ship is docked, such as `ceres_port`. */
   hullPort?: string | null;
@@ -13611,6 +13613,15 @@ function lockerLines(trade: TradeAnalyzerSnapshotLike | null | undefined): reado
 /** What the player owns, sealed lots included, in the hold and in the locker. */
 function collectStowedQuantities(trade: TradeAnalyzerSnapshotLike | null | undefined): Map<string, number> {
   return unitsByGood([...holdLines(trade), ...lockerLines(trade)], (line) => line.qty);
+}
+
+/**
+ * The player's ship, by the last word of her unit id (`dray_p`). The class is a word for people, "Dray-P", and
+ * stands in only when the server sent no unit. Empty without a ship.
+ */
+export function shipUnitKey(trade: Pick<TradeAnalyzerSnapshotLike, "hullUnit" | "hullClass"> | null | undefined): string {
+  const unit = (trade?.hullUnit ?? "").trim().toLowerCase();
+  return unit ? unit.slice(unit.lastIndexOf(".") + 1) : (trade?.hullClass ?? "").trim().toLowerCase().replace(/-/g, "_");
 }
 
 /** Whether the feed's ship is docked at this port, so that a sale or a delivery takes from its hold. */
@@ -15204,27 +15215,28 @@ export interface ShippedRefitPartDef {
   massKg: number;
   volumeL: number;
   referenceMinor: number;
-  matchKeywords: readonly string[];
+  /** The slot it goes into, as the hulls in `crates/tacsim/content/units` name theirs. */
+  slot: string;
 }
 
 /** All 16 shipped `tacsim.part.*` refit hardware goods from `crates/tacsim/content/market/goods.json`. */
 export const SHIPPED_REFIT_PARTS: readonly ShippedRefitPartDef[] = [
-  { partId: "tacsim.part.weapon.cannon_105", shortSlug: "cannon_105", label: "105 mm cannon mount", category: "weapon", worksRecipeId: "mount_105", massKg: 2400, volumeL: 2400, referenceMinor: 2_800_000, matchKeywords: ["105", "cannon", "main_gun", "main-gun"] },
-  { partId: "tacsim.part.weapon.autocannon_30", shortSlug: "autocannon_30", label: "30 mm autocannon mount", category: "weapon", worksRecipeId: "mount_30", massKg: 500, volumeL: 500, referenceMinor: 1_200_000, matchKeywords: ["30mm", "autocannon", "30"] },
-  { partId: "tacsim.part.weapon.laser_mk1", shortSlug: "laser_mk1", label: "Laser mount, mark 1", category: "weapon", worksRecipeId: "mount_laser", massKg: 1200, volumeL: 1200, referenceMinor: 3_600_000, matchKeywords: ["laser", "beam"] },
-  { partId: "tacsim.part.weapon.missile_lr", shortSlug: "missile_lr", label: "Long-range missile rack", category: "weapon", worksRecipeId: "rack_lr", massKg: 800, volumeL: 800, referenceMinor: 1_800_000, matchKeywords: ["missile", "rack", "launcher"] },
-  { partId: "tacsim.part.weapon.mg_coax", shortSlug: "mg_coax", label: "Coaxial machine gun", category: "weapon", worksRecipeId: "mount_mg", massKg: 40, volumeL: 40, referenceMinor: 250_000, matchKeywords: ["coax", "mg", "machine"] },
-  { partId: "tacsim.part.sensor.visual_mk1", shortSlug: "visual_mk1", label: "Visual sight, mark 1", category: "sensor", worksRecipeId: "sight_visual", massKg: 90, volumeL: 180, referenceMinor: 900_000, matchKeywords: ["visual", "optics", "sight"] },
-  { partId: "tacsim.part.sensor.thermal_mk1", shortSlug: "thermal_mk1", label: "Thermal sight, mark 1", category: "sensor", worksRecipeId: "sight_thermal", massKg: 130, volumeL: 260, referenceMinor: 1_800_000, matchKeywords: ["thermal", "flir", "ir"] },
-  { partId: "tacsim.part.sensor.ecm_mk1", shortSlug: "ecm_mk1", label: "Jamming pod, mark 1", category: "sensor", worksRecipeId: "pod_ecm", massKg: 160, volumeL: 320, referenceMinor: 2_400_000, matchKeywords: ["ecm", "jammer", "jamming"] },
-  { partId: "tacsim.part.sensor.eccm_mk1", shortSlug: "eccm_mk1", label: "Counter-jamming pod, mark 1", category: "sensor", worksRecipeId: "pod_eccm", massKg: 120, volumeL: 240, referenceMinor: 2_000_000, matchKeywords: ["eccm", "counter"] },
-  { partId: "tacsim.part.plant.light_mk1", shortSlug: "light_mk1", label: "Light power plant", category: "plant", worksRecipeId: "plant_light", massKg: 300, volumeL: 300, referenceMinor: 500_000, matchKeywords: ["light_plant", "light_mk1", "prospector_plant"] },
-  { partId: "tacsim.part.plant.vehicle_mk1", shortSlug: "vehicle_mk1", label: "Vehicle power plant", category: "plant", worksRecipeId: "plant_vehicle", massKg: 1800, volumeL: 1800, referenceMinor: 2_200_000, matchKeywords: ["vehicle_plant", "reactor", "plant", "engine"] },
-  { partId: "tacsim.part.plant.walker_mk1", shortSlug: "walker_mk1", label: "Walker power plant", category: "plant", worksRecipeId: "plant_walker", massKg: 2500, volumeL: 2500, referenceMinor: 2_600_000, matchKeywords: ["walker_plant", "walker", "biped"] },
-  { partId: "tacsim.part.plant.hauler_mk1", shortSlug: "hauler_mk1", label: "Hauler power plant", category: "plant", worksRecipeId: "plant_hauler", massKg: 30000, volumeL: 30000, referenceMinor: 3_000_000, matchKeywords: ["hauler_plant", "hauler", "dray"] },
-  { partId: "tacsim.part.core.doctrine", shortSlug: "core_doctrine", label: "Doctrine core module", category: "core", worksRecipeId: "module_doctrine", massKg: 150, volumeL: 300, referenceMinor: 300_000, matchKeywords: ["doctrine", "class_i"] },
-  { partId: "tacsim.part.core.line", shortSlug: "core_line", label: "Line core module", category: "core", worksRecipeId: "module_line", massKg: 250, volumeL: 500, referenceMinor: 800_000, matchKeywords: ["line_core", "class_ii", "core"] },
-  { partId: "tacsim.part.core.command", shortSlug: "core_command", label: "Command core module", category: "core", worksRecipeId: "module_command", massKg: 500, volumeL: 1000, referenceMinor: 2_500_000, matchKeywords: ["command", "class_iii"] },
+  { partId: "tacsim.part.weapon.cannon_105", shortSlug: "cannon_105", label: "105 mm cannon mount", category: "weapon", worksRecipeId: "mount_105", massKg: 2400, volumeL: 2400, referenceMinor: 2_800_000, slot: "cannon" },
+  { partId: "tacsim.part.weapon.autocannon_30", shortSlug: "autocannon_30", label: "30 mm autocannon mount", category: "weapon", worksRecipeId: "mount_30", massKg: 500, volumeL: 500, referenceMinor: 1_200_000, slot: "autocannon" },
+  { partId: "tacsim.part.weapon.laser_mk1", shortSlug: "laser_mk1", label: "Laser mount, mark 1", category: "weapon", worksRecipeId: "mount_laser", massKg: 1200, volumeL: 1200, referenceMinor: 3_600_000, slot: "laser" },
+  { partId: "tacsim.part.weapon.missile_lr", shortSlug: "missile_lr", label: "Long-range missile rack", category: "weapon", worksRecipeId: "rack_lr", massKg: 800, volumeL: 800, referenceMinor: 1_800_000, slot: "missiles" },
+  { partId: "tacsim.part.weapon.mg_coax", shortSlug: "mg_coax", label: "Coaxial machine gun", category: "weapon", worksRecipeId: "mount_mg", massKg: 40, volumeL: 40, referenceMinor: 250_000, slot: "machine_gun" },
+  { partId: "tacsim.part.sensor.visual_mk1", shortSlug: "visual_mk1", label: "Visual sight, mark 1", category: "sensor", worksRecipeId: "sight_visual", massKg: 90, volumeL: 180, referenceMinor: 900_000, slot: "visual_sensor" },
+  { partId: "tacsim.part.sensor.thermal_mk1", shortSlug: "thermal_mk1", label: "Thermal sight, mark 1", category: "sensor", worksRecipeId: "sight_thermal", massKg: 130, volumeL: 260, referenceMinor: 1_800_000, slot: "thermal_sensor" },
+  { partId: "tacsim.part.sensor.ecm_mk1", shortSlug: "ecm_mk1", label: "Jamming pod, mark 1", category: "sensor", worksRecipeId: "pod_ecm", massKg: 160, volumeL: 320, referenceMinor: 2_400_000, slot: "ecm_pod" },
+  { partId: "tacsim.part.sensor.eccm_mk1", shortSlug: "eccm_mk1", label: "Counter-jamming pod, mark 1", category: "sensor", worksRecipeId: "pod_eccm", massKg: 120, volumeL: 240, referenceMinor: 2_000_000, slot: "eccm_pod" },
+  { partId: "tacsim.part.plant.light_mk1", shortSlug: "light_mk1", label: "Light power plant", category: "plant", worksRecipeId: "plant_light", massKg: 300, volumeL: 300, referenceMinor: 500_000, slot: "power" },
+  { partId: "tacsim.part.plant.vehicle_mk1", shortSlug: "vehicle_mk1", label: "Vehicle power plant", category: "plant", worksRecipeId: "plant_vehicle", massKg: 1800, volumeL: 1800, referenceMinor: 2_200_000, slot: "power" },
+  { partId: "tacsim.part.plant.walker_mk1", shortSlug: "walker_mk1", label: "Walker power plant", category: "plant", worksRecipeId: "plant_walker", massKg: 2500, volumeL: 2500, referenceMinor: 2_600_000, slot: "power" },
+  { partId: "tacsim.part.plant.hauler_mk1", shortSlug: "hauler_mk1", label: "Hauler power plant", category: "plant", worksRecipeId: "plant_hauler", massKg: 30000, volumeL: 30000, referenceMinor: 3_000_000, slot: "power" },
+  { partId: "tacsim.part.core.doctrine", shortSlug: "core_doctrine", label: "Doctrine core module", category: "core", worksRecipeId: "module_doctrine", massKg: 150, volumeL: 300, referenceMinor: 300_000, slot: "core" },
+  { partId: "tacsim.part.core.line", shortSlug: "core_line", label: "Line core module", category: "core", worksRecipeId: "module_line", massKg: 250, volumeL: 500, referenceMinor: 800_000, slot: "core" },
+  { partId: "tacsim.part.core.command", shortSlug: "core_command", label: "Command core module", category: "core", worksRecipeId: "module_command", massKg: 500, volumeL: 1000, referenceMinor: 2_500_000, slot: "core" },
 ];
 
 export type RefitPartSourcingVerdict =
@@ -15259,22 +15271,50 @@ export interface BayRefitPartRow {
   worksQuoteCommand: string;
 }
 
-function matchRefitPartDef(rawName: string | null | undefined): ShippedRefitPartDef | null {
-  const s = (rawName ?? "").trim().toLowerCase();
-  if (!s) return null;
-  const exact = SHIPPED_REFIT_PARTS.find(
-    (p) => p.partId === s || p.shortSlug === s || p.worksRecipeId === s,
-  );
-  if (exact) return exact;
-  // Prefer more specific matches (e.g. thermal before generic sight, eccm before ecm, walker/hauler/light before generic plant).
-  const ordered: ShippedRefitPartDef[] = [
-    ...SHIPPED_REFIT_PARTS.filter((p) => p.shortSlug === "eccm_mk1" || p.shortSlug === "thermal_mk1" || p.shortSlug === "hauler_mk1" || p.shortSlug === "walker_mk1" || p.shortSlug === "light_mk1" || p.shortSlug === "core_command" || p.shortSlug === "core_doctrine"),
-    ...SHIPPED_REFIT_PARTS.filter((p) => !(p.shortSlug === "eccm_mk1" || p.shortSlug === "thermal_mk1" || p.shortSlug === "hauler_mk1" || p.shortSlug === "walker_mk1" || p.shortSlug === "light_mk1" || p.shortSlug === "core_command" || p.shortSlug === "core_doctrine")),
-  ];
-  for (const part of ordered) {
-    if (part.matchKeywords.some((kw) => s.includes(kw))) return part;
+/**
+ * The part that goes into `slot` of the hull in the report. `words` is what the workshop said of it: `NO_PART` names
+ * the part. A power or core slot takes one of several parts, by the hull's design. The report does not give the
+ * design, so only the player's own ship is known. Null when nothing names the part.
+ */
+function partForSlot(
+  slot: string,
+  words: string | null,
+  bay: Pick<ParsedBayReport, "hullRef">,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): ShippedRefitPartDef | null {
+  const said = (words ?? "").toLowerCase();
+  const named = SHIPPED_REFIT_PARTS.find((p) => said.includes(p.label.toLowerCase()));
+  if (named) return named;
+  const fits = SHIPPED_REFIT_PARTS.filter((p) => p.slot === slot.slice(slot.lastIndexOf(".") + 1));
+  if (fits.length === 1) return fits[0]!;
+  const ownShip = bay.hullRef !== null && normalizeNumericIdToken(trade?.hullId) === normalizeNumericIdToken(bay.hullRef);
+  return ownShip && shipUnitKey(trade).startsWith("dray") ? (fits.find((p) => p.shortSlug === "hauler_mk1") ?? null) : null;
+}
+
+export interface BayPartsNeeded {
+  /** The slot that each part goes into, by part id. */
+  slots: Map<string, string>;
+  /** Slots that need a part which nothing in the report names. */
+  unnamed: string[];
+}
+
+/** A slot takes a part only when its own is destroyed or missing (`BayJob::Replace`). A damaged part is mended. */
+export function bayPartsNeeded(
+  bay: ParsedBayReport | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): BayPartsNeeded {
+  const needed: BayPartsNeeded = { slots: new Map(), unnamed: [] };
+  if (!bay?.hasReport) return needed;
+  const wordsBySlot = new Map<string, string | null>();
+  for (const comp of bay.components)
+    if (comp.condition === "destroyed" || comp.condition === "missing") wordsBySlot.set(comp.name, null);
+  for (const job of bay.quotedJobs) if (job.kind === "replace") wordsBySlot.set(job.target, job.storePartUnavailable);
+  for (const [slot, words] of wordsBySlot) {
+    const part = partForSlot(slot, words, bay, trade);
+    if (!part) needed.unnamed.push(slot);
+    else if (!needed.slots.has(part.partId)) needed.slots.set(part.partId, slot);
   }
-  return null;
+  return needed;
 }
 
 export function buildBayRefitPartsPlan(
@@ -15286,21 +15326,7 @@ export function buildBayRefitPartsPlan(
   const stowed = collectStowedQuantities(trade);
   const hullRef = bay?.hullRef || fallbackHullRef || null;
 
-  // Detect any part needed by the inspected hull (NO_PART store outage or damaged/missing component).
-  const neededPartIds = new Map<string, string>();
-  if (bay?.hasReport) {
-    for (const job of bay.quotedJobs ?? []) {
-      if (!job.storePartUnavailable && job.kind.toLowerCase() !== "replace") continue;
-      const m = matchRefitPartDef(`${job.target} ${job.description} ${job.storePartUnavailable ?? ""}`);
-      if (m && !neededPartIds.has(m.partId)) neededPartIds.set(m.partId, job.target || m.shortSlug);
-    }
-    for (const comp of bay.components ?? []) {
-      const cond = (comp.condition ?? "").toLowerCase();
-      if (cond === "intact" || cond === "operational" || cond === "good") continue;
-      const m = matchRefitPartDef(comp.name);
-      if (m && !neededPartIds.has(m.partId)) neededPartIds.set(m.partId, comp.name);
-    }
-  }
+  const neededPartIds = bayPartsNeeded(bay, trade).slots;
 
   const rows: BayRefitPartRow[] = [];
   for (const def of SHIPPED_REFIT_PARTS) {
@@ -15447,7 +15473,7 @@ export function buildBayStripVsRepairPlan(
       condLower.includes("destroy") || condLower.includes("missing") || condLower.includes("empty") || condLower.includes("gone");
     const isDamaged =
       isDestroyedOrMissing || condLower.includes("damag") || condLower.includes("jam") || condLower.includes("crippl");
-    const matched = matchRefitPartDef(comp.name);
+    const matched = partForSlot(comp.name, null, bay, trade);
     let estValueMinor = 0;
     if (matched) {
       const liveBid = bestSaleForGood(trade, matched.partId, 1);
@@ -23085,20 +23111,10 @@ export interface SpaceOrdnanceReadinessPlan {
   topCraftQuoteCommand: string;
 }
 
-function resolveSpaceFitSpec(hullClass?: string | null): SpaceFitOrdnanceSpec {
-  const c = (hullClass ?? "").trim().toLowerCase();
-  if (c.includes("halcyon") || c.includes("cruiser")) return WAVE_PQ_SPACE_FIT_SPECS.halcyon!;
-  if (c.includes("raider")) return WAVE_PQ_SPACE_FIT_SPECS.raider_heavy!;
-  if (c.includes("corvette") || c.includes("interdictor")) return WAVE_PQ_SPACE_FIT_SPECS.corvette!;
-  if (c.includes("dray_p") || c.includes("dray-p") || c.includes("prospector")) return WAVE_PQ_SPACE_FIT_SPECS.dray_p!;
-  return WAVE_PQ_SPACE_FIT_SPECS.dray!;
-}
-
 export function buildSpaceOrdnanceReadinessAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  hullClassOverride?: string | null,
 ): SpaceOrdnanceReadinessPlan {
-  const fit = resolveSpaceFitSpec(hullClassOverride ?? trade?.hullClass);
+  const fit = WAVE_PQ_SPACE_FIT_SPECS[shipUnitKey(trade)] ?? WAVE_PQ_SPACE_FIT_SPECS.dray!;
 
   const stowed = new Map<string, number>();
   for (const c of trade?.stowage?.cargoLines ?? []) {
@@ -23331,10 +23347,8 @@ export interface OrbitalClusterMiningPlan {
 
 export function buildOrbitalClusterMiningPlanner(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  hullClassOverride?: string | null,
 ): OrbitalClusterMiningPlan {
-  const cls = (hullClassOverride ?? trade?.hullClass ?? "").trim().toLowerCase();
-  const isProspectorHull = cls.includes("dray_p") || cls.includes("dray-p") || cls.includes("prospector");
+  const isProspectorHull = shipUnitKey(trade) === "dray_p";
 
   const laserCyclesToFill = Math.ceil(ORBITAL_DRAY_P_HOLD_TONNES / ORBITAL_LASER_YIELD_TONNES); // 22 cycles
   const laserIcMinutesToFill = Math.ceil((laserCyclesToFill * ORBITAL_LASER_CYCLE_SECS) / 60); // 22 min
@@ -26404,8 +26418,7 @@ function solveBalancedDensitySplit(
 export function buildCargoDensityCubeOutOptimizer(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): CargoDensityCubeOutPlan {
-  const isDrayP = (trade?.hullClass ?? "").toLowerCase().includes("dray_p") ||
-    (trade?.hullClass ?? "").toLowerCase().includes("prospector");
+  const isDrayP = shipUnitKey(trade) === "dray_p";
   const defaultCapKg = isDrayP ? 86_000 : 100_000;
   const defaultCapL = isDrayP ? 103_200 : 120_000;
 
@@ -28907,7 +28920,7 @@ export interface DrayPBayPairingPlan {
 export function buildDrayPBayPairingPlanner(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): DrayPBayPairingPlan {
-  const hullClass = (trade?.hullClass ?? "dray").trim().toLowerCase();
+  const hullClass = shipUnitKey(trade) || "dray";
   const isDrayP = hullClass === "dray_p";
   const bayMassLimitTonnes = 20;
   const bayVolumeLimitM3 = 70;
@@ -28992,7 +29005,7 @@ export function buildDrayPBayPairingPlanner(
   const validPairingCount = pairings.filter((p) => p.fitsBay).length;
 
   return {
-    hullClass: hullClass || "dray",
+    hullClass,
     isDrayP,
     drayHoldTonnes: 100,
     drayHoldM3: 120,
@@ -30430,14 +30443,13 @@ export interface SpacecraftHullComparisonPlan {
   statusLabel: string;
   advisoryNote: string;
   checkShipCommand: string;
-  quoteCorvetteCommand: string;
   checkChartCommand: string;
 }
 
 export function buildSpacecraftHullComparisonMatrix(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): SpacecraftHullComparisonPlan {
-  const activeHullClass = (trade?.hullClass ?? "dray").trim().toLowerCase() || "dray";
+  const activeHullClass = shipUnitKey(trade) || "dray";
 
   const bodies: SolarBodyGravityRow[] = [
     { bodyId: "phobos", label: "Phobos", surfaceMg: 1, radiusKm: 11, drayCanLand: true, corvetteCanLand: true },
@@ -30555,7 +30567,6 @@ export function buildSpacecraftHullComparisonMatrix(
     advisoryNote:
       "Spacecraft landing & drive matrix: Dray/Dray-P/Halcyon share a 50 mg landing ceiling (cleared for Ceres 28mg, Vesta 25mg, Pallas 21mg, Phobos/Deimos 1mg — orbital docks ONLY at Titan 138mg, Luna 165mg, Mars 379mg). Corvette packs 3.0G flip & 500 mg landing thrust (+121 mg Mars/Isidis headroom). Halcyon brings 1,800t tank, 1,200d stores (10x Dray), 8 berths, 40t/140m3 bay & 300,000 km relay socket.",
     checkShipCommand: "+ship",
-    quoteCorvetteCommand: "+yard/quote corvette",
     checkChartCommand: "+chart",
   };
 }
@@ -30919,7 +30930,7 @@ export interface SpaceCombatMountAndScreenPlan {
 export function buildSpaceCombatMountAndScreenPlanner(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): SpaceCombatMountAndScreenPlan {
-  const activeHullClass = (trade?.hullClass ?? "dray").trim().toLowerCase() || "dray";
+  const activeHullClass = shipUnitKey(trade) || "dray";
   const isWarship = activeHullClass === "corvette" || activeHullClass === "halcyon";
 
   const fits: SpaceCombatFitScreenRow[] = [
@@ -32056,9 +32067,9 @@ export interface OuterSystemBodiesAtlasPlan {
 }
 
 export function buildOuterSystemBodiesAtlas(
-  trade?: (TradeAnalyzerSnapshotLike & { ship?: { hullClass?: string | null; hull_class?: string | null } | null }) | null,
+  trade?: TradeAnalyzerSnapshotLike | null,
 ): OuterSystemBodiesAtlasPlan {
-  const hullClass = String(trade?.hullClass ?? trade?.ship?.hullClass ?? trade?.ship?.hull_class ?? "dray").trim().toLowerCase() || "dray";
+  const hullClass = shipUnitKey(trade) || "dray";
   const isCorvette = hullClass.includes("corvette") || hullClass.includes("raider");
 
   const bodies: readonly OuterSystemBodyRow[] = [
@@ -32207,9 +32218,9 @@ export interface ShipInteriorAndStowagePlan {
 }
 
 export function buildShipInteriorAndStowageAtlas(
-  trade?: (TradeAnalyzerSnapshotLike & { ship?: { hullClass?: string | null; hull_class?: string | null } | null }) | null,
+  trade?: TradeAnalyzerSnapshotLike | null,
 ): ShipInteriorAndStowagePlan {
-  const activeHullClass = String(trade?.hullClass ?? trade?.ship?.hullClass ?? trade?.ship?.hull_class ?? "dray").trim().toLowerCase() || "dray";
+  const activeHullClass = shipUnitKey(trade) || "dray";
 
   const hulls: readonly ShipInteriorLayoutRow[] = [
     { hullId: "dray", label: "Dray Bulk Hauler", dryMassT: 240, berths: 2, walkableRoomCount: 6, hasVehicleBay: false, hasRelayRoom: false, cargoMassT: 100, cargoVolumeM3: 120.0, propellantMassT: 80, provisionsCrewDays: 120, layoutNote: "6 walkable rooms (airlock, passage, bridge, crew, hold, engineering) + stowage; max 100 t / 120 m3 bulk hold." },
@@ -32777,9 +32788,9 @@ export interface SpaceRcsAndMagazinePlan {
 }
 
 export function buildSpaceRcsAndMagazineAtlas(
-  trade?: (TradeAnalyzerSnapshotLike & { ship?: { hullClass?: string | null; hull_class?: string | null } | null }) | null,
+  trade?: TradeAnalyzerSnapshotLike | null,
 ): SpaceRcsAndMagazinePlan {
-  const activeHullClass = String(trade?.hullClass ?? trade?.ship?.hullClass ?? trade?.ship?.hull_class ?? "dray").trim().toLowerCase() || "dray";
+  const activeHullClass = shipUnitKey(trade) || "dray";
 
   const fits: readonly SpaceRcsFitRow[] = [
     { fitId: "dray", label: "Dray Bulk Hauler", decoys: 4, transMmpsPerFrame: 30, closureMmpsPerFrame: 25, attitudeMdegPerFrame: 180, rollMdegPerFrame: 240, kgPerPulseBatch: 1, torpedoMag: 0, spinalMag: 0, pdRoundsTotal: 4000, fitNote: "4 decoys, 2x2,000 PD rotaries, 2 dual-mode lasers; 30 mm/s trans RCS." },

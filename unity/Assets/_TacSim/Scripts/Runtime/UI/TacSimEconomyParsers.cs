@@ -13125,52 +13125,67 @@ namespace TacSim.UI
 
         public static readonly ShippedRefitPartDef[] ShippedRefitParts =
         {
-            new ShippedRefitPartDef("tacsim.part.weapon.cannon_105", "cannon_105", "105 mm cannon mount", "weapon", "mount_105", 2400, 2400, 2800000L, new[] { "105", "cannon", "main_gun", "main-gun" }),
-            new ShippedRefitPartDef("tacsim.part.weapon.autocannon_30", "autocannon_30", "30 mm autocannon mount", "weapon", "mount_30", 500, 500, 1200000L, new[] { "30mm", "autocannon", "30" }),
-            new ShippedRefitPartDef("tacsim.part.weapon.laser_mk1", "laser_mk1", "Laser mount, mark 1", "weapon", "mount_laser", 1200, 1200, 3600000L, new[] { "laser", "beam" }),
-            new ShippedRefitPartDef("tacsim.part.weapon.missile_lr", "missile_lr", "Long-range missile rack", "weapon", "rack_lr", 800, 800, 1800000L, new[] { "missile", "rack", "launcher" }),
-            new ShippedRefitPartDef("tacsim.part.weapon.mg_coax", "mg_coax", "Coaxial machine gun", "weapon", "mount_mg", 40, 40, 250000L, new[] { "coax", "mg", "machine" }),
-            new ShippedRefitPartDef("tacsim.part.sensor.visual_mk1", "visual_mk1", "Visual sight, mark 1", "sensor", "sight_visual", 90, 180, 900000L, new[] { "visual", "optics", "sight" }),
-            new ShippedRefitPartDef("tacsim.part.sensor.thermal_mk1", "thermal_mk1", "Thermal sight, mark 1", "sensor", "sight_thermal", 130, 260, 1800000L, new[] { "thermal", "flir", "ir" }),
-            new ShippedRefitPartDef("tacsim.part.sensor.ecm_mk1", "ecm_mk1", "Jamming pod, mark 1", "sensor", "pod_ecm", 160, 320, 2400000L, new[] { "ecm", "jammer", "jamming" }),
-            new ShippedRefitPartDef("tacsim.part.sensor.eccm_mk1", "eccm_mk1", "Counter-jamming pod, mark 1", "sensor", "pod_eccm", 120, 240, 2000000L, new[] { "eccm", "counter" }),
-            new ShippedRefitPartDef("tacsim.part.plant.light_mk1", "light_mk1", "Light power plant", "plant", "plant_light", 300, 300, 500000L, new[] { "light_plant", "light_mk1", "prospector_plant" }),
-            new ShippedRefitPartDef("tacsim.part.plant.vehicle_mk1", "vehicle_mk1", "Vehicle power plant", "plant", "plant_vehicle", 1800, 1800, 2200000L, new[] { "vehicle_plant", "reactor", "plant", "engine" }),
-            new ShippedRefitPartDef("tacsim.part.plant.walker_mk1", "walker_mk1", "Walker power plant", "plant", "plant_walker", 2500, 2500, 2600000L, new[] { "walker_plant", "walker", "biped" }),
-            new ShippedRefitPartDef("tacsim.part.plant.hauler_mk1", "hauler_mk1", "Hauler power plant", "plant", "plant_hauler", 30000, 30000, 3000000L, new[] { "hauler_plant", "hauler", "dray" }),
-            new ShippedRefitPartDef("tacsim.part.core.doctrine", "core_doctrine", "Doctrine core module", "core", "module_doctrine", 150, 300, 300000L, new[] { "doctrine", "class_i" }),
-            new ShippedRefitPartDef("tacsim.part.core.line", "core_line", "Line core module", "core", "module_line", 250, 500, 800000L, new[] { "line_core", "class_ii", "core" }),
-            new ShippedRefitPartDef("tacsim.part.core.command", "core_command", "Command core module", "core", "module_command", 500, 1000, 2500000L, new[] { "command", "class_iii" })
+            new ShippedRefitPartDef("tacsim.part.weapon.cannon_105", "cannon_105", "105 mm cannon mount", "weapon", "mount_105", 2400, 2400, 2800000L, "cannon"),
+            new ShippedRefitPartDef("tacsim.part.weapon.autocannon_30", "autocannon_30", "30 mm autocannon mount", "weapon", "mount_30", 500, 500, 1200000L, "autocannon"),
+            new ShippedRefitPartDef("tacsim.part.weapon.laser_mk1", "laser_mk1", "Laser mount, mark 1", "weapon", "mount_laser", 1200, 1200, 3600000L, "laser"),
+            new ShippedRefitPartDef("tacsim.part.weapon.missile_lr", "missile_lr", "Long-range missile rack", "weapon", "rack_lr", 800, 800, 1800000L, "missiles"),
+            new ShippedRefitPartDef("tacsim.part.weapon.mg_coax", "mg_coax", "Coaxial machine gun", "weapon", "mount_mg", 40, 40, 250000L, "machine_gun"),
+            new ShippedRefitPartDef("tacsim.part.sensor.visual_mk1", "visual_mk1", "Visual sight, mark 1", "sensor", "sight_visual", 90, 180, 900000L, "visual_sensor"),
+            new ShippedRefitPartDef("tacsim.part.sensor.thermal_mk1", "thermal_mk1", "Thermal sight, mark 1", "sensor", "sight_thermal", 130, 260, 1800000L, "thermal_sensor"),
+            new ShippedRefitPartDef("tacsim.part.sensor.ecm_mk1", "ecm_mk1", "Jamming pod, mark 1", "sensor", "pod_ecm", 160, 320, 2400000L, "ecm_pod"),
+            new ShippedRefitPartDef("tacsim.part.sensor.eccm_mk1", "eccm_mk1", "Counter-jamming pod, mark 1", "sensor", "pod_eccm", 120, 240, 2000000L, "eccm_pod"),
+            new ShippedRefitPartDef("tacsim.part.plant.light_mk1", "light_mk1", "Light power plant", "plant", "plant_light", 300, 300, 500000L, "power"),
+            new ShippedRefitPartDef("tacsim.part.plant.vehicle_mk1", "vehicle_mk1", "Vehicle power plant", "plant", "plant_vehicle", 1800, 1800, 2200000L, "power"),
+            new ShippedRefitPartDef("tacsim.part.plant.walker_mk1", "walker_mk1", "Walker power plant", "plant", "plant_walker", 2500, 2500, 2600000L, "power"),
+            new ShippedRefitPartDef("tacsim.part.plant.hauler_mk1", "hauler_mk1", "Hauler power plant", "plant", "plant_hauler", 30000, 30000, 3000000L, "power"),
+            new ShippedRefitPartDef("tacsim.part.core.doctrine", "core_doctrine", "Doctrine core module", "core", "module_doctrine", 150, 300, 300000L, "core"),
+            new ShippedRefitPartDef("tacsim.part.core.line", "core_line", "Line core module", "core", "module_line", 250, 500, 800000L, "core"),
+            new ShippedRefitPartDef("tacsim.part.core.command", "core_command", "Command core module", "core", "module_command", 500, 1000, 2500000L, "core")
         };
 
-        private static bool IsSpecificRefitPart(string shortSlug)
+        /// <summary>
+        /// The part that goes into <paramref name="slot"/> of the hull in the report. <paramref name="words"/> is what
+        /// the workshop said of it: NO_PART names the part. A power or core slot takes one of several parts, by the
+        /// hull's design. The report does not give the design, so only the player's own ship is known. Null when
+        /// nothing names the part.
+        /// </summary>
+        private static ShippedRefitPartDef PartForSlot(string slot, string words, ParsedBayReport bay, TacSimTradeAndShipState trade)
         {
-            return shortSlug == "eccm_mk1" || shortSlug == "thermal_mk1" || shortSlug == "hauler_mk1" ||
-                   shortSlug == "walker_mk1" || shortSlug == "light_mk1" || shortSlug == "core_command" ||
-                   shortSlug == "core_doctrine";
+            string said = words ?? string.Empty;
+            var named = Array.Find(ShippedRefitParts, p => said.IndexOf(p.Label, StringComparison.OrdinalIgnoreCase) >= 0);
+            if (named != null) return named;
+            string id = slot.Substring(slot.LastIndexOf('.') + 1);
+            var fits = Array.FindAll(ShippedRefitParts, p => p.Slot == id);
+            if (fits.Length == 1) return fits[0];
+            bool ownShip = trade != null && !string.IsNullOrEmpty(bay.HullRef) &&
+                string.Equals((trade.ShipHullId ?? string.Empty).Trim().TrimStart('#'), bay.HullRef.TrimStart('#'), StringComparison.Ordinal);
+            return ownShip && ShipUnitKey(trade).StartsWith("dray", StringComparison.Ordinal)
+                ? Array.Find(fits, p => p.ShortSlug == "hauler_mk1")
+                : null;
         }
 
-        private static ShippedRefitPartDef MatchRefitPartDef(string rawName)
+        /// <summary>
+        /// The slot that each part of the report goes into, by part id, and in <paramref name="unnamed"/> the slots
+        /// that need a part which nothing in the report names. A slot takes a part only when its own is destroyed or
+        /// missing (BayJob::Replace). A damaged part is mended.
+        /// </summary>
+        public static Dictionary<string, string> BayPartsNeeded(ParsedBayReport bay, TacSimTradeAndShipState trade, out List<string> unnamed)
         {
-            string s = (rawName ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(s)) return null;
-            for (int i = 0; i < ShippedRefitParts.Length; i++)
+            unnamed = new List<string>();
+            var slots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (bay == null || !bay.HasReport) return slots;
+            var wordsBySlot = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var comp in bay.Components)
+                if (comp.Condition == "destroyed" || comp.Condition == "missing") wordsBySlot[comp.Name] = string.Empty;
+            foreach (var job in bay.QuotedJobs)
+                if (job.Kind == "replace") wordsBySlot[job.Target] = job.StorePartUnavailable;
+            foreach (var pair in wordsBySlot)
             {
-                var p = ShippedRefitParts[i];
-                if (p.PartId == s || p.ShortSlug == s || p.WorksRecipeId == s) return p;
+                var part = PartForSlot(pair.Key, pair.Value, bay, trade);
+                if (part == null) unnamed.Add(pair.Key);
+                else if (!slots.ContainsKey(part.PartId)) slots[part.PartId] = pair.Key;
             }
-            for (int pass = 0; pass < 2; pass++)
-            {
-                bool wantSpecific = pass == 0;
-                for (int i = 0; i < ShippedRefitParts.Length; i++)
-                {
-                    var p = ShippedRefitParts[i];
-                    if (IsSpecificRefitPart(p.ShortSlug) != wantSpecific) continue;
-                    for (int k = 0; k < p.MatchKeywords.Length; k++)
-                        if (s.IndexOf(p.MatchKeywords[k], StringComparison.Ordinal) >= 0) return p;
-                }
-            }
-            return null;
+            return slots;
         }
 
         public static List<BayRefitPartRow> BuildBayRefitPartsPlan(
@@ -13182,28 +13197,7 @@ namespace TacSim.UI
             var stowed = CollectStowedQuantities(trade);
             string hullRef = !string.IsNullOrEmpty(bay?.HullRef) ? bay.HullRef : (fallbackHullRef ?? string.Empty);
 
-            var neededPartIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (bay != null && bay.HasReport)
-            {
-                for (int i = 0; i < bay.QuotedJobs.Count; i++)
-                {
-                    var job = bay.QuotedJobs[i];
-                    if (string.IsNullOrEmpty(job.StorePartUnavailable) && !string.Equals(job.Kind, "replace", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    var m = MatchRefitPartDef($"{job.Target} {job.Description} {job.StorePartUnavailable}");
-                    if (m != null && !neededPartIds.ContainsKey(m.PartId))
-                        neededPartIds[m.PartId] = !string.IsNullOrEmpty(job.Target) ? job.Target : m.ShortSlug;
-                }
-                for (int i = 0; i < bay.Components.Count; i++)
-                {
-                    var comp = bay.Components[i];
-                    string cond = (comp.Condition ?? string.Empty).Trim().ToLowerInvariant();
-                    if (cond == "intact" || cond == "operational" || cond == "good") continue;
-                    var m = MatchRefitPartDef(comp.Name);
-                    if (m != null && !neededPartIds.ContainsKey(m.PartId))
-                        neededPartIds[m.PartId] = comp.Name;
-                }
-            }
+            var neededPartIds = BayPartsNeeded(bay, trade, out _);
 
             var rows = new List<BayRefitPartRow>(ShippedRefitParts.Length);
             for (int i = 0; i < ShippedRefitParts.Length; i++)
@@ -13339,7 +13333,7 @@ namespace TacSim.UI
                     string cond = (comp.Condition ?? string.Empty).Trim().ToLowerInvariant();
                     bool destroyed = cond.Contains("destroy") || cond.Contains("missing") || cond.Contains("empty") || cond.Contains("gone");
                     bool damaged = destroyed || cond.Contains("damag") || cond.Contains("jam") || cond.Contains("crippl");
-                    var matched = MatchRefitPartDef(comp.Name);
+                    var matched = PartForSlot(comp.Name, null, bay, trade);
                     long estVal = 0L;
                     if (matched != null)
                     {
@@ -19906,21 +19900,27 @@ namespace TacSim.UI
         private static readonly SpaceFitOrdnanceSpec SpaceFitRaider = new SpaceFitOrdnanceSpec("raider_heavy", "Belt Raider", 2, 6000, 12, 24, 8, 6, true);
         private static readonly SpaceFitOrdnanceSpec SpaceFitHalcyon = new SpaceFitOrdnanceSpec("halcyon", "Halcyon Cruiser", 4, 16000, 32, 32, 16, 8, true);
 
-        private static SpaceFitOrdnanceSpec ResolveSpaceFitSpec(string hullClass)
+        private static readonly SpaceFitOrdnanceSpec[] SpaceFits = { SpaceFitDray, SpaceFitDrayP, SpaceFitCorvette, SpaceFitRaider, SpaceFitHalcyon };
+
+        /// <summary>
+        /// The player's ship, by the last word of her unit id (`dray_p`). The class is a word for people, "Dray-P",
+        /// and stands in only when the server sent no unit. Empty without a ship.
+        /// </summary>
+        public static string ShipUnitKey(TacSimTradeAndShipState trade)
         {
-            string c = (hullClass ?? string.Empty).Trim().ToLowerInvariant();
-            if (c.Contains("halcyon") || c.Contains("cruiser")) return SpaceFitHalcyon;
-            if (c.Contains("raider")) return SpaceFitRaider;
-            if (c.Contains("corvette") || c.Contains("interdictor")) return SpaceFitCorvette;
-            if (c.Contains("dray_p") || c.Contains("dray-p") || c.Contains("prospector")) return SpaceFitDrayP;
-            return SpaceFitDray;
+            string unit = (trade?.ShipUnitId ?? string.Empty).Trim().ToLowerInvariant();
+            return unit.Length > 0
+                ? unit.Substring(unit.LastIndexOf('.') + 1)
+                : (trade?.ShipHullClass ?? string.Empty).Trim().ToLowerInvariant().Replace('-', '_');
         }
 
-        public static SpaceOrdnanceReadinessPlan BuildSpaceOrdnanceReadinessAdvisor(
-            TacSimTradeAndShipState trade,
-            string hullClassOverride = null)
+        private static string ShipUnitKeyOrDray(TacSimTradeAndShipState trade) =>
+            ShipUnitKey(trade) is { Length: > 0 } key ? key : "dray";
+
+        public static SpaceOrdnanceReadinessPlan BuildSpaceOrdnanceReadinessAdvisor(TacSimTradeAndShipState trade)
         {
-            var fit = ResolveSpaceFitSpec(!string.IsNullOrWhiteSpace(hullClassOverride) ? hullClassOverride : trade?.ShipHullClass);
+            string ship = ShipUnitKey(trade);
+            var fit = SpaceFits[Math.Max(0, Array.FindIndex(SpaceFits, f => f.FitId == ship))];
             var plan = new SpaceOrdnanceReadinessPlan
             {
                 FitId = fit.FitId,
@@ -20120,14 +20120,9 @@ namespace TacSim.UI
             new OrbitalClusterSpec("saturn_b_ring_edge", "Saturn B-Ring Edge", "Frontier", "titan", 3, "A:C B:C C:S (all open)", "metal_ore", false, false, 0)
         };
 
-        public static OrbitalClusterMiningPlan BuildOrbitalClusterMiningPlanner(
-            TacSimTradeAndShipState trade,
-            string hullClassOverride = null)
+        public static OrbitalClusterMiningPlan BuildOrbitalClusterMiningPlanner(TacSimTradeAndShipState trade)
         {
-            string cls = (!string.IsNullOrWhiteSpace(hullClassOverride) ? hullClassOverride : (trade?.ShipHullClass ?? string.Empty))
-                .Trim()
-                .ToLowerInvariant();
-            bool isProspector = cls.Contains("dray_p") || cls.Contains("dray-p") || cls.Contains("prospector");
+            bool isProspector = ShipUnitKey(trade) == "dray_p";
 
             int laserCycles = (int)Math.Ceiling(OrbitalDrayPHoldTonnes / (double)OrbitalLaserYieldTonnes);
             int laserMins = (int)Math.Ceiling((laserCycles * OrbitalLaserCycleSecs) / 60.0);
@@ -22483,8 +22478,7 @@ namespace TacSim.UI
 
         public static CargoDensityCubeOutPlan BuildCargoDensityCubeOutOptimizer(TacSimTradeAndShipState trade)
         {
-            string hc = (trade?.ShipHullClass ?? string.Empty).ToLowerInvariant();
-            bool isDrayP = hc.Contains("dray_p") || hc.Contains("prospector");
+            bool isDrayP = ShipUnitKey(trade) == "dray_p";
             long defaultCapKg = isDrayP ? 86000L : 100000L;
             long defaultCapL = isDrayP ? 103200L : 120000L;
 
@@ -24069,8 +24063,7 @@ namespace TacSim.UI
 
         public static DrayPBayPairingPlan BuildDrayPBayPairingPlanner(TacSimTradeAndShipState trade)
         {
-            string hullClass = (trade?.ShipHullClass ?? "dray").Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(hullClass)) hullClass = "dray";
+            string hullClass = ShipUnitKeyOrDray(trade);
             bool isDrayP = hullClass == "dray_p";
             const int bayMassCap = 20;
             const int bayVolCap = 70;
@@ -24650,9 +24643,7 @@ namespace TacSim.UI
 
         public static SpacecraftHullComparisonPlan BuildSpacecraftHullComparisonMatrix(TacSimTradeAndShipState trade)
         {
-            string activeHull = !string.IsNullOrWhiteSpace(trade?.ShipHullClass)
-                ? trade.ShipHullClass.Trim().ToLowerInvariant()
-                : "dray";
+            string activeHull = ShipUnitKeyOrDray(trade);
 
             var plan = new SpacecraftHullComparisonPlan
             {
@@ -24663,7 +24654,6 @@ namespace TacSim.UI
                 StatusLabel = "4 Space Hulls · Corvette 500mg (Mars/Luna) · Halcyon 40t Bay",
                 AdvisoryNote = "Spacecraft landing & drive matrix: Dray/Dray-P/Halcyon share a 50 mg landing ceiling (cleared for Ceres 28mg, Vesta 25mg, Pallas 21mg, Phobos/Deimos 1mg — orbital docks ONLY at Titan 138mg, Luna 165mg, Mars 379mg). Corvette packs 3.0G flip & 500 mg landing thrust (+121 mg Mars/Isidis headroom). Halcyon brings 1,800t tank, 1,200d stores (10x Dray), 8 berths, 40t/140m3 bay & 300,000 km relay socket.",
                 CheckShipCommand = "+ship",
-                QuoteCorvetteCommand = "+yard/quote corvette",
                 CheckChartCommand = "+chart"
             };
 
@@ -24761,9 +24751,7 @@ namespace TacSim.UI
 
         public static SpaceCombatMountAndScreenPlan BuildSpaceCombatMountAndScreenPlanner(TacSimTradeAndShipState trade)
         {
-            string activeHull = !string.IsNullOrWhiteSpace(trade?.ShipHullClass)
-                ? trade.ShipHullClass.Trim().ToLowerInvariant()
-                : "dray";
+            string activeHull = ShipUnitKeyOrDray(trade);
             bool isWarship = activeHull == "corvette" || activeHull == "halcyon";
 
             var plan = new SpaceCombatMountAndScreenPlan
@@ -25201,7 +25189,7 @@ namespace TacSim.UI
 
         public static OuterSystemBodiesAtlasPlan BuildOuterSystemBodiesAtlas(TacSimTradeAndShipState trade)
         {
-            string hullClass = !string.IsNullOrWhiteSpace(trade?.ShipHullClass) ? trade.ShipHullClass.Trim().ToLowerInvariant() : "dray";
+            string hullClass = ShipUnitKeyOrDray(trade);
             bool isCorvette = hullClass.Contains("corvette") || hullClass.Contains("raider");
 
             var plan = new OuterSystemBodiesAtlasPlan
@@ -25278,7 +25266,7 @@ namespace TacSim.UI
 
         public static ShipInteriorAndStowagePlan BuildShipInteriorAndStowageAtlas(TacSimTradeAndShipState trade)
         {
-            string activeHullClass = !string.IsNullOrWhiteSpace(trade?.ShipHullClass) ? trade.ShipHullClass.Trim().ToLowerInvariant() : "dray";
+            string activeHullClass = ShipUnitKeyOrDray(trade);
             var plan = new ShipInteriorAndStowagePlan
             {
                 ActiveHullClass = activeHullClass,
@@ -25544,7 +25532,7 @@ namespace TacSim.UI
 
         public static SpaceRcsAndMagazinePlan BuildSpaceRcsAndMagazineAtlas(TacSimTradeAndShipState trade)
         {
-            string activeHullClass = !string.IsNullOrWhiteSpace(trade?.ShipHullClass) ? trade.ShipHullClass.Trim().ToLowerInvariant() : "dray";
+            string activeHullClass = ShipUnitKeyOrDray(trade);
             var plan = new SpaceRcsAndMagazinePlan
             {
                 ActiveHullClass = activeHullClass,
@@ -37891,7 +37879,8 @@ namespace TacSim.UI
         public readonly int MassKg;
         public readonly int VolumeL;
         public readonly long ReferenceMinor;
-        public readonly string[] MatchKeywords;
+        /// <summary>The slot it goes into, as the hulls in crates/tacsim/content/units name theirs.</summary>
+        public readonly string Slot;
 
         public ShippedRefitPartDef(
             string partId,
@@ -37902,7 +37891,7 @@ namespace TacSim.UI
             int massKg,
             int volumeL,
             long referenceMinor,
-            string[] matchKeywords)
+            string slot)
         {
             PartId = partId;
             ShortSlug = shortSlug;
@@ -37912,7 +37901,7 @@ namespace TacSim.UI
             MassKg = massKg;
             VolumeL = volumeL;
             ReferenceMinor = referenceMinor;
-            MatchKeywords = matchKeywords;
+            Slot = slot;
         }
     }
 
@@ -41412,7 +41401,6 @@ namespace TacSim.UI
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckShipCommand = "+ship";
-        public string QuoteCorvetteCommand = "+yard/quote corvette";
         public string CheckChartCommand = "+chart";
     }
 

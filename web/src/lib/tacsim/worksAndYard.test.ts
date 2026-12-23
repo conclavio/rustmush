@@ -1,17 +1,30 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  bayPartsNeeded,
   buildBayBulkOrder,
+  buildBayRefitPartsPlan,
   buildBayStripVsRepairPlan,
   buildBayTriagePlan,
+  buildCargoDensityCubeOutOptimizer,
+  buildDrayPBayPairingPlanner,
   buildFacilityWorkOrderRouter,
+  buildOrbitalClusterMiningPlanner,
+  buildOuterSystemBodiesAtlas,
+  buildShipInteriorAndStowageAtlas,
+  buildSpacecraftHullComparisonMatrix,
+  buildSpaceCombatMountAndScreenPlanner,
+  buildSpaceOrdnanceReadinessAdvisor,
+  buildSpaceRcsAndMagazineAtlas,
   foldBayLines,
   foldRecoveryAndContactsLines,
   parseBayLines,
   parseFacilityWorkOrderLines,
   parseRecoveryAndContactsLines,
+  shipUnitKey,
+  SHIPPED_REFIT_PARTS,
 } from "./economy";
 
 /** The server's own source, so a sentence that changes there fails here. */
@@ -147,5 +160,83 @@ describe("the recovery desk (B-066)", () => {
     }
     expect(parseRecoveryAndContactsLines([status, eligible, status])).toMatchObject({ eligible: null, eligibilityText: null });
     expect(parseRecoveryAndContactsLines([status, refusals[0]!, status, eligible])).toMatchObject({ eligible: true, eligibilityText: eligible });
+  });
+});
+
+/** The shipped packs' entries of one kind, by id. */
+const entries = (path: string) => (JSON.parse(rust(path)) as { entries: Record<string, { kind: string; def: any }> }).entries;
+
+describe("the player's ship on the cards (B-062)", () => {
+  // The class words that `class_word` in `port/ship.rs` sends beside the unit id.
+  const ship = rust("tacsim/src/port/ship.rs");
+  const word = (name: string) => one(ship, new RegExp(`const ${name}: &str = "([^"]+)"`));
+  const drayP = { hullClass: word("HULL_CLASS_PROSPECTOR"), hullUnit: "tacsim.unit.dray_p" };
+
+  it("knows a Dray-P by her unit id on every card", () => {
+    expect(drayP.hullClass).toBe("Dray-P");
+    expect(shipUnitKey(drayP)).toBe("dray_p");
+    expect(shipUnitKey({ hullClass: drayP.hullClass })).toBe("dray_p");
+    expect(shipUnitKey({ hullClass: word("HULL_CLASS"), hullUnit: "tacsim.unit.dray" })).toBe("dray");
+    expect(shipUnitKey(null)).toBe("");
+    expect(buildDrayPBayPairingPlanner(drayP)).toMatchObject({ isDrayP: true, status: "bay_equipped" });
+    expect(buildShipInteriorAndStowageAtlas(drayP).activeEntry).toMatchObject({ hullId: "dray_p", cargoMassT: 86 });
+    expect(buildSpaceRcsAndMagazineAtlas(drayP).activeEntry).toMatchObject({ fitId: "dray_p", transMmpsPerFrame: 32 });
+    expect(buildSpaceOrdnanceReadinessAdvisor(drayP).fitId).toBe("dray_p");
+    expect(buildOrbitalClusterMiningPlanner(drayP).isProspectorHull).toBe(true);
+    expect(buildCargoDensityCubeOutOptimizer(drayP).holdCapTonnes).toBe(86);
+    for (const card of [buildSpacecraftHullComparisonMatrix(drayP), buildSpaceCombatMountAndScreenPlanner(drayP)])
+      expect(card.activeHullClass).toBe("dray_p");
+    expect(buildOuterSystemBodiesAtlas(drayP).hullClass).toBe("dray_p");
+  });
+});
+
+describe("the refit planner (B-067)", () => {
+  const units = readdirSync(resolve(process.cwd(), "../crates/tacsim/content/units"))
+    .flatMap((file) => Object.entries(entries(`tacsim/content/units/${file}`)))
+    .filter(([, entry]) => entry.kind === "unit");
+  const report = (parts: string[], quote: string[] = [], id = 88) =>
+    parseBayLines([[stands("Scout", id, WORKSHOP), "  Condition: operational.", ...parts.map((p) => `      ${p}`), ...quote].join("\n")]);
+
+  it("maps every slot of the shipped hulls to its own part, or says that it can not", () => {
+    const labels = JSON.parse(rust("tacsim/content/market/goods.json"));
+    const text = JSON.stringify(labels);
+    for (const part of SHIPPED_REFIT_PARTS) expect(text, part.partId).toContain(`"${part.label.toLowerCase()}"`);
+    let slots = 0;
+    for (const [id, unit] of units)
+      for (const { id: slot, role } of unit.def.components ?? []) {
+        const definition: string | undefined = role.weapon ?? role.sensor ?? role.plant ?? role.core;
+        if (!definition || /capital|station/.test(definition)) continue; // No yard builds these plants.
+        slots += 1;
+        const needed = bayPartsNeeded(report([`${slot}  destroyed`]), { hullId: "#1", hullUnit: "tacsim.unit.dray" });
+        const part = definition.replace("tacsim.", "tacsim.part.");
+        if (slot === "power" || slot === "core") expect(needed, `${id} ${slot}`).toEqual({ slots: new Map(), unnamed: [slot] });
+        else expect(needed, `${id} ${slot}`).toEqual({ slots: new Map([[part, slot]]), unnamed: [] });
+      }
+    expect(slots).toBeGreaterThan(50);
+  });
+
+  it("asks for a scout car's autocannon, and reads a power plant from the workshop's words or the own ship", () => {
+    const hold = { stowage: { cargoLines: [{ good: "tacsim.part.weapon.autocannon_30", qty: 1 }, { good: "tacsim.part.weapon.cannon_105", qty: 1 }] } };
+    const plan = buildBayRefitPartsPlan(hold, report(["autocannon  destroyed", "machine_gun  damaged"]));
+    expect(plan.filter((row) => row.neededByCurrentBay).map((row) => row.partId)).toEqual(["tacsim.part.weapon.autocannon_30"]);
+    expect(plan.map((row) => row.fitCommand).filter(Boolean)).toEqual(["+bay/fit #88=autocannon tacsim.part.weapon.autocannon_30"]);
+
+    const noPart = one(MOD, /NO_PART: &str =\s*"([^"]+)"/).replace("{part}", "light power plant");
+    const quoted = report(["power  destroyed"], ["  replace power                          400.00cr  4h00", `    ${noPart}`]);
+    expect([...bayPartsNeeded(quoted, null).slots]).toEqual([["tacsim.part.plant.light_mk1", "power"]]);
+    const own = { hullId: "#88", hullClass: "Dray-P", hullUnit: "tacsim.unit.dray_p" };
+    expect([...bayPartsNeeded(report(["power  destroyed"]), own).slots]).toEqual([["tacsim.part.plant.hauler_mk1", "power"]]);
+  });
+});
+
+describe("the fixed works and yard commands (B-064)", () => {
+  it("name only recipes that a works or a yard has", () => {
+    const has = { works: Object.keys(entries("tacsim/content/industry/recipes-v2.json")), yard: Object.keys(entries("tacsim/content/industry/hulls-v2.json")) };
+    expect(has.yard).toContain("dray");
+    for (const file of ["lib/tacsim/economy.ts", "components/TacsimPortModals.svelte", "components/TacsimSceneDeck.svelte"]) {
+      const source = readFileSync(resolve(process.cwd(), "src", file), "utf8");
+      for (const [, front, recipe] of source.matchAll(/\+(works|yard)\/(?:quote|order) ([a-z][a-z0-9_]*)/g))
+        expect(has[front as "works" | "yard"], `${file}: +${front} ${recipe}`).toContain(recipe);
+    }
   });
 });
