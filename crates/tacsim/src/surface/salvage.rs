@@ -203,26 +203,23 @@ pub(crate) fn hold(record: &mut SiteRecord, custody: SalvageCustody) -> Result<(
 /// **The custody record over `hull`**, read from every lane site's record (Q-S14): `None` when
 /// nobody holds it, or when it is a lease rig written off since (Q-36-29: Occator's alone).
 #[must_use]
-pub fn custody_of(ctx: &Ctx<'_>, hull: ObjId) -> Option<SalvageCustody> {
-    if crate::port::tv::written_off(ctx.w, hull) {
+pub fn custody_of(ctx: &impl crate::port_tick::Reads, hull: ObjId) -> Option<SalvageCustody> {
+    let w = ctx.world();
+    if crate::port::tv::written_off(w, hull) {
         return None;
     }
-    if let Some(space_row) = ctx
-        .w
+    if let Some(space_row) = w
         .module_state::<crate::space::tick::SpaceBubbleBook>()
         .and_then(|b| b.space_custody.get(&hull).cloned())
     {
         return Some(space_row);
     }
-    let handles = ctx.w.module_state::<crate::port::families::PortHandles>()?;
-    crate::surface::chart::lane_sites(ctx.w)
+    let handles = w.module_state::<crate::port::families::PortHandles>()?;
+    crate::surface::chart::lane_sites(w)
         .into_iter()
         .find_map(|site| {
             let key = crate::surface::site_record::SiteKey(site.entry);
-            let record = ctx
-                .action_state(&handles.families.sites, &key)
-                .ok()
-                .flatten()?;
+            let record = ctx.record(&handles.families.sites, &key).ok().flatten()?;
             record.custody.iter().find(|row| row.hull == hull).cloned()
         })
 }

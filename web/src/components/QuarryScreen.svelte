@@ -1853,18 +1853,25 @@
                   >
                     {queuedPlanTargets.includes(r.target.trim().toUpperCase()) ? "Queued" : "+Plan"}
                   </button>
+                  <!-- `mine` takes no address and works where the rig stands. A plan drives to this reading first. -->
+                  {@const mineHere = formatSurfaceRoutePlanCommand(
+                    q.selectedRig,
+                    [r.target],
+                    normalizeCanonicalFamilyWord(block.family || block.family_word),
+                    true,
+                  )}
+                  <button
+                    type="button"
+                    class="mini-pin-btn mine"
+                    disabled={surfaceDrillBlockedReason !== null}
+                    title={surfaceDrillBlockedReason ?? `Prefill a plan for this reading alone: ${mineHere}`}
+                    onclick={() => {
+                      if (!surfaceDrillBlockedReason) prefill(mineHere);
+                    }}
+                  >
+                    Mine
+                  </button>
                 {/if}
-                <button
-                  type="button"
-                  class="mini-pin-btn mine"
-                  disabled={surfaceDrillBlockedReason !== null}
-                  title={surfaceDrillBlockedReason ?? `Prefill ${rigPrefill(q.selectedRig, "mine go")}`}
-                  onclick={() => {
-                    if (!surfaceDrillBlockedReason) prefill(rigPrefill(q.selectedRig, "mine go"));
-                  }}
-                >
-                  Mine
-                </button>
               </div>
             </li>
           {/each}

@@ -55,7 +55,7 @@
     type Marker,
   } from "$lib/cockpit";
   import { biomeTerrainColours } from "$lib/stores/map.svelte";
-  import { isInteractiveControl } from "$lib/keys";
+  import { dialogIsOpen, isInteractiveControl } from "$lib/keys";
   import {
     DEFAULT_MAX_SPEED_KPH,
     DEFAULT_REVERSE_KPH,
@@ -1405,7 +1405,7 @@
     ) {
       return;
     }
-    if (typeof document !== "undefined" && document.querySelector('[role="dialog"], .tac-backdrop') !== null) {
+    if (dialogIsOpen()) {
       return;
     }
     const next = pickNextHostileDesignator(frame.contacts, frame.lock_designator, ev.shiftKey ? -1 : 1);

@@ -774,7 +774,6 @@ namespace TacSim.Core
                 {
                     if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
                     {
-                        _awaitingAppendedTradePage = false;
                         _ws.SendPanelSubscribe("port.trade");
                     }
                     else
@@ -1289,7 +1288,9 @@ namespace TacSim.Core
         // Review B-150 / B-154: Coordinator-level commit-paced batch queue for turnaround buys.
         private readonly TacSimBatchCommandQueue _coordinatorBatchQueue = new TacSimBatchCommandQueue();
         public TacSimBatchCommandQueue CoordinatorBatchQueueForTests => _coordinatorBatchQueue;
-        private bool _awaitingAppendedTradePage;
+        // The highest listing id that a further market page was asked after; 0 when none was. Every such page
+        // lies below it, one that is answered twice included.
+        private ulong _tradePageAskedAfter;
         private float _lastVisibleCommandUnscaled = -100f;
         private readonly Dictionary<string, PendingSysQueryWindow> _pendingSysQueries =
             new Dictionary<string, PendingSysQueryWindow>(StringComparer.Ordinal);
@@ -1411,7 +1412,6 @@ namespace TacSim.Core
                 _pendingPostTradeRefreshAt = -1f;
                 if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
                 {
-                    _awaitingAppendedTradePage = false;
                     _ws.SendPanelSubscribe("port.trade");
                 }
             }
@@ -3375,7 +3375,7 @@ namespace TacSim.Core
             _navWalker.Cancel();
             _nextMoveStepAllowedAt = 0f;
             _currentHullBadge = "NO CHARTER";
-            _awaitingAppendedTradePage = false;
+            _tradePageAskedAfter = 0;
             _lastAutoTradeRefreshAt = -10f;
             ClearAllBatchQueues();
 
@@ -4080,7 +4080,6 @@ namespace TacSim.Core
                     if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade") &&
                         (TradeState == null || TradeState.Listings.Count == 0))
                     {
-                        _awaitingAppendedTradePage = false;
                         _ws.SendPanelSubscribe("port.trade");
                     }
 
@@ -4773,7 +4772,6 @@ namespace TacSim.Core
 
         private void OpenVisualTradeTerminal(string title, bool openSailingTab)
         {
-            _awaitingAppendedTradePage = false;
             Hud.OpenTradeAndSailingModal(title, openSailingTab);
             TradeState.NotifyMarketRefreshRequested();
             if ((_ws == null || !_ws.IsConnected) && !_simulateConnectedForTests)
@@ -4799,7 +4797,6 @@ namespace TacSim.Core
 
         private void RequestPortTradeRefresh()
         {
-            _awaitingAppendedTradePage = false;
             if (_ws == null || !_ws.IsConnected)
                 return;
 
@@ -4820,10 +4817,28 @@ namespace TacSim.Core
         {
             if (_ws == null || !_ws.IsConnected || !_ws.HasAdvertisedPanel("port.trade"))
                 return;
-            _awaitingAppendedTradePage = true;
+            _tradePageAskedAfter = Math.Max(_tradePageAskedAfter, afterListingId);
             var p = JsonNode.NewObject();
             p["after"] = JsonNode.FromLong((long)afterListingId);
             _ws.SendPanelSubscribe("port.trade", p);
+        }
+
+        /// <summary>
+        /// Whether a trade frame is a further page that was asked for. The server lists from the newest
+        /// listing down, so that page holds only ids below its cursor. The reply to a refresh does not.
+        /// </summary>
+        private bool IsFurtherTradePage(JsonNode data)
+        {
+            var rows = data?["listings"].AsArray();
+            if (_tradePageAskedAfter == 0 || TradeState == null || rows == null) return false;
+            if (!string.Equals(data.Str("venue", string.Empty), TradeState.ActiveVenue, StringComparison.Ordinal))
+            {
+                _tradePageAskedAfter = 0;
+                return false;
+            }
+            foreach (var row in rows)
+                if ((ulong)Math.Max(0L, row.Long("id", 0)) >= _tradePageAskedAfter) return false;
+            return true;
         }
 
         private static bool TryResolveVendorShopInfo(string npcName, out string shopTitle, out string[] preferredGoods)
@@ -4921,7 +4936,7 @@ namespace TacSim.Core
             for (int i = 0; i < listings.Count; i++)
             {
                 var row = listings[i];
-                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
+                if (row == null || row.IsWantedBid || row.SoldWhole || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
                     continue;
                 string code = TacSimTradeAndShipState.CanonicalGoodSlug(row.GoodCode);
                 if (string.IsNullOrEmpty(code))
@@ -4937,7 +4952,6 @@ namespace TacSim.Core
 
         private void OpenVendorShop(string title, TacSimHudController.ExchangeListingFilter defaultFilter, int suggestedQty)
         {
-            _awaitingAppendedTradePage = false;
             Hud.OpenVendorShopModal(title, defaultFilter, suggestedQty);
             TradeState.NotifyMarketRefreshRequested();
             if (_ws == null || !_ws.IsConnected)
@@ -4970,7 +4984,6 @@ namespace TacSim.Core
             ExecutePlayerCommand(atomicCmd);
             if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
             {
-                _awaitingAppendedTradePage = false;
                 _ws.SendPanelSubscribe("port.trade");
                 _pendingPostTradeRefreshAt = Time.unscaledTime + 0.55f;
             }
@@ -4980,11 +4993,12 @@ namespace TacSim.Core
         {
             if (row == null) return;
             if (Audio != null) Audio.PlayMarketChime();
-            string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(row.ListingId, quantity, sellAll);
+            // Parts sell one at a time: the server refuses a count of them, and `=all` of two or more.
+            bool part = TacSimTradeAndShipState.IsPartGood(row.GoodCode);
+            string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(row.ListingId, part ? 1 : quantity, sellAll && !part);
             ExecutePlayerCommand(sellCmd);
             if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
             {
-                _awaitingAppendedTradePage = false;
                 _ws.SendPanelSubscribe("port.trade");
                 _pendingPostTradeRefreshAt = Time.unscaledTime + 0.55f;
             }
@@ -6025,7 +6039,6 @@ namespace TacSim.Core
                     matchedStationEntry.IndexOf("berth_gallery", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (isBerthGalleryRoom && _ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
                 {
-                    _awaitingAppendedTradePage = false;
                     _ws.SendPanelSubscribe("port.trade");
                 }
 
@@ -6461,7 +6474,6 @@ namespace TacSim.Core
                     (Time.unscaledTime - _lastAutoTradeRefreshAt) >= 0.6f)
                 {
                     _lastAutoTradeRefreshAt = Time.unscaledTime;
-                    _awaitingAppendedTradePage = false;
                     _ws.SendPanelSubscribe("port.trade");
                 }
             }
@@ -6953,8 +6965,7 @@ namespace TacSim.Core
                     break;
                 case "port.trade":
                 {
-                    bool append = _awaitingAppendedTradePage;
-                    _awaitingAppendedTradePage = false;
+                    bool append = IsFurtherTradePage(data);
                     bool prevUnderWayFeed = TradeState != null && TradeState.HasActiveVoyage;
                     bool prevDockedFeed = _hullIsDocked;
                     TradeState?.ApplyPortTradeFeed(data, appendPage: append);

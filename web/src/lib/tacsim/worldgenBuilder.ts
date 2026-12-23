@@ -122,9 +122,9 @@ export function buildProposalWithdrawCommand(id: string): string | null {
 }
 
 const STATUS_HEADER_RE = /^(\d+)\s+proposal\(s\):$/i;
-const STATUS_ROW_RE = /^(\d+)\s+[—-]+\s+([^—-]+?)\s+[—-]+\s+(.+)$/;
-const DETAIL_HEADER_RE =
-  /^Proposal\s+(\d+)\s+[—-]+\s+([^—-]+?)\s+[—-]+\s+by\s+([^—-]+?)\s+[—-]+\s+(.+)$/;
+// The server parts these fields with " — " (`proposal.rs`). A field may hold a hyphen, as in Mary-Ann.
+const STATUS_ROW_RE = /^(\d+) — (.+?) — (.+)$/;
+const DETAIL_HEADER_RE = /^Proposal (\d+) — (.+?) — by (.+?) — (.+)$/;
 const FINDINGS_HEADER_RE = /^findings\s+\((\d+)\s+blocking\):$/i;
 const QUESTION_ROW_RE = /^(\d+)\.\s+(.+?)\s+[—-]+\s+(.+)$/;
 

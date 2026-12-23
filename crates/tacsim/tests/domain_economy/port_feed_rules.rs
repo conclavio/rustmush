@@ -198,7 +198,7 @@ fn a_passenger_reads_neither_the_hull_nor_her_bay() {
             tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
             json!({}),
         );
-        assert_eq!(industry["bay"].is_object(), reads, "{industry}");
+        assert_eq!(industry["bay"]["total"], u64::from(reads), "{industry}");
         if !reads {
             for frame in [&fleet, &industry] {
                 assert!(!frame.to_string().contains("Quiet Finch"), "{frame}");

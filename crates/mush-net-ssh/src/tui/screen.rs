@@ -69,8 +69,9 @@ pub const JUMP_KEYS: [char; 2] = ['g', 'G'];
 /// nothing; the probe in [`validate_screens`] holds every `Run` to this
 /// list by its first word.
 ///
-/// Four are bound today — `look`, `inventory`, `+roll/last`, `+contacts` —
-/// and the rest are reserved for the screens a ruleset declares. Look-back
+/// Three were bound first — `look`, `inventory`, `+contacts` — and the rest are
+/// reserved for the screens a ruleset declares. `+roll/last` is no verb of the
+/// server: it stays listed only while the web's dice screen binds it. Look-back
 /// LB-16 took two off it: `@mail <n>` MARKS THE MESSAGE READ (`mush-mail`)
 /// and `+orders` writes work orders, so neither belonged on a list whose
 /// whole promise is that a bare key mutates nothing. The list is one of two
@@ -709,18 +710,11 @@ pub fn builtin_screens() -> Vec<Screen> {
                     selectable: false,
                 },
             ],
-            keys: vec![
-                KeyBinding {
-                    key: 'r',
-                    label: "roll",
-                    action: KeyAction::Prefill("+roll "),
-                },
-                KeyBinding {
-                    key: 'h',
-                    label: "history",
-                    action: KeyAction::Run("+roll/last"),
-                },
-            ],
+            keys: vec![KeyBinding {
+                key: 'r',
+                label: "roll",
+                action: KeyAction::Prefill("+roll "),
+            }],
             degrade: vec![PaneId("vitals")],
             exits_are_keys: false,
             on_enter: vec![],
@@ -1932,7 +1926,6 @@ mod tests {
             [
                 "look",
                 "inventory",
-                "+roll/last",
                 "+contacts",
                 // Doc 19 cut A.3b: the chart screen's flat map, before the cockpit's.
                 "+chart/map",

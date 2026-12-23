@@ -1782,29 +1782,16 @@ jobs:
         run: npm ci
       - name: Test
         run: npm test
-      - name: Source commit stamp
-        run: node --test scripts/stamp-commit.test.mjs
+      - name: The build's own scripts (the source commit stamp, the size budget)
+        run: node --test scripts/stamp-commit.test.mjs scripts/login-size.test.mjs
       - name: Build
         run: npm run build
-      # Doc 53 unit CL.4: how big the main script is, on every run, because it
-      # grew 4.5 times in six days and nothing said so. This only prints. The
-      # budget that fails the build is unit CL.15's (ruling Q-53-27). The main
-      # script is the module the built page itself names.
-      - name: Main script size
-        run: |
-          node --input-type=module - <<'JS'
-          import { appendFileSync, readFileSync } from "node:fs";
-          import { gzipSync } from "node:zlib";
-          const page = readFileSync("dist/index.html", "utf8");
-          const tag = (page.match(/<script\b[^>]*>/g) ?? []).find((t) => t.includes('type="module"'));
-          const src = tag?.match(/\bsrc="\/?([^"]+)"/)?.[1];
-          if (!src) throw new Error("dist/index.html names no module script");
-          const code = readFileSync(`dist/${src}`);
-          const mb = (bytes) => `${(bytes / 1e6).toFixed(2)} MB (${bytes} bytes)`;
-          const line = `Main script ${src}: ${mb(code.length)} minified, ${mb(gzipSync(code).length)} gzipped`;
-          console.log(line);
-          if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
-          JS
+      # Doc 53 unit CL.15 (ruling Q-53-27): what a browser loads before the
+      # login form shows, into the run's summary. The step fails above 5 MB
+      # minified, or when any of it is studio code, and its message says what
+      # to do (web/README.md, "What loads when").
+      - name: What the login page loads, against its budget
+        run: npm run size
 
   unity:
     runs-on: ubuntu-latest

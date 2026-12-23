@@ -8,6 +8,7 @@
     "dev": "vite",
     "wasm": "node scripts/build-wasm.mjs",
     "build": "node scripts/build-wasm.mjs && svelte-check --tsconfig ./tsconfig.json && vite build && node scripts/stamp-commit.mjs",
+    "size": "node scripts/login-size.mjs",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "pretest": "node scripts/build-wasm.mjs",

@@ -506,6 +506,9 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("<color=red>", modalBody.text);
                 StringAssert.Contains("‹color=red›raw‹/color›", modalBody.text);
                 hud.CloseDetailModal(cancelServerRequest: false);
+                // The second prompt took the place of the first, which was canceled (B-476).
+                CollectionAssert.AreEqual(new[] { (77UL, "confirm", "__cancel__") }, submitted);
+                submitted.Clear();
 
                 // 2. Confirm modal paths: Confirm -> "true", Decline/No -> "false", Close/Esc/CANCEL -> "__cancel__" (independent of "false").
                 hud.ShowServerRequestModal(confirmReq);
@@ -677,8 +680,8 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 4000, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": null, ""bid_qty"": 0, ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 50, ""is_current_port"": true }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 4000, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": null, ""best_bid_qty"": 0, ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 50, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -693,10 +696,10 @@ namespace TacSim.Tests
                             ""tank_kg"": 15000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 20, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""industrial_parts"", ""label"": ""yard fittings, crated"", ""category"": ""industrial_parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""total_cost_minor"": 80000, ""total_cost_text"": ""800.00cr"", ""cost_source"": ""purchased"" }
+                                { ""good"": ""industrial_parts"", ""label"": ""yard fittings, crated"", ""category"": ""industrial_parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""movable_qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""total_cost_minor"": 80000, ""total_cost_text"": ""800.00cr"", ""cost_source"": ""purchased"" }
                             ],
                             ""supplies"": [
-                                { ""good"": ""propellant"", ""label"": ""reaction mass"", ""category"": ""propellant"", ""unit"": ""t"", ""stowage"": ""stow.propellant"", ""qty"": 15, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1000, ""total_mass_kg"": 15000, ""total_volume_l"": 15000, ""avg_cost_minor"": 4000, ""avg_cost_text"": ""40.00cr"", ""total_cost_minor"": 60000, ""total_cost_text"": ""600.00cr"", ""cost_source"": ""purchased"" }
+                                { ""good"": ""propellant"", ""label"": ""reaction mass"", ""category"": ""propellant"", ""unit"": ""t"", ""stowage"": ""stow.propellant"", ""qty"": 15, ""movable_qty"": 15, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1000, ""total_mass_kg"": 15000, ""total_volume_l"": 15000, ""avg_cost_minor"": 4000, ""avg_cost_text"": ""40.00cr"", ""total_cost_minor"": 60000, ""total_cost_text"": ""600.00cr"", ""cost_source"": ""purchased"" }
                             ]
                         }
                     }
@@ -778,11 +781,11 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 4000, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false },
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 27000, ""best_bid_text"": ""270.00cr"", ""bid_qty"": 840, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 4000, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false },
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 27000, ""best_bid_text"": ""270.00cr"", ""best_bid_qty"": 840, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 120, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""best_bid_qty"": 120, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -991,7 +994,7 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""bid_qty"": 50, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""best_bid_qty"": 50, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -1206,10 +1209,10 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 27000, ""best_bid_text"": ""270.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 27000, ""best_bid_text"": ""270.00cr"", ""best_bid_qty"": 40, ""is_current_port"": false }
                             ],
                             ""volatiles"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 30, ""is_current_port"": false }
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 30, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -1557,7 +1560,7 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""volatiles"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 30, ""is_current_port"": false }
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 30, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -1767,7 +1770,7 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 35000, ""best_bid_text"": ""350.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 35000, ""best_bid_text"": ""350.00cr"", ""best_bid_qty"": 100, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -1935,10 +1938,10 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 500, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 500, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ],
                             ""volatiles"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""best_bid_text"": ""90.00cr"", ""bid_qty"": 400, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""best_bid_text"": ""90.00cr"", ""best_bid_qty"": 400, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -1960,9 +1963,9 @@ namespace TacSim.Tests
                             ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 15, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""industrial_parts"", ""label"": ""Industrial Parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 45000, ""avg_cost_text"": ""450.00cr"", ""cost_source"": ""purchased"" },
-                                { ""good"": ""carbon_ore"", ""label"": ""Carbon Ore"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""qty"": 4, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1200, ""total_mass_kg"": 4000, ""total_volume_l"": 4800, ""avg_cost_minor"": 0, ""avg_cost_text"": ""0.00cr"", ""cost_source"": ""mined"" },
-                                { ""good"": ""structural_alloys"", ""label"": ""Structural Alloys"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 3, ""unit_mass_kg"": 1000, ""unit_volume_l"": 300, ""total_mass_kg"": 3000, ""total_volume_l"": 900, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""cost_source"": ""purchased"" }
+                                { ""good"": ""industrial_parts"", ""label"": ""Industrial Parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""movable_qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 45000, ""avg_cost_text"": ""450.00cr"", ""cost_source"": ""purchased"" },
+                                { ""good"": ""carbon_ore"", ""label"": ""Carbon Ore"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""qty"": 4, ""movable_qty"": 4, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1200, ""total_mass_kg"": 4000, ""total_volume_l"": 4800, ""avg_cost_minor"": 0, ""avg_cost_text"": ""0.00cr"", ""cost_source"": ""mined"" },
+                                { ""good"": ""structural_alloys"", ""label"": ""Structural Alloys"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 3, ""movable_qty"": 3, ""unit_mass_kg"": 1000, ""unit_volume_l"": 300, ""total_mass_kg"": 3000, ""total_volume_l"": 900, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""cost_source"": ""purchased"" }
                             ]
                         }
                     }
@@ -2060,9 +2063,9 @@ namespace TacSim.Tests
                         ""cadence"": ""daily"",
                         ""by_good"": {
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
-                                { ""venue"": ""titan"", ""port_id"": ""titan"", ""port_name"": ""Ligeia Terminal"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""titan"", ""port_id"": ""titan"", ""port_name"": ""Ligeia Terminal"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2280,14 +2283,14 @@ namespace TacSim.Tests
                         ""published_ic_day"": 22, ""published_ic_secs"": 1900800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 1000, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 1000, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""best_bid_text"": ""90.00cr"", ""bid_qty"": 500, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 500, ""is_current_port"": true }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""best_bid_text"": ""90.00cr"", ""best_bid_qty"": 500, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""best_bid_qty"": 500, ""is_current_port"": true }
                             ],
                             ""structural_alloys"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 50000, ""best_bid_text"": ""500.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 50000, ""best_bid_text"": ""500.00cr"", ""best_bid_qty"": 100, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2366,7 +2369,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 24, ""published_ic_secs"": 2073600, ""age_ic_hours"": 2, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""carbon_ore"": [
-                                { ""venue"": ""titan"", ""port_id"": ""titan"", ""port_name"": ""Ligeia Terminal"", ""best_bid_minor"": 11000, ""best_bid_text"": ""110.00cr"", ""bid_qty"": 500, ""is_current_port"": false }
+                                { ""venue"": ""titan"", ""port_id"": ""titan"", ""port_name"": ""Ligeia Terminal"", ""best_bid_minor"": 11000, ""best_bid_text"": ""110.00cr"", ""best_bid_qty"": 500, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2455,11 +2458,11 @@ namespace TacSim.Tests
                         ""published_ic_day"": 25, ""published_ic_secs"": 2160000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Basin"", ""best_bid_minor"": 23000, ""best_bid_text"": ""230.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Basin"", ""best_bid_minor"": 23000, ""best_bid_text"": ""230.00cr"", ""best_bid_qty"": 100, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 8000, ""best_bid_text"": ""80.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 8000, ""best_bid_text"": ""80.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2554,12 +2557,12 @@ namespace TacSim.Tests
                         ""published_ic_day"": 27, ""published_ic_secs"": 2332800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 80, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 60, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 80, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 60, ""is_current_port"": false }
                             ],
                             ""industrial_parts"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_text"": ""400.00cr"", ""ask_qty"": 25, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 62000, ""best_bid_text"": ""620.00cr"", ""bid_qty"": 40, ""is_current_port"": true }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_text"": ""400.00cr"", ""best_ask_qty"": 25, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 62000, ""best_bid_text"": ""620.00cr"", ""best_bid_qty"": 40, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -2650,7 +2653,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 28, ""published_ic_secs"": 2419200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2805,10 +2808,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 29, ""published_ic_secs"": 2505600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 150, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 300, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -2883,10 +2886,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 30, ""published_ic_secs"": 2592000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""bid_qty"": 120, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""best_bid_qty"": 120, ""is_current_port"": false }
                             ],
                             ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""bid_qty"": 200, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""best_bid_qty"": 200, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -2975,12 +2978,12 @@ namespace TacSim.Tests
                         ""published_ic_day"": 31, ""published_ic_secs"": 2678400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 85000, ""best_bid_text"": ""850.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 85000, ""best_bid_text"": ""850.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""metal_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -3115,10 +3118,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 32, ""published_ic_secs"": 2764800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""bid_qty"": 120, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""best_bid_qty"": 120, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 250, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 250, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -3194,10 +3197,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 33, ""published_ic_secs"": 2851200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 150, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 250, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 250, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -3356,8 +3359,8 @@ namespace TacSim.Tests
                         ""published_ic_day"": 34, ""published_ic_secs"": 2937600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 20, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 20, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 20, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 20, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -3423,8 +3426,8 @@ namespace TacSim.Tests
                         ""published_ic_day"": 35, ""published_ic_secs"": 3024000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 25, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 25, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 25, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 25, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -3500,10 +3503,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 35, ""published_ic_secs"": 3024000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 300, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -3616,10 +3619,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 36, ""published_ic_secs"": 3110400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 300, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -3713,23 +3716,23 @@ namespace TacSim.Tests
                         ""published_ic_day"": 38, ""published_ic_secs"": 3283200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 50, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 85000, ""best_bid_text"": ""850.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""best_bid_qty"": 50, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 85000, ""best_bid_text"": ""850.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 50, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 50, ""is_current_port"": true }
                             ]
                         }
                     },
                     ""ship"": {
-                        ""hull_id"": ""#970"", ""hull_name"": ""Freeport Merchant"", ""docked"": true,
+                        ""hull_id"": ""#970"", ""hull_name"": ""Freeport Merchant"", ""docked"": true, ""port"": ""ceres_port"",
                         ""stowage"": {
                             ""cargo_kg"": 30000, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 30, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""cost_source"": ""mined"" },
-                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 20, ""avg_cost_minor"": 20000, ""total_cost_minor"": 400000 }
+                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""movable_qty"": 10, ""cost_source"": ""mined"" },
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 20, ""movable_qty"": 20, ""cost_source"": ""purchased"", ""avg_cost_minor"": 20000, ""total_cost_minor"": 400000 }
                             ]
                         }
                     }
@@ -3802,12 +3805,12 @@ namespace TacSim.Tests
                         ""published_ic_day"": 39, ""published_ic_secs"": 3369600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 25, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 25, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 25, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 25, ""is_current_port"": false }
                             ],
                             ""industrial_parts"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_text"": ""400.00cr"", ""ask_qty"": 20, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 55000, ""best_bid_text"": ""550.00cr"", ""bid_qty"": 20, ""is_current_port"": true }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_text"": ""400.00cr"", ""best_ask_qty"": 20, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 55000, ""best_bid_text"": ""550.00cr"", ""best_bid_qty"": 20, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -3887,10 +3890,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 40, ""published_ic_secs"": 3456000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""bid_qty"": 300, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""best_bid_qty"": 300, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -3993,10 +3996,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 41, ""published_ic_secs"": 3542400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 300, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -4090,10 +4093,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 42, ""published_ic_secs"": 3628800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 10000, ""best_bid_text"": ""100.00cr"", ""bid_qty"": 300, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 10000, ""best_bid_text"": ""100.00cr"", ""best_bid_qty"": 300, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -4191,9 +4194,9 @@ namespace TacSim.Tests
                     ""market_bulletins"": {
                         ""published_ic_day"": 44, ""published_ic_secs"": 3801600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
-                            ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""bid_qty"": 400 }],
-                            ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200 }],
-                            ""ice_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 4000, ""best_bid_text"": ""40.00cr"", ""bid_qty"": 500 }]
+                            ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""best_bid_qty"": 400 }],
+                            ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200 }],
+                            ""ice_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 4000, ""best_bid_text"": ""40.00cr"", ""best_bid_qty"": 500 }]
                         }
                     },
                     ""ship"": { ""hull_id"": ""#991"", ""hull_name"": ""Belt Prospector"", ""docked"": false, ""stowage"": { ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000 } }
@@ -4386,15 +4389,15 @@ namespace TacSim.Tests
                         ""published_ic_day"": 45, ""published_ic_secs"": 3888000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 18000, ""best_ask_text"": ""180.00cr"", ""ask_qty"": 150, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 29000, ""best_bid_text"": ""290.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 18000, ""best_ask_text"": ""180.00cr"", ""best_ask_qty"": 150, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 29000, ""best_bid_text"": ""290.00cr"", ""best_bid_qty"": 150, ""is_current_port"": false }
                             ],
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 100, ""is_current_port"": false }
                             ],
                             ""industrial_parts"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 120, ""is_current_port"": false },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 32000, ""best_bid_text"": ""320.00cr"", ""bid_qty"": 120, ""is_current_port"": true }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 120, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 32000, ""best_bid_text"": ""320.00cr"", ""best_bid_qty"": 120, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -4559,13 +4562,13 @@ namespace TacSim.Tests
                         ""published_ic_day"": 46, ""published_ic_secs"": 3974400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""bid_qty"": 240, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""best_bid_qty"": 240, ""is_current_port"": true }
                             ],
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 26000, ""best_bid_text"": ""260.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 26000, ""best_bid_text"": ""260.00cr"", ""best_bid_qty"": 150, ""is_current_port"": false }
                             ],
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 100, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -4628,12 +4631,12 @@ namespace TacSim.Tests
                         ""published_ic_day"": 47, ""published_ic_secs"": 4060800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200 },
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 200 }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200 },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""best_bid_qty"": 200 }
                             ],
                             ""ice_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 300 },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 2000, ""best_bid_text"": ""20.00cr"", ""bid_qty"": 300 }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""best_bid_qty"": 300 },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 2000, ""best_bid_text"": ""20.00cr"", ""best_bid_qty"": 300 }
                             ]
                         }
                     },
@@ -4715,16 +4718,16 @@ namespace TacSim.Tests
                         ""published_ic_day"": 47, ""published_ic_secs"": 4060800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""ice_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 4500, ""best_bid_text"": ""45.00cr"", ""bid_qty"": 200 }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 4500, ""best_bid_text"": ""45.00cr"", ""best_bid_qty"": 200 }
                             ],
                             ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 150 }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 150 }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""bid_qty"": 180 }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""best_bid_qty"": 180 }
                             ],
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 84000, ""best_bid_text"": ""840.00cr"", ""bid_qty"": 60 }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 84000, ""best_bid_text"": ""840.00cr"", ""best_bid_qty"": 60 }
                             ]
                         }
                     },
@@ -4920,10 +4923,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 48, ""published_ic_secs"": 4147200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 7000, ""best_ask_text"": ""70.00cr"", ""ask_qty"": 100 }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 7000, ""best_ask_text"": ""70.00cr"", ""best_ask_qty"": 100 }
                             ],
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""bid_qty"": 200 }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""best_bid_qty"": 200 }
                             ]
                         }
                     },
@@ -5121,8 +5124,8 @@ namespace TacSim.Tests
                     ""market_bulletins"": {
                         ""published_ic_day"": 49, ""published_ic_secs"": 4233600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
-                            ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""bid_qty"": 300 }],
-                            ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200 }]
+                            ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""best_bid_qty"": 300 }],
+                            ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200 }]
                         }
                     },
                     ""ship"": {
@@ -5212,8 +5215,8 @@ namespace TacSim.Tests
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 30, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000, ""volume_l"": 2500 },
-                                { ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 6, ""unit"": ""t"", ""mass_kg"": 6000, ""volume_l"": 1500 }
+                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000, ""volume_l"": 2500 },
+                                { ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 6, ""movable_qty"": 6, ""unit"": ""t"", ""mass_kg"": 6000, ""volume_l"": 1500 }
                             ]
                         }
                     },
@@ -5224,8 +5227,8 @@ namespace TacSim.Tests
                         ""rate_minor"": 800, ""rate_text"": ""8.00cr"",
                         ""arrears_minor"": 0, ""arrears_text"": ""0.00cr"",
                         ""items"": [
-                            { ""good"": ""tacsim:metals"", ""label"": ""Metal Concentrate"", ""qty"": 5, ""unit"": ""t"", ""mass_kg"": 5000, ""volume_l"": 1500 },
-                            { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 3, ""unit"": ""t"", ""mass_kg"": 3000, ""volume_l"": 2500 }
+                            { ""good"": ""tacsim:metals"", ""label"": ""Metal Concentrate"", ""qty"": 5, ""movable_qty"": 5, ""unit"": ""t"", ""mass_kg"": 5000, ""volume_l"": 1500 },
+                            { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 3, ""movable_qty"": 3, ""unit"": ""t"", ""mass_kg"": 3000, ""volume_l"": 2500 }
                         ]
                     }
                 }"));
@@ -5298,13 +5301,13 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 400000, ""credits_text"": ""4,000.00cr"",
                     ""ship"": {
-                        ""hull_id"": ""#1001"", ""hull_name"": ""Ore Refiner"", ""docked"": true,
+                        ""hull_id"": ""#1001"", ""hull_name"": ""Ore Refiner"", ""docked"": true, ""port"": ""ceres_port"",
                         ""stowage"": {
                             ""cargo_kg"": 30000, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 30, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 30, ""unit"": ""t"", ""mass_kg"": 30000 }
+                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 30, ""movable_qty"": 30, ""unit"": ""t"", ""mass_kg"": 30000 }
                             ]
                         }
                     }
@@ -5362,8 +5365,8 @@ namespace TacSim.Tests
                         ""published_ic_day"": 34, ""published_ic_secs"": 2937600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 9000, ""best_ask_text"": ""90.00cr"", ""ask_qty"": 30, ""best_bid_minor"": 8500, ""best_bid_text"": ""85.00cr"", ""bid_qty"": 25, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 13500, ""best_bid_text"": ""135.00cr"", ""bid_qty"": 80, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 9000, ""best_ask_text"": ""90.00cr"", ""best_ask_qty"": 30, ""best_bid_minor"": 8500, ""best_bid_text"": ""85.00cr"", ""best_bid_qty"": 25, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 13500, ""best_bid_text"": ""135.00cr"", ""best_bid_qty"": 80, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -5667,7 +5670,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 36, ""published_ic_secs"": 3110400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ]
                         }
                     }
@@ -5798,7 +5801,7 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
                     ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202, ""items"": [
-                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 20, ""unit"": ""t"", ""reference_minor"": 12000 }
+                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 20, ""movable_qty"": 20, ""unit"": ""t"", ""reference_minor"": 12000 }
                     ]}
                 }"));
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
@@ -5828,12 +5831,12 @@ namespace TacSim.Tests
                         ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
                         ""stowage"": {
                             ""vault_id"": 101, ""charter_locked"": false,
-                            ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                            ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"", ""reference_minor"": 12000 } ]
                         }
                     },
                     ""locker"": {
                         ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 4, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 4, ""movable_qty"": 4, ""unit"": ""t"", ""reference_minor"": 12000 } ]
                     }
                 }"));
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
@@ -5849,7 +5852,7 @@ namespace TacSim.Tests
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 10000,
                     ""locker"": {
                         ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""movable_qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
                     }
                 }"));
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
@@ -5863,13 +5866,13 @@ namespace TacSim.Tests
                         ""published_ic_day"": 42, ""published_ic_secs"": 3628800, ""age_ic_hours"": 2, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""volatiles"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Freeport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 50, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Freeport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 50, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ]
                         }
                     },
                     ""locker"": {
                         ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""movable_qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
                     }
                 }"));
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
@@ -6011,10 +6014,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 44, ""published_ic_secs"": 3801600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 80, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 80, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ],
                             ""volatiles"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 16000, ""best_bid_text"": ""160.00cr"", ""bid_qty"": 60, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 16000, ""best_bid_text"": ""160.00cr"", ""best_bid_qty"": 60, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -6026,7 +6029,7 @@ namespace TacSim.Tests
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 60, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""avg_cost_minor"": 10000 }
+                                { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""avg_cost_minor"": 10000, ""cost_source"": ""purchased"" }
                             ]
                         }
                     }
@@ -6093,10 +6096,10 @@ namespace TacSim.Tests
                         ""published_ic_day"": 45, ""published_ic_secs"": 3888000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
                             ],
                             ""ice_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 22000, ""best_bid_text"": ""220.00cr"", ""bid_qty"": 150, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 22000, ""best_bid_text"": ""220.00cr"", ""best_bid_qty"": 150, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -6466,8 +6469,8 @@ namespace TacSim.Tests
                             ""cargo_kg"": 25000, ""cargo_limit_kg"": 100000,
                             ""cargo_l"": 20000, ""cargo_limit_l"": 120000,
                             ""items"": [
-                                { ""good"": ""tacsim:metals"", ""label"": ""Refined Metals"", ""qty"": 15, ""unit"": ""t"" },
-                                { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""unit"": ""t"" }
+                                { ""good"": ""tacsim:metals"", ""label"": ""Refined Metals"", ""qty"": 15, ""movable_qty"": 15, ""unit"": ""t"" },
+                                { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"" }
                             ]
                         }
                     }
@@ -6707,7 +6710,7 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""strategic_ore"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""bid_qty"": 12, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""best_bid_qty"": 12, ""is_current_port"": false }
                         ]
                     }
                 },
@@ -6737,12 +6740,12 @@ namespace TacSim.Tests
                     ""market_bulletins"": {
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_ask_minor"": 10000, ""ask_qty"": 30, ""is_current_port"": false },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 25000, ""bid_qty"": 30, ""is_current_port"": false }
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_ask_minor"": 10000, ""best_ask_qty"": 30, ""is_current_port"": false },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 25000, ""best_bid_qty"": 30, ""is_current_port"": false }
                             ],
                             ""industrial_parts"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 20000, ""ask_qty"": 20, ""is_current_port"": false },
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 38000, ""bid_qty"": 20, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 20000, ""best_ask_qty"": 20, ""is_current_port"": false },
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 38000, ""best_bid_qty"": 20, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -6769,12 +6772,12 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""metals"": [
-                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 18000, ""ask_qty"": 50, ""is_current_port"": true },
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 29000, ""bid_qty"": 50, ""is_current_port"": false }
+                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 18000, ""best_ask_qty"": 50, ""is_current_port"": true },
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 29000, ""best_bid_qty"": 50, ""is_current_port"": false }
                         ],
                         ""industrial_parts"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 30000, ""ask_qty"": 20, ""is_current_port"": false },
-                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 42000, ""bid_qty"": 20, ""is_current_port"": true }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 30000, ""best_ask_qty"": 20, ""is_current_port"": false },
+                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 42000, ""best_bid_qty"": 20, ""is_current_port"": true }
                         ]
                     }
                 }
@@ -6918,7 +6921,7 @@ namespace TacSim.Tests
                 ""market_bulletins"": {{
                     ""by_good"": {{
                         ""{m.Str("good", "metals")}"": [
-                            {{ ""venue"": ""{m.Str("dest_port", "stickney")}"", ""port_id"": ""{m.Str("dest_port", "stickney")}"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": {m.Long("bid_minor", 0)}, ""bid_qty"": {m.Int("bid_qty", 0)}, ""is_current_port"": false }}
+                            {{ ""venue"": ""{m.Str("dest_port", "stickney")}"", ""port_id"": ""{m.Str("dest_port", "stickney")}"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": {m.Long("bid_minor", 0)}, ""best_bid_qty"": {m.Int("bid_qty", 0)}, ""is_current_port"": false }}
                         ]
                     }}
                 }},
@@ -7005,7 +7008,7 @@ namespace TacSim.Tests
                         ""stowage"": {{
                             ""vault_id"": 101, ""charter_locked"": false,
                             ""cargo_kg"": {c.Int("hold_qty", 0) * 1000}, ""cargo_limit_kg"": 100000,
-                            ""items"": [ {{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": {c.Int("hold_qty", 0)}, ""unit"": ""t"" }} ]
+                            ""items"": [ {{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": {c.Int("hold_qty", 0)}, ""movable_qty"": {c.Int("hold_qty", 0)}, ""unit"": ""t"" }} ]
                         }}
                     }},
                     ""locker"": {{
@@ -7063,7 +7066,7 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""metals"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""bid_qty"": 10, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_qty"": 10, ""is_current_port"": false }
                         ]
                     }
                 },
@@ -7491,7 +7494,7 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""strategic_ore"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""bid_qty"": 12, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""best_bid_qty"": 12, ""is_current_port"": false }
                         ]
                     }
                 },
@@ -7522,7 +7525,7 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""strategic_ore"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""bid_qty"": 12, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""best_bid_qty"": 12, ""is_current_port"": false }
                         ]
                     }
                 },

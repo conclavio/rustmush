@@ -23,6 +23,8 @@ namespace TacSim.World
         public bool IsPersonal;
         public bool IsWantedBid;
         public bool IsFunded = true;
+        /// <summary>The server sells this lot only whole (`is_exact_lot`).</summary>
+        public bool SoldWhole;
     }
 
     [Serializable]
@@ -34,6 +36,8 @@ namespace TacSim.World
         public string Unit;
         public string Stowage;
         public int Quantity;
+        /// <summary>What one `@inv/move` can take: 0 for a part and for a sealed lot.</summary>
+        public int MovableQuantity;
         public int UnitMassKg;
         public int UnitVolumeL;
         public long TotalMassKg;
@@ -44,8 +48,75 @@ namespace TacSim.World
         public string AvgCostText;
         public long? TotalCostMinor;
         public string TotalCostText;
+        /// <summary>`purchased`, `mixed`, `mined` or `unknown`. With `unknown` the costs are null.</summary>
         public string CostSource;
         public bool IsSupply;
+
+        /// <summary>
+        /// What one unit cost its owner, as the server says it: 0 when they mined it, and null when the
+        /// cost is unknown. No profit can be worked out from an unknown cost (B-040).
+        /// </summary>
+        public long? UnitCostMinor =>
+            CostSource == "unknown" ? null
+            : CostSource == "mined" ? 0L
+            : AvgCostMinor;
+
+        /// <summary>What a delivery can take: the loose units, or every part. Never a sealed lot.</summary>
+        public int DeliverableQuantity =>
+            TacSimTradeAndShipState.IsPartGood(GoodId) ? Quantity : MovableQuantity;
+
+        /// <summary>What one sale can take: the loose units, or one part, for parts sell one at a time.</summary>
+        public int SellableQuantity =>
+            TacSimTradeAndShipState.IsPartGood(GoodId) ? Math.Min(1, Quantity) : MovableQuantity;
+    }
+
+    /// <summary>A price, and the units that trade at it.</summary>
+    public readonly struct PricedUnits
+    {
+        public readonly long UnitMinor;
+        public readonly int Quantity;
+
+        public PricedUnits(long unitMinor, int quantity)
+        {
+            UnitMinor = unitMinor;
+            Quantity = quantity;
+        }
+
+        /// <summary>
+        /// What <paramref name="quantity"/> units come to against <paramref name="levels"/>, best price
+        /// first: no more at a price than it covers.
+        /// </summary>
+        public static long PriceFromBook(IReadOnlyList<PricedUnits> levels, int quantity, out int filled)
+        {
+            filled = 0;
+            long total = 0L;
+            for (int i = 0; i < levels.Count; i++)
+            {
+                int take = Math.Min(Math.Max(0, quantity - filled), Math.Max(0, levels[i].Quantity));
+                filled += take;
+                total += take * levels[i].UnitMinor;
+            }
+            return total;
+        }
+
+        /// <summary>
+        /// What <paramref name="quantity"/> units come to at this price alone. Offers are ranked by it, so
+        /// that a high price for a unit or two never hides the port that takes them all.
+        /// </summary>
+        public long Worth(int quantity) => UnitMinor * Math.Min(Math.Max(0, quantity), Math.Max(0, Quantity));
+
+        /// <summary>How many units a budget pays for, from <paramref name="levels"/>, cheapest first.</summary>
+        public static int UnitsWithinBudget(IReadOnlyList<PricedUnits> levels, long budgetMinor)
+        {
+            long units = 0L;
+            for (int i = 0; i < levels.Count; i++)
+            {
+                long take = Math.Min(Math.Max(0, levels[i].Quantity), Math.Max(0L, budgetMinor / levels[i].UnitMinor));
+                units += take;
+                budgetMinor -= take * levels[i].UnitMinor;
+            }
+            return (int)Math.Min(int.MaxValue, units);
+        }
     }
 
     [Serializable]
@@ -57,9 +128,11 @@ namespace TacSim.World
         public string GoodCode;
         public long? BestBidMinor;
         public string BestBidText;
+        /// <summary>Units wanted at the best bid (`best_bid_qty`), not at every price.</summary>
         public int BidQuantity;
         public long? BestAskMinor;
         public string BestAskText;
+        /// <summary>Units on offer at the best ask (`best_ask_qty`), not at every price.</summary>
         public int AskQuantity;
         public bool IsCurrentPort;
     }
@@ -696,9 +769,11 @@ namespace TacSim.World
             return null;
         }
 
-        public bool TryGetBestBulletinBid(string goodCodeOrName, out PortBulletinQuote bestBid, bool excludeCurrentPort = false)
+        /// <summary>The port whose bid pays the most for <paramref name="qty"/> units: for one unit, the highest bid.</summary>
+        public bool TryGetBestBulletinBid(string goodCodeOrName, out PortBulletinQuote bestBid, bool excludeCurrentPort = false, int qty = 1)
         {
             bestBid = null;
+            long bestWorth = 0L;
             var quotes = GetBulletinQuotesForGood(goodCodeOrName);
             if (quotes == null || quotes.Count == 0)
                 return false;
@@ -709,8 +784,10 @@ namespace TacSim.World
                     continue;
                 if (excludeCurrentPort && q.IsCurrentPort)
                     continue;
-                if (bestBid == null || q.BestBidMinor.Value > bestBid.BestBidMinor.Value)
-                    bestBid = q;
+                long worth = new PricedUnits(q.BestBidMinor.Value, q.BidQuantity).Worth(qty);
+                if (worth <= bestWorth) continue;
+                bestWorth = worth;
+                bestBid = q;
             }
             return bestBid != null;
         }
@@ -760,7 +837,7 @@ namespace TacSim.World
             long totalWeightedMinor = 0;
             long totalBasisQty = 0;
             bool sawMined = false;
-            string dominantSource = "unknown";
+            string boughtSource = string.Empty;
 
             void ScanList(List<HoldCargoLot> lots)
             {
@@ -773,17 +850,16 @@ namespace TacSim.World
                     if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
                     if (slug != want) continue;
 
-                    if (string.Equals(lot.CostSource, "mined", StringComparison.OrdinalIgnoreCase))
+                    if (!lot.UnitCostMinor.HasValue) continue;
+                    totalBasisQty += lot.Quantity;
+                    if (lot.CostSource == "mined")
                     {
                         sawMined = true;
-                        totalBasisQty += lot.Quantity;
-                        if (dominantSource == "unknown") dominantSource = "mined";
                     }
-                    else if (lot.AvgCostMinor.HasValue && lot.AvgCostMinor.Value >= 0)
+                    else
                     {
-                        totalWeightedMinor += lot.AvgCostMinor.Value * lot.Quantity;
-                        totalBasisQty += lot.Quantity;
-                        dominantSource = string.IsNullOrEmpty(lot.CostSource) ? "purchased" : lot.CostSource;
+                        totalWeightedMinor += lot.UnitCostMinor.Value * lot.Quantity;
+                        boughtSource = string.IsNullOrEmpty(lot.CostSource) ? "purchased" : lot.CostSource;
                     }
                 }
             }
@@ -804,7 +880,7 @@ namespace TacSim.World
 
             // Review B-88: Round half-up to match Web `Math.round`.
             avgCostMinor = RoundHalfUp((double)totalWeightedMinor / totalBasisQty);
-            costSource = dominantSource == "unknown" ? "purchased" : dominantSource;
+            costSource = sawMined ? "mixed" : boughtSource;
             return true;
         }
 
@@ -868,7 +944,7 @@ namespace TacSim.World
 
             // Review B-44: Only report projected resale profit backed by live remote Daily Bulletin bids;
             // show nothing when remote prices are unknown (never invent hard-coded corridor bids).
-            if (TryGetBestBulletinBid(row.GoodCode, out var bestBid, excludeCurrentPort: true) &&
+            if (TryGetBestBulletinBid(row.GoodCode, out var bestBid, excludeCurrentPort: true, qty: buyQty) &&
                 bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > unitMinor && bestBid.BidQuantity > 0)
             {
                 int sellQty = Math.Min(buyQty, bestBid.BidQuantity);
@@ -986,6 +1062,33 @@ namespace TacSim.World
         }
 
         /// <summary>
+        /// The cheapest ask in stock for a good. The caller sets the amount, so a lot that is sold only
+        /// whole is passed over.
+        /// </summary>
+        private MarketListingRow PickCheapestAsk(string wantSlug)
+        {
+            MarketListingRow best = null;
+            for (int i = 0; i < Listings.Count; i++)
+            {
+                var row = Listings[i];
+                if (row == null || row.IsWantedBid || row.SoldWhole || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
+                    continue;
+                string slug = CanonicalCargoGoodSlug(row.GoodCode);
+                if (string.IsNullOrEmpty(slug))
+                    slug = CanonicalCargoGoodSlug(row.ItemName);
+                if (slug != wantSlug)
+                    continue;
+                if (best == null ||
+                    row.UnitPriceMinor < best.UnitPriceMinor ||
+                    (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
+                {
+                    best = row;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
         /// Wave 174: Computes exact route propellant &amp; provisions top-up recommendations against
         /// live `sky.chart` burn/crew-day requirements, picking the cheapest in-stock port ask for
         /// each consumable and flagging `CanBuyAll` when both are needed and affordable together.
@@ -1003,29 +1106,6 @@ namespace TacSim.World
             plan.DestinationLabel = string.IsNullOrWhiteSpace(destinationLabel)
                 ? "Corridor Destination"
                 : destinationLabel.Trim();
-
-            MarketListingRow PickCheapestAsk(string wantSlug)
-            {
-                MarketListingRow best = null;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
-                        continue;
-                    string slug = CanonicalCargoGoodSlug(row.GoodCode);
-                    if (string.IsNullOrEmpty(slug))
-                        slug = CanonicalCargoGoodSlug(row.ItemName);
-                    if (slug != wantSlug)
-                        continue;
-                    if (best == null ||
-                        row.UnitPriceMinor < best.UnitPriceMinor ||
-                        (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
-                    {
-                        best = row;
-                    }
-                }
-                return best;
-            }
 
             if (needFuelTonnes > 0 && TankTonnes < needFuelTonnes)
             {
@@ -1087,6 +1167,7 @@ namespace TacSim.World
         /// <summary>
         /// Wave 171: Estimates minor-unit credits to hold back for missing route fuel &amp; provisions
         /// so the 1-click corridor cargo loader never spends a new player's fuel money on cargo.
+        /// The prices are those of the asks that the top-up buys from.
         /// </summary>
         public long EstimateRouteSupplyReserveMinor(int needFuelTonnes, int needStoresDays)
         {
@@ -1096,17 +1177,7 @@ namespace TacSim.World
             {
                 int roomFuel = TankLimitTonnes > 0 ? Math.Max(0, TankLimitTonnes - TankTonnes) : missingFuel;
                 int buyFuel = Math.Min(missingFuel, roomFuel);
-                long bestFuelPrice = 0;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0) continue;
-                    string g = NormalizeGoodSlug(row.GoodCode);
-                    if (g == "propellant" && (bestFuelPrice == 0 || row.UnitPriceMinor < bestFuelPrice))
-                        bestFuelPrice = row.UnitPriceMinor;
-                }
-                if (bestFuelPrice > 0 && buyFuel > 0)
-                    reserve += bestFuelPrice * buyFuel;
+                reserve += (PickCheapestAsk("propellant")?.UnitPriceMinor ?? 0L) * buyFuel;
             }
 
             int missingStores = Math.Max(0, needStoresDays - StoresCrewDays);
@@ -1114,17 +1185,7 @@ namespace TacSim.World
             {
                 int roomStores = StoresLimitCrewDays > 0 ? Math.Max(0, StoresLimitCrewDays - StoresCrewDays) : missingStores;
                 int buyStores = Math.Min(missingStores, roomStores);
-                long bestStoresPrice = 0;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0) continue;
-                    string g = NormalizeGoodSlug(row.GoodCode);
-                    if (g == "provisions" && (bestStoresPrice == 0 || row.UnitPriceMinor < bestStoresPrice))
-                        bestStoresPrice = row.UnitPriceMinor;
-                }
-                if (bestStoresPrice > 0 && buyStores > 0)
-                    reserve += bestStoresPrice * buyStores;
+                reserve += (PickCheapestAsk("provisions")?.UnitPriceMinor ?? 0L) * buyStores;
             }
             return reserve;
         }
@@ -1180,7 +1241,7 @@ namespace TacSim.World
                             continue;
                         long unitMargin = q.BestBidMinor.Value - row.UnitPriceMinor;
                         int qty = Math.Min(row.Quantity, Math.Min(q.BidQuantity, Math.Min(fitUnits, affordUnits)));
-                        if (qty <= 0) continue;
+                        if (qty <= 0 || (row.SoldWhole && qty < row.Quantity)) continue;
                         string destId = !string.IsNullOrEmpty(q.PortId) ? q.PortId : q.Venue;
                         string destLbl = !string.IsNullOrEmpty(q.PortName) ? q.PortName : FormatArrivalPortDisplayName(destId);
                         var candidate = new ProfitableCorridorLoadPlan
@@ -1292,7 +1353,7 @@ namespace TacSim.World
             if (low == "deimos" || low.Contains("voltaire") || low.Contains("deimos_port")) return "deimos";
             if (low == "isidis" || low.Contains("isidis") || low.Contains("mars_port")) return "isidis";
             if (low == "titan" || low.Contains("ligeia") || low.Contains("titan_port")) return "titan";
-            if (low == "commons" || low.Contains("freeport commons") || low.Contains("ceres_commons")) return "commons";
+            if (low.Contains("commons")) return "commons";
             if (low == "kerwan" || low.Contains("kerwan")) return "kerwan";
             if (low == "ahuna" || low.Contains("ahuna")) return "ahuna";
             if (low == "juling" || low.Contains("juling")) return "juling";
@@ -1300,6 +1361,55 @@ namespace TacSim.World
             if (low == "rheasilvia" || low.Contains("rheasilvia")) return "rheasilvia";
             if (low == "urvara" || low.Contains("urvara")) return "urvara";
             return low;
+        }
+
+        /// <summary>A part is held as its own lot and never loose (the server's `PART_PREFIX`).</summary>
+        public static bool IsPartGood(string good) =>
+            CanonicalCargoGoodSlug(good).StartsWith("tacsim.part.", StringComparison.Ordinal);
+
+        /// <summary>Whether the feed's ship is docked at this port, so that a sale or a delivery takes from its hold.</summary>
+        public bool IsShipDockedHere =>
+            !string.IsNullOrEmpty(ShipDockedPort) &&
+            ResolveCanonicalVenuePortId(ShipDockedPort) == ResolveCanonicalVenuePortId(ActiveVenue);
+
+        /// <summary>
+        /// The stock that a sale or a delivery takes from when its command names none, as the server picks
+        /// it (`PortVenueGate::endpoint_for`): the hold of the ship docked at this port, else the open locker.
+        /// </summary>
+        public IEnumerable<HoldCargoLot> DeskStock => IsShipDockedHere ? HoldStock : LockerStock;
+
+        /// <summary>
+        /// The units that one sale into <paramref name="bid"/> can take from the <see cref="DeskStock"/>:
+        /// never a sealed lot, and one part at a time. Null when the server refuses every sale, for a port
+        /// house takes no goods from a locker, and with no ship here a player's own bid needs an open one.
+        /// </summary>
+        public int? SellableInto(MarketListingRow bid) =>
+            IsShipDockedHere || (bid.IsPersonal && PortLockerOpen)
+                ? UnitsOf(DeskStock, !string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName, lot => lot.SellableQuantity)
+                : (int?)null;
+
+        public IEnumerable<HoldCargoLot> HoldStock
+        {
+            get
+            {
+                foreach (var lot in CargoLots) yield return lot;
+                foreach (var lot in SupplyLots) yield return lot;
+            }
+        }
+
+        public IEnumerable<HoldCargoLot> LockerStock =>
+            PortLockerOpen ? (IEnumerable<HoldCargoLot>)PortLockerItems : Array.Empty<HoldCargoLot>();
+
+        /// <summary>The units of a good in <paramref name="lots"/>, counted by <paramref name="unitsOf"/>.</summary>
+        public static int UnitsOf(IEnumerable<HoldCargoLot> lots, string good, Func<HoldCargoLot, int> unitsOf)
+        {
+            string want = CanonicalCargoGoodSlug(good);
+            int total = 0;
+            foreach (var lot in lots)
+            {
+                if (lot != null && CanonicalCargoGoodSlug(lot.GoodId) == want) total += unitsOf(lot);
+            }
+            return total;
         }
 
         /// <summary>
@@ -1327,14 +1437,15 @@ namespace TacSim.World
         /// Wave 172: Matches held non-consumable cargo lots against funded Port Bids at the current
         /// venue so arriving traders get a 1-click `[SELL CARGO]` payday strip without hunting the
         /// Wanted/Bids filter. Picks the highest-paying funded bid per held good, sorted by largest gross.
+        /// None while the ship is not docked at this port: a sale cannot take from its hold.
         /// </summary>
         public List<SellableCargoOffer> ComputeSellableCargoOffers()
         {
             var results = new List<SellableCargoOffer>();
-            if (CargoLots == null || CargoLots.Count == 0 || Listings == null || Listings.Count == 0)
+            if (!IsShipDockedHere || CargoLots == null || CargoLots.Count == 0 || Listings == null || Listings.Count == 0)
                 return results;
 
-            var heldBySlug = new Dictionary<string, int>(StringComparer.Ordinal);
+            var heldBySlug = new Dictionary<string, (int Held, int Sellable)>(StringComparer.Ordinal);
             for (int i = 0; i < CargoLots.Count; i++)
             {
                 var lot = CargoLots[i];
@@ -1344,8 +1455,8 @@ namespace TacSim.World
                     slug = CanonicalCargoGoodSlug(lot.Label);
                 if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions")
                     continue;
-                heldBySlug.TryGetValue(slug, out int existingQty);
-                heldBySlug[slug] = existingQty + lot.Quantity;
+                heldBySlug.TryGetValue(slug, out var existing);
+                heldBySlug[slug] = (existing.Held + lot.Quantity, existing.Sellable + lot.SellableQuantity);
             }
             if (heldBySlug.Count == 0) return results;
 
@@ -1358,10 +1469,10 @@ namespace TacSim.World
                 string slug = CanonicalCargoGoodSlug(bid.GoodCode);
                 if (string.IsNullOrEmpty(slug))
                     slug = CanonicalCargoGoodSlug(bid.ItemName);
-                if (string.IsNullOrEmpty(slug) || !heldBySlug.TryGetValue(slug, out int heldQty) || heldQty <= 0)
+                if (string.IsNullOrEmpty(slug) || !heldBySlug.TryGetValue(slug, out var held))
                     continue;
 
-                int sellQty = Math.Min(heldQty, bid.Quantity);
+                int sellQty = Math.Min(held.Sellable, bid.Quantity);
                 if (sellQty <= 0) continue;
                 long grossMinor = bid.UnitPriceMinor * sellQty;
                 var goodDef = FindGoodByNameOrCode(!string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName);
@@ -1370,11 +1481,11 @@ namespace TacSim.World
                 var candidate = new SellableCargoOffer
                 {
                     Bid = bid,
-                    HeldQuantity = heldQty,
+                    HeldQuantity = held.Held,
                     SellQuantity = sellQty,
                     Unit = unit,
                     GrossMinor = grossMinor,
-                    SellAll = sellQty >= heldQty
+                    SellAll = sellQty >= held.Held
                 };
 
                 if (!bestBySlug.TryGetValue(slug, out var current) ||
@@ -1417,6 +1528,8 @@ namespace TacSim.World
             public int TotalSellTonnes;
             public long TotalGrossMinor;
             public bool HasCostBasis;
+            /// <summary>Some of the cargo has an unknown cost: the net P/L leaves it out.</summary>
+            public bool HasUnknownCost;
             public long TotalCostBasisMinor;
             public long EstRealizedNetPnlMinor;
             public int HoldBackCount;
@@ -1448,20 +1561,10 @@ namespace TacSim.World
                     string slug = CanonicalCargoGoodSlug(lot.GoodId);
                     if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
                     if (string.IsNullOrEmpty(slug)) continue;
-                    bool isMined = string.Equals(lot.CostSource, "mined", StringComparison.OrdinalIgnoreCase);
-                    long lotCost = 0;
-                    bool lotHasBasis = false;
-                    if (isMined)
-                    {
-                        lotHasBasis = true;
-                        lotCost = 0;
-                    }
-                    else if (lot.AvgCostMinor.HasValue && lot.AvgCostMinor.Value >= 0)
-                    {
-                        lotHasBasis = true;
-                        lotCost = lot.TotalCostMinor ?? (lot.AvgCostMinor.Value * lot.Quantity);
-                    }
-                    if (!lotHasBasis) continue;
+                    if (!lot.UnitCostMinor.HasValue) continue;
+                    long lotCost = lot.UnitCostMinor.Value == 0L
+                        ? 0L
+                        : lot.TotalCostMinor ?? (lot.UnitCostMinor.Value * lot.Quantity);
                     if (costBySlug.TryGetValue(slug, out var cur))
                         costBySlug[slug] = (cur.costedQty + lot.Quantity, cur.totalCostMinor + lotCost, true);
                     else
@@ -1472,6 +1575,7 @@ namespace TacSim.World
             long totalGross = 0;
             int totalTonnes = 0;
             bool hasCostBasis = false;
+            bool hasUnknownCost = false;
             long costedGross = 0;
             long totalBasis = 0;
             int holdBackCount = 0;
@@ -1488,7 +1592,9 @@ namespace TacSim.World
                 if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(o.Bid?.ItemName);
                 if (!string.IsNullOrEmpty(slug))
                 {
-                    if (costBySlug.TryGetValue(slug, out var cb) && cb.hasBasis && cb.costedQty > 0)
+                    costBySlug.TryGetValue(slug, out var cb);
+                    if (cb.costedQty < o.SellQuantity) hasUnknownCost = true;
+                    if (cb.hasBasis && cb.costedQty > 0)
                     {
                         hasCostBasis = true;
                         int matchedQty = Mathf.Min(o.SellQuantity, cb.costedQty);
@@ -1504,12 +1610,13 @@ namespace TacSim.World
                         totalBasis += matchedQty * unitCost;
                     }
                     if (o.Bid != null && o.Bid.UnitPriceMinor > 0 &&
-                        TryGetBestBulletinBid(slug, out var otherBid, excludeCurrentPort: true) &&
+                        TryGetBestBulletinBid(slug, out var otherBid, excludeCurrentPort: true, qty: o.SellQuantity) &&
                         otherBid.BestBidMinor.HasValue &&
                         otherBid.BestBidMinor.Value * 100L >= o.Bid.UnitPriceMinor * 115L)
                     {
                         holdBackCount++;
-                        long extraMinor = (otherBid.BestBidMinor.Value - o.Bid.UnitPriceMinor) * o.SellQuantity;
+                        long extraMinor = (otherBid.BestBidMinor.Value - o.Bid.UnitPriceMinor) *
+                                          Math.Min(o.SellQuantity, otherBid.BidQuantity);
                         if (extraMinor > topHbExtra)
                         {
                             topHbExtra = extraMinor;
@@ -1527,6 +1634,7 @@ namespace TacSim.World
                 TotalSellTonnes = totalTonnes,
                 TotalGrossMinor = totalGross,
                 HasCostBasis = hasCostBasis,
+                HasUnknownCost = hasUnknownCost,
                 TotalCostBasisMinor = totalBasis,
                 EstRealizedNetPnlMinor = hasCostBasis ? (costedGross - totalBasis) : 0L,
                 HoldBackCount = holdBackCount,
@@ -1570,29 +1678,6 @@ namespace TacSim.World
                 StoresMissingDays = missingStores,
                 BothSuppliesReady = missingFuel <= 0 && missingStores <= 0
             };
-
-            MarketListingRow PickCheapestAsk(string wantSlug)
-            {
-                if (Listings == null || Listings.Count == 0) return null;
-                MarketListingRow best = null;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
-                        continue;
-                    string slug = CanonicalCargoGoodSlug(row.GoodCode);
-                    if (string.IsNullOrEmpty(slug))
-                        slug = CanonicalCargoGoodSlug(row.ItemName);
-                    if (slug != wantSlug) continue;
-                    if (best == null ||
-                        row.UnitPriceMinor < best.UnitPriceMinor ||
-                        (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
-                    {
-                        best = row;
-                    }
-                }
-                return best;
-            }
 
             if (missingFuel > 0)
             {
@@ -1838,11 +1923,39 @@ namespace TacSim.World
             public long TotalCostBasisMinor;
             public long EstimatedBestMarketValueMinor;
             public bool HasNetPnl;
+            /// <summary>Over the lots with a known cost, and the units that the best bid wants.</summary>
             public long EstimatedNetPnlMinor;
+            /// <summary>Lots whose cost the server does not know: no profit is worked out for them.</summary>
+            public int UnknownCostLotCount;
             public bool HasBestPort;
             public string BestPortId;
             public string BestPortLabel;
             public long BestPortGrossMinor;
+        }
+
+        /// <summary>
+        /// The bulletin bid that pays the most for a lot: what it pays, and the units it takes at that price. Without
+        /// a bid, the catalog's reference price for all of it.
+        /// </summary>
+        public long EstimateCargoLotBestSaleMinor(HoldCargoLot lot, out int soldQty)
+        {
+            soldQty = 0;
+            if (lot == null || lot.Quantity <= 0) return 0L;
+            if (TryGetBestBulletinBid(lot.GoodId, out var best, excludeCurrentPort: false, qty: lot.Quantity) && best.BestBidMinor.HasValue)
+            {
+                soldQty = Math.Min(lot.Quantity, best.BidQuantity);
+                return best.BestBidMinor.Value * soldQty;
+            }
+            soldQty = lot.Quantity;
+            return Math.Max(0L, lot.ReferenceMinor) * lot.Quantity;
+        }
+
+        /// <summary>The profit on what the best bid takes of a lot, or null when its cost is unknown.</summary>
+        public long? EstimateCargoLotNetProfitMinor(HoldCargoLot lot)
+        {
+            long value = EstimateCargoLotBestSaleMinor(lot, out int soldQty);
+            if (value <= 0L || !lot.UnitCostMinor.HasValue) return null;
+            return value - lot.UnitCostMinor.Value * soldQty;
         }
 
         /// <summary>
@@ -1872,36 +1985,26 @@ namespace TacSim.World
                     : (long)lot.Quantity * (lot.UnitMassKg > 0 ? lot.UnitMassKg : 1000);
                 totalMassKg += lotMassKg;
 
-                bool isMined = string.Equals(lot.CostSource, "mined", StringComparison.OrdinalIgnoreCase);
-                if (isMined)
+                if (lot.UnitCostMinor.HasValue)
                 {
                     summary.HasCostBasis = true;
+                    if (lot.UnitCostMinor.Value != 0L)
+                        summary.TotalCostBasisMinor += lot.TotalCostMinor ?? (lot.UnitCostMinor.Value * lot.Quantity);
                 }
-                else if (lot.AvgCostMinor.HasValue && lot.AvgCostMinor.Value >= 0)
+                else
                 {
-                    summary.HasCostBasis = true;
-                    summary.TotalCostBasisMinor += lot.TotalCostMinor ?? (lot.AvgCostMinor.Value * lot.Quantity);
+                    summary.UnknownCostLotCount++;
                 }
 
-                if (TryGetBestBulletinBid(lot.GoodId, out var bestBid, excludeCurrentPort: false) &&
-                    bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > 0)
+                summary.EstimatedBestMarketValueMinor += EstimateCargoLotBestSaleMinor(lot, out _);
+                long? net = EstimateCargoLotNetProfitMinor(lot);
+                if (net.HasValue)
                 {
-                    // Review B-80: Cap valuation by destination bulletin `bid_qty`.
-                    int sellableQty = bestBid.BidQuantity > 0 ? Math.Min(lot.Quantity, bestBid.BidQuantity) : lot.Quantity;
-                    summary.EstimatedBestMarketValueMinor += bestBid.BestBidMinor.Value * sellableQty;
-                }
-                else if (lot.ReferenceMinor > 0)
-                {
-                    summary.EstimatedBestMarketValueMinor += lot.ReferenceMinor * lot.Quantity;
+                    summary.HasNetPnl = true;
+                    summary.EstimatedNetPnlMinor += net.Value;
                 }
             }
             summary.TotalTonnes = totalMassKg > 0L ? RoundHalfUpInt(totalMassKg / 1000.0) : 0;
-
-            if (summary.HasCostBasis && summary.EstimatedBestMarketValueMinor > 0)
-            {
-                summary.HasNetPnl = true;
-                summary.EstimatedNetPnlMinor = summary.EstimatedBestMarketValueMinor - summary.TotalCostBasisMinor;
-            }
 
             if (TryEstimateBestDestinationCargoPayout(out string bestPortId, out var bestPay))
             {
@@ -1924,14 +2027,18 @@ namespace TacSim.World
             public bool IsLiveBulletin;
             public int FreeHoldTonnes;
             public long EstFullHoldMinor;
+
+            /// <summary>Units that sell at the bid: a reference price has no limit.</summary>
+            public int WantedQty => IsLiveBulletin ? BestBidQty : int.MaxValue;
         }
 
         /// <summary>
         /// Wave LY: Resolves the best public market bid (preferring live Daily Port Bulletins, falling
         /// back to corridor reference bids) and estimated full-hold payout for a planetary Ground Chart
-        /// mineral wash family (<c>carbon</c>, <c>metals</c>, <c>volatiles</c>, <c>strategic</c>).
+        /// mineral wash family (<c>carbon</c>, <c>metals</c>, <c>volatiles</c>, <c>strategic</c>). The port is
+        /// the one that pays the most for <paramref name="loadTonnes"/>: the free hold, or 100 t without one.
         /// </summary>
-        public bool TryResolveWashFamilyOreMarket(string family, out WashFamilyOreMarketQuote quote)
+        public bool TryResolveWashFamilyOreMarket(string family, out WashFamilyOreMarketQuote quote, int? loadTonnes = null)
         {
             quote = default;
             if (string.IsNullOrWhiteSpace(family)) return false;
@@ -1986,7 +2093,12 @@ namespace TacSim.World
             int bestBidQty = 0;
             string bestPort = fallbackPort;
             bool isLive = false;
-            if (TryGetBestBulletinBid(oreSlug, out var bQuote, excludeCurrentPort: false) &&
+            // Review B-143: Do not invent a 100t free hold before authoritative stowage arrives.
+            int freeHold = HasAuthoritativeStowage
+                ? (int)Math.Max(0L, (HoldMassLimitKg - HoldMassKg) / 1000L)
+                : 0;
+            int load = loadTonnes ?? (HasAuthoritativeStowage && HoldMassLimitKg > 0L ? Math.Max(1, freeHold) : 100);
+            if (TryGetBestBulletinBid(oreSlug, out var bQuote, excludeCurrentPort: false, qty: load) &&
                 bQuote.BestBidMinor.HasValue && bQuote.BestBidMinor.Value > 0)
             {
                 bestBidMinor = bQuote.BestBidMinor.Value;
@@ -1995,10 +2107,6 @@ namespace TacSim.World
                 isLive = true;
             }
 
-            // Review B-143: Do not invent a 100t free hold before authoritative stowage arrives.
-            int freeHold = HasAuthoritativeStowage
-                ? (int)Math.Max(0L, (HoldMassLimitKg - HoldMassKg) / 1000L)
-                : 0;
             int sellableTonnes = bestBidQty > 0 ? Math.Min(freeHold, bestBidQty) : freeHold;
             quote = new WashFamilyOreMarketQuote
             {
@@ -2018,15 +2126,27 @@ namespace TacSim.World
         {
             public DestinationCargoPayout Payout;
             public bool HasCostBasis;
+            /// <summary>Some of what this port would buy has an unknown cost: the net P/L leaves it out.</summary>
+            public bool HasUnknownCost;
             public long MatchedCostBasisMinor;
             public long NetPnlMinor;
+
+            /// <summary>The profit in words. Cargo with an unknown cost has none, and says so.</summary>
+            public string Label
+            {
+                get
+                {
+                    if (!HasCostBasis) return "cost unknown";
+                    long whole = NetPnlMinor / 100;
+                    string profit = whole > 0 ? $"+{whole}cr net" : whole < 0 ? $"{whole}cr net" : "break-even";
+                    return HasUnknownCost ? profit + ", some cost unknown" : profit;
+                }
+            }
         }
 
         /// <summary>
-        /// Wave LZ / Review B-78 / B-80 / B-89 / B-139: Computes destination cargo payout along
-        /// with estimated net P/L against paid cost basis (or zero-cost mined ore lots), clamping
-        /// cost basis strictly to basis-backed tonnes, capping by destination `bid_qty`, deducting
-        /// Co-op share when chartered, and preserving uncosted lots in mixed holds.
+        /// The destination's payout, and the net P/L on the part of it with a known cost: what was paid,
+        /// or nothing for ore the player mined. Capped by what the port wants, after the Co-op's share.
         /// </summary>
         public bool TryEstimateDestinationCargoNetPnl(string destPort, out DestinationCargoNetPnl result)
         {
@@ -2052,7 +2172,7 @@ namespace TacSim.World
             bool hasAnyBasis = false;
             long costedNetProceedsMinor = 0L;
             long totalBasisMinor = 0L;
-            long uncostedNetProceedsMinor = 0L;
+            bool hasUnknownCost = false;
             foreach (var kv in qtyBySlug)
             {
                 long refBidMinor = ResolveDestinationBidMinor(destPort, kv.Key, isStickney, isCeres, out int bidQtyCap, out _);
@@ -2064,7 +2184,7 @@ namespace TacSim.World
                 bool hasBasisForGood = TryGetHoldCostBasis(kv.Key, out long avgCostMinor, out string costSource, out int basisQty);
                 // Review B-89: Clamp matched quantity strictly to basis-backed quantity.
                 int matchedQty = hasBasisForGood && basisQty > 0 ? Math.Min(sellableQty, basisQty) : 0;
-                int uncostedQty = Math.Max(0, sellableQty - matchedQty);
+                if (matchedQty < sellableQty) hasUnknownCost = true;
                 if (matchedQty > 0 && hasBasisForGood)
                 {
                     hasAnyBasis = true;
@@ -2076,23 +2196,15 @@ namespace TacSim.World
                     if (!string.Equals(costSource, "mined", StringComparison.OrdinalIgnoreCase))
                         totalBasisMinor += matchedQty * avgCostMinor;
                 }
-                if (uncostedQty > 0)
-                {
-                    uncostedNetProceedsMinor += ComputeSaleNetProceeds(
-                        refBidMinor,
-                        uncostedQty,
-                        referenceMinor: goodRefMinor,
-                        charterLocked: ShipHoldCharterLocked).NetProceedsMinor;
-                }
             }
 
             result = new DestinationCargoNetPnl
             {
                 Payout = payout,
                 HasCostBasis = hasAnyBasis,
+                HasUnknownCost = hasUnknownCost,
                 MatchedCostBasisMinor = totalBasisMinor,
-                // Review B-139: Preserve uncosted lots in mixed-hold net P/L (twin parity with Web).
-                NetPnlMinor = hasAnyBasis ? (costedNetProceedsMinor + uncostedNetProceedsMinor - totalBasisMinor) : 0
+                NetPnlMinor = hasAnyBasis ? costedNetProceedsMinor - totalBasisMinor : 0
             };
             return true;
         }
@@ -2211,6 +2323,7 @@ namespace TacSim.World
                     int affordable = (int)Math.Min(int.MaxValue, Math.Max(0L, CreditsMinor) / askMinor);
                     loadable = Math.Min(loadable, affordable);
                 }
+                if (row.SoldWhole && loadable < row.Quantity) continue;
                 long totalCost = loadable > 0 ? askMinor * loadable : 0L;
                 long totalProfit = loadable > 0 ? unitSpread * loadable : 0L;
 
@@ -2458,9 +2571,10 @@ namespace TacSim.World
                             }
                         }
 
+                        // By what the load earns: one high bid for a unit or two never hides the port that takes the rest.
                         bool better = !foundBest ||
-                            spreadMinor > best.UnitSpreadMinor ||
-                            (spreadMinor == best.UnitSpreadMinor && estProfit > best.EstLoadProfitMinor) ||
+                            estProfit > best.EstLoadProfitMinor ||
+                            (estProfit == best.EstLoadProfitMinor && spreadMinor > best.UnitSpreadMinor) ||
                             (spreadMinor == best.UnitSpreadMinor && estProfit == best.EstLoadProfitMinor && isBuyHere && !best.IsBuyAtCurrentPort);
                         if (better)
                         {
@@ -2630,22 +2744,24 @@ namespace TacSim.World
             int needsMore = convIn <= 0 ? (ratioIn - quantity) : 0;
 
             long rawBidMinor = 0;
+            long rawSale = 0;
             string rawPort = string.Empty;
-            if (TryGetBestBulletinBid(slug, out var rawQ) && rawQ.BestBidMinor.HasValue && rawQ.BestBidMinor.Value > 0)
+            if (TryGetBestBulletinBid(slug, out var rawQ, qty: Math.Max(1, convIn)) && rawQ.BestBidMinor.HasValue && rawQ.BestBidMinor.Value > 0)
             {
                 rawBidMinor = rawQ.BestBidMinor.Value;
+                rawSale = rawBidMinor * Math.Min(convIn, rawQ.BidQuantity);
                 rawPort = rawQ.PortName ?? string.Empty;
             }
             long refBidMinor = 0;
+            long refSale = 0;
             string refPort = string.Empty;
-            if (TryGetBestBulletinBid(outSlug, out var refQ) && refQ.BestBidMinor.HasValue && refQ.BestBidMinor.Value > 0)
+            if (TryGetBestBulletinBid(outSlug, out var refQ, qty: Math.Max(1, outQty)) && refQ.BestBidMinor.HasValue && refQ.BestBidMinor.Value > 0)
             {
                 refBidMinor = refQ.BestBidMinor.Value;
+                refSale = refBidMinor * Math.Min(outQty, refQ.BidQuantity);
                 refPort = refQ.PortName ?? string.Empty;
             }
 
-            long rawSale = convIn * rawBidMinor;
-            long refSale = outQty * refBidMinor;
             bool hasCmp = convIn > 0 && rawBidMinor > 0 && refBidMinor > 0;
             long valueAdd = hasCmp ? (refSale - rawSale) : 0;
 
@@ -3487,19 +3603,25 @@ namespace TacSim.World
             }
         }
 
-        private long ResolveWorksOutputBestSellMinor(string goodSlug, out string bestPortName)
+        /// <summary>
+        /// The bid that pays the most for <paramref name="qty"/> units: a port's in the bulletin, else one here.
+        /// </summary>
+        private long ResolveWorksOutputBestSellMinor(string goodSlug, int qty, out string bestPortName, out int wantedQty)
         {
             bestPortName = string.Empty;
+            wantedQty = int.MaxValue;
             if (string.IsNullOrWhiteSpace(goodSlug)) return 0L;
 
-            if (TryGetBestBulletinBid(goodSlug, out var bQuote, excludeCurrentPort: false) &&
+            if (TryGetBestBulletinBid(goodSlug, out var bQuote, excludeCurrentPort: false, qty: qty) &&
                 bQuote.BestBidMinor.HasValue && bQuote.BestBidMinor.Value > 0)
             {
                 bestPortName = !string.IsNullOrEmpty(bQuote.PortName) ? bQuote.PortName : FormatArrivalPortDisplayName(bQuote.PortId);
+                wantedQty = bQuote.BidQuantity;
                 return bQuote.BestBidMinor.Value;
             }
 
             long bestLocalBid = 0L;
+            long bestLocalWorth = 0L;
             if (Listings != null)
             {
                 for (int i = 0; i < Listings.Count; i++)
@@ -3510,8 +3632,13 @@ namespace TacSim.World
                     if (price <= 0) continue;
                     string g = CanonicalCargoGoodSlug(row.GoodCode);
                     if (string.IsNullOrEmpty(g)) g = CanonicalCargoGoodSlug(row.ItemName);
-                    if (string.Equals(g, goodSlug, StringComparison.Ordinal) && price > bestLocalBid)
+                    long worth = new PricedUnits(price, row.Quantity).Worth(qty);
+                    if (string.Equals(g, goodSlug, StringComparison.Ordinal) && worth > bestLocalWorth)
+                    {
+                        bestLocalWorth = worth;
                         bestLocalBid = price;
+                        wantedQty = row.Quantity;
+                    }
                 }
             }
             if (bestLocalBid > 0L)
@@ -3572,8 +3699,12 @@ namespace TacSim.World
                     ? Math.Min(100, Math.Max(0, minBatches))
                     : 0;
 
-                long outUnit = ResolveWorksOutputBestSellMinor(def.outSlug, out string bestPort);
-                long outTotal = outUnit > 0L ? outUnit * def.outQty : 0L;
+                long outUnit = ResolveWorksOutputBestSellMinor(def.outSlug, def.outQty, out string bestPort, out int wantedQty);
+                long outTotal = outUnit * Math.Min(def.outQty, wantedQty);
+                int maxOutQty = def.outQty * maxBatches;
+                long maxOutTotal = maxOutQty > 0
+                    ? ResolveWorksOutputBestSellMinor(def.outSlug, maxOutQty, out _, out int maxWantedQty) * Math.Min(maxOutQty, maxWantedQty)
+                    : 0L;
                 long valueAdd = outUnit > 0L ? (outTotal - inputTotal) : 0L;
                 string holdTxt = allReady
                     ? "READY IN HOLD"
@@ -3594,8 +3725,8 @@ namespace TacSim.World
                     HasPartialInputsInHold = anyInHold && !allReady,
                     HoldReadinessText = holdTxt,
                     MaxCraftableBatches = maxBatches,
-                    MaxBatchValueAddMinor = maxBatches > 0 ? valueAdd * maxBatches : 0L,
-                    MaxBatchOutputValueMinor = maxBatches > 0 ? outTotal * maxBatches : 0L
+                    MaxBatchValueAddMinor = outUnit > 0L ? maxOutTotal - inputTotal * maxBatches : 0L,
+                    MaxBatchOutputValueMinor = maxOutTotal
                 };
                 return true;
             }
@@ -3838,8 +3969,10 @@ namespace TacSim.World
             int topRecipeBatches = 0;
             long topRecipeUpliftMinor = 0L;
 
-            long LookupBestBidForGood(string goodSlug, long fallbackRefMinor)
+            // What `qty` units fetch at the port that pays the most for that many.
+            long BestSaleValueMinor(string goodSlug, int qty, long fallbackRefMinor)
             {
+                if (!HasMarketBulletin) return fallbackRefMinor * qty;
                 var quotes = GetBulletinQuotesForGood(goodSlug);
                 long best = 0L;
                 if (quotes != null)
@@ -3847,12 +3980,11 @@ namespace TacSim.World
                     for (int qi = 0; qi < quotes.Count; qi++)
                     {
                         var bq = quotes[qi];
-                        if (bq != null && bq.BestBidMinor.HasValue && bq.BestBidMinor.Value > best && bq.BidQuantity > 0)
-                            best = bq.BestBidMinor.Value;
+                        if (bq != null && bq.BestBidMinor.HasValue)
+                            best = Math.Max(best, new PricedUnits(bq.BestBidMinor.Value, bq.BidQuantity).Worth(qty));
                     }
                 }
-                if (best > 0L) return best;
-                return !HasMarketBulletin ? fallbackRefMinor : 0L;
+                return best;
             }
 
             foreach (var kv in oreQty)
@@ -3861,8 +3993,7 @@ namespace TacSim.World
                     : kv.Key == "metal_ore" ? 7000L
                     : kv.Key == "carbon_ore" ? 6000L
                     : 3500L;
-                long rawBid = LookupBestBidForGood(kv.Key, rawFallback);
-                long rawAllValue = rawBid * kv.Value;
+                long rawAllValue = BestSaleValueMinor(kv.Key, kv.Value, rawFallback);
 
                 int batchOreT = 0;
                 string recipeId = null;
@@ -3890,9 +4021,9 @@ namespace TacSim.World
 
                 hasCraftableMillBatch = true;
                 int batches = Math.Min(99, kv.Value / batchOreT);
-                long milledBid = LookupBestBidForGood(outSlug, outFallback);
                 int remainderOre = kv.Value - (batches * batchOreT);
-                long milledValue = (batches * (long)yieldT * milledBid) + (remainderOre * rawBid);
+                long milledValue = BestSaleValueMinor(outSlug, batches * yieldT, outFallback) +
+                                   BestSaleValueMinor(kv.Key, remainderOre, rawFallback);
                 long uplift = milledValue - rawAllValue;
                 if (uplift > 0L)
                 {
@@ -4015,7 +4146,7 @@ namespace TacSim.World
                     long unitBid = 0L;
                     string portName = string.Empty;
                     int bidQtyCap = 0;
-                    if (TryGetBestBulletinBid(slug, out var liveQ, excludeCurrentPort: false) &&
+                    if (TryGetBestBulletinBid(slug, out var liveQ, excludeCurrentPort: false, qty: lot.Quantity) &&
                         liveQ.BestBidMinor.HasValue && liveQ.BestBidMinor.Value > 0L && liveQ.BidQuantity > 0)
                     {
                         unitBid = liveQ.BestBidMinor.Value;
@@ -4024,16 +4155,17 @@ namespace TacSim.World
                     }
                     else
                     {
-                        unitBid = ResolveWorksOutputBestSellMinor(slug, out portName);
-                        if (unitBid <= 0L && TryResolveWashFamilyOreMarket(slug, out var oreQ))
+                        unitBid = ResolveWorksOutputBestSellMinor(slug, lot.Quantity, out portName, out bidQtyCap);
+                        if (unitBid <= 0L && TryResolveWashFamilyOreMarket(slug, out var oreQ, lot.Quantity))
                         {
                             unitBid = oreQ.BestBidMinor;
                             portName = oreQ.BestPortLabel;
+                            bidQtyCap = oreQ.WantedQty;
                         }
                     }
                     if (unitBid <= 0L) continue;
 
-                    int sellableQty = bidQtyCap > 0 ? Math.Min(lot.Quantity, bidQtyCap) : lot.Quantity;
+                    int sellableQty = Math.Min(lot.Quantity, bidQtyCap);
                     long lotVal = unitBid * sellableQty;
                     totalEst += lotVal;
                     if (!string.IsNullOrEmpty(portName))
@@ -4273,6 +4405,8 @@ namespace TacSim.World
             int totalAskQty = 0;
             long bestBid = 0L;
             int totalBidQty = 0;
+            var askLevels = new List<PricedUnits>();
+            var bidLevels = new List<PricedUnits>();
             if (Listings != null)
             {
                 for (int i = 0; i < Listings.Count; i++)
@@ -4287,15 +4421,19 @@ namespace TacSim.World
                     if (!row.IsWantedBid)
                     {
                         totalAskQty += row.Quantity;
+                        askLevels.Add(new PricedUnits(price, row.Quantity));
                         if (bestAsk == 0L || price < bestAsk) bestAsk = price;
                     }
                     else if (row.IsFunded)
                     {
                         totalBidQty += row.Quantity;
+                        bidLevels.Add(new PricedUnits(price, row.Quantity));
                         if (price > bestBid) bestBid = price;
                     }
                 }
             }
+            askLevels.Sort((a, b) => a.UnitMinor.CompareTo(b.UnitMinor));
+            bidLevels.Sort((a, b) => b.UnitMinor.CompareTo(a.UnitMinor));
 
             if (bestAsk == 0L || bestBid == 0L)
             {
@@ -4316,11 +4454,13 @@ namespace TacSim.World
                         {
                             bestAsk = q.BestAskMinor.Value;
                             totalAskQty = Math.Max(totalAskQty, q.AskQuantity);
+                            askLevels.Add(new PricedUnits(bestAsk, q.AskQuantity));
                         }
                         if (bestBid == 0L && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0 && q.BidQuantity > 0)
                         {
                             bestBid = q.BestBidMinor.Value;
                             totalBidQty = Math.Max(totalBidQty, q.BidQuantity);
+                            bidLevels.Add(new PricedUnits(bestBid, q.BidQuantity));
                         }
                     }
                 }
@@ -4350,12 +4490,7 @@ namespace TacSim.World
             if (bestBid > 0L && bidAvgMajor.HasValue && bidAvgMajor.Value > 0.0001)
                 bidVsAvg = (((bestBid / 100.0) - bidAvgMajor.Value) / bidAvgMajor.Value) * 100.0;
 
-            int affordable = 0;
-            if (bestAsk > 0L && CreditsMinor > 0L)
-            {
-                int byCredits = (int)Math.Min(int.MaxValue, CreditsMinor / bestAsk);
-                affordable = totalAskQty > 0 ? Math.Min(totalAskQty, byCredits) : byCredits;
-            }
+            int affordable = PricedUnits.UnitsWithinBudget(askLevels, CreditsMinor);
 
             long remoteSpread = (bestAsk > 0L && remoteBidMinor > bestAsk)
                 ? (remoteBidMinor - bestAsk)
@@ -4372,7 +4507,7 @@ namespace TacSim.World
                 LiveAskVsAvgPct = askVsAvg,
                 LiveBidVsAvgPct = bidVsAvg,
                 HoldQty = holdQty,
-                EstHoldLocalProceedsMinor = (!isSupply && holdQty > 0 && bestBid > 0L) ? bestBid * holdQty : 0L,
+                EstHoldLocalProceedsMinor = isSupply ? 0L : PricedUnits.PriceFromBook(bidLevels, holdQty, out _),
                 AffordableBuyUnits = affordable,
                 BestRemoteBidPortName = remotePortName,
                 BestRemoteBidMinor = remoteBidMinor,
@@ -4644,7 +4779,7 @@ namespace TacSim.World
                     string g = CanonicalCargoGoodSlug(!string.IsNullOrEmpty(lot.GoodId) ? lot.GoodId : lot.Label);
                     if (string.Equals(g, slug, StringComparison.OrdinalIgnoreCase))
                     {
-                        lockerQty += lot.Quantity;
+                        lockerQty += lot.DeliverableQuantity;
                         if (lotRefMinor <= 0L && lot.ReferenceMinor > 0L)
                             lotRefMinor = lot.ReferenceMinor;
                     }
@@ -4652,6 +4787,7 @@ namespace TacSim.World
             }
 
             int holdQty = 0;
+            int holdMovableQty = 0;
             string holdMoveGoodId = string.Empty;
             for (int listIdx = 0; listIdx < 2; listIdx++)
             {
@@ -4665,6 +4801,7 @@ namespace TacSim.World
                     if (string.Equals(g, slug, StringComparison.OrdinalIgnoreCase))
                     {
                         holdQty += lot.Quantity;
+                        holdMovableQty += lot.MovableQuantity;
                         if (string.IsNullOrEmpty(holdMoveGoodId) && !string.IsNullOrEmpty(lot.GoodId))
                             holdMoveGoodId = lot.GoodId;
                         if (lotRefMinor <= 0L && lot.ReferenceMinor > 0L)
@@ -4681,6 +4818,7 @@ namespace TacSim.World
                 unitRefMinor = lotRefMinor;
 
             long destBidMinor = 0L;
+            int destBidQty = 0;
             long fallbackBulletinAsk = 0L;
             long fallbackBulletinBid = 0L;
             var quotes = GetBulletinQuotesForGood(slug);
@@ -4694,8 +4832,11 @@ namespace TacSim.World
                     if (!string.IsNullOrEmpty(normDest) && string.Equals(qPort, normDest, StringComparison.OrdinalIgnoreCase))
                     {
                         if (!string.IsNullOrEmpty(q.PortName)) destName = q.PortName;
-                        if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L && q.BidQuantity > 0)
-                            destBidMinor = Math.Max(destBidMinor, q.BestBidMinor.Value);
+                        if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > destBidMinor && q.BidQuantity > 0)
+                        {
+                            destBidMinor = q.BestBidMinor.Value;
+                            destBidQty = q.BidQuantity;
+                        }
                     }
                     // Review B-143: Track best ask and best bid independently of quote order.
                     if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L &&
@@ -4739,7 +4880,7 @@ namespace TacSim.World
             double feePerTonne = (double)feeCr / qty;
             long estCargoValueMinor = unitRefMinor > 0L ? unitRefMinor * qty : 0L;
             long estHaulerBondMinor = estCargoValueMinor > 0L ? (estCargoValueMinor * 250L) / 1000L : 0L;
-            long estDestProceedsMinor = destBidMinor > 0L ? destBidMinor * qty : 0L;
+            long estDestProceedsMinor = destBidMinor * Math.Min(qty, destBidQty);
             long estNetAfterFeeMinor = estDestProceedsMinor > 0L ? estDestProceedsMinor - feeMinor : 0L;
             int missingLocker = HasPortLocker ? Math.Max(0, qty - lockerQty) : 0;
 
@@ -4795,7 +4936,7 @@ namespace TacSim.World
                     long fitUnits = Math.Max(0L, Math.Min(fitMassUnits, fitVolUnits));
                     statusText = $"Locker has only {remLockerKg / 1000L}t free ({fitUnits} fit of {missingLocker} needed) — clear locker space first.";
                 }
-                else if (holdQty >= missingLocker && !ShipHoldCharterLocked && ShipHoldVaultId > 0 && PortLockerVaultId > 0)
+                else if (holdMovableQty >= missingLocker && !ShipHoldCharterLocked && ShipHoldVaultId > 0 && PortLockerVaultId > 0)
                 {
                     quickFixCmd = FormatVaultMoveCommand(
                         ShipHoldVaultId,
@@ -4928,7 +5069,6 @@ namespace TacSim.World
             string destName = !string.IsNullOrEmpty(normDest) ? FormatArrivalPortDisplayName(normDest) : "destination";
 
             int heldQty = 0;
-            long avgCostMinor = 0L;
             for (int listIdx = 0; listIdx < 2; listIdx++)
             {
                 var list = listIdx == 0 ? CargoLots : SupplyLots;
@@ -4939,18 +5079,15 @@ namespace TacSim.World
                     if (lot == null || lot.Quantity <= 0) continue;
                     string g = CanonicalCargoGoodSlug(!string.IsNullOrEmpty(lot.GoodId) ? lot.GoodId : lot.Label);
                     if (string.Equals(g, slug, StringComparison.OrdinalIgnoreCase))
-                    {
                         heldQty += lot.Quantity;
-                        if (avgCostMinor <= 0L && lot.AvgCostMinor.HasValue && lot.AvgCostMinor.Value > 0L)
-                            avgCostMinor = lot.AvgCostMinor.Value;
-                    }
                 }
             }
+            bool hasCost = TryGetHoldCostBasis(slug, out long avgCostMinor, out _);
             if (isPropellant && heldQty <= 0) heldQty = Math.Max(0, TankTonnes);
             if (isProvisions && heldQty <= 0) heldQty = Math.Max(0, StoresCrewDays);
 
-            long localAskMinor = 0L;
-            long localBidMinor = 0L;
+            var askLevels = new List<PricedUnits>();
+            var bidLevels = new List<PricedUnits>();
             if (Listings != null)
             {
                 for (int i = 0; i < Listings.Count; i++)
@@ -4960,18 +5097,16 @@ namespace TacSim.World
                     string g = CanonicalCargoGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
                     if (!string.Equals(g, slug, StringComparison.OrdinalIgnoreCase)) continue;
                     if (!row.IsWantedBid)
-                    {
-                        if (localAskMinor <= 0L || row.UnitPriceMinor < localAskMinor)
-                            localAskMinor = row.UnitPriceMinor;
-                    }
-                    else if (row.IsFunded && row.UnitPriceMinor > localBidMinor)
-                    {
-                        localBidMinor = row.UnitPriceMinor;
-                    }
+                        askLevels.Add(new PricedUnits(row.UnitPriceMinor, row.Quantity));
+                    else if (row.IsFunded)
+                        bidLevels.Add(new PricedUnits(row.UnitPriceMinor, row.Quantity));
                 }
             }
+            askLevels.Sort((a, b) => a.UnitMinor.CompareTo(b.UnitMinor));
+            bidLevels.Sort((a, b) => b.UnitMinor.CompareTo(a.UnitMinor));
 
             long destBidMinor = 0L;
+            int destBidQty = 0;
             var quotes = GetBulletinQuotesForGood(slug);
             if (quotes != null)
             {
@@ -4982,19 +5117,24 @@ namespace TacSim.World
                     string qPort = (!string.IsNullOrEmpty(q.PortId) ? q.PortId : (q.Venue ?? string.Empty)).Trim().ToLowerInvariant();
                     if (q.IsCurrentPort)
                     {
-                        if (localAskMinor <= 0L && q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L && q.AskQuantity > 0)
-                            localAskMinor = q.BestAskMinor.Value;
-                        if (localBidMinor <= 0L && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L && q.BidQuantity > 0)
-                            localBidMinor = q.BestBidMinor.Value;
+                        if (askLevels.Count == 0 && q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L && q.AskQuantity > 0)
+                            askLevels.Add(new PricedUnits(q.BestAskMinor.Value, q.AskQuantity));
+                        if (bidLevels.Count == 0 && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L && q.BidQuantity > 0)
+                            bidLevels.Add(new PricedUnits(q.BestBidMinor.Value, q.BidQuantity));
                     }
                     if (!string.IsNullOrEmpty(normDest) && string.Equals(qPort, normDest, StringComparison.OrdinalIgnoreCase))
                     {
                         if (!string.IsNullOrEmpty(q.PortName)) destName = q.PortName;
-                        if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L && q.BidQuantity > 0)
-                            destBidMinor = Math.Max(destBidMinor, q.BestBidMinor.Value);
+                        if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > destBidMinor && q.BidQuantity > 0)
+                        {
+                            destBidMinor = q.BestBidMinor.Value;
+                            destBidQty = q.BidQuantity;
+                        }
                     }
                 }
             }
+            long localAskMinor = askLevels.Count > 0 ? askLevels[0].UnitMinor : 0L;
+            long localBidMinor = bidLevels.Count > 0 ? bidLevels[0].UnitMinor : 0L;
 
             long refMinor = goodDef != null && goodDef.ReferencePriceCr > 0 ? (long)goodDef.ReferencePriceCr * 100L : 0L;
             long limitMinor = priceLimitMajor > 0 ? (long)priceLimitMajor * 100L : 0L;
@@ -5020,9 +5160,12 @@ namespace TacSim.World
 
                 int effQty = (mode == "fill" && isConsumable) ? maxFit : Math.Max(0, requestedQty);
                 long unitBuyMinor = localAskMinor > 0L ? localAskMinor : (limitMinor > 0L ? limitMinor : refMinor);
-                long estSpendMinor = effQty > 0 && unitBuyMinor > 0L ? unitBuyMinor * effQty : 0L;
+                // Past the end of the book, a unit is reckoned at the dearest price on it.
+                askLevels.Add(new PricedUnits(askLevels.Count > 0 ? askLevels[askLevels.Count - 1].UnitMinor : unitBuyMinor, int.MaxValue));
+                long CostMinor(int qty) => PricedUnits.PriceFromBook(askLevels, qty, out _);
+                long estSpendMinor = effQty > 0 ? CostMinor(effQty) : 0L;
                 int affordable = unitBuyMinor > 0L && HasCreditBalance
-                    ? (int)Math.Min(int.MaxValue, Math.Max(0L, CreditsMinor) / unitBuyMinor)
+                    ? PricedUnits.UnitsWithinBudget(askLevels, CreditsMinor)
                     : 0;
                 bool exceedsCap = mode != "fill" && effQty > maxFit;
                 bool shortCredits = HasCreditBalance && estSpendMinor > CreditsMinor;
@@ -5039,7 +5182,10 @@ namespace TacSim.World
                     : string.Empty;
 
                 long unitMargin = !isConsumable && unitBuyMinor > 0L && destBidMinor > 0L ? destBidMinor - unitBuyMinor : 0L;
-                long estProfit = !isConsumable && effQty > 0 && unitBuyMinor > 0L && destBidMinor > 0L ? unitMargin * effQty : 0L;
+                int resaleQty = Math.Min(effQty, destBidQty);
+                long estProfit = !isConsumable && resaleQty > 0 && unitBuyMinor > 0L
+                    ? destBidMinor * resaleQty - CostMinor(resaleQty)
+                    : 0L;
                 long reqKg = isConsumable ? 0L : (long)effQty * unitMassKg;
                 long reqL = isConsumable ? 0L : (long)effQty * unitVolL;
 
@@ -5113,8 +5259,13 @@ namespace TacSim.World
                 int recClamp = exceedsHold ? heldQty : 0;
                 long unitSellMinor = destBidMinor > 0L ? destBidMinor : (localBidMinor > 0L ? localBidMinor : refMinor);
                 string sellPortLabel = destBidMinor > 0L ? destName : (!string.IsNullOrEmpty(ActiveVenue) ? FormatArrivalPortDisplayName(ActiveVenue) : "Port");
-                long estProceeds = effQty > 0 && unitSellMinor > 0L ? unitSellMinor * effQty : 0L;
-                long estNetPnl = effQty > 0 && unitSellMinor > 0L && avgCostMinor > 0L ? (unitSellMinor - avgCostMinor) * effQty : 0L;
+                IReadOnlyList<PricedUnits> sellLevels = destBidMinor > 0L
+                    ? new[] { new PricedUnits(destBidMinor, destBidQty) }
+                    : bidLevels.Count > 0
+                        ? bidLevels
+                        : (IReadOnlyList<PricedUnits>)new[] { new PricedUnits(refMinor, effQty) };
+                long estProceeds = PricedUnits.PriceFromBook(sellLevels, effQty, out int soldQty);
+                long estNetPnl = hasCost && estProceeds > 0L ? estProceeds - avgCostMinor * soldQty : 0L;
                 bool capMismatch = limitMinor > 0L && unitSellMinor > 0L && limitMinor > unitSellMinor;
                 string capNote = capMismatch
                     ? string.Format(CultureInfo.InvariantCulture, "Min {0}cr > bid {1:0.00}cr", priceLimitMajor, unitSellMinor / 100m)
@@ -5130,8 +5281,12 @@ namespace TacSim.World
                     sb.Append($"Hold {heldQty}{unit} (selling {effQty}{unit})");
                 if (estProceeds > 0L)
                     sb.Append(string.Format(CultureInfo.InvariantCulture, " · Est {0:0.00}cr @ {1}", estProceeds / 100m, sellPortLabel));
-                if (avgCostMinor > 0L && estProceeds > 0L)
+                if (estProceeds > 0L && soldQty < effQty)
+                    sb.Append($" for {soldQty}{unit}");
+                if (hasCost && estProceeds > 0L)
                     sb.Append(string.Format(CultureInfo.InvariantCulture, " (Net {0:+0.00;-0.00;0.00}cr)", estNetPnl / 100m));
+                else if (!notHeld && estProceeds > 0L)
+                    sb.Append(" (Cost unknown)");
                 if (capMismatch)
                     sb.Append($" · {capNote}");
 
@@ -5364,7 +5519,7 @@ namespace TacSim.World
             @"^\s*depart\s+(?:for\s+)?(.+?)(?:\s+(?:now|daily\s+at\b|at\b|until\b|via\b|throttle\b)|,|$)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private long ResolveOrderPortAskUnitMinor(string portId, string slug)
+        private PricedUnits ResolveOrderPortAsk(string portId, string slug)
         {
             string canon = ResolveCanonicalVenuePortId(portId);
             if (!string.IsNullOrWhiteSpace(canon))
@@ -5378,26 +5533,25 @@ namespace TacSim.World
                         if (q == null || !q.BestAskMinor.HasValue || q.BestAskMinor.Value <= 0 || q.AskQuantity <= 0) continue;
                         string qCanon = ResolveCanonicalVenuePortId(!string.IsNullOrEmpty(q.PortId) ? q.PortId : (!string.IsNullOrEmpty(q.Venue) ? q.Venue : q.PortName));
                         if (string.Equals(qCanon, canon, StringComparison.OrdinalIgnoreCase))
-                            return q.BestAskMinor.Value;
+                            return new PricedUnits(q.BestAskMinor.Value, q.AskQuantity);
                     }
                 }
             }
-            return ResolveWorksInputUnitPriceMinor(slug);
+            return new PricedUnits(ResolveWorksInputUnitPriceMinor(slug), int.MaxValue);
         }
 
-        private long ResolveOrderPortBidUnitMinor(string portId, string slug)
+        private PricedUnits ResolveOrderPortBid(string portId, string slug, int qty)
         {
             string canon = ResolveCanonicalVenuePortId(portId);
             if (!string.IsNullOrWhiteSpace(canon))
             {
-                if (TryFindBulletinBidForPort(canon, slug, out long bBid, out _, out _) && bBid > 0L)
-                    return bBid;
                 bool isStickney = canon == "stickney";
                 bool isCeres = canon == "ceres";
-                long bid = ResolveDestinationBidMinor(canon, slug, isStickney, isCeres, out _);
-                if (bid > 0L) return bid;
+                long bid = ResolveDestinationBidMinor(canon, slug, isStickney, isCeres, out int bidQty, out _);
+                if (bid > 0L) return new PricedUnits(bid, bidQty);
             }
-            return ResolveWorksOutputBestSellMinor(slug, out _);
+            long sell = ResolveWorksOutputBestSellMinor(slug, qty, out _, out int wantedQty);
+            return new PricedUnits(sell, wantedQty);
         }
 
         /// <summary>
@@ -5512,23 +5666,27 @@ namespace TacSim.World
 
                 if (action == "buy")
                 {
-                    long unitAsk = ResolveOrderPortAskUnitMinor(simPort, slug);
-                    if (unitAsk > 0L)
+                    var ask = ResolveOrderPortAsk(simPort, slug);
+                    if (ask.UnitMinor > 0L)
                     {
                         buyLegs++;
-                        totalBuyMinor += unitAsk * qty;
-                        plannedBoughtQty[slug] = (plannedBoughtQty.TryGetValue(slug, out int cur) ? cur : 0) + qty;
+                        int bought = Math.Min(qty, ask.Quantity);
+                        totalBuyMinor += ask.UnitMinor * bought;
+                        plannedBoughtQty[slug] = (plannedBoughtQty.TryGetValue(slug, out int cur) ? cur : 0) + bought;
                     }
                 }
                 else if (action == "sell")
                 {
-                    long unitBid = ResolveOrderPortBidUnitMinor(simPort, slug);
-                    if (unitBid > 0L)
+                    var bid = ResolveOrderPortBid(simPort, slug, qty);
+                    if (bid.UnitMinor > 0L)
                     {
                         sellLegs++;
-                        totalSellMinor += unitBid * qty;
-                        if (plannedBoughtQty.TryGetValue(slug, out int cur))
-                            plannedBoughtQty[slug] = Math.Max(0, cur - qty);
+                        bool planned = plannedBoughtQty.TryGetValue(slug, out int cur);
+                        int aboard = planned ? cur + GetHoldQuantityForSlug(slug) : qty;
+                        int sold = Math.Min(qty, Math.Min(aboard, bid.Quantity));
+                        totalSellMinor += bid.UnitMinor * sold;
+                        if (planned)
+                            plannedBoughtQty[slug] = Math.Max(0, cur - sold);
                     }
                 }
             }
@@ -6128,7 +6286,8 @@ namespace TacSim.World
                         VendorName = vendor,
                         IsPersonal = l.Bool("is_personal", false),
                         IsWantedBid = isBid,
-                        IsFunded = funded
+                        IsFunded = funded,
+                        SoldWhole = l.Bool("is_exact_lot", false)
                     };
 
                     int existing = Listings.FindIndex(r => r.ListingId == id);
@@ -6182,10 +6341,10 @@ namespace TacSim.World
                                 GoodCode = kv.Key,
                                 BestBidMinor = bidMinor,
                                 BestBidText = qn.Str("best_bid_text", bidMinor.HasValue ? $"{bidMinor.Value / 100.0:0.00}cr" : string.Empty),
-                                BidQuantity = qn.Int("bid_qty", 0),
+                                BidQuantity = qn.Int("best_bid_qty", 0),
                                 BestAskMinor = askMinor,
                                 BestAskText = qn.Str("best_ask_text", askMinor.HasValue ? $"{askMinor.Value / 100.0:0.00}cr" : string.Empty),
-                                AskQuantity = qn.Int("ask_qty", 0),
+                                AskQuantity = qn.Int("best_ask_qty", 0),
                                 IsCurrentPort = qn.Bool("is_current_port", false)
                             });
                         }
@@ -6483,7 +6642,7 @@ namespace TacSim.World
             long? totCost = (totNode != null && !totNode.IsNull) ? (long?)totNode.AsLong(0) : null;
             string avgText = it.Str("avg_cost_text", avgCost.HasValue ? $"{avgCost.Value / 100.0:0.00}cr" : string.Empty);
             string totText = it.Str("total_cost_text", totCost.HasValue ? $"{totCost.Value / 100.0:0.00}cr" : string.Empty);
-            string costSrc = it.Str("cost_source", stowage == "stow.ore" ? "mined" : "unknown");
+            string costSrc = it.Str("cost_source", "unknown");
 
             return new HoldCargoLot
             {
@@ -6493,6 +6652,7 @@ namespace TacSim.World
                 Unit = unit,
                 Stowage = stowage,
                 Quantity = qty,
+                MovableQuantity = Math.Max(0, it.Int("movable_qty", 0)),
                 UnitMassKg = unitMass,
                 UnitVolumeL = unitVol,
                 TotalMassKg = totalMass,
@@ -7367,10 +7527,8 @@ namespace TacSim.World
             {
                 var r = assay.Reserves[i];
                 if (r.Tonnes <= 0 || string.IsNullOrEmpty(r.GoodId)) continue;
-                if (TryGetBestBulletinBid(r.GoodId, out var q) && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0)
-                {
-                    totalMinor += (long)r.Tonnes * q.BestBidMinor.Value;
-                }
+                if (TryGetBestBulletinBid(r.GoodId, out var q, qty: r.Tonnes))
+                    totalMinor += new PricedUnits(q.BestBidMinor.Value, q.BidQuantity).Worth(r.Tonnes);
             }
             return totalMinor;
         }

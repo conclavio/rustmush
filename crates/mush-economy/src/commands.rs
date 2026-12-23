@@ -574,9 +574,13 @@ pub fn may_view_asset(w: &World, actor: ObjId, object: ObjId) -> bool {
 /// is the first such caller). A `false` answer means "render nothing" — never
 /// "render a placeholder", which would leak the account's existence.
 pub fn may_view_account(w: &World, actor: ObjId, id: AccountId) -> bool {
-    if api::is_staff(w, actor) {
-        return true;
-    }
+    api::is_staff(w, actor) || may_view_account_by_right(w, actor, id)
+}
+
+/// [`may_view_account`] without what staff may read for being staff: whether the account is one of
+/// `actor`'s own to follow, for a list of them.
+#[must_use]
+pub fn may_view_account_by_right(w: &World, actor: ObjId, id: AccountId) -> bool {
     let Some(store) = w.module_state::<EconomyStore>() else {
         return false;
     };

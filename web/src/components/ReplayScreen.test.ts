@@ -156,6 +156,15 @@ describe("ReplayScreen mounted", () => {
     expect(viewBtns.map((b) => b.textContent)).toEqual(["overview", "tactical", "cockpit"]);
     expect(viewBtns[0]?.classList.contains("active")).toBe(true);
 
+    // A native dialog, such as a question from the server, keeps the key.
+    const native = document.createElement("dialog");
+    native.open = true;
+    document.body.append(native);
+    await fireEvent.keyDown(window, { key: "v" });
+    await tick();
+    expect(viewBtns[0]?.classList.contains("active")).toBe(true);
+    native.remove();
+
     await fireEvent.keyDown(window, { key: "v" });
     await tick();
     expect(viewBtns[1]?.classList.contains("active")).toBe(true);

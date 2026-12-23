@@ -256,7 +256,7 @@ fn port_feed_samples_match_the_live_frames() {
     let held = |line: usize| json!([bill[line]["delivered"], bill[line]["shortfall"]]);
     assert_eq!([held(0), held(1)], [json!([5, 0]), json!([0, 1])], "{bill}");
     let _ = first(&industry, "/facilities/works/recipes");
-    assert!(industry["bay"].is_object(), "{industry}");
+    let _ = first(&industry, "/bay");
 
     for list in ["accounts", "obligations", "contracts", "market_history"] {
         let _ = first(&finance, &format!("/{list}"));

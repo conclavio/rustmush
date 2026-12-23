@@ -173,6 +173,25 @@ impl OrbitalContact {
         self.is_derelict() || self.is_rock() || !self.is_hostile()
     }
 
+    /// What the contact list and the lock line call a contact that is no threat, or `None` for
+    /// a hostile one.
+    #[must_use]
+    pub fn non_threat_word(&self) -> Option<&'static str> {
+        if self.is_derelict() {
+            Some("Hulk")
+        } else if self.is_friendly() {
+            Some("Ally")
+        } else if self.is_rock() {
+            Some("Rock")
+        } else if self.is_hostile() {
+            None
+        } else if self.relation.eq_ignore_ascii_case("neutral") {
+            Some("Neutral")
+        } else {
+            Some("Unknown")
+        }
+    }
+
     #[must_use]
     pub fn is_hostile_ship(&self) -> bool {
         !self.is_non_threat() && !self.is_torpedo()
@@ -1027,17 +1046,7 @@ pub fn evaluate_space_reticle_line(
         let locked_c = contacts
             .iter()
             .find(|c| c.id.eq_ignore_ascii_case(&lock.id));
-        let non_threat_tag = locked_c.and_then(|c| {
-            if c.is_derelict() {
-                Some("Hulk")
-            } else if c.is_friendly() {
-                Some("Ally")
-            } else if c.is_rock() {
-                Some("Rock")
-            } else {
-                None
-            }
-        });
+        let non_threat_tag = locked_c.and_then(OrbitalContact::non_threat_word);
         let range_str = if lock.range_m >= 1000.0 {
             format!("{:.1}km", lock.range_m / 1000.0)
         } else {

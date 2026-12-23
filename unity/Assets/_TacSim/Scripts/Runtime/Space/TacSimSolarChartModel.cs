@@ -59,6 +59,8 @@ namespace TacSim.Space
         public string To = string.Empty;
         public string Venue = string.Empty;
         public string Body = string.Empty;
+        /// <summary>What an order names. The server's <see cref="To"/> is the port's name, as in "Stickney Yards".</summary>
+        public string PortId => string.IsNullOrEmpty(Venue) ? To : Venue;
         public readonly List<SolarChartLeg> Legs = new List<SolarChartLeg>();
         public SolarChartPassage Loaded;
         public SolarChartPassage Empty;
@@ -310,23 +312,17 @@ namespace TacSim.Space
             return FindBody(Vantage.Body);
         }
 
+        /// <summary>
+        /// The route to a port, by its id or its name, or else the first route to a body. The body that the
+        /// ship is at means none of its ports.
+        /// </summary>
         public SolarChartRoute FindRouteForBodyOrPort(string bodyOrPort)
         {
             if (string.IsNullOrEmpty(bodyOrPort)) return null;
-            for (int i = 0; i < Routes.Count; i++)
-            {
-                if (string.Equals(Routes[i].To, bodyOrPort, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(Routes[i].Venue, bodyOrPort, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(Routes[i].Body, bodyOrPort, StringComparison.OrdinalIgnoreCase))
-                    return Routes[i];
-            }
-            for (int i = 0; i < Routes.Count; i++)
-            {
-                if (!string.IsNullOrEmpty(Routes[i].To) &&
-                    Routes[i].To.IndexOf(bodyOrPort, StringComparison.OrdinalIgnoreCase) >= 0)
-                    return Routes[i];
-            }
-            return null;
+            bool Is(string name) => string.Equals(name, bodyOrPort, StringComparison.OrdinalIgnoreCase);
+            return Routes.Find(r => Is(r.Venue) || Is(r.To))
+                ?? (Is(Vantage.Body) ? null : Routes.Find(r => Is(r.Body)))
+                ?? Routes.Find(r => r.To != null && r.To.IndexOf(bodyOrPort, StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
         public SolarChartWindow FindWindowForPort(string portId)
