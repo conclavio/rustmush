@@ -818,37 +818,44 @@ mod tests {
         for who in [alice, bob] {
             tw.world_mut().move_to(who, bay).expect("into the bay");
         }
-        // Who is told of Bob, and what.
-        let told = |events: &[(Audience, OutputEvent)]| -> Vec<(Audience, Value)> {
-            let of_bob = |event: &OutputEvent| match event {
+        // Who is told of `subject`, and what.
+        let told = |events: &[(Audience, OutputEvent)], subject: ObjId| -> Vec<(Audience, Value)> {
+            let look = |event: &OutputEvent| match event {
                 OutputEvent::Panel { feed, data, .. } if feed == AVATAR_FEED => {
-                    data["updates"].get(bob.to_string()).cloned()
+                    data["updates"].get(subject.to_string()).cloned()
                 }
                 _ => None,
             };
             events
                 .iter()
-                .filter_map(|(to, event)| Some((to.clone(), of_bob(event)?)))
+                .filter_map(|(to, event)| Some((to.clone(), look(event)?)))
                 .collect()
         };
         tw.run(bob, "+avatar/set v1:a=astra");
         tw.run(bob, "out");
         tw.run(bob, "+avatar/reset");
         let back = tw.run(bob, "back");
-        assert_eq!(told(&back), [(Audience::Actor(alice), Value::Null)]);
+        assert_eq!(told(&back, bob), [(Audience::Actor(alice), Value::Null)]);
 
+        let carol = tw
+            .world_mut()
+            .create(ObjKind::Player, "Carol", GOD, Some(bay))
+            .expect("carol");
         let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
         tw.engine_mut().step(
             mush_core::Inbound::ConnUp {
                 conn: 99,
-                actor: bob,
+                actor: carol,
                 caps_structured: true,
                 from_linkdead: false,
             },
             &mut out,
             &mut fx,
         );
-        assert_eq!(told(out.events()), [(Audience::Actor(alice), Value::Null)]);
+        assert_eq!(
+            told(out.events(), carol),
+            [alice, bob].map(|who| (Audience::Actor(who), Value::Null))
+        );
     }
 
     #[test]
