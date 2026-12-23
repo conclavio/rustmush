@@ -389,25 +389,25 @@ pub(crate) fn tell_site(ctx: &mut Ctx<'_>, site: &CanonicalId, text: &str) {
 
 /// **Who [`tell_site`] tells**: whoever sits in a unit on the site's ground, and the operators of
 /// rigs out on the site, wherever they stand.
-pub(crate) fn site_audience(ctx: &Ctx<'_>, site: &CanonicalId) -> BTreeSet<ObjId> {
+pub(crate) fn site_audience(
+    reads: &impl crate::port_tick::Reads,
+    site: &CanonicalId,
+) -> BTreeSet<ObjId> {
+    let w = reads.world();
     let mut seen: BTreeSet<ObjId> = BTreeSet::new();
-    if let Some(domain) = parties::site_domain(ctx.w, site) {
-        for unit in parties::on_ground(ctx.w, domain) {
-            if let Some((pilot, _)) = parties::seated(ctx.w, unit) {
+    if let Some(domain) = parties::site_domain(w, site) {
+        for unit in parties::on_ground(w, domain) {
+            if let Some((pilot, _)) = parties::seated(w, unit) {
                 seen.insert(pilot);
             }
         }
     }
     // The operators of rigs out on the site, wherever they stand.
-    if let Some(handles) = ctx
-        .w
-        .module_state::<crate::port::families::PortHandles>()
-        .cloned()
-    {
-        for rig in crate::surface::act::world_rigs(ctx.w) {
+    if let Some(handles) = w.module_state::<crate::port::families::PortHandles>() {
+        for rig in crate::surface::act::world_rigs(w) {
             let key = crate::surface::excursion::RigKey(rig);
-            if let Some(out) = ctx
-                .action_state(&handles.families.excursions, &key)
+            if let Some(out) = reads
+                .record(&handles.families.excursions, &key)
                 .ok()
                 .flatten()
                 .and_then(|record| record.excursion.as_ref())

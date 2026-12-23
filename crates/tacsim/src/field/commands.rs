@@ -35,6 +35,7 @@ use super::parties;
 use super::record::PartyKey;
 use crate::arena::PartyId;
 use crate::arena::party::Mark;
+use crate::port_tick::Reads;
 use crate::surface::address::Octant;
 use crate::surface::excursion::cells_apart;
 use crate::surface::presence::Band;
@@ -312,11 +313,25 @@ fn row_words(text: &str) -> Result<(Octant, Option<Band>), CmdError> {
 
 /// The running field the actor leads a party in now (doc 36a §11 row 6: a roster's current
 /// leader, `parties::led_now`), as its site and party.
-fn in_field(ctx: &Ctx<'_>, actor: ObjId) -> Option<(CanonicalId, PartyId)> {
-    let book = ctx.w.module_state::<super::FieldBook>()?;
+fn in_field(reads: &impl Reads, actor: ObjId) -> Option<(CanonicalId, PartyId)> {
+    let book = reads.world().module_state::<super::FieldBook>()?;
     book.running().find_map(|(site, hosted)| {
-        parties::led_now(ctx, &hosted.live, actor).map(|party| (site.clone(), party))
+        parties::led_now(reads, &hosted.live, actor).map(|party| (site.clone(), party))
     })
+}
+
+/// **The parties whose books a mark of `actor`'s reaches in `live`**: `by`, which they lead first,
+/// every other they lead (the 38b review's F-08) and the unit parties they seat ([`seated_parties`]).
+/// They are the actor's own, and take no mark from them.
+fn own_books(
+    reads: &impl Reads,
+    live: &super::record::FieldLive,
+    actor: ObjId,
+    by: PartyId,
+) -> BTreeSet<PartyId> {
+    let led = parties::led_all(reads, live, actor);
+    let seated = seated_parties(reads.world(), live, actor);
+    std::iter::once(by).chain(led).chain(seated).collect()
 }
 
 /// Whether a running field holds a unit `actor` sits in (doc 36a §11 row 7): a seated
@@ -357,30 +372,16 @@ fn mark_in_field(
         .and_then(|book| book.hosted(&site))
         .filter(|hosted| hosted.live.parties.iter().any(|party| party.party == of))
         .map(|hosted| {
-            let led = parties::led_all(ctx, &hosted.live, actor);
-            let seated = seated_parties(ctx.w, &hosted.live, actor);
-            let own = led.contains(&of) || seated.contains(&of);
-            let standing = |book: PartyId| {
-                hosted
-                    .live
-                    .parties
-                    .iter()
-                    .find(|party| party.party == book)
-                    .is_some_and(|party| party.stance_hostile.contains(&of))
-            };
-            // The 38b review's F-08: every party the leader leads, not only the first.
-            let books: Vec<(PartyId, bool)> = std::iter::once(by)
-                .chain(led)
-                .chain(seated)
-                .filter(|book| *book != of)
-                .collect::<BTreeSet<PartyId>>()
+            let books = own_books(ctx, &hosted.live, actor, by);
+            let own = books.contains(&of);
+            let books: Vec<(PartyId, bool)> = books
                 .into_iter()
-                .map(|book| (book, standing(book)))
+                .map(|book| (book, hosted.live.stands_hostile(book, of)))
                 .collect();
             (hosted.task, books, own)
         })
         .ok_or_else(|| CmdError::msg("No party in your field has that letter."))?;
-    if of == by || own {
+    if own {
         return Err(CmdError::msg("That is your own party."));
     }
     let tasks = ctx

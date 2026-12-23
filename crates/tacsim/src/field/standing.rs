@@ -417,8 +417,36 @@ fn waiting(now_ic: i64, window: mush_faction::VoidWindow) -> bool {
 /// stamp was taken for is not refused on its account.
 #[must_use]
 fn within_return(now_ic: i64, returned: Option<i64>, window: mush_faction::VoidWindow) -> bool {
-    !waiting(now_ic, window)
-        || returned.is_none_or(|at| now_ic <= at.saturating_add(VOID_WINDOW_IC_S))
+    now_ic <= closes_at(now_ic, returned, window)
+}
+
+/// The IC second at which an open offer closes by itself: the end of its window, or for one that
+/// waited [`VOID_WINDOW_IC_S`] from the leader's return, when that is sooner.
+#[must_use]
+fn closes_at(now_ic: i64, returned: Option<i64>, window: mush_faction::VoidWindow) -> i64 {
+    let from_return = returned.filter(|_| waiting(now_ic, window));
+    from_return.map_or(window.until_ic, |at| {
+        window.until_ic.min(at.saturating_add(VOID_WINDOW_IC_S))
+    })
+}
+
+/// **The changes `actor` may void now**, each with the IC second at which its offer closes: every grant
+/// under `field:` that names them and is still open. `prev_input` is their input before the void.
+fn voidable(w: &World, actor: ObjId, prev_input: Option<i64>) -> Vec<(String, i64)> {
+    let now_ic = w.world_ic_now().at;
+    // Doc 45 cut AP.2: an offer that waited for the actor runs from their return.
+    let returned = w
+        .module_state::<Returned>()
+        .and_then(|book| book.0.get(&actor).copied());
+    mush_faction::voidable_causes(w, "field:", actor)
+        .into_iter()
+        .filter_map(|(cause, window)| {
+            let window = window.filter(|window| {
+                open(now_ic, prev_input, *window) && within_return(now_ic, returned, *window)
+            })?;
+            Some((cause, closes_at(now_ic, returned, window)))
+        })
+        .collect()
 }
 
 /// **Whether the field waits for `leader`** (doc 45 cut AP.2; Q-45-20): a player who is not on
@@ -477,24 +505,9 @@ impl EventHook for LeaderReturns {
 /// refused at once.
 pub(crate) fn void(ctx: &mut Ctx<'_>) {
     let actor = ctx.actor;
-    let now_ic = ctx.w.world_ic_now().at;
     let prev_input = ctx.w.session_stat(actor).and_then(|stat| stat.prev_input);
-    // Doc 45 cut AP.2: an offer that waited for the actor runs from their return.
-    let returned = ctx
-        .w
-        .module_state::<Returned>()
-        .and_then(|book| book.0.get(&actor).copied());
-    let causes: Vec<String> = mush_faction::voidable_causes(ctx.w, "field:", actor)
-        .into_iter()
-        .filter(|(_, window)| {
-            window.is_some_and(|window| {
-                open(now_ic, prev_input, window) && within_return(now_ic, returned, window)
-            })
-        })
-        .map(|(cause, _)| cause)
-        .collect();
     let mut voided = 0_usize;
-    for cause in &causes {
+    for (cause, _) in &voidable(ctx.w, actor, prev_input) {
         match mush_faction::void_standing(ctx, cause, actor, VOID_REASON) {
             Ok(_) => voided += 1,
             Err(error) => {

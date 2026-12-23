@@ -304,6 +304,13 @@ impl FieldLive {
             .map(|row| row.party)
     }
 
+    /// Whether `by` holds `of` Hostile by a standing word ([`FieldParty::stance_hostile`]).
+    pub(crate) fn stands_hostile(&self, by: PartyId, of: PartyId) -> bool {
+        self.parties
+            .iter()
+            .any(|party| party.party == by && party.stance_hostile.contains(&of))
+    }
+
     /// The party a leader leads, as its row names the leader (set at admission or join). A
     /// roster party's leader changes with the operation's command roster (doc 26 succession),
     /// which `super::parties::led_now` reads; the commands ask that, never this.
