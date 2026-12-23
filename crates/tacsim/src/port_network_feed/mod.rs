@@ -37,6 +37,10 @@
 //!   `mush_faction::side_listed`. The backing organization, the strength of a hold,
 //!   the exact dates and the visibility labels go only to staff, except that a
 //!   member is told that their own membership is covert.
+//! - The members, the voices and the pools of a faction are what `mush_faction::dossier` tells
+//!   the reader, as `+faction` prints them, and they come only with the faction that the request
+//!   names. So do the receipts of a standing, which are the reader's own and nobody else's. Only
+//!   staff are told that a faction is hidden, as in `+factions`.
 //! - Faction ids and stance keys go only to staff. They are handed out in order, so
 //!   a gap would tell of a hidden faction. A player's rows go by name, as the
 //!   commands do, and a player asks for one with the `faction` parameter.
@@ -167,7 +171,7 @@ fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams)
         build_memberships_section(state, actor, is_staff)
     });
     frame.section("regions", || {
-        build_regions_json(state, actor, is_staff, params.region_id)
+        build_regions_json(w, state, actor, is_staff, params.region_id)
     });
     frame.section("stances", || build_stances_json(w, state, actor, is_staff));
     frame.finish()

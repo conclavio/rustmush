@@ -27,7 +27,8 @@
 //! - `active_fields` include ONLY running fields where the actor leads a party now
 //!   (as `+field` asks it), pilots a unit, or is crew aboard an admitted
 //!   carrier. A captive, a passenger or a visitor aboard one gets nothing.
-//! - `tickets` include ONLY those opened by or assigned to the actor.
+//! - `tickets` include ONLY those opened by or assigned to the actor, and so does the thread of the
+//!   one that `ticket_id` names.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
@@ -98,6 +99,8 @@ struct PortOperationsParams {
     include_returned_leases: Option<bool>,
     #[serde(default)]
     include_closed_tickets: Option<bool>,
+    #[serde(default)]
+    ticket_id: Option<u64>,
     #[serde(default)]
     sections: Sections,
 }
@@ -251,7 +254,8 @@ fn build_port_operations_frame(
     frame.section("open_fields", || build_open_fields_json(w, &records));
     frame.section("active_fields", || build_active_fields_json(ctx, w, actor));
     frame.section("tickets", || {
-        build_tickets_json(w, actor, params.include_closed_tickets.unwrap_or(false))
+        let closed = params.include_closed_tickets.unwrap_or(false);
+        build_tickets_json(w, actor, closed, params.ticket_id)
     });
     frame.finish()
 }
