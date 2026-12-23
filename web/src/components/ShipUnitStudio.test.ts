@@ -499,6 +499,9 @@ describe("ShipUnitStudio component", () => {
     expect(tierBar.textContent).toContain("+167%");
 
     await fireEvent.click(getByRole("button", { name: "Normalize to Class Median" }));
+    // It shows the new figures first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const normalizedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: normalizedDoc, catalog: catalog as never, onChange });
@@ -733,6 +736,8 @@ describe("ShipUnitStudio component", () => {
     expect(parityCard.textContent).toContain("SEVERE_TTK_DEFICIT");
 
     await fireEvent.click(getByTestId("unit-matchup-autotune-btn"));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Auto-tuned unit"));
 

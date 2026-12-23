@@ -52,10 +52,15 @@
 >     that it does not know. No heal adds a hatch or a road. The gap above is the exception.
 >   - Other repair buttons of the panels stay. On the web each shows its changes first, and the author accepts
 >     them. That is so for units, ships, hulls, sensors, guns, ship fits, space mounts, resolution tables, rounds,
->     cores, plants, stations, dolls and sprite sheets, and for the pin sync of the dependency graph. Three
->     buttons for the whole workspace still apply at once: `Auto-Fix Ready Issues`, `Sync Cross-Pack Refs` and
->     `Reconcile Staged Drift`. In Unity's component view and look view a repair button lists its
->     changes before a press applies them.
+>     cores, plants, stations, arenas, dolls and sprite sheets, and for the pin sync of the dependency graph. It is
+>     so too for the three buttons that retune legal figures: `Auto-Balance Fairness` of an arena, and
+>     `Auto-Tune Matchup` and `Normalize to Class Median` of a unit. In Unity's component view and look view a
+>     repair button lists its changes before a press applies them.
+>   - **Gap:** five buttons of the web for the whole workspace still change the staged packs at once:
+>     `Auto-Fix Ready Issues`, `Sync Cross-Pack Refs`, `Reconcile Staged Drift`, `Prepare PR` and `Prepare PR
+>     Workspace`. The last two raise the version of a changed pack, move the pins that name it, and drop the
+>     files that nobody changed. The tools of a panel that draw or size something at the author's word, such as
+>     `Auto-Tidy Deck` and `Auto-Size Tank & Provisions`, apply at once too.
 >   - **No repair of a station writes a room, or the text of one.** It cuts a text that is over the server's
 >     limit. The author writes an empty description, replaces a banned word, and adds the first room of a station
 >     (`Add Room`). A room that the port names and the station lacks has its own button, `Add room.<id>`,

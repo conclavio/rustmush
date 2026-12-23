@@ -179,6 +179,9 @@ describe("CatalogStudio ArenaStudio view", () => {
     expect(fairBox.textContent).toContain("Contest +118s");
 
     await fireEvent.click(getByRole("button", { name: "Auto-Balance Fairness" }));
+    // It shows what it would move first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const balanced = onChange.mock.calls[0]![0] as {
       entries: { "tacsim.arena.proving_ground": { def: { tanks: Array<{ team: string }> } } };

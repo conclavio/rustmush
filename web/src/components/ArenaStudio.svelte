@@ -228,16 +228,9 @@
           </span>
         {/each}
         {#if fairnessReport.spawnDelta > 0 || fairnessReport.uncontestableModeCount > 0 || fairnessReport.entryAreaDeltaPct > 25 || fairnessReport.holdWindows.length === 0}
-          <button
-            type="button"
-            class="action-btn"
-            onclick={() => {
-              const { doc: balanced, fixesCount } = autoBalanceArenaFairness(doc);
-              if (fixesCount > 0) onChange(balanced);
-            }}
-          >
+          <HealButton doc={doc} heal={() => autoBalanceArenaFairness(doc).doc} onAccept={onChange}>
             Auto-Balance Fairness
-          </button>
+          </HealButton>
         {/if}
       </div>
     {/if}

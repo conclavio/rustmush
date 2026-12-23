@@ -137,6 +137,9 @@
     onStatus?.(note);
   }
 
+  /** What the last shown tuning would do. The goal and the opponent may change before the author accepts it. */
+  let tuneNote = "";
+
   let activeSectionTab = $state<EditorSection>("armor");
   let selectedSectionId = $state<string>("");
 
@@ -1788,26 +1791,21 @@
                   ({classTierAudit.activeEhpDeltaPct >= 0 ? "+" : ""}{classTierAudit.activeEhpDeltaPct}% vs peer EHP {classTierAudit.peerMedianEhp})
                 </span>
                 {#if (classTierAudit.activeVerdict === "overtuned" || classTierAudit.activeVerdict === "undertuned") && documentJson}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => {
                       const res = normalizeUnitToClassBudget(
-                        documentJson,
+                        documentJson!,
                         classTierAudit.peerMedianArmor,
                         classTierAudit.peerMedianInternals,
                       );
-                      if (res.changedFields > 0) {
-                        onChange(res.doc);
-                        onStatus?.(
-                          `Normalized unit to class median (${res.newTotalArmor} armor / ${res.newTotalInternals} internals).`,
-                        );
-                      }
+                      tuneNote = `Normalized unit to class median (${res.newTotalArmor} armor / ${res.newTotalInternals} internals).`;
+                      return res.doc;
                     }}
+                    onAccept={(next) => acceptHeal(next, tuneNote)}
                   >
                     Normalize to Class Median
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
             {/if}
@@ -2011,14 +2009,12 @@
                   </label>
                   <span class="matchup-summary">{matchupParity.summary}</span>
                   {#if matchupParity.autoFixableCount > 0 && documentJson}
-                    <button
-                      type="button"
-                      class="primary-btn"
+                    <HealButton
                       data-testid="unit-matchup-autotune-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
+                      doc={documentJson}
+                      heal={() => {
                         const res = autoTuneUnitDocForMatchup(
-                          documentJson,
+                          documentJson!,
                           resolvedCompareOpponent.unit,
                           {
                             rangeM: compareRangeM,
@@ -2028,16 +2024,13 @@
                             guns: gunCatalog,
                           },
                         );
-                        if (res.changed) {
-                          onChange(res.doc);
-                          onStatus?.(
-                            `Auto-tuned unit for ${compareGoalMode} vs ${resolvedCompareOpponent.unit.label} (${res.fixesApplied} fix(es), advice score ${res.afterReport.matchupScore}%).`,
-                          );
-                        }
+                        tuneNote = `Auto-tuned unit for ${compareGoalMode} vs ${resolvedCompareOpponent.unit.label} (${res.fixesApplied} fix(es), advice score ${res.afterReport.matchupScore}%).`;
+                        return res.doc;
                       }}
+                      onAccept={(next) => acceptHeal(next, tuneNote)}
                     >
                       Auto-Tune Matchup ({matchupParity.autoFixableCount})
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
                 <div class="matchup-bands">
