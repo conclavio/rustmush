@@ -401,7 +401,7 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "CL.41" = ["+avatar"]
 "CL.56" = ["+guest", "+home"]
 "CL.57a" = ["+stakeout", "+travel", "+travel/status"]
-"CL.58" = ["+crewcall/list", "+muster", "+seat/list"]
+"CL.58" = ["+crewcall/list", "+seat/list"]
 "CL.59" = ["+relayfleet"]
 "CL.60" = ["+operation"]
 "CL.61" = ["+build", "+build/show", "+build/status"]
