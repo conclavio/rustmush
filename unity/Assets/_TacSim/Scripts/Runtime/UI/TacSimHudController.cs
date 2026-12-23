@@ -5907,6 +5907,9 @@ namespace TacSim.UI
 
         private enum QuickActionTone { Default, Quest, Ready, Warn, Recover }
 
+        /// <summary>The color of an act that a quest asks for, in the action bar and in a talk window.</summary>
+        private static readonly Color QuestActionColor = new Color(0.42f, 0.30f, 0.08f, 0.98f);
+
         private string _lastQuickActionKey;
         private bool? _lastQuickActionSeated;
         private bool? _lastQuickActionUnderWay;
@@ -6197,6 +6200,20 @@ namespace TacSim.UI
         public string QuestExitBreadcrumbCommand => _questBreadcrumbCommand;
         public int HighlightedQuestQuickActionCount { get; private set; }
 
+        /// <summary>
+        /// The station room whose own buttons in the action bar carry a [Q] now, or empty. The way to another room
+        /// is no act at this one's desk.
+        /// </summary>
+        public string QuestDeskRoom { get; private set; } = string.Empty;
+        public event Action<string> OnQuestDeskRoomChanged;
+
+        private void SetQuestDeskRoom(string roomEntryId)
+        {
+            if (string.Equals(QuestDeskRoom, roomEntryId, StringComparison.Ordinal)) return;
+            QuestDeskRoom = roomEntryId;
+            OnQuestDeskRoomChanged?.Invoke(roomEntryId);
+        }
+
         public void SetQuestExitBreadcrumb(string nextRoomName, string command, int hops)
         {
             string trimmedCmd = !string.IsNullOrWhiteSpace(command) ? command.Trim() : string.Empty;
@@ -6479,6 +6496,7 @@ namespace TacSim.UI
 
             if (isSeatedAtHelm)
             {
+                SetQuestDeskRoom(string.Empty);
                 if (_interactBanner != null)
                     _interactBanner.SetActive(false);
                 RefreshArrivalWelcomeCard();
@@ -6535,6 +6553,7 @@ namespace TacSim.UI
             bool crumbIsBay = string.Equals(_questBreadcrumbCommand, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
                               string.Equals(_questBreadcrumbCommand, "+tv/bay", StringComparison.OrdinalIgnoreCase);
 
+            int firstRoomSlot = _quickSlotLabels.Count;
             switch (roomOrModeKey)
             {
                 case "room.welcome_hall":
@@ -6818,6 +6837,9 @@ namespace TacSim.UI
                     AddQuickBtn("OOC Portal (ooc)", () => OnCommandSubmitted?.Invoke("ooc"));
                     break;
             }
+            bool questAtDesk = !isShipDeck &&
+                _quickSlotLabels.FindIndex(firstRoomSlot, l => l.StartsWith("[Q]", StringComparison.Ordinal)) >= 0;
+            SetQuestDeskRoom(questAtDesk ? roomOrModeKey : string.Empty);
             RefreshArrivalWelcomeCard();
         }
 
@@ -11112,7 +11134,7 @@ namespace TacSim.UI
                     badgeColor = new Color(1f, 0.84f, 0.44f, 0.98f);
                     break;
                 case QuickActionTone.Quest:
-                    bg = new Color(0.42f, 0.30f, 0.08f, 0.98f);
+                    bg = QuestActionColor;
                     badgeColor = new Color(1f, 0.92f, 0.48f, 0.98f);
                     break;
                 default:
@@ -11193,7 +11215,16 @@ namespace TacSim.UI
                 foreach (var item in actions)
                 {
                     var act = item.action;
-                    CreateButton(_modalButtonsRoot, item.label, new Color(0.14f, 0.38f, 0.48f), () => act?.Invoke());
+                    string label = item.label ?? string.Empty;
+                    bool quest = label.StartsWith("[Q]", StringComparison.Ordinal) || label.StartsWith("[QUEST", StringComparison.Ordinal);
+                    bool questTrade = quest && !label.StartsWith("[Q]", StringComparison.Ordinal);
+                    Button btn = null;
+                    btn = CreateButton(_modalButtonsRoot, label, quest ? QuestActionColor : new Color(0.14f, 0.38f, 0.48f), () =>
+                    {
+                        // What the quest asked for is bought or sold once. The window opens again with what is left.
+                        if (questTrade) btn.gameObject.SetActive(false);
+                        act?.Invoke();
+                    });
                 }
             }
             RefreshModalOfferRow();
@@ -11243,6 +11274,19 @@ namespace TacSim.UI
                 CreateButton(_modalButtonsRoot, "[#] Crew Terms (+sortie/crew)", new Color(0.12f, 0.36f, 0.48f), () =>
                 {
                     OnCommandSubmitted?.Invoke("+sortie/crew");
+                });
+            }
+
+            if (serviceMarker != null && !string.IsNullOrEmpty(serviceMarker.NpcId) &&
+                string.Equals(serviceMarker.Marker, "passenger", StringComparison.OrdinalIgnoreCase))
+            {
+                string travelerId = serviceMarker.NpcId;
+                string travelerName = serviceMarker.NpcName;
+                CreateButton(_modalButtonsRoot, "[$] Ask for a fare", new Color(0.16f, 0.56f, 0.34f), () =>
+                {
+                    // The quote names only the id. With the name known, its Accept button shows in this window.
+                    RememberOfferActor(travelerId, travelerName);
+                    OnCommandSubmitted?.Invoke($"+passage/offer {travelerId}");
                 });
             }
 
@@ -11406,6 +11450,7 @@ namespace TacSim.UI
             for (int i = 0; i < _modalButtonsRoot.childCount; i++)
             {
                 var ch = _modalButtonsRoot.GetChild(i);
+                if (!ch.gameObject.activeSelf) continue;
                 var lbl = ch.GetComponentInChildren<Text>();
                 var btn = ch.GetComponent<Button>();
                 if (lbl != null && btn != null &&
@@ -11510,7 +11555,9 @@ namespace TacSim.UI
             if (resetPreviousResponses)
                 _modalResponseLines.Clear();
 
-            if (!string.IsNullOrWhiteSpace(richLine))
+            // The answer to a look at a thing is often the text that the window opened with.
+            if (!string.IsNullOrWhiteSpace(richLine) &&
+                !string.Equals(StripUnityRichTextTags(richLine).Trim(), StripUnityRichTextTags(_modalBaseIntro).Trim(), StringComparison.Ordinal))
             {
                 if (_modalNpcThinking && !string.IsNullOrWhiteSpace(_activeNpcTargetName) &&
                     richLine.IndexOf(_activeNpcTargetName, StringComparison.OrdinalIgnoreCase) >= 0)

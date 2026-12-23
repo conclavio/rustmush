@@ -544,6 +544,7 @@ namespace TacSim.Core
             Hud.OnAuthSubmitted += HandleAuthSubmitted;
             Hud.OnCharacterSelected += HandleCharacterSelected;
             Hud.OnCommandSubmitted += ExecutePlayerCommand;
+            Hud.OnQuestDeskRoomChanged += room => StationWorld?.MarkQuestDesk(room);
             Hud.OnComposingChanged += active =>
             {
                 if (_ws != null && _ws.IsConnected)

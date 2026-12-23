@@ -137,6 +137,8 @@ namespace TacSim.World
         }
 
         private readonly Dictionary<string, StationCounterFootprint> _roomCounters = new Dictionary<string, StationCounterFootprint>(StringComparer.Ordinal);
+        private string _questDeskRoom = string.Empty;
+        private GameObject _questDeskMark;
         private readonly List<(int floor, float yWall, float centerX, AtlasExitDef exit)> _builtHorizontalDoors = new List<(int, float, float, AtlasExitDef)>();
         private readonly List<(int floor, float xWall, float centerY, AtlasExitDef exit)> _builtVerticalDoors = new List<(int, float, float, AtlasExitDef)>();
 
@@ -644,6 +646,7 @@ namespace TacSim.World
 
             BuildPortalTriggers(horizontalDoors, verticalDoors, interFloorExits, nonAdjacentExits);
             BuildCountersAndServiceDesks(horizontalDoors, verticalDoors);
+            MarkQuestDesk(_questDeskRoom);
             BuildOocSimulatorCentreProps();
             if (LoadedPackId != "neighborhood.ooc_area")
             {
@@ -1876,6 +1879,29 @@ namespace TacSim.World
                 wi.customTargetRingWorldPos = AtlasToUnity(cf.CenterAtlasX, elev, ringAtlasY);
             }
             wi.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
+        }
+
+        /// <summary>
+        /// Hangs a gold ◆ over the desk of the room that a quest needs, and takes it off any other. It is a plate
+        /// and no letter, because the font of the signs has no such letter.
+        /// </summary>
+        public void MarkQuestDesk(string roomEntryId)
+        {
+            _questDeskRoom = roomEntryId;
+            if (_questDeskMark != null)
+            {
+                if (Application.isPlaying) Destroy(_questDeskMark);
+                else DestroyImmediate(_questDeskMark);
+                _questDeskMark = null;
+            }
+            if (!TryGetRoomCounterFootprint(roomEntryId, out var desk)) return;
+            _questDeskMark = new GameObject("QuestDeskMark");
+            _questDeskMark.transform.SetParent(transform, false);
+            _questDeskMark.transform.position = AtlasToUnity(desk.CenterAtlasX, desk.TopWorldY + 1.15f, desk.CenterAtlasY);
+            _questDeskMark.AddComponent<WorldBillboard>();
+            Material gold = UrpMaterialFactory.GetEmissive("QuestDeskMark", new Color(0.60f, 0.48f, 0.08f), new Color(1.0f, 0.84f, 0.16f) * 1.4f);
+            var plate = CreateBox(_questDeskMark.transform, "Plate", _questDeskMark.transform.position, new Vector3(0.34f, 0.34f, 0.05f), gold, false);
+            plate.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
         }
 
         private void BuildOocSimulatorCentreProps()
