@@ -87,8 +87,6 @@ export interface SpaceFireSnapshot {
   mounts: SpaceMountRow[];
   lockId: string | null;
   lock: SpaceHeldLock | null;
-  /** Review B-167: True only when `space.cockpit` carried an authoritative `fire` object (active combat bubble). */
-  hasFireBlock?: boolean;
   emcon: string;
   thrustPermille: number;
   siteId: string | null;
@@ -245,8 +243,8 @@ export function normalizeSpaceHullToken(raw: string | null | undefined): string 
 }
 
 /**
- * Review B-30: Mirrors `crates/tacsim/src/space/commands.rs:208-223` bridge station
- * channel permissions. An unassigned/solo seat (`null`/`""`) permits all channels.
+ * Review B-30: Mirrors `BridgeRole::channel_names` in `crates/tacsim/src/space/commands.rs`. The
+ * station `none` controls nothing. Before a frame says which one the player holds (`null`/`""`), all are open.
  */
 export function spaceSeatHasChannel(
   seat: string | null | undefined,
@@ -259,7 +257,7 @@ export function spaceSeatHasChannel(
   if (norm === "ew") return channel === "sensors";
   if (norm === "engineering") return channel === "damage_control";
   if (norm === "flight_ops") return channel === "flight_ops";
-  return true;
+  return false;
 }
 
 /**
@@ -415,7 +413,6 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     mounts: [],
     lockId: null,
     lock: null,
-    hasFireBlock: false,
     emcon: "standard",
     thrustPermille: 0,
     siteId: null,
@@ -912,7 +909,6 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       mounts: [],
       lockId: null,
       lock: null,
-      hasFireBlock: false,
       emcon,
       thrustPermille,
       siteId,
@@ -1000,7 +996,6 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     mounts,
     lockId,
     lock,
-    hasFireBlock: true,
     emcon,
     thrustPermille,
     siteId,

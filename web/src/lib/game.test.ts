@@ -4498,8 +4498,6 @@ describe("quest command palette route, step and cycle shortcuts", () => {
 
     // Switching lock to clamped derelict restores Attach Salvage Tow (requires Command/Helm seat for movement),
     // while holding tactical exposes Vacate and omits self-claim
-    app.tacsim.spaceClampedDerelict = "hulk_in";
-    app.tacsim.spaceBridgeSeat = "command";
     app.tacsim.observeSpaceCockpit({
       seated: true,
       delta_v_mps: 240,
@@ -4509,7 +4507,9 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         lock: { id: "hulk_in", label: "Drifter", range_m: 18_000, facet: "front" },
         mounts: [{ id: "laser_1", family: "laser", mode: "defense", state: "ready" }],
       },
+      bridge: { seat: "command", assigned: true, guidance: null, autopilot: null },
     });
+    app.tacsim.spaceClampedDerelict = "hulk_in";
     app.paletteQuery("/");
     const hulkCmds = app.paletteEntries.map((e) => e.insert);
     expect(hulkCmds).toContain("+helm/tow hulk_in");
@@ -4811,6 +4811,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.picture.spaceMode = null;
     app.picture.spaceDockingData = null;
     app.tacsim.spaceBridgeSeat = "tactical";
+    app.tacsim.spaceSeatAssigned = true;
     app.paletteQuery("/");
     const seatCmds = app.paletteEntries.map((e) => e.insert);
     expect(seatCmds).not.toContain("+helm/station helm");

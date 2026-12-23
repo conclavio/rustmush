@@ -412,7 +412,6 @@ export class GameApp {
     sendCommand: (line) => this.submit(line),
     sendSilentQuery: (line) => this.submitUiQuery(line),
     selfCharacterId: () => this.session.character?.id ?? null,
-    selfCharacterName: () => this.session.character?.name ?? null,
   });
   /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`). */
   quests = new QuestsStore();
@@ -3509,7 +3508,7 @@ export class GameApp {
         });
       }
       }
-      if (curBridgeSeat.length > 0) {
+      if (this.tacsim.spaceSeatAssigned) {
         combatItems.push({
           command: "+helm/station off",
           label: "Vacate Bridge Station",

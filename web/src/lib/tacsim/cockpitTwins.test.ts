@@ -60,7 +60,6 @@ function flyRow(app: GameApp, row: ManeuverRow): void {
   const [vx_kms, vy_kms, vz_kms] = row.velocity_kms ?? [0, 0, 0];
   const own = { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms, vy_kms, vz_kms };
   const raider = { id: "raider", kind: "ship", relation: "hostile", x_km: 20, y_km: 0, z_km: 0 };
-  app.tacsim.spaceDecoupled = row.free_flight === true;
   app.picture.spaceHolotankData = { range_km: 100, contacts: row.free_flight ? [own] : [own, raider] };
   app.tacsim.observeSpaceCockpit({
     seated: true,
@@ -69,7 +68,7 @@ function flyRow(app: GameApp, row: ManeuverRow): void {
     emcon: "combat",
     yaw_deg: row.yaw_deg,
     pitch_deg: row.pitch_deg,
-    ...(row.free_flight ? {} : { fire: { lock_id: null, lock: null, mounts: [] } }),
+    ...(row.free_flight ? { mode: "free_flight" } : { mode: "bubble", fire: { lock_id: null, lock: null, mounts: [] } }),
   });
 }
 
@@ -103,6 +102,37 @@ describe("B-006: the push buttons of the bridge", () => {
       expect(onCmd.mock.calls, JSON.stringify(row)).toEqual([[row.order]]);
     }
     deck.unmount();
+  });
+});
+
+describe("CL.8: the bridge", () => {
+  it("comes from the server's own frames, and nothing of an older one stays", () => {
+    const sample = (name: string) =>
+      JSON.parse(readFileSync(resolve(__dirname, "../fixtures/space", name), "utf-8")) as Record<string, unknown>;
+    const { tacsim } = helmApp();
+    const bridge = (): unknown[] => [
+      tacsim.spaceFlightMode,
+      tacsim.spaceBridgeSeat,
+      tacsim.spaceSeatAssigned,
+      tacsim.spaceGuidanceMode,
+      tacsim.spaceAutopilotDest,
+      tacsim.spaceTowTarget,
+      tacsim.spaceClampedDerelict,
+    ];
+    const fight = sample("space_cockpit.json");
+    const hulk = { hull_id: "#42", name: "Drifter" };
+    tacsim.observeSpaceCockpit({ ...fight, tow: hulk, clamp: hulk });
+    expect(bridge()).toEqual(["bubble", "tactical", true, null, null, "#42", "#42"]);
+    tacsim.observeSpaceCockpit(sample("space_cluster_cockpit.json"));
+    expect(bridge()).toEqual(["cluster", "command", false, null, null, null, null]);
+    tacsim.observeSpaceCockpit({
+      ...fight,
+      mode: "free_flight",
+      bridge: { seat: "helm", assigned: true, guidance: "intercept", autopilot: "Ceres Halo (ceres_halo)" },
+    });
+    expect(bridge()).toEqual(["free_flight", "helm", true, "intercept", "Ceres Halo (ceres_halo)", null, null]);
+    tacsim.observeSpaceCockpit({ active: false });
+    expect(bridge()).toEqual([null, null, false, null, null, null, null]);
   });
 });
 

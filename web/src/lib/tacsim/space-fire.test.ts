@@ -2873,7 +2873,7 @@ describe("space-fire combat tactics", () => {
     expect(dockTel?.dxMm).toBe(-420);
   });
 
-  it("Review B-167/B-168: Tier-1 cockpit without fire preserves disabled/hullStatus and sets hasFireBlock=false", () => {
+  it("Review B-167/B-168: Tier-1 cockpit without fire preserves disabled/hullStatus", () => {
     const tier1Disabled = decodeSpaceFireFeed({
       seated: true,
       hull_pct: 42,
@@ -2883,7 +2883,6 @@ describe("space-fire combat tactics", () => {
       delta_v_mps: 120,
       mining: { cluster: "ceres_halo", matched_rock: "A", active_drones: 0 },
     });
-    expect(tier1Disabled.hasFireBlock).toBe(false);
     expect(tier1Disabled.disabled).toBe(true);
     expect(tier1Disabled.hullStatus).toBe("disabled");
     expect(isSpaceHullDisabled(tier1Disabled)).toBe(true);
@@ -2895,7 +2894,6 @@ describe("space-fire combat tactics", () => {
       hull_status: "operational",
       fire: { mounts: [], lock_id: null },
     });
-    expect(bubbleFrame.hasFireBlock).toBe(true);
     expect(isSpaceHullDisabled(bubbleFrame)).toBe(false);
   });
 

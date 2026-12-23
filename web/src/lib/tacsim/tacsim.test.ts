@@ -10356,20 +10356,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(feedEl.textContent).toContain("PDC auto-intercepted");
     expect(feedEl.textContent).not.toContain("Laser fired on raider_1");
 
-    // Wave ES: Decoupled free-flight state highlights from live Sys confirmations
-    app.tacsim.observeSys(
-      "Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.",
-    );
+    // Wave ES: Decoupled free-flight state highlights from the cockpit frame
+    const lock = { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" };
+    const flight = { seated: true, emcon: "ghost", fire: { lock_id: "raider_1", lock, mounts: [] } };
+    app.tacsim.observeSpaceCockpit({ ...flight, mode: "free_flight" });
     await tick();
     const decoupledBtn = screen.getByRole("button", { name: "Decoupled" });
     expect(decoupledBtn.classList.contains("active")).toBe(true);
     expect(decoupledBtn.getAttribute("aria-pressed")).toBe("true");
-    app.tacsim.observeSys("07:55 UTC Phoenix docked at Ceres Freeport, Berth Gallery.");
+    app.tacsim.observeSpaceCockpit({ ...flight, mode: "docked" });
     await tick();
     expect(screen.getByRole("button", { name: "Decouple" }).classList.contains("active")).toBe(false);
 
     // Wave ET: Space Vitals thermal margin % readout & 1-click Cool (0%) action when heat >= 75% while thrusting
-    app.tacsim.observeSpaceCockpit({
+    const fight = {
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10379,7 +10379,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       delta_v_mps: 1100,
       pdc_mode: "AUTO",
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
-    });
+    };
+    app.tacsim.observeSpaceCockpit(fight);
     await tick();
     const vitalsBar = screen.getByLabelText("ship combat vitals");
     expect(vitalsBar.textContent).toContain("Heat 84% (16% left)");
@@ -10388,45 +10389,49 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(coolBtn);
     expect(sent).toContain("+helm/thrust 0");
 
-    // Wave EU: Space Salvage Tow active state badge + button highlight from live Sys confirmation
-    app.tacsim.observeSys(
-      "[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).",
-    );
+    // Wave EU: Space Salvage Tow active state badge + button highlight from the cockpit frame
+    const hulk = { hull_id: "#42", name: "Drifter" };
+    app.tacsim.observeSpaceCockpit({ ...fight, tow: hulk, clamp: hulk });
     await tick();
     expect(screen.getByLabelText("active salvage tow").textContent).toBe("Tow #42");
     const towBtn = screen.getByRole("button", { name: "Tow #42" });
     const relBtn = screen.getByRole("button", { name: "Release Tow" });
     expect(towBtn.classList.contains("active")).toBe(true);
     expect(relBtn.classList.contains("danger")).toBe(true);
-    app.tacsim.observeSys("[SALVAGE] Tow line and collar clamp released from derelict #42.");
+    app.tacsim.observeSpaceCockpit({ ...fight, tow: null, clamp: null });
     await tick();
     expect(screen.queryByLabelText("active salvage tow")).toBeNull();
     expect(screen.getByRole("button", { name: "Attach Tow" }).classList.contains("active")).toBe(false);
     expect(relBtn.classList.contains("danger")).toBe(false);
 
-    // Wave EV: Space Free-Flight Autopilot active destination highlight from live Sys confirmation
-    app.tacsim.observeSys(
-      "Autopilot engaged for Ceres Freeport (`ceres`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).",
-    );
+    // Wave EV: Space Free-Flight Autopilot active destination highlight from the cockpit frame
+    const helm = { seat: "command", assigned: false, guidance: null, autopilot: null };
+    app.tacsim.observeSpaceCockpit({ ...fight, bridge: { ...helm, autopilot: "Ceres Freeport" } });
     await tick();
-    const apBtn = screen.getByRole("button", { name: "Autopilot: ceres" });
+    const apBtn = screen.getByRole("button", { name: "Autopilot: Ceres Freeport" });
     expect(apBtn.classList.contains("active")).toBe(true);
     expect(apBtn.getAttribute("aria-pressed")).toBe("true");
-    app.tacsim.observeSys("07:55 UTC Phoenix docked at Ceres Freeport, Berth Gallery.");
+    app.tacsim.observeSpaceCockpit({ ...fight, mode: "docked", bridge: helm });
     await tick();
     expect(screen.getByRole("button", { name: "Autopilot" }).classList.contains("active")).toBe(false);
 
     // Wave EW: Space Bridge Station active seat badge & 1-click Vacate (+helm/station off)
-    // Review B-22: Seat line only updates when actor is self ("Nick") or "You"
-    app.session.character = { id: "#7", name: "Nick" };
-    app.tacsim.observeSys("Nick now holds `tactical` on Phoenix.");
+    // A captain who holds the command only because nobody else does has no station to vacate.
+    expect(screen.getByLabelText("active bridge station").textContent).toBe("Seat: Command");
+    expect(screen.queryByRole("button", { name: "Vacate" })).toBeNull();
+    app.tacsim.observeSpaceCockpit({ ...fight, bridge: { ...helm, seat: "tactical", assigned: true } });
     await tick();
     expect(screen.getByLabelText("active bridge station").textContent).toBe("Seat: Tactical");
     const vacateBtn = screen.getByRole("button", { name: "Vacate" });
     sent.length = 0;
     await fireEvent.click(vacateBtn);
     expect(sent).toContain("+helm/station off");
-    app.tacsim.observeSys("You vacate your bridge station aboard Phoenix.");
+    // No station: the server refuses every order, so the bridge offers none.
+    app.tacsim.observeSpaceCockpit({ ...fight, bridge: null });
+    await tick();
+    expect(screen.getByLabelText("active bridge station").textContent).toBe("Seat: None");
+    expect((screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement).disabled).toBe(true);
+    app.tacsim.observeSpaceCockpit(fight);
     await tick();
     expect(screen.queryByLabelText("active bridge station")).toBeNull();
 
@@ -10559,7 +10564,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "x2" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "x4" }) as HTMLButtonElement).disabled).toBe(true);
 
-    app.tacsim.observeSys("Nick now holds `command` on Phoenix.");
+    app.tacsim.spaceBridgeSeat = "command";
     await tick();
     expect((screen.getByRole("button", { name: "Claim Seat" }) as HTMLButtonElement).disabled).toBe(true);
 
@@ -10727,8 +10732,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock_id: "#42",
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
+      tow: { hull_id: "#42", name: "Drifter" },
     });
-    app.tacsim.observeSys("[SALVAGE] Tow line locked to disabled derelict #42.");
     await tick();
     const lockDerelictBtn = screen.getByRole("button", { name: "Lock Derelict" });
     const towSalvageBtn = screen.getByRole("button", { name: "Tow Salvage" });
@@ -12158,7 +12163,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const onCmd = vi.fn();
     // The server names no approaching rock once she is 600 m off at 1.2 m/s.
     feeds([{ id: "A", label: "ROCK A", kind: "rock", x_km: 0.6, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 }], {
-      free_flight: false,
+      mode: "cluster",
       mining: { cluster: "ceres_halo", matched_rock: null, approaching_rock: null, active_drones: 0, laser: null },
     });
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -12170,7 +12175,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // A bubble, with a lock held.
     feeds([{ id: "raider", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0 }], {
-      free_flight: false,
+      mode: "bubble",
       fire: { lock_id: "raider", lock: { id: "raider", label: "Raider", range_m: 14_000, facet: "front" }, mounts: [] },
     });
     await tick();
@@ -12180,12 +12185,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     }
 
     // A passage to a port.
-    feeds([], { free_flight: false });
+    feeds([], { mode: "passage" });
     await tick();
     expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
 
     // Free flight, with no lock and no printed line to say so, as after a reload.
-    feeds([], { free_flight: true });
+    feeds([], { mode: "free_flight" });
     await tick();
     expect(screen.getByRole("button", { name: "Decoupled" }).getAttribute("aria-pressed")).toBe("true");
     expect(guidance().map((b) => b.disabled)).toEqual([false, false, false, false]);
@@ -12194,9 +12199,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd.mock.calls).toEqual(
       ["prograde", "retrograde", "intercept", "match"].map((mode) => [`+helm/guidance ${mode}`]),
     );
-    app.tacsim.observeSys("Helm guidance mode set: `intercept`.");
+    feeds([], { mode: "free_flight", bridge: { seat: "helm", assigned: true, guidance: "match", autopilot: null } });
     await tick();
-    expect(guidance().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "true", "false"]);
+    expect(guidance().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "false", "true"]);
 
     deck.unmount();
   });
@@ -12394,20 +12399,24 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "#42", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 8, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 90,
-      delta_v_mps: 200,
-      emcon: "combat",
-      fire: {
-        lock_id: "raider_hq",
-        lock: { id: "raider_hq", label: "Corsair", range_m: 20000, facet: "front" },
-        mounts: [{ id: "laser_hq", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
-      },
-    });
+    const hulk = { hull_id: "#42", name: "Drifter" };
+    const feed = (tow: object | null, clamp: object | null): void =>
+      app.tacsim.observeSpaceCockpit({
+        seated: true,
+        hull_pct: 90,
+        delta_v_mps: 200,
+        emcon: "combat",
+        fire: {
+          lock_id: "raider_hq",
+          lock: { id: "raider_hq", label: "Corsair", range_m: 20000, facet: "front" },
+          mounts: [{ id: "laser_hq", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
+        },
+        tow,
+        clamp,
+      });
+    feed(hulk, hulk);
     app.tacsim.observeSys("Laser battery fired on `raider_hq`.");
     app.tacsim.observeSys("Railgun salvo fired at `corsair_hq2`.");
-    app.tacsim.observeSys("[SALVAGE] Tow line locked to disabled derelict #42.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -12419,13 +12428,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(bridgeTowBtn.disabled).toBe(true);
     expect(oppTowBtn.disabled).toBe(true);
 
-    app.tacsim.observeSys("[SALVAGE] Tow line and collar clamp released from derelict #42.");
+    feed(null, null);
     await tick();
     // Releasing both tow line and collar clamp keeps Attach Tow & Tow Salvage disabled until re-clamped
     expect((screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(true);
     // Re-clamping collar re-enables both buttons cleanly
-    app.tacsim.observeSys("[DOCKING] Hard dock and magnetic collar seal confirmed on derelict Drifter (#42) on frame 120 (dz=20 mm, vz=10 mm/s, spent 2 kg RCS propellant). Run `+helm/tow` to attach salvage tow line.");
+    feed(null, hulk);
     await tick();
     expect((screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(false);
@@ -13509,6 +13518,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.observeSpaceCockpit({
       picket: { hailed: true, pending: null },
       seated: true,
+      mode: "bubble",
       hull_pct: 95,
       delta_v_mps: 350,
       emcon: "combat",
@@ -13711,9 +13721,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.spaceGuidanceMode = "prograde";
-    app.tacsim.spaceDecoupled = true;
-    app.tacsim.spaceAutopilotDest = "ceres";
     app.picture.spaceHolotankData = {
       range_km: 80,
       pdc_range_km: 15,
@@ -13726,6 +13733,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     app.tacsim.observeSpaceCockpit({
       seated: true,
+      mode: "free_flight",
+      bridge: { seat: "command", assigned: true, guidance: "prograde", autopilot: "Ceres" },
       hull_pct: 0,
       heat_permille: 850,
       delta_v_mps: 300,
@@ -13765,7 +13774,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       "Silent Running",
       "Ghost",
       "Combat",
-      "Autopilot: ceres",
+      "Autopilot: Ceres",
     ]) {
       const btn = within(tacStrip).getByRole("button", { name: label }) as HTMLButtonElement;
       expect(btn.disabled, `${label} must disable when hull is wrecked`).toBe(true);
@@ -14362,7 +14371,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.spaceDecoupled = true;
     app.picture.spaceHolotankData = {
       range_km: 100,
       pdc_range_km: 15,
@@ -14400,6 +14408,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     app.tacsim.observeSpaceCockpit({
       seated: true,
+      mode: "bubble",
       hull_pct: 95,
       delta_v_mps: 420,
       thrust_permille: 0,
@@ -14431,7 +14440,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "x2" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByLabelText("cycle next orbital target") as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Clear Lock" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Decoupled" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Decouple" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement).disabled).toBe(false);
     // Review B-30: Autopilot select is disabled while inside an active space bubble with contacts
     expect((screen.getByLabelText("free-flight autopilot destination") as HTMLSelectElement).disabled).toBe(true);
@@ -14454,14 +14463,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       screen.getByRole("button", { name: "x2" }) as HTMLButtonElement,
       screen.getByLabelText("cycle next orbital target") as HTMLButtonElement,
       screen.getByRole("button", { name: "Clear Lock" }) as HTMLButtonElement,
-      screen.getByRole("button", { name: "Decoupled" }) as HTMLButtonElement,
+      screen.getByRole("button", { name: "Decouple" }) as HTMLButtonElement,
       screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement,
     ]) {
       expect(btn.disabled).toBe(true);
       expect(btn.title).toContain("6-DOF docking approach active");
     }
     expect((screen.getByRole("button", { name: "x1" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
-    expect((screen.getByRole("button", { name: "Decoupled" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
+    expect((screen.getByRole("button", { name: "Decouple" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
     expect((screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
     expect((screen.getByLabelText("free-flight autopilot destination") as HTMLSelectElement).disabled).toBe(true);
     const collarCta = deck.container.querySelector(".oc-cta") as HTMLButtonElement;
@@ -17115,8 +17124,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "pdc_1", family: "point_defence", state: "ready" },
         ],
       },
+      tow: { hull_id: "#42", name: "Hulk 42" },
     });
-    app.tacsim.observeSys("[SALVAGE] Tow line locked to disabled derelict #42.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -17211,9 +17220,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // B-06 / B-167: Decoupled Tier-1 free flight outside a bubble omits `fire`, sends `+helm/burn`, and enables Autopilot
     app.picture.spaceHolotankData = null;
-    app.tacsim.spaceDecoupled = true;
     app.tacsim.observeSpaceCockpit({
       seated: true,
+      mode: "free_flight",
       hull_pct: 92,
       disabled: false,
       hull_status: "operational",
@@ -17349,15 +17358,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       1,
     );
 
-    // 1. B-22: Seat pill ignores another pilot's assignment and updates only for self ("Nick" or "You")
-    app.tacsim.observeSys("Nick now holds `command` on Phoenix.");
-    expect(app.tacsim.spaceBridgeSeat).toBe("command");
-    app.tacsim.observeSys("Kira now holds `tactical` on Phoenix.");
-    expect(app.tacsim.spaceBridgeSeat).toBe("command");
-    app.tacsim.observeSys("You now holds `helm` on Phoenix.");
-    expect(app.tacsim.spaceBridgeSeat).toBe("helm");
-    app.tacsim.observeSpaceCockpit({ seated: true, seat: "tactical", hull_pct: 95 });
+    // 1. B-22, B-352: the frame says which seat is the player's, and no line does.
+    const bridge = { seat: "tactical", assigned: true, guidance: null, autopilot: null };
+    app.tacsim.observeSpaceCockpit({ bridge, hull_pct: 95 });
     expect(app.tacsim.spaceBridgeSeat).toBe("tactical");
+    app.tacsim.observeSys("Nick now holds `command` on Phoenix.");
+    app.tacsim.observeSys("You vacate your bridge station aboard Phoenix.");
+    expect(app.tacsim.spaceBridgeSeat).toBe("tactical");
+    app.tacsim.observeSpaceCockpit({ bridge: null, hull_pct: 95 });
+    expect(app.tacsim.spaceBridgeSeat).toBe("none");
+    app.tacsim.observeSpaceCockpit({ active: false });
+    expect(app.tacsim.spaceBridgeSeat).toBeNull();
 
     // 2. B-29: Player say/page containing offer commands creates ZERO offer chips; verified room NPC signed quote DOES create chip
     app.tacsim.observeRoom({

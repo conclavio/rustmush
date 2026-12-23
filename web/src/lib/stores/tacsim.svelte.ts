@@ -229,8 +229,6 @@ export interface TacsimTransportHooks {
   /** Optional silent read-only UI query path (skips echoing raw CLI commands to scrollback). */
   sendSilentQuery?: (line: string) => void;
   selfCharacterId: () => string | null;
-  /** Optional active character display name for self-scoped system parsers (B-22). */
-  selfCharacterName?: () => string | null;
   /** Optional session/server/character scope key to partition pack caches across switches. */
   sessionScopeKey?: () => string | null;
 }
@@ -336,11 +334,6 @@ const AT_PORT_RES = [
     "m",
   ),
 ];
-const TOW_LOCK_RE = /^\[SALVAGE\] Tow line locked to disabled derelict (#\d+)/;
-const CLAMP_LOCK_RE =
-  /^(?:\[DOCKING\] Hard dock and magnetic collar seal confirmed on derelict [^#]*\((#\d+)\)|Collar hard-docked to derelict (#\d+))/;
-const TOW_RELEASE_RE =
-  /^(?:\[SALVAGE\] Tow line and collar clamp released|No active tow line or collar clamp)/;
 
 /**
  * Review B-01: Maps an outbound command sent by this client to the specific text-parser
@@ -753,17 +746,21 @@ export class TacsimPortStore {
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
   /** Review B-52: Cumulative space combat engagement tally covering the full battle beyond the 24-event ring. */
   spaceCombatTally = $state<SpaceCombatTally | null>(null);
-  /** Wave ES: Live helm guidance mode and decoupled free-flight indicator tracked from space Sys confirmations. */
+  // The bridge, from the last `space.cockpit` frame and from nothing else.
+  /** `docked`, `passage`, `free_flight`, `cluster`, `bubble` or `adrift`; null before a frame. */
+  spaceFlightMode = $state<string | null>(null);
+  /** The guidance mode, by the word `+helm/guidance` takes; null out of free flight. */
   spaceGuidanceMode = $state<string | null>(null);
-  spaceDecoupled = $state(false);
-  /** Wave EU: Active salvage derelict tow target tracked from `[SALVAGE] Tow line locked/released` Sys lines. */
+  /** The derelict on the tow line, as `#42`. */
   spaceTowTarget = $state<string | null>(null);
-  /** Review B-30: Derelict currently hard-docked to our magnetic collar (`+helm/tow` prerequisite). */
+  /** The derelict in the collar, which `+helm/tow` needs (B-30). */
   spaceClampedDerelict = $state<string | null>(null);
-  /** Wave EV: Active free-flight autopilot destination tracked from `Autopilot engaged for ...` Sys lines. */
+  /** The place the ship flies to by itself. */
   spaceAutopilotDest = $state<string | null>(null);
-  /** Wave EW: Active bridge station seat tracked from `now holds \`<seat>\` on` / `vacate your bridge station` Sys lines. */
+  /** The player's own station, `none` without one, or null before a frame. */
   spaceBridgeSeat = $state<string | null>(null);
+  /** False for a captain who has the command only because nobody holds it: there is nothing to vacate. */
+  spaceSeatAssigned = $state(false);
   /** Wave HZ: Recent arena match replay pills parsed from authoritative `SIM HISTORY` Sys lines. */
   recentSimReplays = $state<SimHistoryReplayEntry[]>([]);
   lastSpaceCombatPulse = $state<{
@@ -1012,12 +1009,13 @@ export class TacsimPortStore {
     this.#lastOrbitalClusterId = null;
     this.spaceCombatEvents = [];
     this.spaceCombatTally = null;
+    this.spaceFlightMode = null;
     this.spaceGuidanceMode = null;
-    this.spaceDecoupled = false;
     this.spaceTowTarget = null;
     this.spaceClampedDerelict = null;
     this.spaceAutopilotDest = null;
     this.spaceBridgeSeat = null;
+    this.spaceSeatAssigned = false;
     this.recentSimReplays = [];
     this.lastSpaceCombatPulse = null;
     this.#spaceCombatSeq = 0;
@@ -1856,7 +1854,7 @@ export class TacsimPortStore {
       }
     }
     // Review B-165: Fence player-authored `Sys` surfaces (`+jobs`/`+job`, `+notes`, `+party`, `+intel`)
-    // from unfenced voyage/tow/clamp state transitions.
+    // from unfenced voyage state transitions.
     if (consumedPlayerAuthoredSys || !serverLine) {
       if (this.activeModal !== null && trimmed.length > 0 && !answersDesk) {
         this.#pushModalLine(trimmed);
@@ -1951,41 +1949,7 @@ export class TacsimPortStore {
         this.trade = { ...this.trade, hullDocked: true, voyage: null };
         this.#handleVoyageTransition(prevDocked, true, prevHasVoyage, false, true);
       }
-      this.spaceDecoupled = false;
-      this.spaceGuidanceMode = null;
-      this.spaceAutopilotDest = null;
-      this.spaceClampedDerelict = null;
       this.spaceCombatTally = null;
-    }
-    const guidMatch = /^helm guidance mode set:\s*`?([a-z_]+)`?/i.exec(trimmed);
-    const towLockMatch = TOW_LOCK_RE.exec(trimmed);
-    const clampLockMatch = CLAMP_LOCK_RE.exec(trimmed);
-    const apMatch = /^autopilot engaged for [^`]*`([^`]+)`/i.exec(trimmed);
-    // Review B-22: Only update our own bridge seat pill when the assigned actor is "You" or matches our own character name.
-    const seatMatch = /^(.+?)\s+now holds `(command|helm|tactical|ew|engineering|flight_ops)` on\b/i.exec(trimmed);
-    if (guidMatch?.[1]) {
-      this.spaceGuidanceMode = guidMatch[1].toLowerCase();
-    } else if (/^(?:Decoupled from corridor leg\b|Ship is already decoupled in free flight)/.test(trimmed)) {
-      this.spaceDecoupled = true;
-      this.spaceAutopilotDest = null;
-    } else if (apMatch?.[1]) {
-      this.spaceAutopilotDest = apMatch[1].trim();
-    } else if (seatMatch?.[1] && seatMatch?.[2]) {
-      const assignedWho = seatMatch[1].trim().toLowerCase();
-      const selfName = (this.#hooks.selfCharacterName?.() ?? "").trim().toLowerCase();
-      if (assignedWho === "you" || (selfName.length > 0 && assignedWho === selfName)) {
-        this.spaceBridgeSeat = seatMatch[2].toLowerCase();
-      }
-    } else if (/^You vacate your bridge station\b/.test(trimmed)) {
-      this.spaceBridgeSeat = null;
-    } else if (clampLockMatch?.[1] || clampLockMatch?.[2]) {
-      this.spaceClampedDerelict = clampLockMatch[1] ?? clampLockMatch[2] ?? null;
-    } else if (towLockMatch?.[1]) {
-      this.spaceTowTarget = towLockMatch[1];
-      this.spaceClampedDerelict = towLockMatch[1];
-    } else if (TOW_RELEASE_RE.test(trimmed)) {
-      this.spaceTowTarget = null;
-      this.spaceClampedDerelict = null;
     }
     const pSimHist = this.#pendingQueryEntry("simHistory", now);
     if (pSimHist) {
@@ -2149,20 +2113,17 @@ export class TacsimPortStore {
       this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
       this.#lastOrbitalClusterId = null;
     }
-    const obj = asObj(data);
-    // B-007: the frame says whether the ship flies free, to all the crew and after a reload.
-    if (typeof obj?.["free_flight"] === "boolean") this.spaceDecoupled = obj["free_flight"];
-    // Review B-22: Prefer structured bridge seat from the cockpit frame when provided.
-    const rawSeat = obj
-      ? (typeof obj["seat"] === "string"
-          ? obj["seat"]
-          : typeof obj["bridge_seat"] === "string"
-            ? obj["bridge_seat"]
-            : null)
-      : null;
-    if (rawSeat && /^(command|helm|tactical|ew|engineering|flight_ops)$/i.test(rawSeat.trim())) {
-      this.spaceBridgeSeat = rawSeat.trim().toLowerCase();
-    }
+    // Every frame is whole, so what it does not say has ended.
+    const frame = asObj(data);
+    const bridge = asObj(frame?.["bridge"]);
+    const word = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
+    this.spaceFlightMode = word(frame?.["mode"]);
+    this.spaceBridgeSeat = frame && "bridge" in frame ? (word(bridge?.["seat"]) ?? "none") : null;
+    this.spaceSeatAssigned = bridge?.["assigned"] === true;
+    this.spaceGuidanceMode = word(bridge?.["guidance"]);
+    this.spaceAutopilotDest = word(bridge?.["autopilot"]);
+    this.spaceTowTarget = word(asObj(frame?.["tow"])?.["hull_id"]);
+    this.spaceClampedDerelict = word(asObj(frame?.["clamp"])?.["hull_id"]);
   }
 
   observeContentFeed(data: unknown): void {

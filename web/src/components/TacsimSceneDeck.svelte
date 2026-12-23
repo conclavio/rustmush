@@ -1541,13 +1541,8 @@
   const spaceCanFire = $derived(spaceSeatHasChannel(app.tacsim.spaceBridgeSeat, "fire"));
   // Review B-210: Persist minimap radar zoom across orbital cruise unmount/remount transitions.
   let minimapRadarZoomIdx = $state<number>(1);
-  // Review B-167: Tier-1 free flight and asteroid clusters always emit `holotank.title` and rock
-  // contacts; only an authoritative `fire` block or non-rock tactical contacts indicate a combat bubble.
-  const inActiveSpaceBubble = $derived(
-    Boolean(app.tacsim.spaceFire.hasFireBlock) ||
-      orbitalHolotankSummary.contacts.some((c) => !c.isRock),
-  );
-  const inDecoupledFreeFlight = $derived(app.tacsim.spaceDecoupled && !inActiveSpaceBubble);
+  const inActiveSpaceBubble = $derived(app.tacsim.spaceFlightMode === "bubble");
+  const inDecoupledFreeFlight = $derived(app.tacsim.spaceFlightMode === "free_flight");
   function maneuverCmd(maneuver: SpaceManeuver): string {
     return buildSpaceManeuverCommand(
       maneuver,
@@ -4569,7 +4564,7 @@
               <div class="bridge-group">
                 <span class="bridge-lbl">Guidance</span>
                 {#each ["prograde", "retrograde", "intercept", "match"] as gmode (gmode)}
-                  {@const guidDisabled = spaceHullWrecked || dockingActive || !spaceCanMove || !app.tacsim.spaceDecoupled || spaceBurnDry}
+                  {@const guidDisabled = spaceHullWrecked || dockingActive || !spaceCanMove || !inDecoupledFreeFlight || spaceBurnDry}
                   <button
                     type="button"
                     class="qbtn"
@@ -4583,7 +4578,7 @@
                         ? "6-DOF docking approach active — abort dock first"
                         : !spaceCanMove
                           ? "Requires Command or Helm bridge station"
-                          : !app.tacsim.spaceDecoupled
+                          : !inDecoupledFreeFlight
                             ? "Guidance modes work only in free flight. On a passage to a port, press Decouple first"
                             : spaceBurnDry
                               ? "Out of propellant (0 m/s dV)"
@@ -4595,8 +4590,8 @@
                 <button
                   type="button"
                   class="qbtn"
-                  class:active={!spaceHullWrecked && !dockingActive && app.tacsim.spaceDecoupled}
-                  aria-pressed={!spaceHullWrecked && !dockingActive && app.tacsim.spaceDecoupled}
+                  class:active={!spaceHullWrecked && !dockingActive && inDecoupledFreeFlight}
+                  aria-pressed={!spaceHullWrecked && !dockingActive && inDecoupledFreeFlight}
                   disabled={spaceHullWrecked || dockingActive || !spaceCanMove}
                   title={spaceHullWrecked
                     ? "Hull wrecked — RCS offline"
@@ -4606,7 +4601,7 @@
                         ? "Requires Command or Helm bridge station"
                         : "+helm/decouple"}
                   onclick={() => onCmd("+helm/decouple")}
-                  >{app.tacsim.spaceDecoupled ? "Decoupled" : "Decouple"}</button
+                  >{inDecoupledFreeFlight ? "Decoupled" : "Decouple"}</button
                 >
               </div>
               <div class="bridge-group" aria-label="space doctrine presets">
@@ -4652,7 +4647,7 @@
                 <select
                   class="bridge-select"
                   aria-label="free-flight autopilot destination"
-                  disabled={spaceHullWrecked || dockingActive || inActiveSpaceBubble || !spaceCanMove || app.tacsim.ambient.docked}
+                  disabled={spaceHullWrecked || dockingActive || inActiveSpaceBubble || !spaceCanMove || app.tacsim.spaceFlightMode === "docked"}
                   title={spaceHullWrecked
                     ? "Hull wrecked — drive offline"
                     : dockingActive
@@ -4661,7 +4656,7 @@
                         ? "Autopilot unavailable inside an active space bubble"
                         : !spaceCanMove
                           ? "Requires Command or Helm bridge station"
-                          : app.tacsim.ambient.docked
+                          : app.tacsim.spaceFlightMode === "docked"
                             ? "Undock first (+ship/undock)"
                             : undefined}
                   bind:value={selectedAutopilotDest}
@@ -4677,7 +4672,7 @@
                   class="qbtn"
                   class:active={!spaceHullWrecked && !dockingActive && Boolean(app.tacsim.spaceAutopilotDest)}
                   aria-pressed={!spaceHullWrecked && !dockingActive && Boolean(app.tacsim.spaceAutopilotDest)}
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || inActiveSpaceBubble || !spaceCanMove || app.tacsim.ambient.docked}
+                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || inActiveSpaceBubble || !spaceCanMove || app.tacsim.spaceFlightMode === "docked"}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
                   title={spaceHullWrecked
                     ? "Hull wrecked — drive offline"
@@ -4687,7 +4682,7 @@
                         ? "Autopilot unavailable inside an active space bubble"
                         : !spaceCanMove
                           ? "Requires Command or Helm bridge station"
-                          : app.tacsim.ambient.docked
+                          : app.tacsim.spaceFlightMode === "docked"
                             ? "Undock first (+ship/undock)"
                             : spaceBurnDry
                               ? "Out of propellant (0 m/s dV)"
@@ -4731,6 +4726,8 @@
                         : app.tacsim.spaceBridgeSeat.charAt(0).toUpperCase() +
                           app.tacsim.spaceBridgeSeat.slice(1)}</span
                   >
+                {/if}
+                {#if app.tacsim.spaceSeatAssigned}
                   <button
                     type="button"
                     class="qbtn"
