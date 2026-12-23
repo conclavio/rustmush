@@ -78,6 +78,7 @@
     previewBatchMacro,
   } from "$lib/content/batch-rebalance";
   import type { CatalogData, PackSummary } from "$lib/content/store";
+  import { copyText } from "./copyText";
   import HealPreview from "./HealPreview.svelte";
   import PackDependencyDagPanel from "./PackDependencyDagPanel.svelte";
   import type { JsonValue } from "$lib/proto";
@@ -316,12 +317,9 @@
   async function copyBatchPreview(): Promise<void> {
     if (!batchPreview) return;
     const text = formatBatchPreviewSummary(batchPreview);
-    try {
-      await navigator.clipboard?.writeText(text);
-      localNotice = "Copied batch rebalance preview to clipboard.";
-    } catch {
-      localNotice = "Clipboard unavailable for batch preview.";
-    }
+    localNotice = (await copyText(text))
+      ? "Copied batch rebalance preview to clipboard."
+      : "Clipboard unavailable for batch preview.";
   }
 
   let selectedId = $state<string>("");

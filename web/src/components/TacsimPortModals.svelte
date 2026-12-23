@@ -7,6 +7,7 @@
   import { untrack } from "svelte";
 
   import type { GameApp } from "$lib/game.svelte";
+  import { copyText } from "./copyText";
   import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
   import TacsimSquadModal from "./TacsimSquadModal.svelte";
@@ -866,14 +867,8 @@
     formatSalvageRefuseConsentCommand(salvageAuthTargetDraft, salvageAuthWhoDraft, true),
   );
 
-  function copySimReceipt(receipt: string): void {
-    if (!receipt) return;
-    copiedSimReceipt = true;
-    try {
-      void navigator?.clipboard?.writeText?.(receipt);
-    } catch {
-      // Clipboard may be unavailable in non-secure / headless contexts
-    }
+  async function copySimReceipt(receipt: string): Promise<void> {
+    if (receipt) copiedSimReceipt = await copyText(receipt);
   }
 
   function formatTourClock(ms: number): string {

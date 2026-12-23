@@ -137,6 +137,7 @@
     summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
+  import { copyText } from "./copyText";
   import PictureView from "./PictureView.svelte";
   import TacsimMinimap from "./TacsimMinimap.svelte";
   import LazyPanel from "./LazyPanel.svelte";
@@ -1899,15 +1900,13 @@
   let copiedSpaceLog = $state(false);
   let copiedSpaceLogTimer: ReturnType<typeof setTimeout> | null = null;
 
-  function copySpaceEngagementLog(): void {
+  async function copySpaceEngagementLog(): Promise<void> {
     const report = formatSpaceEngagementReport(
       orbitalHolotankSummary.bubbleTitle,
       spaceCombatTally,
       recentSpaceCombatEvents,
     );
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(report).catch(() => {});
-    }
+    if (!(await copyText(report))) return;
     copiedSpaceLog = true;
     if (copiedSpaceLogTimer !== null) clearTimeout(copiedSpaceLogTimer);
     copiedSpaceLogTimer = setTimeout(() => {

@@ -157,6 +157,22 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.open = false;
 };
 
+// jsdom draws no `<dialog>`.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+  this.open = true;
+};
+
+/** B-319: a clipboard that refuses the first copy, so the text is shown, and takes the next. */
+async function refuseOneCopy(button: HTMLElement, text?: string): Promise<void> {
+  const writeText = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  await fireEvent.click(button);
+  const shown = (await screen.findByLabelText("text to copy")) as HTMLTextAreaElement;
+  expect(shown.value).toBe(text ?? writeText.mock.calls[0]?.[0]);
+  shown.closest("dialog")!.dispatchEvent(new Event("close"));
+  await vi.waitFor(() => expect(shown.isConnected).toBe(false));
+}
+
 describe("Track 4A spatial pack parsers & BFS navigation", () => {
   it("parses real Ceres Freeport, Dray, and Dray-P packs and resolves multi-hop BFS paths", () => {
     const ceresJson = readRepoContent("atlas/neighborhood.ceres_freeport.json");
@@ -9088,9 +9104,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     try {
       const copyBtn = screen.getByRole("button", { name: /Copy Receipt/i });
+      await refuseOneCopy(copyBtn, receipt);
+      expect(copyBtn.textContent).toContain("Copy Receipt");
       await fireEvent.click(copyBtn);
-      await tick();
-      expect(screen.getByRole("button", { name: /Copied!/i })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: /Copied!/i })).toBeTruthy();
 
       const shareBtn = screen.getByRole("button", { name: /Share in Chat/i });
       await fireEvent.click(shareBtn);
@@ -10672,9 +10689,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(heaveToBtn.disabled).toBe(false);
     const copyLogBtn = screen.getByLabelText("copy naval combat engagement log") as HTMLButtonElement;
     expect(copyLogBtn.getAttribute("aria-pressed")).toBe("false");
+    await refuseOneCopy(copyLogBtn);
+    expect(copyLogBtn.getAttribute("aria-pressed")).toBe("false");
     await fireEvent.click(copyLogBtn);
-    await tick();
-    expect(copyLogBtn.getAttribute("aria-pressed")).toBe("true");
+    await vi.waitFor(() => expect(copyLogBtn.getAttribute("aria-pressed")).toBe("true"));
 
     // Wave FM: Incoming torpedo alert strip disables All Lasers Defense without lasers, disables Evade Burn at 0 dV, and marks active states
     app.picture.observeSpaceHolotank({

@@ -51,6 +51,7 @@
     submitContentPr,
     type SubmitContentPrResponse,
   } from "$lib/content/workspace-pr";
+  import { copyText } from "./copyText";
   import { localCapable, pixelModule } from "$lib/pixel/local";
   import type { LookCheck, PixelModule } from "$lib/pixel/wasm";
 
@@ -337,21 +338,13 @@
       body: prBody || prSummary.defaultBody,
       baseBranch: prBaseBranch || "main",
     });
-    try {
-      await navigator.clipboard?.writeText(applyScript);
-      prStatus = "Copied git and PR commands to clipboard.";
-    } catch {
-      prStatus = "Clipboard unavailable; download the PR bundle instead.";
-    }
+    prStatus = (await copyText(applyScript))
+      ? "Copied git and PR commands to clipboard."
+      : "Clipboard unavailable; download the PR bundle instead.";
   }
 
-  async function copyText(text: string, label: string): Promise<void> {
-    try {
-      await navigator.clipboard?.writeText(text);
-      prStatus = `Copied ${label} to clipboard.`;
-    } catch {
-      prStatus = `Clipboard unavailable for ${label}.`;
-    }
+  async function copyPrText(text: string, label: string): Promise<void> {
+    prStatus = (await copyText(text)) ? `Copied ${label} to clipboard.` : `Clipboard unavailable for ${label}.`;
   }
 
   function num(e: Event): number {
@@ -422,7 +415,7 @@
         </button>
         <button type="button" onclick={downloadPrBundle}>Download PR Bundle</button>
         <button type="button" onclick={copyPrCommands}>Copy PR Commands</button>
-        <button type="button" onclick={() => copyText(prSummary.registrationSnippet, "Rust registration snippet")}>
+        <button type="button" onclick={() => copyPrText(prSummary.registrationSnippet, "Rust registration snippet")}>
           Copy Rust Snippet
         </button>
       </div>
@@ -446,7 +439,7 @@
           {#if prResponse.diff}
             <div class="pr-diff-head">
               <strong>Server Git Diff{prResponse.diff_truncated ? " (truncated)" : ""}</strong>
-              <button type="button" onclick={() => copyText(prResponse!.diff, "server diff")}>Copy Server Diff</button>
+              <button type="button" onclick={() => copyPrText(prResponse!.diff, "server diff")}>Copy Server Diff</button>
             </div>
             <pre class="code-box">{prResponse.diff}</pre>
           {/if}
