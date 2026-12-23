@@ -66,7 +66,7 @@ namespace TacSim.Tests
             trade.CoopStatementLines.Add("Sales: 4; margin 8,000.00cr; Co-op share paid 2,000.00cr.");
             trade.CoopStatementLines.Add("Cash: 20,000.00cr available; the buyout is 50,000.00cr.");
             trade.CoopStatementLines.Add("Charter: in force.");
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -78,7 +78,7 @@ namespace TacSim.Tests
             Assert.AreEqual(250, coop.SharePermille);
             Assert.AreEqual(5000000L, coop.BuyoutMinor);
 
-            var circuits = TacSimEconomyParsers.BuildRoundTripCircuitPlan(trade, coop, 2, 5);
+            var circuits = TacSimEconomyParsers.BuildRoundTripCircuitPlan(trade, coop, 5);
             Assert.AreEqual(1, circuits.Count);
             var c = circuits[0];
             Assert.AreEqual("stickney", c.DestPortId);
@@ -95,26 +95,20 @@ namespace TacSim.Tests
             Assert.AreEqual(520000L, c.Backhaul.LegGrossProfitMinor);
 
             Assert.AreEqual(1320000L, c.GrossLoopProfitMinor);
-            Assert.AreEqual(144000L, c.OperatingCostMinor);
             Assert.AreEqual(330000L, c.CoopShareDeductionMinor);
-            Assert.AreEqual(846000L, c.NetTakeHomeMinor);
             Assert.AreEqual("+ship/plan stickney", c.PlotRouteCommand);
             Assert.AreEqual("@corridor/rules ceres_stickney", c.InspectCorridorCommand);
 
-            var forecast = TacSimEconomyParsers.BuildCoopBuyoutForecast(coop, trade, circuits);
+            var forecast = TacSimEconomyParsers.BuildCoopBuyoutForecast(coop, trade);
             Assert.IsTrue(forecast.HasCharter);
             Assert.AreEqual(40, forecast.ProgressPct);
             Assert.AreEqual(3000000L, forecast.RemainingShortfallMinor);
             Assert.IsFalse(forecast.ReadyForBuyout);
-            Assert.AreEqual(4, forecast.TripsToBuyout);
-            Assert.AreEqual(96, forecast.EstIcDaysToBuyout);
             Assert.IsEmpty(forecast.BuyoutCommand);
 
             var richTrade = BuildTradeFixture(5200000L);
-            var readyForecast = TacSimEconomyParsers.BuildCoopBuyoutForecast(coop, richTrade, circuits);
+            var readyForecast = TacSimEconomyParsers.BuildCoopBuyoutForecast(coop, richTrade);
             Assert.IsTrue(readyForecast.ReadyForBuyout);
-            Assert.AreEqual(0, readyForecast.TripsToBuyout);
-            Assert.AreEqual(0, readyForecast.EstIcDaysToBuyout);
             Assert.AreEqual("+coop/buyout", readyForecast.BuyoutCommand);
         }
 
@@ -133,7 +127,6 @@ namespace TacSim.Tests
 
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
-                panels.SetCircuitCrewCountForTests(2);
                 Assert.AreEqual(1, panels.LatestRoundTripCircuits.Count);
                 Assert.IsNotNull(panels.LatestCoopBuyoutForecast);
                 Assert.IsTrue(panels.LatestCoopBuyoutForecast.ReadyForBuyout);

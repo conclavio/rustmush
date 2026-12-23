@@ -1344,23 +1344,87 @@ namespace TacSim.World
         /// </summary>
         public static string ResolveCanonicalVenuePortId(string raw)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            string low = raw.Trim().ToLowerInvariant();
-            if (low == "stickney" || low.Contains("stickney") || low == "phobos") return "stickney";
-            if (low == "ceres" || low.Contains("ceres_freeport") || (low.Contains("ceres") && !low.Contains("commons")) ||
-                (low.Contains("freeport") && !low.Contains("commons"))) return "ceres";
-            if (low == "luna" || low.Contains("aitken") || low.Contains("luna_port")) return "luna";
-            if (low == "deimos" || low.Contains("voltaire") || low.Contains("deimos_port")) return "deimos";
-            if (low == "isidis" || low.Contains("isidis") || low.Contains("mars_port")) return "isidis";
-            if (low == "titan" || low.Contains("ligeia") || low.Contains("titan_port")) return "titan";
-            if (low.Contains("commons")) return "commons";
-            if (low == "kerwan" || low.Contains("kerwan")) return "kerwan";
-            if (low == "ahuna" || low.Contains("ahuna")) return "ahuna";
-            if (low == "juling" || low.Contains("juling")) return "juling";
-            if (low == "occator" || low.Contains("occator")) return "occator";
-            if (low == "rheasilvia" || low.Contains("rheasilvia")) return "rheasilvia";
-            if (low == "urvara" || low.Contains("urvara")) return "urvara";
-            return low;
+            string venue = VenueNamed(raw, out _);
+            return venue.Length > 0 ? venue : (raw ?? string.Empty).Trim().ToLowerInvariant();
+        }
+
+        /// <summary>Every port and site of the lane: its venue word and its name (`content/lane/ceres_phobos.json`).</summary>
+        public static readonly IReadOnlyList<(string Id, string Label)> Venues = new[]
+        {
+            ("ceres", "Ceres Freeport"), ("stickney", "Stickney Yards"), ("luna", "Aitken Highport"),
+            ("deimos", "Voltaire Anchorage"), ("titan", "Ligeia Terminal"), ("isidis", "Isidis Concession"),
+            ("commons", "Freeport Commons"), ("kerwan", "Kerwan Floor"), ("ahuna", "Ahuna Flank"),
+            ("juling", "Juling Shadow"), ("occator", "Occator Rim"), ("rheasilvia", "Rheasilvia Commons"),
+            ("urvara", "Urvara Reach"),
+        };
+
+        /// <summary>
+        /// The port or site that `raw` names in full: by its venue word (`luna`), its name (`Aitken Highport`), its place
+        /// in the pack (`aitken_highport`) or its port entry (`luna_port`). Two sites are called Commons and two names
+        /// hold "Freeport", so a part of a name is no match (53a B-082).
+        /// </summary>
+        public static string VenueNamed(string raw, out string label)
+        {
+            string Snake(string name) => Regex.Replace((name ?? string.Empty).Trim().ToLowerInvariant(), @"[\s-]+", "_");
+            string key = Regex.Replace(Snake(raw), "_port$", string.Empty);
+            foreach (var venue in Venues)
+            {
+                if (venue.Id != key && Snake(venue.Label) != key) continue;
+                label = venue.Label;
+                return venue.Id;
+            }
+            label = string.Empty;
+            return string.Empty;
+        }
+
+        /// <summary>The port or site whose whole name stands last in `text`: where a job goes, or where its work is.</summary>
+        public static string LastVenueIn(string text, out string label)
+        {
+            string found = string.Empty;
+            label = string.Empty;
+            int last = -1;
+            foreach (var venue in Venues)
+            {
+                int at = (text ?? string.Empty).LastIndexOf(venue.Label, StringComparison.OrdinalIgnoreCase);
+                if (at <= last) continue;
+                last = at;
+                label = venue.Label;
+                found = venue.Id;
+            }
+            return found;
+        }
+
+        private string _chartPort = string.Empty;
+        private readonly List<string> _chartVenues = new List<string>();
+        private string _chartAskedFor = string.Empty;
+
+        /// <summary>The port where the ship is docked, or else the port here.</summary>
+        private string PlanningPort => VenueNamed(!string.IsNullOrEmpty(ShipDockedPort) ? ShipDockedPort : ActiveVenue, out _);
+
+        /// <summary>
+        /// Whether this port clears a ship for `venue`, as the sky chart says. It says nothing while it is of another port.
+        /// </summary>
+        public bool ClearsFor(string venue) => _chartPort.Length > 0 && _chartPort == PlanningPort && _chartVenues.Contains(venue);
+
+        /// <summary>Reads the port that the sky chart is of, and the ports that one clears for.</summary>
+        public void ObserveSkyChart(TacSim.Space.TacSimSolarChartFrame chart)
+        {
+            _chartPort = VenueNamed(chart.Vantage.Port, out _);
+            _chartVenues.Clear();
+            foreach (var route in chart.Routes) _chartVenues.Add(route.Venue);
+        }
+
+        /// <summary>
+        /// The chart is a pull feed, so an arrival asks for it again. So does another <paramref name="room"/>, for a chart that
+        /// never came or is of another port. Each port and room asks once.
+        /// </summary>
+        public bool WantsSkyChart(string room)
+        {
+            string here = PlanningPort;
+            string asking = $"{here} {room}";
+            if (here.Length == 0 || here == _chartPort || asking == _chartAskedFor) return false;
+            _chartAskedFor = asking;
+            return true;
         }
 
         /// <summary>A part is held as its own lot and never loose (the server's `PART_PREFIX`).</summary>
@@ -5941,6 +6005,8 @@ namespace TacSim.World
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
             ActiveVenue = string.Empty;
+            _chartPort = string.Empty;
+            _chartAskedFor = string.Empty;
             AboardDockedPortHint = string.Empty;
             NextAfterListingId = null;
             HasAuthoritativeStowage = false;
@@ -6783,6 +6849,26 @@ namespace TacSim.World
 
             if (notify)
                 OnStateChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// The code of the good that the server prints as <paramref name="name"/>, or null when no good is known by it. The
+        /// server prints a good's name from the goods table ("metal concentrate"), and no shipped name is its code (53a B-083).
+        /// </summary>
+        public string GoodCodeNamed(string name)
+        {
+            string key = (name ?? string.Empty).Trim();
+            if (key.StartsWith("tacsim:", StringComparison.OrdinalIgnoreCase)) key = key.Substring(7);
+            if (key.Length == 0) return null;
+            foreach (var good in GoodsCatalog ?? new List<GoodItemDef>())
+            {
+                if (string.Equals(good.Id, key, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(good.Label.Trim(), key, StringComparison.OrdinalIgnoreCase))
+                    return good.Id;
+            }
+            // Until the whole table arrives, the bulk goods are known by their names.
+            string bulk = CanonicalCargoGoodSlug(key);
+            return bulk != Regex.Replace(key.ToLowerInvariant().Split(',')[0].Trim(), @"[\s-]+", "_") ? bulk : null;
         }
 
         public GoodItemDef FindGoodByNameOrCode(string nameOrCode)

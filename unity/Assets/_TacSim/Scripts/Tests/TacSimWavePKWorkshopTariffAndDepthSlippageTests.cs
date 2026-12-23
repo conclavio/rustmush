@@ -31,7 +31,7 @@ namespace TacSim.Tests
                     ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 60000, ""cargo_l"": 0, ""cargo_limit_l"": 80000, ""items"": [] }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         private static readonly string[] HighMarkupBayLines =
@@ -55,7 +55,7 @@ namespace TacSim.Tests
         public void BuildWorkshopTariffAuditor_BenchmarksQuotesAgainstWorkshopTariffSchedule()
         {
             var bay = TacSimEconomyParsers.ParseBayLines(HighMarkupBayLines);
-            var audit = TacSimEconomyParsers.BuildWorkshopTariffAuditor(bay, "ceres", "#77");
+            var audit = TacSimEconomyParsers.BuildWorkshopTariffAuditor(bay, BuildWavePKTradeFixture(), "#77");
 
             Assert.AreEqual(40, audit.StructuralPointsMissing);
             Assert.AreEqual(1, audit.DamagedComponentsCount);

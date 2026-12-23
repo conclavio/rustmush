@@ -4,6 +4,8 @@
   // Preserves `Game.test.ts`'s single `"command input"` invariant by naming every
   // modal field distinctly.
 
+  import { untrack } from "svelte";
+
   import type { GameApp } from "$lib/game.svelte";
   import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
@@ -101,6 +103,7 @@
     formatSailingOrderLegCommand,
     formatSalvageAskConsentCommand,
     formatSalvageAuthorizeCommand,
+    salvageAuthorityEnd,
     formatSalvageBuyCommand,
     formatSalvageClaimCommand,
     formatSalvageContestCommand,
@@ -398,6 +401,9 @@
     parseSailingPlanLines,
     parseSalvageDeskLines,
     parseSortieBoardLines,
+    isPageTo,
+    PASSAGE_NOT_KNOWN,
+    planLabel,
     resolveJobCommandWithHull,
     SequentialBatchDispatcher,
     SIM_UNIT_CHASSIS,
@@ -487,6 +493,7 @@
     suggestUniqueHullName,
     summarizeShipSimCareer,
     supportsKirkwoodViaOption,
+    venueNamed,
     type CargoLine,
     type ExchangeQuickFilter,
     type InventoryCategory,
@@ -505,9 +512,28 @@
     onSilentCmd?: (cmd: string) => void;
   } = $props();
 
+  /**
+   * Sends a read. The scrollback leaves such a reply out, and its card can be in another tab, so the dialog's own log
+   * shows the line and what the server answers (53a B-088).
+   */
   function runQuery(cmd: string): void {
     twice.disarm();
+    app.tacsim.logAsk(cmd);
     (onSilentCmd ?? sendCmd)(cmd);
+  }
+  /** Reads what the open tab shows. The tab shows the answer, so the log leaves it out. */
+  function fillTab(cmd: string): void {
+    twice.disarm();
+    (onSilentCmd ?? sendCmd)(cmd);
+  }
+
+  /** Keeps the newest line of a log in view. */
+  function followTail(node: HTMLElement, _lines: readonly string[]) {
+    const toEnd = (): void => {
+      node.scrollTop = node.scrollHeight;
+    };
+    toEnd();
+    return { update: toEnd };
   }
 
   // Q-53-7: an act that spends or ends something asks again through this one. Unit CL.11 gives the
@@ -659,7 +685,7 @@
   let mindSourceRefDraft = $state<string>("Standard");
   let mindTargetNameDraft = $state<string>("");
   let mindSaveNoteDraft = $state<string>("checkpoint");
-  let mindRevDraft = $state<string>("1");
+  let mindRevDraft = $state<string>("");
   let mindCharterDraft = $state<string>("");
   let mindFiledIdDraft = $state<string>("");
   let mindLaunchRecipeDraft = $state<MindLaunchRecipe>("meridiani");
@@ -783,7 +809,7 @@
   let salvageRetrieveFeeDraft = $state<string>("");
   let salvageAuthTargetDraft = $state<string>("");
   let salvageAuthWhoDraft = $state<string>("");
-  let salvageAuthUntilDraft = $state<string>("");
+  let salvageAuthDaysDraft = $state<string | number | null>("");
   let salvageRegistrySiteDraft = $state<string>("");
   /** A box's whole number, or null when it holds none. A number box stores a number, and null when it is empty. */
   const wholeOrNull = (draft: string | number | null): number | null => {
@@ -798,14 +824,44 @@
       true,
     ),
   );
-  const salvageAuthorizeCmd = $derived(
-    formatSalvageAuthorizeCommand(
-      salvageAuthTargetDraft,
-      salvageAuthWhoDraft,
-      wholeOrNull(salvageAuthUntilDraft),
-      true,
-    ),
-  );
+  // The server reads when an authorization ends, and the player gives how long it lasts (53a B-094). The first press
+  // reckons the end and asks for the server's preview, and the second sends that same line with `go`.
+  const salvageAuthForm = $derived(JSON.stringify([salvageAuthTargetDraft, salvageAuthWhoDraft, salvageAuthDaysDraft]));
+  let salvageAuthPressed = $state<{ form: string; cmd: string; names: string } | null>(null);
+  const salvageAuthReady = $derived(salvageAuthPressed?.form === salvageAuthForm ? salvageAuthPressed : null);
+  let salvageAuthWaitsForClock = $state(false);
+  function authorizeSalvage(): void {
+    if (salvageAuthReady && twice.armed(salvageAuthReady.cmd, salvageAuthReady.names)) {
+      sendTwice(salvageAuthReady.cmd, salvageAuthReady.names);
+      return;
+    }
+    // A block's authorization ends on the IC clock, which the sky chart gives.
+    salvageAuthWaitsForClock = Number(salvageAuthDaysDraft) > 0 && salvageAuthTargetDraft.includes("/");
+    if (salvageAuthWaitsForClock) app.refreshChart();
+    else previewSalvageAuthorize(null);
+  }
+  function previewSalvageAuthorize(icNow: number | null): void {
+    const days = Number(salvageAuthDaysDraft);
+    const nowMs = Date.now();
+    const end = days > 0 ? salvageAuthorityEnd(salvageAuthTargetDraft, days, { nowMs, icNow }) : null;
+    const line = (go: boolean): string => formatSalvageAuthorizeCommand(salvageAuthTargetDraft, salvageAuthWhoDraft, end, go);
+    const names =
+      end === null
+        ? "with no end"
+        : salvageAuthTargetDraft.includes("/")
+          ? `for ${days} IC ${days === 1 ? "day" : "days"} from now`
+          : `until ${new Date(end * 1_000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+    salvageAuthPressed = { form: salvageAuthForm, cmd: line(true), names };
+    sendTwice(line(true), names, line(false));
+  }
+  $effect(() => {
+    const clock = app.tacsim.icClock;
+    untrack(() => {
+      if (!clock || !salvageAuthWaitsForClock) return;
+      salvageAuthWaitsForClock = false;
+      previewSalvageAuthorize(clock.icNow);
+    });
+  });
   const salvageRefuseCmd = $derived(
     formatSalvageRefuseConsentCommand(salvageAuthTargetDraft, salvageAuthWhoDraft, true),
   );
@@ -829,29 +885,47 @@
 
   let lastAutoSailingPort = "";
 
+  /** The tab that the button which opens the trade dialog asked for. */
+  let wantedTradeView: TradeSubView | null = null;
+  function openTrade(view: TradeSubView = "book"): void {
+    if (app.tacsim.activeModal !== "trade") wantedTradeView = view;
+    app.tacsim.activeModal = "trade";
+    tradeSubView = view;
+  }
+
+  // What a dialog starts with. Only a change of dialog runs this: it reads the rest untracked, so that picking an
+  // item or a tab does not start the dialog again (53a B-069, B-070).
   $effect(() => {
-    if (app.tacsim.activeModal !== null) {
-      modalEl?.focus();
-    }
-    if (app.tacsim.activeModal === "coop") {
-      hullNameDraft = app.tacsim.coopSuggestedHull;
-    } else if (app.tacsim.activeModal === "npc") {
-      npcSayDraft = "";
-    } else if (app.tacsim.activeModal === "trade") {
-      tradeSubView = "book";
-      rowQtyOverrides = {};
-      exchangeSearchQuery = "";
-      exchangeQuickFilter = "all";
-      exchangeShowSpreads = false;
-      exchangeSpreadsFromHere = false;
-    } else if (app.tacsim.activeModal === "inventory") {
-      selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
-      invCategory = "all";
-      invSearchQuery = "";
-      invSortMode = "default";
-      invSubView = "hold";
-      lockerSearchQuery = "";
-    } else if (
+    if (app.tacsim.activeModal !== null) modalEl?.focus();
+  });
+  $effect(() => {
+    const opened = app.tacsim.activeModal;
+    untrack(() => {
+      if (opened === "coop") {
+        hullNameDraft = app.tacsim.coopSuggestedHull;
+      } else if (opened === "npc") {
+        npcSayDraft = "";
+      } else if (opened === "trade") {
+        tradeSubView = wantedTradeView ?? "book";
+        rowQtyOverrides = {};
+        exchangeSearchQuery = "";
+        exchangeQuickFilter = "all";
+        exchangeShowSpreads = false;
+        exchangeSpreadsFromHere = false;
+      } else if (opened === "inventory") {
+        selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
+        invCategory = "all";
+        invSearchQuery = "";
+        invSortMode = "default";
+        invSubView = "hold";
+        lockerSearchQuery = "";
+      }
+      wantedTradeView = null;
+    });
+  });
+
+  $effect(() => {
+    if (
       app.tacsim.activeModal === "sailing" &&
       questDestPort &&
       lastAutoSailingPort !== questDestPort.portId
@@ -891,11 +965,23 @@
     { id: "titan", label: "Ligeia (Titan)" },
   ];
   const priceChartGeo = $derived(buildPriceChartGeometry(parsedHistory));
+  // An average is weighed against the prices here only when it is of this port and this good.
+  const historyIsOfHere = $derived(
+    parsedHistory.rowsNewestFirst.length > 0 &&
+      app.tacsim.marketHistorySource?.goodId === historyGood &&
+      app.tacsim.marketHistorySource.venueId === app.tacsim.trade.venueId,
+  );
+  const historyTitle = $derived(
+    (parsedHistory.goodLabel ?? historyGood) +
+      (app.tacsim.marketHistorySource && app.tacsim.marketHistorySource.venueId !== app.tacsim.trade.venueId
+        ? ` at ${venueNamed(app.tacsim.marketHistorySource.venueId)?.label ?? app.tacsim.marketHistorySource.venueId}`
+        : ""),
+  );
   const historyLiveCtx = $derived(
     evaluateHistoryLiveBookContext(
       historyGood,
-      parsedHistory.rowsNewestFirst.length > 0 ? parsedHistory.askAvgMajor : null,
-      parsedHistory.rowsNewestFirst.length > 0 ? parsedHistory.bidAvgMajor : null,
+      historyIsOfHere ? parsedHistory.askAvgMajor : null,
+      historyIsOfHere ? parsedHistory.bidAvgMajor : null,
       app.tacsim.trade,
       app.tacsim.trade.stowage,
     ),
@@ -1002,21 +1088,24 @@
       return;
     }
     const disp = app.tacsim.batchDispatcher ?? localBatchDispatcher;
-    disp.enqueue(clean, sendCmd, onComplete, () => onComplete?.());
+    disp.enqueue(clean, sendCmd, onComplete, (reason, dropped) => {
+      app.tacsim.logStoppedBatch(reason, dropped);
+      onComplete?.();
+    });
   }
   const FORFEITS_ORDER = "ends the order and forfeits its booking fee and finished work";
   const FORFEITS_LISTING_FEE = "ends the listing and forfeits its fee";
   function handleWithdrawSingleListing(withdrawCmd: string): void {
     if (!twice.press(withdrawCmd, FORFEITS_LISTING_FEE)) return;
     onCmd(withdrawCmd);
-    runQuery("+market/mine");
+    fillTab("+market/mine");
   }
   const withdrawAllStaleCmds = $derived(stalePersonalListings.map((item) => item.withdrawCommand));
   function handleWithdrawAllStaleListings(): void {
     if (stalePersonalListings.length < 2) return;
     if (!twice.press(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)) return;
     // Review B-86: Pace multi-command withdrawals one per server receipt (server holds 1 pending action per actor).
-    dispatchPacedBatch(withdrawAllStaleCmds, () => runQuery("+market/mine"));
+    dispatchPacedBatch(withdrawAllStaleCmds, () => fillTab("+market/mine"));
   }
   const openQuotesAudit = $derived.by(() => {
     const openQuotes = parsedPersonalMarket.quotes.filter((q) => q.isOpen);
@@ -1050,7 +1139,7 @@
     dispatchPacedBatch(
       acceptAllQuotesCmds,
       () => {
-        runQuery("+market/orders");
+        fillTab("+market/orders");
         app.tacsim.requestPortTrade();
       },
     );
@@ -1310,12 +1399,16 @@
       parsedJourneyWorkshop.draftNames[0] ||
       "",
   );
-  const effectiveMindRev = $derived(
-    mindRevDraft.trim() ||
-      (parsedJourneyWorkshop.draftInfo?.revision &&
+  /** The saved revision that the server named for the chosen draft, or "" when it is not read yet. */
+  const readMindRev = $derived(
+    parsedJourneyWorkshop.draftInfo?.name === effectiveMindDraft &&
       parsedJourneyWorkshop.draftInfo.revision !== "unsaved"
-        ? parsedJourneyWorkshop.draftInfo.revision
-        : "1"),
+      ? parsedJourneyWorkshop.draftInfo.revision
+      : "",
+  );
+  const effectiveMindRev = $derived(mindRevDraft.trim() || readMindRev);
+  const mindRevTitle = $derived(
+    effectiveMindRev ? undefined : "Read the draft's info, or give its saved revision",
   );
   const parsedRecoveryContacts = $derived(
     parseRecoveryAndContactsLines(app.tacsim.recoveryAndContactsLines ?? []),
@@ -1342,7 +1435,9 @@
       "",
   );
   const liveRefiningMargins = $derived(analyzeRefiningMargins(app.tacsim.trade));
-  const liveCorridorTradeOpps = $derived(rankCorridorTradeOpportunities(app.tacsim.trade, 6));
+  const liveCorridorTradeOpps = $derived(
+    rankCorridorTradeOpportunities(app.tacsim.trade, 6, app.tacsim.goodsById),
+  );
   const leavesOut = (order: { leftOut: string }): string => (order.leftOut ? ` · leaves out ${order.leftOut}` : "");
   const liveBayTriagePlan = $derived(
     buildBayTriagePlan(
@@ -1366,13 +1461,12 @@
       ? buildRoundTripCircuitPlan(
           app.tacsim.trade,
           parsedCoopStatement,
-          1 + (parsedActiveRoster.crew?.length ?? 0),
           5,
         )
       : [],
   );
   const liveCoopBuyoutForecast = $derived(
-    buildCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade, liveRoundTripCircuits),
+    buildCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade),
   );
   const liveBayRefitParts = $derived(
     buildBayRefitPartsPlan(
@@ -1425,7 +1519,6 @@
     buildDebtSolvencyPlan(
       parsedDebtLedger.settledEmpty || parsedDebtLedger.debts.length > 0 ? parsedDebtLedger.debts : null,
       app.tacsim.trade,
-      liveRoundTripCircuits,
     ),
   );
   const liveJobAndTradeStack = $derived(
@@ -1452,16 +1545,20 @@
       ? buildTriangleTradeLoopPlan(
           app.tacsim.trade,
           parsedCoopStatement,
-          1 + (parsedActiveRoster.crew?.length ?? 0),
           4,
         )
       : [],
   );
   const liveHistoryPriceSignal = $derived(
-    buildHistoryPriceSignalAdvisor(parsedHistory, app.tacsim.trade),
+    buildHistoryPriceSignalAdvisor(
+      parsedHistory,
+      app.tacsim.trade,
+      app.tacsim.marketHistorySource,
+      app.tacsim.goodsById,
+    ),
   );
   const liveCrewPayrollBurn = $derived(
-    buildCrewPayrollBurnAdvisor(parsedActiveRoster, app.tacsim.trade, liveRoundTripCircuits),
+    buildCrewPayrollBurnAdvisor(parsedActiveRoster, app.tacsim.trade),
   );
   const liveCoreUpgradePlanner = $derived(
     buildCoreUpgradePlanner(parsedCoreDesk, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
@@ -1479,7 +1576,7 @@
     ),
   );
   const livePersonalOrderBook = $derived(
-    buildPersonalOrderBookAdvisor(parsedPersonalMarket, app.tacsim.trade),
+    buildPersonalOrderBookAdvisor(parsedPersonalMarket, app.tacsim.trade, app.tacsim.goodsById),
   );
   const liveFieldRepairBale = $derived(
     buildFieldRepairBalePlanner(parsedBayReport, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
@@ -1500,7 +1597,6 @@
     buildHullVariantRefitAdvisor(
       coopDrydockReadiness,
       liveMiningYieldAdvisor,
-      featureSwitches.tradeLoops ? liveRoundTripCircuits : null,
       app.tacsim.trade.hullId || "ship",
     ),
   );
@@ -2248,7 +2344,7 @@
   function fileSailingRun(cmds: readonly string[]): void {
     // Review B-171: never file part of a run because too few slots are left.
     if (cmds.length === 0 || parsedSailingPlan.remainingSlots < cmds.length) return;
-    dispatchPacedBatch(cmds, () => runQuery("+ship/orders"));
+    dispatchPacedBatch(cmds, () => fillTab("+ship/orders"));
   }
   function queueTopRoundTripLoop(): void {
     if (!topRoundTripLoop || portSailBlocked || !topRoundTripLoop.startsAtCurrentPort) return;
@@ -2361,7 +2457,7 @@
   const liveWorkshopTariffAudit = $derived(
     buildWorkshopTariffAuditor(
       parsedBayReport,
-      app.tacsim.trade.venueId,
+      app.tacsim.trade,
       app.tacsim.trade.hullId || "ship",
     ),
   );
@@ -2935,22 +3031,14 @@
       : app.tacsim.ambient.simSlots,
   );
 
-  /** Keeps the newest line of the answers in view. */
-  function keepEnd(strip: HTMLElement, _lines: readonly string[]): { update: () => void } {
-    const update = (): void => {
-      strip.scrollTop = strip.scrollHeight;
-    };
-    update();
-    return { update };
-  }
-</script>
+  /** Keeps the newest line of the answers in view. */</script>
 
 <svelte:window onkeydown={onWindowKeyDown} />
 
 <!-- What the server answered. Every dialog draws it, since it covers the scrollback. -->
 {#snippet serverLines()}
   {#if app.tacsim.modalLog.length > 0}
-    <div class="modal-log" aria-label="terminal output" use:keepEnd={app.tacsim.modalLog}>
+    <div class="modal-log" aria-label="terminal output" use:followTail={app.tacsim.modalLog}>
       {#each app.tacsim.modalLog as ln, idx (idx)}
         <div>{ln}</div>
       {/each}
@@ -3039,8 +3127,7 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "book"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "book";
+                openTrade();
               }}
             >
               Commodity Exchange
@@ -3050,12 +3137,11 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "history"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "history";
+                openTrade("history");
                 if (questHistoryCode) {
                   historyGood = questHistoryCode;
                 }
-                runQuery(formatMarketHistoryCommand(historyGood));
+                fillTab(formatMarketHistoryCommand(historyGood));
               }}
             >
               24-Week History
@@ -3065,9 +3151,8 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "jobs"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "jobs";
-                runQuery("+market/jobs");
+                openTrade("jobs");
+                fillTab("+market/jobs");
               }}
             >
               Jobs & Crew
@@ -3077,9 +3162,8 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "industry"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "industry";
-                runQuery("+works");
+                openTrade("industry");
+                fillTab("+works");
               }}
             >
               Works & Yard
@@ -3090,7 +3174,7 @@
               class:active={modal === "sailing"}
               onclick={() => {
                 app.tacsim.activeModal = "sailing";
-                runQuery("+ship/orders");
+                fillTab("+ship/orders");
               }}
             >
               Sailing Plan & Route
@@ -5454,7 +5538,7 @@
                 <div class="chart-card" aria-label="24-week graphical price chart">
                   <div class="chart-head">
                     <div class="chart-title-group">
-                      <strong>{parsedHistory.goodLabel ?? historyGood} — 24-Week Price Curve</strong>
+                      <strong>{historyTitle} — 24-Week Price Curve</strong>
                       {#if parsedHistory.signalLabel}
                         <span
                           class="hist-signal {parsedHistory.signalKind}"
@@ -5473,7 +5557,7 @@
                     class="price-svg"
                     viewBox={`0 0 ${priceChartGeo.width} ${priceChartGeo.height}`}
                     role="img"
-                    aria-label={`24-week ask and bid trend for ${parsedHistory.goodLabel ?? historyGood}`}
+                    aria-label={`24-week ask and bid trend for ${historyTitle}`}
                   >
                     <line x1="12" y1="10" x2={priceChartGeo.width - 12} y2="10" class="grid-line" />
                     <line x1="12" y1={priceChartGeo.height / 2} x2={priceChartGeo.width - 12} y2={priceChartGeo.height / 2} class="grid-line" />
@@ -5504,7 +5588,7 @@
               {/if}
               <div class="spark-grid">
                 <div class="spark-card">
-                  <span class="muted">House Ask Trend ({parsedHistory.goodLabel ?? historyGood})</span>
+                  <span class="muted">House Ask Trend ({historyTitle})</span>
                   <div class="spark-line ask">{parsedHistory.askSparkline}</div>
                   <span class="muted">
                     Latest: <strong>{parsedHistory.latestAsk}</strong> · Band: {parsedHistory.askRange}
@@ -5517,7 +5601,7 @@
                   </span>
                 </div>
                 <div class="spark-card">
-                  <span class="muted">House Bid Trend ({parsedHistory.goodLabel ?? historyGood})</span>
+                  <span class="muted">House Bid Trend ({historyTitle})</span>
                   <div class="spark-line bid">{parsedHistory.bidSparkline}</div>
                   <span class="muted">
                     Latest: <strong>{parsedHistory.latestBid}</strong> · Band: {parsedHistory.bidRange}
@@ -5799,9 +5883,15 @@
                               ? overHold
                                 ? econ.holdFitText ?? "Insufficient hold space"
                                 : econ.bondFitText ?? "Insufficient credits for hauler bond"
-                              : resolvedPrimaryCmd ?? undefined}
+                              : isPageTo(job.primaryCommand)
+                                ? `Writes a page to ${job.poster} in the input line, for you to finish`
+                                : resolvedPrimaryCmd ?? undefined}
                           onclick={() => {
-                            if (canSubmitJob && resolvedPrimaryCmd) onCmd(resolvedPrimaryCmd);
+                            if (!canSubmitJob || !resolvedPrimaryCmd) return;
+                            if (isPageTo(job.primaryCommand)) {
+                              app.tacsim.closeModal();
+                              app.fillComposer(resolvedPrimaryCmd);
+                            } else onCmd(resolvedPrimaryCmd);
                           }}
                         >
                           {missingHullForJob
@@ -6257,20 +6347,25 @@
                     />
                     <input
                       type="number"
-                      min="1"
-                      step="1"
+                      min="0"
+                      step="any"
                       class="mini-input"
-                      aria-label="salvage authority until seconds"
-                      placeholder="Until sec (opt)"
-                      bind:value={salvageAuthUntilDraft}
+                      aria-label="salvage authority days"
+                      placeholder={salvageAuthTargetDraft.includes("/") ? "IC days (opt)" : "Real days (opt)"}
+                      title="How long the authorization lasts. Empty: it has no end."
+                      bind:value={salvageAuthDaysDraft}
                     />
                     <button
                       type="button"
                       class="buybtn sm"
                       disabled={!salvageAuthTargetDraft.trim() || !salvageAuthWhoDraft.trim()}
-                      onclick={() => sendTwice(salvageAuthorizeCmd)}
+                      onclick={authorizeSalvage}
                     >
-                      {twice.armed(salvageAuthorizeCmd) ? "Confirm Authorize" : "Authorize"}
+                      {salvageAuthReady && twice.armed(salvageAuthReady.cmd, salvageAuthReady.names)
+                        ? "Confirm Authorize"
+                        : salvageAuthWaitsForClock
+                          ? "Reading the Clock"
+                          : "Authorize"}
                     </button>
                     <button
                       type="button"
@@ -8203,19 +8298,19 @@
                 {#if parsedSortiePlanning.drivingStatusText}
                   <div class="bay-alert" aria-label="active driving station lease">
                     <strong>Station Control:</strong> {parsedSortiePlanning.drivingStatusText}
-                    {#if parsedSortiePlanning.drivingUnitId && parsedSortiePlanning.drivingStation}
+                    {#if parsedSortiePlanning.drivingUnit && parsedSortiePlanning.drivingStation}
                       <button
                         type="button"
                         class="sellbtn sm"
                         onclick={() =>
                           sendTwice(
                             formatStationReleaseCommand(
-                              parsedSortiePlanning.drivingUnitId!,
+                              parsedSortiePlanning.drivingUnit!,
                               parsedSortiePlanning.drivingStation!,
                             ),
                           )}
                       >
-                        {twice.armed(formatStationReleaseCommand( parsedSortiePlanning.drivingUnitId, parsedSortiePlanning.drivingStation, ))
+                        {twice.armed(formatStationReleaseCommand( parsedSortiePlanning.drivingUnit, parsedSortiePlanning.drivingStation, ))
                           ? "Confirm Release Lease"
                           : "Release Lease"}
                       </button>
@@ -8224,7 +8319,7 @@
                         class="ghost sm"
                         onclick={() => {
                           const c = formatStationCancelCommand(
-                            parsedSortiePlanning.drivingUnitId!,
+                            parsedSortiePlanning.drivingUnit!,
                             parsedSortiePlanning.drivingStation!,
                           );
                           if (c) onCmd(c);
@@ -8850,7 +8945,13 @@
                   >
                     Import Launch Draft
                   </button>
-                  <input type="text" class="mini-input" placeholder="Rev #" bind:value={mindRevDraft} />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    aria-label="mind revision"
+                    placeholder={readMindRev ? `Rev ${readMindRev}` : "Rev #"}
+                    bind:value={mindRevDraft}
+                  />
                   <input
                     type="text"
                     class="mini-input"
@@ -8862,32 +8963,35 @@
                     type="button"
                     class="ghost sm"
                     disabled={!formatMindRateCommand(effectiveMindDraft, effectiveMindRev)}
+                    title={mindRevTitle}
                     onclick={() => {
                       const c = formatMindRateCommand(effectiveMindDraft, effectiveMindRev);
                       if (c) onCmd(c);
                     }}
                   >
-                    Rate @{effectiveMindRev}
+                    Rate{effectiveMindRev ? ` @${effectiveMindRev}` : ""}
                   </button>
                   <button
                     type="button"
                     class="buybtn sm"
                     disabled={!formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft)}
+                    title={mindRevTitle}
                     onclick={() =>
                       sendTwice(formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft))}
                   >
                     {twice.armed(formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft))
-                      ? "Confirm File Revision"
-                      : "File Revision"}
+                      ? `Confirm File Revision @${effectiveMindRev}`
+                      : `File Revision${effectiveMindRev ? ` @${effectiveMindRev}` : ""}`}
                   </button>
                   <button
                     type="button"
                     class="ghost sm"
                     disabled={!formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)}
+                    title={mindRevTitle}
                     onclick={() =>
                       sendTwice(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev))}
                   >
-                    {twice.armed(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)) ? "Confirm Update Line" : "Update Filed"}
+                    {twice.armed(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)) ? `Confirm Update Line @${effectiveMindRev}` : `Update Filed${effectiveMindRev ? ` @${effectiveMindRev}` : ""}`}
                   </button>
                   <button
                     type="button"
@@ -9937,26 +10041,23 @@
 
                 {#if featureSwitches.tradeLoops}
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Round-Trip Net Profit Circuits (Volume, Fuel, Stores &amp; Charter Share)</h4>
+                  <h4>Round-Trip Cargo Circuits (Volume &amp; Charter Share)</h4>
                 </div>
                 {#if liveRoundTripCircuits.length > 0}
+                  <p class="muted">{PASSAGE_NOT_KNOWN}</p>
                   <div class="order-cards" aria-label="round-trip net profit circuits">
                     {#each liveRoundTripCircuits as cir (`rtcir-${cir.id}`)}
                       <div class="order-card">
                         <div class="order-card-head">
                           <strong>{cir.originPortName} ⇄ {cir.destPortName}</strong>
-                          <span
-                            class="badge"
-                            data-tone={cir.netTakeHomeMinor > 0 ? (cir.riskTier === "high" ? "warn" : "ok") : "warn"}
-                          >
-                            Net {cir.netTakeHomeMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(cir.netTakeHomeMinor)} ({formatMinorCreditsCompact(cir.netMinorPerIcDay)}/day)
+                          <span class="badge" data-tone="neutral">
+                            Cargo +{formatMinorCreditsCompact(cir.grossLoopProfitMinor)} before the passage
                           </span>
-                          <span class="muted">
-                            {cir.roundTripIcDays}d · Fuel {cir.estPropellantTonnes}t ({formatMinorCreditsCompact(cir.propellantCostMinor)}) · Stores {cir.estProvisionsCrewDays}d ({formatMinorCreditsCompact(cir.provisionsCostMinor)})
-                            {#if cir.coopShareDeductionMinor > 0}
-                              {" "}· Co-op {cir.coopSharePermille}‰ (-{formatMinorCreditsCompact(cir.coopShareDeductionMinor)})
-                            {/if}
-                          </span>
+                          {#if cir.coopShareDeductionMinor > 0}
+                            <span class="muted">
+                              Co-op {cir.coopSharePermille}‰ (-{formatMinorCreditsCompact(cir.coopShareDeductionMinor)})
+                            </span>
+                          {/if}
                           {#if cir.outbound.marketQuoteCommand}
                             <button type="button" class="ghost sm" onclick={() => runQuery(cir.outbound.marketQuoteCommand!)}>
                               Quote Out ×{cir.outbound.recommendedQty}
@@ -10026,21 +10127,11 @@
                       {/if}
                     {:else}
                       <strong>No Active Co-op Charter Loaded</strong>
-                      <span class="muted">Click Refresh Charter (+coop/statement) to calculate trips remaining to hull ownership.</span>
+                      <span class="muted">Click Refresh Charter (+coop/statement) to read what the buyout still needs.</span>
                     {/if}
                   </div>
-                  {#if liveCoopBuyoutForecast.hasCharter && liveCoopBuyoutForecast.tripsToBuyout !== null}
-                    <div class="muted">
-                      {#if liveCoopBuyoutForecast.readyForBuyout}
-                        Ready to sign buyout at the Registry &amp; Co-op desk!
-                      {:else if liveCoopBuyoutForecast.bestCircuitLabel && liveCoopBuyoutForecast.bestCircuitNetMinor !== null}
-                        At top circuit ({liveCoopBuyoutForecast.bestCircuitLabel}, +{formatMinorCreditsCompact(liveCoopBuyoutForecast.bestCircuitNetMinor)}/trip net):
-                        <strong>{liveCoopBuyoutForecast.tripsToBuyout} round trip(s)</strong>
-                        {#if liveCoopBuyoutForecast.estIcDaysToBuyout !== null}
-                          {" "}(~{liveCoopBuyoutForecast.estIcDaysToBuyout} IC days)
-                        {/if}
-                      {/if}
-                    </div>
+                  {#if liveCoopBuyoutForecast.readyForBuyout}
+                    <div class="muted">Ready to sign buyout at the Registry &amp; Co-op desk!</div>
                   {/if}
                 </div>
 
@@ -10510,9 +10601,7 @@
                       {#if liveDebtSolvency.lockerArrearsMinor > 0}
                         {" "}· Locker arrears {formatMinorCreditsCompact(liveDebtSolvency.lockerArrearsMinor)}
                       {/if}
-                      {#if liveDebtSolvency.tripsToDebtFree !== null && liveDebtSolvency.tripsToDebtFree > 0}
-                        {" "}· Est. <strong>{liveDebtSolvency.tripsToDebtFree} circuit(s)</strong> (~{liveDebtSolvency.estIcDaysToDebtFree ?? 0}d)
-                      {:else if liveDebtSolvency.canClearAllNow && liveDebtSolvency.totalObligationsMinor > 0}
+                      {#if liveDebtSolvency.canClearAllNow && liveDebtSolvency.totalObligationsMinor > 0}
                         {" "}· Post-pay cash {formatMinorCreditsCompact(liveDebtSolvency.postClearanceCashMinor)}
                       {/if}
                     </span>
@@ -10709,7 +10798,7 @@
                 {#if featureSwitches.tradeLoops}
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>3-Port Triangle Trade Loop Finder</h4>
-                  <span class="muted">Closed A → B → C → A circuits net of 3-leg fuel, provisions &amp; Co-op share</span>
+                  <span class="muted">Closed A → B → C → A circuits. {PASSAGE_NOT_KNOWN}</span>
                 </div>
                 {#if liveTriangleTradeLoops.length === 0}
                   <p class="muted empty">
@@ -10721,11 +10810,11 @@
                       <div class="order-card" aria-label={`triangle loop ${tri.routeLabel}`}>
                         <div class="order-card-head">
                           <strong>{tri.routeLabel}</strong>
-                          <span class="badge" data-tone={tri.netTakeHomeMinor > 0 ? "ok" : "warn"}>
-                            Net {tri.netTakeHomeMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(tri.netTakeHomeMinor)} ({formatMinorCreditsCompact(tri.netMinorPerIcDay)}/d)
+                          <span class="badge" data-tone="neutral">
+                            Cargo +{formatMinorCreditsCompact(tri.grossLoopProfitMinor)} before the passage
                           </span>
                           <span class="muted">
-                            {tri.loadedLegsCount}/3 loaded · {tri.totalIcDays}d · Fuel/Stores -{formatMinorCreditsCompact(tri.operatingCostMinor)}
+                            {tri.loadedLegsCount}/3 loaded
                             {#if tri.coopShareDeductionMinor > 0}
                               {" "}· Share -{formatMinorCreditsCompact(tri.coopShareDeductionMinor)}
                             {/if}
@@ -10871,7 +10960,7 @@
                     <strong>{liveCrewPayrollBurn.totalSoulsAboard} Aboard ({liveCrewPayrollBurn.crewCount} crew · {liveCrewPayrollBurn.activePassengerCount} pax)</strong>
                     <span
                       class="badge"
-                      data-tone={liveCrewPayrollBurn.status === "profitable" || liveCrewPayrollBurn.status === "solo" ? "ok" : liveCrewPayrollBurn.status === "bleeding" ? "warn" : "neutral"}
+                      data-tone={liveCrewPayrollBurn.status === "solo" ? "ok" : "neutral"}
                     >
                       {liveCrewPayrollBurn.statusLabel}
                     </span>
@@ -11073,7 +11162,9 @@
                 </div>
                 <div class="order-card" aria-label="fleet custody and carrier bay readiness">
                   <div class="order-card-head">
-                    <strong>Readiness {liveFleetBayReadiness.readinessScorePct}%</strong>
+                    <strong>
+                      {liveFleetBayReadiness.readinessScorePct === null ? "Readiness not known" : `Readiness ${liveFleetBayReadiness.readinessScorePct}%`}
+                    </strong>
                     <span
                       class="badge"
                       data-tone={liveFleetBayReadiness.verdict === "fleet_ready" ? "ok" : "warn"}
@@ -11137,9 +11228,13 @@
                     <strong>Active Listings: {livePersonalOrderBook.listingCount}</strong>
                     <span
                       class="badge"
-                      data-tone={livePersonalOrderBook.undercutCount > 0 ? "warn" : "ok"}
+                      data-tone={livePersonalOrderBook.undercutCount + livePersonalOrderBook.notComparedCount > 0 ? "warn" : "ok"}
                     >
-                      {livePersonalOrderBook.undercutCount > 0 ? `${livePersonalOrderBook.undercutCount} Undercut / Outbid` : "All Top of Book"}
+                      {livePersonalOrderBook.undercutCount > 0
+                        ? `${livePersonalOrderBook.undercutCount} Undercut / Outbid`
+                        : livePersonalOrderBook.notComparedCount > 0
+                          ? `${livePersonalOrderBook.notComparedCount} Not Compared`
+                          : "All Top of Book"}
                     </span>
                     <span class="muted">
                       Asks {formatMinorCreditsCompact(livePersonalOrderBook.totalAskInventoryMinor)} · Bid Escrow {formatMinorCreditsCompact(livePersonalOrderBook.totalEscrowedBidMinor)}
@@ -11419,9 +11514,6 @@
                     </span>
                     <span class="muted">
                       Mine Hold {formatMinorCreditsCompact(liveHullVariantRefit.bestMiningHoldRevenueMinor)}
-                      {#if liveHullVariantRefit.bestFreightLoopNetMinor !== null}
-                        {" "}vs Freight Loop {formatMinorCreditsCompact(liveHullVariantRefit.bestFreightLoopNetMinor)}
-                      {/if}
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHullVariantRefit.advisoryNote}</p>
@@ -11650,9 +11742,11 @@
                             {/if}
                           </span>
                           <div class="act-row">
-                            <button type="button" class="ghost sm" onclick={() => runQuery(cl.plotCommand)}>
-                              Plot
-                            </button>
+                            {#if cl.plotCommand}
+                              <button type="button" class="ghost sm" onclick={() => runQuery(cl.plotCommand)}>
+                                Plot
+                              </button>
+                            {/if}
                             {#if cl.canRenew}
                               <button
                                 type="button"
@@ -11705,7 +11799,7 @@
                     </span>
                     {#if liveLoopAutopilotSequence.orderCount > 0}
                       <span class="muted">
-                        Est +{formatMinorCreditsCompact(liveLoopAutopilotSequence.estNetProfitMinor)} ({formatMinorCreditsCompact(liveLoopAutopilotSequence.estNetPerIcDayMinor)}/d) · Leg 1 Cash {formatMinorCreditsCompact(liveLoopAutopilotSequence.leg1CapitalNeededMinor)}
+                        Cargo +{formatMinorCreditsCompact(liveLoopAutopilotSequence.grossProfitMinor)} before the passage · Leg 1 Cash {formatMinorCreditsCompact(liveLoopAutopilotSequence.leg1CapitalNeededMinor)}
                       </span>
                     {/if}
                   </div>
@@ -11939,7 +12033,7 @@
                     {/if}
                     {#if liveFuelBunkering.planCheapestFuelPortCommand}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveFuelBunkering.planCheapestFuelPortCommand!)}>
-                        Plan Cheap Fuel
+                        {planLabel(liveFuelBunkering.planCheapestFuelPortCommand)}
                       </button>
                     {/if}
                   </div>
@@ -12386,12 +12480,16 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveLandingTwrThrottle.checkChartCommand)}>
                       Chart
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLandingTwrThrottle.planCeresSafeCommand)}>
-                      Ceres Safe ({liveLandingTwrThrottle.ceresMinThrottlePermille}‰)
-                    </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveLandingTwrThrottle.planEcoOrbitalCommand)}>
-                      Eco 250‰
-                    </button>
+                    {#if liveLandingTwrThrottle.planCeresSafeCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveLandingTwrThrottle.planCeresSafeCommand)}>
+                        Ceres Safe ({liveLandingTwrThrottle.ceresMinThrottlePermille}‰)
+                      </button>
+                    {/if}
+                    {#if liveLandingTwrThrottle.planEcoOrbitalCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveLandingTwrThrottle.planEcoOrbitalCommand)}>
+                        Eco 250‰
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="surface landing twr and brachistochrone throttle fuel optimizer">
@@ -12499,9 +12597,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(livePortServicesRelease.checkLockerCommand)}>
                       Locker Rent
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortServicesRelease.planWorkshopPortCommand)}>
-                      {livePortServicesRelease.localPortId === "stickney" ? "Plan Ceres" : "Plan Stickney"}
-                    </button>
+                    {#if livePortServicesRelease.planWorkshopPortCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(livePortServicesRelease.planWorkshopPortCommand)}>
+                        {planLabel(livePortServicesRelease.planWorkshopPortCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="port release fee locker arrears and workshop tariff advisor">
@@ -12692,9 +12792,11 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopLaborSchedule.quoteBayCommand)}>
                       Quote Work
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.planWorkshopCommand)}>
-                      {liveWorkshopLaborSchedule.localPortId === "stickney" ? "Plan Ceres" : "Plan Stickney"}
-                    </button>
+                    {#if liveWorkshopLaborSchedule.planWorkshopCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.planWorkshopCommand)}>
+                        {planLabel(liveWorkshopLaborSchedule.planWorkshopCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="workshop labor tariff schedule and rebuild estimator">
@@ -12746,9 +12848,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceRaiderThreat.checkTvCommand)}>
                       Rig Fleet
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceRaiderThreat.planSafeSiteCommand)}>
-                      Plan Safe Site
-                    </button>
+                    {#if liveSurfaceRaiderThreat.planSafeSiteCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceRaiderThreat.planSafeSiteCommand)}>
+                        {planLabel(liveSurfaceRaiderThreat.planSafeSiteCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="surface raider threat and raid director trigger advisor">
@@ -12797,9 +12901,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceInterdictionThreat.checkShipCommand)}>
                       Ship Fit
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceInterdictionThreat.planDirectCommand)}>
-                      Plan Direct
-                    </button>
+                    {#if liveSpaceInterdictionThreat.planDirectCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceInterdictionThreat.planDirectCommand)}>
+                        {planLabel(liveSpaceInterdictionThreat.planDirectCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="space interdiction threat and kirkwood route advisor">
@@ -12824,9 +12930,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.checkAlloysDepthCommand)}>
                       Alloys Book
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.planHeavyYardCommand)}>
-                      Plan Yard
-                    </button>
+                    {#if liveShipyardHullCommission.planHeavyYardCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.planHeavyYardCommand)}>
+                        {planLabel(liveShipyardHullCommission.planHeavyYardCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="shipyard light vs heavy hull commission scheduler">
@@ -12872,9 +12980,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveInterplanetaryCorridors.checkChartCommand)}>
                       Sky Chart
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInterplanetaryCorridors.planCoreLegCommand)}>
-                      Plan Core Leg
-                    </button>
+                    {#if liveInterplanetaryCorridors.planCoreLegCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveInterplanetaryCorridors.planCoreLegCommand)}>
+                        {planLabel(liveInterplanetaryCorridors.planCoreLegCommand)}
+                      </button>
+                    {/if}
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveInterplanetaryCorridors.checkShipCommand)}>
                       Ship Stores
                     </button>
@@ -12974,9 +13084,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorPassengers.checkQuestCommand)}>
                       Quest Log
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorPassengers.planPassageLegCommand)}>
-                      Plan Leg
-                    </button>
+                    {#if liveCorridorPassengers.planPassageLegCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorPassengers.planPassageLegCommand)}>
+                        {planLabel(liveCorridorPassengers.planPassageLegCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="corridor passenger fares and follow-up opportunity directory">
@@ -13019,9 +13131,11 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveOuterSystemArbitrage.checkMarketCommand)}>
                       Market
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.planTopRunCommand)}>
-                      Plan Top Leg
-                    </button>
+                    {#if liveOuterSystemArbitrage.planTopRunCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.planTopRunCommand)}>
+                        {planLabel(liveOuterSystemArbitrage.planTopRunCommand)}
+                      </button>
+                    {/if}
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.checkDepthBoardsCommand)}>
                       Boards Depth
                     </button>
@@ -15097,7 +15211,7 @@
                       <button
                         type="button"
                         class="buybtn"
-                        onclick={() => (app.tacsim.activeModal = "trade")}
+                        onclick={() => openTrade()}
                       >
                         Open Exchange
                       </button>
@@ -15225,7 +15339,7 @@
                       <button
                         type="button"
                         class="qbtn-gold"
-                        onclick={() => (app.tacsim.activeModal = "trade")}
+                        onclick={() => openTrade()}
                       >
                         Open Exchange
                       </button>
@@ -15297,7 +15411,7 @@
                     <button
                       type="button"
                       class="qbtn-gold"
-                      onclick={() => (app.tacsim.activeModal = "trade")}
+                      onclick={() => openTrade()}
                     >
                       Open Exchange
                     </button>
@@ -15463,7 +15577,7 @@
                         type="button"
                         class="ghost sm"
                         onclick={() => {
-                          app.tacsim.activeModal = "trade";
+                          openTrade();
                           onCmd("+market/list");
                         }}
                       >
@@ -15517,7 +15631,7 @@
                       type="button"
                       class="qbtn-gold"
                       onclick={() => {
-                        app.tacsim.activeModal = "trade";
+                        openTrade();
                         onCmd("+market/list");
                       }}
                     >
@@ -16106,7 +16220,7 @@
                   type="button"
                   class="qbtn-gold"
                   onclick={() => {
-                    app.tacsim.activeModal = "trade";
+                    openTrade();
                     onCmd("+market/list");
                   }}
                 >
@@ -16218,7 +16332,7 @@
                 type="button"
                 class="buybtn"
                 onclick={() => {
-                  app.tacsim.activeModal = "trade";
+                  openTrade();
                   app.tacsim.requestPortTrade?.();
                 }}
               >
@@ -17346,7 +17460,7 @@
               <button
                 type="button"
                 class="qbtn-gold"
-                onclick={() => (app.tacsim.activeModal = "trade")}
+                onclick={() => openTrade()}
               >
                 Open Exchange
               </button>
@@ -17355,7 +17469,7 @@
                 <button
                   type="button"
                   class="qbtn-gold"
-                  onclick={() => (app.tacsim.activeModal = "trade")}
+                  onclick={() => openTrade()}
                 >
                   Clear Hold at Exchange
                 </button>
@@ -17383,7 +17497,7 @@
               <button
                 type="button"
                 class="qbtn-gold"
-                onclick={() => (app.tacsim.activeModal = "trade")}
+                onclick={() => openTrade()}
               >
                 Open Exchange
               </button>
@@ -17391,7 +17505,7 @@
               <button
                 type="button"
                 class="buybtn"
-                onclick={() => (app.tacsim.activeModal = "trade")}
+                onclick={() => openTrade()}
               >
                 Sell at Exchange
               </button>
@@ -18163,7 +18277,7 @@
                 <button
                   type="button"
                   class="ghost sm"
-                  onclick={() => (app.tacsim.activeModal = "trade")}
+                  onclick={() => openTrade()}
                 >
                   Open Exchange
                 </button>
@@ -18303,7 +18417,7 @@
                 <button
                   type="button"
                   class="ghost sm"
-                  onclick={() => (app.tacsim.activeModal = "trade")}
+                  onclick={() => openTrade()}
                 >
                   Open Exchange
                 </button>
@@ -18358,8 +18472,7 @@
               type="button"
               class="tbtn"
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "book";
+                openTrade();
               }}
             >
               Commodity Exchange
@@ -18476,8 +18589,7 @@
                     type="button"
                     class="turn-btn ghost-turn"
                     onclick={() => {
-                      app.tacsim.activeModal = "trade";
-                      tradeSubView = "book";
+                      openTrade();
                     }}
                   >
                     Fuel -{inventoryTurnaroundPlan.fuel.missingQty}t (Open Exchange)
@@ -18498,8 +18610,7 @@
                     type="button"
                     class="turn-btn ghost-turn"
                     onclick={() => {
-                      app.tacsim.activeModal = "trade";
-                      tradeSubView = "book";
+                      openTrade();
                     }}
                   >
                     Stores -{inventoryTurnaroundPlan.stores.missingQty}d (Open Exchange)
@@ -18536,9 +18647,8 @@
               type="button"
               class="sys-jump-btn"
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "industry";
-                runQuery("+works");
+                openTrade("industry");
+                fillTab("+works");
               }}
             >
               Works &amp; Shipyard
@@ -18547,9 +18657,8 @@
               type="button"
               class="sys-jump-btn"
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "jobs";
-                runQuery("+market/jobs");
+                openTrade("jobs");
+                fillTab("+market/jobs");
               }}
             >
               Crew Roster
@@ -18960,8 +19069,7 @@
                   type="button"
                   class="buybtn"
                   onclick={() => {
-                    app.tacsim.activeModal = "trade";
-                    tradeSubView = "book";
+                    openTrade();
                   }}
                 >
                   Open Commodity Exchange
@@ -19103,9 +19211,8 @@
                       type="button"
                       class="buybtn sm"
                       onclick={() => {
-                        app.tacsim.activeModal = "trade";
-                        tradeSubView = "industry";
-                        runQuery("+works");
+                        openTrade("industry");
+                        fillTab("+works");
                       }}
                     >
                       Open Works
@@ -19185,8 +19292,7 @@
                                 type="button"
                                 class="sellbtn sm"
                                 onclick={() => {
-                                  app.tacsim.activeModal = "trade";
-                                  tradeSubView = "book";
+                                  openTrade();
                                 }}
                               >
                                 Sell Here
@@ -19235,15 +19341,18 @@
         <p class="prose">{app.tacsim.detailModal.body}</p>
       {/if}
 
-      <div class="second-press-dock"><SecondPressLine {twice} /></div>
-      {@render serverLines()}
+      <!-- The cards above can be longer than the window, so what waits and what the server answered stay in view. -->
+      <div class="reply-dock">
+        <SecondPressLine {twice} />
+        {@render serverLines()}
+      </div>
     </div>
     {/if}
   </div>
 {/if}
 
 <style>
-  .second-press-dock {
+  .reply-dock {
     position: sticky;
     bottom: 0;
     z-index: 2;
