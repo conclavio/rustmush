@@ -172,8 +172,8 @@ namespace TacSim.Tests
 
                 box.text = "Two scars.\n\n A limp. ";
                 Assert.IsTrue(save.interactable);
-                // A look saved meanwhile brings its line, and leaves the edit.
-                coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""self_line"": ""Another line."" }"));
+                // A room view brings both parts meanwhile, and leaves the edit.
+                coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""self_line"": ""Another line."", ""self_description"": ""A scar."" }"));
                 Assert.IsTrue(Shows("Another line."));
                 Assert.AreEqual("Two scars.\n\n A limp. ", box.text);
                 sent.Clear();
