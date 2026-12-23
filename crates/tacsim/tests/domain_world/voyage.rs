@@ -4913,6 +4913,22 @@ fn cl8b_guidance_steers_against_the_lock_until_it_ends() {
     assert_ne!(thrust(&rig), [0, 0, 0]);
     assert_ne!(drift(&rig), before, "she is steered on after the restart");
 
+    // With no link of the crew she coasts. The first of them to come back hears that the order goes on.
+    for who in [captain, gunner] {
+        let _ = rig.tw.connect(who);
+    }
+    let (away, _) = (drop_link(&mut rig, captain), drop_link(&mut rig, gunner));
+    let _ = second(&mut rig);
+    assert_eq!(thrust(&rig), [0, 0, 0]);
+    let events = raise_link(&mut rig, captain, away[0]);
+    let heard = said(&rig.tw, &events, captain);
+    let line = "[HELM] Guidance `intercept` goes on; `+helm/guidance manual` ends it.";
+    assert_eq!(heard.matches(line).count(), 1, "{heard}");
+    assert!(!said(&rig.tw, &events, guest).contains("[HELM]"));
+    let _ = second(&mut rig);
+    assert_ne!(thrust(&rig), [0, 0, 0]);
+    let _ = rig.tw.connect(gunner);
+
     // The gunner lets the lock go. The bridge hears one line of it, and the guest none.
     let _ = run(&mut rig.tw, gunner, "+tac/lock off");
     let events = second(&mut rig);
@@ -4956,7 +4972,8 @@ fn cl8b_guidance_steers_against_the_lock_until_it_ends() {
 }
 
 /// **Doc 53 unit CL.8b (Q-53-15): the helm is told ways relative to the ship**, in free flight and
-/// in an encounter, for a burn and for the throttle. A word that is no way moves nothing.
+/// in an encounter, for a burn and for the throttle. In free flight a guidance mode that names a
+/// course points her nose, and the newest order wins. A word that is no way moves nothing.
 #[test]
 fn cl8b_the_helm_is_told_ways_relative_to_the_ship() {
     let mut rig = stocked_with(Roster {
@@ -4995,6 +5012,46 @@ fn cl8b_the_helm_is_told_ways_relative_to_the_ship() {
             "{thrust}"
         );
     }
+    // Turned over, her sides change places.
+    let _ = say(&mut rig, "+helm/guidance 90");
+    let _ = say(&mut rig, "+helm/roll 180");
+    let burn = say(&mut rig, "+helm/burn 1,starboard 10 force");
+    assert!(burn.contains("engaged: (1.000, 0.000, 0.000)"), "{burn}");
+    let frame = query_space_panel(&mut rig.tw, captain, tacsim::space::SPACE_COCKPIT_FEED);
+    assert_eq!(frame["roll_deg"], serde_json::json!(180), "{frame}");
+    let _ = say(&mut rig, "+helm/roll 0");
+    // Retrograde she burns ahead against her course, until the pilot points her nose.
+    let flight = |rig: &Rig| {
+        let book = rig
+            .tw
+            .world()
+            .module_state::<tacsim::space::SpaceBubbleBook>();
+        let flight = book.and_then(|book| book.free_flight_for_hull(hull));
+        flight.expect("free flight").clone()
+    };
+    let along = |rig: &Rig| {
+        let flight = flight(rig);
+        let length = |v: [i64; 3]| {
+            v.map(|part| (part as f64).powi(2))
+                .iter()
+                .sum::<f64>()
+                .sqrt()
+        };
+        let (v, a) = (flight.vel_mps, flight.thrust_mmps2);
+        let dot: f64 = [0, 1, 2].iter().map(|&i| v[i] as f64 * a[i] as f64).sum();
+        dot / (length(v) * length(a))
+    };
+    for (mode, way) in [("retrograde", -1.0), ("prograde", 1.0)] {
+        let _ = say(&mut rig, &format!("+helm/guidance {mode}"));
+        for order in ["+helm/burn 1,ahead 10 force", "+helm/thrust 100 force"] {
+            let _ = say(&mut rig, order);
+            assert!((along(&rig) - way).abs() < 0.001, "{mode}: {}", along(&rig));
+        }
+    }
+    let _ = say(&mut rig, "+helm/heading 180");
+    assert!(flight(&rig).guidance.is_manual());
+    let burn = say(&mut rig, "+helm/burn 1,ahead 10 force");
+    assert!(burn.contains("engaged: (-1.000, 0.000, 0.000)"), "{burn}");
     // Each order of the push buttons of the web and of Unity is one that the server takes.
     let rows: Vec<serde_json::Value> = serde_json::from_str(include_str!(
         "../../../../web/src/lib/fixtures/space/maneuver_orders.json"
@@ -13064,8 +13121,8 @@ pub(crate) fn drop_link(rig: &mut Rig, who: ObjId) -> Vec<u64> {
 }
 
 /// Bring `who` back on `conn` from linkdead (`Inbound::ConnUp`), so the presence hook reads the
-/// player connected again.
-fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) {
+/// player connected again. Answers what is told as they come.
+fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) -> Vec<(Audience, OutputEvent)> {
     let mut out = mush_core::Outbox::new();
     let mut fx = mush_core::Effects::new();
     rig.tw.engine_mut().step(
@@ -13078,6 +13135,7 @@ fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) {
         &mut out,
         &mut fx,
     );
+    out.take()
 }
 
 /// A Dray-P chartered at Ceres, loaded with `tank` tonnes and 90 crew-days, her pilot aboard, at

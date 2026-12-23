@@ -970,6 +970,9 @@ pub struct SpaceFreeFlightRecord {
     pub guidance: FreeFlightGuidanceMode,
     /// Whether `Intercept` / `MatchVelocity` has flipped to braking against the target-relative velocity.
     pub braking_flipped: bool,
+    /// Her bank angle, whole degrees (`+helm/roll`).
+    #[serde(default)]
+    pub roll_deg: i32,
     /// W-clock IC timestamp (seconds) when the hull decoupled.
     pub decoupled_at_ic_s: i64,
     /// W-clock IC timestamp (seconds) of the last integration step.
@@ -983,6 +986,33 @@ pub struct SpaceFreeFlightRecord {
 }
 
 impl SpaceFreeFlightRecord {
+    /// Where her guidance mode points her nose, as each mode of [`FreeFlightGuidanceMode`] says.
+    /// `None` for a mode that points it nowhere, which leaves it to `+helm/heading`.
+    #[must_use]
+    pub(super) fn guided_nose(&self) -> Option<[i64; 3]> {
+        let (r, v) = (self.pos_km, self.vel_mps);
+        let normal = || {
+            [(1, 2), (2, 0), (0, 1)].map(|(a, b)| {
+                // Only the direction is read, so a thousandth of it keeps the product in range.
+                let part =
+                    i128::from(r[a]) * i128::from(v[b]) - i128::from(r[b]) * i128::from(v[a]);
+                i64::try_from(part / 1_000).unwrap_or(0)
+            })
+        };
+        let back = |way: [i64; 3]| way.map(i64::saturating_neg);
+        match self.guidance {
+            FreeFlightGuidanceMode::Prograde => Some(v),
+            FreeFlightGuidanceMode::Retrograde => Some(back(v)),
+            FreeFlightGuidanceMode::RadialOut => Some(r),
+            FreeFlightGuidanceMode::RadialIn => Some(back(r)),
+            FreeFlightGuidanceMode::Normal => Some(normal()),
+            FreeFlightGuidanceMode::AntiNormal => Some(back(normal())),
+            FreeFlightGuidanceMode::Manual
+            | FreeFlightGuidanceMode::Intercept
+            | FreeFlightGuidanceMode::MatchVelocity => None,
+        }
+    }
+
     /// The prepaid reaction mass (tonnes) still unflown at `now_ic_s` (`SF.R25`, doc 35d §2 #5).
     ///
     /// A flight with an arrival deadline (`+ship/undock <cluster|body>`) burns its prepaid
@@ -3420,8 +3450,9 @@ fn handle_crew_revived_or_connected(ctx: &mut Ctx<'_>, player: ObjId) {
         crate::port::voyage::narrate_hull(
             ctx,
             hull,
-            "[SPACE] Bridge link restored; the backup mind stands down; manual helm and tactical authority resumed.",
+            "[SPACE] Bridge link restored; the backup mind stands down; helm and tactical authority resumed.",
         );
+        super::guidance::tell_it_goes_on(ctx, hull);
     }
 }
 
@@ -7150,6 +7181,42 @@ pub(super) mod interdictor_tests {
         assert!(reloaded_seal(None, None).is_none());
     }
 
+    /// Q-53-15: each guidance mode that names a course gives a ship in free flight her nose.
+    #[test]
+    fn cl8b_a_course_points_the_nose_in_free_flight() {
+        use FreeFlightGuidanceMode as Mode;
+        let place = mush_core::CanonicalId::new("ceres").expect("cid");
+        for (guidance, nose) in [
+            (Mode::Prograde, Some([0, 18_000, 0])),
+            (Mode::Retrograde, Some([0, -18_000, 0])),
+            (Mode::RadialOut, Some([414_000_000, 0, 0])),
+            (Mode::RadialIn, Some([-414_000_000, 0, 0])),
+            (Mode::Normal, Some([0, 0, 7_452_000_000])),
+            (Mode::AntiNormal, Some([0, 0, -7_452_000_000])),
+            (Mode::Manual, None),
+            (Mode::Intercept, None),
+            (Mode::MatchVelocity, None),
+        ] {
+            let ff = SpaceFreeFlightRecord {
+                hull: ObjId(42),
+                origin_place: place.clone(),
+                target_place: place.clone(),
+                pos_km: [414_000_000, 0, 0],
+                vel_mps: [0, 18_000, 0],
+                thrust_mmps2: [0, 0, 0],
+                burn_remaining_ic_s: None,
+                guidance,
+                braking_flipped: false,
+                roll_deg: 0,
+                decoupled_at_ic_s: 0,
+                last_ic_s: 0,
+                cluster_arrival_ic_s: None,
+                prepaid_unflown_t: 0,
+            };
+            assert_eq!(ff.guided_nose(), nose, "{guidance:?}");
+        }
+    }
+
     #[test]
     fn high15_free_flight_does_not_integrate_unpaid_thrust_without_timed_burn() {
         let place = mush_core::CanonicalId::new("ceres").expect("cid");
@@ -7163,6 +7230,7 @@ pub(super) mod interdictor_tests {
             burn_remaining_ic_s: None,
             guidance: FreeFlightGuidanceMode::Manual,
             braking_flipped: false,
+            roll_deg: 0,
             decoupled_at_ic_s: 1_000,
             last_ic_s: 1_000,
             cluster_arrival_ic_s: None,
@@ -7542,6 +7610,7 @@ pub(super) mod interdictor_tests {
                     burn_remaining_ic_s: Some(300),
                     guidance: FreeFlightGuidanceMode::Intercept,
                     braking_flipped: false,
+                    roll_deg: 0,
                     decoupled_at_ic_s: 100,
                     last_ic_s: 100,
                     cluster_arrival_ic_s: Some(500),

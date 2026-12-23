@@ -1426,7 +1426,9 @@ fn build_tier1_space_panel_payloads(
         clamp: None,
         yaw_deg: cam_yaw_deg,
         pitch_deg: cam_pitch_deg,
-        roll_deg: 0,
+        roll_deg: book
+            .and_then(|book| book.free_flight_for_hull(hull))
+            .map_or(0, |flight| flight.roll_deg),
         speed_mps,
         prograde_bearing_deg: f64::from(cam_yaw_deg),
         prograde_pitch_deg: f64::from(cam_pitch_deg),
@@ -1978,31 +1980,7 @@ fn helm_heading(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Err(CmdError::msg("Pitch must be in -90..=90 degrees."));
     }
 
-    let (domain, generation, tick) = domain_stamp_for_hull(ctx.w, hull);
-    let vector = heading_order_vector(yaw_deg, pitch_deg);
-    let order = record_hull_standing_order(
-        ctx.w,
-        hull,
-        OrderChannel::Heading,
-        vector,
-        ctx.actor,
-        domain,
-        generation,
-        tick,
-    )?;
-
-    let mut bubble_cmd = None;
-    if let Some((ship_id, roll_deg)) = active_carrier_ship_and_roll(ctx.w, hull) {
-        let cmd = BubbleInputCommand::SetAttitude {
-            ship_id,
-            attitude_deg: (yaw_deg, pitch_deg, roll_deg),
-        };
-        let _ = apply_bubble_command(ctx.w, hull, cmd.clone());
-        bubble_cmd = Some(cmd);
-    }
-    let _ = super::tick::submit_bubble_input(ctx, hull, "heading", bubble_cmd);
-    super::guidance::pilot_takes_helm(ctx, hull, true);
-
+    let order = point_nose(ctx, hull, "heading", yaw_deg, pitch_deg)?;
     ctx.out.sys_to_actor(
         ctx.actor,
         "tacsim.space",
@@ -2014,6 +1992,47 @@ fn helm_heading(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     );
     push_space_panels(ctx, hull);
     Ok(())
+}
+
+/// Point `hull`'s nose by the pilot's hand. The newest order wins, so guidance ends: in an
+/// encounter with its line, and in free flight because a mode there gives her nose
+/// ([`ship_attitude`]).
+fn point_nose(
+    ctx: &mut Ctx<'_>,
+    hull: ObjId,
+    switch: &str,
+    yaw_deg: i32,
+    pitch_deg: i32,
+) -> Result<StandingOrder, CmdError> {
+    let (domain, generation, tick) = domain_stamp_for_hull(ctx.w, hull);
+    let order = record_hull_standing_order(
+        ctx.w,
+        hull,
+        OrderChannel::Heading,
+        heading_order_vector(yaw_deg, pitch_deg),
+        ctx.actor,
+        domain,
+        generation,
+        tick,
+    )?;
+    let mut bubble_cmd = None;
+    if let Some((ship_id, roll_deg)) = active_carrier_ship_and_roll(ctx.w, hull) {
+        let cmd = BubbleInputCommand::SetAttitude {
+            ship_id,
+            attitude_deg: (yaw_deg, pitch_deg, roll_deg),
+        };
+        let _ = apply_bubble_command(ctx.w, hull, cmd.clone());
+        bubble_cmd = Some(cmd);
+    } else if let Some(flight) = ctx
+        .w
+        .module_state_mut::<SpaceBubbleBook>()
+        .and_then(|book| book.free_flight_for_hull_mut(hull))
+    {
+        flight.guidance = FreeFlightGuidanceMode::Manual;
+    }
+    let _ = super::tick::submit_bubble_input(ctx, hull, switch, bubble_cmd);
+    super::guidance::pilot_takes_helm(ctx, hull, true);
+    Ok(order)
 }
 
 fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -2304,6 +2323,12 @@ fn helm_roll(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         };
         let _ = apply_bubble_command(ctx.w, hull, cmd.clone());
         bubble_cmd = Some(cmd);
+    } else if let Some(flight) = ctx
+        .w
+        .module_state_mut::<SpaceBubbleBook>()
+        .and_then(|book| book.free_flight_for_hull_mut(hull))
+    {
+        flight.roll_deg = roll_deg;
     }
     let _ = super::tick::submit_bubble_input(ctx, hull, "roll", bubble_cmd);
 
@@ -2336,7 +2361,7 @@ pub(super) fn guidance_gate(
             FreeFlightGuidanceMode::Intercept | FreeFlightGuidanceMode::MatchVelocity => {
                 ensure_hull_can_maneuver(w, hull)?;
                 ensure_encounter_burn(w, hull)?;
-                super::guidance::encounter_refusal(w, hull)
+                super::guidance::encounter_refusal(w, hull, mode)
                     .map_or(Ok(()), |line| Err(CmdError::msg(line)))
             }
             _ => Err(CmdError::msg(
@@ -2387,18 +2412,8 @@ fn helm_guidance(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ));
     }
 
-    let mut bubble_cmd = None;
-    if let Some((ship_id, _, pitch_deg)) = active_carrier_attitude(ctx.w, hull) {
-        let roll_deg = active_carrier_ship_and_roll(ctx.w, hull).map_or(0, |(_, r)| r);
-        let cmd = BubbleInputCommand::SetAttitude {
-            ship_id,
-            attitude_deg: (yaw_deg, pitch_deg, roll_deg),
-        };
-        let _ = apply_bubble_command(ctx.w, hull, cmd.clone());
-        bubble_cmd = Some(cmd);
-    }
-    let _ = super::tick::submit_bubble_input(ctx, hull, "guidance", bubble_cmd);
-    super::guidance::pilot_takes_helm(ctx, hull, true);
+    let (_, pitch_deg, _) = ship_attitude(ctx.w, hull);
+    point_nose(ctx, hull, "guidance", yaw_deg, pitch_deg)?;
 
     ctx.out.sys_to_actor(
         ctx.actor,
@@ -3362,6 +3377,7 @@ fn decouple_carrier_into_free_flight(
         burn_remaining_ic_s: None,
         guidance: FreeFlightGuidanceMode::Manual,
         braking_flipped: false,
+        roll_deg: 0,
         decoupled_at_ic_s: now.at,
         last_ic_s: now.at,
         cluster_arrival_ic_s: None,
@@ -3805,6 +3821,7 @@ pub(crate) fn promote_departed_hull_to_space_free_flight(
         burn_remaining_ic_s: None,
         guidance: FreeFlightGuidanceMode::Intercept,
         braking_flipped: false,
+        roll_deg: 0,
         decoupled_at_ic_s: plan.depart_ic,
         last_ic_s: plan.depart_ic,
         cluster_arrival_ic_s: Some(arrival_ic),
@@ -3996,6 +4013,7 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             burn_remaining_ic_s: None,
             guidance: FreeFlightGuidanceMode::Intercept,
             braking_flipped: false,
+            roll_deg: 0,
             decoupled_at_ic_s: now.at,
             last_ic_s: now.at,
             cluster_arrival_ic_s: Some(arrival_ic),
@@ -4162,6 +4180,7 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             burn_remaining_ic_s: None,
             guidance: FreeFlightGuidanceMode::Intercept,
             braking_flipped: false,
+            roll_deg: 0,
             decoupled_at_ic_s: now.at,
             last_ic_s: now.at,
             cluster_arrival_ic_s: Some(arrival_ic),
@@ -4625,21 +4644,32 @@ fn active_carrier_attitude(w: &World, hull: ObjId) -> Option<(String, i32, i32)>
     Some((ship_id.to_owned(), ship.attitude_deg.0, ship.attitude_deg.1))
 }
 
-/// How `hull` lies, `(yaw, pitch, roll)`: her attitude in an encounter, and out of one the nose
-/// that her standing `+helm/heading` gives her.
+/// How `hull` lies, `(yaw, pitch, roll)`: her attitude in an encounter. In free flight her
+/// guidance mode points her nose where it gives a course, and else her standing `+helm/heading`.
 fn ship_attitude(w: &World, hull: ObjId) -> (i32, i32, i32) {
     if let Some((_, yaw_deg, pitch_deg)) = active_carrier_attitude(w, hull)
         && let Some((_, roll_deg)) = active_carrier_ship_and_roll(w, hull)
     {
         return (yaw_deg, pitch_deg, roll_deg);
     }
-    if let Some(order) = mush_sim::tick::standing_order(w, hull, OrderChannel::Heading)
-        && let OrderValue::Vector { x, y, z } = *order.value()
+    let flight = w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|book| book.free_flight_for_hull(hull));
+    let heading = || match *mush_sim::tick::standing_order(w, hull, OrderChannel::Heading)?.value()
     {
-        let (yaw_deg, pitch_deg) = super::bubble::vector_to_bearing_pitch([x, y, z].map(i64::from));
-        return (yaw_deg.round() as i32, pitch_deg.round() as i32, 0);
-    }
-    (0, 0, 0)
+        OrderValue::Vector { x, y, z } => Some([x, y, z].map(i64::from)),
+        _ => None,
+    };
+    let nose = flight
+        .and_then(SpaceFreeFlightRecord::guided_nose)
+        .or_else(heading)
+        .unwrap_or([1, 0, 0]);
+    let (yaw_deg, pitch_deg) = super::bubble::vector_to_bearing_pitch(nose);
+    (
+        yaw_deg.round() as i32,
+        pitch_deg.round() as i32,
+        flight.map_or(0, |flight| flight.roll_deg),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -8621,6 +8651,7 @@ mod thrust_permille_tests {
                 burn_remaining_ic_s: None,
                 guidance: super::super::tick::FreeFlightGuidanceMode::Manual,
                 braking_flipped: false,
+                roll_deg: 0,
                 decoupled_at_ic_s: 0,
                 last_ic_s: 0,
                 cluster_arrival_ic_s: None,

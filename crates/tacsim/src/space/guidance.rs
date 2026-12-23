@@ -37,6 +37,8 @@ pub(crate) enum GuidanceEnd {
     LockLost,
     /// The next burn would go into the reserve she needs to make a port.
     Reserve,
+    /// To fly to her lock and stop beside it takes more than she has above that reserve.
+    OutOfReach,
     /// The pilot has steered her by an order of their own.
     Pilot,
     /// She is out of the fight.
@@ -48,6 +50,9 @@ impl GuidanceEnd {
         match self {
             Self::LockLost => "the lock is lost",
             Self::Reserve => "the return reserve is reached",
+            Self::OutOfReach => {
+                "she cannot fly to the lock, stop there and keep her return reserve"
+            }
             Self::Pilot => "the pilot has the helm",
             Self::Disabled => "the ship is disabled",
         }
@@ -112,22 +117,61 @@ pub(super) fn tell_bridge(ctx: &mut Ctx<'_>, hull: ObjId, line: &str) {
     }
 }
 
-/// Why an encounter takes no guidance order for `hull` now, or `None` when it does.
-pub(super) fn encounter_refusal(w: &World, hull: ObjId) -> Option<String> {
-    let active = w.module_state::<SpaceBubbleBook>()?.active_for_hull(hull)?;
-    let ship = own_ship(active, hull)?;
-    if held_lock(&active.bubble, ship).is_none() {
-        return Some(
-            "Guidance needs a locked contact that your sensors hold (`+tac/lock <contact>`)."
-                .to_owned(),
+/// Her crew have their link back while a guidance order waits: say that it steers her again.
+pub(super) fn tell_it_goes_on(ctx: &mut Ctx<'_>, hull: ObjId) {
+    let mode = ctx
+        .w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|book| book.active_for_hull(hull))
+        .map_or(FreeFlightGuidanceMode::Manual, |active| {
+            active.guidance_for(hull)
+        });
+    if !mode.is_manual() {
+        let line = format!(
+            "[HELM] Guidance `{}` goes on; `+helm/guidance manual` ends it.",
+            mode.token()
         );
+        tell_bridge(ctx, hull, &line);
     }
-    (spare_mps(ship) <= 0).then(|| {
+}
+
+/// Why an encounter does not take guidance `mode` for `hull` now, or `None` when it does.
+pub(super) fn encounter_refusal(
+    w: &World,
+    hull: ObjId,
+    mode: FreeFlightGuidanceMode,
+) -> Option<String> {
+    let active = w.module_state::<SpaceBubbleBook>()?.active_for_hull(hull)?;
+    refusal(active, hull, mode)
+}
+
+/// [`encounter_refusal`] in her encounter. It asks the steering itself, for the bubble's step of
+/// one second, so an order that would end at once is refused.
+fn refusal(
+    active: &ActiveInterdictionBubble,
+    hull: ObjId,
+    mode: FreeFlightGuidanceMode,
+) -> Option<String> {
+    let ship = own_ship(active, hull)?;
+    let kept = |why: &str| {
         format!(
-            "Remaining Δv ({} m/s) is at or below the {} m/s return reserve, and guidance keeps inside it.",
+            "{why}: Δv {} m/s, reserve {} m/s.",
             ship.delta_v_mps, ship.return_reserve_dv_mps
         )
-    })
+    };
+    match asked_burn(&active.bubble, ship, mode, 1_000).err()? {
+        GuidanceEnd::LockLost => Some(
+            "Guidance needs a locked contact that your sensors hold (`+tac/lock <contact>`)."
+                .to_owned(),
+        ),
+        GuidanceEnd::Reserve => Some(kept("Guidance keeps the return reserve, and it is reached")),
+        GuidanceEnd::OutOfReach => Some(kept(
+            "She cannot fly to the lock, stop there and keep her return reserve",
+        )),
+        why @ (GuidanceEnd::Pilot | GuidanceEnd::Disabled) => {
+            Some(format!("Guidance is not possible: {}.", why.why()))
+        }
+    }
 }
 
 /// **One step's burn of `hull`'s guidance order**, at the head of the step that flies it for
@@ -194,7 +238,7 @@ fn asked_burn(
         let offset_m = from_to(ship.pos_m, target.pos_m);
         let range_m = length(offset_m);
         if range_m > APPROACH_ARRIVED_M {
-            let carry = i128::from(carry_mmps(ship, target, offset_m)?);
+            let carry = i128::from(carry_mmps(ship, target, offset_m, range_m)?);
             want = [0, 1, 2].map(|axis| {
                 let part = i128::from(offset_m[axis]) * carry / i128::from(range_m);
                 want[axis].saturating_add(i64::try_from(part).unwrap_or(0))
@@ -229,21 +273,34 @@ fn asked_burn(
 
 /// The speed that an intercept may carry toward `target`, which lies `offset_m` from her, mm/s:
 /// what half of her drive takes off again in the distance left, as the collector drone's doctrine
-/// flies, and no more than she can gain and take off again inside her reserve.
+/// flies, and no more than she can gain and take off again inside her reserve, with her drift
+/// across the line to it taken off as well.
 fn carry_mmps(
     ship: &SpaceShipState,
     target: &SpaceShipState,
     offset_m: [i64; 3],
+    range_m: i64,
 ) -> Result<i64, GuidanceEnd> {
-    let left_m = length(offset_m).saturating_sub(APPROACH_ARRIVED_M);
+    let left_m = range_m.saturating_sub(APPROACH_ARRIVED_M);
     let closing_mmps =
         closing_cms(offset_m.map(i128::from), ship.vel_mmps, target.vel_mmps).saturating_mul(10);
-    let affordable_mmps = spare_mps(ship)
-        .saturating_mul(1_000)
+    let across = from_to(target.vel_mmps, ship.vel_mmps);
+    let across_mmps = length([0, 1, 2].map(|axis| {
+        let along = i128::from(offset_m[axis]) * i128::from(closing_mmps) / i128::from(range_m);
+        across[axis].saturating_sub(i64::try_from(along).unwrap_or(0))
+    }));
+    let spare_mmps = spare_mps(ship).saturating_mul(1_000);
+    let least_mmps = GUIDANCE_DRIFT_MPS * 1_000;
+    let affordable_mmps = spare_mmps
+        .saturating_sub(across_mmps)
         .saturating_add(closing_mmps)
         / 2;
-    if affordable_mmps <= GUIDANCE_DRIFT_MPS * 1_000 {
-        return Err(GuidanceEnd::Reserve);
+    if affordable_mmps <= least_mmps {
+        return Err(if spare_mmps <= 2 * least_mmps {
+            GuidanceEnd::Reserve
+        } else {
+            GuidanceEnd::OutOfReach
+        });
     }
     let stops_in_time = isqrt_i128(i128::from(left_m) * 1_000 * i128::from(drive_mmps2(ship)));
     Ok(i64::try_from(stops_in_time)
@@ -388,6 +445,54 @@ mod tests {
                 "{range} m"
             );
             assert!(last.is_none() || spare_mps < SPARE_MPS, "{last:?}");
+        }
+    }
+
+    /// A ship that flies across the line to her lock pays for that as well: when the order ends for
+    /// want of Δv she no longer flies at the lock.
+    #[test]
+    fn intercept_keeps_enough_to_brake_when_she_drifts_across() {
+        for (drive_mmps2, spare_mps, across_mps) in [(2_000, 260, 200), (6_450, 500, 300)] {
+            let mut active = under(
+                FreeFlightGuidanceMode::Intercept,
+                [21_000, 0, 0],
+                [0, across_mps * 1_000, 0],
+                spare_mps,
+            );
+            let ship = active.bubble.ships.get_mut(OWN).expect("the Dray");
+            ship.max_accel_mmps2 = drive_mmps2;
+            active.tape = super::super::bubble::BubbleInputTape::new(&active.bubble);
+            let ended = (0..3_600).any(|_| second(&mut active).is_some());
+            let (range, drift) = against(&active);
+            assert!(
+                drift <= 10_000,
+                "{drift} mm/s at {range} m, ended {ended}, for {spare_mps}"
+            );
+        }
+    }
+
+    /// The gate is shut when the order would end at its first step, with the reason: when the lock
+    /// opens too fast, and after an end by the reserve.
+    #[test]
+    fn an_order_that_would_end_at_once_is_refused() {
+        use FreeFlightGuidanceMode::{Intercept, MatchVelocity};
+        let opening = |spare_mps| under(Intercept, [12_000, 0, 0], [100_000, 0, 0], spare_mps);
+        let mut active = opening(100);
+        let told = refusal(&active, HULL, Intercept).expect("she cannot catch it");
+        assert!(told.contains("cannot fly to the lock"), "{told}");
+        assert_eq!(refusal(&active, HULL, MatchVelocity), None);
+        let line = second(&mut active).expect("it ends");
+        assert!(line.contains("cannot fly to the lock"), "{line}");
+        assert_eq!(refusal(&opening(200), HULL, Intercept), None);
+
+        for mode in [Intercept, MatchVelocity] {
+            let mut active = under(mode, [12_000, 0, 0], [0, 0, 0], 60);
+            active.bubble.ships.get_mut(OWN).expect("hers").vel_mmps = [90_000, 0, 0];
+            assert_eq!(refusal(&active, HULL, mode), None);
+            let line = (0..60).find_map(|_| second(&mut active)).expect("an end");
+            assert!(line.contains("the return reserve is reached"), "{line}");
+            let told = refusal(&active, HULL, mode).expect("the gate is shut");
+            assert!(told.contains("return reserve"), "{told}");
         }
     }
 
