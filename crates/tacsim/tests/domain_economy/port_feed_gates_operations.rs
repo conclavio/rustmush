@@ -10,10 +10,13 @@ use std::collections::BTreeMap;
 use mush_core::{Audience, GOD, ObjId};
 use mush_proto::OutputEvent;
 use serde_json::{Value, json};
+use tacsim::surface::RigRecord;
+use tacsim::surface::excursion::{ActKind, ClaimCursor, Queued, QueuedLaunch};
 
 use crate::driving_rig::{
-    Rig, act_go, at_counter, cid, finish, land_composed, launched, lease_one, on_pad_as, pilot,
-    prospector, reboot_editing, run, station_room, stocked, store, teleport, to_cell,
+    Rig, act_go, at_counter, cid, finish, land_composed, launched, lease_one, map_frame, on_pad_as,
+    pilot, prospector, put_record, reboot_editing, run, station_room, stocked, store, teleport,
+    to_cell,
 };
 use crate::operations_gates::{Seen, offered, offers, pull, refusal};
 
@@ -374,6 +377,60 @@ fn a_license_and_a_rig_are_told_to_their_own() {
         if *who != digger {
             assert_eq!(numbers.get("rigs").copied().unwrap_or(0), before, "{who}");
         }
+    }
+}
+
+/// **A launch that waits for its mind's claim is in the rig's queue, and empties no hopper.** The feed,
+/// `+tv` and the map say that the rig unloads next only when it does.
+#[test]
+fn a_launch_that_waits_is_no_unload() {
+    let mut rig = stocked();
+    let (digger, row, tvs) = on_pad_as(&mut rig, "Digger", 302, "Salt Moth", 1);
+    let (now, tv) = (rig.tw.world().world_ic_now().at, tvs[0]);
+    let queue = |kind: ActKind, launch: Option<QueuedLaunch>| {
+        let mut record = RigRecord::fresh_unread(tv);
+        record.ordinal = 1;
+        record.claim = launch.as_ref().map(|launch| {
+            Box::new(ClaimCursor::Opening {
+                operator: digger,
+                licence: 7,
+                org: None,
+                launch_ic: launch.launch_ic,
+                tries: 0,
+            })
+        });
+        record.queued = Some(Queued {
+            kind,
+            operator: digger,
+            hull: ObjId(row.hull),
+            slot: 1,
+            site: cid("ahuna_port"),
+            after: 1,
+            at_ic: now,
+            excursion: None,
+            launch: launch.map(Box::new),
+        });
+        assert_eq!(record.check(), Ok(()));
+        record
+    };
+    let launch = QueuedLaunch {
+        launch_ic: now,
+        mind: "filed:7".into(),
+        org: None,
+        licence_state: tacsim::minds::licence_state::SealLicenceState::Active,
+    };
+    let line = tacsim::port::tv::QUEUED_LINE.trim();
+    for (record, unloads) in [
+        (queue(ActKind::Unload, None), true),
+        (queue(ActKind::Launch, Some(launch)), false),
+    ] {
+        put_record(&mut rig, record);
+        let frame = pull(&mut rig.tw, digger, json!({}));
+        assert_eq!(first(&frame, "/rigs/rows")["queued_unload"], unloads);
+        assert_eq!(run(&mut rig.tw, digger, "+tv").contains(line), unloads);
+        let map = map_frame(&mut rig, digger, json!({ "view": "drive", "rig": 1 }));
+        let queued = &map["site"]["rigs"][0]["queued"];
+        assert_eq!(*queued, json!(unloads.then_some(line)));
     }
 }
 

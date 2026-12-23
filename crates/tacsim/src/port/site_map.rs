@@ -2610,7 +2610,7 @@ fn rig_row(
     // Doc 20 cut SM.8's queue (its lead note): a rig in the bay with an unload queued says
     // so, in `+tv` status's own words, from the record — never "idle".
     let queued = record
-        .and_then(|record| record.queued.as_ref())
+        .filter(|record| record.unloads_next())
         .map(|_| tv::QUEUED_LINE.trim());
     // Doc 20 cut SM.11 (lead ruling 10): the viewer's own plan as `PlanView` shows it — step
     // words, the step, the deadline and the end's word, never a class or a tonnage.

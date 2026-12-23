@@ -215,7 +215,7 @@ fn build_status_json(
         "charge_pct": charge,
         "hopper_kg": hopper.map(|(kg, _)| kg),
         "hopper_capacity_kg": hopper.map(|(_, capacity)| capacity),
-        "queued_unload": record.map(|record| record.is_some_and(|rig| rig.queued.is_some())),
+        "queued_unload": record.map(|record| record.is_some_and(RigRecord::unloads_next)),
         "posture": lease.map(|lease| crate::posture::record::of(w, lease.tv).as_str()),
     })
 }

@@ -3449,7 +3449,7 @@ fn rig_state(
     if record
         .as_ref()
         .and_then(|found| found.as_ref())
-        .is_some_and(|record| record.queued.is_some())
+        .is_some_and(crate::surface::excursion::RigRecord::unloads_next)
     {
         acts.push(QUEUED_LINE.to_owned());
     }
