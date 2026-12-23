@@ -281,15 +281,12 @@ fn gc5_a_lease_rig_out_28_days_is_written_off_and_handed_back_when_loaded() {
         done,
         "written off: IC now {} (left {left}, bar {bar}), leases {:?}, units {:?}",
         rig.tw.world().world_ic_now().at,
-        store(&rig.tw)
-            .tv_leases_on(escort)
-            .cloned()
-            .collect::<Vec<_>>(),
+        store(&rig.tw).tv_lease_last_on(escort),
         units
     );
     let ended = store(&rig.tw)
-        .tv_leases_on(escort)
-        .find(|record| record.lease == lease.lease)
+        .tv_lease_last_on(escort)
+        .filter(|record| record.lease == lease.lease)
         .cloned()
         .expect("the record");
     assert_eq!(ended.status, TvLeaseStatus::Returned);

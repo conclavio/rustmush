@@ -665,7 +665,7 @@ fn leases(w: &World, actor: ObjId, hull: ObjId) -> bool {
         l.pilot == actor && l.status == crate::port::tv::TvLeaseStatus::Active
     };
     w.module_state::<TacsimStore>()
-        .is_some_and(|s| s.tv_leases_on(hull).any(active))
+        .is_some_and(|s| s.tv_lease_on(hull).is_some_and(active))
         || (crate::port::yard::is_yard_rig(w, hull)
             && crate::port::yard::rig_lease(w, hull).is_some_and(|l| active(&l)))
 }

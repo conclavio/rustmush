@@ -407,7 +407,7 @@ pub struct TacsimStore {
     /// lease's record ([`crate::port::tv::TvLease`]), keyed by the lease contract.
     /// Persisted on the enrolment pattern: one whole-document post-image per lease
     /// through [`put_tv_lease`]; an unreadable one bars only its own lease.
-    pub(crate) tv_leases: BTreeMap<u64, crate::port::tv::TvLeaseState>,
+    pub(crate) tv_leases: crate::port::lease_table::LeaseTable,
     /// **Doc 36 cut GC.8** — `tacsim:baywork:{hull}`: each hull's bay record
     /// ([`crate::port::bay_work::BayHull`]): its berth and its open or last repair order.
     /// Persisted through [`put_bay_hull`]; an unreadable one holds its hull.
@@ -992,7 +992,7 @@ impl TacsimStore {
     /// `None` when no key claims the lease.
     #[must_use]
     pub fn tv_lease(&self, lease: u64) -> Option<&crate::port::tv::TvLeaseState> {
-        self.tv_leases.get(&lease)
+        self.tv_leases.get(lease)
     }
 
     /// **Every readable rig lease record of `pilot`** (doc 20 cut SM.3a), in lease
@@ -1009,26 +1009,16 @@ impl TacsimStore {
             })
     }
 
-    /// **Every readable rig lease record on `tv`** (doc 32 cut CF.6c), in lease order, any
-    /// status.
-    pub fn tv_leases_on(&self, tv: ObjId) -> impl Iterator<Item = &crate::port::tv::TvLease> {
-        self.tv_leases
-            .values()
-            .filter_map(move |state| match state {
-                crate::port::tv::TvLeaseState::Present(record) if record.tv == tv => Some(record),
-                crate::port::tv::TvLeaseState::Present(_)
-                | crate::port::tv::TvLeaseState::Unreadable { .. } => None,
-            })
+    /// **The newest readable rig lease record on `tv`** (doc 32 cut CF.6c), any status.
+    #[must_use]
+    pub fn tv_lease_last_on(&self, tv: ObjId) -> Option<&crate::port::tv::TvLease> {
+        self.tv_leases.last_on(tv)
     }
 
     /// **Every live rig lease record** (doc 36a lane 3, P1-6), in lease order: what a boarding
     /// reads to find the rig whose lessee delegated its crewing to the actor.
     pub fn tv_leases_live(&self) -> impl Iterator<Item = &crate::port::tv::TvLease> {
-        self.tv_leases.values().filter_map(|state| match state {
-            crate::port::tv::TvLeaseState::Present(record) if record.live() => Some(record),
-            crate::port::tv::TvLeaseState::Present(_)
-            | crate::port::tv::TvLeaseState::Unreadable { .. } => None,
-        })
+        self.tv_leases.live()
     }
 
     /// **The live rig lease record on `tv`** (doc 20 cut SM.3a; reviewer F2): the
@@ -1036,13 +1026,7 @@ impl TacsimStore {
     /// Forfeit). At most one by construction: a take refuses a rig with one.
     #[must_use]
     pub fn tv_lease_on(&self, tv: ObjId) -> Option<&crate::port::tv::TvLease> {
-        self.tv_leases.values().find_map(|state| match state {
-            crate::port::tv::TvLeaseState::Present(record) if record.tv == tv && record.live() => {
-                Some(record)
-            }
-            crate::port::tv::TvLeaseState::Present(_)
-            | crate::port::tv::TvLeaseState::Unreadable { .. } => None,
-        })
+        self.tv_leases.live_on(tv)
     }
 
     /// **Whether an unreadable rig lease record names `who`** (doc 20 cut SM.3a)
@@ -5222,6 +5206,10 @@ mod tests {
             store.tv_lease(7),
             Some(crate::port::tv::TvLeaseState::Present(_))
         ));
-        assert_eq!(store.tv_leases.len(), 1, "no projection is a lease record");
+        assert_eq!(
+            store.tv_leases.values().count(),
+            1,
+            "no projection is a lease record"
+        );
     }
 }

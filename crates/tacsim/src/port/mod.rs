@@ -184,6 +184,8 @@ pub mod jobs;
 pub mod law;
 // Doc 50 unit LW.3: the receipt of a private sale, and the party who reports it.
 pub mod law_report;
+/// Doc 53c §3.2: the table of the rig leases, by the rig each is on.
+pub(crate) mod lease_table;
 pub mod licence;
 pub mod locker;
 pub mod map;
