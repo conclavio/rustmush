@@ -215,7 +215,7 @@ namespace TacSim.Tests
             Assert.IsFalse(prunedDoc["entries"].ContainsKey(dupId));
         }
 
-        private static JsonNode Shipped() => 
+        private static JsonNode Shipped() =>
             TacSimContentWizardGoldenTests.Read("content", "sky", "outer_bodies.json");
 
         [Test]
@@ -276,6 +276,24 @@ namespace TacSim.Tests
             Assert.AreEqual(0, healed.AfterReadiness.AutoFixableCount);
             TacSimOuterBodiesModel.HealOuterBodiesPack(partial, out var second);
             Assert.AreEqual(0, second.TotalChanges);
+        }
+
+        [Test]
+        public void AnalyzeReadiness_FindsTheFaultsOfAnEmptyAndAPartialPack()
+        {
+            var emptyDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.sky.outer_bodies"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {}
+            }");
+            var beforeEmpty = TacSimOuterBodiesModel.AnalyzeOuterBodiesReadiness(emptyDoc);
+            Assert.AreEqual(1, beforeEmpty.TotalErrorCount);
+            Assert.IsFalse(beforeEmpty.ReadyForRelease);
+
+            // This one has no frontier cluster, carbon ore, strategic ore, M type or epoch_ic.
+            var partialDoc = JsonNode.Parse(OuterBodiesJson);
+            var partialBefore = TacSimOuterBodiesModel.AnalyzeOuterBodiesReadiness(partialDoc);
+            Assert.Less(partialBefore.ReadinessScore, 100);
+            Assert.Greater(partialBefore.CoverageGapCount, 0);
         }
     }
 }

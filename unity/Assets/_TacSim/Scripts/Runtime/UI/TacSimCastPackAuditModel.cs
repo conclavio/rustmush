@@ -302,29 +302,10 @@ namespace TacSim.UI
             public readonly List<StudioCastTokenConsumerRow> TopConsumers = new List<StudioCastTokenConsumerRow>();
             public int OpsReadinessScore = 100;
             public string OpsReadinessGrade = "A";
-            public bool NeedsHealing;
-        }
-
-        public sealed class StudioCastPackHealResult
-        {
-            public bool Healed;
-            public int CommandsFixed;
-            public int FallbacksAdded;
-            public int OrphanPoolsBound;
-            public int DanglingTagsPruned;
-            public int TokenBudgetsScaled;
-            public int ScoreBefore = 100;
-            public int ScoreAfter = 100;
         }
 
         private static long DefaultTokensForTier(string tier) =>
             tier == "major" ? 1600L : tier == "extra" ? 400L : 800L;
-
-        private static long FloorTokensForTier(string tier) =>
-            tier == "major" ? 800L : tier == "extra" ? 200L : 400L;
-
-        private static int TierRank(string tier) =>
-            tier == "major" ? 0 : tier == "minor" ? 1 : 2;
 
         public static StudioCastTokenAndLoreBudgetReport AnalyzeTokenAndLoreBudget(
             JsonNode doc,
@@ -430,182 +411,11 @@ namespace TacSim.UI
 
             rep.OpsReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
             rep.OpsReadinessGrade = rep.OpsReadinessScore >= 90 ? "A" : rep.OpsReadinessScore >= 75 ? "B" : rep.OpsReadinessScore >= 60 ? "C" : rep.OpsReadinessScore >= 40 ? "D" : "F";
-            rep.NeedsHealing =
-                rep.IsOverBudget ||
-                rep.MissingFallbackNpcIds.Count > 0 ||
-                (rep.OrphanPoolTags.Count > 0 && npcs.Count > 0) ||
-                rep.DanglingTagCount > 0 ||
-                rep.DriftedCommandCount > 0 ||
-                rep.OverCapCommandNpcIds.Count > 0;
             return rep;
         }
 
-        public static JsonNode HealPackHygieneAndBudget(
-            JsonNode doc,
-            ContentStudioCatalog catalog,
-            out StudioCastPackHealResult result,
-            long dailyTokenCap = DefaultDailyTokenCap)
-        {
-            var before = AnalyzeTokenAndLoreBudget(doc, catalog, dailyTokenCap);
-            result = new StudioCastPackHealResult
-            {
-                ScoreBefore = before.OpsReadinessScore,
-                ScoreAfter = before.OpsReadinessScore,
-            };
-            if (!before.NeedsHealing || doc == null || !doc.IsObject) return doc;
-
-            var npcs = TacSimContentStudioModel.ExtractNpcModels(doc);
-            var pools = TacSimContentStudioModel.ExtractLorePools(doc);
-            var knownLoreTags = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < pools.Count; i++)
-            {
-                string tag = (pools[i].Tag ?? string.Empty).Trim();
-                if (!string.IsNullOrEmpty(tag)) knownLoreTags.Add(tag);
-            }
-            if (catalog != null && catalog.LorePools != null)
-            {
-                for (int i = 0; i < catalog.LorePools.Count; i++)
-                {
-                    string tag = (catalog.LorePools[i].Tag ?? string.Empty).Trim();
-                    if (!string.IsNullOrEmpty(tag)) knownLoreTags.Add(tag);
-                }
-            }
-
-            npcs.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
-            var dirtyIds = new HashSet<string>(StringComparer.Ordinal);
-
-            for (int i = 0; i < npcs.Count; i++)
-            {
-                var npc = npcs[i];
-                if (npc.CommandRefs.Count > MaxProfileCommandRefs)
-                {
-                    npc.CommandRefs.RemoveRange(MaxProfileCommandRefs, npc.CommandRefs.Count - MaxProfileCommandRefs);
-                    result.CommandsFixed++;
-                    dirtyIds.Add(npc.EntryId);
-                }
-                var missingCmds = MissingCommandsFor(npc);
-                int slots = Math.Max(0, MaxProfileCommandRefs - npc.CommandRefs.Count);
-                if (missingCmds.Count > 0 && slots > 0)
-                {
-                    int addCount = Math.Min(missingCmds.Count, slots);
-                    for (int m = 0; m < addCount; m++) npc.CommandRefs.Add(missingCmds[m]);
-                    result.CommandsFixed += addCount;
-                    dirtyIds.Add(npc.EntryId);
-                }
-
-                if (npc.Fallback.Count == 0)
-                {
-                    string label = string.IsNullOrWhiteSpace(npc.Name) ? npc.EntryId : npc.Name.Trim();
-                    npc.Fallback.Add($"{label} checks the manifest and gives a measured nod.");
-                    result.FallbacksAdded++;
-                    dirtyIds.Add(npc.EntryId);
-                }
-
-                if (knownLoreTags.Count > 0 && npc.Tags.Count > 0)
-                {
-                    var nextTags = new List<string>();
-                    var seenPruned = new HashSet<string>(StringComparer.Ordinal);
-                    bool changedTags = false;
-                    for (int t = 0; t < npc.Tags.Count; t++)
-                    {
-                        string tag = (npc.Tags[t] ?? string.Empty).Trim();
-                        if (string.IsNullOrEmpty(tag)) continue;
-                        if (!knownLoreTags.Contains(tag))
-                        {
-                            changedTags = true;
-                            if (seenPruned.Add(tag)) result.DanglingTagsPruned++;
-                        }
-                        else if (!nextTags.Contains(tag))
-                        {
-                            nextTags.Add(tag);
-                        }
-                    }
-                    if (changedTags)
-                    {
-                        npc.Tags.Clear();
-                        npc.Tags.AddRange(nextTags);
-                        dirtyIds.Add(npc.EntryId);
-                    }
-                }
-            }
-
-            if (before.OrphanPoolTags.Count > 0 && npcs.Count > 0)
-            {
-                var hostPool = new List<StudioNpcModel>();
-                for (int i = 0; i < npcs.Count; i++)
-                    if (npcs[i].Enabled) hostPool.Add(npcs[i]);
-                if (hostPool.Count == 0) hostPool.AddRange(npcs);
-                hostPool.Sort((a, b) =>
-                {
-                    int c = TierRank(a.Tier).CompareTo(TierRank(b.Tier));
-                    return c != 0 ? c : string.CompareOrdinal(a.EntryId, b.EntryId);
-                });
-                var primaryHost = hostPool[0];
-                for (int oi = 0; oi < before.OrphanPoolTags.Count; oi++)
-                {
-                    string tag = before.OrphanPoolTags[oi];
-                    if (!primaryHost.Tags.Contains(tag))
-                    {
-                        primaryHost.Tags.Add(tag);
-                        result.OrphanPoolsBound++;
-                        dirtyIds.Add(primaryHost.EntryId);
-                    }
-                }
-            }
-
-            var enabledNpcs = new List<StudioNpcModel>();
-            long curTotal = 0L;
-            long reducibleTotal = 0L;
-            for (int i = 0; i < npcs.Count; i++)
-            {
-                if (!npcs[i].Enabled) continue;
-                enabledNpcs.Add(npcs[i]);
-                long tok = npcs[i].DailyTokens.HasValue ? npcs[i].DailyTokens.Value : DefaultTokensForTier(npcs[i].Tier);
-                curTotal += tok;
-                reducibleTotal += Math.Max(0L, tok - FloorTokensForTier(npcs[i].Tier));
-            }
-            if (curTotal > before.DailyTokenCap && reducibleTotal > 0L)
-            {
-                long excess = curTotal - before.DailyTokenCap;
-                double cutRatio = Math.Min(1.0, excess / (double)reducibleTotal);
-                for (int i = 0; i < enabledNpcs.Count; i++)
-                {
-                    var npc = enabledNpcs[i];
-                    long cur = npc.DailyTokens.HasValue ? npc.DailyTokens.Value : DefaultTokensForTier(npc.Tier);
-                    long floor = FloorTokensForTier(npc.Tier);
-                    if (cur <= floor) continue;
-                    double rawTarget = cur - (cur - floor) * cutRatio;
-                    long nextTok = Math.Max(floor, (long)Math.Floor((rawTarget + 1e-9) / 50.0) * 50L);
-                    if (nextTok != cur)
-                    {
-                        npc.DailyTokens = nextTok;
-                        result.TokenBudgetsScaled++;
-                        dirtyIds.Add(npc.EntryId);
-                    }
-                }
-            }
-
-            var current = doc.Clone();
-            for (int i = 0; i < npcs.Count; i++)
-            {
-                if (dirtyIds.Contains(npcs[i].EntryId))
-                    current = TacSimContentStudioModel.ApplyNpcModelToDoc(current, npcs[i]);
-            }
-
-            result.Healed =
-                result.CommandsFixed > 0 ||
-                result.FallbacksAdded > 0 ||
-                result.OrphanPoolsBound > 0 ||
-                result.DanglingTagsPruned > 0 ||
-                result.TokenBudgetsScaled > 0;
-            if (!result.Healed) return doc;
-            var after = AnalyzeTokenAndLoreBudget(current, catalog, before.DailyTokenCap);
-            result.ScoreAfter = after.OpsReadinessScore;
-            return current;
-        }
-
         // -------------------------------------------------------------------
-        // Unified Cast & NPC Pack Release Gate Scorecard & 1-Click 5-Stage Healer
+        // Cast pack advice: placement, profiles, lore and token budget in one report
         // (Content Studio PR 221 — Engine #103)
         // -------------------------------------------------------------------
 
@@ -626,7 +436,6 @@ namespace TacSim.UI
             public string Code = string.Empty;
             public string Pillar = string.Empty;
             public string EntryId = string.Empty;
-            public bool AutoFixable;
             public string Message = string.Empty;
         }
 
@@ -640,32 +449,12 @@ namespace TacSim.UI
             public bool ReadyForRelease = true;
             public int ErrorCount;
             public int WarningCount;
-            public int AutoFixableCount;
             public StudioCastPackAuditReport Audit = new StudioCastPackAuditReport();
             public StudioCastTokenAndLoreBudgetReport Budget = new StudioCastTokenAndLoreBudgetReport();
             public readonly List<StudioCastReleaseGatePillar> Pillars = new List<StudioCastReleaseGatePillar>();
             public readonly List<StudioCastReleaseGateFinding> Findings = new List<StudioCastReleaseGateFinding>();
             public string NextPriorityAction = string.Empty;
         }
-
-        public sealed class StudioCastPackFullHealResult
-        {
-            public JsonNode Doc;
-            public bool Changed;
-            public int PlacementRepaired;
-            public int ProfilesEnriched;
-            public int LorePoolsSeeded;
-            public int HygieneActions;
-            public int TotalActions;
-            public StudioCastReleaseGateReport BeforeReadiness;
-            public StudioCastReleaseGateReport AfterReadiness;
-            public string Summary = string.Empty;
-        }
-
-        private static readonly string[] CastAnchorRoomHints =
-        {
-            "concourse", "slack", "bar", "gallery", "arrivals", "exchange", "plaza", "commons",
-        };
 
         private static int PillarRank(string id)
         {
@@ -688,36 +477,6 @@ namespace TacSim.UI
             return "F";
         }
 
-        private static string HumanizeCastSlug(string rawId)
-        {
-            string stripped = rawId != null && rawId.StartsWith("npc.", StringComparison.Ordinal)
-                ? rawId.Substring(4)
-                : (rawId ?? string.Empty);
-            var rawParts = stripped.Split(new[] { '_', '-', '.' }, StringSplitOptions.RemoveEmptyEntries);
-            var parts = new List<string>();
-            for (int i = 0; i < rawParts.Length; i++)
-            {
-                string p = rawParts[i].Trim();
-                if (p.Length == 0) continue;
-                parts.Add(char.ToUpperInvariant(p[0]) + (p.Length > 1 ? p.Substring(1) : string.Empty));
-            }
-            return parts.Count > 0 ? string.Join(" ", parts) : "Station Resident";
-        }
-
-        private static string PickBestCastAnchorRoom(List<string> rooms)
-        {
-            if (rooms == null || rooms.Count == 0) return "room.c04_concourse";
-            for (int h = 0; h < CastAnchorRoomHints.Length; h++)
-            {
-                string hint = CastAnchorRoomHints[h];
-                for (int r = 0; r < rooms.Count; r++)
-                {
-                    if (rooms[r].ToLowerInvariant().Contains(hint)) return rooms[r];
-                }
-            }
-            return rooms[0];
-        }
-
         public static StudioCastReleaseGateReport AnalyzeReleaseGate(
             JsonNode doc,
             ContentStudioCatalog catalog = null,
@@ -731,19 +490,6 @@ namespace TacSim.UI
             var audit = Audit(doc, catalog);
             var budget = AnalyzeTokenAndLoreBudget(doc, catalog, dailyTokenCap);
 
-            bool hasAnyCatalogRoom = false;
-            if (catalog != null && catalog.Stations != null)
-            {
-                for (int i = 0; i < catalog.Stations.Count; i++)
-                {
-                    if (catalog.Stations[i] != null && catalog.Stations[i].Rooms.Count > 0)
-                    {
-                        hasAnyCatalogRoom = true;
-                        break;
-                    }
-                }
-            }
-
             var findings = new List<StudioCastReleaseGateFinding>();
 
             if (npcs.Count == 0)
@@ -754,7 +500,6 @@ namespace TacSim.UI
                     Code = "EMPTY_CAST_PACK",
                     Pillar = "placement_schema",
                     EntryId = "pack",
-                    AutoFixable = false,
                     Message = "Cast pack contains no NPC entries.",
                 });
             }
@@ -772,7 +517,6 @@ namespace TacSim.UI
                         Code = "BLANK_NPC_NAME",
                         Pillar = "placement_schema",
                         EntryId = npc.EntryId,
-                        AutoFixable = true,
                         Message = $"Cast entry '{npc.EntryId}' has a blank display name.",
                     });
                 }
@@ -792,7 +536,6 @@ namespace TacSim.UI
                         Code = "BLANK_LORE_TAG",
                         Pillar = "placement_schema",
                         EntryId = pool.EntryId,
-                        AutoFixable = true,
                         Message = $"Lore pool '{pool.EntryId}' has a blank tag.",
                     });
                 }
@@ -805,7 +548,6 @@ namespace TacSim.UI
                         Code = "EMPTY_LORE_POOL",
                         Pillar = "lore_interfaces",
                         EntryId = pool.EntryId,
-                        AutoFixable = true,
                         Message = $"Lore pool '#{displayTag}' has zero authored facts.",
                     });
                 }
@@ -823,7 +565,6 @@ namespace TacSim.UI
                         Code = "THIN_NPC_PERSONA",
                         Pillar = "profile_dialogue",
                         EntryId = npc.EntryId,
-                        AutoFixable = true,
                         Message = $"{label} has a missing or overly brief persona (< 12 chars).",
                     });
                 }
@@ -835,7 +576,6 @@ namespace TacSim.UI
                         Code = "MISSING_SPEECH_STYLE",
                         Pillar = "profile_dialogue",
                         EntryId = npc.EntryId,
-                        AutoFixable = true,
                         Message = $"{label} has no speech_style guidance.",
                     });
                 }
@@ -855,7 +595,6 @@ namespace TacSim.UI
                             Code = f.Code,
                             Pillar = "placement_schema",
                             EntryId = f.EntryId,
-                            AutoFixable = hasAnyCatalogRoom,
                             Message = npc != null
                                 ? $"{npcLabel} references unknown station '{npc.RoomPack}'."
                                 : f.Message,
@@ -868,7 +607,6 @@ namespace TacSim.UI
                             Code = f.Code,
                             Pillar = "placement_schema",
                             EntryId = f.EntryId,
-                            AutoFixable = hasAnyCatalogRoom,
                             Message = npc != null
                                 ? $"{npcLabel} references missing room '{npc.Room}' on {npc.RoomPack}."
                                 : f.Message,
@@ -882,7 +620,6 @@ namespace TacSim.UI
                             Code = f.Code,
                             Pillar = "placement_schema",
                             EntryId = f.EntryId,
-                            AutoFixable = false,
                             Message = f.Message,
                         });
                         break;
@@ -893,7 +630,6 @@ namespace TacSim.UI
                             Code = f.Code,
                             Pillar = "profile_dialogue",
                             EntryId = f.EntryId,
-                            AutoFixable = true,
                             Message = $"{npcLabel} has no offline fallback lines.",
                         });
                         break;
@@ -904,7 +640,6 @@ namespace TacSim.UI
                             Code = f.Code,
                             Pillar = "profile_dialogue",
                             EntryId = f.EntryId,
-                            AutoFixable = true,
                             Message = f.Message,
                         });
                         break;
@@ -916,7 +651,6 @@ namespace TacSim.UI
                             Code = f.Code,
                             Pillar = "lore_interfaces",
                             EntryId = f.EntryId,
-                            AutoFixable = true,
                             Message = f.Message,
                         });
                         break;
@@ -929,7 +663,6 @@ namespace TacSim.UI
                             Code = f.Code,
                             Pillar = "lore_interfaces",
                             EntryId = f.EntryId,
-                            AutoFixable = npc != null && npc.CommandRefs.Count < MaxProfileCommandRefs,
                             Message = missingCmds.Count > 0
                                 ? $"{npcLabel} missing command ref(s): {string.Join(", ", missingCmds)}."
                                 : f.Message,
@@ -946,7 +679,6 @@ namespace TacSim.UI
                             Code = f.Code,
                             Pillar = "lore_interfaces",
                             EntryId = f.EntryId,
-                            AutoFixable = npcs.Count > 0,
                             Message = $"Lore pool '#{tag}' has zero subscribed cast members.",
                         });
                         break;
@@ -954,13 +686,6 @@ namespace TacSim.UI
                 }
             }
 
-            long reducibleTotal = 0L;
-            for (int i = 0; i < npcs.Count; i++)
-            {
-                if (!npcs[i].Enabled) continue;
-                long cur = npcs[i].DailyTokens.HasValue ? npcs[i].DailyTokens.Value : DefaultTokensForTier(npcs[i].Tier);
-                reducibleTotal += Math.Max(0L, cur - FloorTokensForTier(npcs[i].Tier));
-            }
             if (budget.IsOverBudget)
             {
                 findings.Add(new StudioCastReleaseGateFinding
@@ -969,7 +694,6 @@ namespace TacSim.UI
                     Code = "OVER_DAILY_TOKEN_BUDGET",
                     Pillar = "token_ops",
                     EntryId = "pack",
-                    AutoFixable = reducibleTotal > 0L,
                     Message = $"Daily token budget ({budget.TotalDailyTokens}/{budget.DailyTokenCap}) exceeds cap by {budget.OverBudgetTokens} tokens.",
                 });
             }
@@ -988,13 +712,12 @@ namespace TacSim.UI
             });
 
             int c1e = 0, c1w = 0, c2e = 0, c2w = 0, c3e = 0, c3w = 0, c4e = 0, c4w = 0;
-            int totalErrors = 0, totalWarnings = 0, totalAutoFix = 0;
+            int totalErrors = 0, totalWarnings = 0;
             for (int i = 0; i < findings.Count; i++)
             {
                 var f = findings[i];
                 bool isErr = f.Severity == "error";
                 if (isErr) totalErrors++; else totalWarnings++;
-                if (f.AutoFixable) totalAutoFix++;
                 switch (f.Pillar)
                 {
                     case "placement_schema": if (isErr) c1e++; else c1w++; break;
@@ -1026,12 +749,11 @@ namespace TacSim.UI
                 ReadyForRelease = readyForRelease,
                 ErrorCount = totalErrors,
                 WarningCount = totalWarnings,
-                AutoFixableCount = totalAutoFix,
                 Audit = audit,
                 Budget = budget,
                 NextPriorityAction = findings.Count > 0
                     ? findings[0].Message
-                    : "Cast pack meets all placement, profile, lore, and token-budget release gates.",
+                    : "This audit found nothing to change.",
             };
 
             string fbPct = budget.FallbackCoveragePct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
@@ -1086,205 +808,6 @@ namespace TacSim.UI
             });
             rep.Findings.AddRange(findings);
             return rep;
-        }
-
-        public static StudioCastPackFullHealResult HealPackFull(
-            JsonNode doc,
-            ContentStudioCatalog catalog = null,
-            long dailyTokenCap = DefaultDailyTokenCap)
-        {
-            var before = AnalyzeReleaseGate(doc, catalog, dailyTokenCap);
-            var cloned = doc != null ? doc.Clone() : JsonNode.NewObject();
-            if (before.AutoFixableCount == 0 || doc == null || !doc.IsObject)
-            {
-                return new StudioCastPackFullHealResult
-                {
-                    Doc = cloned,
-                    Changed = false,
-                    BeforeReadiness = before,
-                    AfterReadiness = before,
-                    Summary = "Cast pack already satisfies all auto-fixable release gates.",
-                };
-            }
-
-            var workingDoc = cloned;
-            var npcs = TacSimContentStudioModel.ExtractNpcModels(workingDoc);
-            var pools = TacSimContentStudioModel.ExtractLorePools(workingDoc);
-            npcs.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
-            pools.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
-
-            var stationRoomsByPack = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            var stationPackIds = new List<string>();
-            if (catalog != null && catalog.Stations != null)
-            {
-                for (int i = 0; i < catalog.Stations.Count; i++)
-                {
-                    var st = catalog.Stations[i];
-                    if (st == null || string.IsNullOrEmpty(st.PackId) || st.Rooms.Count == 0) continue;
-                    var list = new List<string>(st.Rooms.Count);
-                    for (int r = 0; r < st.Rooms.Count; r++) list.Add(st.Rooms[r].Id);
-                    stationRoomsByPack[st.PackId] = list;
-                    stationPackIds.Add(st.PackId);
-                }
-            }
-            stationPackIds.Sort(StringComparer.Ordinal);
-            string fallbackStationPackId = stationPackIds.Count > 0 ? stationPackIds[0] : string.Empty;
-
-            int placementRepaired = 0;
-            int profilesEnriched = 0;
-            int lorePoolsSeeded = 0;
-            var dirtyNpcIds = new HashSet<string>(StringComparer.Ordinal);
-
-            var entriesObj = workingDoc["entries"] != null && workingDoc["entries"].IsObject
-                ? workingDoc["entries"].AsObject()
-                : null;
-            if (entriesObj != null)
-            {
-                for (int i = 0; i < pools.Count; i++)
-                {
-                    var pool = pools[i];
-                    if (!entriesObj.TryGetValue(pool.EntryId, out var entryNode) || entryNode == null || !entryNode.IsObject) continue;
-                    var defNode = entryNode["def"];
-                    if (defNode == null || !defNode.IsObject) continue;
-                    var defObj = defNode.AsObject();
-
-                    if (string.IsNullOrWhiteSpace(pool.Tag))
-                    {
-                        string derived = (pool.EntryId.StartsWith("lore.", StringComparison.Ordinal)
-                            ? pool.EntryId.Substring(5)
-                            : pool.EntryId).Trim();
-                        if (string.IsNullOrEmpty(derived)) derived = "station_lore";
-                        defObj["tag"] = JsonNode.FromString(derived);
-                        pool.Tag = derived;
-                        placementRepaired++;
-                    }
-
-                    if (pool.Entries.Count == 0)
-                    {
-                        string tagLabel = HumanizeCastSlug(pool.Tag);
-                        var factObj = JsonNode.NewObject();
-                        var factDict = factObj.AsObject();
-                        factDict["tier"] = JsonNode.FromString("public");
-                        factDict["subject"] = JsonNode.FromString($"{tagLabel} overview");
-                        factDict["fact"] = JsonNode.FromString($"Publicly posted corridor briefing covering {pool.Tag} operations and standing notices.");
-                        var arr = JsonNode.NewArray();
-                        arr.AsArray().Add(factObj);
-                        defObj["entries"] = arr;
-                        pool.Entries.Add(new StudioLoreFact
-                        {
-                            Tier = "public",
-                            Subject = $"{tagLabel} overview",
-                            Fact = $"Publicly posted corridor briefing covering {pool.Tag} operations and standing notices.",
-                            Source = string.Empty,
-                        });
-                        lorePoolsSeeded++;
-                    }
-                }
-            }
-
-            var seenPersonas = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < npcs.Count; i++)
-            {
-                var npc = npcs[i];
-                if (string.IsNullOrWhiteSpace(npc.Name))
-                {
-                    npc.Name = HumanizeCastSlug(npc.EntryId);
-                    dirtyNpcIds.Add(npc.EntryId);
-                    placementRepaired++;
-                }
-
-                if (!string.IsNullOrEmpty(fallbackStationPackId))
-                {
-                    string roomNorm = !string.IsNullOrEmpty(npc.RoomPack) && npc.Room.StartsWith(npc.RoomPack + ".", StringComparison.Ordinal)
-                        ? npc.Room.Substring(npc.RoomPack.Length + 1)
-                        : npc.Room;
-                    if (!stationRoomsByPack.TryGetValue(npc.RoomPack, out var rooms))
-                    {
-                        npc.RoomPack = fallbackStationPackId;
-                        npc.Room = PickBestCastAnchorRoom(stationRoomsByPack[fallbackStationPackId]);
-                        dirtyNpcIds.Add(npc.EntryId);
-                        placementRepaired++;
-                    }
-                    else if (!rooms.Contains(npc.Room) && !rooms.Contains(roomNorm))
-                    {
-                        npc.Room = PickBestCastAnchorRoom(rooms);
-                        dirtyNpcIds.Add(npc.EntryId);
-                        placementRepaired++;
-                    }
-                }
-
-                if (((npc.Persona ?? string.Empty).Trim()).Length < 12)
-                {
-                    string label = string.IsNullOrWhiteSpace(npc.Name) ? npc.EntryId : npc.Name.Trim();
-                    string roleDesc = npc.Role == "crew"
-                        ? "belt-rated working hand"
-                        : npc.Role == "passenger"
-                            ? "corridor traveler waiting on transit"
-                            : "station regular keeping the watch";
-                    string roomRef = string.IsNullOrEmpty(npc.Room) ? "the concourse" : npc.Room;
-                    npc.Persona = $"{label} is a practical {roleDesc} stationed around {roomRef}.";
-                    dirtyNpcIds.Add(npc.EntryId);
-                    profilesEnriched++;
-                }
-
-                string normPersona = (npc.Persona ?? string.Empty).Trim().ToLowerInvariant();
-                if (normPersona.Length >= 20 && seenPersonas.Contains(normPersona))
-                {
-                    string label = string.IsNullOrWhiteSpace(npc.Name) ? npc.EntryId : npc.Name.Trim();
-                    string roomLabel = string.IsNullOrEmpty(npc.Room) ? npc.EntryId : npc.Room;
-                    string candidate = $"{(npc.Persona ?? string.Empty).Trim()} Keeps shift watch near {roomLabel} ({label}).";
-                    while (seenPersonas.Contains(candidate.Trim().ToLowerInvariant()))
-                    {
-                        candidate = $"{candidate} ({npc.EntryId})";
-                    }
-                    npc.Persona = candidate;
-                    dirtyNpcIds.Add(npc.EntryId);
-                    profilesEnriched++;
-                }
-                string finalNorm = (npc.Persona ?? string.Empty).Trim().ToLowerInvariant();
-                if (finalNorm.Length >= 20) seenPersonas.Add(finalNorm);
-
-                if (string.IsNullOrWhiteSpace(npc.SpeechStyle))
-                {
-                    npc.SpeechStyle = "Plain, direct, and grounded in working 2350 corridor trade.";
-                    dirtyNpcIds.Add(npc.EntryId);
-                    profilesEnriched++;
-                }
-            }
-
-            for (int i = 0; i < npcs.Count; i++)
-            {
-                if (dirtyNpcIds.Contains(npcs[i].EntryId))
-                    workingDoc = TacSimContentStudioModel.ApplyNpcModelToDoc(workingDoc, npcs[i]);
-            }
-
-            workingDoc = HealPackHygieneAndBudget(workingDoc, catalog, out var hygieneRes, dailyTokenCap);
-            int hygieneActions =
-                hygieneRes.CommandsFixed +
-                hygieneRes.FallbacksAdded +
-                hygieneRes.OrphanPoolsBound +
-                hygieneRes.DanglingTagsPruned +
-                hygieneRes.TokenBudgetsScaled;
-
-            int totalActions = placementRepaired + profilesEnriched + lorePoolsSeeded + hygieneActions;
-            bool changed = totalActions > 0;
-            var after = changed ? AnalyzeReleaseGate(workingDoc, catalog, dailyTokenCap) : before;
-
-            return new StudioCastPackFullHealResult
-            {
-                Doc = workingDoc,
-                Changed = changed,
-                PlacementRepaired = placementRepaired,
-                ProfilesEnriched = profilesEnriched,
-                LorePoolsSeeded = lorePoolsSeeded,
-                HygieneActions = hygieneActions,
-                TotalActions = totalActions,
-                BeforeReadiness = before,
-                AfterReadiness = after,
-                Summary = changed
-                    ? $"Healed cast pack ({totalActions} action(s): Grade {before.Grade} {before.ReadinessScore}% -> Grade {after.Grade} {after.ReadinessScore}%)."
-                    : "Cast pack already satisfies all auto-fixable release gates.",
-            };
         }
 
         public sealed class StudioCatalogHubStaffingRow
@@ -1640,7 +1163,7 @@ namespace TacSim.UI
                 rep.CoverageScore = rep.ErrorCount > 0 ? Math.Min(rawScore, 74) : rawScore;
                 rep.Grade = GradeForCastScore(rep.CoverageScore);
                 rep.ReadyForRelease = rep.ErrorCount == 0 && rep.CoverageScore >= 80;
-                rep.Summary = $"Catalog Cast Coverage {rep.Grade} ({rep.CoverageScore}%): {rep.TotalNpcs} NPC(s) ({rep.StationRoleNpcs} station / {rep.CrewNpcs} crew / {rep.PassengerNpcs} pax) across {rep.StaffedStationCount}/{rep.TotalStations} station(s) · {rep.ErrorCount} err / {rep.WarningCount} warn.";
+                rep.Summary = $"Catalog cast coverage: advice score {rep.CoverageScore}%: {rep.TotalNpcs} NPC(s) ({rep.StationRoleNpcs} station / {rep.CrewNpcs} crew / {rep.PassengerNpcs} pax) across {rep.StaffedStationCount}/{rep.TotalStations} station(s) · {rep.ErrorCount} err / {rep.WarningCount} warn.";
             }
 
             var sb = new StringBuilder();

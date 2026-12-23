@@ -41,6 +41,7 @@
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
 //! it until they explicitly query `port.network`.
 
+use std::cmp::Reverse;
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
@@ -49,22 +50,23 @@ use mush_faction::{
     ControlRecord, Faction, FactionMembership, FactionState, Region, Stance, StanceRow, StanceSide,
     Visibility, public_standing, side_listed, side_name,
 };
-use mush_org::{OrgId, OrgStore};
+use mush_org::{OrgId, OrgStore, PrincipalId};
 use mush_propagation::record::DispatchKind;
 use mush_propagation::{
     Envelope, EnvelopeState, PropagationStore, access, attribution, routing, schedule, sender_view,
     service,
 };
-use mush_proto::{OutputEvent, PanelFrameKind, RichText};
+use mush_proto::{OutputEvent, RichText};
 use mush_sim::relay::{ClassPolicy, LinkState, RelayPair, RelayRegistry};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
-use crate::client_sync::{check_keyframe_size, decode_closed_params, resolve_actor_venue};
-use crate::port::coop::port_name;
-use crate::port::market::port_of_venue;
-use crate::store::TacsimStore;
+use crate::client_sync::decode_closed_params;
+use crate::port_feed_wire::{
+    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, is_active_member, merged,
+    panel_reply, preview, principal_json,
+};
 
 /// Pulled panel feed returning live relay network topology/schedules, factions,
 /// standings, territory control, stances, and light-speed-safe envelopes.
@@ -73,8 +75,15 @@ pub const PORT_NETWORK_FEED: &str = "port.network";
 /// Schema version for `port.network`.
 pub const PORT_NETWORK_SCHEMA_VERSION: u32 = 1;
 
-/// Maximum outbound keyframe byte size for `port.network`.
-const MAX_NETWORK_KEYFRAME_BYTES: usize = 128 * 1024;
+/// The sections a client may ask for by name.
+const SECTIONS: [&str; 6] = [
+    "relays",
+    "envelopes",
+    "factions",
+    "my_memberships",
+    "regions",
+    "stances",
+];
 /// Maximum factions returned in one frame.
 const MAX_FACTIONS: usize = 64;
 /// Maximum territory regions returned in one frame.
@@ -97,6 +106,8 @@ struct PortNetworkParams {
     faction_id: Option<u64>,
     #[serde(default)]
     region_id: Option<u64>,
+    #[serde(default)]
+    sections: Sections,
 }
 
 /// Register the `port.network` pulled panel feed and query handler.
@@ -116,21 +127,13 @@ impl QueryHandler for PortNetworkQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
         const BAD_QUERY: &str = "Invalid port network query.";
         let parsed: PortNetworkParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+        parsed.sections.check(&SECTIONS, BAD_QUERY)?;
         // Refused whatever the number, so that it cannot be used to try ids.
         if parsed.faction_id.is_some() && !mush_faction::is_admin(w, actor) {
             return Err(RichText::plain(BAD_QUERY));
         }
         let data = build_port_network_frame(w, actor, &parsed);
-        check_keyframe_size(
-            &data,
-            MAX_NETWORK_KEYFRAME_BYTES,
-            "Port network payload too large.",
-        )?;
-        Ok(OutputEvent::Panel {
-            feed: SmolStr::new_static(PORT_NETWORK_FEED),
-            kind: PanelFrameKind::Keyframe,
-            data,
-        })
+        panel_reply(PORT_NETWORK_FEED, data, "Port network payload too large.")
     }
 }
 
@@ -164,10 +167,19 @@ fn stance_label(stance: Stance) -> &'static str {
     }
 }
 
-fn side_kind_label(side: StanceSide) -> &'static str {
+/// One side of a stance. Its number goes only to staff.
+fn build_side_json(w: &World, is_staff: bool, side: StanceSide) -> Value {
+    let (kind, id) = match side {
+        StanceSide::Faction(id) => ("faction", id.0),
+        StanceSide::Org(id) => ("organization", id.0),
+    };
+    json!({ "kind": kind, "id": is_staff.then_some(id), "name": side_name(w, side) })
+}
+
+fn side_is_own(w: &World, state: &FactionState, actor: ObjId, side: StanceSide) -> bool {
     match side {
-        StanceSide::Faction(_) => "faction",
-        StanceSide::Org(_) => "organization",
+        StanceSide::Faction(id) => state.is_member(actor, id),
+        StanceSide::Org(id) => is_active_member(w, actor, id),
     }
 }
 
@@ -187,11 +199,11 @@ fn build_endpoints_json(w: &World, registry: &RelayRegistry, pair: &RelayPair) -
         .map(|half| {
             let node = registry.nodes.get(&half.node);
             json!({
-                "half_id": half.id.as_str(),
-                "node_id": half.node.as_str(),
+                "half": half.id.as_str(),
+                "node": half.node.as_str(),
                 "node_label": node.map(|n| n.label.as_str()),
                 "place_id": node.map(|n| n.place.to_string()),
-                "operator_org_id": node.map(|n| n.operator.0),
+                "operator_organization_id": node.map(|n| n.operator.0),
                 "operator_name": node.map(|n| org_name(w, n.operator)),
                 "enabled": half.enabled,
                 "powered": half.powered,
@@ -226,7 +238,7 @@ fn build_relay_pair_json(
     let inspects = is_staff || access::may_inspect(w, actor, pair_id);
 
     json!({
-        "id": pair_id.as_str(),
+        "pair": pair_id.as_str(),
         "state": link_state_label(pair.state()),
         "class_policy": inspects.then(|| class_policy_label(pair.class_policy)),
         "is_public": inspects.then(|| access::public(w, pair_id)),
@@ -235,12 +247,12 @@ fn build_relay_pair_json(
         "endpoints": inspects.then(|| build_endpoints_json(w, registry, pair)),
         "schedule": {
             "revision": sched_rev,
-            "standard_delay_s": sched.standard_delay_s,
-            "deferred_min_s": sched.deferred_min_s,
+            "standard_delay_ic_secs": sched.standard_delay_s,
+            "deferred_min_ic_secs": sched.deferred_min_s,
             "window_open": sched.window_open(now_ic),
-            "window_period_s": sched.window_period_s,
-            "window_start_s": sched.window_start_s,
-            "window_duration_s": sched.window_duration_s,
+            "window_period_ic_secs": sched.window_period_s,
+            "window_start_ic_secs": sched.window_start_s,
+            "window_duration_ic_secs": sched.window_duration_s,
             "max_bytes": sched.max_bytes,
             "rate": sched.rate,
             "burst": sched.burst,
@@ -284,13 +296,17 @@ fn build_relays_section(w: &World, actor: ObjId, is_staff: bool) -> Value {
                 continue;
             }
             let rights: Vec<&str> = g.rights.iter().copied().map(access_right_label).collect();
-            let principal_label = match g.principal {
-                service::Principal::Object(id) => format!("obj:{}", id.0),
-                service::Principal::Organization(id) => format!("org:{id}"),
+            let principal = match g.principal {
+                service::Principal::Object(id) => principal_json(w, &PrincipalId::Object(id)),
+                // The reader acts for it, so they read its name, as `representation` gives it.
+                service::Principal::Organization(id) => merged(
+                    principal_json(w, &PrincipalId::Organization(OrgId(id))),
+                    json!({ "name": org_name(w, OrgId(id)) }),
+                ),
             };
             grants_json.push(json!({
                 "pair": g.pair.as_str(),
-                "principal": principal_label,
+                "principal": principal,
                 "rights": rights,
             }));
         }
@@ -307,8 +323,8 @@ fn build_relays_section(w: &World, actor: ObjId, is_staff: bool) -> Value {
     json!({
         "registry_revision": registry.filter(|_| is_staff).map(|r| r.revision),
         "representation": rep_json,
-        "pairs": pairs_json,
-        "private_grants": grants_json,
+        "pairs": capped(pairs_json, NO_CAP, |row| row),
+        "private_grants": capped(grants_json, NO_CAP, |row| row),
     })
 }
 
@@ -331,7 +347,7 @@ fn project_envelope_for_actor(
     is_staff: bool,
     env: &Envelope,
     include_terminal: bool,
-) -> Option<Value> {
+) -> Option<(bool, Value)> {
     // Mail, channel and field traffic belongs to other surfaces, and `+orders`
     // skips it by this same test: a channel line is one envelope for each
     // listener, so its rows would name who can hear the channel.
@@ -349,7 +365,7 @@ fn project_envelope_for_actor(
         | DispatchKind::DetachmentReply => return None,
     };
 
-    let (direction, visible_state, advanced_at, is_terminal) = if env.issuer() == actor {
+    let (direction, visible_state, advanced_ic, is_terminal) = if env.issuer() == actor {
         let view = sender_view(store, env, &w.world_ic_now());
         let label = match view.state {
             EnvelopeState::Queued => "queued",
@@ -389,7 +405,7 @@ fn project_envelope_for_actor(
     } else {
         (None, None)
     };
-    Some(json!({
+    let row = json!({
         "id": env.id(),
         "kind": kind,
         "direction": direction,
@@ -399,33 +415,27 @@ fn project_envelope_for_actor(
         "recipient_id": recipient_id,
         "recipient_name": recipient_name,
         "revision": env.revision(),
-        "issued_at": env.issued().at,
-        "advanced_at": advanced_at,
+        "issued_ic": env.issued().at,
+        "advanced_ic": advanced_ic,
         "is_terminal": is_terminal,
-    }))
+    });
+    Some((is_terminal, row))
 }
 
-/// The newest [`MAX_ENVELOPES`] rows, and how many older ones were left out.
-fn build_envelopes_json(
-    w: &World,
-    actor: ObjId,
-    is_staff: bool,
-    include_terminal: bool,
-) -> (Vec<Value>, usize) {
-    let Some(prop) = w.module_state::<PropagationStore>() else {
-        return (Vec::new(), 0);
-    };
-    let mut rows: Vec<(u64, Value)> = prop
-        .envelopes()
-        .filter_map(|env| {
-            project_envelope_for_actor(w, prop, actor, is_staff, env, include_terminal)
-                .map(|v| (env.id(), v))
+/// The orders and reports the reader may see: live before finished, the newest first.
+fn build_envelopes_json(w: &World, actor: ObjId, is_staff: bool, include_terminal: bool) -> Value {
+    let mut seen: Vec<(bool, u64, Value)> = w
+        .module_state::<PropagationStore>()
+        .into_iter()
+        .flat_map(|store| store.envelopes().map(move |env| (store, env)))
+        .filter_map(|(store, env)| {
+            let (finished, row) =
+                project_envelope_for_actor(w, store, actor, is_staff, env, include_terminal)?;
+            Some((finished, env.id(), row))
         })
         .collect();
-    rows.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
-    let omitted = rows.len().saturating_sub(MAX_ENVELOPES);
-    rows.truncate(MAX_ENVELOPES);
-    (rows.into_iter().map(|(_, v)| v).collect(), omitted)
+    seen.sort_by_key(|(finished, id, _)| (*finished, Reverse(*id)));
+    capped(seen, MAX_ENVELOPES, |(_, _, row)| row)
 }
 
 fn build_faction_json(
@@ -466,13 +476,15 @@ fn build_faction_json(
         })
         .collect();
 
+    let (charter, charter_truncated) = preview(&f.charter);
     json!({
         "id": is_staff.then_some(f.id.0),
         "name": f.name.as_str(),
         "aliases": f.aliases.iter().map(SmolStr::as_str).collect::<Vec<_>>(),
-        "charter": f.charter.as_str(),
+        "charter": charter,
+        "charter_truncated": charter_truncated,
         // `+faction` never says that a faction has a backer (B-524).
-        "org_id": f.org.filter(|_| is_staff).map(|o| o.0),
+        "organization_id": f.org.filter(|_| is_staff).map(|o| o.0),
         "is_member": state.is_member(actor, f.id),
         "standing": standing,
         "edges": edges,
@@ -498,10 +510,19 @@ fn build_membership_json(
         // labels, and it never prints when they joined.
         "visibility": (is_staff || m.visibility == Visibility::Covert)
             .then(|| m.visibility.label()),
-        "since": is_staff.then_some(m.since),
+        "since_utc": is_staff.then_some(m.since),
         "is_officer": state.is_officer(actor, m.faction),
         "can_read_intel": state.can_read_intel(actor, m.faction),
     })
+}
+
+/// Whether the reader may see that this hold exists.
+fn control_shown(state: &FactionState, actor: ObjId, is_staff: bool, rec: &ControlRecord) -> bool {
+    state
+        .factions
+        .get(&rec.faction)
+        .is_some_and(|holder| state.faction_listed(actor, is_staff, holder))
+        && state.visibility_passes(actor, is_staff, rec.faction, rec.visibility)
 }
 
 fn build_control_json(
@@ -510,13 +531,10 @@ fn build_control_json(
     is_staff: bool,
     rec: &ControlRecord,
 ) -> Option<Value> {
+    if !control_shown(state, actor, is_staff, rec) {
+        return None;
+    }
     let holder = state.factions.get(&rec.faction)?;
-    if !state.faction_listed(actor, is_staff, holder) {
-        return None;
-    }
-    if !state.visibility_passes(actor, is_staff, rec.faction, rec.visibility) {
-        return None;
-    }
     let contested_by: Vec<Value> = rec
         .contested_by
         .iter()
@@ -538,7 +556,7 @@ fn build_control_json(
         "strength": is_staff.then_some(rec.strength),
         "visibility": is_staff.then(|| rec.visibility.label()),
         "since_ic": is_staff.then_some(rec.since_ic),
-        "since_date": rec.since_date(),
+        "since_date_text": rec.since_date(),
         "contested_by": contested_by,
     }))
 }
@@ -559,125 +577,135 @@ fn build_region_json(state: &FactionState, actor: ObjId, is_staff: bool, region:
     })
 }
 
-fn build_stance_json(
+fn build_stance_json(w: &World, state: &FactionState, is_staff: bool, row: &StanceRow) -> Value {
+    json!({
+        "from": build_side_json(w, is_staff, row.from),
+        "to": build_side_json(w, is_staff, row.to),
+        "stance": stance_label(row.stance),
+        "mutual_allied": state.mutually_allied(row.from, row.to),
+        // `+faction` lists a stance without its date.
+        "declared_utc": is_staff.then_some(row.at),
+    })
+}
+
+/// The listed factions: the reader's own first, then by name, as a player has no number to read them
+/// by.
+fn build_factions_json(
     w: &World,
     state: &FactionState,
     actor: ObjId,
     is_staff: bool,
-    row: &StanceRow,
-) -> Option<Value> {
-    if !side_listed(w, actor, is_staff, row.from) || !side_listed(w, actor, is_staff, row.to) {
-        return None;
-    }
-    Some(json!({
-        "from": is_staff.then(|| row.from.key_word()),
-        "from_kind": side_kind_label(row.from),
-        "from_name": side_name(w, row.from),
-        "to": is_staff.then(|| row.to.key_word()),
-        "to_kind": side_kind_label(row.to),
-        "to_name": side_name(w, row.to),
-        "stance": stance_label(row.stance),
-        "mutual_allied": state.mutually_allied(row.from, row.to),
-        // `+faction` lists a stance without its date.
-        "at": is_staff.then_some(row.at),
-    }))
+    params: &PortNetworkParams,
+) -> Value {
+    let named = params.faction.as_deref();
+    let wanted = named.map(|name| state.faction_by_name(name).map(|f| f.id));
+    let mut seen: Vec<&Faction> = state
+        .factions
+        .values()
+        .filter(|f| params.faction_id.is_none_or(|id| f.id.0 == id))
+        .filter(|f| wanted.is_none_or(|id| id == Some(f.id)))
+        .filter(|f| state.faction_listed(actor, is_staff, f))
+        .collect();
+    seen.sort_by_key(|f| (!state.is_member(actor, f.id), f.name.to_ascii_lowercase()));
+    capped(seen, MAX_FACTIONS, |f| {
+        build_faction_json(w, state, actor, is_staff, f)
+    })
+}
+
+/// The regions: those a faction of the reader is seen to hold first, then by name. The order asks what
+/// the row shows, so that it does not tell a member of a covert hold.
+fn build_regions_json(
+    state: &FactionState,
+    actor: ObjId,
+    is_staff: bool,
+    region_id: Option<u64>,
+) -> Value {
+    let own = |region: &Region| {
+        state
+            .control
+            .get(&region.id)
+            .into_iter()
+            .flatten()
+            .any(|rec| {
+                state.is_member(actor, rec.faction) && control_shown(state, actor, is_staff, rec)
+            })
+    };
+    let mut seen: Vec<&Region> = state
+        .regions
+        .values()
+        .filter(|r| region_id.is_none_or(|wanted| r.id.0 == wanted))
+        .collect();
+    seen.sort_by_cached_key(|r| (!own(r), r.name.to_ascii_lowercase()));
+    capped(seen, MAX_REGIONS, |r| {
+        build_region_json(state, actor, is_staff, r)
+    })
+}
+
+/// The listed stances, those of the reader's own factions and organizations first.
+fn build_stances_json(w: &World, state: &FactionState, actor: ObjId, is_staff: bool) -> Value {
+    let mut seen: Vec<&StanceRow> = state
+        .stances
+        .values()
+        .filter(|row| {
+            side_listed(w, actor, is_staff, row.from) && side_listed(w, actor, is_staff, row.to)
+        })
+        .collect();
+    seen.sort_by_cached_key(|row| {
+        !side_is_own(w, state, actor, row.from) && !side_is_own(w, state, actor, row.to)
+    });
+    capped(seen, MAX_STANCES, |row| {
+        build_stance_json(w, state, is_staff, row)
+    })
 }
 
 /// Build the structured `port.network` keyframe JSON for `actor`.
 #[must_use]
 fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams) -> Value {
-    let Some(store) = w.module_state::<TacsimStore>() else {
-        return json!({
-            "schema": { "id": PORT_NETWORK_FEED, "version": PORT_NETWORK_SCHEMA_VERSION },
-            "enabled": false,
-        });
-    };
-    if !store.enabled() {
-        return json!({
-            "schema": { "id": PORT_NETWORK_FEED, "version": PORT_NETWORK_SCHEMA_VERSION },
-            "enabled": false,
-        });
+    if enabled_store(w).is_none() {
+        return disabled_frame(PORT_NETWORK_FEED, PORT_NETWORK_SCHEMA_VERSION);
     }
-
-    let now_ic = w.world_ic_now().at;
-    let now_utc = w.now();
+    let mut frame = FeedFrame::open(
+        w,
+        actor,
+        PORT_NETWORK_FEED,
+        PORT_NETWORK_SCHEMA_VERSION,
+        &params.sections,
+    );
     // Each section asks the staff test of the command it mirrors.
     let sim_staff = mush_sim::commands::is_admin(w, actor);
     let is_staff = mush_faction::is_admin(w, actor);
-    let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
-    let venue_port_label = venue
-        .as_ref()
-        .and_then(|v| port_of_venue(w, v))
-        .map(|(def, _)| port_name(def));
+    let none = FactionState::default();
+    let state = w.module_state::<FactionState>().unwrap_or(&none);
 
-    let relays_json = build_relays_section(w, actor, sim_staff);
-    let include_terminal = params.include_terminal_envelopes.unwrap_or(false);
-    let (envelopes_json, envelopes_omitted) =
-        build_envelopes_json(w, actor, sim_staff, include_terminal);
-
-    let (factions_json, my_memberships_json, regions_json, stances_json) =
-        if let Some(fstate) = w.module_state::<FactionState>() {
-            let named = params.faction.as_deref();
-            let wanted_id = named.map(|name| fstate.faction_by_name(name).map(|f| f.id));
-            let factions: Vec<Value> = fstate
-                .factions
-                .values()
-                .filter(|f| params.faction_id.is_none_or(|wanted| f.id.0 == wanted))
-                .filter(|f| wanted_id.is_none_or(|wanted| wanted == Some(f.id)))
-                .filter(|f| fstate.faction_listed(actor, is_staff, f))
-                .take(MAX_FACTIONS)
-                .map(|f| build_faction_json(w, fstate, actor, is_staff, f))
-                .collect();
-
-            let memberships: Vec<Value> = fstate
-                .memberships_of(actor)
-                .map(|m| build_membership_json(fstate, actor, is_staff, m))
-                .collect();
-
-            let regions: Vec<Value> = fstate
-                .regions
-                .values()
-                .filter(|r| params.region_id.is_none_or(|wanted| r.id.0 == wanted))
-                .take(MAX_REGIONS)
-                .map(|r| build_region_json(fstate, actor, is_staff, r))
-                .collect();
-
-            let stances: Vec<Value> = fstate
-                .stances
-                .values()
-                .filter_map(|row| build_stance_json(w, fstate, actor, is_staff, row))
-                .take(MAX_STANCES)
-                .collect();
-
-            (factions, memberships, regions, stances)
-        } else {
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new())
-        };
-
-    json!({
-        "schema": { "id": PORT_NETWORK_FEED, "version": PORT_NETWORK_SCHEMA_VERSION },
-        "enabled": true,
-        "venue": venue.as_ref().map(mush_market::MarketId::as_str),
-        "port_name": venue_port_label,
-        "aboard_docked_port": aboard_docked_port,
-        "now_ic": now_ic,
-        "now_utc": now_utc,
-        "relays": relays_json,
-        "envelopes": envelopes_json,
-        "envelopes_omitted": envelopes_omitted,
-        "factions": factions_json,
-        "my_memberships": my_memberships_json,
-        "regions": regions_json,
-        "stances": stances_json,
-    })
+    frame.section("relays", || build_relays_section(w, actor, sim_staff));
+    frame.section("envelopes", || {
+        let include_terminal = params.include_terminal_envelopes.unwrap_or(false);
+        build_envelopes_json(w, actor, sim_staff, include_terminal)
+    });
+    frame.section("factions", || {
+        build_factions_json(w, state, actor, is_staff, params)
+    });
+    frame.section("my_memberships", || {
+        capped(state.memberships_of(actor).collect(), NO_CAP, |m| {
+            build_membership_json(state, actor, is_staff, m)
+        })
+    });
+    frame.section("regions", || {
+        build_regions_json(state, actor, is_staff, params.region_id)
+    });
+    frame.section("stances", || build_stances_json(w, state, actor, is_staff));
+    frame.finish()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::port_feed_wire::MAX_FEED_FRAME_BYTES;
+    use crate::port_feed_wire::test_rig::{name_faults, pull, rows as rows_of};
     use mush_core::{Flags, ObjKind, Powers};
     use mush_faction::{ControlKind, EdgeKind, FactionEdge, FactionId, FactionModule, RegionId};
     use mush_propagation::PropagationModule;
+    use mush_proto::PanelFrameKind;
     use mush_sim::relay::{RelayHalf, RelayNode};
     use std::collections::BTreeMap;
 
@@ -842,30 +870,51 @@ mod tests {
 
         let w = &tw.engine().world;
         let bob_frame = build_port_network_frame(w, bob, &PortNetworkParams::default());
-        check_eq!(bob_frame["factions"].as_array().map(Vec::len), Some(1));
-        check_eq!(bob_frame["factions"][0]["name"], json!("Freeport Guild"));
         check_eq!(
-            bob_frame["factions"][0]["edges"].as_array().map(Vec::len),
+            bob_frame["factions"]["rows"].as_array().map(Vec::len),
+            Some(1)
+        );
+        check_eq!(
+            bob_frame["factions"]["rows"][0]["name"],
+            json!("Freeport Guild")
+        );
+        check_eq!(
+            bob_frame["factions"]["rows"][0]["edges"]
+                .as_array()
+                .map(Vec::len),
             Some(0)
         );
         check_eq!(
-            bob_frame["regions"][0]["control"].as_array().map(Vec::len),
+            bob_frame["regions"]["rows"][0]["control"]
+                .as_array()
+                .map(Vec::len),
             Some(1)
         );
-        check_eq!(bob_frame["stances"].as_array().map(Vec::len), Some(0));
+        check_eq!(
+            bob_frame["stances"]["rows"].as_array().map(Vec::len),
+            Some(0)
+        );
 
         // Alice is a member of Shadow Cabal, so she sees both factions and the
         // stance referencing it, plus her own membership, while Covert control
         // stays staff-only.
         let alice_frame = build_port_network_frame(w, alice, &PortNetworkParams::default());
-        check_eq!(alice_frame["factions"].as_array().map(Vec::len), Some(2));
         check_eq!(
-            alice_frame["my_memberships"].as_array().map(Vec::len),
+            alice_frame["factions"]["rows"].as_array().map(Vec::len),
+            Some(2)
+        );
+        check_eq!(
+            alice_frame["my_memberships"]["rows"]
+                .as_array()
+                .map(Vec::len),
             Some(1)
         );
-        check_eq!(alice_frame["stances"].as_array().map(Vec::len), Some(1));
         check_eq!(
-            alice_frame["regions"][0]["control"]
+            alice_frame["stances"]["rows"].as_array().map(Vec::len),
+            Some(1)
+        );
+        check_eq!(
+            alice_frame["regions"]["rows"][0]["control"]
                 .as_array()
                 .map(Vec::len),
             Some(1)
@@ -985,7 +1034,7 @@ mod tests {
         check!(!access::discoverable(w, alice, &priv_id));
         if let Some(pub_pair) = reg.pairs.get(&pub_id) {
             let staff = build_relay_pair_json(w, alice, true, &reg, None, &pub_id, pub_pair);
-            check_eq!(staff["id"], json!("public_trunk"));
+            check_eq!(staff["pair"], json!("public_trunk"));
             check_eq!(staff["state"], json!("live"));
             check_eq!(staff["class_policy"], json!("exchange"));
             check_eq!(staff["endpoints"].as_array().map(Vec::len), Some(2));
@@ -1031,7 +1080,7 @@ mod tests {
         let w = &tw.engine().world;
         // Bob (recipient) sees ONLY the delivered envelope (#2), NEVER in-flight (#1).
         let bob_frame = build_port_network_frame(w, bob, &PortNetworkParams::default());
-        let bob_envs = bob_frame["envelopes"]
+        let bob_envs = bob_frame["envelopes"]["rows"]
             .as_array()
             .ok_or("missing bob envelopes")?;
         check_eq!(bob_envs.len(), 1);
@@ -1041,7 +1090,7 @@ mod tests {
 
         // Alice (issuer) sees both #1 and #2 as "transmitted" (NEVER "delivered" before ACK).
         let alice_frame = build_port_network_frame(w, alice, &PortNetworkParams::default());
-        let alice_envs = alice_frame["envelopes"]
+        let alice_envs = alice_frame["envelopes"]["rows"]
             .as_array()
             .ok_or("missing alice envelopes")?;
         check_eq!(alice_envs.len(), 2);
@@ -1057,7 +1106,10 @@ mod tests {
             ..Default::default()
         };
         let frame = build_port_network_frame(&tw.engine().world, who, &params);
-        frame["envelopes"].as_array().cloned().unwrap_or_default()
+        frame["envelopes"]["rows"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
     }
 
     fn put(tw: &mut mush_testkit::TestWorld, envelope: Envelope) -> TestResult {
@@ -1107,7 +1159,7 @@ mod tests {
         let before = rows(&mut tw, alice, false);
         check_eq!(before.len(), 1);
         check_eq!(before[0]["state"], json!("transmitted"));
-        check!(before[0]["advanced_at"].is_null(), "{before:?}");
+        check!(before[0]["advanced_ic"].is_null(), "{before:?}");
 
         check!(before[0]["recipient_name"].is_null(), "{before:?}");
         check!(before[0]["recipient_id"].is_null(), "{before:?}");
@@ -1155,7 +1207,7 @@ mod tests {
         check!(rows(&mut tw, alice, false).is_empty());
         let finished = rows(&mut tw, alice, true);
         check_eq!(finished[0]["state"], json!("expired"));
-        check_eq!(finished[0]["advanced_at"], json!(sent.at));
+        check_eq!(finished[0]["advanced_ic"], json!(sent.at));
         check_eq!(finished[0]["is_terminal"], json!(true));
         Ok(())
     }
@@ -1184,10 +1236,10 @@ mod tests {
         let before = rows(&mut tw, alice, true);
         check_eq!(before.len(), 1);
         check_eq!(before[0]["state"], json!("acknowledged"));
-        check_eq!(before[0]["advanced_at"], json!(sent.at + 600));
+        check_eq!(before[0]["advanced_ic"], json!(sent.at + 600));
         let received = rows(&mut tw, bob, true);
         check_eq!(received[0]["state"], json!("acknowledged"));
-        check!(received[0]["advanced_at"].is_null(), "{received:?}");
+        check!(received[0]["advanced_ic"].is_null(), "{received:?}");
 
         put(&mut tw, order.in_state(EnvelopeState::Superseded, at(900)))?;
         check_eq!(rows(&mut tw, alice, true), before);
@@ -1240,11 +1292,23 @@ mod tests {
                 Envelope::issue(id, alice, bob, "Hold".to_owned(), 1, sent.clone())?,
             )?;
         }
-        let frame =
-            build_port_network_frame(&tw.engine().world, alice, &PortNetworkParams::default());
-        check_eq!(frame["envelopes"].as_array().map(Vec::len), Some(32));
-        check_eq!(frame["envelopes"][0]["id"], json!(90));
-        check_eq!(frame["envelopes_omitted"], json!(10));
+        let frame = pull(&mut tw, alice, PORT_NETWORK_FEED, json!({})).ok_or("the feed answers")?;
+        check_eq!(rows_of(&frame["envelopes"])?.len(), MAX_ENVELOPES);
+        check_eq!(frame["envelopes"]["rows"][0]["id"], json!(90));
+        check_eq!(frame["envelopes"]["total"], json!(42));
+        check_eq!(frame["envelopes"]["truncated"], json!(true));
+
+        // Finished ones, though newer, take no live one's place.
+        for id in 91..=130 {
+            put(
+                &mut tw,
+                Envelope::issue(id, alice, bob, "Hold".to_owned(), 1, sent.clone())?
+                    .in_state(EnvelopeState::Acknowledged, sent.clone()),
+            )?;
+        }
+        let listed = rows(&mut tw, alice, true);
+        check_eq!(listed.len(), 32);
+        check_eq!(listed[0]["id"], json!(90));
         Ok(())
     }
 
@@ -1330,15 +1394,18 @@ mod tests {
         );
         let w = &tw.engine().world;
         let player = build_port_network_frame(w, alice, &PortNetworkParams::default());
-        let hold = &player["regions"][0]["control"][0];
+        let hold = &player["regions"]["rows"][0]["control"][0];
         check_eq!(hold["faction_name"], json!("Freeport Guild"));
-        check!(hold["since_date"].is_string(), "{hold}");
+        check!(hold["since_date_text"].is_string(), "{hold}");
         for withheld in ["strength", "visibility", "since_ic"] {
             check!(hold[withheld].is_null(), "{withheld}: {hold}");
         }
-        check!(player["factions"][0]["org_id"].is_null(), "{player}");
+        check!(
+            player["factions"]["rows"][0]["organization_id"].is_null(),
+            "{player}"
+        );
 
-        check!(player["factions"][0]["id"].is_null(), "{player}");
+        check!(player["factions"]["rows"][0]["id"].is_null(), "{player}");
         check!(hold["faction_id"].is_null(), "{hold}");
 
         // Staff here are whom `+faction` calls staff: the power is enough.
@@ -1348,9 +1415,9 @@ mod tests {
         let w = &tw.engine().world;
         for who in [ObjId(1), alice] {
             let staff = build_port_network_frame(w, who, &PortNetworkParams::default());
-            check_eq!(staff["factions"][0]["id"], json!(1));
-            check_eq!(staff["factions"][0]["org_id"], json!(77));
-            let hold = &staff["regions"][0]["control"][0];
+            check_eq!(staff["factions"]["rows"][0]["id"], json!(1));
+            check_eq!(staff["factions"]["rows"][0]["organization_id"], json!(77));
+            let hold = &staff["regions"]["rows"][0]["control"][0];
             check_eq!(hold["strength"], json!(4));
             check_eq!(hold["faction_id"], json!(1));
         }
@@ -1398,19 +1465,22 @@ mod tests {
             };
             let w = &tw.engine().world;
             let frame = build_port_network_frame(w, alice, &named);
-            check_eq!(frame["factions"].as_array().map(Vec::len), Some(1));
-            check_eq!(frame["factions"][0]["name"], json!("Freeport Guild"));
-            let mine = &frame["my_memberships"][0];
+            check_eq!(frame["factions"]["rows"].as_array().map(Vec::len), Some(1));
+            check_eq!(
+                frame["factions"]["rows"][0]["name"],
+                json!("Freeport Guild")
+            );
+            let mine = &frame["my_memberships"]["rows"][0];
             check_eq!(mine["faction_name"], json!("Freeport Guild"));
             check_eq!(mine["level"], json!(2));
             check_eq!(mine["visibility"], told, "{visibility:?}");
-            check!(mine["since"].is_null(), "{mine}");
+            check!(mine["since_utc"].is_null(), "{mine}");
             check!(mine["faction_id"].is_null(), "{mine}");
 
             let frame = build_port_network_frame(w, ObjId(1), &named);
-            let staff = &frame["my_memberships"][0];
+            let staff = &frame["my_memberships"]["rows"][0];
             check_eq!(staff["visibility"], json!(visibility.label()));
-            check_eq!(staff["since"], json!(100));
+            check_eq!(staff["since_utc"], json!(100));
             check_eq!(staff["faction_id"], json!(1));
         }
         Ok(())
@@ -1491,19 +1561,253 @@ mod tests {
             let frame =
                 build_port_network_frame(&tw.engine().world, alice, &PortNetworkParams::default());
             check_eq!(
-                frame["stances"].as_array().map(Vec::len),
+                frame["stances"]["rows"].as_array().map(Vec::len),
                 Some(seen),
                 "{status:?}: {}",
                 frame["stances"]
             );
             // `+faction` lists a stance without the date it was declared.
-            check!(frame["stances"][0]["at"].is_null(), "{}", frame["stances"]);
             check!(
-                frame["stances"][0]["from"].is_null(),
+                frame["stances"]["rows"][0]["declared_utc"].is_null(),
+                "{}",
+                frame["stances"]
+            );
+            check!(
+                frame["stances"]["rows"][0]["from"]["id"].is_null(),
                 "{}",
                 frame["stances"]
             );
         }
+        Ok(())
+    }
+
+    /// **B-554, B-553**: charters at full length used to refuse the whole frame. Each is a preview now.
+    /// When the rows are still too many bytes the last factions go, the frame says so, and the other
+    /// sections stay. The reader's own faction is first and the rest go by name.
+    #[test]
+    fn long_faction_records_do_not_cost_the_reader_the_frame() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let long = "\u{2014}".repeat(5_000);
+        let state = tw
+            .world_mut()
+            .module_state_mut::<FactionState>()
+            .ok_or("factions are composed")?;
+        for id in 1..=40 {
+            let mut row = Faction::new(FactionId(id), &format!("House {:02}", 41 - id));
+            row.charter = long.clone();
+            state.factions.insert(FactionId(id), row);
+        }
+        state.members.insert(
+            (alice, FactionId(3)),
+            FactionMembership {
+                character: alice,
+                faction: FactionId(3),
+                title: SmolStr::new("Agent"),
+                level: 2,
+                visibility: Visibility::Public,
+                since: 100,
+            },
+        );
+        let frame = pull(&mut tw, alice, PORT_NETWORK_FEED, json!({})).ok_or("the feed answers")?;
+        check_eq!(name_faults(&frame), Vec::<String>::new());
+        let list = rows_of(&frame["factions"])?;
+        check_eq!(list.len(), 40);
+        let names: Vec<&Value> = list.iter().take(3).map(|row| &row["name"]).collect();
+        check_eq!(
+            names,
+            [&json!("House 38"), &json!("House 01"), &json!("House 02")]
+        );
+        check_eq!(list[0]["charter_truncated"], json!(true));
+        check!(
+            list[0]["charter"].as_str().is_some_and(|c| c.len() <= 512),
+            "{}",
+            list[0]
+        );
+
+        // Aliases are sent whole, so a great many of them still pass the limit.
+        let state = tw
+            .world_mut()
+            .module_state_mut::<FactionState>()
+            .ok_or("factions are composed")?;
+        for row in state.factions.values_mut() {
+            row.aliases = (0..200)
+                .map(|n| SmolStr::new(format!("alias number {n}")))
+                .collect();
+        }
+        let frame = pull(&mut tw, alice, PORT_NETWORK_FEED, json!({})).ok_or("the feed answers")?;
+        check!(serde_json::to_vec(&frame)?.len() <= MAX_FEED_FRAME_BYTES);
+        let kept = rows_of(&frame["factions"])?;
+        check!((1..40).contains(&kept.len()), "{} kept", kept.len());
+        check_eq!(kept[0]["name"], json!("House 38"));
+        check_eq!(frame["factions"]["total"], json!(40));
+        check_eq!(frame["factions"]["truncated"], json!(true));
+        check_eq!(rows_of(&frame["my_memberships"])?.len(), 1);
+        Ok(())
+    }
+
+    /// Each list of factions has its cap. A hidden faction, and a stance towards it, is in no count.
+    /// A member reads the faction's intelligence from the level the faction set.
+    #[test]
+    fn faction_lists_are_cut_at_their_caps_and_count_only_what_is_listed() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let state = tw
+            .world_mut()
+            .module_state_mut::<FactionState>()
+            .ok_or("factions are composed")?;
+        for id in 1..=70 {
+            let mut row = Faction::new(FactionId(id), &format!("House {id:02}"));
+            row.hidden = id == 70;
+            row.intel_level = 3;
+            state.factions.insert(FactionId(id), row);
+            state.regions.insert(
+                RegionId(id),
+                Region {
+                    id: RegionId(id),
+                    name: SmolStr::new(format!("Region {id:02}")),
+                    note: String::new(),
+                    zones: Vec::new(),
+                    atlas: None,
+                },
+            );
+        }
+        for (id, level) in [(1, 2), (2, 3)] {
+            state.members.insert(
+                (alice, FactionId(id)),
+                FactionMembership {
+                    character: alice,
+                    faction: FactionId(id),
+                    title: SmolStr::new("Agent"),
+                    level,
+                    visibility: Visibility::Public,
+                    since: 100,
+                },
+            );
+        }
+        let side = |id| StanceSide::Faction(FactionId(id));
+        for from in 1..=2 {
+            for to in 3..=70 {
+                state.stances.insert(
+                    (side(from), side(to)),
+                    StanceRow {
+                        from: side(from),
+                        to: side(to),
+                        stance: Stance::Hostile,
+                        declared_by: alice,
+                        at: 500,
+                    },
+                );
+            }
+        }
+        let frame = pull(&mut tw, alice, PORT_NETWORK_FEED, json!({})).ok_or("the feed answers")?;
+        for (name, sent, total) in [
+            ("factions", MAX_FACTIONS, 69),
+            ("regions", MAX_REGIONS, 70),
+            ("stances", MAX_STANCES, 134),
+        ] {
+            let list = &frame[name];
+            check_eq!((name, rows_of(list)?.len()), (name, sent));
+            check_eq!((name, &list["total"]), (name, &json!(total)));
+            check_eq!((name, &list["truncated"]), (name, &json!(true)));
+        }
+        check!(!frame.to_string().contains("House 70"), "{frame}");
+        let mut reads: Vec<Value> = rows_of(&frame["my_memberships"])?
+            .iter()
+            .map(|row| json!([row["faction_name"], row["can_read_intel"]]))
+            .collect();
+        reads.sort_by_key(Value::to_string);
+        check_eq!(
+            reads,
+            [json!(["House 01", false]), json!(["House 02", true])]
+        );
+        Ok(())
+    }
+
+    /// The reader's own stances and regions come first. A covert hold of their own faction, which
+    /// only staff may see, moves nothing: the order would tell a member of it.
+    #[test]
+    fn the_order_of_a_list_tells_no_more_than_its_rows() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let state = tw
+            .world_mut()
+            .module_state_mut::<FactionState>()
+            .ok_or("factions are composed")?;
+        for (id, name) in [(1, "Freeport Guild"), (2, "Dock Union"), (3, "Lamp Trust")] {
+            state
+                .factions
+                .insert(FactionId(id), Faction::new(FactionId(id), name));
+        }
+        state.members.insert(
+            (alice, FactionId(3)),
+            FactionMembership {
+                character: alice,
+                faction: FactionId(3),
+                title: SmolStr::new("Agent"),
+                level: 1,
+                visibility: Visibility::Public,
+                since: 100,
+            },
+        );
+        let side = |id| StanceSide::Faction(FactionId(id));
+        for (from, to) in [(side(1), side(2)), (side(2), side(3))] {
+            state.stances.insert(
+                (from, to),
+                StanceRow {
+                    from,
+                    to,
+                    stance: Stance::Hostile,
+                    declared_by: alice,
+                    at: 500,
+                },
+            );
+        }
+        for (id, name, visibility) in [
+            (10, "Aft Docks", None),
+            (11, "Bore Four", Some(Visibility::Covert)),
+            (12, "Core Ring", Some(Visibility::Public)),
+        ] {
+            state.regions.insert(
+                RegionId(id),
+                Region {
+                    id: RegionId(id),
+                    name: SmolStr::new(name),
+                    note: String::new(),
+                    zones: Vec::new(),
+                    atlas: None,
+                },
+            );
+            let held = visibility.map(|visibility| ControlRecord {
+                region: RegionId(id),
+                faction: FactionId(3),
+                kind: ControlKind::DeFacto,
+                strength: 4,
+                contested_by: Vec::new(),
+                visibility,
+                since_ic: 1_000,
+            });
+            state
+                .control
+                .insert(RegionId(id), held.into_iter().collect());
+        }
+        let w = &tw.engine().world;
+        let frame = build_port_network_frame(w, alice, &PortNetworkParams::default());
+        let names: Vec<&Value> = rows_of(&frame["regions"])?
+            .iter()
+            .map(|row| &row["name"])
+            .collect();
+        check_eq!(
+            names,
+            [
+                &json!("Core Ring"),
+                &json!("Aft Docks"),
+                &json!("Bore Four")
+            ]
+        );
+        let first = &frame["stances"]["rows"][0];
+        check_eq!(first["to"]["name"], json!("Lamp Trust"));
+        check_eq!(name_faults(&frame), Vec::<String>::new());
         Ok(())
     }
 }

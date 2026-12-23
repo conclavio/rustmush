@@ -79,6 +79,9 @@
 #[macro_use]
 mod test_checks;
 
+#[cfg(test)]
+mod help_figures;
+
 /// 16b cut A: **the combat arena's core library** (doc 16 §3.1–§3.4, §4, §8).
 ///
 /// A library with no input and no output: `arena::Arena` holds a match's state
@@ -112,6 +115,7 @@ pub mod avatar;
 pub mod carrier_damage;
 pub mod client_sync;
 pub mod commands;
+mod port_feed_wire;
 pub mod port_finance_feed;
 pub mod port_fleet_feed;
 pub mod port_industry_feed;

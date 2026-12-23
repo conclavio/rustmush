@@ -1,0 +1,262 @@
+{
+  "aboard_docked_port_name": "Ahuna Flank",
+  "active_fields": {
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
+  "claims": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "block": "C",
+        "claim": {
+          "declared_ore": null,
+          "epoch": 0,
+          "fee_contract_id": 4,
+          "holder": {
+            "id": "#890",
+            "kind": "object",
+            "name": "Digger"
+          },
+          "is_own": true,
+          "lapsed_ic": null,
+          "lapsing": false,
+          "live": true,
+          "player_held": true,
+          "registered_ic": 5004,
+          "remaining_ic_secs": 604794,
+          "term_end_ic": 609904,
+          "term_start_ic": 5004
+        },
+        "paper": null,
+        "place_id": "#394",
+        "port_name": "Ahuna Flank",
+        "record_unreadable": false,
+        "site": "ahuna_port"
+      },
+      {
+        "block": "F",
+        "claim": {
+          "declared_ore": null,
+          "epoch": 0,
+          "fee_contract_id": null,
+          "holder": {
+            "id": 4,
+            "kind": "organization",
+            "name": "Occator Water & Propellant"
+          },
+          "is_own": false,
+          "lapsed_ic": null,
+          "lapsing": false,
+          "live": true,
+          "player_held": false,
+          "registered_ic": 5098,
+          "remaining_ic_secs": 3153599988,
+          "term_end_ic": 3153605098,
+          "term_start_ic": 5098
+        },
+        "paper": null,
+        "place_id": "#690",
+        "port_name": "Occator Rim",
+        "record_unreadable": false,
+        "site": "occator_port"
+      },
+      {
+        "block": "G",
+        "claim": {
+          "declared_ore": null,
+          "epoch": 0,
+          "fee_contract_id": null,
+          "holder": {
+            "id": 4,
+            "kind": "organization",
+            "name": "Occator Water & Propellant"
+          },
+          "is_own": false,
+          "lapsed_ic": null,
+          "lapsing": false,
+          "live": true,
+          "player_held": false,
+          "registered_ic": 5104,
+          "remaining_ic_secs": 3153599994,
+          "term_end_ic": 3153605104,
+          "term_start_ic": 5104
+        },
+        "paper": null,
+        "place_id": "#691",
+        "port_name": "Occator Rim",
+        "record_unreadable": false,
+        "site": "occator_port"
+      }
+    ],
+    "total": 3,
+    "truncated": false
+  },
+  "enabled": true,
+  "jobs": {
+    "rows": [
+      {
+        "assignee_name": null,
+        "comment_count": 1,
+        "id": 1,
+        "is_assignee": false,
+        "is_opener": true,
+        "latest_comment": {
+          "at_utc": 5092,
+          "text": "The mast lamp is out.",
+          "text_truncated": false,
+          "who_id": "#890",
+          "who_name": "Digger"
+        },
+        "opened_utc": 5092,
+        "opener_name": "Digger",
+        "queue": "REQ",
+        "status": "open",
+        "tags": [],
+        "title": "Rig lamp",
+        "updated_utc": 5092
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "license": {
+    "authorized": true,
+    "entitlement_account_id": 40,
+    "expires_ic": 14515572,
+    "first_bought_ic": 372,
+    "issuer": "freeport_registry",
+    "lapses_ic": 16934772,
+    "last_contract_id": 4,
+    "record_unreadable": false,
+    "remaining_ic_secs": 14510462,
+    "status": "in_force",
+    "terms_bought": 1
+  },
+  "now_ic": 5110,
+  "now_utc": 5110,
+  "port": null,
+  "port_name": null,
+  "rigs": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "deposit_minor": 500000,
+        "deposit_text": "5000.00cr",
+        "ended_at_ic": null,
+        "fee_minor": 140000,
+        "fee_text": "1400.00cr",
+        "hull_id": "#411",
+        "hull_name": "Salt Moth",
+        "lease_id": 5,
+        "leased_at_ic": 372,
+        "loans_issued": false,
+        "mark": "OWP-TV-01",
+        "past_term": false,
+        "remaining_term_ic_secs": 14510462,
+        "repossessed": false,
+        "slot": 1,
+        "status": "active",
+        "telemetry": {
+          "act": {
+            "due_ic": 5136,
+            "kind": "drive",
+            "ordinal": 2,
+            "remaining_ic_secs": 26
+          },
+          "plan": null,
+          "port_name": "Ahuna Flank",
+          "pose": {
+            "heading_mdeg": 180000,
+            "x_cm": 128000,
+            "y_cm": 124500
+          },
+          "recent_log": {
+            "rows": [
+              {
+                "at_ic": 5086,
+                "text": "Rig 1 is down the stern ramp on Ahuna Flank."
+              }
+            ],
+            "total": 1,
+            "truncated": false
+          },
+          "record_unreadable": false,
+          "run": null,
+          "site": "ahuna_port",
+          "state": "out",
+          "waypoint_count": 2
+        },
+        "term_ends_ic": 14515572,
+        "terms_paid": 1,
+        "tv_id": "#564",
+        "tv_name": "OWP-TV-01",
+        "wreck_aboard_ic": null,
+        "written_off": false
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "salvage": {
+    "custody": {
+      "record_unreadable": false,
+      "rows": [
+        {
+          "carrier_id": "#411",
+          "carrier_name": "Salt Moth",
+          "claim_contract_id": null,
+          "claim_status": "owed",
+          "hull_id": "#892",
+          "hull_name": "Grey Tern",
+          "left_ic": 4654,
+          "port_name": "Occator Rim",
+          "recovered_by_id": "#890",
+          "recovered_ic": 4804,
+          "site": "occator_port"
+        }
+      ],
+      "total": 1,
+      "truncated": false
+    },
+    "known_salvage": {
+      "record_unreadable": false,
+      "rows": [
+        {
+          "items": [
+            {
+              "cell_x": 10,
+              "cell_y": 20,
+              "kind": "wreck"
+            }
+          ],
+          "port_name": "Occator Rim",
+          "seen_ic": 4704,
+          "site": "occator_port"
+        }
+      ],
+      "total": 1,
+      "truncated": false
+    },
+    "promoted_sites": {
+      "record_unreadable": false,
+      "rows": [
+        {
+          "opened_ic": 4604,
+          "ordinal": 1,
+          "port_name": "Occator Rim",
+          "site": "occator_port"
+        }
+      ],
+      "total": 1,
+      "truncated": false
+    }
+  },
+  "schema": {
+    "id": "port.operations",
+    "version": 1
+  },
+  "venue": null
+}

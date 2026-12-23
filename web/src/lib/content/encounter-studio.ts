@@ -1106,8 +1106,9 @@ function pickFreeCell(
 }
 
 /**
- * Repair the scenario fields that the server refuses: format, ground, chassis tiers, mode, and a side
- * that has cells but not six. It never adds, renames or removes a scenario, and never moves a cell.
+ * Repair the scenario fields that the server refuses: format, ground, chassis tiers, spaces round a mode,
+ * and a side that has cells but not six. It never adds, renames or removes a scenario, and never moves a
+ * cell. A mode that is not a known word stays as the author wrote it.
  */
 export function repairProvingScenarios(doc: JsonValue | null): { doc: JsonValue; fixedCount: number } {
   if (!isRecord(doc)) return { doc, fixedCount: 0 };
@@ -1137,8 +1138,9 @@ export function repairProvingScenarios(doc: JsonValue | null): { doc: JsonValue;
 
   for (const sc of Array.isArray(next.scenarios) ? (next.scenarios as unknown[]) : []) {
     if (!isRecord(sc)) continue;
-    if (sc.mode !== "skirmish" && sc.mode !== "hold") {
-      sc.mode = String(sc.mode ?? "").trim() === "hold" ? "hold" : "skirmish";
+    const mode = String(sc.mode ?? "").trim();
+    if (mode !== sc.mode && (mode === "skirmish" || mode === "hold")) {
+      sc.mode = mode;
       fixedCount++;
     }
     const cellsOf = (side: unknown): Array<[number, number]> =>
@@ -1883,7 +1885,8 @@ export function analyzeRaiderCampaignCurve(
       if (w.threatBudgetScore < prev.threatBudgetScore) {
         invertedGateCount += 1;
         findings.push({
-          severity: "error",
+          // The server takes any order of threat. This is a matter of pacing.
+          severity: "warning",
           code: "INVERTED_THREAT_GATE",
           partyId: w.id,
           message: `Wave "${w.id}" (budget ${w.threatBudgetScore}) unlocks after stronger wave "${prev.id}" (budget ${prev.threatBudgetScore}).`,
@@ -1903,9 +1906,8 @@ export function analyzeRaiderCampaignCurve(
     }
   }
 
-  const errorCount = invertedGateCount;
-  const warningCount = spikeCount + cooldownWarningCount + duplicateGateCount;
-  const campaignCurveScore = Math.max(0, 100 - errorCount * 22 - warningCount * 10);
+  const lesserCount = spikeCount + cooldownWarningCount + duplicateGateCount;
+  const campaignCurveScore = Math.max(0, 100 - invertedGateCount * 22 - lesserCount * 10);
   const curveGrade: "A" | "B" | "C" | "D" =
     campaignCurveScore >= 90
       ? "A"

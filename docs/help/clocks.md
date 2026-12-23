@@ -20,6 +20,12 @@ engine.
 
 You don't advance clocks directly — your scenes and actions do.
 
+Two of them bear on Isidis, 6 segments each. **The Concession Review** moves once
+every 30 IC days, and once more each time customs at Kirkwood takes unlicensed
+strategic ore from a Freeport organization's hull, a Co-op charter among them.
+Full, it brings the Republic's operation (`+operation`). **Hold the Concession** moves
+in each IC month that finds the Isidis tank farm at its target.
+
 ## Staff
 
   @front              List fronts. @front/create <faction>=<title> ;

@@ -1170,19 +1170,6 @@ export interface CastPackDialogueQaReport {
   summary: string;
 }
 
-export interface CastPackDialogueAutoGroundResult {
-  doc: JsonValue;
-  changed: boolean;
-  scrubbedBannedTermsCount: number;
-  resolvedGuardrailConflictsCount: number;
-  seededGroundingFieldsCount: number;
-  syncedCommandsCount: number;
-  totalActions: number;
-  beforeReport: CastPackDialogueQaReport;
-  afterReport: CastPackDialogueQaReport;
-  summary: string;
-}
-
 const DIALOGUE_2350_REPLACEMENTS: ReadonlyArray<readonly [string, string]> = [
   ["gravity plating", "spin deck"],
   ["hyperspace", "corridor"],
@@ -1192,9 +1179,6 @@ const DIALOGUE_2350_REPLACEMENTS: ReadonlyArray<readonly [string, string]> = [
   ["warp", "transit burn"],
   ["FTL", "high-G flip"],
 ];
-
-const CANONICAL_SAFE_GUARDRAIL =
-  "Classified naval cipher keys; private syndicate black-market ledgers.";
 
 const DIALOGUE_STOP_WORDS = new Set([
   "the", "and", "for", "with", "from", "that", "this", "are", "was", "were",
@@ -1332,38 +1316,6 @@ function containsWholeTermCaseInsensitive(text: string, term: string): boolean {
   return false;
 }
 
-function replaceWholeTermCaseInsensitive(
-  text: string,
-  term: string,
-  replacement: string,
-): { next: string; replaced: boolean } {
-  if (!text || !term) return { next: text, replaced: false };
-  const hay = text.toLowerCase();
-  const needle = term.toLowerCase();
-  let pos = 0;
-  let out = "";
-  let replaced = false;
-  while (pos < text.length) {
-    const idx = hay.indexOf(needle, pos);
-    if (idx < 0) {
-      out += text.slice(pos);
-      break;
-    }
-    const beforeOk = idx === 0 || !isWordBoundaryChar(hay[idx - 1]);
-    const afterIdx = idx + needle.length;
-    const afterOk = afterIdx >= hay.length || !isWordBoundaryChar(hay[afterIdx]);
-    if (beforeOk && afterOk) {
-      out += text.slice(pos, idx) + replacement;
-      pos = afterIdx;
-      replaced = true;
-    } else {
-      out += text.slice(pos, idx + 1);
-      pos = idx + 1;
-    }
-  }
-  return replaced ? { next: out, replaced: true } : { next: text, replaced: false };
-}
-
 function findBannedTermsInNpc(npc: NpcEditorModel): string[] {
   const texts = [npc.persona, npc.background, npc.speechStyle, ...npc.knows, ...npc.fallback];
   const found = new Set<string>();
@@ -1376,19 +1328,6 @@ function findBannedTermsInNpc(npc: NpcEditorModel): string[] {
     }
   }
   return [...found].sort(cmpOrdinalDlg);
-}
-
-function scrubBannedTermsInText(text: string): { next: string; changed: boolean } {
-  let cur = text;
-  let changed = false;
-  for (const [term, replacement] of DIALOGUE_2350_REPLACEMENTS) {
-    const res = replaceWholeTermCaseInsensitive(cur, term, replacement);
-    if (res.replaced) {
-      cur = res.next;
-      changed = true;
-    }
-  }
-  return { next: cur, changed };
 }
 
 function hasSelfConflictingGuardrail(
@@ -1530,141 +1469,7 @@ export function runCastPackDialogueQa(doc: JsonValue | null): CastPackDialogueQa
     readyForRelease,
     rows,
     findings,
-    summary: `Cast Dialogue QA Grade ${grade} ${qaScore}% (${cleanNpcCount}/${npcs.length} clean · avg grounding ${averageGroundingPct}% · ${errorCount}e/${warningCount}w)`,
+    summary: `Cast dialogue advice score ${qaScore}% (${cleanNpcCount}/${npcs.length} clean · avg grounding ${averageGroundingPct}% · ${errorCount}e/${warningCount}w)`,
   };
 }
 
-/**
- * 1-Click Strictly Idempotent Cast Dialogue Auto-Grounder: scrubs banned 2350
- * tropes, resolves self-conflicting guardrails, seeds missing knows/does_not_know/
- * fallback grounding lines, and syncs interface command refs across every character
- * in the cast pack (Engine #113).
- */
-export function autoGroundCastPackDialogue(
-  doc: JsonValue,
-): CastPackDialogueAutoGroundResult {
-  const beforeReport = runCastPackDialogueQa(doc);
-  let workingDoc: JsonValue = JSON.parse(JSON.stringify(doc)) as JsonValue;
-  if (beforeReport.autoFixableCount === 0) {
-    return {
-      doc: workingDoc,
-      changed: false,
-      scrubbedBannedTermsCount: 0,
-      resolvedGuardrailConflictsCount: 0,
-      seededGroundingFieldsCount: 0,
-      syncedCommandsCount: 0,
-      totalActions: 0,
-      beforeReport,
-      afterReport: beforeReport,
-      summary: "Cast dialogue profiles already pass all grounding and 2350 theme checks.",
-    };
-  }
-
-  const npcs = extractNpcModels(workingDoc).sort((a, b) => cmpOrdinalDlg(a.entryId, b.entryId));
-  const lorePools = extractLorePools(workingDoc);
-
-  let scrubbedBannedTermsCount = 0;
-  let resolvedGuardrailConflictsCount = 0;
-  let seededGroundingFieldsCount = 0;
-  let syncedCommandsCount = 0;
-
-  for (const npc of npcs) {
-    let npcDirty = false;
-
-    const pRes = scrubBannedTermsInText(npc.persona);
-    if (pRes.changed) {
-      npc.persona = pRes.next;
-      scrubbedBannedTermsCount += 1;
-      npcDirty = true;
-    }
-    const bRes = scrubBannedTermsInText(npc.background);
-    if (bRes.changed) {
-      npc.background = bRes.next;
-      scrubbedBannedTermsCount += 1;
-      npcDirty = true;
-    }
-    const sRes = scrubBannedTermsInText(npc.speechStyle);
-    if (sRes.changed) {
-      npc.speechStyle = sRes.next;
-      scrubbedBannedTermsCount += 1;
-      npcDirty = true;
-    }
-    npc.knows = npc.knows.map((line) => {
-      const r = scrubBannedTermsInText(line);
-      if (r.changed) {
-        scrubbedBannedTermsCount += 1;
-        npcDirty = true;
-      }
-      return r.next;
-    });
-    npc.fallback = npc.fallback.map((line) => {
-      const r = scrubBannedTermsInText(line);
-      if (r.changed) {
-        scrubbedBannedTermsCount += 1;
-        npcDirty = true;
-      }
-      return r.next;
-    });
-
-    if (!npc.knows.some((k) => k.trim().length > 0)) {
-      npc.knows = [`${npc.name || npc.entryId} station roster; local berth schedules.`];
-      seededGroundingFieldsCount += 1;
-      npcDirty = true;
-    }
-    if (!npc.fallback.some((f) => f.trim().length > 0)) {
-      npc.fallback = ["Check posted concourse notices; manifest desk is logging traffic."];
-      seededGroundingFieldsCount += 1;
-      npcDirty = true;
-    }
-    if (!npc.doesNotKnow.some((d) => d.trim().length > 0)) {
-      npc.doesNotKnow = [CANONICAL_SAFE_GUARDRAIL];
-      seededGroundingFieldsCount += 1;
-      npcDirty = true;
-    }
-
-    if (hasSelfConflictingGuardrail(npc, lorePools)) {
-      const surviving = npc.doesNotKnow.filter((d) => {
-        if (!d.trim()) return false;
-        return !npc.knows.some((k) => k.trim() && matchesGuardrailContent(contentTokens(k), d));
-      });
-      if (surviving.length === 0) surviving.push(CANONICAL_SAFE_GUARDRAIL);
-      npc.doesNotKnow = surviving;
-      resolvedGuardrailConflictsCount += 1;
-      npcDirty = true;
-    }
-
-    const synced = syncRecommendedCommands(npc).slice(0, 8);
-    if (synced.length > npc.commandRefs.length) {
-      syncedCommandsCount += synced.length - npc.commandRefs.length;
-      npc.commandRefs = synced;
-      npcDirty = true;
-    }
-
-    if (npcDirty) {
-      workingDoc = applyNpcModelToDoc(workingDoc, npc);
-    }
-  }
-
-  const totalActions =
-    scrubbedBannedTermsCount +
-    resolvedGuardrailConflictsCount +
-    seededGroundingFieldsCount +
-    syncedCommandsCount;
-  const changed = totalActions > 0;
-  const afterReport = changed ? runCastPackDialogueQa(workingDoc) : beforeReport;
-
-  return {
-    doc: workingDoc,
-    changed,
-    scrubbedBannedTermsCount,
-    resolvedGuardrailConflictsCount,
-    seededGroundingFieldsCount,
-    syncedCommandsCount,
-    totalActions,
-    beforeReport,
-    afterReport,
-    summary: changed
-      ? `Auto-grounded cast dialogue (${totalActions} action(s): Grade ${beforeReport.grade} ${beforeReport.qaScore}% -> Grade ${afterReport.grade} ${afterReport.qaScore}%).`
-      : "Cast dialogue profiles already pass all grounding and 2350 theme checks.",
-  };
-}

@@ -93,28 +93,9 @@ namespace TacSim.UI
         public int WorkloadBalanceScore = 100;
         public string Grade = "A";
         public bool Balanced;
-        public int RebalanceableCount;
         public readonly List<StudioQuestGiverWorkloadRow> GiverRows = new List<StudioQuestGiverWorkloadRow>();
         public readonly List<StudioQuestWorkloadFinding> Findings = new List<StudioQuestWorkloadFinding>();
         public string Summary = string.Empty;
-    }
-
-    public sealed class StudioQuestGiverRebalanceMove
-    {
-        public string QuestEntryId = string.Empty;
-        public string FromNpcId = string.Empty;
-        public string ToNpcId = string.Empty;
-        public string ToNpcPack = string.Empty;
-    }
-
-    public sealed class StudioQuestGiverRebalanceResult
-    {
-        public JsonNode Doc;
-        public bool Changed;
-        public int ReassignedCount;
-        public readonly List<StudioQuestGiverRebalanceMove> Moves = new List<StudioQuestGiverRebalanceMove>();
-        public StudioQuestGiverWorkloadReport BeforeReport;
-        public StudioQuestGiverWorkloadReport AfterReport;
     }
 
     public static class TacSimQuestNpcGraphModel
@@ -464,7 +445,6 @@ namespace TacSim.UI
             var findings = new List<StudioQuestWorkloadFinding>();
             var titleMap = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             int heavyCount = 0;
-            int missingGiverCount = 0;
 
             for (int i = 0; i < sortedQuests.Count; i++)
             {
@@ -472,7 +452,6 @@ namespace TacSim.UI
                 string npc = (q.Npc ?? string.Empty).Trim();
                 if (string.IsNullOrEmpty(npc))
                 {
-                    missingGiverCount++;
                     findings.Add(new StudioQuestWorkloadFinding
                     {
                         Code = "MISSING_GIVER_ID",
@@ -519,7 +498,6 @@ namespace TacSim.UI
             giverKeys.Sort(StringComparer.Ordinal);
             int maxLoad = 0;
             int overloadedCount = 0;
-            int excessCount = 0;
 
             for (int i = 0; i < giverKeys.Count; i++)
             {
@@ -529,11 +507,7 @@ namespace TacSim.UI
                 if (cnt > maxLoad) maxLoad = cnt;
                 bool inCat = npcById.TryGetValue(npcId, out var catNpc);
                 bool overloaded = cnt > cap;
-                if (overloaded)
-                {
-                    overloadedCount++;
-                    excessCount += cnt - cap;
-                }
+                if (overloaded) overloadedCount++;
                 var row = new StudioQuestGiverWorkloadRow
                 {
                     NpcId = npcId,
@@ -615,13 +589,6 @@ namespace TacSim.UI
                 else warnCount++;
             }
 
-            int spareSlots = 0;
-            for (int i = 0; i < eligibleCatalog.Count; i++)
-            {
-                int curLoad = byGiver.TryGetValue(eligibleCatalog[i].entryId, out var r) ? r.qIds.Count : 0;
-                if (curLoad < cap) spareSlots += cap - curLoad;
-            }
-
             rep.QuestCount = sortedQuests.Count;
             rep.DistinctGiverCount = rep.GiverRows.Count;
             rep.MaxGiverLoad = maxLoad;
@@ -634,113 +601,10 @@ namespace TacSim.UI
             rep.WorkloadBalanceScore = Math.Max(0, Math.Min(100, 100 - errCount * 20 - warnCount * 8));
             rep.Grade = GradeFromQngScore(rep.WorkloadBalanceScore);
             rep.Balanced = errCount == 0 && overloadedCount == 0;
-            rep.RebalanceableCount = Math.Min(missingGiverCount + excessCount, spareSlots);
             rep.Findings.AddRange(findings);
-            rep.Summary = $"Giver Workload {rep.Grade} ({rep.WorkloadBalanceScore}%) \u00b7 {rep.QuestCount} quests / {rep.DistinctGiverCount} givers \u00b7 max {rep.MaxGiverLoad} (cap {cap}) \u00b7 {rep.ErrorCount}e/{rep.WarnCount}w";
+            rep.Summary = $"Giver workload: advice score {rep.WorkloadBalanceScore}% \u00b7 {rep.QuestCount} quests / {rep.DistinctGiverCount} givers \u00b7 max {rep.MaxGiverLoad} (cap {cap}) \u00b7 {rep.ErrorCount}e/{rep.WarnCount}w";
             return rep;
         }
 
-        public static StudioQuestGiverRebalanceResult RebalanceGiverWorkload(
-            JsonNode doc,
-            ContentStudioCatalog catalog = null,
-            int maxQuestsPerGiver = 3)
-        {
-            int cap = Math.Max(1, Math.Min(TacSimContentStudioModel.MaxQuestsPerNpc, maxQuestsPerGiver));
-            var beforeQuests = TacSimContentStudioModel.ExtractQuestModels(doc);
-            var beforeRep = AuditGiverWorkload(beforeQuests, catalog, cap);
-
-            if (doc == null || !doc.IsObject || !doc["entries"].IsObject)
-            {
-                return new StudioQuestGiverRebalanceResult
-                {
-                    Doc = doc,
-                    Changed = false,
-                    ReassignedCount = 0,
-                    BeforeReport = beforeRep,
-                    AfterReport = beforeRep,
-                };
-            }
-
-            var eligible = SelectEligibleCatalogGivers(catalog);
-            if (eligible.Count == 0 || beforeRep.RebalanceableCount == 0)
-            {
-                return new StudioQuestGiverRebalanceResult
-                {
-                    Doc = doc,
-                    Changed = false,
-                    ReassignedCount = 0,
-                    BeforeReport = beforeRep,
-                    AfterReport = beforeRep,
-                };
-            }
-
-            var clone = doc.Clone();
-            var entries = clone["entries"].AsObject();
-
-            var loadByNpc = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (int i = 0; i < beforeRep.GiverRows.Count; i++)
-                loadByNpc[beforeRep.GiverRows[i].NpcId] = beforeRep.GiverRows[i].QuestCount;
-            for (int i = 0; i < eligible.Count; i++)
-                if (!loadByNpc.ContainsKey(eligible[i].entryId)) loadByNpc[eligible[i].entryId] = 0;
-
-            var toMove = new List<(string questId, string fromNpc)>();
-            var sortedQuests = new List<StudioQuestModel>(beforeQuests);
-            sortedQuests.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
-            for (int i = 0; i < sortedQuests.Count; i++)
-                if (string.IsNullOrWhiteSpace(sortedQuests[i].Npc))
-                    toMove.Add((sortedQuests[i].EntryId, string.Empty));
-            for (int i = 0; i < beforeRep.GiverRows.Count; i++)
-            {
-                var row = beforeRep.GiverRows[i];
-                if (row.QuestCount > cap)
-                {
-                    for (int qi = cap; qi < row.QuestIds.Count; qi++)
-                        toMove.Add((row.QuestIds[qi], row.NpcId));
-                }
-            }
-
-            var res = new StudioQuestGiverRebalanceResult { BeforeReport = beforeRep };
-            for (int mi = 0; mi < toMove.Count; mi++)
-            {
-                var item = toMove[mi];
-                int bestIdx = -1;
-                int bestLoad = int.MaxValue;
-                for (int ci = 0; ci < eligible.Count; ci++)
-                {
-                    int ld = loadByNpc.TryGetValue(eligible[ci].entryId, out int v) ? v : 0;
-                    if (ld >= cap) continue;
-                    if (ld < bestLoad || (ld == bestLoad && bestIdx >= 0 && string.CompareOrdinal(eligible[ci].entryId, eligible[bestIdx].entryId) < 0))
-                    {
-                        bestIdx = ci;
-                        bestLoad = ld;
-                    }
-                }
-                if (bestIdx < 0) break;
-                var best = eligible[bestIdx];
-                if (!entries.TryGetValue(item.questId, out var rawEntry) || rawEntry == null || !rawEntry.IsObject || !rawEntry["def"].IsObject)
-                    continue;
-                var def = rawEntry["def"];
-                def["npc"] = JsonNode.FromString(best.entryId);
-                if (!string.IsNullOrEmpty(best.npcPack))
-                    def["npc_pack"] = JsonNode.FromString(best.npcPack);
-
-                if (!string.IsNullOrEmpty(item.fromNpc) && loadByNpc.TryGetValue(item.fromNpc, out int fl))
-                    loadByNpc[item.fromNpc] = Math.Max(0, fl - 1);
-                loadByNpc[best.entryId] = bestLoad + 1;
-                res.Moves.Add(new StudioQuestGiverRebalanceMove
-                {
-                    QuestEntryId = item.questId,
-                    FromNpcId = item.fromNpc,
-                    ToNpcId = best.entryId,
-                    ToNpcPack = best.npcPack,
-                });
-            }
-
-            res.Changed = res.Moves.Count > 0;
-            res.ReassignedCount = res.Moves.Count;
-            res.Doc = res.Changed ? clone : doc;
-            res.AfterReport = AuditGiverWorkload(TacSimContentStudioModel.ExtractQuestModels(res.Doc), catalog, cap);
-            return res;
-        }
     }
 }

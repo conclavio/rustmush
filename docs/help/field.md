@@ -23,7 +23,9 @@ A site turns into a field through one of two doors, both from its open surface:
 
 A flight is named by what you see: its bearing (`N`, `NE`, `E` … `NW`) and, when two
 share a bearing, its band (`close`, `near`, `far` or `distant`). The flight
-meant is the nearest one that matches, seen from the nearest of your own units.
+meant is the nearest one that matches, seen from the nearest of your own units, or
+from your carrier's pad when none is out. Close is within 200 m, near is out to
+500 m, far out to 1 km, and distant beyond that.
 `+field/mark E near=hostile` marks the near flight to the east. Nothing about who
 it is is printed back.
 
@@ -43,11 +45,12 @@ up, and every seat starts at weapons hold, so a standing `FIRE … WHEN` rule do
 not shoot until you set `FIRE FREE`. A hand `FIRE` is always yours. After a
 server restart, take your seat back with the `+focus` the resume line prints.
 
-**No launches while promoted.** `+sortie/launch` onto the site is refused until
-it settles: "Field 1 is being fought on Ahuna Flank. No launch goes down onto it
-until it settles: the fight runs at human speed and will be over before you
-could join it." A rig's `+tv/<n> launch` is refused too. Other surface work on
-the site waits as well:
+**Arriving and launching in a running field.** A carrier may settle on a site while
+a field runs there. She joins the field on her pad, and everyone hears it.
+`+sortie/launch` works too: the unit comes down the ramp into the fight. A carrier
+puts one hull down every 60 s, so `=all` sends them one after another in slot
+order. A rig's own `+tv/<n> launch` waits until the field settles, and other surface
+work on the site waits as well:
 "Field 1 is being fought on Ahuna Flank. Surface work there waits until it
 settles."
 
@@ -143,10 +146,10 @@ The site map you mine by is the map you fight by.
 
 **On open ground**, `+tv/map` (the TUI's quarry screen, the web's quarry tab)
 draws the presence picture: every other flight on the ground. Within 200 m of one
-of your rigs a flight shows at its cell as `o` and is listed in meters under
-"Other rigs:". Farther out it is a row giving its bearing and band, which is what
-`+field/mark` and `+field/fire` take. A loud sounding heard from beyond that range
-marks its row "(a sounding)".
+of your rigs a flight shows at its cell as `o`, with the kind of hull it is, and is
+listed in meters under "Other rigs:". Farther out it is a row giving its bearing and
+band, which is what `+field/mark` and `+field/fire` take. A loud sounding heard from
+beyond that range marks its row "(a sounding)".
 
 **During a field**, the quarry screen draws the field's contacts as your own
 cockpit holds them, in the cockpit's glyphs, with your own unit as `@`. Your
@@ -157,7 +160,9 @@ picture.
 **Ground objects.** Remains and crates on the site are walls in a field. They
 block movement and sight and give cover. Your sensors see one within 200 m in a
 clear line. What your party saw, it remembers after the field. You are shown an
-object you remember, marked "(remembered)", wherever you cannot see it now.
+object you remember, marked "(remembered)", wherever you cannot see it now. On quiet
+ground a scan does this too: when `+tv/<n> scan go` finishes, the casualties, wrecks
+and remains within 200 m of the rig go onto your map, and what is gone comes off it.
 
 **Your party's readings.** While a field runs, a seat in one of your party's units
 shows, on that site's map, the ore readings of every principal of the party
@@ -255,8 +260,11 @@ the site has settled:
   will move at. Inspecting and attaching take IC time. A tug in tow only
   drives, releases (`+tv/<n> release go`) or loads, and a casualty in tow
   starts nothing. A tow survives a server restart, and a field that opens over
-  it admits the pair coupled, at the tow's rate. The tow counts the casualty
-  laden: her hopper's ore, her hold's goods and the hulls in her bay. Any rig
+  it admits the pair coupled, at the tow's rate. In the field the tug may let the
+  casualty go where it stands (`release go`), or, beside your own carrier's ramp,
+  take both out of the field and then load it (`load go`). A casualty in tow
+  fires nothing. The tow counts the casualty laden: her hopper's ore, her
+  hold's goods and the hulls in her bay. Any rig
   tows up to twice its own mass; the tender's recovery coupling tows three
   times its mass. For a heavy casualty Occator leases the wrecker
   (`+tv/lease wrecker`), a 12 t recovery rig whose coupling tows 36 t laden:
@@ -278,7 +286,7 @@ the site has settled:
   that opens over the site stops the work, and the work goes on when the
   field settles. Nothing is paid between players.
 - **The load.** Beside its carrier's ramp, `+tv/<n> load go` lifts the casualty
-  into the bay, where `+bay` quotes its repair (`help space`). Loaded into your
+  into the bay, where `+bay` quotes its repair (`help bay`). Loaded into your
   own party's or a Friend's carrier, it is home. Loaded into anyone else's, it
   is in that carrier's custody with a salvage claim owed, never its title, and
   anyone still aboard is taken captive (see *Crew*). The custodian files the claim
@@ -291,18 +299,35 @@ the site has settled:
   `+salvage/authorize <hull>=<who> go`, a landholder with
   `+salvage/authorize <site>/<block>=<who> go`. Repairs a salvor makes are at
   their own risk and are never repaid. An uncontested claim passes the title
-  when its window runs out. A vacated claim leaves her held for her owner in
-  the custodian's bay: aboard a carrier of yours standing where hers does (one
+  when its window runs out: 48 IC days, two real days, not counted while the
+  world clock is stopped. Who held the ground and the title is fixed at the moment
+  the tow began. A vacated claim leaves her held for her owner
+  in the custodian's bay: aboard a carrier of yours standing where hers does (one
   port, or one pad), `+bay/stow <hull>=<your carrier>` takes her. If she is
   still aboard when the custodian docks at a port with a workshop, the port
   berths her there for you, and you stow her from the workshop floor.
 - **Port security.** The Freeport Registry acts only on proof: a recovery a
   `recovery` contest vacated, or an act a witness reports to it with a record
   of their own (`+salvage/report <site>[=<who>|#<hull>] registry`). When the
-  carrier you command docks at Ceres or Stickney, each proven act of yours is
-  fined (an unlawful pickup 500 cr, scrapping 2,000 cr, a recovery 5,000 cr).
-  A fine your account cannot cover is a debt (`+debts`), and your carrier is
-  held at the port until you pay it (`+debts/pay <id>`).
+  carrier you command docks at a port the Freeport holds (`+territory`; Ceres and
+  Isidis at first, not Stickney), each proven act of yours is fined (an
+  unlawful pickup 500 cr, scrapping 2,000 cr, a recovery 5,000 cr). A fine your
+  account cannot cover is a debt (`+debts`). Once its 28 IC days of grace are
+  over, it holds your carrier at the Freeport's ports until you pay it
+  (`+debts/pay <id>`). `help law` has the rest.
+- **To have a hull fetched**, post the job: `+salvage/retrieve <hull>` (`help
+  exchange`, *Retrievals*).
+- **Tycho Mutual.** Once a wreck has lain 56 IC days with no claim filed and no
+  retrieval posted, Tycho Mutual may tow it in and claim it as salvage. You can
+  contest that claim like any other, or post a retrieval first. It repairs some of
+  what it recovers and sells it: `+salvage/forsale` lists each hull with its port
+  and price, `+salvage/buy <hull>` shows the terms, and `go` buys her. She stays
+  in the workshop until you stow her.
+- **Consent on your block.** On a block you hold, a salvor may ask your leave with
+  `+salvage/ask <site>/<block> go`, and Tycho Mutual always asks. Answer with
+  `+salvage/authorize` as above, or `+salvage/refuse <site>/<block>=<who> go`.
+  Silence for 28 IC days is consent. A refusal stands as long, and the registry
+  takes no claim from that salvor while it does.
 - **A carrier** is towed only by a tug of at least half its tonnage, which no
   rig is. A carrier whose drive is destroyed cannot lift. One whose hull falls
   is a wreck that never lifts and strands its crew.
@@ -313,6 +338,31 @@ the site has settled:
 
 The damage a hull took is written into its own record, and `+ship` prints a
 "Damage:" line for each damaged section.
+
+## Raiders
+
+Where raids are on, raiders work two sites: Ahuna Flank and Urvara Reach. A raid may
+land while 3 or more units are out on the ground and the rigs there carry 1 t of ore
+or more between them. Carriers on their pads, casualties and wrecks do not count. You
+hear "The Skulk Barge sets down on Ahuna Flank and lowers its ramp." Up to 2 armed
+hulls come down, and their leader marks the nearest unit Hostile, which opens a
+field. A raid may also land in a field that is already open.
+
+A raid turns for home when it has lost half its hulls, after 20 minutes in the field,
+or when no armed enemy has been in its reach for 10 minutes. The next raid on that
+site comes at least 12 IC hours after the last one landed. A raider hull that falls is
+not replaced, and a raider whose carrier is wrecked does not come back.
+
+**A crew that yields.** A raider crew may give up. It can happen when the hull is
+outnumbered or its carrier is lost, and only to a party that has it in reach and has
+a carrier of its own on the site. You hear "The Skulk One stands down: its crew yield
+to party B. It is out of the fight, and anyone may take it in." Once the field has
+settled, `+tv/<n> tow go` from within a cell takes it under escort. It drives itself
+beside your rig, so your rig's tow limit does not count. `+tv/<n> load go` at your
+carrier's ramp brings it aboard in your custody, with its crew as your captives. If
+it does not fit the bay, the crew come aboard and the hull stays on the site, titled
+to you. A yielded hull that nobody loads within 28 IC days loses its crew and stays
+as a casualty.
 
 ## Getting out
 
@@ -378,16 +428,16 @@ The captor reads who they hold with `+ship/captives` and lets one go with
 in its arrivals; anywhere else they ride on aboard as a passenger.
 
 **Handed over at a port.** When a captor's carrier docks at Ceres, Stickney, Luna,
-Deimos or Titan, every captive aboard is handed to the port's authority (the
+Deimos, Titan or Isidis, every captive aboard is handed to the port's authority (the
 Freeport Registry at Ceres, Stickney Yards at Stickney, Concord Orbital Access at
 Luna, the Voltaire Bond Authority at Deimos, the Titan Concession Company at
-Titan). You are set down in the port's medical room, or its arrivals where it has
-none, and are in processing for an IC hour (`[tacsim.field].release_s`): you may
-go anywhere in the port and nowhere else. The authority charges a release fee of
-1,500 cr to your own account. If you cannot cover it, it stays with you as a debt,
-and you are released all the same. The captor is paid nothing. After the hour you
-are free, and the port is the one you know. Treatment begins as soon as you stand
-in the port.
+Titan, the Isidis Concession Factor at Isidis). You are set down in the port's medical
+room, or its arrivals where it has none, and are in processing for an IC hour
+(`[tacsim.field].release_s`): you may go anywhere in the port and nowhere else. The
+authority charges a release fee of 1,500 cr to your own account. If you cannot cover
+it, it stays with you as a debt, and you are released all the same. The captor is paid
+nothing. After the hour you are free, and the port is the one you know. Treatment
+begins as soon as you stand in the port.
 
 **The limit.** A captor who never docks cannot hold you for ever. Seven IC days
 after the capture (`[tacsim.field].captive_bound_s`), `+sortie/extract` works from
@@ -490,7 +540,8 @@ set another, and RETURN takes the unit home; this section describes it. GUARD
 and HOLD keep the unit where it is (see *Postures* below).
 
 - **A lost link.** For five minutes your unit is still yours. It keeps the
-  heading and speed you gave it and fires nothing. Reconnect inside the five
+  heading and speed you gave it and takes no new order. It fires nothing, unless
+  you left a rule armed at `FIRE FREE`. Reconnect inside the five
   minutes and you hear "You are back at your station on ...; it held your orders
   and fired nothing."
 - **After five minutes** the unit passes to its mind. It breaks off and drives
@@ -740,9 +791,15 @@ helm, the sensors and the guns. From inside the cab you can launch, drive and
 recover it with `+tv/<n>`.
 
 A leased rig wrecked out of the bay is **written off** when you hand it back
-(`+tv/<n> lease return go`, at the counter, wherever the wreck is). The lease
-ends, Occator keeps the deposit, and the wreck stays where it fell. A damaged
-hull that comes home goes back with its damage and no repair charge.
+(`+tv/<n> lease return go`, at the counter, wherever the wreck is), or without you
+once it has lain out for 28 IC days (`help ships`). The lease
+ends, Occator keeps the deposit, and the wreck stays where it fell.
+
+A damaged rig you hand back is restored at your cost. The charge comes out of the
+deposit, and what the deposit does not cover is a debt (`+debts`). Structural wear is
+free up to a tenth of the hull's points; damaged parts are charged whole, and a rig
+past repair costs the whole deposit. `+tv/<n> lease return` shows the charge before
+you sign.
 
 **A combat crew.** At the Slack Line in Ceres, `+sortie/crew` also offers Rook
 Adeyemi, an escort driver under a combat contract only. Hire him with the printed

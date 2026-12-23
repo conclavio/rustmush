@@ -422,6 +422,12 @@ pub fn draw_space_panel_full(
                 Style::default().fg(col),
             ));
         }
+        if let Some(damage) = snap.damage_text() {
+            spans.push(Span::styled(
+                format!("Damage: {damage}  "),
+                Style::default().fg(Color::LightRed),
+            ));
+        }
         if let Some(dv) = snap.delta_v_mps {
             let col = if dv <= 0.0 {
                 Color::Red
@@ -455,6 +461,14 @@ pub fn draw_space_panel_full(
             format!("EMCON:{}", snap.emcon),
             Style::default().fg(Color::Gray),
         ));
+        if let Some(bloom) = snap.mining.as_ref().and_then(|m| m.bloom_permille)
+            && bloom > 0
+        {
+            spans.push(Span::styled(
+                format!("  |  Mining bloom:{}%", (bloom + 5) / 10),
+                Style::default().fg(Color::Yellow),
+            ));
+        }
         if let Some(m) = &snap.mining
             && let Some(rock) = m.matched_rock.as_deref().or(m.approaching_rock.as_deref())
         {
@@ -1716,6 +1730,43 @@ mod tests {
         );
         let text = draw(None);
         assert!(text.contains(NOT_IN_A_COCKPIT), "{text}");
+    }
+
+    /// B-215 and B-220: the strip shows every fault the ship carries, with a patch's time, and
+    /// shows mining bloom apart from her heat.
+    #[test]
+    fn b220_the_space_strip_shows_the_damage_and_the_mining_bloom() {
+        let strip = |feed: Value| {
+            let backend = ratatui::backend::TestBackend::new(120, 14);
+            let mut term = ratatui::Terminal::new(backend).expect("terminal");
+            term.draw(|f| draw_space_panel(f, f.area(), Some(&feed), &|_| Vec::new()))
+                .expect("draw");
+            let buf = term.backend().buffer().clone();
+            (0..120)
+                .map(|x| buf[(x, 0)].symbol().to_string())
+                .collect::<String>()
+        };
+        let row = strip(serde_json::json!({
+            "hull_pct": 80, "heat_permille": 0, "emcon": "STD", "bubble_active": true,
+            "crits": ["radiator", "pdc"],
+            "damaged_subsystems": ["radiator", "drive", "pdc"],
+            "patches": [{ "subsystem": "drive", "remaining_ms": 0 },
+                        { "subsystem": "pdc", "remaining_ms": 12_300 }],
+            "mining": { "matched_rock": "A", "active_drones": 0, "bloom_permille": 900 }
+        }));
+        assert!(
+            row.contains("Damage: radiator, drive (patched), pdc (13s)"),
+            "{row}"
+        );
+        assert!(
+            row.contains("Heat:0%") && row.contains("Mining bloom:90%"),
+            "{row}"
+        );
+        let row = strip(serde_json::json!({
+            "hull_pct": 80, "emcon": "STD", "bubble_active": false,
+            "crits": [], "damaged_subsystems": [], "patches": []
+        }));
+        assert!(!row.contains("Damage") && !row.contains("bloom"), "{row}");
     }
 
     /// **Doc 49 unit CC.9: the space panel at the 120-column floor.** Under the canopy, the

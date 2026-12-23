@@ -1,0 +1,319 @@
+{
+  "aboard_docked_port_name": null,
+  "active_hull_id": "#3",
+  "commanded_hull_id": "#3",
+  "crew_status": {
+    "at_ic": 500,
+    "awaiting_pickup": true,
+    "can_extract": false,
+    "condition": "injured",
+    "extract_blocked_text": "Your extraction to Ceres Freeport is already on its way, about 23 IC h out.",
+    "extraction": {
+      "abandoned": false,
+      "due_ic": 80000,
+      "forced": true,
+      "port": "ceres_port",
+      "port_name": "Ceres Freeport",
+      "remaining_ic_secs": 80000,
+      "requested_ic": 400,
+      "venue": "ceres"
+    },
+    "hold": {
+      "kind": "processing",
+      "port": "ceres_port",
+      "port_name": "Ceres Freeport",
+      "release_due_ic": 90000,
+      "remaining_ic_secs": 90000,
+      "venue": "ceres"
+    },
+    "in_custody": true,
+    "location": {
+      "charge_obligation_id": 4,
+      "kind": "processing",
+      "port": "ceres_port",
+      "port_name": "Ceres Freeport",
+      "release_due_ic": 90000,
+      "remaining_ic_secs": 90000,
+      "venue": "ceres"
+    },
+    "treatment": {
+      "due_ic": 85000,
+      "medical": true,
+      "port": "ceres_port",
+      "port_name": "Ceres Freeport",
+      "remaining_ic_secs": 85000,
+      "started_ic": 500,
+      "venue": "ceres"
+    }
+  },
+  "enabled": true,
+  "hulls": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "berth_arrears": {
+          "ports": [
+            {
+              "amount_minor": 1500,
+              "amount_text": "1500",
+              "port": "ceres_port",
+              "port_name": "Ceres Freeport",
+              "venue": "ceres"
+            }
+          ],
+          "total_minor": 1500,
+          "total_text": "1500"
+        },
+        "can_order": false,
+        "can_undock": false,
+        "class": "Dray",
+        "damage_summary": null,
+        "docked": false,
+        "hull_id": "#3",
+        "hull_name": "Salt Moth",
+        "is_active": true,
+        "is_commanded": true,
+        "mark": "SYN-01",
+        "may_trade_hold": true,
+        "order_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+        "orders_plan": {
+          "author_id": "#2",
+          "cursor_step_id": 1,
+          "departs_utc": null,
+          "hold": {
+            "reason": "The hold is full.",
+            "retry": false,
+            "since_utc": 100,
+            "step_id": 1
+          },
+          "inflight": null,
+          "next_step_id": 1,
+          "recent_log": {
+            "rows": [
+              {
+                "at_ic": 2400,
+                "at_utc": 100,
+                "step_id": 1,
+                "text": "The hold is full."
+              }
+            ],
+            "total": 1,
+            "truncated": false
+          },
+          "record_unreadable": false,
+          "rev": 0,
+          "state": "held",
+          "steps": {
+            "rows": [
+              {
+                "attempt": 1,
+                "awaited_ic": null,
+                "id": 1,
+                "position": 1,
+                "refusals": 1,
+                "retry_utc": 160,
+                "state": "held",
+                "summary": "buy metal concentrate, 10 t, not over 4000/t",
+                "what": {
+                  "good": "metals",
+                  "kind": "buy",
+                  "max_unit_price_minor": 4000,
+                  "on_short": "partial",
+                  "qty": 10
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "id": 2,
+                "position": 2,
+                "refusals": 0,
+                "retry_utc": null,
+                "state": "pending",
+                "summary": "buy water ice, fill, if short hold",
+                "what": {
+                  "good": "volatiles",
+                  "kind": "buy",
+                  "max_unit_price_minor": null,
+                  "on_short": "hold",
+                  "qty": "fill"
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "id": 3,
+                "position": 3,
+                "refusals": 0,
+                "retry_utc": null,
+                "state": "pending",
+                "summary": "sell metal concentrate, all, not under 3000/t, if short skip",
+                "what": {
+                  "good": "metals",
+                  "kind": "sell",
+                  "min_unit_price_minor": 3000,
+                  "on_short": "skip",
+                  "qty": "all"
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "id": 4,
+                "position": 4,
+                "refusals": 0,
+                "retry_utc": null,
+                "state": "pending",
+                "summary": "depart for Stickney Yards at 00:15 UTC today, throttle 800‰",
+                "what": {
+                  "crew_ids": [
+                    "#12"
+                  ],
+                  "daily_utc_secs": null,
+                  "daily_utc_text": null,
+                  "kind": "depart",
+                  "not_before_utc": 900,
+                  "on_fail": "skip",
+                  "throttle_permille": 800,
+                  "to": {
+                    "port": "stickney_port",
+                    "port_name": "Stickney Yards",
+                    "venue": "stickney"
+                  },
+                  "via": null,
+                  "when": "at",
+                  "window_utc_secs": null
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "id": 5,
+                "position": 5,
+                "refusals": 0,
+                "retry_utc": null,
+                "state": "pending",
+                "summary": "depart for Stickney Yards daily at 19:30 UTC, until 1 h 0 min after, via luna, throttle 800‰",
+                "what": {
+                  "crew_ids": [
+                    "#12"
+                  ],
+                  "daily_utc_secs": 70200,
+                  "daily_utc_text": "19:30",
+                  "kind": "depart",
+                  "not_before_utc": null,
+                  "on_fail": "skip",
+                  "throttle_permille": 800,
+                  "to": {
+                    "port": "stickney_port",
+                    "port_name": "Stickney Yards",
+                    "venue": "stickney"
+                  },
+                  "via": "luna",
+                  "when": "daily",
+                  "window_utc_secs": 3600
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "id": 6,
+                "position": 6,
+                "refusals": 0,
+                "retry_utc": null,
+                "state": "pending",
+                "summary": "await rig 1, at most 2 IC h",
+                "what": {
+                  "kind": "await_tv",
+                  "slot": 1,
+                  "wait_ic_secs": 7200
+                }
+              },
+              {
+                "attempt": 0,
+                "awaited_ic": null,
+                "id": 7,
+                "position": 7,
+                "refusals": 0,
+                "retry_utc": null,
+                "state": "pending",
+                "summary": "stop",
+                "what": {
+                  "kind": "stop"
+                }
+              }
+            ],
+            "total": 7,
+            "truncated": false
+          },
+          "total_step_count": 7,
+          "unfinished_step_count": 7
+        },
+        "port": null,
+        "port_name": null,
+        "standing": "title",
+        "status_line": "Aboard the Salt Moth (SYN-01).",
+        "undock_blocked_text": "You undock from aboard the Salt Moth.",
+        "unit": "tacsim.unit.dray",
+        "venue": null,
+        "voyage": {
+          "departed": null,
+          "last_seq": 0,
+          "passage": null,
+          "pending": null,
+          "record_unreadable": false
+        }
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "now_ic": 0,
+  "now_utc": 0,
+  "passengers": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "accepted_ic": 100,
+        "canceled_at_ic": null,
+        "captain_id": "#2",
+        "contract_id": 12,
+        "deadline_ic": 90000,
+        "delivered_at_ic": 2100,
+        "fare_minor": 35000,
+        "fare_text": "35000",
+        "from": {
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        },
+        "hull_id": "#3",
+        "hull_name": "Salt Moth",
+        "id": 12,
+        "journey": {
+          "arrival_ic": 2000,
+          "departed_ic": 200,
+          "route": "stickney_ceres_direct"
+        },
+        "npc_id": "#4",
+        "npc_name": "Leila",
+        "phase": "delivered",
+        "remaining_deadline_ic_secs": 90000,
+        "to": {
+          "port": "stickney_port",
+          "port_name": "Stickney Yards",
+          "venue": "stickney"
+        }
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "port": null,
+  "port_name": null,
+  "schema": {
+    "id": "port.fleet",
+    "version": 1
+  },
+  "venue": null
+}

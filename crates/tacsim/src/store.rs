@@ -871,9 +871,19 @@ impl TacsimStore {
             .values()
             .filter_map(|state| match state {
                 crate::port::works::WorksState::Present(c) => Some((**c).clone()),
-                crate::port::works::WorksState::Unreadable => None,
+                crate::port::works::WorksState::Unreadable(_) => None,
             })
             .collect()
+    }
+
+    /// The order contracts whose documents do not read, in id order, with what each still names.
+    pub(crate) fn works_dark(
+        &self,
+    ) -> impl Iterator<Item = (u64, &crate::port::works::DarkContract)> {
+        self.works.iter().filter_map(|(id, state)| match state {
+            crate::port::works::WorksState::Present(_) => None,
+            crate::port::works::WorksState::Unreadable(dark) => Some((*id, dark)),
+        })
     }
 
     /// **One order contract** (doc 39 cut IN.3), as the store holds it.
@@ -4030,7 +4040,7 @@ fn load_licence(store: &mut TacsimStore, key: &str, value: &serde_json::Value) {
 /// key claimed as unreadable, with whatever of its pilot, hull and TV the raw body
 /// still names (so the right pilot's `+tv` reads dark and the right hull is held).
 fn load_works(store: &mut TacsimStore, key: &str, id: u64, value: &serde_json::Value) {
-    use crate::port::works::{WorksContract, WorksState};
+    use crate::port::works::{DarkContract, WorksContract, WorksState};
     let record = serde_json::from_value::<WorksContract>(value.clone())
         .map_err(|error| error.to_string())
         .and_then(|record| record.check().map(|()| record))
@@ -4053,7 +4063,9 @@ fn load_works(store: &mut TacsimStore, key: &str, id: u64, value: &serde_json::V
                 "tacsim: an order contract is unreadable; it is held until staff repair the \
                  document"
             );
-            store.works.insert(id, WorksState::Unreadable);
+            store
+                .works
+                .insert(id, WorksState::Unreadable(DarkContract::of(value)));
         }
     }
 }

@@ -617,26 +617,9 @@ export interface QuestGiverWorkloadReport {
   workloadBalanceScore: number;
   grade: "A" | "B" | "C" | "D" | "F";
   balanced: boolean;
-  rebalanceableCount: number;
   giverRows: QuestGiverWorkloadRow[];
   findings: QuestWorkloadFinding[];
   summary: string;
-}
-
-export interface QuestGiverRebalanceMove {
-  questEntryId: string;
-  fromNpcId: string;
-  toNpcId: string;
-  toNpcPack: string;
-}
-
-export interface QuestGiverRebalanceResult {
-  doc: JsonValue;
-  changed: boolean;
-  reassignedCount: number;
-  moves: QuestGiverRebalanceMove[];
-  beforeReport: QuestGiverWorkloadReport;
-  afterReport: QuestGiverWorkloadReport;
 }
 
 function cmpOrdinalQng(a: string, b: string): number {
@@ -689,12 +672,10 @@ export function auditQuestGiverWorkload(
   const findings: QuestWorkloadFinding[] = [];
   const titleMap = new Map<string, string[]>();
   let heavyQuestCount = 0;
-  let missingGiverQuests = 0;
 
   for (const q of sortedQuests) {
     const npc = q.npc.trim();
     if (!npc) {
-      missingGiverQuests += 1;
       findings.push({
         code: "MISSING_GIVER_ID",
         severity: "error",
@@ -729,7 +710,6 @@ export function auditQuestGiverWorkload(
   const giverRows: QuestGiverWorkloadRow[] = [];
   let maxGiverLoad = 0;
   let overloadedGiverCount = 0;
-  let excessQuestCount = 0;
 
   for (const npcId of [...byGiver.keys()].sort(cmpOrdinalQng)) {
     const rec = byGiver.get(npcId)!;
@@ -739,7 +719,6 @@ export function auditQuestGiverWorkload(
     const overloaded = count > cap;
     if (overloaded) {
       overloadedGiverCount += 1;
-      excessQuestCount += count - cap;
     }
     giverRows.push({
       npcId,
@@ -804,17 +783,7 @@ export function auditQuestGiverWorkload(
   const balanced = errorCount === 0 && overloadedGiverCount === 0;
   const avgQuestsPerGiver =
     giverRows.length > 0 ? round1AwayQng(sortedQuests.length / giverRows.length) : 0;
-
-  // Compute how many quests can actually be reassigned given available catalog capacity
-  let spareSlots = 0;
-  if (eligibleCatalog.length > 0) {
-    for (const cand of eligibleCatalog) {
-      const curLoad = byGiver.get(cand.entryId)?.questIds.length ?? 0;
-      if (curLoad < cap) spareSlots += cap - curLoad;
-    }
-  }
-  const rebalanceableCount = Math.min(missingGiverQuests + excessQuestCount, spareSlots);
-  const summary = `Giver Workload ${grade} (${workloadBalanceScore}%) · ${sortedQuests.length} quests / ${giverRows.length} givers · max ${maxGiverLoad} (cap ${cap}) · ${errorCount}e/${warnCount}w`;
+  const summary = `Giver workload: advice score ${workloadBalanceScore}% · ${sortedQuests.length} quests / ${giverRows.length} givers · max ${maxGiverLoad} (cap ${cap}) · ${errorCount}e/${warnCount}w`;
 
   return {
     questCount: sortedQuests.length,
@@ -829,131 +798,8 @@ export function auditQuestGiverWorkload(
     workloadBalanceScore,
     grade,
     balanced,
-    rebalanceableCount,
     giverRows,
     findings,
     summary,
-  };
-}
-
-/**
- * Strictly idempotent 1-click Quest Giver Workload Rebalancer: redistributes quests
- * with missing givers or excess load (> `maxQuestsPerGiver`) onto the least-loaded
- * quest-capable catalog NPCs with available capacity.
- */
-export function rebalanceQuestGiverWorkload(
-  doc: JsonValue,
-  catalog?: CatalogData | null,
-  maxQuestsPerGiver = 3,
-): QuestGiverRebalanceResult {
-  const cap = Number.isFinite(maxQuestsPerGiver)
-    ? Math.max(1, Math.min(QUEST_BOUNDS.maxQuestsPerNpc, Math.trunc(maxQuestsPerGiver)))
-    : 3;
-  const beforeQuests = extractQuestModels(doc);
-  const beforeReport = auditQuestGiverWorkload(beforeQuests, catalog, cap);
-
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
-    return {
-      doc,
-      changed: false,
-      reassignedCount: 0,
-      moves: [],
-      beforeReport,
-      afterReport: beforeReport,
-    };
-  }
-  const eligible = selectEligibleCatalogGivers(catalog);
-  if (eligible.length === 0 || beforeReport.rebalanceableCount === 0) {
-    return {
-      doc,
-      changed: false,
-      reassignedCount: 0,
-      moves: [],
-      beforeReport,
-      afterReport: beforeReport,
-    };
-  }
-
-  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries =
-    clone.entries && typeof clone.entries === "object" && !Array.isArray(clone.entries)
-      ? (clone.entries as Record<string, unknown>)
-      : null;
-  if (!entries) {
-    return {
-      doc,
-      changed: false,
-      reassignedCount: 0,
-      moves: [],
-      beforeReport,
-      afterReport: beforeReport,
-    };
-  }
-
-  const loadByNpc = new Map<string, number>();
-  for (const row of beforeReport.giverRows) {
-    loadByNpc.set(row.npcId, row.questCount);
-  }
-  for (const c of eligible) {
-    if (!loadByNpc.has(c.entryId)) loadByNpc.set(c.entryId, 0);
-  }
-
-  const toMove: Array<{ questId: string; fromNpc: string }> = [];
-  const sortedQuests = [...beforeQuests].sort((a, b) => cmpOrdinalQng(a.entryId, b.entryId));
-  for (const q of sortedQuests) {
-    if (!q.npc.trim()) {
-      toMove.push({ questId: q.entryId, fromNpc: "" });
-    }
-  }
-  for (const row of beforeReport.giverRows) {
-    if (row.questCount > cap) {
-      for (let i = cap; i < row.questIds.length; i++) {
-        toMove.push({ questId: row.questIds[i]!, fromNpc: row.npcId });
-      }
-    }
-  }
-
-  const moves: QuestGiverRebalanceMove[] = [];
-  for (const item of toMove) {
-    let best: { entryId: string; npcPack: string } | null = null;
-    let bestLoad = Number.MAX_SAFE_INTEGER;
-    for (const cand of eligible) {
-      const ld = loadByNpc.get(cand.entryId) ?? 0;
-      if (ld >= cap) continue;
-      if (ld < bestLoad || (ld === bestLoad && best && cmpOrdinalQng(cand.entryId, best.entryId) < 0)) {
-        best = cand;
-        bestLoad = ld;
-      }
-    }
-    if (!best) break;
-    const rawEntry = entries[item.questId];
-    if (!rawEntry || typeof rawEntry !== "object" || Array.isArray(rawEntry)) continue;
-    const def = (rawEntry as Record<string, unknown>).def;
-    if (!def || typeof def !== "object" || Array.isArray(def)) continue;
-    const defRec = def as Record<string, unknown>;
-    defRec.npc = best.entryId;
-    if (best.npcPack) defRec.npc_pack = best.npcPack;
-
-    if (item.fromNpc) {
-      loadByNpc.set(item.fromNpc, Math.max(0, (loadByNpc.get(item.fromNpc) ?? 1) - 1));
-    }
-    loadByNpc.set(best.entryId, bestLoad + 1);
-    moves.push({
-      questEntryId: item.questId,
-      fromNpcId: item.fromNpc,
-      toNpcId: best.entryId,
-      toNpcPack: best.npcPack,
-    });
-  }
-
-  const nextDoc = moves.length > 0 ? (clone as JsonValue) : doc;
-  const afterReport = auditQuestGiverWorkload(extractQuestModels(nextDoc), catalog, cap);
-  return {
-    doc: nextDoc,
-    changed: moves.length > 0,
-    reassignedCount: moves.length,
-    moves,
-    beforeReport,
-    afterReport,
   };
 }

@@ -234,17 +234,11 @@
     {@const sortedRoomMarkers = sortRoomQuestMarkers(app.quests?.roomMarkers ?? [])}
     {#each sortedRoomMarkers as qm (qm.npcId)}
       {@const stepNo = guidedStepNumber(qm.questKey)}
-      {@const isRecover =
-        step6RecoverRigFirst &&
-        qm.marker === "turn_in" &&
-        (!qm.questKey || !trackedQuest?.key || qm.questKey === trackedQuest.key)}
       <button
         type="button"
         class="qmarker"
-        data-marker={isRecover ? "recover" : qm.marker}
-        title={isRecover
-          ? `${qm.npcName} — Recover Rig First (+tv/1 recover go) before turning in${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}`
-          : `${qm.npcName} — ${qm.questTitle}${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}${qm.questCount > 1 ? ` (+${qm.questCount - 1} more)` : ""}`}
+        data-marker={qm.marker}
+        title={`${qm.npcName} — ${qm.questTitle}${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}${qm.questCount > 1 ? ` (+${qm.questCount - 1} more)` : ""}`}
         onclick={() => {
           if (qm.marker === "passenger") {
             addressNpcInComposer(qm.npcName);
@@ -255,10 +249,8 @@
           }
         }}
       >
-        <span class="qsym" aria-hidden="true">{isRecover ? "!" : qm.symbol}</span>{qm.npcName}
-        {#if isRecover}
-          <span class="qrole">Recover Rig</span>
-        {:else if qm.marker === "turn_in"}
+        <span class="qsym" aria-hidden="true">{qm.symbol}</span>{qm.npcName}
+        {#if qm.marker === "turn_in"}
           <span class="qrole">Turn In</span>
         {:else if qm.marker === "available"}
           <span class="qrole">Offer</span>
@@ -535,18 +527,6 @@
     background: rgba(251, 191, 36, 0.22);
     color: #fef3c7;
     box-shadow: 0 0 8px rgba(251, 191, 36, 0.35);
-  }
-
-  .qmarker[data-marker="recover"] {
-    border-color: #f87171;
-    background: rgba(127, 29, 29, 0.36);
-    color: #fecaca;
-    box-shadow: 0 0 8px rgba(248, 113, 113, 0.35);
-  }
-
-  .qmarker[data-marker="recover"] .qsym {
-    background: #f87171;
-    color: #450a0a;
   }
 
   .qmarker[data-marker="in_progress"] {

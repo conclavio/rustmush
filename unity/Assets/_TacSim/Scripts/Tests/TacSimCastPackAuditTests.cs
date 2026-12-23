@@ -129,7 +129,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void QuestNpcView_CastHygieneAndTokenBudgetHealer_WorksEndToEnd()
+        public void QuestNpcView_ShowsTheTokenBudgetOfACast()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.cast.view_heal"", ""version"": 1, ""kind"": ""campaign_seed"" },
@@ -167,24 +167,7 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(view.LastCastBudgetReport);
                 Assert.IsTrue(view.LastCastBudgetReport.IsOverBudget);
-                Assert.IsTrue(view.LastCastBudgetReport.NeedsHealing);
                 StringAssert.Contains("Token Budget: 5000/3000 tok/day", view.TelemetryText);
-
-                var res = view.TriggerHealCastPackHygiene();
-                Assert.IsTrue(res.Healed);
-                Assert.AreEqual(1, res.CommandsFixed);
-                Assert.AreEqual(1, res.FallbacksAdded);
-                Assert.AreEqual(1, res.OrphanPoolsBound);
-                Assert.AreEqual(1, res.DanglingTagsPruned);
-                Assert.AreEqual(1, res.TokenBudgetsScaled);
-                Assert.IsNotNull(committedDoc);
-                StringAssert.Contains("Healed cast hygiene & budget", committedMsg);
-
-                view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.view_heal", committedDoc, "npc.captain", ContentStudioCatalog.Empty());
-                Assert.IsFalse(view.LastCastBudgetReport.IsOverBudget);
-                Assert.IsFalse(view.LastCastBudgetReport.NeedsHealing);
-                Assert.AreEqual(100, view.LastCastBudgetReport.OpsReadinessScore);
-                Assert.AreEqual("A", view.LastCastBudgetReport.OpsReadinessGrade);
             }
             finally
             {
@@ -193,7 +176,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnalyzeReleaseGate_And_TriggerHealCastPackFull_RepairsAllFourPillarsIdempotently()
+        public void AnalyzeReleaseGate_FindsFaultsInAllFourPillars()
         {
             var cat = ContentStudioCatalog.Empty();
             var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4, LatchedVersion = 4 };
@@ -262,23 +245,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(view.LastCastReleaseGate.ReadyForRelease);
                 Assert.AreEqual(4, view.LastCastReleaseGate.Pillars.Count);
                 Assert.GreaterOrEqual(view.LastCastReleaseGate.ErrorCount, 3);
-
-                var heal = view.TriggerHealCastPackFull();
-                Assert.IsNotNull(heal);
-                Assert.IsTrue(heal.Changed);
-                Assert.AreEqual(3, heal.PlacementRepaired);
-                Assert.AreEqual(3, heal.ProfilesEnriched);
-                Assert.AreEqual(1, heal.LorePoolsSeeded);
-                Assert.IsTrue(heal.AfterReadiness.ReadyForRelease);
-                Assert.AreEqual("A", heal.AfterReadiness.Grade);
-                Assert.AreEqual(0, heal.AfterReadiness.ErrorCount);
-                Assert.AreEqual(0, heal.AfterReadiness.WarningCount);
-                Assert.IsNotNull(committedDoc);
-                StringAssert.Contains("Healed cast pack", committedMsg);
-
-                var second = TacSimCastPackAuditModel.HealPackFull(committedDoc, cat);
-                Assert.IsFalse(second.Changed);
-                Assert.AreEqual(0, second.TotalActions);
             }
             finally
             {

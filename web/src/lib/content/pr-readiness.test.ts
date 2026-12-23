@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
-import { healPackReleaseGraph, syncStagedRequiresVersions } from "./pack-dependency-dag";
+import { syncStagedRequiresVersions } from "./pack-dependency-dag";
 import {
   ContentWorkspace,
   type PreflightContentPrResponse,
@@ -149,7 +149,6 @@ describe("pr-readiness", () => {
       expect(gate(preflight(false)).status).toBe("warn");
       expect(gate(preflight(true)).status).toBe("pass");
       expect(syncStagedRequiresVersions(staged, catalog).updates).toEqual([]);
-      expect(healPackReleaseGraph(staged, catalog).updates).toEqual([]);
       expect(analyzeWorkspaceReleasePrep(staged, catalog).projectedDriftedPinCount).toBe(0);
       // The merged pack is still staged, and leaves because the base branch has the same text.
       const prep = prepareWorkspaceForPr([...staged, up], catalog);

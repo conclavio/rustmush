@@ -30,6 +30,35 @@
 >     raider file, so a new file of either kind would never be played. Edit the shipped file instead.
 >   - A wizard's preview grade is the client's advice. Only the server's Check says that a pack is good.
 >   - An arena stands on the Proving Ground, the only ground that every world has.
+> - **Heal All (`Show Heals` in the workspace) changes only what the server refuses, or a pin that is out of date** (Q-53-21 in
+>   [doc 53](53-clients-and-studio-retrospective.md)). The web shows each change first. The author accepts
+>   the changes. One Undo takes them all back, as it does for every batch edit.
+>   - It mends quests, resolution tables, rounds, cores, plants, sensors, hull recipes, raider tables, proving
+>     scenarios, picket casts, the relay service, the proving conduct and outer bodies. It finds nothing to change in
+>     the shipped content. A hit curve that is too short or out of order stays as written, because nothing says
+>     which of its points is wrong. So does a scenario mode, a body kind or a core class that the server does not
+>     know, and a line of a hull's bill that names no good. The audits report them, and the author mends them.
+>   - **Gap:** guns, ship fits, space mounts and units are not in it. The heals of guns, fits and mounts put a
+>     stock name or stock figures in place of one that the server does not know. The heal of a unit moves a part
+>     whose section it does not know. Each kind comes back when its heal leaves an unknown name as written.
+>   - A reference to something new in the same workspace is a good reference.
+>   - The heals that added routes, orders, capital, people, drives, bodies or prose are gone from both clients. Those of
+>     mind scripts, encounters, the relay service, the conduct and outer bodies were rewritten to keep the rule. Gone too are
+>     the full heals that retuned legal figures or put a stock name in place of an unknown one, and the buttons that
+>     evened a unit's hit weights, raised its heat figures, retuned the prices of goods, and cut or sorted the pins of
+>     the release graph. The audits still report what these heals used to fill in, and the author decides.
+>   - The repair buttons of one panel keep the same rule. A unit's hit tables, a ship's interior, an arena's roads,
+>     the core prices, the mining tools and the resource codes keep every value that the server takes, and every name
+>     that it does not know. No heal adds a hatch or a road. The gap above is the exception.
+>   - Other repair buttons of the panels stay. On the web most show the change first, those of units, ships, hulls
+>     and sensors and the pin sync of the dependency graph among them. The buttons for guns, ship fits, space mounts,
+>     resolution tables, rounds, cores, plants, stations and sprite sheets still apply at once. So does the pin sync
+>     inside `Auto-Fix Ready Issues`. In Unity's component view the first press lists the
+>     changes and the second applies them. `Sync Unit` in Unity's look view still applies at once.
+> - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. Some
+>   show no letter. The panels of units, hulls, sensors, guns, fits, mounts, goods and hardware still do.
+> - **A clone gets fresh entry ids.** The clone tool renames the entry ids, the references to them and the
+>   pack's own id, so the quests of a cloned chain follow each other. Goods, prose, organizations and the ids of other packs keep their names.
 > - **The service has five operations (D-34-7):** `Catalog`, `Read`, `Check`, `Publish` and `Assist`.
 > - **Publish is a trial on a running world (D-34-2, amended by Q-53-22).** The repository is the only
 >   lasting copy, and the `tacsim:studio_seed:` and `tacsim:studio_rules:` rows were not built. The

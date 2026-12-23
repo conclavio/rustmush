@@ -1,0 +1,224 @@
+{
+  "aboard_docked_port_name": null,
+  "enabled": true,
+  "now_ic": 292529,
+  "now_utc": 292529,
+  "port": "ceres_port",
+  "port_name": "Ceres Freeport",
+  "relays": {
+    "pairs": {
+      "rows": [
+        {
+          "can_use": true,
+          "capacity_units_per_ic_second": 8,
+          "class_policy": "private",
+          "endpoints": [
+            {
+              "damaged": false,
+              "destroyed": false,
+              "enabled": true,
+              "half": "luna_ceres.luna",
+              "node": "malapert",
+              "node_label": "Malapert relay endpoint",
+              "operator_name": "Malapert Exchange",
+              "operator_organization_id": 29,
+              "place_id": "#769",
+              "powered": true,
+              "staffed": true
+            },
+            {
+              "damaged": false,
+              "destroyed": false,
+              "enabled": true,
+              "half": "luna_ceres.ceres",
+              "node": "ceres",
+              "node_label": "Ceres relay endpoint",
+              "operator_name": "Malapert Exchange",
+              "operator_organization_id": 29,
+              "place_id": "#112",
+              "powered": true,
+              "staffed": true
+            }
+          ],
+          "is_public": false,
+          "pair": "luna_ceres",
+          "schedule": {
+            "burst": 8,
+            "deferred_min_ic_secs": 7200,
+            "max_bytes": 1024,
+            "rate": 8,
+            "revision": 0,
+            "standard_delay_ic_secs": 60,
+            "window_duration_ic_secs": 3600,
+            "window_open": false,
+            "window_period_ic_secs": 86400,
+            "window_start_ic_secs": 0
+          },
+          "state": "live"
+        },
+        {
+          "can_use": true,
+          "capacity_units_per_ic_second": 8,
+          "class_policy": "exchange",
+          "endpoints": [
+            {
+              "damaged": false,
+              "destroyed": false,
+              "enabled": true,
+              "half": "luna_kirkwood.luna",
+              "node": "malapert",
+              "node_label": "Malapert relay endpoint",
+              "operator_name": "Malapert Exchange",
+              "operator_organization_id": 29,
+              "place_id": "#769",
+              "powered": true,
+              "staffed": true
+            },
+            {
+              "damaged": false,
+              "destroyed": false,
+              "enabled": true,
+              "half": "luna_kirkwood.kirkwood",
+              "node": "kirkwood",
+              "node_label": "Kirkwood relay endpoint",
+              "operator_name": "Malapert Exchange",
+              "operator_organization_id": 29,
+              "place_id": "#781",
+              "powered": true,
+              "staffed": true
+            }
+          ],
+          "is_public": true,
+          "pair": "luna_kirkwood",
+          "schedule": {
+            "burst": 8,
+            "deferred_min_ic_secs": 7200,
+            "max_bytes": 1024,
+            "rate": 8,
+            "revision": 0,
+            "standard_delay_ic_secs": 60,
+            "window_duration_ic_secs": 3600,
+            "window_open": false,
+            "window_period_ic_secs": 86400,
+            "window_start_ic_secs": 0
+          },
+          "state": "live"
+        },
+        {
+          "can_use": true,
+          "capacity_units_per_ic_second": 8,
+          "class_policy": "private",
+          "endpoints": [
+            {
+              "damaged": false,
+              "destroyed": false,
+              "enabled": true,
+              "half": "luna_mercury.luna",
+              "node": "malapert",
+              "node_label": "Malapert relay endpoint",
+              "operator_name": "Malapert Exchange",
+              "operator_organization_id": 29,
+              "place_id": "#769",
+              "powered": true,
+              "staffed": true
+            },
+            {
+              "damaged": false,
+              "destroyed": false,
+              "enabled": true,
+              "half": "luna_mercury.mercury",
+              "node": "mercury",
+              "node_label": "Mercury relay endpoint",
+              "operator_name": "Malapert Exchange",
+              "operator_organization_id": 29,
+              "place_id": "#785",
+              "powered": true,
+              "staffed": true
+            }
+          ],
+          "is_public": false,
+          "pair": "luna_mercury",
+          "schedule": {
+            "burst": 8,
+            "deferred_min_ic_secs": 7200,
+            "max_bytes": 1024,
+            "rate": 8,
+            "revision": 0,
+            "standard_delay_ic_secs": 60,
+            "window_duration_ic_secs": 3600,
+            "window_open": false,
+            "window_period_ic_secs": 86400,
+            "window_start_ic_secs": 0
+          },
+          "state": "live"
+        },
+        {
+          "can_use": true,
+          "capacity_units_per_ic_second": 8,
+          "class_policy": "exchange",
+          "endpoints": [
+            {
+              "damaged": false,
+              "destroyed": false,
+              "enabled": true,
+              "half": "luna_phobos.luna",
+              "node": "malapert",
+              "node_label": "Malapert relay endpoint",
+              "operator_name": "Malapert Exchange",
+              "operator_organization_id": 29,
+              "place_id": "#769",
+              "powered": true,
+              "staffed": true
+            },
+            {
+              "damaged": false,
+              "destroyed": false,
+              "enabled": true,
+              "half": "luna_phobos.phobos",
+              "node": "phobos",
+              "node_label": "Phobos relay endpoint",
+              "operator_name": "Malapert Exchange",
+              "operator_organization_id": 29,
+              "place_id": "#775",
+              "powered": true,
+              "staffed": true
+            }
+          ],
+          "is_public": true,
+          "pair": "luna_phobos",
+          "schedule": {
+            "burst": 8,
+            "deferred_min_ic_secs": 7200,
+            "max_bytes": 1024,
+            "rate": 8,
+            "revision": 0,
+            "standard_delay_ic_secs": 60,
+            "window_duration_ic_secs": 3600,
+            "window_open": false,
+            "window_period_ic_secs": 86400,
+            "window_start_ic_secs": 0
+          },
+          "state": "live"
+        }
+      ],
+      "total": 4,
+      "truncated": false
+    },
+    "private_grants": {
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    },
+    "registry_revision": null,
+    "representation": {
+      "organization_id": 29,
+      "organization_name": "Malapert Exchange",
+      "scope_id": 29
+    }
+  },
+  "schema": {
+    "id": "port.network",
+    "version": 1
+  },
+  "venue": "ceres"
+}

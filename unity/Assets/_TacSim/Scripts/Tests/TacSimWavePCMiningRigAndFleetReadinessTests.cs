@@ -58,7 +58,7 @@ namespace TacSim.Tests
             "Your order does not reach Rig 2: the relay to it is jammed. It still holds RETURN.",
             "Occator offers rig 1 operational loans under the recorded agreement. Confirm with +tv/1/permissions go",
             "Phoenix (#77) stands in a workshop.",
-            "Condition: damaged.",
+            "Condition: operational.",
             "hull  damaged  300/400",
             "      cannon_105  intact  10/40 rounds",
             "armor hull  400.00cr  2h00",

@@ -30,7 +30,6 @@ namespace TacSim.Space
         public string Tag;      // Short badge text
         public string Summary;  // Concise engagement line
         public string TargetId; // Optional target id extracted from backticks
-        public bool? PicketActive; // Only a line that raises or ends the customs banner sets it
     }
 
     /// <summary>
@@ -363,53 +362,45 @@ namespace TacSim.Space
             return text.Substring(0, maxLen - 1).TrimEnd() + "…";
         }
 
-        // Lines that leave the ship hailed and not cleared.
-        private static readonly Regex RxPicketUp = new Regex(
+        // What the server says of a customs picket or an interdiction. From the start of the line, because another
+        // ship's hail may carry any words.
+        private static readonly Regex RxPicketLine = new Regex(
+            @"^\[SPACE\] (?:Interdiction contact |Drive offline; hull adrift|Backup mind: heaving to for the customs picket)|" +
+            @"^(?:\d\d:\d\d UTC )?\[PICKET\] |" +
             @"^\[RADIO [^\]]*\] Republic Customs Corvette: ""Heave-to under |" +
-            @"^\[PICKET\] Republic Customs .*(?:not cleared| is inspecting `)|" +
-            @"^Must heave-to under .* before submitting to customs inspection|" +
-            @"^Republic Customs cannot take the unlicensed ore .* you are not cleared|" +
-            @"^\[SPACE\] Backup mind: heaving to for the customs picket");
-        // Lines after which no picket holds the ship. A contact may be a raider, so it raises nothing.
-        private static readonly Regex RxPicketDown = new Regex(
-            @"^\[SPACE\] Interdiction contact (?:detected|cleared)|" +
-            @"^\[SPACE\] Drive offline; hull adrift|" +
-            @"^\[PICKET\] .*(?:customs clearance granted|granted customs clearance)|" +
-            @"^\[PICKET\] You (?:refuse inspection|burn past)|" +
-            @"^No customs picket is hailing this ship|" +
-            @"^No active space bubble(?: for this ship)?\.$|" +
-            @"^Republic Customs picket has already cleared this ship|" +
-            @"^You already ran the Republic Customs picket");
-        // Other words of customs: worth a row in the log, and the banner stays as it is.
-        private static readonly Regex RxPicketOther = new Regex(
-            @"^(?:\d\d:\d\d UTC )?\[PICKET\] |^Republic Customs is still recording ");
-        private static readonly Regex RxContactLine = new Regex(@"^(?:\[SPACE\] (?:Interdiction|Drive offline)|No active space bubble)");
+            @"^Must heave-to under .* before submitting to customs inspection|^Republic Customs ");
+        private static readonly Regex RxPicketWarn = new Regex("heave-to under|not cleared", RegexOptions.IgnoreCase);
+        private static readonly Regex RxContactLine = new Regex(@"^\[SPACE\] (?:Interdiction|Drive offline)");
         private static readonly Regex RxLineTag = new Regex(@"^\[[^\]]*\] ");
         private static readonly Regex RxCorvetteId = new Regex(@"Corvette `([^`]+)`");
 
         /// <summary>
-        /// B-116: reads one line that the server prints about a customs picket or an interdiction. Each rule holds
-        /// from the start of the line, because another ship's hail may carry any words. The web's
-        /// `parsePicketEvent` holds the same rules, and both clients read `fixtures/space/picket_lines.json`.
+        /// Makes the log row of a customs or interdiction line. The banner does not read it: it follows
+        /// `space.cockpit.picket` (B-116). The web's `parsePicketEvent` holds the same rule.
         /// </summary>
         public static bool TryParsePicketEvent(string plainLine, out SpaceCombatEventItem ev)
         {
             ev = default;
             string line = (plainLine ?? string.Empty).Trim();
-            bool up = RxPicketUp.IsMatch(line);
-            bool down = !up && RxPicketDown.IsMatch(line);
-            if (!up && !down && !RxPicketOther.IsMatch(line)) return false;
+            if (!RxPicketLine.IsMatch(line)) return false;
             ev = new SpaceCombatEventItem
             {
                 Kind = "picket",
-                ToneHex = up ? "#FFCC55" : "#88CCEE",
+                ToneHex = RxPicketWarn.IsMatch(line) ? "#FFCC55" : "#88CCEE",
                 Tag = RxContactLine.IsMatch(line) ? "CONTACT" : "PICKET",
                 Summary = Truncate(RxLineTag.Replace(line, string.Empty).Replace("`", string.Empty), 56),
-                TargetId = RxCorvetteId.Match(line).Groups[1].Value,
-                PicketActive = up || down ? up : (bool?)null
+                TargetId = RxCorvetteId.Match(line).Groups[1].Value
             };
             return true;
         }
+
+        /// <summary>The words of the customs banner for a ship that a picket holds.</summary>
+        public static string FormatPicketBanner(string pending) => pending switch
+        {
+            "submit" => "PICKET: Inspection ordered: hold your heave-to",
+            "run" => "PICKET: Run ordered: the corvette is logging it",
+            _ => "PICKET: Heave to under 10 m/s and submit"
+        };
 
         public static bool TryParseSpaceCombatEvent(string plainLine, out SpaceCombatEventItem ev)
         {

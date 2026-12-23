@@ -230,7 +230,9 @@ namespace TacSim.Tests
             Assert.AreEqual(
                 "INVALID_SCENARIOS_FORMAT MISSING_GROUND_ARENA MISSING_CHASSIS_TIER MISSING_CHASSIS_TIER INVALID_SCENARIO_MODE",
                 Codes(TacSimEncounterStudioModel.AuditProvingScenarios(broken)));
-            TacSimContentWizardGoldenTests.AssertSame(scenarios, TacSimEncounterStudioModel.HealEncounterSuite(broken, "proving_scenarios").Doc, "healed fields");
+            // Nothing says which mode "bogus" was.
+            TacSimContentWizardGoldenTests.AssertSame(
+                Put(scenarios, "scenarios.0.mode", "\"bogus\""), TacSimEncounterStudioModel.HealEncounterSuite(broken, "proving_scenarios").Doc, "healed fields");
 
             var shortSide = Put(scenarios, "scenarios.1.red", "[[100,97],[101,97]]");
             var healed = TacSimEncounterStudioModel.HealEncounterSuite(shortSide, "proving_scenarios");
@@ -372,6 +374,39 @@ namespace TacSim.Tests
             Assert.AreEqual("F", empty.Grade);
             Assert.AreEqual(1, empty.ErrorCount);
             Assert.AreEqual("EMPTY_ENCOUNTER_PORTFOLIO", empty.Findings[0].Code);
+        }
+
+        [Test]
+        public void EncounterSuiteReadiness_ScoresProvingAndPicketPacksThroughView()
+        {
+            var host = new GameObject("HostEncSuite");
+            var view = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
+
+            // Proving scenarios missing chassis and hold mode
+            var brokenProving = JsonNode.Parse(@"{
+                ""format"": 2,
+                ""ground"": """",
+                ""scenarios"": [{ ""name"": ""duel"", ""mode"": ""skirmish"", ""red"": [[100, 97]], ""blue"": [[100, 97]] }]
+            }");
+            view.Refresh(brokenProving, string.Empty, ContentStudioCatalog.Empty());
+            Assert.IsNotNull(view.LastEncounterSuiteReadiness);
+            Assert.AreEqual("proving_scenarios", view.LastEncounterSuiteReadiness.SuiteKind);
+            Assert.IsFalse(view.LastEncounterSuiteReadiness.ReadyForRelease);
+            Assert.Greater(view.LastEncounterSuiteReadiness.AutoFixableCount, 0);
+
+            // Picket cast missing drone & diverging intercept
+            var brokenPicket = JsonNode.Parse(@"{
+                ""corvette"": { ""commander"": ""C"", ""hull_name"": ""Corvette"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""picket"", ""doctrine_sha256"": ""00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e"", ""pos_m"": [0, 0, 0], ""vel_mmps"": [0, 20000, 0] },
+                ""raider"": { ""commander"": ""R"", ""hull_name"": ""Raider"", ""unit"": ""tacsim.unit.raider_heavy"", ""doctrine"": ""raider"", ""doctrine_sha256"": ""47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4"", ""pos_m"": [100000, 0, 0], ""vel_mmps"": [15000, 0, 0] }
+            }");
+            view.Refresh(brokenPicket, string.Empty, ContentStudioCatalog.Empty());
+            Assert.AreEqual("picket_cast", view.LastEncounterSuiteReadiness.SuiteKind);
+            Assert.IsFalse(view.LastEncounterSuiteReadiness.ReadyForRelease);
+            Assert.IsNotNull(view.LastEncounterPortfolioMatrix);
+            Assert.AreEqual(1, view.LastEncounterPortfolioMatrix.TotalPacks);
+            Assert.AreEqual(0, view.LastEncounterPortfolioMatrix.ReadyPackCount);
+
+            Object.DestroyImmediate(host);
         }
     }
 }

@@ -1,0 +1,137 @@
+{
+  "aboard_docked_port_name": null,
+  "active_fields": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "at_field_ms": 0,
+        "opened_ic": 100,
+        "ordinal": 1,
+        "party": "A",
+        "party_count": 1,
+        "party_units": [
+          {
+            "arrived": true,
+            "is_aboard": true,
+            "is_pilot": false,
+            "unit_id": "#3",
+            "unit_name": "Salt Moth"
+          }
+        ],
+        "port_name": "Occator Rim",
+        "site": "occator_port"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "claims": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "block": "C",
+        "claim": null,
+        "paper": {
+          "contract_id": 9,
+          "issuer": "pallas_syndicate",
+          "row": "occator_outer",
+          "state": "suspended",
+          "suspended_ic": -100
+        },
+        "place_id": "#5",
+        "port_name": "Occator Rim",
+        "record_unreadable": false,
+        "site": "occator_port"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "enabled": true,
+  "now_ic": 0,
+  "now_utc": 0,
+  "port": null,
+  "port_name": null,
+  "rigs": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "deposit_minor": 500000,
+        "deposit_text": "500000",
+        "ended_at_ic": null,
+        "fee_minor": 140000,
+        "fee_text": "140000",
+        "hull_id": "#3",
+        "hull_name": "Salt Moth",
+        "lease_id": 1,
+        "leased_at_ic": 100,
+        "loans_issued": true,
+        "mark": "OWP-TV-01",
+        "past_term": false,
+        "remaining_term_ic_secs": 10000,
+        "repossessed": false,
+        "slot": 1,
+        "status": "active",
+        "telemetry": {
+          "act": null,
+          "plan": {
+            "deadline_ic": 1037800,
+            "end": null,
+            "next": [
+              "mine B181"
+            ],
+            "no": 1,
+            "remaining_ic_secs": 1037800,
+            "state": "live",
+            "step": 1,
+            "steps": 1
+          },
+          "port_name": "Occator Rim",
+          "pose": {
+            "heading_mdeg": 90000,
+            "x_cm": 12500,
+            "y_cm": 24500
+          },
+          "recent_log": {
+            "rows": [
+              {
+                "at_ic": 1100,
+                "text": "a reading"
+              }
+            ],
+            "total": 1,
+            "truncated": false
+          },
+          "record_unreadable": false,
+          "run": {
+            "blind": false,
+            "cycle": 2,
+            "cycles": 6,
+            "due_ic": 3600,
+            "good": "metal_ore",
+            "ordinal": 4,
+            "pocket": "C117",
+            "remaining_ic_secs": 3600,
+            "stopping": false
+          },
+          "site": "occator_port",
+          "state": "out",
+          "waypoint_count": 0
+        },
+        "term_ends_ic": 10000,
+        "terms_paid": 1,
+        "tv_id": "#4",
+        "tv_name": "OWP-TV-01",
+        "wreck_aboard_ic": null,
+        "written_off": false
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "schema": {
+    "id": "port.operations",
+    "version": 1
+  },
+  "venue": null
+}

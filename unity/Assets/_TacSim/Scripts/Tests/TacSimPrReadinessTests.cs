@@ -468,7 +468,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("warn", Gate(new ContentPrPreflightResponse { Ok = false, HasErrors = true }).Status);
                 Assert.AreEqual("pass", Gate(new ContentPrPreflightResponse { Ok = true }).Status);
                 Assert.AreEqual(0, TacSimPackDependencyDagModel.SyncStagedRequiresVersions(ws, packs, out _));
-                Assert.AreEqual(0, TacSimPackDependencyDagModel.HealReleaseGraph(ws, packs, out _));
                 Assert.AreEqual(0, TacSimPrReadinessModel.AnalyzeReleasePrep(ws.GetAllFiles(), packs).ProjectedDriftedPinCount);
                 // The merged pack is still staged, and leaves because the base branch has the same text.
                 var withMerged = new List<StagedContentFile>(ws.GetAllFiles()) { merged };

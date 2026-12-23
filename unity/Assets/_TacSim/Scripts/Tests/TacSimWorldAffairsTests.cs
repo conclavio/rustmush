@@ -193,8 +193,11 @@ namespace TacSim.Tests
                 sent.Clear();
                 Assert.IsTrue(hud.SceneIntelModal.ClickOpWorkButtonForTests(0));
                 Assert.IsTrue(hud.SceneIntelModal.ClickOpWorkButtonForTests(1));
-                CollectionAssert.Contains(sent, "+haul/accept 81");
-                CollectionAssert.Contains(sent, "+escort/accept 82 with=#91");
+                Assert.IsTrue(hud.SceneIntelModal.ClickOpWorkButtonForTests(1));
+                Assert.IsTrue(hud.SceneIntelModal.ClickOpWorkButtonForTests(0));
+                Assert.IsTrue(hud.SceneIntelModal.ClickOpWorkButtonForTests(0));
+                // B-129: each job shows its preview first, and the press of one drops the wait of the other.
+                CollectionAssert.AreEqual(new[] { "+haul/accept 81", "+escort/accept 82 with=#91", "+escort/accept 82 with=#91 go", "+haul/accept 81", "+haul/accept 81 go" }, sent);
             }
             finally
             {

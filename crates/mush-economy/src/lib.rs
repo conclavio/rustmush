@@ -358,3 +358,6 @@ pub use module::{
     CHECKPOINT_REVIEW_ENTRIES, CHECKPOINT_REVIEW_SECS, EconomyModule, EconomyScopeUse,
     EconomyStore, JOURNAL_LOG, MAX_WINDOW_ENTRIES, NS, WindowTail,
 };
+
+#[cfg(test)]
+mod help_figures;

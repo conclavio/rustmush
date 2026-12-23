@@ -134,6 +134,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     });
 
     const store = new QuestsStore();
+    store.observeRigStatus({ rig: { slot: 1, state: "out" } });
     const completed: Array<{ key: string; title: string }> = [];
 
     // 0. Initial spawn hydration in room.c03_arrivals: Maren offers Step 1 with [!] marker

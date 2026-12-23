@@ -92,75 +92,6 @@ namespace TacSim.UI
             if (_root != null) _root.SetActive(visible);
         }
 
-        public void TriggerRepairCharterContracts()
-        {
-            if (_doc == null) return;
-            var repaired = TacSimCharterContractAuditModel.Repair(_doc, out int fixedCount);
-            if (fixedCount > 0)
-                _onCommitDoc?.Invoke(repaired, $"Repaired {fixedCount} crew/passenger contract issue(s).");
-        }
-
-        public StudioQuestGiverRebalanceResult TriggerRebalanceQuestGivers(int maxQuestsPerGiver = 3)
-        {
-            if (_doc == null) return null;
-            var res = TacSimQuestNpcGraphModel.RebalanceGiverWorkload(_doc, _catalog, maxQuestsPerGiver);
-            LastGiverWorkloadReport = res.AfterReport;
-            if (res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, $"Rebalanced {res.ReassignedCount} quest(s) across cast givers ({res.AfterReport.Summary}).");
-            return res;
-        }
-
-        public int TriggerSeedMissingCharterCoverage()
-        {
-            if (_doc == null) return 0;
-            string defaultPort = _catalog != null && _catalog.Ports.Count > 0 ? _catalog.Ports[0].Venue : "ceres";
-            var seeded = TacSimCharterContractAuditModel.SeedMissingCharterCoverage(
-                _doc,
-                out var crewDuties,
-                out var returnRoutes,
-                true,
-                true,
-                defaultPort);
-            int total = crewDuties.Count + returnRoutes.Count;
-            if (total > 0)
-                _onCommitDoc?.Invoke(seeded, $"Seeded {crewDuties.Count} crew duty(ies) and {returnRoutes.Count} return charter(s).");
-            return total;
-        }
-
-        public TacSimCharterContractAuditModel.StudioCharterPackFullHealResult TriggerHealCharterPackFull()
-        {
-            if (_doc == null || !_doc.IsObject) return null;
-            var res = TacSimCharterContractAuditModel.HealPackFull(_doc, _catalog != null ? _catalog.Ports : null);
-            if (res.Changed)
-            {
-                _onCommitDoc?.Invoke(
-                    res.Doc,
-                    $"Healed charter pack ({res.TotalActions} action(s): Grade {res.BeforeGrade} {res.BeforeScore}% -> Grade {res.AfterGrade} {res.AfterScore}%).");
-            }
-            return res;
-        }
-
-        public int TriggerRepairQuestIntegrity()
-        {
-            if (_doc == null || !_doc.IsObject) return 0;
-            var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
-            var active = FindQuest(quests, _selectedEntryId);
-            if (active == null) return 0;
-            int fixedCount = TacSimQuestIntegrityModel.RepairQuestIntegrity(active, _catalog);
-            if (fixedCount > 0)
-                _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active, _catalog), $"Healed {fixedCount} integrity issue(s) on {active.EntryId}.");
-            return fixedCount;
-        }
-
-        public TacSimQuestIntegrityModel.StudioQuestPackHealResult TriggerHealQuestPackIntegrity()
-        {
-            if (_doc == null || !_doc.IsObject) return new TacSimQuestIntegrityModel.StudioQuestPackHealResult();
-            var healed = TacSimQuestIntegrityModel.HealPackIntegrity(_doc, _catalog, _packId, out var res);
-            if (res.Healed)
-                _onCommitDoc?.Invoke(healed, res.Summary);
-            return res;
-        }
-
         public int TriggerQualifyBarePrerequisites()
         {
             if (_doc == null || !_doc.IsObject) return 0;
@@ -286,42 +217,10 @@ namespace TacSim.UI
             if (_doc != null && _mode == ContentStudioTab.Npcs) RenderNpcNetwork();
         }
 
-        public TacSimCastPackAuditModel.StudioCastPackFullHealResult TriggerHealCastPackFull()
-        {
-            if (_doc == null || !_doc.IsObject) return null;
-            var res = TacSimCastPackAuditModel.HealPackFull(_doc, _catalog, CastDailyTokenCap);
-            if (res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
         public StudioCastPackDialogueQaReport RunCastPackDialogueQa()
         {
             LastCastDialogueQa = TacSimNpcDialogueSimModel.RunCastPackDialogueQa(_doc);
             return LastCastDialogueQa;
-        }
-
-        public StudioCastPackDialogueAutoGroundResult TriggerAutoGroundCastDialogue()
-        {
-            if (_doc == null || !_doc.IsObject) return null;
-            var res = TacSimNpcDialogueSimModel.AutoGroundCastPackDialogue(_doc);
-            LastCastDialogueQa = res.AfterReport;
-            if (res.Changed && res.Doc != null)
-                _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
-        public TacSimCastPackAuditModel.StudioCastPackHealResult TriggerHealCastPackHygiene()
-        {
-            if (_doc == null || !_doc.IsObject) return new TacSimCastPackAuditModel.StudioCastPackHealResult();
-            var healed = TacSimCastPackAuditModel.HealPackHygieneAndBudget(_doc, _catalog, out var res, CastDailyTokenCap);
-            if (res.Healed)
-            {
-                _onCommitDoc?.Invoke(
-                    healed,
-                    $"Healed cast hygiene & budget (cmds {res.CommandsFixed}, fallbacks +{res.FallbacksAdded}, lore +{res.OrphanPoolsBound}/-{res.DanglingTagsPruned}, budgets scaled {res.TokenBudgetsScaled}).");
-            }
-            return res;
         }
 
         public void Refresh(ContentStudioTab mode, string packId, JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
@@ -593,7 +492,7 @@ namespace TacSim.UI
             var active = FindQuest(quests, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 
-            _headerText.text = $"Quest Prerequisite & Choice DAG  ({_packId} — {quests.Count} quests, {dag.Edges.Count} edges, Integrity {LastQuestIntegrityReport.PackScore}%, Readiness {LastQuestCampaignReadiness.CampaignReadinessGrade} {LastQuestCampaignReadiness.CampaignReadinessScore}%)";
+            _headerText.text = $"Quest Prerequisite & Choice DAG  ({_packId} — {quests.Count} quests, {dag.Edges.Count} edges, Integrity {LastQuestIntegrityReport.PackScore}%, Advice score {LastQuestCampaignReadiness.CampaignReadinessScore}%)";
             var tel = new StringBuilder();
             tel.AppendLine(dag.Warnings.Count == 0
                 ? $"Graph Valid  |  Max Chain Depth: {dag.MaxRank + 1}  |  Cross-pack pins: {CountCrossPack(dag.Edges)}"
@@ -621,7 +520,7 @@ namespace TacSim.UI
                 : null;
             if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
             {
-                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Pack Readiness {LastCharterPackReadiness.ReadinessScore}% {LastCharterPackReadiness.Grade}, {LastCharterPackReadiness.AutoFixableCount} fixable · Coverage {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
+                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Advice score {LastCharterPackReadiness.ReadinessScore}% · Coverage {LastCharterCoverageYield.CharterReadinessScore}%): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
                 if (LastCatalogCharterPortfolio != null)
                     _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary;
             }
@@ -699,7 +598,7 @@ namespace TacSim.UI
             var active = FindNpc(npcs, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 
-            _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs · Gate {LastCastReleaseGate.Grade} {LastCastReleaseGate.ReadinessScore}% {(LastCastReleaseGate.ReadyForRelease ? "Ready" : "Blocked")} · Health {LastCastPackAudit.PackScore}% · Ops {LastCastBudgetReport.OpsReadinessGrade} {LastCastBudgetReport.OpsReadinessScore}%)";
+            _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs · Advice score {LastCastReleaseGate.ReadinessScore}% · Health {LastCastPackAudit.PackScore}% · Ops {LastCastBudgetReport.OpsReadinessScore}%)";
             var tel = new StringBuilder();
             tel.AppendLine($"Rooms: {net.Clusters.Count}  |  Code-bound: {net.CodeBoundCount}  |  Shared Lore Tags: {net.LoreTagCounts.Count} ({net.TotalLoreLinks} links)");
             tel.AppendLine($"Token Budget: {LastCastBudgetReport.TotalDailyTokens}/{LastCastBudgetReport.DailyTokenCap} tok/day ({LastCastBudgetReport.BudgetUtilizationPct.ToString("0.#", CultureInfo.InvariantCulture)}%)  |  Fallbacks: {LastCastBudgetReport.FallbackCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%  |  Lore Coverage: {LastCastBudgetReport.LoreCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%");
@@ -733,7 +632,7 @@ namespace TacSim.UI
                 : null;
             if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
             {
-                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Pack Readiness {LastCharterPackReadiness.ReadinessScore}% {LastCharterPackReadiness.Grade}, {LastCharterPackReadiness.AutoFixableCount} fixable · Coverage {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
+                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Advice score {LastCharterPackReadiness.ReadinessScore}% · Coverage {LastCharterCoverageYield.CharterReadinessScore}%): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
                 if (LastCatalogCharterPortfolio != null)
                     _telemetryText.text += "\n" + LastCatalogCharterPortfolio.Summary;
             }

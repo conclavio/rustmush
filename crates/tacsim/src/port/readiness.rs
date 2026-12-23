@@ -955,7 +955,14 @@ fn commerce_lines(
             };
             // Doc 39 cut IN.5: and the lot a works' house purchase is moving out from under its
             // lowered ask.
-            let moving = crate::port::supply::moving(ctx, row.vault, good);
+            let Ok(moving) = crate::port::supply::moving(ctx, row.vault, good) else {
+                push(
+                    Binding::Listings,
+                    LineState::Flagged,
+                    format!("{head}: the ledger of its works' purchase cannot be read."),
+                );
+                continue;
+            };
             let Some((net, milled)) = unlisted.ok().and_then(|u| {
                 pool.checked_sub(u)
                     .map(|net| (net.saturating_sub(moving), u))

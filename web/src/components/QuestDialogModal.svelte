@@ -467,11 +467,7 @@
                   ? "✓ Cargo empty"
                   : `✗ Cargo ${(activeHoldSummary.refit.cargoKg / 1000).toFixed(1)}t`}
               </span>
-              <span class:ok={activeHoldSummary.refit.provisionsEmpty}>
-                {activeHoldSummary.refit.provisionsEmpty
-                  ? "✓ Stores empty"
-                  : `✗ Stores ${activeHoldSummary.refit.provisionsCrewDays}d`}
-              </span>
+              <span class="muted">Stores {activeHoldSummary.refit.provisionsCrewDays}d OK</span>
               <span class="muted">Tank {activeHoldSummary.refit.propellantTonnes}t OK</span>
             </div>
           {:else if activeHoldSummary?.kind === "trade" && activeHoldSummary.primary}
@@ -941,11 +937,7 @@
                         ? "✓ Cargo empty"
                         : `✗ Cargo ${(itemHoldSummary.refit.cargoKg / 1000).toFixed(1)}t`}
                     </span>
-                    <span class:ok={itemHoldSummary.refit.provisionsEmpty}>
-                      {itemHoldSummary.refit.provisionsEmpty
-                        ? "✓ Stores empty"
-                        : `✗ Stores ${itemHoldSummary.refit.provisionsCrewDays}d`}
-                    </span>
+                    <span class="muted">Stores {itemHoldSummary.refit.provisionsCrewDays}d OK</span>
                     <span class="muted">Tank {itemHoldSummary.refit.propellantTonnes}t OK</span>
                   </div>
                 {:else if itemHoldSummary?.kind === "trade" && itemHoldSummary.primary}

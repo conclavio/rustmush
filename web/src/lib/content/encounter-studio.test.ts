@@ -253,7 +253,8 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
       "MISSING_CHASSIS_TIER",
       "INVALID_SCENARIO_MODE",
     ]);
-    expect(healEncounterSuite(broken, "proving_scenarios").doc).toEqual(scenarios);
+    // Nothing says which mode "bogus" was.
+    expect(healEncounterSuite(broken, "proving_scenarios").doc).toEqual(put(scenarios, ["scenarios", 0, "mode"], "bogus"));
 
     // Two cells become six beside the last one; the empty side stays empty, for the server takes it.
     const short = put(scenarios, ["scenarios", 1, "red"], [[100, 97], [101, 97]]);

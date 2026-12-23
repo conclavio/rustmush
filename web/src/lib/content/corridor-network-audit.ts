@@ -496,100 +496,7 @@ export function auditCorridorNetwork(
   };
 }
 
-/**
- * 1-click repair: align every asymmetric bidirectional route pair to the
- * averaged transit duration and propellant burn on both opposing entries.
- */
-export function symmetrizeAsymmetricRoutes(doc: JsonValue): {
-  doc: JsonValue;
-  fixedCount: number;
-} {
-  const report = auditCorridorNetwork(doc);
-  if (report.asymmetricPairs.length === 0) {
-    return { doc, fixedCount: 0 };
-  }
-
-  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(clone.entries);
-  const bodyByLoc = new Map<string, string>();
-  for (const [id, raw] of Object.entries(entries)) {
-    const entry = asRecord(raw);
-    const kind = String(entry.kind ?? "");
-    if (kind === "location" || kind === "place") {
-      const body = String(asRecord(entry.def).body ?? "").trim();
-      if (body) bodyByLoc.set(id, body);
-    }
-  }
-  let fixedCount = 0;
-
-  for (const pair of report.asymmetricPairs) {
-    const fromBody = bodyByLoc.get(pair.fromLocation) ?? "";
-    const toBody = bodyByLoc.get(pair.toLocation) ?? "";
-    const isInterBody = Boolean(fromBody && toBody && fromBody !== toBody);
-    const avgSec = Math.max(
-      1,
-      Math.round((pair.forwardSeconds + pair.reverseSeconds) / 2),
-    );
-    const avgProp = Math.max(
-      0,
-      Math.round((pair.forwardPropellant + pair.reversePropellant) / 2),
-    );
-
-    for (const rid of [pair.forwardRouteId, pair.reverseRouteId]) {
-      const entry = asRecord(entries[rid]);
-      if (entry.kind !== "route") continue;
-      const def = asRecord(entry.def);
-      if (!isInterBody) {
-        const legs = Array.isArray(def.legs) ? def.legs : [];
-        const targetTotal = legs.length > 0 ? Math.max(legs.length, avgSec) : avgSec;
-        if (legs.length > 0) {
-          let prefixSum = 0;
-          for (let i = 0; i < legs.length - 1; i++) {
-            const s = Number(asRecord(legs[i]).base_s ?? 0);
-            if (Number.isFinite(s) && s > 0) prefixSum += s;
-          }
-          if (targetTotal - prefixSum >= 1) {
-            const lastLeg = asRecord(legs[legs.length - 1]);
-            lastLeg.base_s = targetTotal - prefixSum;
-          } else {
-            // Proportionally scale all legs so their exact integer sum equals targetTotal
-            const weights = legs.map((l) => {
-              const s = Number(asRecord(l).base_s ?? 0);
-              return Number.isFinite(s) && s > 0 ? s : 1;
-            });
-            const weightSum = weights.reduce((acc, w) => acc + w, 0);
-            let allocated = 0;
-            for (let i = 0; i < legs.length - 1; i++) {
-              const remainingLegs = legs.length - 1 - i;
-              const maxAllowed = targetTotal - allocated - remainingLegs;
-              const share = Math.max(
-                1,
-                Math.min(maxAllowed, Math.round((weights[i]! / weightSum) * targetTotal)),
-              );
-              asRecord(legs[i]).base_s = share;
-              allocated += share;
-            }
-            asRecord(legs[legs.length - 1]).base_s = Math.max(1, targetTotal - allocated);
-          }
-        }
-        if (def.duration_seconds !== undefined) {
-          def.duration_seconds = targetTotal;
-        }
-      }
-      if (def.propellant !== undefined || avgProp > 0) {
-        def.propellant = avgProp;
-      }
-    }
-    fixedCount++;
-  }
-
-  return { doc: clone as unknown as JsonValue, fixedCount };
-}
-
 export const CORRIDOR_HUB_CAPITAL_FLOOR_CR = 100_000;
-export const CORRIDOR_DEFAULT_PROPELLANT_ASK_CR = 45;
-export const CORRIDOR_DEFAULT_PROVISIONS_ASK_CR = 12;
-export const CORRIDOR_DEFAULT_ESSENTIAL_STOCK_QTY = 500;
 
 export type CorridorReadinessGrade = "A" | "B" | "C" | "D" | "F";
 
@@ -613,23 +520,13 @@ export interface CorridorServiceReadinessReport {
   thinCapitalHubs: string[];
   asymmetricPairCount: number;
   networkErrorCount: number;
+  /** The message of the first network error, or an empty string. */
+  firstNetworkError: string;
   fuelCoveragePct: number;
   provisionsCoveragePct: number;
   routeSymmetryPct: number;
   readinessScore: number;
   readinessGrade: CorridorReadinessGrade;
-  needsHealing: boolean;
-}
-
-export interface CorridorServiceHealResult {
-  doc: JsonValue;
-  healed: boolean;
-  returnRoutesAdded: number;
-  essentialSuppliesAdded: number;
-  hubsRecapitalized: number;
-  asymmetricFixed: number;
-  scoreBefore: number;
-  scoreAfter: number;
 }
 
 function roundAwayFromZeroCorr(val: number): number {
@@ -761,13 +658,6 @@ export function analyzeCorridorServiceReadiness(
             ? "D"
             : "F";
 
-  const needsHealing =
-    oneWayLegs.length > 0 ||
-    hubsMissingPropellant.length > 0 ||
-    hubsMissingProvisions.length > 0 ||
-    thinCapitalHubs.length > 0 ||
-    asymmetricPairCount > 0;
-
   return {
     hubCount,
     siteCount: audit.siteCount,
@@ -780,190 +670,11 @@ export function analyzeCorridorServiceReadiness(
     thinCapitalHubs,
     asymmetricPairCount,
     networkErrorCount,
+    firstNetworkError: audit.findings.find((f) => f.severity === "error")?.message ?? "",
     fuelCoveragePct,
     provisionsCoveragePct,
     routeSymmetryPct,
     readinessScore,
     readinessGrade,
-    needsHealing,
-  };
-}
-
-/**
- * 1-click Corridor Service & Topology Healer: symmetrizes asymmetric route pairs,
- * synthesizes missing return legs, seeds standing propellant/provisions asks on hubs,
- * and recapitalizes thin hubs to the 100,000 cr trade clearing floor.
- */
-export function healCorridorNetworkServices(doc: JsonValue): CorridorServiceHealResult {
-  const before = analyzeCorridorServiceReadiness(doc);
-  if (!before.needsHealing) {
-    return {
-      doc,
-      healed: false,
-      returnRoutesAdded: 0,
-      essentialSuppliesAdded: 0,
-      hubsRecapitalized: 0,
-      asymmetricFixed: 0,
-      scoreBefore: before.readinessScore,
-      scoreAfter: before.readinessScore,
-    };
-  }
-
-  let workingDoc = doc;
-  let asymmetricFixed = 0;
-  if (before.asymmetricPairCount > 0) {
-    const sym = symmetrizeAsymmetricRoutes(workingDoc);
-    workingDoc = sym.doc;
-    asymmetricFixed = sym.fixedCount;
-  }
-
-  const next = JSON.parse(JSON.stringify(workingDoc)) as Record<string, unknown>;
-  const entries = (asRecord(next.entries) ?? {}) as Record<string, Record<string, unknown>>;
-  next.entries = entries;
-
-  // Step 2: Synthesize missing return routes
-  let returnRoutesAdded = 0;
-  for (const ow of before.oneWayLegs) {
-    const srcEntry = asRecord(entries[ow.sourceRouteId]);
-    const srcDef = asRecord(srcEntry.def);
-    const revDef = JSON.parse(JSON.stringify(srcDef)) as Record<string, unknown>;
-    if (revDef.origin !== undefined || revDef.destination !== undefined) {
-      revDef.origin = ow.toLocation;
-      revDef.destination = ow.fromLocation;
-    }
-    if (revDef.from !== undefined || revDef.to !== undefined || revDef.origin === undefined) {
-      revDef.from = ow.toLocation;
-      revDef.to = ow.fromLocation;
-    }
-    if (Array.isArray(revDef.legs)) {
-      revDef.legs = [...revDef.legs].reverse();
-    }
-
-    const baseId = `route.${ow.toLocation}_to_${ow.fromLocation}`;
-    let newId = baseId;
-    let suffix = 2;
-    while (entries[newId] !== undefined) {
-      newId = `${baseId}_${suffix++}`;
-    }
-    entries[newId] = { kind: "route", def: revDef };
-    returnRoutesAdded += 1;
-
-    // Register route ID on destination port's explicit `routes` list if it declares one
-    for (const [pid, rawPort] of Object.entries(entries)) {
-      const pe = asRecord(rawPort);
-      if (String(pe.kind ?? "") !== "port") continue;
-      const pDef = asRecord(pe.def);
-      const loc = String(pDef.location ?? pid).trim();
-      if (loc === ow.toLocation && Array.isArray(pDef.routes)) {
-        const list = pDef.routes as unknown[];
-        if (!list.includes(newId)) list.push(newId);
-      }
-    }
-  }
-
-  // Step 3: Seed missing essential supplies (propellant / provisions) on trade hubs
-  let essentialSuppliesAdded = 0;
-  const missingPropSet = new Set(before.hubsMissingPropellant);
-  const missingProvSet = new Set(before.hubsMissingProvisions);
-  const supplyHubIds = [...new Set([...before.hubsMissingPropellant, ...before.hubsMissingProvisions])].sort(
-    compareOrdinalCorr,
-  );
-  for (const portId of supplyHubIds) {
-    const pe = asRecord(entries[portId]);
-    if (String(pe.kind ?? "") !== "port") continue;
-    const pDef = asRecord(pe.def);
-    const venue = String(pDef.venue ?? portId).trim() || portId;
-    if (!Array.isArray(pDef.orgs)) pDef.orgs = [];
-    const orgs = pDef.orgs as Array<Record<string, unknown>>;
-    if (orgs.length === 0) {
-      orgs.push({
-        id: `org.${portId}_port`,
-        name: `${venue} Port Authority`,
-        faction: portId,
-        capital_major: 0,
-      });
-    }
-    const firstOrgId = String(asRecord(orgs[0]).id ?? `org.${portId}_port`).trim() || `org.${portId}_port`;
-    if (!Array.isArray(pDef.vendors)) pDef.vendors = [];
-    const vendors = pDef.vendors as Array<Record<string, unknown>>;
-    if (vendors.length === 0) {
-      vendors.push({
-        org: firstOrgId,
-        storefront: "",
-        signatory: "",
-        agent: "",
-        stock: [],
-        asks: [],
-        bids: [],
-      });
-    }
-    const vendor = asRecord(vendors[0]);
-    if (!Array.isArray(vendor.asks)) vendor.asks = [];
-    if (!Array.isArray(vendor.stock)) vendor.stock = [];
-    const asks = vendor.asks as Array<Record<string, unknown>>;
-    const stock = vendor.stock as Array<Record<string, unknown>>;
-
-    if (missingPropSet.has(portId)) {
-      asks.push({ good: "propellant", price_major: CORRIDOR_DEFAULT_PROPELLANT_ASK_CR, boards: [] });
-      if (!stock.some((s) => String(asRecord(s).good ?? "") === "propellant")) {
-        stock.push({ good: "propellant", qty: CORRIDOR_DEFAULT_ESSENTIAL_STOCK_QTY, grade: 0, issue: 0 });
-      }
-      essentialSuppliesAdded += 1;
-    }
-    if (missingProvSet.has(portId)) {
-      asks.push({ good: "provisions", price_major: CORRIDOR_DEFAULT_PROVISIONS_ASK_CR, boards: [] });
-      if (!stock.some((s) => String(asRecord(s).good ?? "") === "provisions")) {
-        stock.push({ good: "provisions", qty: CORRIDOR_DEFAULT_ESSENTIAL_STOCK_QTY, grade: 0, issue: 0 });
-      }
-      essentialSuppliesAdded += 1;
-    }
-  }
-
-  // Step 4: Recapitalize thin non-mining hubs to 100,000 cr clearing floor
-  let hubsRecapitalized = 0;
-  for (const portId of before.thinCapitalHubs) {
-    const pe = asRecord(entries[portId]);
-    if (String(pe.kind ?? "") !== "port") continue;
-    const pDef = asRecord(pe.def);
-    const venue = String(pDef.venue ?? portId).trim() || portId;
-    if (!Array.isArray(pDef.orgs)) pDef.orgs = [];
-    const orgs = pDef.orgs as Array<Record<string, unknown>>;
-    let totalCap = 0;
-    for (const o of orgs) {
-      const cap = Number(asRecord(o).capital_major ?? 0);
-      if (Number.isFinite(cap) && cap > 0) totalCap += cap;
-    }
-    if (totalCap >= CORRIDOR_HUB_CAPITAL_FLOOR_CR) continue;
-    const deficit = Math.ceil(CORRIDOR_HUB_CAPITAL_FLOOR_CR - totalCap);
-    if (orgs.length === 0) {
-      orgs.push({
-        id: `org.${portId}_port`,
-        name: `${venue} Port Authority`,
-        faction: portId,
-        capital_major: CORRIDOR_HUB_CAPITAL_FLOOR_CR,
-      });
-    } else {
-      const first = asRecord(orgs[0]);
-      const cur = Number(first.capital_major ?? 0);
-      first.capital_major = (Number.isFinite(cur) && cur > 0 ? Math.round(cur) : 0) + deficit;
-    }
-    hubsRecapitalized += 1;
-  }
-
-  const nextDoc = next as unknown as JsonValue;
-  const after = analyzeCorridorServiceReadiness(nextDoc);
-  return {
-    doc: nextDoc,
-    healed:
-      asymmetricFixed > 0 ||
-      returnRoutesAdded > 0 ||
-      essentialSuppliesAdded > 0 ||
-      hubsRecapitalized > 0,
-    returnRoutesAdded,
-    essentialSuppliesAdded,
-    hubsRecapitalized,
-    asymmetricFixed,
-    scoreBefore: before.readinessScore,
-    scoreAfter: after.readinessScore,
   };
 }

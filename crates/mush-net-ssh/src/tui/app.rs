@@ -2775,7 +2775,9 @@ impl TuiApp {
             OutputEvent::Panel { feed, kind, data } => {
                 if feed.as_str() == QUESTS_FEED {
                     if *kind == PanelFrameKind::Keyframe {
+                        let rig_out = self.quests_snap.rig_out;
                         self.quests_snap = parse_quests_frame(data);
+                        self.quests_snap.set_rig_out(rig_out);
                         self.quests_overlay.clamp_selection(&self.quests_snap);
                         self.quests_overlay.sync_tracked_for(&self.quests_snap);
                         self.sync_port_walk_quest_state();
@@ -2986,12 +2988,14 @@ impl TuiApp {
                 // a start, a due step, a tell — so the quarry, when it is the screen, pulls the
                 // site map again (never `body.ground`, which no act moves). Anywhere else the
                 // keyframe is stored and asks nothing.
-                if feed.as_str() == TV_STATUS_FEED
-                    && *kind == PanelFrameKind::Keyframe
-                    && self.active == QUARRY_SCREEN
-                    && let Some(ask) = self.quarry_map_ask()
-                {
-                    queries.push(ask);
+                if feed.as_str() == TV_STATUS_FEED && *kind == PanelFrameKind::Keyframe {
+                    self.quests_snap.observe_rig_status(data);
+                    self.sync_port_walk_quest_state();
+                    if self.active == QUARRY_SCREEN
+                        && let Some(ask) = self.quarry_map_ask()
+                    {
+                        queries.push(ask);
+                    }
                 }
                 match feed.as_str() {
                     "commands.list" => self.set_commands(data),
@@ -3784,10 +3788,6 @@ impl TuiApp {
             self.pixel_moved = true;
         }
         r.extend_submits(self.pixel.take_orders());
-        // Typed, keyed or picked, every order of this key is in the burst now.
-        for order in r.submit.get(said..).unwrap_or(&[]) {
-            self.pixel.note_order(order);
-        }
         for notice in self.pixel.take_notices() {
             self.push_local_line(&notice);
         }
@@ -4753,7 +4753,7 @@ impl TuiApp {
             .as_ref()
             .zip(stowage.as_ref())
             .is_some_and(|(m, st)| st.commodity_qty(&m.target_ore_slug) > 0);
-        let needs_rig_recovery = qm.as_ref().is_some_and(|m| m.mine_done && !ore_stowed);
+        let needs_rig_recovery = qm.as_ref().is_some_and(|m| m.recover_rig && !ore_stowed);
         let quest_mining_step = qm.as_ref().and_then(|m| {
             if !m.scan_done {
                 Some("scan")
@@ -6240,15 +6240,6 @@ impl TuiApp {
                 tracked_key.is_some_and(|tk| q.key != tk)
                     && q.can_finish_now
                     && !q.finish_cmd.is_empty()
-                    && !self.port_walk.quest_stowage_telemetry().is_some_and(|st| {
-                        let single = super::quests::QuestsSnapshot {
-                            active: vec![(*q).clone()],
-                            ..Default::default()
-                        };
-                        single.surface_mining_status(Some(&q.key)).is_some_and(|m| {
-                            m.mine_done && st.commodity_qty(&m.target_ore_slug) < 1
-                        })
-                    })
             })
             .map(|q| super::port_walk::QuestReadyTurnIn {
                 quest_title: q.title.clone(),
@@ -7400,7 +7391,7 @@ impl TuiApp {
                         pdc_cmd.to_string(),
                     ])),
                 });
-                let next_emcon = self.pixel.next_emcon(&snap);
+                let next_emcon = super::space_tactics::next_space_emcon(&snap.emcon);
                 let emcon_cmd = format!("+helm/emcon {next_emcon}");
                 consider("space cycle emcon posture", &|| PaletteEntry {
                     insert: emcon_cmd.clone(),
@@ -7996,11 +7987,10 @@ impl TuiApp {
                         .map(|q| guided_step_badge(&q.key))
                         .unwrap_or_default();
                     let stowage = self.port_walk.quest_stowage_telemetry();
-                    let ore_stowed = mining.as_ref().filter(|m| m.mine_done).and_then(|m| {
-                        stowage
-                            .as_ref()
-                            .map(|st| st.commodity_qty(&m.target_ore_slug) >= 1)
-                    });
+                    let ore_stowed = mining
+                        .as_ref()
+                        .zip(stowage.as_ref())
+                        .and_then(|(m, st)| m.ore_stowed(st.commodity_qty(&m.target_ore_slug)));
                     let ore_payout = self.port_walk.best_ore_payout_hint();
                     return render_quarry_side_rows_with_quest_context(
                         data,
@@ -8315,10 +8305,10 @@ impl TuiApp {
             };
             if let Some(ore_qty) = ore_qty_opt {
                 let hold_badge = if qm.mine_done {
-                    if ore_qty > 0 {
-                        " [ORE HOLD READY]"
-                    } else {
-                        " [RECOVER RIG FIRST]"
+                    match qm.ore_stowed(ore_qty) {
+                        Some(true) => " [ORE HOLD READY]",
+                        Some(false) => " [RECOVER RIG FIRST]",
+                        None => "",
                     }
                 } else {
                     ""
@@ -8331,7 +8321,7 @@ impl TuiApp {
                     Style::default()
                         .fg(if ore_qty > 0 {
                             Color::Green
-                        } else if qm.mine_done {
+                        } else if qm.recover_rig {
                             Color::LightRed
                         } else {
                             Color::Gray
@@ -8347,14 +8337,14 @@ impl TuiApp {
                 format!(" (l: {} wash)  |  ", qm.recommended_family),
                 Style::default().fg(Color::Cyan),
             ));
-            let show_prep_hint = !(qm.mine_done && ore_qty_opt.is_some());
+            let show_prep_hint = !qm.mine_done || (qm.recover_rig && ore_qty_opt.is_none());
             let next_key_hint = if !qm.scan_done {
                 "Next: s(scan)  |  "
             } else if !qm.sound_done {
                 "Next: x(sound)  |  "
             } else if !qm.mine_done {
                 "Next: m(mine)  |  "
-            } else if ore_qty_opt == Some(0) {
+            } else if qm.recover_rig && ore_qty_opt == Some(0) {
                 "Next: Recover Rig (+tv/1 recover go)"
             } else {
                 ""
@@ -8538,10 +8528,9 @@ impl TuiApp {
                     })
                 })
                 .or_else(|| self.quests_snap.next_guided_offer_destination(cur_port));
-            let step6_ore_stowed = qm_raw.as_ref().filter(|m| m.mine_done).and_then(|m| {
-                self.port_walk
-                    .quest_stowage_telemetry()
-                    .map(|st| st.commodity_qty(&m.target_ore_slug) >= 1)
+            let step6_ore_stowed = qm_raw.as_ref().and_then(|m| {
+                let st = self.port_walk.quest_stowage_telemetry()?;
+                m.ore_stowed(st.commodity_qty(&m.target_ore_slug))
             });
             let arrived_at_dest = dest.as_ref().is_some_and(|d| {
                 if step6_ore_stowed == Some(false) {
@@ -9057,6 +9046,7 @@ impl TuiApp {
                 stowage
                     .as_ref()
                     .map(|st| st.commodity_qty(&qm.target_ore_slug))
+                    .filter(|&held| qm.ore_stowed(held).is_some())
             });
             if let Some(dest) = self.port_walk.quest_dest_hint() {
                 let arrived_docked = self.pixel.kind() != PictureKind::Docking
@@ -9213,7 +9203,8 @@ impl TuiApp {
                     };
                     let ore_held = stowage
                         .as_ref()
-                        .map(|st| st.commodity_qty(&qm.target_ore_slug));
+                        .map(|st| st.commodity_qty(&qm.target_ore_slug))
+                        .filter(|&held| qm.ore_stowed(held).is_some());
                     if ore_held == Some(0) && !self.pixel.docking_active() {
                         (
                             format!(
@@ -9685,11 +9676,10 @@ impl TuiApp {
             .map(|q| guided_step_badge(&q.key))
             .unwrap_or_default();
         let stowage = self.port_walk.quest_stowage_telemetry();
-        let ore_stowed = mining.as_ref().filter(|m| m.mine_done).and_then(|m| {
-            stowage
-                .as_ref()
-                .map(|st| st.commodity_qty(&m.target_ore_slug) >= 1)
-        });
+        let ore_stowed = mining
+            .as_ref()
+            .zip(stowage.as_ref())
+            .and_then(|(m, st)| m.ore_stowed(st.commodity_qty(&m.target_ore_slug)));
         let arrived = dest.as_ref().is_some_and(|d| {
             if self.port_walk.settled_pad()
                 || ore_stowed == Some(false)
@@ -11246,15 +11236,15 @@ mod tests {
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({ "folder": "inbox", "entries": [
                 { "index": 1, "status": "unread", "from": { "name": "Zoe" }, "subject": "Hi" },
-                { "index": 2, "status": "read", "from": { "name": "Al" }, "subject": "Later" },
+                { "index": 2, "id": 9, "status": "read", "from": { "name": "Al" }, "subject": "Later" },
             ]}),
         });
         app.feed_input(b"\x1b[B");
         app.feed_input(b"\r");
-        assert_eq!(app.input_text(), "@mail 2");
+        assert_eq!(app.input_text(), "@mail id:9");
         app.feed_input(b"\x1b");
         let r = app.feed_input(b"d");
-        assert_eq!(app.input_text(), "@mail/delete 2");
+        assert_eq!(app.input_text(), "@mail/delete id:9");
         assert!(r.submit.is_empty(), "a prefill sends nothing");
     }
 
@@ -17436,7 +17426,11 @@ mod tests {
         assert_eq!(app.line.text(), "+helm/emcon ghost ; +helm/thrust 0");
         let sent = app.feed_input(b"\r");
         assert_eq!(sent.submit, ["+helm/emcon ghost", "+helm/thrust 0"]);
-        // B-137: the palette's next posture follows the order just sent, not the feed's word.
+        // B-137: the palette's next posture follows the feed's word.
+        app.apply_event(&panel(
+            mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+            serde_json::json!({ "hull_pct": 100, "emcon": "GHOST", "contacts": [] }),
+        ));
         app.feed_input(b"\x0bcycle emcon\r");
         assert_eq!(app.line.text(), "+helm/emcon passive");
         app.feed_input(b"\x15");
@@ -18183,6 +18177,7 @@ mod tests {
     #[test]
     fn docking_view_status_bar_shows_quest_dock_approach_and_dock_verb() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         app.pixel.probe_sent(std::time::Instant::now());
         app.pixel.graphics_reply(true);
         app.active = CHART_SCREEN;
@@ -18334,6 +18329,7 @@ mod tests {
     #[test]
     fn sheet_displays_guided_quests_and_room_arrival_emits_notice() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
                 .map(|y| {
@@ -18771,6 +18767,7 @@ mod tests {
     #[test]
     fn quarry_screen_quest_bar_shows_next_key_drive_pocket_starter_site_and_post_mine_return() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
                 .map(|y| {
@@ -19111,6 +19108,7 @@ mod tests {
     #[test]
     fn quarry_screen_distinguishes_recover_rig_first_vs_ore_hold_ready() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
                 .map(|y| {
@@ -19210,6 +19208,7 @@ mod tests {
     #[test]
     fn chart_screen_shows_preflight_before_departure_and_quest_arrived_at_destination() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
                 .map(|y| {
@@ -19396,6 +19395,7 @@ mod tests {
     #[test]
     fn space_cockpit_status_bar_shows_preflight_arrived_and_step6_rig_recovery() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
                 .map(|y| {
@@ -19607,6 +19607,7 @@ mod tests {
     #[test]
     fn command_palette_surfaces_stowage_preflight_tags_and_step6_rig_recovery_guard() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         // 1. Step 3 with 0/5 metals -> Buy Cargo (+market/list) with [CHECK BEFORE UNDOCK]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
@@ -19768,6 +19769,7 @@ mod tests {
         use crate::tui::port_walk::{PortDrawerKind, PortWalkState};
 
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let now = Instant::now();
         let draw_npc = |pw: &mut PortWalkState| -> String {
             let backend = ratatui::backend::TestBackend::new(112, 16);
@@ -19977,7 +19979,7 @@ mod tests {
                     "giver_name": "Ilse Oduya-Brandt",
                     "turn_in_name": "Ilse Oduya-Brandt",
                     "ready_to_finish": true,
-                    "can_finish_now": true,
+                    "can_finish_now": false,
                     "finish_cmd": "+quest/finish #18=tok6",
                     "next_step": "Recover rig and report back",
                     "checkpoints": [
@@ -20015,6 +20017,7 @@ mod tests {
             .handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(rec_out.commands, vec!["+tv/1 recover go"]);
 
+        app.quests_snap.active[0].can_finish_now = true;
         // Once 1t carbon_ore is stowed -> Green [?] Turn In Quest + [f:Complete Now] resumes
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
@@ -20049,6 +20052,7 @@ mod tests {
     #[test]
     fn palette_guards_step6_premature_finish_and_colors_recover_rig_lightred() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let draw_palette_buf = |app: &TuiApp| -> ratatui::buffer::Buffer {
             let backend = ratatui::backend::TestBackend::new(100, 20);
             let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
@@ -20067,7 +20071,7 @@ mod tests {
             None
         };
 
-        // 1. Step 6 with can_finish_now=true & turn_in_here=true but 0t carbon_ore stowed ->
+        // 1. Step 6 with the rig out and 0t carbon_ore stowed ->
         //    suppresses premature +quest/finish, promotes LightRed [!] Recover Rig First (+tv/1 recover go),
         //    and replaces [?] on the active quest row with [!].
         app.apply_event(&OutputEvent::Panel {
@@ -20094,7 +20098,7 @@ mod tests {
                     "next_room_entry": "room.c07_exchange",
                     "next_step": "Recover rig and report back",
                     "ready_to_finish": true,
-                    "can_finish_now": true,
+                    "can_finish_now": false,
                     "turn_in_here": true,
                     "finish_cmd": "+quest/finish #31=tok6",
                     "checkpoints": [
@@ -20137,6 +20141,7 @@ mod tests {
         // 2. Rig recovered (1t carbon_ore stowed) -> Green [?] Complete (+quest/finish #31=tok6) resumes
         app.feed_input(b"\x1b");
         app.line.clear();
+        app.quests_snap.active[0].can_finish_now = true;
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20169,9 +20174,85 @@ mod tests {
         assert_eq!(find_fg(&ready_buf, "[?] Complete:"), Some(Color::Green));
     }
 
+    /// B-456: the ore is sold, so an empty hold says nothing about the rig.
+    #[test]
+    fn sold_ore_leaves_the_quest_to_finish_and_only_a_rig_known_to_be_out_is_asked_for() {
+        let mut app = app();
+        app.manifest.panels.push(QUESTS_FEED.to_string());
+        let frame = |app: &mut TuiApp, feed: &'static str, data: Value| {
+            app.apply_event(&OutputEvent::Panel {
+                feed: SmolStr::new_static(feed),
+                kind: PanelFrameKind::Keyframe,
+                data,
+            });
+        };
+        let rig =
+            |slot: u8, state: &str| serde_json::json!({ "rig": { "slot": slot, "state": state } });
+        let quests = |here: bool| {
+            serde_json::json!({ "active": [{
+                "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "turn_in_name": "Rosalind Qureshi-Mbeki",
+                "next_room_entry": "room.c07_exchange",
+                "ready_to_finish": true,
+                "can_finish_now": here,
+                "finish_cmd": "+quest/finish #31",
+                "checkpoints": [
+                    { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": true, "live_ready": true }
+                ]
+            }]})
+        };
+        let offers = |app: &mut TuiApp| -> Vec<String> {
+            app.feed_input(b"\x0bquest");
+            let found = app.palette.as_ref().expect("palette open").entries.iter();
+            let found = found.map(|e| e.insert.clone()).collect();
+            app.feed_input(b"\x1b");
+            app.line.clear();
+            found
+        };
+        let recover = "+tv/1 recover go".to_string();
+        frame(
+            &mut app,
+            PORT_TRADE_FEED,
+            serde_json::json!({ "enabled": true, "venue": "ceres", "ship": {
+                "hull_id": "#99",
+                "stowage": { "cargo_kg": 0, "tank_kg": 10000, "stores_days": 10, "items": [] }
+            }}),
+        );
+
+        // A new session: nothing says where the rig is.
+        frame(&mut app, QUESTS_FEED, quests(false));
+        assert_eq!(app.port_walk.quest_mining_ore_stowed(), None);
+        assert!(!offers(&mut app).contains(&recover));
+
+        // Rig 2 is not the rig that the command names. Rig 1 is.
+        frame(&mut app, TV_STATUS_FEED, rig(2, "out"));
+        assert_eq!(app.port_walk.quest_mining_ore_stowed(), None);
+        frame(&mut app, TV_STATUS_FEED, rig(1, "out"));
+        assert_eq!(app.port_walk.quest_mining_ore_stowed(), Some(false));
+        assert!(offers(&mut app).contains(&recover));
+
+        // Beside the giver the quest can be finished, wherever the rig is.
+        frame(&mut app, QUESTS_FEED, quests(true));
+        let here = offers(&mut app);
+        assert!(here.contains(&"+quest/finish #31".to_string()), "{here:?}");
+        assert!(!here.contains(&recover), "{here:?}");
+        assert_eq!(
+            app.port_walk.walk_quest_quick_action_label(),
+            Some("[?] f:Turn In Quest")
+        );
+
+        // The rig comes home, and a new quest frame keeps that.
+        frame(&mut app, TV_STATUS_FEED, rig(1, "bay"));
+        frame(&mut app, QUESTS_FEED, quests(false));
+        assert_eq!(app.port_walk.quest_mining_ore_stowed(), None);
+        assert!(!offers(&mut app).contains(&recover));
+    }
+
     #[test]
     fn step6_milestones_and_exchange_arrival_guard_until_port_trade_stows_ore() {
         let mut app = app();
+        app.quests_snap.set_rig_out(true);
         let quest_lines = |app: &TuiApp| -> Vec<String> {
             app.scrollback
                 .iter()
@@ -20238,7 +20319,7 @@ mod tests {
                     "next_room_name": "Exchange Hall",
                     "next_step": "Recover rig and report back",
                     "ready_to_finish": true,
-                    "can_finish_now": true,
+                    "can_finish_now": false,
                     "checkpoints": [
                         { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
                         { "id": "sound_mineral_pocket", "title": "Sound", "checked": true, "live_ready": true },

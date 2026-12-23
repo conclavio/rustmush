@@ -38,9 +38,9 @@
     analyzeLookVisualReadiness,
     auditLookSilhouette,
     autoCenterLookFrames,
-    healLookVisualQuality,
     syncLookSizeToModel,
   } from "$lib/content/look-silhouette-audit";
+  import HealButton from "./HealButton.svelte";
 
   let {
     documentJson,
@@ -405,22 +405,6 @@
                 · Missing facings: {visualReadiness.missingRequiredFacings.join(", ")}
               {/if}
             </span>
-            {#if documentJson && visualReadiness.autoFixableCount > 0}
-              <button
-                type="button"
-                data-testid="look-heal-visual-btn"
-                onclick={() => {
-                  if (!documentJson) return;
-                  const res = healLookVisualQuality(documentJson, catalog.models);
-                  if (res.changed) {
-                    onChange(res.doc);
-                    onStatus?.(res.summary);
-                  }
-                }}
-              >
-                Heal Look Visuals ({visualReadiness.autoFixableCount})
-              </button>
-            {/if}
           </div>
         {/if}
         <div class="panel-head">
@@ -434,34 +418,22 @@
             {/if}
           </strong>
           {#if documentJson && silhouetteAudit.findings.some((f) => f.code === "OFF_CENTER_DOLL" || f.code === "OFF_CENTER_SPRITE")}
-            <button
-              type="button"
-              onclick={() => {
-                if (!documentJson) return;
-                const { doc: centered, fixedCount } = autoCenterLookFrames(documentJson);
-                if (fixedCount > 0) {
-                  onChange(centered);
-                  onStatus?.(`Auto-centered ${fixedCount} frame(s).`);
-                }
-              }}
+            <HealButton
+              doc={documentJson}
+              heal={() => autoCenterLookFrames(documentJson).doc}
+              onAccept={onChange}
             >
               Auto-Center Frames
-            </button>
+            </HealButton>
           {/if}
           {#if documentJson && silhouetteAudit.findings.some((f) => f.code === "MODEL_SIZE_MISMATCH")}
-            <button
-              type="button"
-              onclick={() => {
-                if (!documentJson) return;
-                const { doc: snapped, changed } = syncLookSizeToModel(documentJson, catalog.models);
-                if (changed) {
-                  onChange(snapped);
-                  onStatus?.("Snapped look size_cm to assigned baked model dimensions.");
-                }
-              }}
+            <HealButton
+              doc={documentJson}
+              heal={() => syncLookSizeToModel(documentJson, catalog.models).doc}
+              onAccept={onChange}
             >
               Match Model Size
-            </button>
+            </HealButton>
           {/if}
         </div>
         {#each silhouetteAudit.findings as f, idx (`${f.code}-${idx}`)}

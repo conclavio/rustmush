@@ -3,10 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/svelte";
 import CatalogStudio from "./CatalogStudio.svelte";
 import type { JsonValue } from "$lib/proto";
-import { analyzeSensorEwPackReadiness } from "$lib/content/sensor-ew-matrix";
 
 describe("CatalogStudio Sensor Counter-Detection Matrix (PR 53)", () => {
-  it("displays Doc 16 540m -> 81m -> 121m matrix, normalizes inverted signature row, and heals sensor/EW pack", async () => {
+  it("displays Doc 16 540m -> 81m -> 121m matrix, and offers a mend only for a figure that the server refuses", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.visual_mk1", version: 1, kind: "rules_definition" },
       entries: {
@@ -30,7 +29,7 @@ describe("CatalogStudio Sensor Counter-Detection Matrix (PR 53)", () => {
       },
     };
     const onChange = vi.fn();
-    const { getByRole, getByTestId } = render(CatalogStudio, {
+    const { getByRole, getByTestId, queryByRole, queryByTestId, rerender } = render(CatalogStudio, {
       props: { documentJson: doc, catalog: null, onChange },
     });
 
@@ -43,24 +42,19 @@ describe("CatalogStudio Sensor Counter-Detection Matrix (PR 53)", () => {
       /EW Suite Readiness Grade/i,
     );
 
-    await fireEvent.click(getByRole("button", { name: /Normalize Sensor Bounds/i }));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = (onChange.mock.calls[0]?.[0] ?? {}) as Record<
-      string,
-      Record<string, Record<string, Record<string, unknown>>>
-    >;
-    const def = updated.entries?.["tacsim.sensor.visual_mk1"]?.def;
-    expect(def?.share_range_cells).toBe(60);
-    const sig = def?.signature as Array<{ stopped_permille: number }> | undefined;
-    expect(sig?.[1]?.stopped_permille).toBe(500);
+    // The server takes this row and this share radius, so nothing offers to change them.
+    expect(queryByRole("button", { name: /Normalize Sensor Bounds/i })).toBeNull();
+    expect(queryByTestId("sensor-ew-heal-pack-btn")).toBeNull();
 
-    await fireEvent.click(getByTestId("sensor-ew-heal-pack-btn"));
-    expect(onChange).toHaveBeenCalledTimes(2);
-    const healedDoc = onChange.mock.calls[1]![0] as JsonValue;
-    const after = analyzeSensorEwPackReadiness(healedDoc);
-    expect(after.readinessScore).toBe(100);
-    expect(after.grade).toBe("A");
-    expect(after.readyForRelease).toBe(true);
+    const refused = JSON.parse(JSON.stringify(doc).replace('"moving_permille":1000', '"moving_permille":1200')) as JsonValue;
+    await rerender({ documentJson: refused, catalog: null, onChange });
+    for (const button of [getByRole("button", { name: /Normalize Sensor Bounds/i }), getByTestId("sensor-ew-heal-pack-btn")]) {
+      onChange.mockClear();
+      await fireEvent.click(button);
+      expect(onChange).not.toHaveBeenCalled();
+      await fireEvent.click(getByTestId("heal-accept-btn"));
+      expect(onChange).toHaveBeenCalledWith(doc);
+    }
   });
 
   it("renders Multi-Pack EW Suite bar across active + staged sensor/EW packs and copies Markdown report (PR 268)", async () => {

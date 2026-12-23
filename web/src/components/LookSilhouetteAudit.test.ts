@@ -36,6 +36,7 @@ describe("LookStudio Silhouette & Palette Contrast Auditor (PR 49)", () => {
     expect(panel.textContent).toContain("Silhouette & Palette Readability");
 
     await fireEvent.click(getByRole("button", { name: /Auto-Center Frames/i }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = (onChange.mock.calls[0]?.[0] ?? {}) as Record<
       string,
@@ -45,7 +46,7 @@ describe("LookStudio Silhouette & Palette Contrast Auditor (PR 49)", () => {
     expect(rows?.[2]).toContain("FF");
   });
 
-  it("renders visual readiness scorecard and runs 1-click full look visual healer", async () => {
+  it("renders the visual readiness score and offers no full heal", async () => {
     const doc: JsonValue = {
       id: "broken_rig",
       label: "Broken Rig",
@@ -78,7 +79,7 @@ describe("LookStudio Silhouette & Palette Contrast Auditor (PR 49)", () => {
     };
     const onChange = vi.fn();
     const onStatus = vi.fn();
-    const { getByTestId } = render(LookStudio, {
+    const { getByTestId, queryByTestId } = render(LookStudio, {
       props: { documentJson: doc, catalog: emptyCatalog(), onChange, onStatus },
     });
 
@@ -86,15 +87,6 @@ describe("LookStudio Silhouette & Palette Contrast Auditor (PR 49)", () => {
     expect(bar.textContent).toContain("Visual Readiness Grade F");
     expect(bar.textContent).toContain("Missing facings: right");
 
-    await fireEvent.click(getByTestId("look-heal-visual-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Grade A"));
-    const updated = (onChange.mock.calls[0]?.[0] ?? {}) as {
-      doll: { rows: string[] };
-      sprites: { palette: Record<string, string>; facings: Record<string, unknown> };
-    };
-    expect(updated.doll.rows[0]).toBe("..LLLRRR..");
-    expect(updated.sprites.palette.Q).toBe("steel");
-    expect(updated.sprites.facings.right).toBeDefined();
+    expect(queryByTestId("look-heal-visual-btn")).toBeNull();
   });
 });
