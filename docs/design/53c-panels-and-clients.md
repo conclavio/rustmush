@@ -1245,7 +1245,9 @@ Two parts: a is the move, and b only deletes, so it can land at any time. The te
   sale: `+market/sell`, `@contract/accept`, `@vault/deposit`.
 - **`@formation` and `@force` stay in one list of the Unity coordinator,** the one of the trade window's questions.
   While such a question waits, the coordinator keeps lines that begin like its answer out of the log, and "No
-  formations exist." begins like one. The list keeps a typed answer in the log.
+  formations exist." begins like one. The list keeps a typed answer in the log. The web store has the same care for
+  `@force` alone (`recordOutboundCommand`): its "Permission denied." reads like an answer to `@op`. That goes with the
+  family `campaignForcesOps`, in a.
 
 ### 5.18 CL.56 — home and guests
 

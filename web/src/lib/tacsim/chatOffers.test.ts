@@ -224,6 +224,16 @@ describe("CL.0: the text fence", () => {
     expect(app.tacsim.campaignForcesOpsLines).toEqual(["No operations are declared."]);
   });
 
+  it("shows the refusal of a typed @force while the operations desk waits for its own answer (Q-53-35)", () => {
+    const { app, deliver } = connectedApp();
+    app.tacsim.activeModal = "trade";
+    app.submitUiQuery("@op/list");
+    app.submit("@force/create lance=1");
+    deliver(sys([{ text: "Permission denied.", tag: "error" }]));
+    expect(JSON.stringify(app.scrollback.entries.at(-1))).toContain("Permission denied.");
+    expect(app.tacsim.modalLog.at(-1)).toBe("Permission denied.");
+  });
+
   it("reads the desks from the server's own rows, and only those", () => {
     const { app, deliver } = connectedApp();
     openDesks(app);

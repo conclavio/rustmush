@@ -1012,6 +1012,13 @@ export class TacsimPortStore {
     const deskAsked = silent && !inLog;
     if (!silent && !inLog) this.#readInLog = null;
     this.#askedInLog = null;
+    // `@force` fills no desk, but its "Permission denied." reads like an answer to `@op`. So a waiting question of
+    // that desk is silent no more, and the refusal shows in the log.
+    const waitingOps = this.#pendingQueryEntry("campaignForcesOps", nowMs);
+    if (waitingOps && /^@force(?:[/\s]|$)/i.test(rawCmd.trim())) {
+      waitingOps.silent = false;
+      waitingOps.deskAsked = false;
+    }
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
     const asked = marketHistoryAsked(rawCmd, this.trade.venueId);
