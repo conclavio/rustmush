@@ -11,8 +11,8 @@ use ratatui::text::Line;
 use serde_json::{Value, json};
 
 use super::desk::{
-    DeskAction, DeskFeeds, DeskLine, DeskState, DeskTab, FeedRow, RowAct, UNKNOWN, age, column,
-    cut_note, list_rows, note, prose, rows_of, section_rows, span_words, word,
+    DeskAction, DeskFeeds, DeskLine, DeskState, DeskTab, FeedRow, RowAct, UNKNOWN, UNKNOWN_LIST,
+    age, column, cut_note, list_rows, note, prose, rows_of, section_rows, span_words, word,
 };
 use super::port_feeds::{Gate, Params, PortSections, SectionView, section_lines};
 
@@ -130,12 +130,21 @@ impl DeskTab for WorldDeskTab {
     }
 }
 
-const FACTION_ACTIONS: [DeskAction; 1] = [DeskAction {
-    label: "Read Corridor Chronicle",
-    command: "+chronicle",
-    prefill_only: false,
-    confirm_required: false,
-}];
+const FACTION_ACTIONS: [DeskAction; 2] = [
+    // The feed has neither the end of a long charter nor the accounts of the faction.
+    DeskAction {
+        label: "Read Charter & Accounts...",
+        command: "+faction ",
+        prefill_only: true,
+        confirm_required: false,
+    },
+    DeskAction {
+        label: "Read Corridor Chronicle",
+        command: "+chronicle",
+        prefill_only: false,
+        confirm_required: false,
+    },
+];
 
 const TERRITORY_ACTIONS: [DeskAction; 3] = [
     DeskAction {
@@ -286,9 +295,9 @@ fn mine<'a>(memberships: &'a Value, name: &str) -> Option<&'a Value> {
     rows_of(memberships).find(|row| row["faction_name"] == name)
 }
 
-/// For what is looked up in a list that the server has cut.
-fn more_note(list: &Value) -> Option<Line<'static>> {
-    (list["truncated"] == true).then(|| note("(there may be more)"))
+/// `says`, for what is looked up in a list that the server has cut.
+fn more_note(list: &Value, says: &str) -> Option<Line<'static>> {
+    (list["truncated"] == true).then(|| note(says))
 }
 
 fn signed(row: &Value, key: &str) -> String {
@@ -354,8 +363,10 @@ fn title_of(member: &Value) -> Option<String> {
 
 /// The reader's title in a faction, or that they are a member.
 fn my_title(feeds: DeskFeeds<'_>, faction: &Value) -> String {
-    if faction["is_member"] != true {
-        return String::new();
+    match faction.get("is_member") {
+        None => return format!("member: {UNKNOWN}"),
+        Some(member) if member != true => return String::new(),
+        Some(_) => {}
     }
     let title = match network(feeds, "my_memberships") {
         SectionView::Data(section) => faction["name"]
@@ -419,7 +430,7 @@ fn dossier(feeds: DeskFeeds<'_>, faction: &Value, opened: bool) -> Vec<Line<'sta
         lines.extend(section_lines(view, "r", |section| {
             match rows_of(section.data()).next() {
                 Some(named) => people_and_receipts(named),
-                None => vec![note(GONE)],
+                None => vec![note("No such faction.")],
             }
         }));
     }
@@ -432,25 +443,25 @@ fn dossier(feeds: DeskFeeds<'_>, faction: &Value, opened: bool) -> Vec<Line<'sta
                 Line::raw(format!("Holds {region} ({kind})."))
             })
         });
-        held.chain(more_note(section.data())).collect()
+        let more = "The game did not send every region, so it can hold more.";
+        held.chain(more_note(section.data(), more)).collect()
     }));
     lines.extend(section_lines(network(feeds, "stances"), "r", |section| {
-        let stances = rows_of(section.data()).filter_map(|row| stance_line(row, name));
-        stances.chain(more_note(section.data())).collect()
+        let rows = section.data();
+        let stances = rows_of(rows).filter_map(|row| stance_line(rows, row, name));
+        let more = "The game did not send every stance, so there can be more.";
+        stances.chain(more_note(rows, more)).collect()
     }));
     lines
 }
-
-/// What stands for a row that the player opened and that has gone since.
-const GONE: &str = "(no longer there)";
 
 /// Who is in a faction, what it holds in its pools and why the reader stands as they do. What is `null`
 /// is not for them, and nothing is said of it.
 fn people_and_receipts(faction: &Value) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     match faction.get("members") {
-        Some(Value::Null) => {}
         None => lines.push(Line::raw(format!("Known members: {UNKNOWN}"))),
+        Some(members) if rows_of(members).next().is_none() => {}
         Some(members) => {
             lines.push(Line::raw(format!(
                 "Known members ({}):",
@@ -523,25 +534,28 @@ fn people_and_receipts(faction: &Value) -> Vec<Line<'static>> {
     lines
 }
 
-/// One declared stance as the dossier of `name` says it.
-fn stance_line(row: &Value, name: &str) -> Option<Line<'static>> {
+/// One declared stance of `stances` as the dossier of `name` says it.
+fn stance_line(stances: &Value, row: &Value, name: &str) -> Option<Line<'static>> {
     let (from, to) = (&row["from"], &row["to"]);
     let own = |side: &Value| side["kind"] == "faction" && side["name"] == name;
-    let mutual = row["mutual_allied"] == true;
+    let same = |a: &Value, b: &Value| a["kind"] == b["kind"] && a["name"] == b["name"];
+    let mutual = rows_of(stances).any(|back| {
+        same(&back["from"], to) && same(&back["to"], from) && back["stance"] == row["stance"]
+    });
     let stance = word(row, "stance");
+    let suffix = match (stance.as_str(), mutual) {
+        (_, true) => " (mutual)",
+        ("allied", false) => " (unreciprocated)",
+        _ => "",
+    };
     if own(from) {
-        let suffix = match (stance.as_str(), mutual) {
-            (_, true) => " (mutual)",
-            ("allied", false) => " (unreciprocated)",
-            _ => "",
-        };
         let to = word(to, "name");
         return Some(Line::raw(format!("Stance toward {to}: {stance}{suffix}.")));
     }
     // A mutual one has a row of this faction's own.
     (own(to) && !mutual).then(|| {
         let from = word(from, "name");
-        Line::raw(format!("{from} stands {stance} toward it."))
+        Line::raw(format!("{from} stands {stance} toward it{suffix}."))
     })
 }
 
@@ -577,12 +591,14 @@ fn region_detail(region: &Value) -> Vec<Line<'static>> {
         None => lines.push(note(UNKNOWN)),
         Some(holds) if holds.is_empty() => lines.push(Line::raw("unclaimed")),
         Some(holds) => lines.extend(holds.iter().map(|hold| {
-            let rivals = hold["contested_by"].as_array().into_iter().flatten();
-            let rivals: Vec<String> = rivals.map(|rival| word(rival, "faction_name")).collect();
-            let contested = if rivals.is_empty() {
-                String::new()
-            } else {
-                format!(", contested by {}", rivals.join(", "))
+            let rivals = hold["contested_by"].as_array().map(|rivals| {
+                let names = rivals.iter().map(|rival| word(rival, "faction_name"));
+                names.collect::<Vec<_>>().join(", ")
+            });
+            let contested = match rivals.as_deref() {
+                None => format!(", contested by {UNKNOWN}"),
+                Some("") => String::new(),
+                Some(rivals) => format!(", contested by {rivals}"),
             };
             let holder = word(hold, "faction_name");
             let (kind, since) = (word(hold, "kind"), word(hold, "since_date_text"));
@@ -590,7 +606,7 @@ fn region_detail(region: &Value) -> Vec<Line<'static>> {
         })),
     }
     match region.get("footprint") {
-        None => lines.push(Line::raw(format!("map: {UNKNOWN}"))),
+        None => lines.push(Line::raw(format!("Map: {UNKNOWN}"))),
         Some(Value::Null) => {}
         Some(at) => {
             let meters = |key: &str| match at[key].as_f64() {
@@ -598,7 +614,7 @@ fn region_detail(region: &Value) -> Vec<Line<'static>> {
                 None => UNKNOWN.to_owned(),
             };
             lines.push(Line::raw(format!(
-                "map: {} {}, {} m × {} m at ({}, {})",
+                "Map: {} {}, {} m × {} m at ({}, {})",
                 word(at, "kind"),
                 word(at, "name"),
                 meters("width_m"),
@@ -631,8 +647,15 @@ fn debts(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
                 Some(other) => format!("to {}", word(other, "name")),
                 None => format!("to {UNKNOWN}"),
             };
+            // Nobody pays what they were not told (Q-53-7).
+            let gate = match Gate::of(debt, "can_pay") {
+                Gate::Open if debt.get("amount_text").is_none() => {
+                    Gate::Shut("The server did not say how much it is.".to_owned())
+                }
+                gate => gate,
+            };
             let pay = |id: u64| RowAct::Send {
-                gate: Gate::of(debt, "can_pay"),
+                gate,
                 act: format!("Pay {amount}"),
                 command: format!("+debts/pay {id}"),
             };
@@ -788,8 +811,11 @@ fn ticket_detail(
             .view(OPERATIONS, "tickets", &one_ticket(&word(ticket, "id")));
         lines.extend(section_lines(view, "r", |section| {
             match rows_of(section.data()).next() {
-                Some(named) => thread(&named["comments"], section.frame()["now_utc"].as_i64()),
-                None => vec![note(GONE)],
+                Some(named) => thread(named, section.frame()["now_utc"].as_i64()),
+                None => vec![note(&format!(
+                    "You have no ticket #{}.",
+                    word(ticket, "id")
+                ))],
             }
         }));
         return lines;
@@ -799,32 +825,46 @@ fn ticket_detail(
         Some(latest) => {
             let count = word(ticket, "comment_count");
             lines.push(Line::raw(format!("Latest of {count} comments:")));
-            lines.extend(comment(latest, now));
+            lines.extend(comment(latest, None, now));
         }
         None => lines.push(Line::raw(format!("Comments: {UNKNOWN}"))),
     }
     lines
 }
 
-/// The comments of a ticket as the server orders them: what the player asked, then the newest first.
-fn thread(comments: &Value, now: Option<i64>) -> Vec<Line<'static>> {
-    if !comments["rows"].is_array() {
-        return vec![Line::raw(format!("Comments: {UNKNOWN}"))];
+/// The comments of a ticket as they were written: what was asked, and then the replies, each with its place
+/// in the whole thread. The server sends the newest reply first, because a cut takes the oldest ones.
+fn thread(ticket: &Value, now: Option<i64>) -> Vec<Line<'static>> {
+    let comments = &ticket["comments"];
+    let mut lines = Vec::new();
+    match comments["rows"].as_array().map(Vec::as_slice) {
+        None => lines.push(Line::raw(format!("Comments: {UNKNOWN}"))),
+        Some([]) => lines.push(Line::raw("No comments.")),
+        Some([first, replies @ ..]) => {
+            lines.push(Line::raw("Comments:"));
+            lines.extend(comment(first, Some(1), now));
+            lines.extend(cut_note(comments));
+            let sent = replies.len().saturating_add(1);
+            let total = comments["total"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok());
+            let total = total.unwrap_or(sent).max(sent);
+            for (at, reply) in replies.iter().enumerate().rev() {
+                lines.extend(comment(reply, Some(total.saturating_sub(at)), now));
+            }
+        }
     }
-    let mut lines: Vec<Line<'static>> = rows_of(comments)
-        .flat_map(|row| comment(row, now))
-        .collect();
-    let head = if lines.is_empty() {
-        "No comments."
-    } else {
-        "Comments, the first and then the newest:"
-    };
-    lines.insert(0, Line::raw(head));
-    lines.extend(cut_note(comments));
+    if matches!(ticket["status"].as_str(), Some("resolved" | "denied")) {
+        lines.push(note(
+            "This ticket is closed and takes no reply. File a new request if you need more.",
+        ));
+    }
     lines
 }
 
-fn comment(row: &Value, now: Option<i64>) -> Vec<Line<'static>> {
+/// One comment, with its place in the thread where the thread is shown.
+fn comment(row: &Value, place: Option<usize>, now: Option<i64>) -> Vec<Line<'static>> {
+    let place = place.map_or_else(String::new, |place| format!("{place}. "));
     let who = word(row, "who_name");
     let ago = age(row, "at_utc", now);
     let cut = if row["text_truncated"] == true {
@@ -833,7 +873,7 @@ fn comment(row: &Value, now: Option<i64>) -> Vec<Line<'static>> {
         ""
     };
     let text = row["text"].as_str().unwrap_or(UNKNOWN);
-    prose(&format!("  {who} ({ago} ago): {text}{cut}")).collect()
+    prose(&format!("  {place}{who} ({ago} ago): {text}{cut}")).collect()
 }
 
 // ---- The scene and the briefings -----------------------------------------------------------------
@@ -841,25 +881,34 @@ fn comment(row: &Value, now: Option<i64>) -> Vec<Line<'static>> {
 /// What stands for a feed that has not come.
 const NOT_YET: &str = "(loading... r asks again)";
 
-/// The scene that the player is in. The server sends it to each member when something in it changes.
+/// The scene that the player is in, or the last one after it has ended. The server sends it to each member
+/// when something in it changes. Staff get the scene of the room where they stand.
 fn scene(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
     let mut lines = vec![DeskLine::Heading("Current Scene Status")];
-    lines.push(match feeds.panels.get(SCENES) {
-        None => DeskLine::Note(note(NOT_YET)),
-        Some(Value::Null) => DeskLine::Note(note("You are not in a scene.")),
-        Some(scene) => {
-            let (title, id) = (word(scene, "title"), word(scene, "id"));
-            let title = format!("{title} (scene #{id})");
-            DeskLine::Row(FeedRow {
-                key: format!("scene {id}"),
-                label: format!("{title} — {}", word(scene, "status")),
-                title,
-                act: RowAct::Read,
-                detail: Box::new(move || scene_detail(scene)),
-            })
-        }
-    });
+    let held = feeds.panels.get(SCENES);
+    if held.is_some_and(|scene| scene.is_null() || is_over(scene)) {
+        lines.push(DeskLine::Note(note("You are not in a scene.")));
+    }
+    lines.extend(held.filter(|scene| !scene.is_null()).map(|scene| {
+        let (title, id) = (word(scene, "title"), word(scene, "id"));
+        let title = format!("{title} (scene #{id})");
+        DeskLine::Row(FeedRow {
+            key: format!("scene {id}"),
+            label: format!("{title} — {}", word(scene, "status")),
+            title,
+            act: RowAct::Read,
+            detail: Box::new(move || scene_detail(scene)),
+        })
+    }));
+    if held.is_none() {
+        lines.push(DeskLine::Note(note(NOT_YET)));
+    }
     lines
+}
+
+/// Its last frame goes to everybody who was in it: people still answer how it ended.
+fn is_over(scene: &Value) -> bool {
+    scene["status"] == "closed"
 }
 
 /// A person in a scene, or the word for somebody whom the reader may not see.
@@ -879,7 +928,10 @@ fn scene_detail(scene: &Value) -> Vec<Line<'static>> {
         (Some(Value::Null), Some(order)) if order.is_empty() => "no participants".to_owned(),
         (Some(who), _) => format!("it is {}'s turn", person(who)),
     };
-    let mut lines = vec![Line::raw(format!("Round {round} — {turn}."))];
+    let mut lines = Vec::new();
+    if !is_over(scene) {
+        lines.push(Line::raw(format!("Round {round} — {turn}.")));
+    }
     if scene["status"] == "paused" {
         lines.push(Line::raw(match scene["pause_reason"].as_str() {
             Some("facilitator") => "  (paused by the facilitator)".to_owned(),
@@ -893,12 +945,17 @@ fn scene_detail(scene: &Value) -> Vec<Line<'static>> {
     match order {
         None => lines.push(Line::raw(format!("  {UNKNOWN}"))),
         Some(order) => lines.extend(order.iter().map(|who| {
-            let turn = !now.is_null() && who["id"] == now["id"];
+            let turn = !is_over(scene) && !now.is_null() && who["id"] == now["id"];
             let mark = if turn { " <=" } else { "" };
             Line::raw(format!("  {}{mark}", person(who)))
         })),
     }
-    if let Some(seconds) = scene["nudge_after_s"].as_i64() {
+    let watching = scene["observers"].as_array().into_iter().flatten();
+    let watching: Vec<String> = watching.map(person).collect();
+    if !watching.is_empty() {
+        lines.push(Line::raw(format!("Observers: {}", watching.join(", "))));
+    }
+    if let Some(seconds) = scene["nudge_after_s"].as_i64().filter(|_| !is_over(scene)) {
         lines.push(Line::raw(format!(
             "Nudge: the current actor is asked to pass or hold after {} min on their turn.",
             seconds / 60
@@ -944,7 +1001,7 @@ fn intel(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
         return lines;
     };
     let Some(records) = frame["records"].as_array() else {
-        lines.push(DeskLine::Note(note(UNKNOWN)));
+        lines.push(DeskLine::Note(note(UNKNOWN_LIST)));
         return lines;
     };
     if records.is_empty() {
@@ -1204,8 +1261,48 @@ mod tests {
         let frame = server.frames.get_mut("port.network").unwrap();
         let row = frame["factions"]["rows"][0].as_object_mut().unwrap();
         row.remove("standing");
+        row.remove("is_member");
         desk(&mut server, b"1");
-        shows(&mut server, &["Your standing: unknown."]);
+        shows(&mut server, &["Your standing: unknown.", "member: unknown"]);
+    }
+
+    #[test]
+    fn a_dossier_says_a_mutual_stance_once_and_what_a_cut_list_can_hide() {
+        let mut server = RecordedServer::new();
+        let frame = server.frames.get_mut("port.network").unwrap();
+        let stances = frame["stances"]["rows"].as_array_mut().unwrap();
+        let mut back = stances[0].clone();
+        back["from"] = stances[0]["to"].clone();
+        back["to"] = stances[0]["from"].clone();
+        let mut ally = back.clone();
+        ally["from"]["name"] = json!("Freeport");
+        ally["stance"] = json!("allied");
+        stances.extend([back, ally]);
+        frame["stances"]["truncated"] = json!(true);
+        frame["regions"]["truncated"] = json!(true);
+        desk(&mut server, b"1");
+        shows(
+            &mut server,
+            &[
+                "Stance toward Night Lines: hostile (mutual).",
+                "Freeport stands allied toward it (unreciprocated).",
+                "The game did not send every region, so it can hold more.",
+                "The game did not send every stance, so there can be more.",
+            ],
+        );
+        hides(&mut server, &["Night Lines stands"]);
+
+        // A faction without a member that the reader may know of names no list of them.
+        let named = server.named.get_mut("faction").unwrap();
+        named["factions"]["rows"][0]["members"]["rows"] = json!([]);
+        server.press(b"\r");
+        server.pass(ANSWERED);
+        hides(&mut server, &["Known members"]);
+        let named = server.named.get_mut("faction").unwrap();
+        named["factions"]["rows"] = json!([]);
+        server.press(b"r");
+        server.pass(ANSWERED);
+        shows(&mut server, &["No such faction."]);
     }
 
     #[test]
@@ -1217,7 +1314,7 @@ mod tests {
             &[
                 "Ceres station",
                 "Freeport (de jure since January 1, 0)",
-                "map: neighborhood OOC Area, 120 m × 90 m at (20, 20)",
+                "Map: neighborhood OOC Area, 120 m × 90 m at (20, 20)",
             ],
         );
         server.press(b"jj");
@@ -1229,10 +1326,33 @@ mod tests {
                 "Belt Carriers' Cooperative (de facto since January 1, 0, contested by Republic)",
             ],
         );
-        server.frames.get_mut("port.network").unwrap()["regions"]["rows"][2]["control"] = json!([]);
-        server.press(b"r");
-        server.pass(ANSWERED);
-        shows(&mut server, &["unclaimed"]);
+        let regions = |server: &mut RecordedServer, change: &dyn Fn(&mut Value)| {
+            change(&mut server.frames.get_mut("port.network").unwrap()["regions"]);
+            server.press(b"r");
+            server.pass(ANSWERED);
+        };
+        regions(&mut server, &|list| {
+            let hold = list["rows"][2]["control"][1].as_object_mut().unwrap();
+            hold.remove("contested_by");
+        });
+        shows(&mut server, &[", contested by unknown)"]);
+        regions(&mut server, &|list| {
+            list["rows"][2]["control"] = json!([]);
+            list["truncated"] = json!(true);
+            list["total"] = json!(6);
+        });
+        shows(&mut server, &["unclaimed", "2 more not shown."]);
+        regions(&mut server, &|list| {
+            list.as_object_mut().unwrap().remove("total");
+        });
+        shows(&mut server, &["There are more, which are not shown."]);
+        regions(&mut server, &|list| {
+            *list = json!({ "rows": [], "total": 0, "truncated": false })
+        });
+        shows(&mut server, &["No territory is mapped."]);
+        regions(&mut server, &|list| *list = json!({}));
+        shows(&mut server, &["What is in this list is unknown."]);
+        hides(&mut server, &["No territory is mapped."]);
     }
 
     // ---- debts and fines ----
@@ -1338,6 +1458,20 @@ mod tests {
         shows(&mut server, &["The server did not say whether you can."]);
     }
 
+    /// Q-53-7: nobody pays what they were not told.
+    #[test]
+    fn a_debt_without_its_amount_is_not_paid() {
+        let mut server = RecordedServer::new();
+        let finance = server.frames.get_mut("port.finance").unwrap();
+        let row = finance["obligations"]["rows"][0].as_object_mut().unwrap();
+        row.insert("can_pay".to_owned(), json!(true));
+        row.remove("amount_text");
+        desk(&mut server, b"3");
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [""; 0]);
+        shows(&mut server, &["The server did not say how much it is."]);
+    }
+
     // ---- tickets ----
 
     #[test]
@@ -1365,11 +1499,45 @@ mod tests {
         shows(
             &mut server,
             &[
-                "Digger (30s ago): The mast lamp is out.",
-                "God (12s ago): Swap it at the Ceres yard.",
+                "  1. Digger (30s ago): The mast lamp is out.",
+                "  2. God (12s ago): Swap it at the Ceres yard.",
             ],
         );
         assert_eq!(server.commands, [""; 0]);
+        hides(&mut server, &["takes no reply"]);
+
+        // The server sends the newest reply first. They stand here as they were written.
+        let named = server.named.get_mut("ticket_id").unwrap();
+        let ticket = &mut named["tickets"]["rows"][0];
+        ticket["status"] = json!("resolved");
+        let comments = &mut ticket["comments"];
+        comments["total"] = json!(6);
+        comments["truncated"] = json!(true);
+        let first = comments["rows"][0].clone();
+        comments["rows"].as_array_mut().unwrap().push(first);
+        server.press(b"r");
+        server.pass(ANSWERED);
+        let screen = server.screen();
+        let at = |text: &str| {
+            screen
+                .find(text)
+                .unwrap_or_else(|| panic!("{text:?} is not on\n{screen}"))
+        };
+        let order = [
+            "  1. Digger",
+            "3 more not shown.",
+            "  5. Digger",
+            "  6. God",
+            "This ticket is closed and takes no reply.",
+        ]
+        .map(at);
+        assert!(order.is_sorted(), "{screen}");
+
+        let named = server.named.get_mut("ticket_id").unwrap();
+        named["tickets"]["rows"] = json!([]);
+        server.press(b"r");
+        server.pass(ANSWERED);
+        shows(&mut server, &["You have no ticket #1."]);
     }
 
     /// The list has room for the start of a title, and the details for all of it.
@@ -1432,105 +1600,158 @@ mod tests {
 
     // ---- the scene and the briefings ----
 
-    fn scene_frame(votes: Value) -> Value {
-        json!({
-            "id": 4, "title": "The dock meeting", "kind": "timestop", "mode": "exclusive",
-            "status": "paused", "round": 2, "turn": 5,
-            "current_actor": { "id": "#8", "name": "Ben" },
-            "participants": [{ "id": "#7", "name": "Ann" }, { "id": "#8", "name": "Ben" }],
-            "observers": [], "facilitator": { "id": "#7", "name": "Ann" },
-            "pause_reason": "server_restart",
-            "consent": { "end the scene": { "agree": 1, "disagree": 1 } },
-            "votes": votes, "nudge_after_s": 600,
-        })
+    /// The desk on its fourth tab, with the scene in `frame`.
+    fn in_scene(server: &mut RecordedServer, frame: Value) {
+        server.frames.insert(SCENES.to_owned(), frame);
+        desk(server, b"4");
     }
 
     #[test]
-    fn the_scene_shows_the_pause_and_the_votes_to_the_facilitator_alone() {
+    fn the_scene_shows_who_voted_what_to_the_facilitator_alone() {
         let mut server = RecordedServer::new();
+        server.silent = true;
         desk(&mut server, b"4");
         shows(&mut server, &["(loading... r asks again)"]);
-        server.deliver(&panel(SCENES, Value::Null));
-        shows(&mut server, &["You are not in a scene."]);
-
-        server.deliver(&panel(SCENES, scene_frame(Value::Null)));
-        server.press(b"\x1b[24~\x1b[24~4");
+        hides(&mut server, &["You are not in a scene."]);
+        server.silent = false;
+        server.press(b"r");
+        server.pass(ANSWERED);
         shows(
             &mut server,
             &[
-                "The dock meeting (scene #4) — paused",
-                "Round 2 — it is Ben's turn.",
-                "paused by a server restart",
-                "Ben <=",
-                "after 10 min",
-                "end the scene: 1 agree, 1 disagree",
+                "Timestop in The Tap Room (scene #0) — active",
+                "Round 1 — it is Ann's turn.",
+                "Ann <=",
+                "after 5 min",
+                "rewind: 2 agree, 1 disagree",
+                "Nick — agree (round 1)",
+                "Bob — disagree (round 1)",
+            ],
+        );
+
+        let mut paused = sample("scenes_participant.json");
+        paused["status"] = json!("paused");
+        paused["pause_reason"] = json!("server_restart");
+        paused["observers"] = json!([{ "id": "#9", "name": "Eve" }]);
+        paused["current_actor"] = Value::Null;
+        server.deliver(&panel(SCENES, paused.clone()));
+        shows(
+            &mut server,
+            &[
+                "— paused",
+                "it is Someone's turn.",
+                "(paused by a server restart — the facilitator must +timestop/resume)",
+                "Observers: Eve",
+                "rewind: 2 agree, 1 disagree",
             ],
         );
         hides(&mut server, &["(round 1)"]);
+        paused.as_object_mut().unwrap().remove("pause_reason");
+        server.deliver(&panel(SCENES, paused));
+        shows(&mut server, &["(why it is paused: unknown)"]);
+        server.deliver(&panel(SCENES, Value::Null));
+        shows(&mut server, &["You are not in a scene."]);
+        hides(&mut server, &["Tap Room"]);
+        assert_eq!(server.commands, [""; 0]);
+    }
 
-        let votes = json!([
-            { "who": { "id": "#7", "name": "Ann" }, "about": "end the scene", "choice": "agree", "round": 1 },
-            { "who": null, "about": "end the scene", "choice": "disagree", "round": 1 },
-        ]);
-        server.deliver(&panel(SCENES, scene_frame(votes)));
+    /// People answer how a scene ended after its end, and no answer to a question has it then.
+    #[test]
+    fn a_scene_that_is_over_stays_to_be_read_until_another_begins() {
+        let mut server = RecordedServer::new();
+        in_scene(&mut server, sample("scenes.json"));
+        let mut closed = sample("scenes.json");
+        closed["status"] = json!("closed");
+        closed["consent"] = json!({ "end": { "agree": 1 } });
+        closed["votes"][1]["about"] = json!("end");
+        server.deliver(&panel(SCENES, closed));
+        server.frames.insert(SCENES.to_owned(), Value::Null);
+        server.press(b"r");
+        server.pass(ANSWERED);
         shows(
             &mut server,
-            &["Ann — agree (round 1)", "Someone — disagree (round 1)"],
+            &[
+                "You are not in a scene.",
+                "(scene #0) — closed",
+                "end: 1 agree",
+                "Ann — agree (round 1)",
+            ],
         );
-        let mut scene = scene_frame(Value::Null);
-        scene.as_object_mut().unwrap().remove("pause_reason");
-        server.deliver(&panel(SCENES, scene));
-        shows(&mut server, &["(why it is paused: unknown)"]);
-        assert_eq!(server.commands, [""; 0]);
+        hides(&mut server, &["turn.", "<="]);
+
+        // Another character reads nothing of it.
+        server.log_in("#8", "Ben");
+        server.press(b"r");
+        server.pass(ANSWERED);
+        hides(&mut server, &["Tap Room"]);
+    }
+
+    /// Staff who stand in the room of a scene get it when they ask, and nothing of it is pushed to them.
+    #[test]
+    fn the_scene_is_asked_for_when_the_room_shows_another() {
+        let mut server = RecordedServer::new();
+        let look = |server: &mut RecordedServer, scene: Option<u64>| {
+            let mut room = json!({
+                "id": "#2", "name": "The Tap Room", "desc": [], "contents": [], "exits": [],
+                "zone": null, "ambient": {},
+            });
+            if let Some(id) = scene {
+                room["ambient"]["scene"] = json!({ "id": id, "round": 1 });
+            }
+            let room = serde_json::from_value(room).expect("a room");
+            server.queries.clear();
+            for (name, _) in server.app.apply_event(&OutputEvent::Room(room)) {
+                server.queries.push(name);
+            }
+            server.queries.clone()
+        };
+        assert_eq!(look(&mut server, None), [""; 0]);
+        assert_eq!(look(&mut server, Some(0)), [SCENES]);
+        assert_eq!(look(&mut server, Some(0)), [""; 0]);
+        assert_eq!(look(&mut server, None), [SCENES]);
     }
 
     #[test]
     fn a_briefing_shows_whole_and_clearing_asks_again() {
         let mut server = RecordedServer::new();
-        server.app.set_clock(|| 1_000);
-        server.deliver(&panel(INTEL, json!({ "count": 0, "records": [] })));
-        server.deliver(&panel(SCENES, Value::Null));
-        desk(&mut server, b"4");
-        shows(&mut server, &["You have no intel on file."]);
+        server.app.set_clock(|| 5_060);
+        server.frames.insert(SCENES.to_owned(), Value::Null);
         let told = format!("He left {}", "by the north lock ".repeat(12));
-        let record = |ts: i64, subject: &str, pool: Value| {
-            json!({ "subject": subject, "kind": "departed", "room": "Berth 2", "detail": told,
-                    "provenance": "Mara", "ts": ts, "for": pool })
-        };
-        let records = json!([
-            record(880, "Dov", Value::Null),
-            record(400, "Ilse", json!("Guild"))
-        ]);
-        let intel = json!({ "count": 2, "records": records });
-        server.deliver(&panel(INTEL, intel));
-        server.press(F12);
-        server.press(F12);
-        server.press(b"4");
+        server.frames.get_mut(INTEL).unwrap()["records"][0]["detail"] = json!(told);
+        desk(&mut server, b"4");
         shows(
             &mut server,
             &[
-                "2m ago  Dov [departed] in Berth 2",
-                "10m ago  Ilse",
-                "[to Guild]",
-                "(Mara)",
+                "1m ago  Trent [arrived] in The Bar",
+                "[to Undertow]",
+                "1h ago  Mallory [spoke] in The Bar",
+                "(witnessed directly by Snitch)",
             ],
         );
-        let lines: Vec<String> = server.screen().lines().map(str::to_owned).collect();
+        let screen = server.screen();
         assert!(
-            lines
-                .iter()
+            screen
+                .lines()
                 .filter(|line| line.contains("north lock"))
                 .count()
                 > 1
         );
 
         // Two rows of briefings, then the recap and its archive.
-        server.queries.clear();
         server.press(b"jjjj\r");
         assert_eq!(server.commands, [""; 0]);
         server.press(b"\r");
         assert_eq!(server.commands, ["+intel/clear"]);
         assert_eq!(server.queries, ["scenes", "intel.list"]);
+
+        server.frames.get_mut(INTEL).unwrap()["records"] = json!([]);
+        server.press(b"r");
+        server.pass(ANSWERED);
+        shows(&mut server, &["You have no intel on file."]);
+        server.frames.insert(INTEL.to_owned(), json!({}));
+        server.press(b"r");
+        server.pass(ANSWERED);
+        shows(&mut server, &["What is in this list is unknown."]);
     }
 
     // ---- the rows that send or prepare a command ----

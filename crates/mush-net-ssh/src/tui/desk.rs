@@ -638,6 +638,8 @@ fn wrapped(line: &Line<'static>) -> Vec<Line<'static>> {
 
 /// What stands for a field that the server did not send. It is neither zero nor "no".
 pub const UNKNOWN: &str = "unknown";
+/// The same for a list.
+pub const UNKNOWN_LIST: &str = "What is in this list is unknown.";
 
 /// A field in one line of text: [`UNKNOWN`] when it is not there, and "none" when the server sent `null`.
 pub fn word(row: &Value, key: &str) -> String {
@@ -691,8 +693,11 @@ pub fn rows_of(list: &Value) -> impl Iterator<Item = &Value> {
 /// How many rows of a list the server left out, in words.
 pub fn cut_note(list: &Value) -> Option<Line<'static>> {
     (list["truncated"] == true).then(|| {
-        let (sent, total) = (rows_of(list).count(), word(list, "total"));
-        note(&format!("Only {sent} of {total} are shown."))
+        let sent = u64::try_from(rows_of(list).count()).unwrap_or(u64::MAX);
+        note(&match list["total"].as_u64() {
+            Some(total) => format!("{} more not shown.", total.saturating_sub(sent)),
+            None => "There are more, which are not shown.".to_owned(),
+        })
     })
 }
 
@@ -724,7 +729,7 @@ pub fn list_rows<'a>(
     row: impl Fn(&'a Value) -> Option<FeedRow<'a>>,
 ) -> Vec<DeskLine<'a>> {
     if !list["rows"].is_array() {
-        return vec![DeskLine::Note(note(UNKNOWN))];
+        return vec![DeskLine::Note(note(UNKNOWN_LIST))];
     }
     let rows = rows_of(list).filter_map(row).map(DeskLine::Row);
     let mut lines: Vec<DeskLine<'a>> = rows.collect();

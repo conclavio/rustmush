@@ -41,7 +41,8 @@ pub struct RecordedServer {
     pub asked: Vec<PortRequest>,
     /// The name of every query that a key sent, which is how a feed beside the port feeds is asked for.
     pub queries: Vec<String>,
-    /// What each feed answers with: a frame with every section that a request may name.
+    /// What each feed answers with: a frame with every section that a request may name. `scenes` and
+    /// `intel` are no port feeds, and answer whole.
     pub frames: BTreeMap<String, Value>,
     /// What a request answers with when it has this parameter, such as `faction`.
     pub named: BTreeMap<&'static str, Value>,
@@ -64,6 +65,9 @@ impl RecordedServer {
         let mut frames: BTreeMap<_, _> = ["industry", "finance", "fleet", "operations", "network"]
             .map(|name| (format!("port.{name}"), sample(&format!("port_{name}.json"))))
             .into();
+        for name in ["scenes", "intel"] {
+            frames.insert(name.to_owned(), sample(&format!("{name}.json")));
+        }
         let mut trade = sample("port_trade.json");
         // This sample answers a request that named no section, so it does not say which it has.
         trade["params"] = json!({ "sections": [
@@ -104,7 +108,14 @@ impl RecordedServer {
         let result = self.app.feed_input(keys);
         self.commands.extend(result.submit);
         let names = result.queries.into_iter().map(|(name, _)| name);
-        self.queries.extend(names);
+        for name in names {
+            let feed = if name == "intel.list" { "intel" } else { &name };
+            if let Some(frame) = self.frames.get(feed).filter(|_| !self.silent) {
+                let answer = panel(feed, frame.clone());
+                self.on_the_way.push((self.now + self.latency, answer));
+            }
+            self.queries.push(name);
+        }
     }
 
     pub fn screen(&mut self) -> String {

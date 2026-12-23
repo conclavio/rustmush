@@ -2674,6 +2674,15 @@ impl TuiApp {
             }
             OutputEvent::Room(view) => {
                 let prev_room_id = self.room.as_ref().map(|r| r.id.clone());
+                // The members of a scene are told when it changes. Staff get the scene of the room where
+                // they stand only when they ask, so ask when the room shows another one, or none.
+                let scene_of = |room: &RoomView| room.ambient.get("scene").map(|s| s["id"].clone());
+                let was = self.room.as_ref().map(&scene_of);
+                if was.is_some_and(|was| was != scene_of(view))
+                    && (self.manifest.panels.is_empty() || manifest_has(&self.manifest, "scenes"))
+                {
+                    queries.push(("scenes".to_owned(), Value::Object(serde_json::Map::new())));
+                }
                 self.room = Some(view.clone());
                 self.exit_keys = exit_keys(&view.exits);
                 self.quests_snap.room_name = view.name.clone();
@@ -3357,6 +3366,7 @@ impl TuiApp {
                 self.workshop.reset();
                 self.market.reset();
                 self.port_feeds.clear();
+                self.panels.forget_ended_scene();
                 self.avatar_modal.reset();
                 self.port_walk.observe_avatar_tints(None, HashMap::new());
                 self.chat_offers.clear();

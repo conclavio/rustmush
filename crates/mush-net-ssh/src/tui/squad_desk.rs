@@ -381,7 +381,7 @@ fn relays(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
             .chain(speaks_for(relays))
             .map(|line| DeskLine::Note(note(&line)))
             .collect();
-        let empty = "No discoverable relay links reported yet.";
+        let empty = "No public relay service.";
         lines.extend(list_rows(&relays["pairs"], empty, |relay| {
             let pair = word(relay, "pair");
             let class = match relay.get("service_class") {
@@ -438,19 +438,20 @@ fn tariff(relays: &Value) -> Vec<String> {
 /// The organization that the player sends for, and why nothing of theirs goes out when they may not.
 fn speaks_for(relays: &Value) -> Option<String> {
     let chosen = match relays.get("representation") {
-        None => return Some(format!("Communication principal: {UNKNOWN}")),
+        None => return Some(format!("You speak for: {UNKNOWN}")),
         Some(Value::Null) => return None,
         Some(chosen) => chosen,
     };
-    if chosen["valid"] == false {
-        return Some(format!(
-            "Communication principal org:{}: {}",
-            word(chosen, "organization_id"),
-            word(chosen, "blocked_text"),
-        ));
-    }
-    let name = word(chosen, "organization_name");
-    Some(format!("Communication principal: {name}"))
+    let name = match chosen.get("organization_name") {
+        Some(Value::Null) => "an organization".to_owned(),
+        _ => word(chosen, "organization_name"),
+    };
+    let why = if chosen["valid"] == false {
+        format!(" {}", word(chosen, "blocked_text"))
+    } else {
+        String::new()
+    };
+    Some(format!("You speak for {name}.{why}"))
 }
 
 fn relay_detail(relay: &Value) -> Vec<Line<'static>> {
@@ -471,9 +472,14 @@ fn relay_detail(relay: &Value) -> Vec<Line<'static>> {
         || UNKNOWN.to_owned(),
         |(start, length)| (start + length).to_string(),
     );
+    let now = match plan["window_open"].as_bool() {
+        Some(true) => "open",
+        Some(false) => "closed",
+        None => UNKNOWN,
+    };
     lines.push(Line::raw(format!(
         "schedule v{}; Standard admission {} IC seconds once per operator; Deferred admission {}, window \
-         {}..{ends} / {}; aging {}; maximum {} bytes; rate {} units/IC second; burst {} units.",
+         {}..{ends} / {}, now {now}; aging {}; maximum {} bytes; rate {} units/IC second; burst {} units.",
         number("revision"),
         number("standard_delay_ic_secs"),
         number("deferred_min_ic_secs"),
@@ -660,10 +666,11 @@ mod tests {
                 "You can send over this link.",
                 "operator.berth Throttled: an unpaid berth (IC 292505).",
                 "Standard admission 60 IC seconds",
-                "window 0..3600 / 86400",
+                "window 0..3600 / 86400,",
+                "now closed; aging 300",
             ],
         );
-        hides(&mut server, &["unknown", "Communication principal"]);
+        hides(&mut server, &["unknown", "You speak for"]);
         server.press(b"jj");
         shows(&mut server, &["You cannot send over this link."]);
 
@@ -679,12 +686,12 @@ mod tests {
         shows(
             &mut server,
             &[
-                "Communication principal: Malapert Exchange",
+                "You speak for Malapert Exchange.",
                 "Exchange charter capitalization pending; paid purchases unavailable.",
             ],
         );
         frame["relays"]["representation"]["valid"] = json!(false);
-        frame["relays"]["representation"]["blocked_text"] = json!("You no longer speak for them.");
+        frame["relays"]["representation"]["blocked_text"] = json!("Your right to it has ended.");
         frame["relays"]["tariff"] = Value::Null;
         frame["relays"]["pairs"]["rows"] = json!([]);
         server.frames.insert("port.network".to_owned(), frame);
@@ -693,9 +700,9 @@ mod tests {
         shows(
             &mut server,
             &[
-                "You no longer speak for them.",
+                "You speak for Malapert Exchange. Your right to it has ended.",
                 "No paid service composed",
-                "No discoverable relay links reported yet.",
+                "No public relay service.",
             ],
         );
     }

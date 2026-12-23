@@ -630,7 +630,8 @@ mod tests {
     #[test]
     fn it_reads_every_section_of_every_sample() {
         let mut server = RecordedServer::new();
-        for (feed, frame) in server.frames.clone() {
+        let of_ports = |(feed, _): &(String, Value)| feed.starts_with("port.");
+        for (feed, frame) in server.frames.clone().into_iter().filter(of_ports) {
             let names: Vec<String> =
                 serde_json::from_value(frame["params"]["sections"].clone()).unwrap();
             let names: Vec<&'static str> = names.into_iter().map(|name| &*name.leak()).collect();
