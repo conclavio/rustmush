@@ -18,10 +18,21 @@
 //! room entry via `PanelSubscribe`, and pushed live as `Delta` frames when an
 //! occupant updates their avatar or enters a room) so `RoomView.ambient` stays
 //! well inside its 8-key / 2,048-byte budget regardless of room crowd size.
+//!
+//! **What a look means in the fiction** (doc 53, Q-53-18): it is what the
+//! character looks like, and no more. [`AvatarSpec::line`] says it in words, and
+//! `look` shows that line above the description the player wrote. No uniform,
+//! rank or faction color is offered, and no NPC and no rule reads a look. The
+//! player's own keyframe carries both parts, as `self_line` and
+//! `self_description`; nobody else's does.
+//!
+//! `web/src/lib/fixtures/looks.json` is the one sample of looks. The tests here
+//! and those of the web, Unity and terminal clients all read it, so what one
+//! draws is what the others draw and what the line says.
 
 use std::sync::Arc;
 
-use mush_core::module::{ModError, Registrar, WorldEventKind};
+use mush_core::module::{EventHook, HookPoint, ModError, Registrar, WorldEventKind};
 use mush_core::{
     ArgShape, Attr, Audience, CmdError, CommandSpec, Ctx, Flags, HookReadContext, ObjId, ObjKind,
     PanelFeedHandle, Powers, QueryHandler, World, WorldEvent, WorldObserver, perm,
@@ -31,7 +42,9 @@ use serde_json::{Map, Value, json};
 use smol_str::SmolStr;
 
 /// Character attribute holding the validated canonical `v1:...` avatar spec.
-pub const AVATAR_ATTR: &str = "tacsim.avatar";
+/// Private, with everything that reads it, so that no NPC and no rule can take a
+/// look as evidence.
+const AVATAR_ATTR: &str = "tacsim.avatar";
 
 /// Panel feed carrying room occupant avatar profiles (keyframe on subscribe,
 /// delta on `+avatar/set`, `+avatar/reset`, and player room entry).
@@ -50,9 +63,11 @@ pub const MAX_AVATAR_SPEC_BYTES: usize = 160;
 pub const MAX_ROOM_AVATARS: usize = 48;
 
 /// Help text for `+avatar`.
-pub const AVATAR_HELP: &str = "+avatar                           -- Show your saved 3D avatar profile.\n\
-+avatar/set <spec>                -- Save and broadcast your customized 3D avatar look.\n\
-+avatar/reset                     -- Reset your 3D avatar appearance to default.";
+pub const AVATAR_HELP: &str = "+avatar                           -- What people see when they look at you: the game's line about your saved look, and your own description.\n\
++avatar/set <spec>                -- Save a look and show it to the room. The avatar window of your client writes the spec.\n\
++avatar/reset                     -- Forget your saved look, and the game's line about it.\n\
+@desc me=<text>                   -- Write your own description, which people read below the line.\n\
+See \"help appearance\".";
 
 const DEFAULT_PRIMARY_HEX: &str = "365a82";
 const DEFAULT_ACCENT_HEX: &str = "33ddff";
@@ -61,6 +76,82 @@ const MAX_HAIR_TIP_INDEX: u8 = 12;
 const MAX_EYE_INDEX: u8 = 11;
 const MAX_OUTFIT_INDEX: u8 = 5;
 const MAX_GEAR_MASK: u8 = 63;
+
+const HEADGEAR: u8 = 1;
+const VISOR: u8 = 1 << 1;
+const BACKPACK: u8 = 1 << 2;
+const OUTER_LAYER: u8 = 1 << 3;
+const ACCESSORIES: u8 = 1 << 4;
+const WEATHERED: u8 = 1 << 5;
+
+/// The outfit that takes the player's own two colors.
+const CUSTOM_OUTFIT: u8 = MAX_OUTFIT_INDEX;
+/// The suit color of every other outfit.
+const OUTFIT_HEX: [&str; CUSTOM_OUTFIT as usize] =
+    ["365a82", "242a34", "264c8f", "8f2a36", "2d6448"];
+
+/// The colors of hair, and of its tips, in the line's words.
+const HAIR_WORDS: [&str; MAX_HAIR_COLOR_INDEX as usize + 1] = [
+    "black",
+    "dark brown",
+    "chestnut",
+    "auburn",
+    "copper",
+    "blonde",
+    "silver",
+    "white",
+    "cyan",
+    "blue",
+    "violet",
+    "crimson",
+];
+
+/// The colors of eyes. The last five are patterns that the clients draw in colors
+/// of their own, so the words for them name none.
+const EYE_WORDS: [&str; MAX_EYE_INDEX as usize + 1] = [
+    "brown",
+    "blue",
+    "green",
+    "gray",
+    "amber",
+    "violet",
+    "crimson",
+    "glowing",
+    "starlit",
+    "starlit",
+    "starlit",
+    "artificial",
+];
+
+/// Plain color names. A color a player mixed is called by the nearest.
+const COLOR_WORDS: [(&str, u32); 26] = [
+    ("black", 0x1a_1c_20),
+    ("dark gray", 0x40_46_50),
+    ("gray", 0x80_86_8e),
+    ("light gray", 0xb4_ba_c4),
+    ("white", 0xf0_f4_f8),
+    ("dark red", 0x8c_28_34),
+    ("red", 0xe8_38_40),
+    ("pink", 0xff_80_b8),
+    ("orange", 0xe8_78_30),
+    ("brown", 0x7a_4a_28),
+    ("tan", 0xc8_a8_78),
+    ("gold", 0xf4_b8_38),
+    ("yellow", 0xf0_e8_40),
+    ("olive", 0x70_74_30),
+    ("lime green", 0xa4_f0_38),
+    ("green", 0x30_a8_50),
+    ("dark green", 0x30_60_48),
+    ("mint green", 0x50_ec_a0),
+    ("teal", 0x18_90_90),
+    ("cyan", 0x33_dd_ff),
+    ("light blue", 0x90_c0_f8),
+    ("blue", 0x3c_78_f0),
+    ("steel blue", 0x36_5a_82),
+    ("dark blue", 0x22_44_8c),
+    ("purple", 0x60_38_88),
+    ("violet", 0xb4_60_f8),
+];
 
 /// Playable PC 3D character archetype.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,18 +236,31 @@ impl AvatarArchetype {
         }
     }
 
+    /// The gear this archetype can wear. A bit outside it means nothing here,
+    /// and is not saved.
+    #[must_use]
+    pub const fn gear_mask(self) -> u8 {
+        match self {
+            Self::TrooperMale => HEADGEAR | VISOR | BACKPACK | WEATHERED,
+            Self::TrooperFemale => HEADGEAR | VISOR | BACKPACK | ACCESSORIES | WEATHERED,
+            Self::CyberMale | Self::CyberFemale => MAX_GEAR_MASK,
+            Self::Astra => HEADGEAR | VISOR | OUTER_LAYER | ACCESSORIES,
+            Self::Celeste => OUTER_LAYER,
+        }
+    }
+
     /// Default gear bitmask when resetting to this archetype.
     #[must_use]
     pub const fn default_gear(self) -> u8 {
         match self {
             // Backpack on by default; helmet off so customized hair is visible.
-            Self::TrooperMale | Self::TrooperFemale => 4,
+            Self::TrooperMale | Self::TrooperFemale => BACKPACK,
             // Jacket + backpack + accessories on; mask off.
-            Self::CyberMale | Self::CyberFemale => 4 | 8 | 16,
+            Self::CyberMale | Self::CyberFemale => BACKPACK | OUTER_LAYER | ACCESSORIES,
             // Head accessory on; hood/scarf optional.
-            Self::Astra => 16,
+            Self::Astra => ACCESSORIES,
             // Over-cloth on by default.
-            Self::Celeste => 8,
+            Self::Celeste => OUTER_LAYER,
         }
     }
 }
@@ -219,7 +323,7 @@ impl AvatarSpec {
             self.hair_tip.min(MAX_HAIR_TIP_INDEX),
             self.eyes.min(MAX_EYE_INDEX),
             self.outfit.min(MAX_OUTFIT_INDEX),
-            self.gear & MAX_GEAR_MASK,
+            self.gear & self.archetype.gear_mask(),
             self.primary_hex,
             self.accent_hex,
         )
@@ -333,25 +437,176 @@ impl AvatarSpec {
             hair_tip: hair_tip.unwrap_or(base.hair_tip),
             eyes: eyes.unwrap_or(base.eyes),
             outfit: outfit.unwrap_or(base.outfit),
-            gear: gear.unwrap_or(base.gear) & MAX_GEAR_MASK,
+            gear: gear.unwrap_or(base.gear) & arch.gear_mask(),
             primary_hex: primary_hex.unwrap_or(base.primary_hex),
             accent_hex: accent_hex.unwrap_or(base.accent_hex),
         })
     }
 
-    /// Short plain-text summary for terminal feedback.
+    /// This look in plain words, as `look` prints it. It says what every client
+    /// draws and leaves out what they do not all draw, or do not all name: the
+    /// features of a face, and a hairstyle that has only a number.
     #[must_use]
-    pub fn summary(&self) -> String {
-        format!(
-            "{} (Face {}, Hair {}, Outfit {}, Primary #{}, Accent #{})",
-            self.archetype.display_name(),
-            self.face + 1,
-            self.hair + 1,
-            self.outfit + 1,
-            self.primary_hex,
-            self.accent_hex,
-        )
+    pub fn line(&self) -> String {
+        use AvatarArchetype as A;
+        let wears = |bit: u8| self.gear & self.archetype.gear_mask() & bit != 0;
+        // A helmet hides the head, a mask the face, and a hood the hair.
+        let (hair_shows, face_shows, headgear) = match (wears(HEADGEAR), self.archetype) {
+            (false, _) => (true, true, None),
+            (true, A::TrooperMale | A::TrooperFemale) if wears(VISOR) => {
+                (false, false, Some("a helmet with the visor down"))
+            }
+            (true, A::TrooperMale | A::TrooperFemale) => (false, false, Some("a helmet")),
+            (true, A::CyberMale | A::CyberFemale) => (true, false, Some("a mask")),
+            (true, A::Astra | A::Celeste) => (false, true, Some("a raised hood")),
+        };
+
+        let mut head = Vec::new();
+        if face_shows {
+            let eyes = EYE_WORDS.get(usize::from(self.eyes)).unwrap_or(&"dark");
+            head.push(format!("{eyes} eyes"));
+            let skin = match (self.archetype, self.face) {
+                (A::TrooperMale | A::TrooperFemale, face) => match face % 3 {
+                    0 => "fair skin",
+                    1 => "tan skin",
+                    _ => "brown skin",
+                },
+                (A::Astra, 1) => "skin traced with glowing circuits",
+                (A::Celeste, 1) => "tan skin",
+                _ => "",
+            };
+            if !skin.is_empty() {
+                head.push(skin.to_owned());
+            }
+        }
+        if hair_shows {
+            head.push(self.hair_words());
+        }
+
+        let suit = match self.archetype {
+            A::TrooperMale | A::TrooperFemale => "pressure suit",
+            A::CyberMale | A::CyberFemale => "street clothes",
+            A::Astra | A::Celeste => "flight suit",
+        };
+        let worn = if wears(WEATHERED) { "well-worn " } else { "" };
+        let mut dress = format!("{worn}{} {suit}", color_words(self.suit_hex()));
+        if self.outfit == CUSTOM_OUTFIT {
+            dress = format!("{dress} with {} trim", color_words(&self.accent_hex));
+        }
+        // "Street clothes" takes no article.
+        if !matches!(self.archetype, A::CyberMale | A::CyberFemale) {
+            let vowel = dress.starts_with(['a', 'e', 'i', 'o', 'u']);
+            dress = format!("{} {dress}", if vowel { "an" } else { "a" });
+        }
+        let outer: &[&str] = match self.archetype {
+            A::Astra => &["a scarf"],
+            A::Celeste => &["a cloak"],
+            _ => &["a jacket"],
+        };
+        // Earrings and a head ornament show only on a bare head.
+        let accessories: &[&str] = match self.archetype {
+            A::CyberMale => &["belts", "bracers"],
+            A::CyberFemale => &["belts", "earrings"],
+            _ if headgear.is_some() => &[],
+            A::Astra => &["a head ornament"],
+            _ => &["earrings"],
+        };
+        let mut worn = vec![dress];
+        worn.extend(headgear.map(str::to_owned));
+        for (bit, what) in [
+            (OUTER_LAYER, outer),
+            (BACKPACK, &["a backpack"]),
+            (ACCESSORIES, accessories),
+        ] {
+            if wears(bit) {
+                worn.extend(what.iter().map(|one| (*one).to_owned()));
+            }
+        }
+
+        let head = listed(&head);
+        let mut rest = head.chars();
+        let head = rest.next().map_or_else(String::new, |first| {
+            format!("{}{}. ", first.to_ascii_uppercase(), rest.as_str())
+        });
+        format!("{head}Wears {}.", listed(&worn))
     }
+
+    fn hair_words(&self) -> String {
+        use AvatarArchetype as A;
+        let color = |index: u8| *HAIR_WORDS.get(usize::from(index)).unwrap_or(&"dark");
+        // The packs name the styles of these two only.
+        let styles: &[&str] = match self.archetype {
+            A::TrooperMale => &[
+                " in a buzz cut",
+                " cropped short",
+                " in a short fade",
+                " swept back in waves",
+                " in dreadlocks",
+                " in spikes",
+                " slicked back",
+                " left tousled",
+            ],
+            A::Astra => &[
+                " cut short",
+                " to the shoulders",
+                " worn long",
+                " in a high ponytail",
+            ],
+            _ => &[],
+        };
+        let style = styles.get(usize::from(self.hair)).unwrap_or(&"");
+        let mut with = Vec::new();
+        if self.hair_tip > 0 && self.hair_tip - 1 != self.hair_color {
+            with.push(format!("{} tips", color(self.hair_tip - 1)));
+        }
+        if self.bangs_show() {
+            with.push("bangs".to_owned());
+        }
+        let with = if with.is_empty() {
+            String::new()
+        } else {
+            format!(" with {}", listed(&with))
+        };
+        format!("{} hair{style}{with}", color(self.hair_color))
+    }
+
+    /// Two of the packs have bangs for their third hairstyle alone.
+    fn bangs_show(&self) -> bool {
+        use AvatarArchetype as A;
+        self.bangs > 0
+            && (self.hair == 2 || !matches!(self.archetype, A::TrooperFemale | A::CyberFemale))
+    }
+
+    /// The color of the suit: the outfit's, or the player's own in the custom one.
+    fn suit_hex(&self) -> &str {
+        OUTFIT_HEX
+            .get(usize::from(self.outfit))
+            .copied()
+            .unwrap_or(&self.primary_hex)
+    }
+}
+
+/// `a, b and c`.
+fn listed(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    }
+}
+
+/// The plain name nearest to a 6-digit hex color.
+fn color_words(hex: &str) -> &'static str {
+    let channels = |rgb: u32| [16, 8, 0].map(|shift| i64::from((rgb >> shift) & 0xff));
+    let of = channels(u32::from_str_radix(hex, 16).unwrap_or_default());
+    let apart = |rgb: u32| -> i64 {
+        let named = channels(rgb).into_iter();
+        of.iter().zip(named).map(|(a, b)| (a - b).pow(2)).sum()
+    };
+    COLOR_WORDS
+        .iter()
+        .min_by_key(|(_, rgb)| apart(*rgb))
+        .map_or("dark", |(name, _)| name)
 }
 
 fn parse_u8_field(name: &str, raw: &str, max: u8) -> Result<u8, String> {
@@ -374,11 +629,30 @@ fn parse_hex6(name: &str, raw: &str) -> Result<String, String> {
     Ok(clean.to_ascii_lowercase())
 }
 
-/// Read and validate `who`'s stored canonical avatar spec, if any.
-#[must_use]
-pub fn read_avatar_spec(w: &World, who: ObjId) -> Option<String> {
+/// `who`'s saved look. `None` with none saved, and for one that does not read:
+/// then no client is sent a look, and `look` has no line about one.
+fn read_look(w: &World, who: ObjId) -> Option<AvatarSpec> {
     let raw = w.attr(who, AVATAR_ATTR).and_then(Attr::as_text)?;
-    AvatarSpec::parse(raw).ok().map(|s| s.to_wire())
+    AvatarSpec::parse(raw).ok()
+}
+
+/// [`read_look`] in the form the feed sends.
+fn read_avatar_spec(w: &World, who: ObjId) -> Option<String> {
+    read_look(w, who).map(|look| look.to_wire())
+}
+
+/// The description a player wrote, as `look` shows it.
+fn own_description(w: &World, who: ObjId) -> Option<&str> {
+    w.attr(who, "desc").and_then(Attr::as_text)
+}
+
+/// Gives `look` its line about a player's saved look.
+struct LookLine;
+
+impl EventHook for LookLine {
+    fn appearance(&self, ctx: &HookReadContext<'_>, subject: ObjId) -> Option<String> {
+        read_look(ctx.world(), subject).map(|look| look.line())
+    }
 }
 
 fn build_avatar_keyframe(context: Option<&HookReadContext<'_>>, w: &World, looker: ObjId) -> Value {
@@ -439,6 +713,8 @@ where
         "schema_version": AVATAR_SCHEMA_VERSION,
         "self_id": looker.to_string(),
         "self_avatar": self_avatar,
+        "self_line": read_look(w, looker).map(|look| look.line()),
+        "self_description": own_description(w, looker),
         "room_id": room.map(|id| id.to_string()),
         "avatars": avatars,
     })
@@ -449,7 +725,7 @@ fn broadcast_avatar_delta(
     ctx: &mut Ctx<'_>,
     subject: ObjId,
     room: ObjId,
-    spec: Option<&str>,
+    look: Option<&AvatarSpec>,
     include_subject: bool,
 ) {
     let Some(r) = ctx.w.get(room) else {
@@ -494,10 +770,7 @@ fn broadcast_avatar_delta(
     let mut updates = Map::new();
     updates.insert(
         subject.to_string(),
-        match spec {
-            Some(s) => Value::String(s.to_owned()),
-            None => Value::Null,
-        },
+        look.map_or(Value::Null, |look| Value::String(look.to_wire())),
     );
     let payload = json!({
         "schema_version": AVATAR_SCHEMA_VERSION,
@@ -506,7 +779,11 @@ fn broadcast_avatar_delta(
     });
 
     for observer in recipients {
-        feed.delta_to(ctx, Audience::Actor(observer), payload.clone());
+        let mut payload = payload.clone();
+        if observer == subject {
+            payload["self_line"] = json!(look.map(AvatarSpec::line));
+        }
+        feed.delta_to(ctx, Audience::Actor(observer), payload);
     }
 }
 
@@ -543,6 +820,17 @@ struct AvatarMoveObserver {
 
 impl WorldObserver for AvatarMoveObserver {
     fn on_event(&self, ctx: &mut Ctx<'_>, ev: &WorldEvent) {
+        // A new description reaches the writer's own windows, however it was written.
+        if let WorldEvent::AttrSet { obj, name, .. } = ev {
+            if name.eq_ignore_ascii_case("desc") && ctx.w.is_connected(*obj) {
+                let payload = json!({
+                    "schema_version": AVATAR_SCHEMA_VERSION,
+                    "self_description": own_description(ctx.w, *obj),
+                });
+                self.feed.delta_to(ctx, Audience::Actor(*obj), payload);
+            }
+            return;
+        }
         let (who, room, include_subject) = match *ev {
             WorldEvent::Moved { who, to, .. } => (who, to, false),
             // Review B-37: broadcast saved custom avatar when a player connects in place so
@@ -561,9 +849,9 @@ impl WorldObserver for AvatarMoveObserver {
         }
         // No saved look goes out as null: whoever stays here may hold the one from before a reset
         // (B-425). The player is not told of it, as a login is no reset.
-        let spec = read_avatar_spec(ctx.w, who);
-        let include_subject = include_subject && spec.is_some();
-        broadcast_avatar_delta(&self.feed, ctx, who, room, spec.as_deref(), include_subject);
+        let look = read_look(ctx.w, who);
+        let include_subject = include_subject && look.is_some();
+        broadcast_avatar_delta(&self.feed, ctx, who, room, look.as_ref(), include_subject);
     }
 }
 
@@ -574,8 +862,10 @@ fn avatar_command(feed: &PanelFeedHandle, ctx: &mut Ctx<'_>) -> Result<(), CmdEr
         ctx.w
             .remove_attr(ctx.actor, AVATAR_ATTR)
             .map_err(|e| CmdError::msg(format!("Could not reset avatar: {e}")))?;
-        ctx.out
-            .info(ctx.actor, "Avatar appearance reset to default.");
+        ctx.out.info(
+            ctx.actor,
+            "Your saved look is gone. People read only your own description now.",
+        );
         if let Some(room) = ctx.w.get(ctx.actor).and_then(|o| o.location) {
             broadcast_avatar_delta(feed, ctx, ctx.actor, room, None, true);
         } else {
@@ -595,10 +885,12 @@ fn avatar_command(feed: &PanelFeedHandle, ctx: &mut Ctx<'_>) -> Result<(), CmdEr
         ctx.w
             .set_attr(ctx.actor, AVATAR_ATTR, Attr::text(wire.as_str(), ctx.actor))
             .map_err(|e| CmdError::msg(format!("Could not save avatar: {e}")))?;
-        ctx.out
-            .info(ctx.actor, format!("Avatar updated: {}.", parsed.summary()));
+        ctx.out.info(
+            ctx.actor,
+            format!("Look saved. People now read first: {}", parsed.line()),
+        );
         if let Some(room) = ctx.w.get(ctx.actor).and_then(|o| o.location) {
-            broadcast_avatar_delta(feed, ctx, ctx.actor, room, Some(&wire), true);
+            broadcast_avatar_delta(feed, ctx, ctx.actor, room, Some(&parsed), true);
         } else {
             let keyframe = build_avatar_keyframe_with(
                 |obs, subj| ctx.can_perceive(obs, subj),
@@ -610,19 +902,35 @@ fn avatar_command(feed: &PanelFeedHandle, ctx: &mut Ctx<'_>) -> Result<(), CmdEr
         return Ok(());
     }
 
-    match read_avatar_spec(ctx.w, ctx.actor).and_then(|s| AvatarSpec::parse(&s).ok()) {
-        Some(spec) => {
-            ctx.out.info(
-                ctx.actor,
-                format!("Avatar: {} [{}]", spec.summary(), spec.to_wire()),
-            );
+    let look = read_look(ctx.w, ctx.actor);
+    match &look {
+        Some(look) => {
+            let line = look.line();
+            let line = format!("People read this first, from your saved look: {line}");
+            ctx.out.info(ctx.actor, line);
         }
         None => {
             ctx.out.info(
                 ctx.actor,
-                "No custom avatar saved yet. Customize in the Character Sheet or use +avatar/set <spec>.",
+                "You have no saved look, so people read only your own description. Pick a look in your client's avatar window.",
             );
         }
+    }
+    match own_description(ctx.w, ctx.actor) {
+        Some(own) => {
+            ctx.out
+                .player_text_to_actor(ctx.actor, "system", "Your own description: ", own, "");
+        }
+        None => {
+            ctx.out.info(
+                ctx.actor,
+                "You have no description of your own. Write one with @desc me=<text>.",
+            );
+        }
+    }
+    if let Some(look) = &look {
+        ctx.out
+            .info(ctx.actor, format!("The look as saved: {}", look.to_wire()));
     }
     // Review B-50: apply the exact same perception filter as `AvatarQuery::query_with_context`.
     let keyframe =
@@ -653,9 +961,12 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         Arc::new(move |ctx: &mut Ctx<'_>| avatar_command(&cmd_feed, ctx)),
     )?;
 
+    reg.hook(HookPoint::Appearance, Arc::new(LookLine));
+
     let observer: Arc<dyn WorldObserver> = Arc::new(AvatarMoveObserver { feed });
     reg.subscribe_moved("tacsim_avatar_sync", 1, Arc::clone(&observer))?;
-    reg.subscribe(WorldEventKind::Connected, observer);
+    reg.subscribe(WorldEventKind::Connected, Arc::clone(&observer));
+    reg.subscribe(WorldEventKind::AttrSet, observer);
     Ok(())
 }
 
@@ -714,6 +1025,220 @@ mod tests {
         assert!(AvatarSpec::parse("v1:a=celeste;p=zzzzzz").is_err());
         assert!(AvatarSpec::parse("v2:a=astra").is_err());
         assert!(AvatarSpec::parse(&"x".repeat(MAX_AVATAR_SPEC_BYTES + 1)).is_err());
+    }
+
+    /// The one sample of looks (CL.14a). The web, Unity and terminal clients hold their pickers and
+    /// their pictures to the same file, so what is changed here is changed in all of them.
+    const LOOKS: &str = include_str!("../../../web/src/lib/fixtures/looks.json");
+
+    fn sample() -> Value {
+        serde_json::from_str(LOOKS).expect("the sample of looks is JSON")
+    }
+
+    fn rows<'a>(sample: &'a Value, list: &str) -> &'a [Value] {
+        sample[list].as_array().expect("a list of the sample")
+    }
+
+    #[test]
+    fn the_sample_of_looks_is_what_the_server_reads_saves_and_says() {
+        let sample = sample();
+        for look in rows(&sample, "looks") {
+            let typed = look["typed"].as_str().expect("typed");
+            let parsed = AvatarSpec::parse(typed).unwrap_or_else(|e| panic!("{typed}: {e}"));
+            assert_eq!(look["saved"], parsed.to_wire(), "{typed}");
+            assert_eq!(look["line"], parsed.line(), "{typed}");
+            assert_eq!(look["picture"]["suit"], parsed.suit_hex(), "{typed}");
+            assert_eq!(look["picture"]["bangs"], parsed.bangs_show(), "{typed}");
+            let again = AvatarSpec::parse(&parsed.to_wire());
+            assert_eq!(again, Ok(parsed), "what is saved reads back");
+        }
+        for refused in rows(&sample, "refused") {
+            let typed = refused.as_str().expect("typed");
+            assert!(AvatarSpec::parse(typed).is_err(), "{typed}");
+        }
+        // Each body's limits, what it wears at first, and the gear that means something on it.
+        for body in rows(&sample, "bodies") {
+            let id = body["id"].as_str().expect("id");
+            let arch = AvatarArchetype::parse(id).expect("a body");
+            let first = AvatarSpec::default_for(arch);
+            let gear = body["gear"].as_object().expect("gear");
+            let bit = |bit: &String| bit.parse::<u8>().expect("a bit");
+            assert_eq!(body["max_face"], arch.max_face(), "{id}");
+            assert_eq!(body["max_hair"], arch.max_hair(), "{id}");
+            assert_eq!(body["max_bangs"], arch.max_bangs(), "{id}");
+            assert_eq!(body["first_hair"], first.hair, "{id}");
+            assert_eq!(body["first_gear"], first.gear, "{id}");
+            assert_eq!(gear.keys().map(bit).sum::<u8>(), arch.gear_mask(), "{id}");
+        }
+        // The words for each color that a client offers.
+        let words = |list: &str| -> Vec<Value> {
+            let of = rows(&sample, list).iter();
+            of.map(|row| row["words"].clone()).collect()
+        };
+        assert_eq!(words("hair"), HAIR_WORDS);
+        assert_eq!(words("eyes"), EYE_WORDS);
+        assert_eq!(rows(&sample, "outfits").len(), OUTFIT_HEX.len() + 1);
+        for (outfit, hex) in rows(&sample, "outfits").iter().zip(OUTFIT_HEX) {
+            assert_eq!(outfit["hex"], hex);
+        }
+        for list in ["outfits", "suit_colors", "trim_colors"] {
+            for row in rows(&sample, list) {
+                let Some(hex) = row["hex"].as_str() else {
+                    continue;
+                };
+                assert_eq!(row["words"], color_words(hex), "{}", row["name"]);
+            }
+        }
+    }
+
+    /// Every look there is makes one short plain line: no digit, no symbol, nothing left out.
+    #[test]
+    fn every_look_makes_one_plain_line() {
+        let mut longest = 0;
+        for body in rows(&sample(), "bodies") {
+            let arch = AvatarArchetype::parse(body["id"].as_str().expect("id")).expect("a body");
+            for face in 0..=arch.max_face() {
+                for hair in 0..=arch.max_hair() {
+                    for gear in 0..=MAX_GEAR_MASK {
+                        let look = AvatarSpec {
+                            face,
+                            hair,
+                            bangs: arch.max_bangs(),
+                            hair_color: hair,
+                            hair_tip: 12 - face,
+                            eyes: face + hair,
+                            outfit: gear % 6,
+                            gear,
+                            ..AvatarSpec::default_for(arch)
+                        };
+                        let line = look.line();
+                        let plain = |c: char| c.is_ascii_alphabetic() || " ,.-".contains(c);
+                        assert!(line.chars().all(plain), "{line}");
+                        assert!(line.starts_with(|c: char| c.is_ascii_uppercase()), "{line}");
+                        assert!(!line.contains("  ") && !line.contains(" ,"), "{line}");
+                        assert!(
+                            line.ends_with('.') && line.matches('.').count() <= 2,
+                            "{line}"
+                        );
+                        longest = longest.max(line.len());
+                    }
+                }
+            }
+        }
+        assert!(longest <= 240, "{longest}");
+    }
+
+    #[test]
+    fn look_shows_the_saved_look_in_words_and_nothing_when_there_is_none() {
+        let mut tw = boot_avatar_world();
+        let [alice, bob] = ["Alice", "Bob"].map(|name| tw.spawn_player(name));
+        let texts = |events: &[(Audience, OutputEvent)], who: ObjId| -> Vec<String> {
+            let sys = |event: &OutputEvent| match event {
+                OutputEvent::Sys(text) => Some(text.to_plain_text()),
+                _ => None,
+            };
+            let mine = events.iter().filter(|(to, _)| *to == Audience::Actor(who));
+            mine.filter_map(|(_, event)| sys(event)).collect()
+        };
+        let seen = |tw: &mut TestWorld| texts(&tw.run(bob, "look Alice"), bob);
+        // No look, no line: the description stands alone, and without one the stock words do.
+        assert_eq!(seen(&mut tw), ["Alice -- You see nothing special."]);
+        tw.run(alice, "@desc me=A scar on one cheek.");
+        assert_eq!(seen(&mut tw), ["Alice -- A scar on one cheek."]);
+
+        let sample = sample();
+        for look in rows(&sample, "looks") {
+            let typed = look["typed"].as_str().expect("typed");
+            let line = look["line"].as_str().expect("line");
+            let told = tw.run(alice, &format!("+avatar/set {typed}"));
+            let told = texts(&told, alice);
+            assert_eq!(told, [format!("Look saved. People now read first: {line}")]);
+            assert_eq!(
+                seen(&mut tw),
+                [format!("Alice -- {line}").as_str(), "A scar on one cheek."]
+            );
+        }
+
+        // One that does not read is no look to anybody: the feed leaves it out, and so does `look`.
+        for broken in ["v1:a=nobody", "v9:a=astra", "v1:a=astra;h=99", "captain"] {
+            tw.world_mut()
+                .set_attr(alice, AVATAR_ATTR, Attr::text(broken, alice))
+                .expect("attr");
+            assert_eq!(seen(&mut tw), ["Alice -- A scar on one cheek."]);
+            assert!(read_avatar_spec(tw.world(), alice).is_none());
+        }
+    }
+
+    /// `+avatar` and the wearer's own frames carry both parts, each under its own name, and nobody
+    /// else is sent either.
+    #[test]
+    fn the_wearer_is_told_both_parts_and_nobody_else_is() {
+        let mut tw = boot_avatar_world();
+        let [alice, bob] = ["Alice", "Bob"].map(|name| tw.spawn_player(name));
+        // The avatar frames of these events: to whom, and what.
+        let frames = |events: &[(Audience, OutputEvent)]| -> Vec<(Audience, Value)> {
+            let data = |event: &OutputEvent| match event {
+                OutputEvent::Panel { feed, data, .. } if feed == AVATAR_FEED => Some(data.clone()),
+                _ => None,
+            };
+            let all = events.iter();
+            all.filter_map(|(to, event)| Some((to.clone(), data(event)?)))
+                .collect()
+        };
+        let look = &sample()["looks"][0];
+        let set = tw.run(
+            alice,
+            &format!("+avatar/set {}", look["typed"].as_str().expect("it")),
+        );
+        for (to, data) in frames(&set) {
+            let line = data.get("self_line");
+            assert_eq!(
+                line,
+                (to == Audience::Actor(alice)).then_some(&look["line"])
+            );
+        }
+        // A description reaches the writer's windows from whichever command wrote it.
+        for (command, now) in [
+            ("@desc me=A scar.", json!("A scar.")),
+            ("@set me/DESC=Two scars.", json!("Two scars.")),
+            ("@desc me=", Value::Null),
+        ] {
+            let told = frames(&tw.run(alice, command));
+            assert_eq!(told.len(), 1, "{command}");
+            assert_eq!(told[0].0, Audience::Actor(alice));
+            assert_eq!(told[0].1["self_description"], now);
+        }
+        tw.run(alice, "@desc me=A scar.");
+        let both = |who: ObjId, tw: &TestWorld| {
+            let data = build_avatar_keyframe(None, tw.world(), who);
+            (data["self_line"].clone(), data["self_description"].clone())
+        };
+        assert_eq!(both(alice, &tw), (look["line"].clone(), json!("A scar.")));
+        assert_eq!(both(bob, &tw), (Value::Null, Value::Null));
+
+        // The command says which part is whose, and marks the player's own.
+        let told = tw.run(alice, "+avatar");
+        assert_eq!(mush_testkit::player_text(&told), ["A scar."]);
+        let texts: Vec<String> = told
+            .iter()
+            .filter_map(|(_, event)| match event {
+                OutputEvent::Sys(text) => Some(text.to_plain_text()),
+                _ => None,
+            })
+            .collect();
+        let line = look["line"].as_str().expect("line");
+        let wire = look["saved"].as_str().expect("saved");
+        assert_eq!(
+            texts,
+            [
+                format!("People read this first, from your saved look: {line}"),
+                "Your own description: A scar.".to_owned(),
+                format!("The look as saved: {wire}"),
+            ]
+        );
+        let reset = frames(&tw.run(alice, "+avatar/reset"));
+        let own = reset.iter().find(|(to, _)| *to == Audience::Actor(alice));
+        assert_eq!(own.expect("a frame").1["self_line"], Value::Null);
     }
 
     #[test]
@@ -1095,5 +1620,26 @@ mod tests {
             keyframe_data["avatars"].get(h2.to_string()).is_none(),
             "B-50: bare +avatar must conceal players hidden by HookPoint::Perceive"
         );
+
+        // CL.14a: `look` answers for a player who is hidden from the looker, or DARK, as it does for
+        // nobody at all. The line about the look is asked for only after that.
+        tw_cloaked
+            .world_mut()
+            .set_attr(v2, AVATAR_ATTR, Attr::text(spec.as_str(), v2))
+            .expect("set v2 spec");
+        let sys = |events: Vec<(Audience, OutputEvent)>| -> Vec<OutputEvent> {
+            let all = events.into_iter().map(|(_, event)| event);
+            all.filter(|event| matches!(event, OutputEvent::Sys(_)))
+                .collect()
+        };
+        let nobody = sys(tw_cloaked.run(v2, "look Nobody"));
+        assert_eq!(nobody.len(), 1);
+        assert_eq!(sys(tw_cloaked.run(v2, "look Hidden2")), nobody);
+        assert_eq!(sys(tw_cloaked.run(h2, "look Viewer2")).len(), 1);
+        tw_cloaked
+            .world_mut()
+            .set_flag(v2, Flags::DARK, true)
+            .expect("set dark");
+        assert_eq!(sys(tw_cloaked.run(h2, "look Viewer2")), nobody);
     }
 }

@@ -1,0 +1,162 @@
+{
+  "bodies": [
+    {
+      "id": "trooper_m", "max_face": 5, "max_hair": 7, "max_bangs": 0, "first_hair": 7, "first_gear": 4,
+      "gear": { "1": "Helmet", "2": "Visor Glass", "4": "Backpack", "32": "Field Wear" }
+    },
+    {
+      "id": "trooper_f", "max_face": 2, "max_hair": 2, "max_bangs": 1, "first_hair": 0, "first_gear": 4,
+      "gear": { "1": "Helmet", "2": "Visor Glass", "4": "Backpack", "16": "Earrings", "32": "Field Wear" }
+    },
+    {
+      "id": "cyber_m", "max_face": 2, "max_hair": 2, "max_bangs": 3, "first_hair": 0, "first_gear": 28,
+      "gear": { "1": "Cyber Mask", "2": "Mask Glass", "4": "Backpack", "8": "Jacket", "16": "Belts & Bracers", "32": "Field Wear" }
+    },
+    {
+      "id": "cyber_f", "max_face": 4, "max_hair": 2, "max_bangs": 1, "first_hair": 0, "first_gear": 28,
+      "gear": { "1": "Cyber Mask", "2": "Mask Glass", "4": "Backpack", "8": "Jacket", "16": "Belts & Earrings", "32": "Field Wear" }
+    },
+    {
+      "id": "astra", "max_face": 1, "max_hair": 3, "max_bangs": 1, "first_hair": 0, "first_gear": 16,
+      "gear": { "1": "Hood", "2": "Alt Ornament", "8": "Scarf", "16": "Head Ornament" }
+    },
+    {
+      "id": "celeste", "max_face": 1, "max_hair": 2, "max_bangs": 1, "first_hair": 0, "first_gear": 8,
+      "gear": { "8": "Over-Cloak" }
+    }
+  ],
+  "hair": [
+    { "name": "Obsidian", "words": "black", "hex": "17171c" },
+    { "name": "Espresso", "words": "dark brown", "hex": "38261e" },
+    { "name": "Chestnut", "words": "chestnut", "hex": "69422b" },
+    { "name": "Auburn", "words": "auburn", "hex": "8d2d22" },
+    { "name": "Copper", "words": "copper", "hex": "c8622a" },
+    { "name": "Blonde", "words": "blonde", "hex": "d9b772" },
+    { "name": "Silver", "words": "silver", "hex": "aeb6c4" },
+    { "name": "Frost", "words": "white", "hex": "e8eef6" },
+    { "name": "Cyan", "words": "cyan", "hex": "2ad2e8" },
+    { "name": "Cobalt", "words": "blue", "hex": "2b5be0" },
+    { "name": "Violet", "words": "violet", "hex": "9b48e8" },
+    { "name": "Crimson", "words": "crimson", "hex": "d92b5a" }
+  ],
+  "eyes": [
+    { "name": "Brown", "words": "brown", "hex": "6b4423" },
+    { "name": "Blue", "words": "blue", "hex": "3b82f6" },
+    { "name": "Green", "words": "green", "hex": "22c55e" },
+    { "name": "Gray", "words": "gray", "hex": "94a3b8" },
+    { "name": "Amber", "words": "amber", "hex": "f59e0b" },
+    { "name": "Violet", "words": "violet", "hex": "a855f7" },
+    { "name": "Crimson", "words": "crimson", "hex": "ef4444" },
+    { "name": "Arcane", "words": "glowing", "hex": "38bdf8" },
+    { "name": "Cosmic Nova", "words": "starlit", "hex": "818cf8" },
+    { "name": "Cosmic Nebula", "words": "starlit", "hex": "ec4899" },
+    { "name": "Cosmic Eclipse", "words": "starlit", "hex": "14b8a6" },
+    { "name": "Cyber Synth", "words": "artificial", "hex": "22d3ee" }
+  ],
+  "outfits": [
+    { "name": "Standard", "words": "steel blue", "hex": "365a82" },
+    { "name": "Stealth Dark", "words": "black", "hex": "242a34" },
+    { "name": "Deep Blue", "words": "dark blue", "hex": "264c8f" },
+    { "name": "Crimson", "words": "dark red", "hex": "8f2a36" },
+    { "name": "Emerald", "words": "dark green", "hex": "2d6448" },
+    { "name": "Custom Trim", "words": null, "hex": null }
+  ],
+  "suit_colors": [
+    { "name": "Slate Blue", "words": "steel blue", "hex": "365a82" },
+    { "name": "Carbon Black", "words": "black", "hex": "222832" },
+    { "name": "Orbital White", "words": "white", "hex": "cfd8e3" },
+    { "name": "Deep Crimson", "words": "dark red", "hex": "9c2b34" },
+    { "name": "Moss Green", "words": "dark green", "hex": "3e5e46" },
+    { "name": "Cobalt Core", "words": "dark blue", "hex": "26498c" },
+    { "name": "Amethyst", "words": "purple", "hex": "5d3880" },
+    { "name": "Rust Amber", "words": "brown", "hex": "9b5b2a" }
+  ],
+  "trim_colors": [
+    { "name": "Ice Cyan", "words": "cyan", "hex": "33ddff" },
+    { "name": "Mint Signal", "words": "mint green", "hex": "38f09c" },
+    { "name": "Solar Gold", "words": "gold", "hex": "ffbb38" },
+    { "name": "Plasma Red", "words": "red", "hex": "ff4655" },
+    { "name": "Neon Violet", "words": "violet", "hex": "be64ff" },
+    { "name": "Azure Pulse", "words": "blue", "hex": "4d8cff" },
+    { "name": "Laser Lime", "words": "lime green", "hex": "a4f038" },
+    { "name": "Arctic White", "words": "white", "hex": "e8f5ff" }
+  ],
+  "looks": [
+    {
+      "typed": "v1:a=trooper_f",
+      "saved": "v1:a=trooper_f;f=0;h=0;b=0;hc=1;ht=0;e=1;o=0;g=4;p=365a82;x=33ddff",
+      "line": "Blue eyes, fair skin and dark brown hair. Wears a steel blue pressure suit and a backpack.",
+      "picture": { "suit": "365a82", "trim": "b6cadc", "hair": "38261e", "tips": "38261e", "skin": "e2baa0", "eyes": "3b82f6", "bangs": false, "gear": ["Backpack"] }
+    },
+    {
+      "typed": "v1:a=trooper_m;f=5;h=4;hc=0;ht=12;e=4;o=1;g=36",
+      "saved": "v1:a=trooper_m;f=5;h=4;b=0;hc=0;ht=12;e=4;o=1;g=36;p=365a82;x=33ddff",
+      "line": "Amber eyes, brown skin and black hair in dreadlocks with crimson tips. Wears a well-worn black pressure suit and a backpack.",
+      "picture": { "suit": "242a34", "trim": "b6cadc", "hair": "17171c", "tips": "d92b5a", "skin": "8d5b3e", "eyes": "f59e0b", "bangs": false, "gear": ["Backpack", "Field Wear"] }
+    },
+    {
+      "typed": "v1:a=trooper_m;h=0;o=2;g=7",
+      "saved": "v1:a=trooper_m;f=0;h=0;b=0;hc=1;ht=0;e=1;o=2;g=7;p=365a82;x=33ddff",
+      "line": "Wears a dark blue pressure suit, a helmet with the visor down and a backpack.",
+      "picture": { "suit": "264c8f", "trim": "b6cadc", "hair": "38261e", "tips": "38261e", "skin": "e2baa0", "eyes": "3b82f6", "bangs": false, "gear": ["Helmet", "Visor Glass", "Backpack"] }
+    },
+    {
+      "typed": "v1:a=trooper_f;f=1;h=2;b=1;hc=5;ht=6;e=2;o=4;g=16",
+      "saved": "v1:a=trooper_f;f=1;h=2;b=1;hc=5;ht=6;e=2;o=4;g=16;p=365a82;x=33ddff",
+      "line": "Green eyes, tan skin and blonde hair with bangs. Wears a dark green pressure suit and earrings.",
+      "picture": { "suit": "2d6448", "trim": "b6cadc", "hair": "d9b772", "tips": "d9b772", "skin": "c99676", "eyes": "22c55e", "bangs": true, "gear": ["Earrings"] }
+    },
+    {
+      "typed": "v1:a=trooper_f;h=1;b=1;g=17",
+      "saved": "v1:a=trooper_f;f=0;h=1;b=1;hc=1;ht=0;e=1;o=0;g=17;p=365a82;x=33ddff",
+      "line": "Wears a steel blue pressure suit and a helmet.",
+      "picture": { "suit": "365a82", "trim": "b6cadc", "hair": "38261e", "tips": "38261e", "skin": "e2baa0", "eyes": "3b82f6", "bangs": false, "gear": ["Helmet", "Earrings"] }
+    },
+    {
+      "typed": "a=street_fighter_m;h=1;b=3;hc=9;ht=9;e=7;o=5;p=#9B5B2A;x=FFBB38",
+      "saved": "v1:a=cyber_m;f=0;h=1;b=3;hc=9;ht=9;e=7;o=5;g=28;p=9b5b2a;x=ffbb38",
+      "line": "Glowing eyes and blue hair with cyan tips and bangs. Wears brown street clothes with gold trim, a jacket, a backpack, belts and bracers.",
+      "picture": { "suit": "9b5b2a", "trim": "ffbb38", "hair": "2b5be0", "tips": "2ad2e8", "skin": "e2baa0", "eyes": "38bdf8", "bangs": true, "gear": ["Backpack", "Jacket", "Belts & Bracers"] }
+    },
+    {
+      "typed": "v1:a=cyber_f;f=4;h=1;b=1;hc=7;e=11;o=3;g=59",
+      "saved": "v1:a=cyber_f;f=4;h=1;b=1;hc=7;ht=0;e=11;o=3;g=59;p=365a82;x=33ddff",
+      "line": "White hair. Wears well-worn dark red street clothes, a mask, a jacket, belts and earrings.",
+      "picture": { "suit": "8f2a36", "trim": "b6cadc", "hair": "e8eef6", "tips": "e8eef6", "skin": "c99676", "eyes": "22d3ee", "bangs": false, "gear": ["Cyber Mask", "Mask Glass", "Jacket", "Belts & Earrings", "Field Wear"] }
+    },
+    {
+      "typed": "v1:a=astra;f=1;h=3;b=1;hc=8;ht=11;e=8;o=5;g=24;p=e87a2f;x=55eeff",
+      "saved": "v1:a=astra;f=1;h=3;b=1;hc=8;ht=11;e=8;o=5;g=24;p=e87a2f;x=55eeff",
+      "line": "Starlit eyes, skin traced with glowing circuits and cyan hair in a high ponytail with violet tips and bangs. Wears an orange flight suit with cyan trim, a scarf and a head ornament.",
+      "picture": { "suit": "e87a2f", "trim": "55eeff", "hair": "2ad2e8", "tips": "9b48e8", "skin": "e2baa0", "eyes": "818cf8", "bangs": true, "gear": ["Scarf", "Head Ornament"] }
+    },
+    {
+      "typed": "v1:a=astra;h=2;hc=3;e=3;g=17",
+      "saved": "v1:a=astra;f=0;h=2;b=0;hc=3;ht=0;e=3;o=0;g=17;p=365a82;x=33ddff",
+      "line": "Gray eyes. Wears a steel blue flight suit and a raised hood.",
+      "picture": { "suit": "365a82", "trim": "b6cadc", "hair": "8d2d22", "tips": "8d2d22", "skin": "e2baa0", "eyes": "94a3b8", "bangs": false, "gear": ["Hood", "Head Ornament"] }
+    },
+    {
+      "typed": "v1:a=celeste;f=1;h=2;b=1;hc=4;e=0;o=5;g=63;p=808000;x=ffffff",
+      "saved": "v1:a=celeste;f=1;h=2;b=1;hc=4;ht=0;e=0;o=5;g=8;p=808000;x=ffffff",
+      "line": "Brown eyes, tan skin and copper hair with bangs. Wears an olive flight suit with white trim and a cloak.",
+      "picture": { "suit": "808000", "trim": "ffffff", "hair": "c8622a", "tips": "c8622a", "skin": "c99676", "eyes": "6b4423", "bangs": true, "gear": ["Over-Cloak"] }
+    }
+  ],
+  "refused": [
+    "",
+    "v2:a=astra",
+    "v1:a=twg",
+    "v1:a=astra;h=4",
+    "v1:a=trooper_m;b=1",
+    "v1:a=trooper_f;f=3",
+    "v1:hc=12",
+    "v1:e=-1",
+    "v1:g=64",
+    "v1:o=6",
+    "v1:h=",
+    "v1:h",
+    "v1:p=red",
+    "v1:rank=captain"
+  ]
+}

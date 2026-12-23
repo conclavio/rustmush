@@ -2712,7 +2712,10 @@ fn look_shows_the_games_line_above_the_players_own_text() {
     let words = |s: &str| vec![s.to_owned()];
 
     // With no line, one line as before: the description, or the stock words.
-    assert_eq!(look(&mut engine, "me").0, ["Nick -- You see nothing special."]);
+    assert_eq!(
+        look(&mut engine, "me").0,
+        ["Nick -- You see nothing special."]
+    );
     let out = run(&mut engine, nick, "@desc me=A scar on one cheek.");
     assert_eq!(sys_texts(&out), ["Set."]);
     assert_eq!(look(&mut engine, "me").0, ["Nick -- A scar on one cheek."]);
@@ -2739,7 +2742,10 @@ fn look_shows_the_games_line_above_the_players_own_text() {
     let out = run(&mut engine, nick, "@desc me=");
     assert_eq!(
         sys_texts(&out),
-        ["Description cleared.".to_owned(), format!("People still read {line}")]
+        [
+            "Description cleared.".to_owned(),
+            format!("People still read {line}")
+        ]
     );
     // An empty description leaves the game's line alone, and no stock words under it.
     let (lines, theirs) = look(&mut engine, "me");
