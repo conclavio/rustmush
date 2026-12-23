@@ -618,8 +618,8 @@ pub(crate) fn put(ctx: &mut Ctx<'_>, record: CrewRecord) {
         return;
     };
     let before = book.0.insert(record.character, record.clone());
-    book.1.remove(&record.character);
-    crate::port_fleet_feed::crew_changed(ctx.w, before.as_ref(), &record);
+    let all_read = book.1.remove(&record.character) && book.1.is_empty();
+    crate::port_fleet_feed::crew_changed(ctx.w, before.as_ref(), &record, all_read);
 }
 
 /// **Set `who`'s crew resolve** (doc 42b cut SU.3) — a test seam for the morale stories, which

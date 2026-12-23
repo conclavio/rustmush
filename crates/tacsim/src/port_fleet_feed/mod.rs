@@ -95,9 +95,15 @@ impl Counted {
     }
 }
 
-/// The crew record `after` was written, in the place of `before`.
-pub(crate) fn crew_changed(w: &mut World, before: Option<&CrewRecord>, after: &CrewRecord) {
-    let captors = captives::readers_of_change(w, before, after);
+/// The crew record `after` was written, in the place of `before`. With `all_read` it replaced the last
+/// one that could not be read.
+pub(crate) fn crew_changed(
+    w: &mut World,
+    before: Option<&CrewRecord>,
+    after: &CrewRecord,
+    all_read: bool,
+) {
+    let captors = captives::readers_of_change(w, before, after, all_read);
     Counted::mark(w, |counted| &counted.captives, captors);
     Counted::mark(w, |counted| &counted.crew_status, [after.character]);
 }

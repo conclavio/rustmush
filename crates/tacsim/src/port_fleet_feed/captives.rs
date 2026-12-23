@@ -53,18 +53,22 @@ pub(super) fn build_captives_section(w: &World, actor: ObjId, now_ic: i64) -> Va
 /// **Whose `captives` are others now that `after` was written in the place of `before`**: those who hold
 /// the person, or held them until now, when it is one of the things that a row shows. A captive who asks
 /// for extraction changes no row, so the captor does not learn of it. And the person's own, when they
-/// are held now or are no longer.
+/// are held now or are no longer. With `all_read` every list loses its mark of a lost record.
 pub(super) fn readers_of_change(
     w: &World,
     before: Option<&CrewRecord>,
     after: &CrewRecord,
+    all_read: bool,
 ) -> Vec<ObjId> {
     let row = |record: &CrewRecord| match record.location {
         CrewLocation::Captured { .. } => Some((record.location.clone(), record.condition)),
         _ => None,
     };
     let mut readers = Vec::new();
-    if before.and_then(row) != row(after) {
+    if all_read {
+        let has_list = |who: &ObjId| crew::refusal(w, *who, Gate::Operate).is_none();
+        readers.extend(w.connected().filter(has_list));
+    } else if before.and_then(row) != row(after) {
         let records = || before.into_iter().chain([after]);
         readers.extend(
             w.connected()
@@ -296,6 +300,40 @@ mod tests {
         }
         check_eq!(rig.listed()?, [Some(0); 5]);
         check_eq!(rig.told()?, [[0; 5], [1, 0, 0, 0, 0]]);
+        Ok(())
+    }
+
+    /// **When the last lost record is replaced, no list is marked any longer**, and everybody who has a
+    /// list is told. While another is still lost, nobody is.
+    #[test]
+    fn everybody_is_told_when_no_record_is_lost_any_longer() -> TestResult {
+        let mut rig = Rig::new()?;
+        let [alice, bob, _, dave, eve] = rig.people;
+        let taken = CrewLocation::Captured {
+            carrier: rig.carrier,
+            captor: bob,
+            since_ic: 5,
+        };
+        rig.write(crew_record(eve, taken));
+        with_ctx(&mut rig.tw, |ctx| {
+            let lost = [alice, dave].map(|who| (crew::crew_key(who), json!({ "format": 9 })));
+            crew::read(ctx, &lost);
+        });
+        for (who, marked, told) in [
+            (dave, true, [0, 1, 1, 0, 1]),
+            // Eve is held, and has no list.
+            (alice, false, [1, 2, 2, 1, 1]),
+        ] {
+            let place = CrewLocation::Port {
+                port: "ceres".into(),
+            };
+            rig.write(crew_record(who, place));
+            let frame = rig.frame(bob)?;
+            check_eq!(
+                (who, &frame["captives"]["record_unreadable"], rig.told()?[0]),
+                (who, &json!(marked), told)
+            );
+        }
         Ok(())
     }
 

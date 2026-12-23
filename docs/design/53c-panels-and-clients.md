@@ -431,7 +431,12 @@ typed rows, 32 at most.
 - **A crew record that cannot be read marks `captives` for everybody,** because nobody can tell whose captive that
   person is. `+sortie/condition` and `+sortie/extract` say it to the person now. They said "fit" and "not stranded".
 - **The hint of `captives` goes out only when a row of the list is another one.** That a captive has asked for
-  extraction is written in the same record, and nobody tells the captor of it.
+  extraction is written in the same record, and nobody tells the captor of it. When the last record that could not be
+  read is replaced, everybody who has a list is told.
+- **A change of command is in no crew record, so `captives` gets no hint of it.** A pilot who files a clearance takes
+  an organization's ship from her other pilots, and a charter ends. A client asks again when `hulls` changes and when
+  `commanded_hull_id` is another one. So the marks of `hulls` (CL.19b, CL.21) must reach those who lose or gain the
+  command.
 - **The hint of `passengers` has two sources:** the booking's own record, and the contract that holds and pays the fare.
   The second is an observer of the economy. Add one to `domain_econ_observers` in `T/composition/mod.rs`: the server
   takes that list whole.
