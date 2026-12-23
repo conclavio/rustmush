@@ -4635,8 +4635,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const lifeRow = screen.getByRole("group", { name: "simulator quick presets and lifecycle" });
     await fireEvent.click(within(lifeRow).getByRole("button", { name: "1v1 Duel" }));
-    expect(onCmd).toHaveBeenCalledWith("sim ai 1");
-    expect(onCmd).toHaveBeenCalledWith("sim mode skirmish");
+    // B-318: from a range, the mode goes first.
+    expect(onCmd.mock.calls.slice(-2)).toEqual([["sim mode skirmish"], ["sim ai 1"]]);
     await fireEvent.click(within(lifeRow).getByRole("button", { name: "My Debrief" }));
     expect(onCmd).toHaveBeenCalledWith("sim report");
     for (const [act, sends] of [["Concede", "sim concede"], ["Abort", "sim abort"]] as const) {

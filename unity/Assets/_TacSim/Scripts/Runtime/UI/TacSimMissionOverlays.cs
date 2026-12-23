@@ -8092,8 +8092,9 @@ namespace TacSim.UI
                 _arena.SelectedLobbyMode = safeMode;
             }
             RefreshLobbySelectionHighlights();
-            OnCommandRequested?.Invoke($"sim ai {safeCount}");
+            // B-318: the mode goes first, because the server refuses an AI fill while the center is a range.
             OnCommandRequested?.Invoke($"sim mode {safeMode}");
+            OnCommandRequested?.Invoke($"sim ai {safeCount}");
         }
 
         public bool ClickRecentReplayPillForTests(int index) => HandleRecentReplayPillClick(index);

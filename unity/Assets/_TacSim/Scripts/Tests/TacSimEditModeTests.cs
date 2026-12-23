@@ -10199,7 +10199,7 @@ namespace TacSim.Tests
                 hud.Overlays.BindControllers(null, arena, null);
                 hud.DisplayOptions.BindSubsystems(audio, null);
 
-                // 1. Lobby Quick Match Presets emit exact verified `sim ai` + `sim mode` sequences and update checklist
+                // 1. A lobby preset sends the mode and then the AI fill (B-318), and updates the checklist
                 var cmds = new List<string>();
                 hud.Overlays.OnCommandRequested += cmds.Add;
                 hud.Overlays.ShowArenaLobbyModal(true);
@@ -10220,7 +10220,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("HOLD", hud.Overlays.LobbySummarySnapshot);
 
                 CollectionAssert.AreEqual(
-                    new[] { "sim ai 1", "sim mode skirmish", "sim ai 4", "sim mode skirmish", "sim ai 6", "sim mode hold" },
+                    new[] { "sim mode skirmish", "sim ai 1", "sim mode skirmish", "sim ai 4", "sim mode hold", "sim ai 6" },
                     cmds);
 
                 // 2. [Esc] Audio Mixer `TEST HIT/KILL` preview alternates hit-confirm tick and kill-confirm chord cleanly
@@ -36539,7 +36539,7 @@ namespace TacSim.Tests
 
                 cmds.Clear();
                 overlays.ApplyLobbyQuickPreset(6, "hold");
-                CollectionAssert.AreEqual(new[] { "sim ai 3", "sim mode hold" }, cmds);
+                CollectionAssert.AreEqual(new[] { "sim mode hold", "sim ai 3" }, cmds);
 
                 // 2. Own-slot MY MIND cycler emits sim mind Standard profile <Profile> and wraps back to sim mind none
                 Assert.AreEqual("MY MIND: DEFAULT", overlays.LobbyOwnMindLabelSnapshot);
