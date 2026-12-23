@@ -68,6 +68,18 @@ impl MarketError {
     }
 }
 
+/// The refusal as the command prints it, for a check that is only asked and counts nothing.
+impl std::fmt::Display for MarketError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MarketError::NoStanding(why) => f.write_str(why),
+            MarketError::Bad(why) => f.write_str(why),
+            MarketError::Contract(error) => write!(f, "{error}"),
+            MarketError::Economy(error) => write!(f, "{error}"),
+        }
+    }
+}
+
 /// Render a [`MarketError`] under the existence-hiding discipline, counting every
 /// existence probe through the economy's own C16 refusal telemetry (E6b, D8): the
 /// market mints four brand-new enumerable id spaces, and a refusal built straight

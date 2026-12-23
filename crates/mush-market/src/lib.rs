@@ -170,7 +170,7 @@ pub use module::{
     AssetSale, AvailabilityProvider, CapacityPlan, CapacityProvider, CapacityReadError,
     CapacityRefusal, CatalogSource, DeliveryOrder, DeliveryProvider, DrawReceipts,
     MAX_CAPACITY_PLAN_BYTES, MAX_PROCEEDS_MEMO_BYTES, MAX_SALE_LINE_BYTES, MarketModule,
-    MarketObserver, Presence, PrivateSale, Proceeds, ProceedsPolicy, ProceedsRefusal,
+    MarketObserver, MarketWatch, Presence, PrivateSale, Proceeds, ProceedsPolicy, ProceedsRefusal,
     SWEEP_PERIOD_SECS, SWEEP_TAG, SaleTerms, SettledPurchase, SettledSale, VenueCut, VenueGate,
     VenueRefusal, asset_sale, draw_receipts, lot_supply, venue_gate,
 };

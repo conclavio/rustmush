@@ -886,7 +886,39 @@ pub(crate) fn put_listing(ctx: &mut Ctx<'_>, mut l: Listing) {
             .is_some_and(|store| store.derived_draw(&l));
         l.draw = Some(derived);
     }
-    put_listing_record(ctx, l);
+    put_listing_record(ctx, l.clone());
+    listing_changed(ctx, &l);
+}
+
+/// Tell the composition's [`MarketWatch`](crate::MarketWatch) that a listing was written or
+/// deleted: whose it is, when a person or an organization posted it as their own, and everybody
+/// with an open quote on it, which goes stale with it.
+fn listing_changed(ctx: &mut Ctx<'_>, l: &Listing) {
+    let Some(store) = ctx.w.module_state::<MarketStore>() else {
+        return;
+    };
+    let Some(watch) = store.tables.watch.clone() else {
+        return;
+    };
+    let quoted = store.quotes_of_listing(l.id);
+    let quoted: Vec<PrincipalId> = quoted
+        .filter(|q| q.contract.is_none())
+        .map(|q| q.buyer.clone())
+        .collect();
+    if l.is_personal() {
+        watch.listings_changed(ctx.w, &l.seller);
+    }
+    for buyer in &quoted {
+        watch.orders_changed(ctx.w, buyer);
+    }
+}
+
+/// The same for a quote: its buyer has another order, or one that is another than it was.
+fn order_changed(ctx: &mut Ctx<'_>, buyer: &PrincipalId) {
+    let store = ctx.w.module_state::<MarketStore>();
+    if let Some(watch) = store.and_then(|store| store.tables.watch.clone()) {
+        watch.orders_changed(ctx.w, buyer);
+    }
 }
 
 put_record!(
@@ -919,6 +951,7 @@ pub(crate) fn put_quote(ctx: &mut Ctx<'_>, q: Quote) {
         store.quotes.insert(q.id, q.clone());
         store.reindex();
     }
+    order_changed(ctx, &q.buyer);
     let Ok(value) = serde_json::to_value(&q) else {
         tracing::error!(quote = q.id.0, "market: a quote did not serialize");
         return;
@@ -977,9 +1010,13 @@ pub(crate) fn put_entry(ctx: &mut Ctx<'_>, e: CatalogEntry) {
 /// is the trade E6a's `del_run` and E6b's `del_quote` already make, and it is what
 /// keeps a list/withdraw loop from minting permanent documents.
 pub(crate) fn del_listing(ctx: &mut Ctx<'_>, id: ListingId) {
+    let mut gone = None;
     if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
-        store.listings.remove(&id);
+        gone = store.listings.remove(&id);
         store.reindex();
+    }
+    if let Some(gone) = gone {
+        listing_changed(ctx, &gone);
     }
     push_op(
         ctx.out,
@@ -1030,9 +1067,13 @@ pub(crate) fn del_withdrawn_hold(ctx: &mut Ctx<'_>, id: ListingId) {
 
 /// Forget a quote — a lapsed offer, or a trade tape row the window rolled past.
 pub(crate) fn del_quote(ctx: &mut Ctx<'_>, id: QuoteId) {
+    let mut gone = None;
     if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
-        store.quotes.remove(&id);
+        gone = store.quotes.remove(&id);
         store.reindex();
+    }
+    if let Some(gone) = gone {
+        order_changed(ctx, &gone.buyer);
     }
     push_op(ctx.out, ModuleWrite::Del { key: quote_key(id) });
 }
