@@ -218,6 +218,27 @@ fn build_account_json(w: &World, actor: ObjId, account: &Account) -> Value {
     })
 }
 
+/// Every account that may be the reader's to follow. Somebody whom an account's rule names may
+/// look at it while a request waits for their signature, whoever owns it.
+fn accounts_to_ask_about<'a>(
+    w: &World,
+    economy: &'a EconomySnapshot,
+    reader: Reader,
+) -> Vec<&'a Account> {
+    let Some(parties) = reader.parties(w) else {
+        return economy.accounts().collect();
+    };
+    let asked_to_sign = economy
+        .pending_approvals()
+        .flat_map(|request| &request.accounts)
+        .filter_map(|id| economy.account(*id));
+    parties
+        .iter()
+        .flat_map(|party| economy.accounts_of(party))
+        .chain(asked_to_sign)
+        .collect()
+}
+
 /// The accounts that are the reader's to follow: open before closed, by [`Share`], then the lowest
 /// number.
 fn build_accounts_json(w: &World, reader: Reader, include_closed: bool) -> Value {
@@ -229,14 +250,17 @@ fn build_accounts_json(w: &World, reader: Reader, include_closed: bool) -> Value
     };
     let mut seen: Vec<(Share, &Account)> = w
         .module_state::<EconomyStore>()
+        .map_or_else(Vec::new, |economy| {
+            accounts_to_ask_about(w, economy.snapshot(), reader)
+        })
         .into_iter()
-        .flat_map(|economy| economy.snapshot().accounts())
         .filter(|account| include_closed || account.status != AccountStatus::Closed)
         .filter_map(|account| Some((share(account)?, account)))
         .collect();
     seen.sort_by_key(|(share, account)| {
         (account.status == AccountStatus::Closed, *share, account.id)
     });
+    seen.dedup_by_key(|(_, account)| account.id);
     capped(seen, MAX_ACCOUNTS, |(_, account)| {
         build_account_json(w, reader.actor, account)
     })
@@ -357,8 +381,15 @@ fn obligations_in_view<'a>(
     economy: &'a EconomySnapshot,
     reader: Reader,
 ) -> Vec<DebtInView<'a>> {
-    let mut seen: Vec<DebtInView<'a>> = economy
-        .obligations()
+    let debts: Vec<&Obligation> = match reader.parties(w) {
+        Some(parties) => parties
+            .iter()
+            .flat_map(|party| economy.open_obligations_of(party))
+            .collect(),
+        None => economy.obligations().collect(),
+    };
+    let mut seen: Vec<DebtInView<'a>> = debts
+        .into_iter()
         .filter(|o| {
             !matches!(
                 o.status,
@@ -374,6 +405,8 @@ fn obligations_in_view<'a>(
         );
         (row.share, !missed, Reverse(row.debt.id.0))
     });
+    // One between two that are both the reader's came from both.
+    seen.dedup_by_key(|row| row.debt.id);
     seen
 }
 
@@ -473,8 +506,16 @@ fn contracts_in_view<'a>(
     include_terminal: bool,
 ) -> Vec<(&'a PrincipalId, &'a EconomicContract)> {
     let is_staff = mush_atlas::is_staff(w, reader.actor);
-    let mut seen: Vec<(Share, &PrincipalId, &EconomicContract)> = economy
-        .contracts()
+    let contracts: Vec<&EconomicContract> = match reader.parties(w) {
+        Some(parties) => parties
+            .iter()
+            .flat_map(|party| economy.contracts_of(party, include_terminal))
+            .collect(),
+        None if include_terminal => economy.contracts().collect(),
+        None => economy.live_contracts().collect(),
+    };
+    let mut seen: Vec<(Share, &PrincipalId, &EconomicContract)> = contracts
+        .into_iter()
         .filter(|c| include_terminal || !c.state.is_terminal())
         .filter(|c| is_staff || !matches!(c.consent.visibility, EconomicVisibility::Staff))
         .filter_map(|c| {
@@ -486,6 +527,8 @@ fn contracts_in_view<'a>(
         })
         .collect();
     seen.sort_by_key(|(share, _, c)| (c.state.is_terminal(), *share, Reverse(c.id.0)));
+    // One between two that are both the reader's came from both.
+    seen.dedup_by_key(|(_, _, c)| c.id);
     seen.into_iter().map(|(_, party, c)| (party, c)).collect()
 }
 
@@ -1169,6 +1212,118 @@ mod tests {
         Ok(())
     }
 
+    /// The business of an organization is found for each of those who may follow it and for nobody
+    /// else, and a row that is theirs twice over is there once. Whoever is named to sign for an
+    /// account finds it while a request waits for them.
+    #[test]
+    fn an_officer_and_a_signer_find_the_business_of_an_organization_once() -> TestResult {
+        let mut tw = wired_world();
+        let [officer, signer, stranger] =
+            ["Officer", "Signer", "Stranger"].map(|name| tw.spawn_player(name));
+        let mut run = |line: &str| drop(tw.run(ObjId(1), line));
+        run("@org/create Guild");
+        for power in ["post", "view"] {
+            run(&format!(
+                "@org/grant #{}=Guild economy.account.{power}",
+                officer.0
+            ));
+        }
+        let guild = tw
+            .world()
+            .module_state::<OrgStore>()
+            .and_then(|orgs| orgs.state().orgs().find(|org| org.name == "Guild"))
+            .ok_or("the guild")?;
+        let (org, scope) = (PrincipalId::Organization(guild.id), guild.root_scope);
+        let own = PrincipalId::Object(officer);
+        let between = |id: u64, parties: Vec<PrincipalId>| {
+            let mut job = contract_of(id, parties[0].clone(), ContractState::Active);
+            job.consent.parties = parties;
+            job.consent_hash = mush_economy::consent_hash(&job.issuer, &job.consent);
+            job
+        };
+        let contracts = [
+            between(1_001, vec![own.clone(), org.clone()]),
+            between(1_002, vec![org.clone()]),
+            between(1_003, vec![PrincipalId::Object(signer)]),
+        ];
+        let debts = [
+            Obligation {
+                creditor: org.clone(),
+                ..debt_of(1_001, own.clone())
+            },
+            debt_of(1_002, org.clone()),
+            debt_of(1_003, PrincipalId::Object(signer)),
+        ]
+        .map(|debt| Obligation {
+            debit_account: AccountId(1_001),
+            credit_account: AccountId(1_002),
+            ..debt
+        });
+        let mut treasury = account_of(1_001, org)?;
+        treasury.scope = Some(scope);
+        treasury.approval = Some(mush_economy::ApprovalRule {
+            threshold: Amount::ZERO,
+            policy: mush_org::ApprovalPolicy::NamedSet {
+                approvals: 1,
+                actors: [signer].into(),
+            },
+            window: None,
+        });
+        let purse = account_of(1_002, own)?;
+        let mut docs = economy_docs(&[treasury, purse], &debts, &contracts)?;
+        boot_economy(&mut tw, docs.clone())?;
+        let request = mush_economy::ApprovalRequest {
+            id: mush_economy::ApprovalRequestId(1),
+            plan_hash: [7; 32],
+            accounts: vec![AccountId(1_001)],
+            requested_by: PrincipalId::Object(officer),
+            approvals: Vec::new(),
+            decisions: Vec::new(),
+            created_at: 0,
+            expires_at: i64::MAX,
+            status: mush_economy::ApprovalStatus::Pending,
+            revision: 1,
+        };
+
+        let ids = |tw: &mut mush_testkit::TestWorld,
+                   who,
+                   list: &str|
+         -> Result<Vec<u64>, Box<dyn std::error::Error>> {
+            let args = json!({ "sections": [list] });
+            let frame = pull(tw, who, PORT_FINANCE_FEED, args).ok_or("answers")?;
+            let mut ids: Vec<u64> = rows(&frame[list])?
+                .iter()
+                .filter_map(|row| row["id"].as_u64())
+                .collect();
+            ids.sort_unstable();
+            Ok(ids)
+        };
+        for (who, list, told) in [
+            (officer, "contracts", &[1_001, 1_002][..]),
+            (officer, "obligations", &[1_001, 1_002]),
+            (officer, "accounts", &[1_001, 1_002]),
+            (signer, "contracts", &[1_003]),
+            (signer, "obligations", &[1_003]),
+            // Nothing waits for their signature yet.
+            (signer, "accounts", &[]),
+            (stranger, "contracts", &[]),
+            (stranger, "obligations", &[]),
+            (stranger, "accounts", &[]),
+        ] {
+            check_eq!(
+                (who, list, &ids(&mut tw, who, list)?[..]),
+                (who, list, told)
+            );
+        }
+        let key = mush_economy::approval_key(request.id);
+        docs.push((key, serde_json::to_value(&request)?));
+        boot_economy(&mut tw, docs)?;
+        check_eq!(ids(&mut tw, signer, "accounts")?, [1_001]);
+        check_eq!(ids(&mut tw, officer, "accounts")?, [1_001, 1_002]);
+        check_eq!(ids(&mut tw, stranger, "accounts")?, Vec::<u64>::new());
+        Ok(())
+    }
+
     fn account_of(id: u64, owner: PrincipalId) -> Result<Account, &'static str> {
         Ok(Account {
             id: AccountId(id),
@@ -1194,7 +1349,18 @@ mod tests {
         debts: &[Obligation],
         contracts: &[EconomicContract],
     ) -> TestResult {
-        let mut kv: Vec<(SmolStr, Value)> = Vec::new();
+        boot_economy(tw, economy_docs(accounts, debts, contracts)?)
+    }
+
+    type Docs = Vec<(SmolStr, Value)>;
+
+    /// The documents of those records.
+    fn economy_docs(
+        accounts: &[Account],
+        debts: &[Obligation],
+        contracts: &[EconomicContract],
+    ) -> Result<Docs, serde_json::Error> {
+        let mut kv = Docs::new();
         for account in accounts {
             let key = mush_economy::account_key(account.id);
             kv.push((key, serde_json::to_value(account)?));
@@ -1207,6 +1373,10 @@ mod tests {
             let key = mush_economy::contract_key(contract.id);
             kv.push((key, serde_json::to_value(contract)?));
         }
+        Ok(kv)
+    }
+
+    fn boot_economy(tw: &mut mush_testkit::TestWorld, kv: Docs) -> TestResult {
         let boot = mush_core::ModuleBootData {
             kv,
             ..Default::default()

@@ -50,6 +50,7 @@ use mush_core::{
 };
 use mush_economy::{EconomyConfig, VaultId};
 use mush_inventory::{EndpointRef, Grade, InventoryHandles, LotId};
+use mush_org::PrincipalId;
 use mush_proto::OutputEvent;
 use mush_testkit::{TestWorld, fold_module_ops_into};
 use serde_json::{Value, json};
@@ -8004,4 +8005,275 @@ fn block_distance(a: char, b: char) -> i64 {
         return 0;
     };
     (ax - bx).abs().max((ay - by).abs())
+}
+
+// ---------------------------------------------------------------------------
+// The port feeds (doc 53c CL.18, B-555)
+// ---------------------------------------------------------------------------
+
+/// How much finished business the old world has, of each kind.
+const FINISHED: u64 = 5_000;
+
+/// **The records that a pull of each feed reads for `who`**, every section asked for, and what is
+/// over too when `finished`.
+fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static str, u64> {
+    let feeds: [(&'static str, &[&str], &[&str]); 3] = [
+        (
+            tacsim::port_fleet_feed::PORT_FLEET_FEED,
+            &["hulls", "passengers", "crew_status"],
+            &["include_completed_orders", "include_completed_passengers"],
+        ),
+        (
+            tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
+            &["facilities", "recipes", "orders", "bay"],
+            &["include_closed"],
+        ),
+        (
+            tacsim::port_finance_feed::PORT_FINANCE_FEED,
+            &[
+                "credit",
+                "accounts",
+                "coop",
+                "obligations",
+                "contracts",
+                "market_history",
+                "order_depth",
+            ],
+            &["include_closed_accounts", "include_terminal_contracts"],
+        ),
+    ];
+    let mut reads = BTreeMap::new();
+    for (feed, sections, flags) in feeds {
+        let mut args = json!({ "sections": sections });
+        for flag in flags {
+            args[*flag] = json!(finished);
+        }
+        let _ = mush_core::read_count::take();
+        let frame = support::pull_feed(&mut rig.tw, who, feed, args);
+        let read = mush_core::read_count::take();
+        assert!(sections.iter().all(|name| frame.get(name).is_some()));
+        println!(
+            "cost_lane: {feed} finished={finished} reads {read} records for #{}",
+            who.0
+        );
+        reads.insert(feed, read);
+    }
+    reads
+}
+
+/// Put a document among those the next boot reads.
+fn put_doc(rig: &mut Rig, ns: &str, key: impl Into<SmolStr>, doc: &impl serde::Serialize) {
+    let value = serde_json::to_value(doc).expect("a document");
+    let boot = rig.store.entry(SmolStr::new(ns)).or_default();
+    boot.kv.push((key.into(), value));
+}
+
+/// Put a typed record among those the next boot reads, as a commit writes it.
+fn put_typed<K: 'static, V: serde::Serialize + 'static>(
+    rig: &mut Rig,
+    family: &mush_core::StateFamilyHandle<K, V>,
+    key: &str,
+    value: &V,
+) {
+    let (owner, is) = (family.owner(), family.descriptor());
+    let doc = json!({
+        "family": { "owner": owner, "id": is.id() },
+        "key": key,
+        "schema": { "id": is.value_schema(), "version": is.schema_version() },
+        "value": value,
+    });
+    let at = SmolStr::new(format!("action-state/v1/{}/{key}", is.id()));
+    rig.typed.insert((SmolStr::new(owner.as_str()), at), doc);
+}
+
+/// Put `count` lots at `vault`, numbered from `first`.
+fn put_lots(rig: &mut Rig, vault: u64, first: u64, count: u32) {
+    let handles = rig.tw.world().module_state::<InventoryHandles>();
+    let families = handles.expect("inventory").0.clone();
+    for id in (first..).take(count as usize) {
+        let source = mush_economy::ExternalRef {
+            provider: "test".into(),
+            kind: "lot".into(),
+            id: id.to_string().into(),
+            revision: None,
+        };
+        let lot = mush_inventory::Lot::new(
+            LotId(id),
+            EndpointRef(VaultId(vault)),
+            cid("metals"),
+            1,
+            Grade::new(1).expect("a grade"),
+            mush_inventory::Lineage::Origin { source },
+            0,
+        )
+        .expect("a lot");
+        put_typed(rig, &families.lots, &format!("{id:016x}"), &lot);
+    }
+    let count = mush_inventory::LotCensus::new(count).expect("a place holds as many");
+    put_typed(rig, &families.lot_census, &format!("v{vault}"), &count);
+}
+
+/// [`reboot`], and the inventory loaded once the typed records are there, as the server does it:
+/// this rig's boot reads them last.
+fn reboot_with_lots(rig: Rig) -> Rig {
+    let mut rig = reboot(rig);
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    rig.tw
+        .engine_mut()
+        .module_loaded(
+            mush_inventory::NS,
+            mush_core::ModuleBootData::default(),
+            &mut out,
+            &mut fx,
+        )
+        .expect("the inventory loads");
+    rig
+}
+
+/// An order for a works, booked by `requester` for themselves.
+fn works_order(id: u64, requester: ObjId, closed: bool) -> tacsim::port::works::WorksContract {
+    use tacsim::port::works::{Close, Front, Goods, WorksContract};
+    WorksContract {
+        id,
+        front: Front::Works,
+        facility: ObjId(1),
+        escrow_crate: ObjId(1),
+        requester,
+        payer: PrincipalId::Object(requester),
+        beneficiary: PrincipalId::Object(requester),
+        account: 1,
+        house: false,
+        pack: cid("tacsim.recipes"),
+        version: 1,
+        recipe: cid("fittings"),
+        quantity: 1,
+        bill: vec![Goods {
+            good: cid("metals"),
+            units: 1,
+        }],
+        work_units: 24,
+        booked_ic: 0,
+        booking_minor: 0,
+        order: None,
+        unbound: 0,
+        delivered_ic: None,
+        storage_days: 0,
+        acts: 0,
+        owed: None,
+        closed: closed.then_some(Close::Collected),
+        stale: false,
+        fee_minor: None,
+    }
+}
+
+/// **A pull costs what the reader has now and not what the world has ever done** (doc 53c §3.2,
+/// B-555). A captain with a charter, a debt, an order at the works and one that waits there to be
+/// collected pulls the fleet, the industry and the finance feed, in a fresh world and in one with
+/// 5,000 finished contracts, orders and debts, half of them their own, and 5,000 lots in other
+/// places. Both pulls read as many records. So do those of somebody with no business at all who asks
+/// for finished business too: other people's costs them nothing.
+#[test]
+fn a_pull_does_not_read_finished_business() {
+    let _lane = shared();
+    let mut rig = stocked(Roster::default());
+    let (captain, _) = prospector(&mut rig, "Captain", 1, "Salt Moth");
+    let stranger = pilot(&mut rig, "Stranger", 2);
+    let own = PrincipalId::Object(captain);
+    let snapshot = |rig: &Rig| {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        economy.expect("economy").snapshot().clone()
+    };
+    let books = snapshot(&rig);
+    let lease = books.contracts_of(&own, false).next().expect("the charter");
+    let rent = books.open_obligations_of(&own).next().expect("its rent");
+    let debt = |id: u64, debtor: &PrincipalId, status| mush_economy::Obligation {
+        id: mush_economy::ObligationId(id),
+        debtor: debtor.clone(),
+        status,
+        cause: mush_economy::ObligationCause::Ruleset {
+            namespace: SmolStr::new("test"),
+        },
+        ..rent.clone()
+    };
+    let live = debt(1_000_000, &own, mush_economy::ObligationStatus::Active);
+    put_doc(
+        &mut rig,
+        "economy",
+        mush_economy::obligation_doc_key(live.id),
+        &live,
+    );
+    let order = works_order(1_000_000, captain, false);
+    put_doc(&mut rig, tacsim::NS, order.key(), &order);
+    let order = tacsim::port::works::WorksContract {
+        delivered_ic: Some(0),
+        ..works_order(2_000_000, captain, false)
+    };
+    put_doc(&mut rig, tacsim::NS, order.key(), &order);
+    put_lots(&mut rig, order.id, 2_000_000, 3);
+
+    let mut rig = reboot_with_lots(rig);
+    let fresh = [
+        feed_reads(&mut rig, captain, false),
+        feed_reads(&mut rig, stranger, true),
+    ];
+    for (feed, read) in &fresh[0] {
+        assert!(*read > 0, "{feed} reads nothing");
+    }
+    for n in 1..=FINISHED {
+        let id = 1_000_000 + n;
+        let whose = if n % 2 == 0 { captain } else { GOD };
+        let party = PrincipalId::Object(whose);
+        let mut over = lease.clone();
+        over.id = mush_economy::ContractId(id);
+        over.state = mush_economy::ContractState::Cancelled;
+        for p in &mut over.consent.parties {
+            if *p == own {
+                *p = party.clone();
+            }
+        }
+        over.consent_hash = mush_economy::consent_hash(&over.issuer, &over.consent);
+        put_doc(
+            &mut rig,
+            "economy",
+            mush_economy::contract_key(over.id),
+            &over,
+        );
+        let paid = debt(id, &party, mush_economy::ObligationStatus::Satisfied);
+        put_doc(
+            &mut rig,
+            "economy",
+            mush_economy::obligation_doc_key(paid.id),
+            &paid,
+        );
+        let order = works_order(id, whose, true);
+        put_doc(&mut rig, tacsim::NS, order.key(), &order);
+    }
+    for n in 0..FINISHED / 500 {
+        put_lots(&mut rig, 3_000_000 + n, 3_000_000 + n * 500, 500);
+    }
+    let mut rig = reboot_with_lots(rig);
+    let books = snapshot(&rig);
+    let finished = usize::try_from(FINISHED).expect("small");
+    assert_eq!(store(&rig.tw).works_contracts().len(), finished + 2);
+    assert!(books.contracts().filter(|c| c.state.is_terminal()).count() >= finished);
+    assert!(books.obligations().count() > finished);
+
+    let old = [
+        feed_reads(&mut rig, captain, false),
+        feed_reads(&mut rig, stranger, true),
+    ];
+    assert_eq!(old, fresh, "a pull reads what is over");
+    // The count does see those tables: the captain's own finished business is read when asked for.
+    let all = feed_reads(&mut rig, captain, true);
+    for feed in [
+        tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+    ] {
+        let more = all[feed] - old[0][feed];
+        assert!(
+            (FINISHED / 2..FINISHED).contains(&more),
+            "{feed}: {more} more records, and {} are the captain's",
+            FINISHED / 2
+        );
+    }
 }

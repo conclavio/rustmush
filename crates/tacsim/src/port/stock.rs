@@ -1129,9 +1129,7 @@ pub(crate) struct StoreLot {
 /// **The lots of `good` in `row`'s stores** (doc 39 cut IN.6; the index, IN.7): each part lot
 /// of `good` at the storefront — seeded, made, scrapped or sold into it — traced, unfitted,
 /// clean and intact (doc 48e, production G12), held by nothing but its own lot ask and claimed
-/// by no open bay order (`claimed`), lowest grade first. The stores are found by a bounded walk
-/// of the lot family ([`MAX_STORE_PAGES`] pages), since the inventory keeps no index of an
-/// endpoint's lots.
+/// by no open bay order (`claimed`), lowest grade first.
 pub(crate) fn store_lots(
     ctx: &Ctx<'_>,
     row: &crate::port::map::VendorRow,
@@ -1187,37 +1185,16 @@ pub(crate) fn store_lots(
     found
 }
 
-/// Pages of the lot family a stores walk reads.
-const MAX_STORE_PAGES: usize = 16;
-/// Lots a stores page reads.
-const STORE_PAGE: usize = 256;
-
-/// The lots of `good` at `storefront`: a bounded walk of the lot family (doc 39 cut IN.7).
-fn storefront_lots(
-    ctx: &Ctx<'_>,
+/// The lots of `good` at `storefront` (doc 39 cut IN.7).
+fn storefront_lots<'a>(
+    ctx: &'a Ctx<'_>,
     inventory: &mush_inventory::InventoryFamilies,
     storefront: EndpointRef,
     good: &CanonicalId,
-) -> Vec<mush_inventory::Lot> {
-    let mut out = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..MAX_STORE_PAGES {
-        let Ok(page) = ctx.scan_action_state(&inventory.lots, cursor.as_deref(), STORE_PAGE) else {
-            break;
-        };
-        out.extend(
-            page.entries()
-                .iter()
-                .map(|entry| entry.value())
-                .filter(|lot| lot.endpoint() == storefront && lot.commodity() == good)
-                .cloned(),
-        );
-        match page.next_after() {
-            Some(next) => cursor = Some(next.to_string()),
-            None => break,
-        }
-    }
-    out
+) -> Vec<&'a mush_inventory::Lot> {
+    let mut lots = mush_inventory::lots_at(ctx, inventory, storefront).unwrap_or_default();
+    lots.retain(|lot| lot.commodity() == good);
+    lots
 }
 
 /// **The ask of a store lot a bay order has taken** (doc 39 cut IN.6): the clerk withdraws it,

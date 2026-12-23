@@ -559,7 +559,7 @@ pub fn trust_lease_on<'a>(
 ) -> Option<&'a EconomicContract> {
     w.module_state::<EconomyStore>()?
         .snapshot()
-        .contracts()
+        .live_contracts()
         .find(|c| {
             !c.state.is_terminal()
                 && c.issuer == *trust
@@ -599,7 +599,9 @@ pub struct Charter {
 /// **The operate gate** (D-18-23; lead ruling L8): an `Active` lease from the
 /// programme's Trust that names `pilot` among its parties and pledges one of
 /// the programme port's hulls as the Trust's collateral — the lowest contract id
-/// if several. **Never reads the enrolment document.**
+/// if several. **Never reads the enrolment document.** It looks among the pilot's own live
+/// contracts, so it costs what they have under way: `helm_of` asks for it, and the fleet desk asks
+/// that several times for each hull.
 #[must_use]
 pub fn live_charter(w: &World, pilot: ObjId) -> Option<Charter> {
     let port = programme_port(w)?;
@@ -607,12 +609,8 @@ pub fn live_charter(w: &World, pilot: ObjId) -> Option<Charter> {
     let tenant = PrincipalId::Object(pilot);
     w.module_state::<EconomyStore>()?
         .snapshot()
-        .contracts()
-        .filter(|c| {
-            c.state == ContractState::Active
-                && c.issuer == trust
-                && c.consent.parties.contains(&tenant)
-        })
+        .contracts_of(&tenant, false)
+        .filter(|c| c.state == ContractState::Active && c.issuer == trust)
         .filter_map(|c| {
             programme_rows(w, &port)
                 .map(|row| ObjId(row.hull))

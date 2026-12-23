@@ -131,6 +131,26 @@ impl Reader {
         }
     }
 
+    /// **Everybody whose business may be the reader's**: themselves, and each organization that
+    /// could let them act for it. A list looks up what each of these has, and [`Self::share`] then
+    /// says of every row whether it is the reader's. `None` when they asked for every
+    /// organization's, which only a walk of all there is can give.
+    pub(crate) fn parties(&self, w: &World) -> Option<Vec<PrincipalId>> {
+        if self.every_organization {
+            return None;
+        }
+        let organizations = w
+            .module_state::<OrgStore>()
+            .map(|orgs| orgs.state().orgs_in_reach(self.actor))
+            .unwrap_or_default();
+        let organizations = organizations.into_iter().map(PrincipalId::Organization);
+        Some(
+            std::iter::once(PrincipalId::Object(self.actor))
+                .chain(organizations)
+                .collect(),
+        )
+    }
+
     /// The share in a thing of an organization's, where `holds` is whether the reader has the power
     /// over that very thing.
     pub(crate) fn of_organization(&self, holds: impl FnOnce() -> bool) -> Option<Share> {

@@ -441,7 +441,7 @@ pub struct TacsimStore {
     /// **Doc 39 cut IN.3** — `tacsim:works:{id}`: each order contract
     /// ([`crate::port::works::WorksContract`]), keyed by its escrow vault. Persisted through
     /// [`put_works`]; an unreadable one is held (the arm skips it) until staff repair it.
-    pub(crate) works: BTreeMap<u64, crate::port::works::WorksState>,
+    pub(crate) works: crate::port::works_table::WorksTable,
     /// **Doc 39 cut IN.9** — the yard's records ([`crate::port::owned::YardBook`]):
     /// `tacsim:owned_hull:{hull}`, `tacsim:hull_provenance:{order}` and
     /// `tacsim:commission:{order}`, each loaded by [`crate::port::owned::load`].
@@ -864,32 +864,17 @@ impl TacsimStore {
         self.enrolments.values()
     }
 
-    /// **Every readable order contract** (doc 39 cut IN.3), in id order.
+    /// **Every readable order contract** (doc 39 cut IN.3), in id order, the closed ones included:
+    /// for staff and tests. What runs in the game reads the table's indexes.
     #[must_use]
     pub fn works_contracts(&self) -> Vec<crate::port::works::WorksContract> {
-        self.works
-            .values()
-            .filter_map(|state| match state {
-                crate::port::works::WorksState::Present(c) => Some((**c).clone()),
-                crate::port::works::WorksState::Unreadable(_) => None,
-            })
-            .collect()
-    }
-
-    /// The order contracts whose documents do not read, in id order, with what each still names.
-    pub(crate) fn works_dark(
-        &self,
-    ) -> impl Iterator<Item = (u64, &crate::port::works::DarkContract)> {
-        self.works.iter().filter_map(|(id, state)| match state {
-            crate::port::works::WorksState::Present(_) => None,
-            crate::port::works::WorksState::Unreadable(dark) => Some((*id, dark)),
-        })
+        self.works.all().cloned().collect()
     }
 
     /// **One order contract** (doc 39 cut IN.3), as the store holds it.
     #[must_use]
     pub fn works_contract(&self, id: u64) -> Option<&crate::port::works::WorksState> {
-        self.works.get(&id)
+        self.works.get(id)
     }
 
     /// **A workshop's shop bale** (doc 39 cut IN.8): the bale (empty when no key claims the

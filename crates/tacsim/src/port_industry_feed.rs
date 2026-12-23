@@ -397,7 +397,7 @@ impl Desks {
     }
 }
 
-/// The lots that a frame has read. One reading may walk every lot in the game, so none is made twice.
+/// The lots that a frame has read, so that no place is read twice.
 #[derive(Default)]
 struct FrameLots {
     /// Those in the escrows of the orders that wait to be collected.
@@ -893,18 +893,27 @@ fn share_in_order(
 fn orders_in_view<'a>(
     w: &World,
     reader: Reader,
-    contracts: &'a [WorksContract],
+    store: &'a TacsimStore,
     include_closed: bool,
 ) -> Vec<&'a WorksContract> {
-    let mut seen: Vec<(Share, &WorksContract)> = contracts
-        .iter()
-        .filter(|c| include_closed || c.closed.is_none())
+    let orders: Vec<&WorksContract> = match reader.parties(w) {
+        Some(parties) => parties
+            .iter()
+            .flat_map(|party| store.works.of(party, include_closed))
+            .collect(),
+        None if include_closed => store.works.all().collect(),
+        None => store.works.open().collect(),
+    };
+    let mut seen: Vec<(Share, &WorksContract)> = orders
+        .into_iter()
         .filter_map(|c| {
             let share = share_in_order(w, reader, Some(c.requester), Some(&c.beneficiary))?;
             Some((share, c))
         })
         .collect();
     seen.sort_by_key(|(share, c)| (c.closed.is_some(), *share, Reverse((c.booked_ic, c.id))));
+    // One that the reader booked for an organization of theirs came from both.
+    seen.dedup_by_key(|(_, c)| c.id);
     seen.into_iter().map(|(_, c)| c).collect()
 }
 
@@ -943,7 +952,6 @@ fn build_port_industry_frame(
         frame.stand_at(port_of_entry(w, entry.as_ref()));
     }
 
-    let contracts = store.works_contracts();
     frame.put(
         "storage_grace_ic_days",
         json!(STORAGE_GRACE_SECS / DAY_SECS),
@@ -952,7 +960,8 @@ fn build_port_industry_frame(
     // An order whose own contract does not read has no row. It counts as an open one until it says
     // that it closed, and as the reader's own until it says who booked it.
     let dark: Vec<&DarkContract> = store
-        .works_dark()
+        .works
+        .dark()
         .map(|(_, body)| body)
         .filter(|body| {
             share_in_order(w, reader, body.requester, body.beneficiary.as_ref()).is_some()
@@ -975,8 +984,8 @@ fn build_port_industry_frame(
     });
     frame.section("orders", || {
         let include_closed = params.include_closed.unwrap_or(false);
-        let seen = orders_in_view(w, reader, &contracts, include_closed);
-        // Read once for every order that waits to be collected: each read may walk all the lots.
+        let seen = orders_in_view(w, reader, store, include_closed);
+        // Read together for every order that waits to be collected.
         let waiting = seen.iter().take(MAX_ORDERS).filter(|c| {
             let bound = bound_order_in(ctx, c);
             to_collect(c, bound.as_ref().map(Option::as_ref).or(Err(())))
@@ -1019,7 +1028,7 @@ mod tests {
     use super::*;
     use crate::port::bay_work::{Bale, BayHull, BayJob, BayOrder, FacilityClass, QuotedJob};
     use crate::port::works::{Goods, WorksState};
-    use crate::port_feed_wire::test_rig::{name_faults, pull, rows};
+    use crate::port_feed_wire::test_rig::{name_faults, pull, rows, wired_world};
     use mush_core::{Flags, ObjKind};
     use mush_org::PrincipalId;
     use mush_proto::PanelFrameKind;
@@ -1360,6 +1369,42 @@ mod tests {
         Ok(())
     }
 
+    /// An officer finds what anybody booked for their organization, and what they booked for it
+    /// themselves is there once.
+    #[test]
+    fn an_order_for_ones_organization_is_there_once() -> TestResult {
+        let mut tw = wired_world();
+        let [officer, clerk] = ["Officer", "Clerk"].map(|name| tw.spawn_player(name));
+        drop(tw.run(ObjId(1), "@org/create Guild"));
+        let grant = format!("@org/grant #{}=Guild economy.account.post", officer.0);
+        drop(tw.run(ObjId(1), &grant));
+        let guild = tw
+            .world()
+            .module_state::<mush_org::OrgStore>()
+            .and_then(|orgs| orgs.state().orgs().find(|org| org.name == "Guild"))
+            .map(|org| PrincipalId::Organization(org.id))
+            .ok_or("the guild")?;
+        for (id, requester) in [(1, officer), (2, clerk)] {
+            let mut order = sample_contract(id, requester, ObjId(0), None)?;
+            order.beneficiary = guild.clone();
+            tw.world_mut()
+                .module_state_mut::<TacsimStore>()
+                .ok_or("the store")?
+                .works
+                .insert(id, WorksState::Present(Box::new(order)));
+        }
+        for (who, told) in [(officer, &[1, 2][..]), (clerk, &[2])] {
+            let args = json!({ "sections": ["orders"] });
+            let frame = pull(&mut tw, who, PORT_INDUSTRY_FEED, args).ok_or("answers")?;
+            let ids: Vec<u64> = rows(&frame["orders"])?
+                .iter()
+                .filter_map(|row| row["id"].as_u64())
+                .collect();
+            check_eq!((who, &ids[..]), (who, told));
+        }
+        Ok(())
+    }
+
     /// **B-552**: an order whose own contract does not read has no row, so the list says that it is
     /// not whole, and nobody counts the open ones. Only those who are shown the order are told, and
     /// one that says it closed only when they ask for closed ones.
@@ -1420,7 +1465,7 @@ mod tests {
     #[test]
     fn the_bay_sample_matches_the_live_frame() -> TestResult {
         use crate::port_feed_wire::port_sample::hold_sample;
-        use crate::port_feed_wire::test_rig::{port_map_at_ceres, wired_world, yard_ship};
+        use crate::port_feed_wire::test_rig::{port_map_at_ceres, yard_ship};
 
         let mut tw = wired_world();
         port_map_at_ceres(&mut tw)?;

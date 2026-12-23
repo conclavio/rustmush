@@ -1179,7 +1179,7 @@ pub fn occator_lease_on<'a>(
 ) -> Option<&'a EconomicContract> {
     w.module_state::<EconomyStore>()?
         .snapshot()
-        .contracts()
+        .live_contracts()
         .find(|c| {
             !c.state.is_terminal()
                 && c.issuer == *lessor

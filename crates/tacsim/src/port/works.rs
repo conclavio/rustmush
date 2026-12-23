@@ -97,9 +97,7 @@ pub const MAX_OPEN_CONTRACTS_PER_ACTOR: usize = 16;
 const MAX_OFFER_ROWS: usize = 16;
 /// The most runs of a recipe one order names.
 const MAX_RUNS: u32 = 100;
-/// Lot pages a listing of an endpoint reads.
-const MAX_LOT_PAGES: usize = 16;
-/// Lots a lot page reads.
+/// Records a page of a typed family reads.
 const LOT_PAGE: usize = 256;
 
 /// The usage line.
@@ -616,10 +614,21 @@ pub(crate) fn put(ctx: &mut Ctx<'_>, contract: &WorksContract) {
     crate::store::put_works(ctx, contract);
 }
 
-fn contracts(w: &World) -> Vec<WorksContract> {
+/// Every open order, by number.
+fn open_contracts(w: &World) -> impl Iterator<Item = &WorksContract> {
     w.module_state::<TacsimStore>()
-        .map(TacsimStore::works_contracts)
-        .unwrap_or_default()
+        .into_iter()
+        .flat_map(|store| store.works.open())
+}
+
+/// The open orders that `actor` booked, by number. An order that somebody else booked for an
+/// organization of theirs is not one.
+fn open_booked_by(w: &World, actor: ObjId) -> impl Iterator<Item = &WorksContract> {
+    let party = PrincipalId::Object(actor);
+    w.module_state::<TacsimStore>()
+        .into_iter()
+        .flat_map(move |store| store.works.of(&party, false))
+        .filter(move |c| c.requester == actor)
 }
 
 fn contract(w: &World, id: u64) -> Option<WorksContract> {
@@ -635,13 +644,9 @@ fn may_handle(w: &World, actor: ObjId, c: &WorksContract) -> bool {
     c.requester == actor || mush_economy::acts_for(w, actor, &c.beneficiary)
 }
 
-/// **The open orders `actor` booked**: what [`MAX_OPEN_CONTRACTS_PER_ACTOR`] caps. An order that
-/// somebody else booked for an organization of theirs is not one.
+/// **How many open orders `actor` booked**: what [`MAX_OPEN_CONTRACTS_PER_ACTOR`] caps.
 pub(crate) fn open_orders_of(w: &World, actor: ObjId) -> usize {
-    contracts(w)
-        .iter()
-        .filter(|c| c.requester == actor && c.closed.is_none())
-        .count()
+    open_booked_by(w, actor).count()
 }
 
 /// **The orders of `actor` whose own contract does not read** (B-552), by number, those that say
@@ -650,7 +655,7 @@ pub(crate) fn open_orders_of(w: &World, actor: ObjId) -> usize {
 fn dark_contracts(w: &World, actor: ObjId) -> Vec<(u64, &DarkContract)> {
     w.module_state::<TacsimStore>()
         .into_iter()
-        .flat_map(TacsimStore::works_dark)
+        .flat_map(|store| store.works.dark())
         .filter(|(_, dark)| {
             dark.requester == Some(actor)
                 || dark.beneficiary.as_ref().is_some_and(|whom| {
@@ -917,23 +922,30 @@ fn walk<'a, V: 'a, T>(
 pub(crate) type EscrowLots = BTreeMap<EndpointRef, LotLines>;
 
 /// **The lots in each of `escrows`** (its outputs and any part lot delivered into it), at most a
-/// move's worth each, in one walk of the lot family for them all. The family holds every lot in the
-/// game, so the inventory's own count of an escrow's lots (`inventory.lot_census`, which each lot
-/// verb writes with the lot) is read first: the walk stops when it has found them, and there is
-/// none when no escrow holds any.
+/// move's worth each. The inventory's own count of an escrow's lots (`inventory.lot_census`, which
+/// each lot verb writes with the lot) is read first, and `indexed` gives as many from its index by
+/// place. Where the index is behind the lots are found in one walk of the lot family for all those
+/// escrows, which holds every lot in the game and stops when it has them.
 fn lots_in_each<'a>(
     escrows: impl IntoIterator<Item = EndpointRef>,
     mut count: impl FnMut(EndpointRef) -> Result<u32, ModuleActionStateReadError>,
+    mut indexed: impl FnMut(EndpointRef, u32) -> Option<Vec<&'a Lot>>,
     page: impl FnMut(Option<&str>) -> Result<StateFamilyPage<'a, Lot>, ModuleActionStateReadError>,
 ) -> EscrowLots {
     let mut found = EscrowLots::new();
     let mut wanted: BTreeMap<EndpointRef, usize> = BTreeMap::new();
+    let line = |lot: &Lot| (lot.id(), lot.commodity().clone(), lot.quantity());
     for escrow in escrows {
         match count(escrow) {
             Ok(0) => {
                 found.insert(escrow, Vec::new());
             }
             Ok(held) => {
+                if let Some(lots) = indexed(escrow, held) {
+                    let lots = lots.into_iter().take(MAX_MOVE_LOTS).map(line);
+                    found.insert(escrow, lots.collect());
+                    continue;
+                }
                 let held = usize::try_from(held).unwrap_or(MAX_MOVE_LOTS);
                 wanted.insert(escrow, held.min(MAX_MOVE_LOTS));
             }
@@ -950,7 +962,7 @@ fn lots_in_each<'a>(
         if let Some(left) = wanted.get_mut(&lot.endpoint())
             && let Some(lots) = standing.get_mut(&lot.endpoint())
         {
-            lots.push((lot.id(), lot.commodity().clone(), lot.quantity()));
+            lots.push(line(lot));
             *left -= 1;
             if *left == 0 {
                 wanted.remove(&lot.endpoint());
@@ -978,6 +990,13 @@ pub(crate) fn lots_of(
         |at| {
             let census = ctx.record(&inventory.lot_census, &at)?;
             Ok(census.map_or(0, |count| count.get()))
+        },
+        |at, count| {
+            let get = |lot| ctx.record(&inventory.lots, &lot);
+            // A lot that does not read is the walk's to report.
+            mush_inventory::indexed_lots_at(ctx.world(), at, count, get)
+                .ok()
+                .flatten()
         },
         |after| ctx.page(&inventory.lots, after, LOT_PAGE),
     )
@@ -1301,12 +1320,10 @@ fn show(ctx: &mut Ctx<'_>, front: Front) -> Result<(), String> {
             days_of(units)
         ));
     }
-    for c in contracts(ctx.w).into_iter().filter(|c| {
-        c.facility == facility.object() && c.requester == ctx.actor && c.closed.is_none()
-    }) {
-        let state = bound_order(ctx, &c)
+    for c in open_booked_by(ctx.w, ctx.actor).filter(|c| c.facility == facility.object()) {
+        let state = bound_order(ctx, c)
             .and_then(|order| {
-                order.map_or_else(|| Ok("booked".to_owned()), |o| phase_word(ctx, &c, &o))
+                order.map_or_else(|| Ok("booked".to_owned()), |o| phase_word(ctx, c, &o))
             })
             .unwrap_or_else(|_| STATE_DARK.to_owned());
         lines.push(format!(
@@ -2518,9 +2535,8 @@ pub(crate) fn lots_in(ctx: &Ctx<'_>, endpoint: EndpointRef) -> Vec<(LotId, Canon
 }
 
 /// **The unheld lots of `good` in an endpoint**, with each one's quantity and grade, at most
-/// `max` (doc 50b): a bounded walk of the family,
-/// filtered by good and by hold inside the walk, so lots of other goods, or held ones, never crowd
-/// out the ones asked for.
+/// `max` (doc 50b): filtered by good and by hold before the cut, so lots of other goods, or held
+/// ones, never crowd out the ones asked for. Of lots that do not read there are none.
 pub(crate) fn unheld_lots_of(
     ctx: &Ctx<'_>,
     endpoint: EndpointRef,
@@ -2530,31 +2546,16 @@ pub(crate) fn unheld_lots_of(
     let Some((_, inventory)) = handles(ctx.w) else {
         return Vec::new();
     };
-    let mut out = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..MAX_LOT_PAGES {
-        let Ok(page) = ctx.scan_action_state(&inventory.lots, cursor.as_deref(), LOT_PAGE) else {
-            break;
-        };
-        for entry in page.entries() {
-            let lot = entry.value();
-            if out.len() < max
-                && lot.endpoint() == endpoint
-                && lot.commodity() == good
+    mush_inventory::lots_at(ctx, &inventory, endpoint)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|lot| {
+            lot.commodity() == good
                 && matches!(ctx.action_state(&inventory.lot_holds, &lot.id()), Ok(None))
-            {
-                out.push((lot.id(), lot.quantity(), lot.grade().get()));
-            }
-        }
-        if out.len() >= max {
-            break;
-        }
-        match page.next_after() {
-            Some(next) => cursor = Some(next.to_string()),
-            None => break,
-        }
-    }
-    out
+        })
+        .take(max)
+        .map(|lot| (lot.id(), lot.quantity(), lot.grade().get()))
+        .collect()
 }
 
 /// **A house order's supply** (doc 39 cut IN.10): `goods` and `lots` from `from` into contract
@@ -2882,10 +2883,7 @@ fn submit_as(ctx: &mut Ctx<'_>, who: ObjId, verb: IndustryVerb, params: Value, t
 /// An order whose records do not read waits for a fire that reads them (B-552): it is neither
 /// submitted, returned nor closed on a guess.
 pub(crate) fn tick(ctx: &mut Ctx<'_>) {
-    let mut open: Vec<WorksContract> = contracts(ctx.w)
-        .into_iter()
-        .filter(|c| c.closed.is_none())
-        .collect();
+    let mut open: Vec<WorksContract> = open_contracts(ctx.w).cloned().collect();
     if open.is_empty() {
         return;
     }
@@ -3701,7 +3699,8 @@ fn owed_rows(w: &World, actor: ObjId) -> OwedOffer {
     let mut plans = Map::new();
     let mut required = Map::new();
     let mut hold_parts = Map::new();
-    for c in contracts(w) {
+    // A closed order owes nothing.
+    for c in open_contracts(w) {
         if rows.len() >= MAX_OFFER_ROWS {
             break;
         }
@@ -3714,7 +3713,7 @@ fn owed_rows(w: &World, actor: ObjId) -> OwedOffer {
                 plans.insert(key.clone(), plan.0);
             }
             if owed.then == Then::Commissioned
-                && let Some(parts) = required_parts_for_contract(w, &c)
+                && let Some(parts) = required_parts_for_contract(w, c)
                 && let Ok(parts_val) = serde_json::to_value(parts)
             {
                 required.insert(key.clone(), parts_val);
@@ -4317,6 +4316,7 @@ mod tests {
                     12 => Ok(0),
                     _ => Err(ModuleActionStateReadError::Unavailable),
                 },
+                |_, _| None,
                 |after| {
                     pages += 1;
                     Ok(state.scan_family(&lots, after, 2)?)
