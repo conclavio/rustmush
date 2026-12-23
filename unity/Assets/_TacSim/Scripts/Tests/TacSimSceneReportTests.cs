@@ -53,5 +53,35 @@ namespace TacSim.Tests
             }
             Assert.AreEqual(roomsBelowAFloor, below);
         }
+
+        // B-567
+        [Test]
+        public void TheDriveFlameIsAConeThatFadesToBlackAtItsTip()
+        {
+            var space = _root.AddComponent<SpaceFlightController>();
+            space.BuildSpaceStage(null);
+            Transform plume = Part("FusionDrivePlume");
+            Mesh cone = plume.GetComponent<MeshFilter>().sharedMesh;
+
+            float Radius(Vector3 v) => new Vector2(v.x, v.z).magnitude;
+            Assert.IsTrue(cone.vertices.Zip(cone.uv, (v, uv) => (v, uv)).All(p =>
+                p.uv.y == 0f ? p.v.y == 0f && Radius(p.v) > 0.5f : p.uv.y == 1f && p.v.y == -2f && Radius(p.v) == 0f),
+                "wide at the nozzles, where v is 0, and a point at the tip, where v is 1");
+            for (int t = 0; t < cone.triangles.Length; t += 3)
+            {
+                Vector3 a = cone.vertices[cone.triangles[t]], b = cone.vertices[cone.triangles[t + 1]], c = cone.vertices[cone.triangles[t + 2]];
+                Vector3 face = Vector3.Cross(b - a, c - a), mid = (a + b) * 0.5f;
+                Assert.Greater(face.x * mid.x + face.z * mid.z, 0f, "each side faces outward, or the shader culls it");
+            }
+
+            Material mat = plume.GetComponent<MeshRenderer>().sharedMaterial;
+            Assert.AreEqual("Universal Render Pipeline/Unlit", mat.shader.name);
+            var fade = (Texture2D)mat.mainTexture;
+            Color32[] ramp = fade.GetPixels32();
+            Assert.AreEqual(TextureWrapMode.Clamp, fade.wrapMode, "a repeat would light the tip");
+            Assert.AreEqual(255, ramp[0].b);
+            Assert.AreEqual(0, ramp[ramp.Length - 1].r + ramp[ramp.Length - 1].g + ramp[ramp.Length - 1].b);
+            for (int i = 1; i < ramp.Length; i++) Assert.Less(ramp[i].b, ramp[i - 1].b);
+        }
     }
 }

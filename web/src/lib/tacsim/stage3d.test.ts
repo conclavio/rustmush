@@ -189,4 +189,18 @@ describe("faults of the scenes that players reported (docs/design/53a)", () => {
     expect([...new Set(tops)].sort((a, b) => a - b)).toEqual([5.95, 10.45, 10.5, 14]);
     stage.dispose();
   });
+
+  it("fades the drive flame to nothing at its tip (B-567)", () => {
+    const stage = makeStage();
+    stage.buildOrbitalTransitStage();
+    const { geometry, material } = stage.orbitalPlumeMesh;
+    expect(material.blending).toBe(THREE.AdditiveBlending);
+    const ramp = (material.map as THREE.DataTexture).image.data as Uint8Array;
+    expect([...ramp.slice(0, 3)]).toEqual([255, 255, 255]);
+    expect([...ramp.slice(-4, -1)]).toEqual([0, 0, 0]);
+    // The last row of the map lies at v = 1, and that is the tip.
+    const { position, uv } = geometry.attributes as Record<string, THREE.BufferAttribute>;
+    for (let i = 0; i < uv!.count; i++) expect(uv!.getY(i) === 1).toBe(position!.getY(i) > 0);
+    stage.dispose();
+  });
 });
