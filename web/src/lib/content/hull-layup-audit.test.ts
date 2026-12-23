@@ -204,7 +204,7 @@ describe("auditHullLayupPack & healHullLayupFleetPack", () => {
     expect(after.findings.map((f) => f.code)).toEqual(["DUPLICATE_INPUT_COMMODITY"]);
   });
 
-  it("mends the input lines that the server refuses and leaves an extra output line", () => {
+  it("mends a line of no units, and leaves a line with no good and an extra output line", () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.industry.hulls", version: 3 },
       entries: {
@@ -236,9 +236,12 @@ describe("auditHullLayupPack & healHullLayupFleetPack", () => {
     expect(codes.has("NON_POSITIVE_INPUT_UNITS")).toBe(true);
 
     const healed = healHullLayupFleetPack(doc, sampleUnits, sampleGoods);
-    expect(healed.totalFixes).toBe(2);
+    expect(healed.totalFixes).toBe(1);
+    const lines = (healed.doc as unknown as { entries: { dray: { def: { inputs: unknown[] } } } }).entries.dray.def.inputs;
+    expect(lines.slice(2)).toEqual([{ commodity: "wiring_harness", units: 1 }, { commodity: "", units: 5 }]);
     const after = auditHullLayupPack(healed.doc, sampleUnits, sampleGoods);
-    expect(after.findings.map((f) => f.code)).toEqual(["KIT_OUTPUT_ID_MISMATCH"]);
+    expect(after.findings.map((f) => f.code)).toEqual(["KIT_OUTPUT_ID_MISMATCH", "NON_POSITIVE_INPUT_UNITS"]);
+    expect(healHullLayupFleetPack(healed.doc, sampleUnits, sampleGoods).totalFixes).toBe(0);
   });
 
   it("flags and repairs non-numeric work_units without NaN corruption", () => {

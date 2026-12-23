@@ -2,12 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
-import {
-  applyBatchWithRegressionHeal,
-  evaluateBatchSafetyGuard,
-  previewBatchMacro,
-} from "./batch-rebalance";
-import { cloneAndHealDocumentWithNewSlug, cloneVariantFamilyBatch } from "./pack-cloner";
+import { evaluateBatchSafetyGuard, previewBatchMacro } from "./batch-rebalance";
+import { cloneVariantFamilyBatch, cloneWithFreshEntryIds } from "./pack-cloner";
+import { computeSemanticDiff } from "./semantic-diff";
 import { emptyCatalog, type CatalogData, type UnitCatalogEntry } from "./store";
 import {
   analyzeWorkspaceQualityDelta,
@@ -277,28 +274,47 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(detectWorkspacePackDomain({ kind: "mind_script", source: "" }, "minds/patrol.rhai")).toBe("unsupported");
   });
 
-  it("aggregates multi-pack blockers and heals all 4 broken packs to 100% Grade A idempotently", () => {
-    const files = makeMixedBrokenWorkspace();
+  it("aggregates multi-pack blockers, heals only what the server refuses, and names the first error of the others", () => {
+    const quest = (prerequisite: JsonValue): JsonValue => ({
+      kind: "quest",
+      def: { npc: "npc.a", title: "A", introduction: "B", completion: "C", destination: "ceres", prerequisite, checkpoints: [] },
+    });
+    const files = [
+      ...makeMixedBrokenWorkspace(),
+      {
+        id: "tacsim.quests.pair",
+        repoPath: "quests/pair.json",
+        currentDoc: {
+          manifest: { id: "tacsim.quests.pair", version: 1, kind: "campaign_seed", requires: [] },
+          entries: { "quest.one": quest("open"), "quest.two": quest({ completed: { quest: "quest.one" } }) },
+        } as JsonValue,
+      },
+    ];
     const before = analyzeWorkspaceQualityRollup(files, null);
-    expect(before.totalFiles).toBe(5);
-    expect(before.auditedFiles).toBe(4);
+    expect(before.totalFiles).toBe(6);
+    expect(before.auditedFiles).toBe(5);
     expect(before.unsupportedFiles).toBe(1);
-    expect(before.blockedFiles).toBe(4);
+    expect(before.blockedFiles).toBe(5);
     expect(before.passingFiles).toBe(0);
-    expect(before.healableFiles).toBe(4);
+    // The healers of the other packs wrote prose, stock figures and stock names, so Heal All leaves them alone.
+    expect(before.healableFiles).toBe(2);
     expect(before.readyForRelease).toBe(false);
     expect(before.markdownSummary).toContain("## Workspace Content Quality Rollup");
 
     const healed = healWorkspaceStagedPacks(files, null);
     expect(healed.healed).toBe(true);
-    expect(healed.healedFilesCount).toBe(4);
-    expect(healed.totalActions).toBeGreaterThan(10);
-    expect(healed.reportAfter.blockedFiles).toBe(0);
-    expect(healed.reportAfter.passingFiles).toBe(4);
-    expect(healed.reportAfter.totalErrors).toBe(0);
-    expect(healed.reportAfter.readyForRelease).toBe(true);
-    expect(healed.reportAfter.overallGrade).toBe("A");
-    expect(healed.reportAfter.overallScore).toBeGreaterThanOrEqual(90);
+    expect(healed.healedFiles.map((f) => f.id)).toEqual(["tacsim.quests.pair", "tacsim.relays.service"]);
+    expect(healed.totalActions).toBe(6);
+    const relay = files.find((f) => f.id === "tacsim.relays.service")!.currentDoc;
+    expect(computeSemanticDiff(relay, healed.healedFiles[1]!.nextDoc, Infinity).changes.map((c) => c.path)).toEqual([
+      "billing.tariff.priority_minor", "billing.tariff.sovereign_minor", "policy.burst_units",
+      "policy.short_message_bytes", "retail.priority_minor",
+    ]);
+    const questRow = healed.reportAfter.rows.find((r) => r.id === "tacsim.quests.pair")!;
+    expect(questRow.errorCount).toBeGreaterThan(0);
+    expect(questRow.nextAction).toBe("Quest 'A' has 0 checkpoints.");
+    expect(healed.reportAfter.worstFileId).toBe("tacsim.goods.table");
+    expect(`${healed.summary}\n${healed.reportAfter.markdownSummary}`).not.toMatch(/Grade|[Rr]eady|Blocked/);
 
     // Strictly idempotent on second run across all staged packs
     const updatedMap = new Map(healed.healedFiles.map((f) => [f.id, f.nextDoc]));
@@ -309,6 +325,19 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const second = healWorkspaceStagedPacks(nextFiles, null);
     expect(second.healed).toBe(false);
     expect(second.totalActions).toBe(0);
+  });
+
+  it("names the first error of a corridor pack", () => {
+    const lane = JSON.parse(
+      readFileSync(resolve(process.cwd(), "../crates/tacsim/content/lane/ceres_phobos.json"), "utf8"),
+    );
+    const row = (doc: JsonValue) =>
+      analyzeWorkspaceQualityRollup([{ id: "tacsim.lane", repoPath: "lane/ceres_phobos.json", currentDoc: doc }], null)
+        .rows[0]!;
+    expect(row(lane)).toMatchObject({ domain: "corridor", errorCount: 0 });
+    lane.entries.ceres_aitken.def.to = "nowhere";
+    expect(row(lane).errorCount).toBeGreaterThan(0);
+    expect(row(lane).nextAction).toBe('Route "ceres_aitken" destination "nowhere" does not match any location or port.');
   });
 
   it("changes no reference to an entry that another staged pack or the server holds", () => {
@@ -328,18 +357,8 @@ describe("workspace-quality-rollup (Engine #100)", () => {
         ...gun,
         manifest: { ...gun.manifest, requires: [{ id: "tacsim.pack.he_120", version: 1 }] },
       };
-      const { healedFiles } = healWorkspaceStagedPacks(staged, cat);
-      expect(healedFiles.map((f) => [f.id, f.nextDoc])).toEqual([["gun", pinned]]);
+      expect(healWorkspaceStagedPacks(staged, cat).healed).toBe(false);
       const next = staged.map((f) => (f.id === "gun" ? { ...f, currentDoc: pinned } : f));
-      // A fit with a fault of its own gets that fault mended, and keeps its mount and its hull.
-      const fit = staged[1]!;
-      const faulty = JSON.parse(JSON.stringify(fit.currentDoc));
-      delete faulty.entries["tacsim.space_fit.gunboat"].def.mounts[0].mode;
-      expect(
-        healWorkspaceStagedPacks(next.map((f) => (f.id === "fit" ? { ...f, currentDoc: faulty } : f)), cat)
-          .healedFiles.map((f) => [f.id, f.nextDoc]),
-      ).toEqual([["fit", fit.currentDoc]]);
-      expect(healWorkspaceStagedPacks(next, cat).healed).toBe(false);
       const delta = analyzeWorkspaceQualityDelta(
         next.map((f) => ({ ...f, baselineDoc: f.currentDoc })),
         cat,
@@ -353,8 +372,10 @@ describe("workspace-quality-rollup (Engine #100)", () => {
 
     // While a server pack is unread, nobody can say that a reference leads nowhere.
     const notRead = { ...catalog, server_packs: { docs: [], unread: true } };
-    expect(healWorkspaceStagedPacks(gunAndFit, notRead).healed).toBe(false);
-    expect(healWorkspaceStagedPacks(gunAndFit, catalog).healedFiles.map((f) => f.id)).toEqual(["fit", "gun"]);
+    const faulted = (cat: CatalogData) =>
+      analyzeWorkspaceQualityRollup(gunAndFit, cat).rows.filter((r) => !r.readyForRelease).map((r) => r.id).sort();
+    expect(faulted(notRead)).toEqual([]);
+    expect(faulted(catalog)).toEqual(["fit", "gun"]);
   });
 
   it("finds the unit of a hull recipe among the staged packs", () => {
@@ -381,13 +402,13 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const file = (work: number) => ({ id: "hulls", repoPath: "industry/hulls-v2.json", currentDoc: hulls(work) });
     const units = [{ unit_id: "tacsim.unit.space_station", class: "station", is_ship: true } as UnitCatalogEntry];
     const catalog = { ...emptyCatalog(), units };
-    const row = (files: WorkspaceQualityFileInput[], cat: CatalogData | null, beside: JsonValue[] = []) =>
+    const row = (files: WorkspaceQualityFileInput[], cat: CatalogData | null, beside: WorkspaceQualityFileInput[] = []) =>
       analyzeWorkspaceQualityRollup(files, cat, beside).rows.find((r) => r.id === "hulls")!;
     const clean = { errorCount: 0, warningCount: 0, nextAction: "No fault found in the hull recipes" };
 
     expect(row([file(288)], catalog).nextAction).toContain("neither on the server nor staged: gunboat");
     expect(row([file(288), unit], catalog)).toMatchObject(clean);
-    expect(row([file(288)], catalog, [unit.currentDoc])).toMatchObject(clean);
+    expect(row([file(288)], catalog, [unit])).toMatchObject(clean);
     // Before the server's list is here, nobody can say that a hull has no unit.
     const cutter = JSON.parse(JSON.stringify(unit.currentDoc).replaceAll("gunboat", "cutter")) as JsonValue;
     expect(row([file(288), { ...unit, currentDoc: cutter }], null).nextAction).toBe(clean.nextAction);
@@ -422,31 +443,25 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const defOf = (doc: JsonValue) => Object.values((doc as unknown as Defs).entries)[0]!.def;
 
     const fit = files.find((f) => f.id === "fit")!;
-    const clone = cloneAndHealDocumentWithNewSlug(
+    const clone = cloneWithFreshEntryIds(
       fit.currentDoc, "tacsim.pack.gunboat_fit", fit.repoPath, "patrol_fit", "", catalog, files,
     );
     const family = cloneVariantFamilyBatch(
       fit.currentDoc, "tacsim.pack.gunboat_fit", fit.repoPath, [{ slug: "patrol_fit" }, { slug: "raider_fit" }], catalog, files,
     );
-    expect(clone.beforeVerification.qualityErrorCount).toBe(0);
-    expect(clone.domainHealActions).toBe(0);
+    expect(clone.verification.qualityErrorCount).toBe(0);
     expect(family.readyCount).toBe(2);
     const variants = family.combinedWizardResult!;
     for (const made of [clone.result.primary, variants.primary, ...variants.companions]) {
       expect(defOf(made.doc)).toMatchObject({ unit: "tacsim.unit.gunboat", mounts: defOf(fit.currentDoc).mounts });
     }
 
-    // The gun lacks the pin of its ammunition's pack: the heal adds it and changes no shell.
+    // The guard judges the gun as the audit of the whole workspace does.
     const { affectedFiles } = previewBatchMacro(files, { kind: "scale_weapon_cycle_heat", deltaPct: 10, filterText: "" });
     expect(affectedFiles.map((f) => f.id)).toEqual(["gun"]);
     const guard = evaluateBatchSafetyGuard(files, affectedFiles, catalog);
     const row = analyzeWorkspaceQualityRollup(files, catalog).rows.find((r) => r.id === "gun")!;
     expect(guard.rows[0]).toMatchObject({ errorsBefore: row.errorCount, scoreBefore: row.readinessScore });
-    const macroDoc = affectedFiles[0]!.nextDoc as { manifest: Record<string, JsonValue> };
-    expect(applyBatchWithRegressionHeal(files, affectedFiles, catalog).finalUpdates[0]!.nextDoc).toEqual({
-      ...macroDoc,
-      manifest: { ...macroDoc.manifest, requires: [{ id: "tacsim.pack.he_120", version: 1 }] },
-    });
   });
 
   it("judges the arsenal of a workspace by its staged units", () => {
@@ -524,7 +539,7 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(rep.unsupportedFiles).toBe(0);
   });
 
-  it("classifies, audits, and heals cast packs and relay networks across all 30 workspace domains", () => {
+  it("classifies and audits cast packs and relay networks across all 30 workspace domains", () => {
     const root = resolve(process.cwd(), "../crates/tacsim/content");
     const castAndRelay: Array<[string, string, string]> = [
       ["tacsim.cast.aitken_highport", "cast/aitken_highport.json", "cast"],
@@ -542,21 +557,10 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(before.auditedFiles).toBe(5);
     expect(before.unsupportedFiles).toBe(0);
 
-    const heal = healWorkspaceStagedPacks(inputs, null);
-    expect(heal.healed).toBe(true);
-    expect(heal.reportAfter.readyForRelease).toBe(true);
-    expect(heal.reportAfter.overallGrade).toBe("A");
-    expect(heal.reportAfter.totalErrors).toBe(0);
-
-    const updatedById = new Map(heal.healedFiles.map((f) => [f.id, f.nextDoc]));
-    const nextInputs = inputs.map((f) => ({
-      ...f,
-      currentDoc: updatedById.get(f.id) ?? f.currentDoc,
-    }));
-    expect(healWorkspaceStagedPacks(nextInputs, null).healed).toBe(false);
+    expect(before.totalErrors).toBe(0);
   });
 
-  it("detects baseline-vs-staged quality regressions and resolves them via 1-click unified release pipeline", () => {
+  it("detects baseline-vs-staged quality regressions, which the release pipeline reports and does not heal", () => {
     const cleanDrill: JsonValue = {
       version: 1,
       id: "tacsim.tool.drill_core_mk1",
@@ -612,12 +616,12 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const pipe = runWorkspaceReleasePipeline(staged, null, []);
     expect(pipe.changed).toBe(true);
     expect(pipe.prunedIds).toEqual(["tacsim.tool.unchanged"]);
-    expect(pipe.healedFileIds).toEqual(["tacsim.tool.drill_core_mk1"]);
+    expect(pipe.files.map((f) => f.currentDoc)).toEqual([regressedDrill]);
+    expect(pipe.updatedDocs).toEqual([]);
     expect(pipe.regressionsBefore).toBe(1);
-    expect(pipe.regressionsAfter).toBe(0);
-    expect(pipe.readyForPr).toBe(true);
-    expect(pipe.composedPrBody).toContain("### Content Studio Quality Gate (30 Domains)");
-    expect(buildPrQualitySectionMarkdown(pipe.rollupAfter, pipe.deltaAfter)).toContain("Quality Delta vs. Baseline:");
+    expect(pipe.regressionsAfter).toBe(1);
+    expect(pipe.composedPrBody).toContain("### Content Studio advice (30 domains)");
+    expect(buildPrQualitySectionMarkdown(pipe.rollupAfter, pipe.deltaAfter)).toContain("Change since the baseline:");
     expect(runWorkspaceReleasePipeline(pipe.files, null, []).changed).toBe(false);
   });
 
@@ -807,7 +811,7 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(healed.reportAfter.totalErrors).toBe(0);
 
     // A clone or a batch hands over one file and names the rest: the doctrine among them counts too.
-    const beside = healWorkspaceStagedPacks([castFile], null, [staged[1]!.currentDoc]);
+    const beside = healWorkspaceStagedPacks([castFile], null, [staged[1]!]);
     expect(beside.healedFiles.map((f) => [f.id, f.actionsCount])).toEqual([["cast", 1]]);
     expect(beside.reportAfter.totalErrors).toBe(0);
   });

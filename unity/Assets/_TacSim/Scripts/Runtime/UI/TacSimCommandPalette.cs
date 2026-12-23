@@ -96,7 +96,6 @@ namespace TacSim.UI
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
-        public bool IsSearchFocused => IsOpen && _searchInput != null && _searchInput.isFocused;
         public int FilteredMatchCount => _filteredIndices.Count;
         public int ServerCommandCount => _serverCommands.Count;
         public int SelectedIndex => _selectedCursor;
@@ -1903,7 +1902,7 @@ namespace TacSim.UI
         {
             var go = CreatePanel(parent, "PaletteSearchInput", aMin, aMax, oMin, oMax, new Color(0.08f, 0.14f, 0.22f, 0.96f));
             TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.08f, 0.14f, 0.22f, 0.96f));
-            var input = go.AddComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             var ph = CreateText(go.transform, placeholder, 13, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.55f, 0.68f, 0.78f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
             var val = CreateText(go.transform, string.Empty, 14, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);

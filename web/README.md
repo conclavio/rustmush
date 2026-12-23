@@ -136,7 +136,7 @@ src/
 │   ├── widgets/              # Gauge, TrackBoxes, KeyValue, Table — ruleset-blind (I6, probed)
 │   ├── ChannelView.svelte    # one channel's backlog/live view + alias input
 │   ├── WhoRail.svelte        # who table, idle ticking, refresh
-│   ├── MailPanel.svelte      # the mail screen: folders + entries; open = `@mail <n>`
+│   ├── MailPanel.svelte      # the mail screen: folders + entries; open = `@mail id:<id>`
 │   ├── ComposeModal.svelte   # one-shot `@mail/quick`
 │   ├── SheetPanel.svelte     # the sheet screen: schema-driven character sheet (M6b — see below)
 │   ├── RollsPanel.svelte     # the rolls screen: wod.roll readout (M6b)
@@ -190,7 +190,7 @@ That verb list (`RUN_ALLOWLIST`) is one of two hand-kept copies — the TUI's
 `tui/screen.rs` is the other — and both are pinned to the committed fixture
 `src/lib/run-allowlist.json`, by a vitest here and a Rust test there, so a
 verb added to one and not the other fails a build instead of drifting in
-silence. The look-back took two entries off it: `@mail <n>` marks the
+silence. The look-back took two entries off it: `@mail` marks the
 message read and `+orders` writes work orders, and neither belonged on a
 list whose whole promise is that a bare key mutates nothing. Eleven verbs are
 actually bound: `look`, `inventory`, `+roll/last` and `+contacts`, plus the
@@ -774,10 +774,10 @@ Design notes / deliberate simplifications:
   advances on live delivery (there is no read-marking command), so the tab
   badge tracks the seq last seen while the tab was active, seeded from the
   keyframe cursor.
-- **Reading mail is a Line command** (`@mail <n>` — reading mutates), so the
+- **Reading mail is a Line command** (`@mail id:<id>` — reading mutates), so the
   body renders in scrollback classic-style and the panel re-requests its
-  list; folder switches send `@mail/folder <name>` first because `<n>`
-  ordinals resolve against the server-side current folder. The compose
+  list. The id names one message in any folder, so opening the panel sends no
+  line; only a folder that the player picks sends `@mail/folder <name>`. The compose
   button is one-shot `@mail/quick`; the multi-line compose wizard remains a
   terminal flow.
 - **Channel tab input** wraps lines in the member's alias verb

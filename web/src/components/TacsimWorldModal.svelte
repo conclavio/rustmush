@@ -253,7 +253,16 @@
 
   function acceptOpWork(offer: OperationWorkOffer): void {
     const cmd = buildOperationAcceptCommand(offer, app.tacsim.trade.hullId);
-    if (cmd) onCmd(cmd);
+    if (!cmd) return;
+    // A haul or an escort: the first press shows the server's preview, the second takes the job.
+    if (offer.kind !== "bid" && twice.press(`${cmd} go`, `pays ${offer.pay}`)) onCmd(`${cmd} go`);
+    else onCmd(cmd);
+  }
+
+  function opWorkLabel(offer: OperationWorkOffer): string {
+    if (offer.kind === "bid") return "Sell All";
+    const cmd = buildOperationAcceptCommand(offer, app.tacsim.trade.hullId);
+    return cmd && twice.armed(`${cmd} go`, `pays ${offer.pay}`) ? "Confirm Accept" : "Accept";
   }
 
   function requestArchivePage(page: number): void {
@@ -622,7 +631,7 @@
                         class="wm-btn-accent"
                         onclick={() => acceptOpWork(offer)}
                       >
-                        {offer.kind === "bid" ? "Sell All" : "Accept"}
+                        {opWorkLabel(offer)}
                       </button>
                     </div>
                   {/each}

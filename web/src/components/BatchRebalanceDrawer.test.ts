@@ -105,7 +105,7 @@ describe("WorkspacePrDrawer Batch Rebalance Macros", () => {
     expect(updatedGoods[0]!.reference_major).toBe(115);
   });
 
-  it("renders Safety Guard blocked warning on aggressive ore price surge and applies auto-healed batch in one click", async () => {
+  it("renders Safety Guard blocked warning on aggressive ore price surge", async () => {
     const cleanGoods: JsonValue = {
       version: 10,
       measures: [
@@ -134,7 +134,6 @@ describe("WorkspacePrDrawer Batch Rebalance Macros", () => {
       },
     ];
 
-    let applied: Array<{ id: string; nextDoc: JsonValue }> = [];
     render(WorkspacePrDrawer, {
       props: {
         stagedFiles: staged,
@@ -142,9 +141,7 @@ describe("WorkspacePrDrawer Batch Rebalance Macros", () => {
         onSelectFile: () => {},
         onRevertFile: () => {},
         onToggleHistorical: () => {},
-        onApplyBatchEdits: (updates) => {
-          applied = updates;
-        },
+        onApplyBatchEdits: () => {},
       },
     });
 
@@ -156,13 +153,5 @@ describe("WorkspacePrDrawer Batch Rebalance Macros", () => {
 
     const banner = screen.getByTestId("batch-safety-guard-banner");
     expect(banner.textContent).toContain("Safety Guard [blocked]");
-    const healBtn = screen.getByTestId("batch-apply-heal-btn");
-    await fireEvent.click(healBtn);
-
-    expect(applied.length).toBe(1);
-    const updatedGoods = (applied[0]!.nextDoc as { goods: Array<{ id: string; reference_major: number }> }).goods;
-    const ore = updatedGoods.find((g) => g.id === "metal_ore")!;
-    const refined = updatedGoods.find((g) => g.id === "metals")!;
-    expect(refined.reference_major).toBeGreaterThan(ore.reference_major);
   });
 });

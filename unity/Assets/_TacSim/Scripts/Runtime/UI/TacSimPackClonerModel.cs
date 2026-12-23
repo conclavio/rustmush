@@ -86,7 +86,7 @@ namespace TacSim.UI
             {
                 if (!string.IsNullOrEmpty(originalId) && !string.Equals(originalId, newId, StringComparison.Ordinal))
                 {
-                    cloned = ReplaceStringPrefixDeep(cloned, originalId, newId);
+                    cloned = RenameEntries(cloned, new Dictionary<string, string>(StringComparer.Ordinal), originalId, newId);
                     remappedNotes.Add($"{originalId} -> {newId}");
                 }
                 if (!string.IsNullOrEmpty(label) && cloned.IsObject && cloned["entries"].IsObject)
@@ -129,7 +129,7 @@ namespace TacSim.UI
                 }
                 if (!string.IsNullOrEmpty(oldRegionKey) && !string.Equals(oldRegionKey, newId, StringComparison.Ordinal))
                 {
-                    cloned = ReplaceStringPrefixDeep(cloned, oldRegionKey, newId);
+                    cloned = RenameEntries(cloned, OneRename(oldRegionKey, newId));
                     remappedNotes.Add($"{oldRegionKey} -> {newId}");
                     string oldStem = oldRegionKey.Substring("region.".Length);
                     string oldLocKey = "locality." + oldStem;
@@ -139,7 +139,7 @@ namespace TacSim.UI
                         cloned["entries"].ContainsKey(oldLocKey) &&
                         !string.Equals(oldLocKey, newLocKey, StringComparison.Ordinal))
                     {
-                        cloned = ReplaceStringPrefixDeep(cloned, oldLocKey, newLocKey);
+                        cloned = RenameEntries(cloned, OneRename(oldLocKey, newLocKey));
                         remappedNotes.Add($"{oldLocKey} -> {newLocKey}");
                     }
                 }
@@ -201,10 +201,9 @@ namespace TacSim.UI
                             !string.Equals(kv.Key, slug, StringComparison.Ordinal))
                         {
                             string oldKey = kv.Key;
-                            var nextEntry = ReplaceStringPrefixDeep(
+                            var nextEntry = RenameEntries(
                                 kv.Value,
-                                "tacsim.hull_kit." + oldKey,
-                                "tacsim.hull_kit." + slug);
+                                OneRename("tacsim.hull_kit." + oldKey, "tacsim.hull_kit." + slug));
                             var nextEntries = JsonNode.NewObject();
                             nextEntries[slug] = nextEntry;
                             cloned["entries"] = nextEntries;
@@ -250,7 +249,10 @@ namespace TacSim.UI
                     }
                     if (allMatch)
                     {
-                        cloned = ReplaceStringPrefixDeep(cloned, oldNpcPrefix, newNpcPrefix);
+                        var npcRenames = new Dictionary<string, string>(StringComparer.Ordinal);
+                        for (int i = 0; i < npcKeys.Count; i++)
+                            npcRenames[npcKeys[i]] = newNpcPrefix + npcKeys[i].Substring(oldNpcPrefix.Length);
+                        cloned = RenameEntries(cloned, npcRenames);
                         remappedNotes.Add($"{oldNpcPrefix}* -> {newNpcPrefix}*");
                     }
                 }
@@ -366,7 +368,7 @@ namespace TacSim.UI
             JsonNode nextDoc = cloned;
             if (!string.Equals(oldKey, nextKey, StringComparison.Ordinal))
             {
-                nextDoc = ReplaceStringPrefixDeep(cloned, oldKey, nextKey);
+                nextDoc = RenameEntries(cloned, OneRename(oldKey, nextKey));
                 remappedNote = $"{oldKey} -> {nextKey}";
             }
             if (!string.IsNullOrEmpty(label) && nextDoc["entries"][nextKey].IsObject && nextDoc["entries"][nextKey]["def"].IsObject)
@@ -380,35 +382,83 @@ namespace TacSim.UI
             return nextDoc;
         }
 
-        private static JsonNode ReplaceStringPrefixDeep(JsonNode node, string oldPrefix, string newPrefix)
+        /// <summary>Fields that name another entry of the same pack by an id without a dot (the lane and sky packs).</summary>
+        private static readonly HashSet<string> EntryReferenceFields = new HashSet<string>(StringComparer.Ordinal)
         {
-            if (node == null || string.IsNullOrEmpty(oldPrefix) || string.Equals(oldPrefix, newPrefix, StringComparison.Ordinal))
-                return node;
+            "anchor_body", "body", "from", "home", "location", "parent", "places", "to",
+        };
 
+        private static Dictionary<string, string> OneRename(string oldKey, string newKey) =>
+            new Dictionary<string, string>(StringComparer.Ordinal) { { oldKey, newKey } };
+
+        /// <summary>
+        /// Rename entry keys and the references to them. A reference is a whole value: a dotted entry id,
+        /// a plain id in a field that is known to hold one, or the pack's own id, alone or before an entry id.
+        /// Prose and the ids of other packs stay as they are.
+        /// </summary>
+        private static JsonNode RenameEntries(
+            JsonNode node,
+            Dictionary<string, string> renames,
+            string oldPackId = "",
+            string newPackId = "",
+            string field = "")
+        {
+            if (node == null) return node;
             if (node.Kind == JsonKind.String)
             {
-                string s = node.AsString(string.Empty);
-                return s.Contains(oldPrefix) ? JsonNode.FromString(s.Replace(oldPrefix, newPrefix)) : node;
+                string value = node.AsString(string.Empty);
+                string next = RenameValue(value, renames, oldPackId, newPackId, field);
+                return string.Equals(next, value, StringComparison.Ordinal) ? node : JsonNode.FromString(next);
             }
             if (node.IsArray)
             {
                 var outArr = JsonNode.NewArray();
                 var arr = node.AsArray();
                 for (int i = 0; i < arr.Count; i++)
-                    outArr.Add(ReplaceStringPrefixDeep(arr[i], oldPrefix, newPrefix));
+                    outArr.Add(RenameEntries(arr[i], renames, oldPackId, newPackId, field));
                 return outArr;
             }
-            if (node.IsObject)
+            if (!node.IsObject) return node;
+            var outObj = JsonNode.NewObject();
+            foreach (var kv in node.AsObject())
             {
-                var outObj = JsonNode.NewObject();
-                foreach (var kv in node.AsObject())
+                string key = field == "entries" && renames.TryGetValue(kv.Key, out string nextKey) ? nextKey : kv.Key;
+                if (field == "routes" && kv.Value.IsArray)
                 {
-                    string nk = kv.Key.Contains(oldPrefix) ? kv.Key.Replace(oldPrefix, newPrefix) : kv.Key;
-                    outObj[nk] = ReplaceStringPrefixDeep(kv.Value, oldPrefix, newPrefix);
+                    // A port keeps its routes by destination, so the field name is one level up.
+                    var ids = JsonNode.NewArray();
+                    var arr = kv.Value.AsArray();
+                    for (int i = 0; i < arr.Count; i++)
+                        ids.Add(arr[i].Kind == JsonKind.String && renames.TryGetValue(arr[i].AsString(string.Empty), out string nextId)
+                            ? JsonNode.FromString(nextId)
+                            : arr[i]);
+                    outObj[key] = ids;
                 }
-                return outObj;
+                else
+                {
+                    outObj[key] = RenameEntries(kv.Value, renames, oldPackId, newPackId, kv.Key);
+                }
             }
-            return node;
+            return outObj;
+        }
+
+        private static string RenameValue(
+            string value,
+            Dictionary<string, string> renames,
+            string oldPackId,
+            string newPackId,
+            string field)
+        {
+            if (renames.TryGetValue(value, out string next) && (value.Contains(".") || EntryReferenceFields.Contains(field)))
+                return next;
+            if (string.IsNullOrEmpty(oldPackId) || !value.StartsWith(oldPackId, StringComparison.Ordinal)) return value;
+            for (int i = 0; i < value.Length; i++)
+                if (char.IsWhiteSpace(value[i])) return value;
+            string rest = value.Substring(oldPackId.Length);
+            if (rest.Length == 0) return newPackId;
+            if (rest[0] != '.' && rest[0] != '/') return value;
+            string entryId = rest.Substring(1);
+            return newPackId + rest[0] + (renames.TryGetValue(entryId, out string nextEntry) ? nextEntry : entryId);
         }
 
         private static ContentStudioTab InferTabForPath(string repoPath)
@@ -485,9 +535,6 @@ namespace TacSim.UI
             return "tacsim.pack." + slug;
         }
 
-        private static readonly string[] ScrubDefFields =
-            { "area", "body", "location", "region", "station", "venue" };
-
         private static readonly string[] CollisionRemapPrefixes =
         {
             "tacsim.ammunition.",
@@ -512,15 +559,6 @@ namespace TacSim.UI
             "item.",
             "npc.",
         };
-
-        private static string GradeForCloneScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
 
         private static string ExtractOldSlug(string originalId, string originalRepoPath)
         {
@@ -567,14 +605,6 @@ namespace TacSim.UI
                 }
             }
             return key.StartsWith(newSlug + "_", StringComparison.Ordinal) ? key : newSlug + "_" + key;
-        }
-
-        private static List<JsonNode> DocsOf(IReadOnlyList<StagedContentFile> stagedFiles)
-        {
-            var docs = new List<JsonNode>();
-            for (int i = 0; stagedFiles != null && i < stagedFiles.Count; i++)
-                if (stagedFiles[i] != null) docs.Add(stagedFiles[i].CurrentDoc);
-            return docs;
         }
 
         public static StudioCloneVerificationReport VerifyClonedPack(
@@ -644,18 +674,6 @@ namespace TacSim.UI
 
             if (oldSlug.Length >= 3 && !string.Equals(oldSlug, newSlug, StringComparison.Ordinal))
             {
-                if (clonedDoc != null && clonedDoc.IsObject && clonedDoc["manifest"].IsObject && clonedDoc["manifest"]["requires"].IsArray)
-                {
-                    var reqs = new List<string>();
-                    var arr = clonedDoc["manifest"]["requires"].AsArray();
-                    for (int i = 0; i < arr.Count; i++)
-                    {
-                        if (arr[i].Kind == JsonKind.String) reqs.Add(arr[i].AsString(string.Empty));
-                    }
-                    reqs.Sort(StringComparer.Ordinal);
-                    for (int i = 0; i < reqs.Count; i++)
-                        if (reqs[i].Contains(oldSlug)) rep.LeakedSlugPaths.Add("requires:" + reqs[i]);
-                }
                 if (clonedEntries != null)
                 {
                     var keys = new List<string>(clonedEntries.Keys);
@@ -665,15 +683,6 @@ namespace TacSim.UI
                         string k = keys[i];
                         if (k != "neighborhood" && k.Contains(oldSlug))
                             rep.LeakedSlugPaths.Add("entry:" + k);
-                        var raw = clonedEntries[k];
-                        if (raw == null || !raw.IsObject || !raw["def"].IsObject) continue;
-                        var def = raw["def"];
-                        for (int fi = 0; fi < ScrubDefFields.Length; fi++)
-                        {
-                            string fld = ScrubDefFields[fi];
-                            if (def.ContainsKey(fld) && def[fld].Kind == JsonKind.String && def[fld].AsString(string.Empty).Contains(oldSlug))
-                                rep.LeakedSlugPaths.Add($"def:{k}.{fld}");
-                        }
                     }
                 }
             }
@@ -689,15 +698,13 @@ namespace TacSim.UI
                     },
                 },
                 catalog,
-                DocsOf(stagedFiles));
+                stagedFiles);
             var row = rollup.Rows.Count > 0 ? rollup.Rows[0] : null;
             rep.Rollup = rollup;
             rep.Domain = row != null ? row.Domain : "unsupported";
             rep.QualityScore = rollup.OverallScore;
-            rep.QualityGrade = rollup.OverallGrade;
             rep.QualityErrorCount = rollup.TotalErrors;
             rep.QualityWarningCount = rollup.TotalWarnings;
-            rep.QualityAutoFixableCount = rollup.TotalAutoFixable;
 
             if (packIdCollision)
             {
@@ -706,7 +713,6 @@ namespace TacSim.UI
                     Severity = "error",
                     Code = "CLONE_PACK_ID_COLLISION",
                     Target = targetId,
-                    AutoFixable = false,
                     Message = $"Target pack '{targetId}' ({targetRepoPath}) already exists in catalog or workspace.",
                 });
             }
@@ -718,7 +724,6 @@ namespace TacSim.UI
                     Severity = "error",
                     Code = "CLONE_ENTRY_ID_COLLISION",
                     Target = cid,
-                    AutoFixable = true,
                     Message = $"Cloned entry '{cid}' collides with source pack '{originalId}'.",
                 });
             }
@@ -730,7 +735,6 @@ namespace TacSim.UI
                     Severity = "warning",
                     Code = "CLONE_OLD_SLUG_LEAK",
                     Target = lp,
-                    AutoFixable = true,
                     Message = $"Cloned pack still references source slug '{oldSlug}' at {lp}.",
                 });
             }
@@ -741,7 +745,6 @@ namespace TacSim.UI
                     Severity = "error",
                     Code = "CLONE_QUALITY_ERROR",
                     Target = targetId,
-                    AutoFixable = rep.QualityAutoFixableCount > 0,
                     Message = (row != null && !string.IsNullOrEmpty(row.NextAction))
                         ? row.NextAction
                         : $"Cloned {rep.Domain} pack has {rep.QualityErrorCount} quality error(s).",
@@ -754,7 +757,6 @@ namespace TacSim.UI
                     Severity = "warning",
                     Code = "CLONE_QUALITY_WARNING",
                     Target = targetId,
-                    AutoFixable = rep.QualityAutoFixableCount > 0,
                     Message = (row != null && !string.IsNullOrEmpty(row.NextAction))
                         ? row.NextAction
                         : $"Cloned {rep.Domain} pack has {rep.QualityWarningCount} quality warning(s).",
@@ -770,15 +772,13 @@ namespace TacSim.UI
                 return string.CompareOrdinal(a.Target, b.Target);
             });
 
-            int errs = 0, warns = 0, autoFix = 0;
+            int errs = 0, warns = 0;
             for (int i = 0; i < rep.Findings.Count; i++)
             {
                 if (rep.Findings[i].Severity == "error") errs++; else warns++;
-                if (rep.Findings[i].AutoFixable) autoFix++;
             }
             rep.ErrorCount = errs;
             rep.WarningCount = warns;
-            rep.AutoFixableCount = autoFix;
 
             int rawIntegrity = rep.QualityScore
                 - (packIdCollision ? 40 : 0)
@@ -786,13 +786,16 @@ namespace TacSim.UI
                 - Math.Min(20, rep.LeakedSlugPaths.Count * 5);
             int clamped = Math.Max(0, Math.Min(100, rawIntegrity));
             rep.IntegrityScore = errs > 0 ? Math.Min(clamped, 74) : clamped;
-            rep.Grade = GradeForCloneScore(rep.IntegrityScore);
-            rep.ReadyToStage = errs == 0;
-            rep.Summary = $"Clone Grade {rep.Grade} {rep.IntegrityScore}% ({rep.Domain} · {errs} err · {warns} warn · {rep.LeakedSlugPaths.Count} slug leak(s) · {rep.CollidingEntryIds.Count} collision(s))";
+            rep.ReadyToStage = !packIdCollision && rep.CollidingEntryIds.Count == 0;
+            rep.Summary = $"Clone: advice score {rep.IntegrityScore}% ({rep.Domain} · {errs} err · {warns} warn · {rep.LeakedSlugPaths.Count} slug leak(s) · {rep.CollidingEntryIds.Count} collision(s))";
             return rep;
         }
 
-        public static StudioVerifiedCloneResult CloneAndHealDocumentWithNewSlug(
+        /// <summary>
+        /// Clone a document under a new slug, and give every entry that would share its id with the
+        /// source a fresh one. Nothing else in the clone changes.
+        /// </summary>
+        public static StudioVerifiedCloneResult CloneWithFreshEntryIds(
             JsonNode sourceDoc,
             string originalId,
             string originalRepoPath,
@@ -801,116 +804,29 @@ namespace TacSim.UI
             ContentStudioCatalog catalog = null,
             IReadOnlyList<StagedContentFile> stagedFiles = null)
         {
-            var baseClone = CloneDocumentWithNewSlug(sourceDoc, originalId, originalRepoPath, rawNewSlug, rawNewLabel);
-            var beforeVer = VerifyClonedPack(sourceDoc, originalId, originalRepoPath, baseClone, catalog, stagedFiles);
+            var clone = CloneDocumentWithNewSlug(sourceDoc, originalId, originalRepoPath, rawNewSlug, rawNewLabel);
+            var draft = VerifyClonedPack(sourceDoc, originalId, originalRepoPath, clone, catalog, stagedFiles);
 
-            string oldSlug = beforeVer.OldSlug;
-            string newSlug = beforeVer.NewSlug;
-            var workingDoc = baseClone.Primary.Doc != null ? baseClone.Primary.Doc.Clone() : JsonNode.NewObject();
-            int scrubbedSlugLeaks = 0;
-            int remappedCollisions = 0;
-
-            if (oldSlug.Length >= 3 && !string.Equals(oldSlug, newSlug, StringComparison.Ordinal) &&
-                workingDoc.IsObject && workingDoc["entries"].IsObject)
+            var doc = clone.Primary.Doc;
+            var taken = new HashSet<string>(StringComparer.Ordinal);
+            if (doc != null && doc.IsObject && doc["entries"].IsObject) taken.UnionWith(doc["entries"].AsObject().Keys);
+            var renames = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 0; i < draft.CollidingEntryIds.Count; i++)
             {
-                var leakKeys = new List<string>();
-                foreach (var kv in workingDoc["entries"].AsObject())
-                    if (kv.Key != "neighborhood" && kv.Key.Contains(oldSlug)) leakKeys.Add(kv.Key);
-                leakKeys.Sort(StringComparer.Ordinal);
-                for (int i = 0; i < leakKeys.Count; i++)
-                {
-                    string oldKey = leakKeys[i];
-                    if (!workingDoc["entries"].ContainsKey(oldKey)) continue;
-                    string nextKey = oldKey.Replace(oldSlug, newSlug);
-                    if (!string.Equals(nextKey, oldKey, StringComparison.Ordinal) && !workingDoc["entries"].ContainsKey(nextKey))
-                    {
-                        workingDoc = ReplaceStringPrefixDeep(workingDoc, oldKey, nextKey);
-                        scrubbedSlugLeaks++;
-                    }
-                }
-                if (workingDoc.IsObject && workingDoc["entries"].IsObject)
-                {
-                    var keys = new List<string>(workingDoc["entries"].AsObject().Keys);
-                    keys.Sort(StringComparer.Ordinal);
-                    for (int i = 0; i < keys.Count; i++)
-                    {
-                        var raw = workingDoc["entries"][keys[i]];
-                        if (raw == null || !raw.IsObject || !raw["def"].IsObject) continue;
-                        var def = raw["def"];
-                        for (int fi = 0; fi < ScrubDefFields.Length; fi++)
-                        {
-                            string fld = ScrubDefFields[fi];
-                            if (def.ContainsKey(fld) && def[fld].Kind == JsonKind.String)
-                            {
-                                string v = def[fld].AsString(string.Empty);
-                                if (v.Contains(oldSlug))
-                                {
-                                    def[fld] = JsonNode.FromString(v.Replace(oldSlug, newSlug));
-                                    scrubbedSlugLeaks++;
-                                }
-                            }
-                        }
-                    }
-                }
+                string key = draft.CollidingEntryIds[i];
+                string next = draft.OldSlug.Length >= 3 && key.Contains(draft.OldSlug)
+                    ? key.Replace(draft.OldSlug, draft.NewSlug)
+                    : RemapCollidingEntryKey(key, draft.NewSlug);
+                if (taken.Add(next)) renames[key] = next;
             }
 
-            var sourceEntries = sourceDoc != null && sourceDoc.IsObject && sourceDoc["entries"].IsObject
-                ? sourceDoc["entries"].AsObject()
-                : null;
-            if (sourceEntries != null &&
-                !string.Equals(beforeVer.TargetId, originalId, StringComparison.Ordinal) &&
-                workingDoc.IsObject && workingDoc["entries"].IsObject)
-            {
-                var colliding = new List<string>();
-                foreach (var kv in workingDoc["entries"].AsObject())
-                    if (kv.Key != "neighborhood" && sourceEntries.ContainsKey(kv.Key)) colliding.Add(kv.Key);
-                colliding.Sort(StringComparer.Ordinal);
-                for (int i = 0; i < colliding.Count; i++)
-                {
-                    string oldKey = colliding[i];
-                    if (!workingDoc["entries"].ContainsKey(oldKey)) continue;
-                    string nextKey = RemapCollidingEntryKey(oldKey, newSlug);
-                    if (!string.Equals(nextKey, oldKey, StringComparison.Ordinal) && !workingDoc["entries"].ContainsKey(nextKey))
-                    {
-                        workingDoc = ReplaceStringPrefixDeep(workingDoc, oldKey, nextKey);
-                        remappedCollisions++;
-                    }
-                }
-            }
-
-            var healRes = TacSimWorkspaceQualityRollupModel.HealStagedPacks(
-                new List<StagedContentFile>
-                {
-                    new StagedContentFile
-                    {
-                        Id = baseClone.Primary.Id,
-                        RepoPath = baseClone.Primary.RepoPath,
-                        CurrentDoc = workingDoc,
-                    },
-                },
-                catalog,
-                DocsOf(stagedFiles));
-            int domainHealActions = healRes.TotalActions;
-            var finalDoc = healRes.HealedFiles.Count > 0 ? healRes.HealedFiles[0].NextDoc : workingDoc;
-
-            int totalFixes = scrubbedSlugLeaks + remappedCollisions + domainHealActions;
-            baseClone.Primary.Doc = finalDoc;
-            var afterVer = VerifyClonedPack(sourceDoc, originalId, originalRepoPath, baseClone, catalog, stagedFiles);
-            string summary = totalFixes > 0
-                ? $"Cloned & healed {NormalizeContentRepoPath(originalRepoPath)} -> {baseClone.Primary.RepoPath} ({totalFixes} fix(es): {scrubbedSlugLeaks} slug leak, {remappedCollisions} collision, {domainHealActions} domain heal · Grade {beforeVer.Grade} {beforeVer.IntegrityScore}% -> Grade {afterVer.Grade} {afterVer.IntegrityScore}%)."
-                : $"Cloned & verified {NormalizeContentRepoPath(originalRepoPath)} -> {baseClone.Primary.RepoPath} (Grade {afterVer.Grade} {afterVer.IntegrityScore}%, 0 fixes needed).";
-            baseClone.Summary = summary;
-
+            clone.Primary.Doc = RenameEntries(doc, renames, originalId, clone.Primary.Id);
+            clone.Summary = $"Cloned {NormalizeContentRepoPath(originalRepoPath)} -> {clone.Primary.RepoPath} ({renames.Count} entry id(s) renamed).";
             return new StudioVerifiedCloneResult
             {
-                Result = baseClone,
-                BeforeVerification = beforeVer,
-                AfterVerification = afterVer,
-                ScrubbedSlugLeaks = scrubbedSlugLeaks,
-                RemappedCollisions = remappedCollisions,
-                DomainHealActions = domainHealActions,
-                TotalFixes = totalFixes,
-                Summary = summary,
+                Result = clone,
+                Verification = VerifyClonedPack(sourceDoc, originalId, originalRepoPath, clone, catalog, stagedFiles),
+                RenamedEntryCount = renames.Count,
             };
         }
 
@@ -975,7 +891,7 @@ namespace TacSim.UI
                     string label = (spec.Label ?? string.Empty).Trim();
                     var preview = PreviewCloneTarget(originalId, originalRepoPath, spec.Slug);
                     bool dupInBatch = seenBatchTargetIds.Contains(preview.NewId);
-                    var verified = CloneAndHealDocumentWithNewSlug(
+                    var verified = CloneWithFreshEntryIds(
                         sourceDoc,
                         originalId,
                         originalRepoPath,
@@ -983,7 +899,7 @@ namespace TacSim.UI
                         label,
                         catalog,
                         cumulativeStaged);
-                    var after = verified.AfterVerification;
+                    var after = verified.Verification;
                     if (dupInBatch) batch.DuplicateTargetCount++;
 
                     bool itemReady = after.ReadyToStage && !dupInBatch;
@@ -1005,7 +921,6 @@ namespace TacSim.UI
                         CurrentDoc = verified.Result.Primary.Doc,
                     });
 
-                    batch.TotalFixesApplied += verified.TotalFixes;
                     scoreSum += after.IntegrityScore;
                     if (after.IntegrityScore < batch.LowestIntegrityScore)
                         batch.LowestIntegrityScore = after.IntegrityScore;
@@ -1020,8 +935,7 @@ namespace TacSim.UI
                         PackIdCollision = after.PackIdCollision,
                         ReadyToStage = itemReady,
                         IntegrityScore = after.IntegrityScore,
-                        Grade = after.Grade,
-                        TotalFixes = verified.TotalFixes,
+                        RenamedEntryCount = verified.RenamedEntryCount,
                         ErrorCount = after.ErrorCount,
                         WarningCount = after.WarningCount,
                         WizardFile = verified.Result.Primary,
@@ -1036,11 +950,10 @@ namespace TacSim.UI
             batch.AverageIntegrityScore = batch.RequestedCount > 0
                 ? (int)Math.Round(scoreSum / (double)batch.RequestedCount, MidpointRounding.AwayFromZero)
                 : 0;
-            batch.BatchGrade = batch.RequestedCount == 0 ? "F" : GradeForCloneScore(batch.LowestIntegrityScore);
             batch.AllReadyToStage = batch.RequestedCount > 0 && batch.BlockedCount == 0;
             batch.Summary = batch.RequestedCount == 0
                 ? "Variant Family Batch: 0 variants requested."
-                : $"Variant Family Grade {batch.BatchGrade} ({batch.LowestIntegrityScore}% min / {batch.AverageIntegrityScore}% avg) · {batch.ReadyCount}/{batch.RequestedCount} ready · {batch.DuplicateTargetCount} dup · {batch.TotalFixesApplied} fix(es)";
+                : $"Variant family: {batch.ReadyCount}/{batch.RequestedCount} with a free id · {batch.DuplicateTargetCount} duplicate(s) · advice score {batch.LowestIntegrityScore}% min / {batch.AverageIntegrityScore}% avg";
 
             if (readyFiles.Count > 0)
             {
@@ -1055,18 +968,18 @@ namespace TacSim.UI
             }
 
             var sb = new StringBuilder();
-            sb.Append($"### Variant Family Clone Batch (Grade {batch.BatchGrade} · {batch.ReadyCount}/{batch.RequestedCount} ready)\n");
+            sb.Append($"### Variant Family Clone Batch ({batch.ReadyCount}/{batch.RequestedCount} with a free id)\n");
             sb.Append($"- **Source**: `{batch.SourceId}` (`{batch.SourceRepoPath}`)\n");
-            sb.Append($"- **Integrity**: {batch.LowestIntegrityScore}% min / {batch.AverageIntegrityScore}% avg · **Total Fixes**: {batch.TotalFixesApplied} · **Duplicates**: {batch.DuplicateTargetCount}");
+            sb.Append($"- **Advice score**: {batch.LowestIntegrityScore}% min / {batch.AverageIntegrityScore}% avg · **Duplicates**: {batch.DuplicateTargetCount}");
             if (batch.Variants.Count > 0)
             {
-                sb.Append("\n\n| Slug | Target Pack | Path | Grade | Score | Fixes | Status |\n");
-                sb.Append("| :--- | :--- | :--- | :---: | :---: | :---: | :---: |");
+                sb.Append("\n\n| Slug | Target pack | Path | Advice score | Ids renamed | Status |\n");
+                sb.Append("| :--- | :--- | :--- | :---: | :---: | :---: |");
                 for (int i = 0; i < batch.Variants.Count; i++)
                 {
                     var v = batch.Variants[i];
-                    string st = v.ReadyToStage ? "ready" : (v.DuplicateInBatch ? "duplicate" : "blocked");
-                    sb.Append($"\n| `{v.Slug}` | `{v.TargetId}` | `{v.TargetRepoPath}` | {v.Grade} | {v.IntegrityScore}% | {v.TotalFixes} | {st} |");
+                    string st = v.ReadyToStage ? "free" : (v.DuplicateInBatch ? "duplicate" : "taken");
+                    sb.Append($"\n| `{v.Slug}` | `{v.TargetId}` | `{v.TargetRepoPath}` | {v.IntegrityScore}% | {v.RenamedEntryCount} | {st} |");
                 }
             }
             batch.MarkdownSummary = sb.ToString();
@@ -1079,7 +992,6 @@ namespace TacSim.UI
         public string Severity = "error";
         public string Code = string.Empty;
         public string Target = string.Empty;
-        public bool AutoFixable;
         public string Message = string.Empty;
     }
 
@@ -1095,15 +1007,12 @@ namespace TacSim.UI
         public readonly List<string> CollidingEntryIds = new List<string>();
         public readonly List<string> LeakedSlugPaths = new List<string>();
         public int QualityScore = 100;
-        public string QualityGrade = "A";
         public int QualityErrorCount;
         public int QualityWarningCount;
-        public int QualityAutoFixableCount;
         public int ErrorCount;
         public int WarningCount;
-        public int AutoFixableCount;
         public int IntegrityScore = 100;
-        public string Grade = "A";
+        /// <summary>False only when the clone would share an id or a path with a pack that exists.</summary>
         public bool ReadyToStage = true;
         public readonly List<StudioCloneVerificationFinding> Findings = new List<StudioCloneVerificationFinding>();
         public StudioWorkspaceQualityRollupReport Rollup = new StudioWorkspaceQualityRollupReport();
@@ -1113,13 +1022,8 @@ namespace TacSim.UI
     public sealed class StudioVerifiedCloneResult
     {
         public WizardResult Result;
-        public StudioCloneVerificationReport BeforeVerification;
-        public StudioCloneVerificationReport AfterVerification;
-        public int ScrubbedSlugLeaks;
-        public int RemappedCollisions;
-        public int DomainHealActions;
-        public int TotalFixes;
-        public string Summary = string.Empty;
+        public StudioCloneVerificationReport Verification;
+        public int RenamedEntryCount;
     }
 
     public sealed class StudioVariantCloneSpec
@@ -1138,8 +1042,7 @@ namespace TacSim.UI
         public bool PackIdCollision;
         public bool ReadyToStage;
         public int IntegrityScore;
-        public string Grade = "F";
-        public int TotalFixes;
+        public int RenamedEntryCount;
         public int ErrorCount;
         public int WarningCount;
         public WizardGeneratedFile WizardFile;
@@ -1154,10 +1057,8 @@ namespace TacSim.UI
         public int ReadyCount;
         public int BlockedCount;
         public int DuplicateTargetCount;
-        public int TotalFixesApplied;
         public int LowestIntegrityScore;
         public int AverageIntegrityScore;
-        public string BatchGrade = "F";
         public bool AllReadyToStage;
         public readonly List<StudioVariantFamilyCloneItem> Variants = new List<StudioVariantFamilyCloneItem>();
         public WizardResult CombinedWizardResult;

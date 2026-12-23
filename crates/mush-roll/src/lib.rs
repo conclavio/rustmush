@@ -68,3 +68,6 @@ fn invalid(field: impl Into<String>, message: impl Into<String>) -> RollError {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod help_figures;

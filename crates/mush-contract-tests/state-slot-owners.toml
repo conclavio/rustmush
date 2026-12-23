@@ -230,13 +230,6 @@ reason = "B-559 port.finance test-only: puts in the store that the market's own 
 [[site]]
 module = "tacsim/tests::port_feed_samples"
 accessor = "World::module_state_mut"
-slot = "FactionState"
-owner = "faction"
-reason = "B-557 test-only: seeds two factions, a membership and a stance for the port.network sample file that clients are written against. The feed itself only reads; production factions are written only by the faction module."
-
-[[site]]
-module = "tacsim/tests::port_feed_samples"
-accessor = "World::module_state_mut"
 slot = "PropagationStore"
 owner = "propagation"
 reason = "B-557 test-only: puts one order in flight, as its sender reads it, for the port.network sample file. The feed itself only reads; production envelopes are written only by the propagation module."

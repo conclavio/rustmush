@@ -77,7 +77,7 @@ pub const VIRTUAL_SIM_UNIT_BIT: u32 = 0x8000_0000;
 pub const SHIP_SIM_MATCH_ID_BASE: u64 = 1_u64 << 48;
 
 /// Default gunnery skill used for onboard simulator pilots and AI fill.
-const DEFAULT_GUNNERY: u8 = 4;
+pub(crate) const DEFAULT_GUNNERY: u8 = 4;
 
 /// Fallback light delay (IC seconds) shown when under way without sky ephemeris data.
 const NOMINAL_BELT_DELAY_S: u64 = 222;

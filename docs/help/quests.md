@@ -33,7 +33,7 @@ has something for you. When more than one fits, you see the first of these:
   #   They are crew for hire.
 
 Declining or abandoning is terminal for that quest and gives no reward or
-relationship penalty. Decline an unaccepted offer with its exact token; abandon
+relationship penalty; only the guided series can be taken up again. Decline an unaccepted offer with its exact token; abandon
 work you already accepted. Neither command undoes ordinary trades, bookings or
 other gameplay you performed along the way.
 
@@ -41,6 +41,15 @@ Finishing grants **+10 personal trust and +5 disposition with the giver**, once
 per quest. There is no quest credit or faction-standing reward. Normal market
 payments, passage fares and survey commission rewards keep their own rules.
 Restarting or repeating a command cannot repeat the completion bonus.
+
+## The guided series
+
+It starts with Maren Halvorsen in Port Watch Arrivals at Ceres
+(`+quest/offer Maren`). Its 7 quests come one after another: sign with the Co-op;
+stock the locker and the tank; carry 60 t of metal concentrate to Stickney; bring
+35 t of crated fittings home; refit your Dray as a Dray-P; scan, sound and mine
+carbon ore; and sell some of it at Stickney. Each giver tells you the next step.
+You can abandon one of these and take it up again later.
 
 ## Independent invitations at Ceres
 

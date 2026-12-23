@@ -92,13 +92,13 @@ namespace TacSim.Tests
             var bayReport = TacSimEconomyParsers.ParseBayLines(new[]
             {
                 "Phoenix (#77) stands in a workshop.",
-                "Condition: damaged.",
+                "Condition: operational.",
                 "armor hull  400.00cr  2h00",
                 "mend reactor  650.00cr  3h30",
                 "unjam autocannon  150.00cr  0h30",
                 "rearm pdc  200.00cr  1h00",
                 "replace sight  500.00cr  2h00",
-                "No sight in the workshop's stores."
+                "The workshop has no visual sight, mark 1 in its stores; +market/list the yard, or bring one in the hold."
             });
             var triage = TacSimEconomyParsers.BuildBayTriagePlan(bayReport, 100000L, new[] { "hull", "reactor" });
             Assert.AreEqual(2, triage.FlightReady.JobCount);
@@ -106,9 +106,12 @@ namespace TacSim.Tests
             Assert.IsFalse(triage.FlightReady.Affordable);
             Assert.AreEqual(5000L, triage.FlightReady.ShortfallMinor);
             Assert.AreEqual("5h30", triage.FlightReady.EstimatedTimeText);
-            Assert.AreEqual(3, triage.CombatReady.JobCount);
+            Assert.AreEqual(2, triage.CombatReady.JobCount);
+            Assert.AreEqual(35000L, triage.CombatReady.EstimatedCostMinor);
+            Assert.AreEqual("1 without a part in the stores", triage.CombatReady.LeftOut);
             Assert.AreEqual(1, triage.CombatReady.MissingStorePartsCount);
-            Assert.AreEqual(5, triage.FullOverhaul.JobCount);
+            Assert.AreEqual(4, triage.FullOverhaul.JobCount);
+            Assert.AreEqual(190000L, TacSimEconomyParsers.BuildBayStripVsRepairPlan(bayReport, null).TotalRepairCostMinor);
             Assert.AreEqual("+bay/order #77=hull,reactor", triage.Selected.OrderCommand);
         }
 
@@ -129,7 +132,7 @@ namespace TacSim.Tests
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
                 {
                     "Phoenix (#77) stands in a workshop.",
-                    "Condition: damaged.",
+                    "Condition: operational.",
                     "armor hull  400.00cr  2h00",
                     "mend reactor  650.00cr  3h30",
                     "unjam autocannon  150.00cr  0h30"

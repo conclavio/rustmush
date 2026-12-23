@@ -1,11 +1,13 @@
 {
   "aboard_docked_port_name": null,
   "active_hull_id": "#3",
+  "commanded_hull_id": "#3",
   "crew_status": {
     "at_ic": 500,
     "awaiting_pickup": true,
+    "can_extract": false,
     "condition": "injured",
-    "extractable_unit_id": null,
+    "extract_blocked_text": "Your extraction to Ceres Freeport is already on its way, about 23 IC h out.",
     "extraction": {
       "abandoned": false,
       "due_ic": 80000,
@@ -49,15 +51,31 @@
     "record_unreadable": false,
     "rows": [
       {
-        "berth_arrears_minor": 0,
-        "berth_arrears_text": "0",
+        "berth_arrears": {
+          "ports": [
+            {
+              "amount_minor": 1500,
+              "amount_text": "1500",
+              "port": "ceres_port",
+              "port_name": "Ceres Freeport",
+              "venue": "ceres"
+            }
+          ],
+          "total_minor": 1500,
+          "total_text": "1500"
+        },
+        "can_order": false,
+        "can_undock": false,
         "class": "Dray",
         "damage_summary": null,
         "docked": false,
         "hull_id": "#3",
         "hull_name": "Salt Moth",
         "is_active": true,
+        "is_commanded": true,
         "mark": "SYN-01",
+        "may_trade_hold": true,
+        "order_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
         "orders_plan": {
           "author_id": "#2",
           "cursor_step_id": 1,
@@ -235,6 +253,7 @@
         "port_name": null,
         "standing": "title",
         "status_line": "Aboard the Salt Moth (SYN-01).",
+        "undock_blocked_text": "You undock from aboard the Salt Moth.",
         "unit": "tacsim.unit.dray",
         "venue": null,
         "voyage": {

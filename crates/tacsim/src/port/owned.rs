@@ -351,15 +351,26 @@ pub fn rows(w: &World) -> impl Iterator<Item = &OwnedHull> {
         .flat_map(|book| book.owned.values().filter_map(Held::present))
 }
 
-/// **The craft `pilot` [`may_take_out`] whose register rows do not read**, in hull order: the title
-/// is the economy's, so it still says whose they are. None is among [`ships`].
-pub(crate) fn dark_hulls_of(w: &World, pilot: ObjId) -> impl Iterator<Item = ObjId> {
-    book(w)
+/// **The craft whose register rows do not read and that `pilot` would otherwise trade from or
+/// command**, in hull order: the title is the economy's, so it still says whose they are. A ship
+/// they may only fly ([`may_take_out`]) is one when `helm_of` would have come to her first.
+pub(crate) fn dark_hulls_of(w: &World, pilot: ObjId) -> Vec<ObjId> {
+    use crate::port::coop::{Standing, helm_of, programme_titles};
+    let mut dark: Vec<ObjId> = book(w)
         .into_iter()
         .flat_map(|book| book.owned.iter())
-        .filter(|(_, held)| held.present().is_none())
+        .filter(|(hull, held)| held.present().is_none() && may_take_out(w, **hull, pilot))
         .map(|(hull, _)| *hull)
-        .filter(move |hull| may_take_out(w, *hull, pilot))
+        .collect();
+    let commanded = dark.first().copied().filter(|hull| {
+        helm_of(w, pilot).is_none_or(|helm| {
+            helm.standing == Standing::Title
+                && *hull < helm.hull
+                && programme_titles(w, pilot).is_empty()
+        })
+    });
+    dark.retain(|hull| commanded == Some(*hull) || titled_for(w, *hull, pilot));
+    dark
 }
 
 /// **Every commissioned ship**, in hull order: what the carrier scans add after the programme

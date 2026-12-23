@@ -105,14 +105,13 @@ namespace TacSim.Tests
             Assert.AreEqual(1, before.OutOfZoneSpawnCount);
 
             var healed = TacSimArenaRouteAuditModel.HealGraphAndSpawns(doc, out int fixedCount);
-            Assert.AreEqual(3, fixedCount);
+            Assert.AreEqual(1, fixedCount);
 
+            // The lost end of the edge is for the author, and a graph in two parts loads.
             var after = TacSimArenaRouteAuditModel.Analyze(healed);
-            Assert.AreEqual(0, after.ErrorCount);
             Assert.AreEqual(0, after.OutOfZoneSpawnCount);
-            Assert.AreEqual(1, after.ComponentCount);
-            Assert.IsTrue(after.Objectives[0].RedReachable);
-            Assert.IsTrue(after.Objectives[0].BlueReachable);
+            Assert.AreEqual(1, after.DanglingEdgeCount);
+            Assert.AreEqual(2, after.ComponentCount);
         }
 
         [Test]
@@ -171,7 +170,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void FlagsDuplicateWaypointEdgeAndShrinksHoldRadiusToClearEntryZoneOverlap()
+        public void LeavesADuplicateWaypointEdgeAndShrinksHoldRadiusToClearEntryZoneOverlap()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.overlap"", ""version"": 1 },
@@ -215,12 +214,12 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "HOLD_OVERLAPS_ENTRY_ZONE"));
 
             var healed = TacSimArenaRouteAuditModel.HealGraphAndSpawns(doc, out int fixedCount);
-            Assert.AreEqual(2, fixedCount);
+            Assert.AreEqual(1, fixedCount);
             Assert.AreEqual(2, healed["entries"]["tacsim.arena.overlap"]["def"]["modes"][0].Int("radius_cells", 0));
 
             var after = TacSimArenaRouteAuditModel.Analyze(healed);
             Assert.AreEqual(0, after.ErrorCount);
-            Assert.IsFalse(after.Findings.Exists(f => f.Code == "DUPLICATE_WAYPOINT_EDGE"));
+            Assert.IsTrue(after.Findings.Exists(f => f.Code == "DUPLICATE_WAYPOINT_EDGE"));
             Assert.IsFalse(after.Findings.Exists(f => f.Code == "HOLD_OVERLAPS_ENTRY_ZONE"));
 
             TacSimArenaRouteAuditModel.HealGraphAndSpawns(healed, out int secondPass);
@@ -253,11 +252,10 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ArenaReadinessAndFullHealer_HealsEmptyShellAndMultiDefectArenaThroughView()
+        public void ArenaReadiness_ScoresAnEmptyShellThroughView()
         {
-            JsonNode committed = null;
             var host = new GameObject("HostArenaFull");
-            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+            var view = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
 
             var emptyShell = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.empty_shell"", ""version"": 1, ""kind"": ""campaign_seed"" },
@@ -285,20 +283,9 @@ namespace TacSim.Tests
             Assert.IsFalse(view.LastArenaReadiness.ReadyForRelease);
             Assert.Greater(view.LastArenaReadiness.AutoFixableCount, 0);
 
-            var heal = view.TriggerHealArenaFull();
-            Assert.IsNotNull(heal);
-            Assert.IsTrue(heal.Changed);
-            Assert.AreEqual(5, heal.SynthesizedAnchors);
-            Assert.IsNotNull(committed);
-
-            view.Refresh(committed, "tacsim.arena.empty_shell", ContentStudioCatalog.Empty());
-            Assert.AreEqual(100, view.LastArenaReadiness.ReadinessScore);
-            Assert.AreEqual("A", view.LastArenaReadiness.Grade);
-            Assert.IsTrue(view.LastArenaReadiness.ReadyForRelease);
             Assert.IsNotNull(view.LastArenaSuiteBenchmark);
             Assert.AreEqual(1, view.LastArenaSuiteBenchmark.TotalMaps);
-            Assert.AreEqual(1, view.LastArenaSuiteBenchmark.ReadyMapCount);
-            Assert.IsFalse(view.TriggerHealArenaFull().Changed);
+            Assert.AreEqual(0, view.LastArenaSuiteBenchmark.ReadyMapCount);
 
             Object.DestroyImmediate(host);
         }

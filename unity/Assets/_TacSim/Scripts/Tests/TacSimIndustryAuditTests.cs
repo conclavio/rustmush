@@ -9,7 +9,7 @@ namespace TacSim.Tests
     public sealed class TacSimIndustryAuditTests
     {
         [Test]
-        public void IndustryAuditFlagsUnderwaterAndOutlierAndRebalancesWorkUnits()
+        public void IndustryAuditFlagsUnderwaterAndOutlier()
         {
             var goods = new List<StudioGoodEntry>
             {
@@ -48,15 +48,10 @@ namespace TacSim.Tests
             Assert.AreEqual(1, rep.UnderwaterCount);
             Assert.AreEqual(1, rep.OutlierCount);
             Assert.AreEqual(2, rep.Facilities.Count);
-
-            var fixedDoc = TacSimIndustryAuditModel.RebalanceWorkUnits(doc, "fast_parts", goods, out int nextWu, 120.0);
-            Assert.Greater(nextWu, 10);
-            var after = TacSimIndustryAuditModel.Audit(fixedDoc, goods);
-            Assert.AreEqual(0, after.OutlierCount);
         }
 
         [Test]
-        public void RepairIndustryPack_MergesDuplicateIoFixesWorkUnitsAndNormalizesOutputLots()
+        public void IndustryAuditFlagsDuplicateIoWorkUnitsAndOutputLots()
         {
             var goods = new List<StudioGoodEntry>
             {
@@ -87,17 +82,10 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_WORK_UNITS"));
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "DUPLICATE_RECIPE_IO"));
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "INVALID_OUTPUT_LOTS"));
-
-            var healed = TacSimIndustryAuditModel.RepairIndustryPack(broken, goods, out int fixedCount, 120.0);
-            Assert.GreaterOrEqual(fixedCount, 4);
-            var after = TacSimIndustryAuditModel.Audit(healed, goods);
-            Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual(0, after.WarningCount);
-            Assert.AreEqual(100, after.BalanceScore);
         }
 
         [Test]
-        public void IndustryAuditFlagsNonPositiveIoUnitsAndSelfCycle_AndRepairClampsUnits()
+        public void IndustryAuditFlagsNonPositiveIoUnitsAndSelfCycle()
         {
             var goods = new List<StudioGoodEntry>
             {
@@ -124,11 +112,6 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_IO_UNITS"));
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "SELF_CYCLE_RECIPE"));
 
-            var healed = TacSimIndustryAuditModel.RepairIndustryPack(doc, goods, out int fixedCount, 120.0);
-            Assert.GreaterOrEqual(fixedCount, 1);
-            var after = TacSimIndustryAuditModel.Audit(healed, goods);
-            Assert.IsFalse(after.Findings.Exists(f => f.Code == "NON_POSITIVE_IO_UNITS"));
-
             // Deduplicates repeated facility capabilities & respects positive fractional units without false error
             var dupFac = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.industry.dup"", ""version"": 1 },
@@ -151,7 +134,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void IndustryReadinessAndFullHealer_RepairsEmptyBrokenAndComponentStudioViewIdempotently()
+        public void IndustryReadiness_ReadsEmptyAndBrokenPacks()
         {
             var goods = new List<StudioGoodEntry>
             {
@@ -162,7 +145,6 @@ namespace TacSim.Tests
                 new StudioGoodEntry { Id = "industrial_parts", Label = "Industrial Parts", ReferenceMajor = 400.0 },
             };
 
-            // 1) Empty pack bootstrap
             var emptyDoc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.industry.empty"", ""version"": 1, ""kind"": ""rules_definition"" },
                 ""entries"": {}
@@ -170,17 +152,8 @@ namespace TacSim.Tests
             var emptyBefore = TacSimIndustryAuditModel.AnalyzePackReadiness(emptyDoc, goods);
             Assert.AreEqual(0, emptyBefore.RecipeCount);
             Assert.IsFalse(emptyBefore.ReadyForRelease);
-            Assert.IsTrue(emptyBefore.Findings.Exists(f => f.Code == "EMPTY_INDUSTRY_PACK" && f.AutoFixable));
+            Assert.IsTrue(emptyBefore.Findings.Exists(f => f.Code == "EMPTY_INDUSTRY_PACK"));
 
-            var emptyHeal = TacSimIndustryAuditModel.HealPackFull(emptyDoc, goods, 120.0, 25.0);
-            Assert.IsTrue(emptyHeal.Changed);
-            Assert.IsTrue(emptyHeal.StampedStarterChain);
-            Assert.AreEqual(2, emptyHeal.SeededRecipesCount);
-            Assert.AreEqual(100, emptyHeal.AfterScore);
-            Assert.AreEqual("A", emptyHeal.AfterGrade);
-            Assert.IsFalse(TacSimIndustryAuditModel.HealPackFull(emptyHeal.Doc, goods, 120.0, 25.0).Changed);
-
-            // 2) Component Studio View wiring & 1-click full heal
             var cat = ContentStudioCatalog.Empty();
             cat.Goods.AddRange(goods);
             var brokenDoc = JsonNode.Parse(@"{
@@ -206,23 +179,11 @@ namespace TacSim.Tests
             var host = new GameObject("IndViewTest");
             try
             {
-                JsonNode committed = null;
-                var view = new TacSimComponentStudioView(host.transform, null, (nextDoc, _) => committed = nextDoc);
+                var view = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
                 view.Refresh(brokenDoc, "broken_fittings", cat);
                 Assert.IsNotNull(view.LastIndustryPackReadiness);
                 Assert.AreEqual(1, view.LastIndustryPackReadiness.RecipeCount);
-                Assert.Greater(view.LastIndustryPackReadiness.AutoFixableCount, 0);
-
-                var res = view.TriggerHealIndustryPackFull(120.0, 25.0);
-                Assert.IsNotNull(res);
-                Assert.IsTrue(res.Changed);
-                Assert.IsNotNull(committed);
-                Assert.AreEqual(100, res.AfterScore);
-                Assert.AreEqual("A", res.AfterGrade);
-
-                view.Refresh(committed, "broken_fittings", cat);
-                Assert.AreEqual(0, view.LastIndustryPackReadiness.AutoFixableCount);
-                Assert.IsTrue(view.LastIndustryPackReadiness.ReadyForRelease);
+                Assert.IsFalse(view.LastIndustryPackReadiness.ReadyForRelease);
             }
             finally
             {

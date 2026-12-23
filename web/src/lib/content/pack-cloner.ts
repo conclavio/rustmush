@@ -8,9 +8,7 @@ import { sanitizeSlug, type WizardGeneratedFile, type WizardResult } from "./stu
 import type { StagedWorkspaceFile } from "./workspace-pr";
 import {
   analyzeWorkspaceQualityRollup,
-  healWorkspaceStagedPacks,
   type WorkspaceQualityDomain,
-  type WorkspaceQualityGrade,
   type WorkspaceQualityRollupReport,
 } from "./workspace-quality-rollup";
 
@@ -27,23 +25,54 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
-function replaceStringPrefixDeep(val: unknown, oldPrefix: string, newPrefix: string): unknown {
-  if (!oldPrefix || oldPrefix === newPrefix) return val;
-  if (typeof val === "string") {
-    return val.includes(oldPrefix) ? val.split(oldPrefix).join(newPrefix) : val;
-  }
-  if (Array.isArray(val)) {
-    return val.map((item) => replaceStringPrefixDeep(item, oldPrefix, newPrefix));
-  }
-  if (isRecord(val)) {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(val)) {
-      const nextKey = k.includes(oldPrefix) ? k.split(oldPrefix).join(newPrefix) : k;
-      out[nextKey] = replaceStringPrefixDeep(v, oldPrefix, newPrefix);
-    }
-    return out;
-  }
-  return val;
+/** Fields that name another entry of the same pack by an id without a dot (the lane and sky packs). */
+const ENTRY_REFERENCE_FIELDS = new Set([
+  "anchor_body",
+  "body",
+  "from",
+  "home",
+  "location",
+  "parent",
+  "places",
+  "to",
+]);
+
+/**
+ * Rename entry keys and the references to them. A reference is a whole value: a dotted entry id,
+ * a plain id in a field that is known to hold one, or the pack's own id, alone or before an entry id.
+ * Prose and the ids of other packs stay as they are.
+ */
+function renameEntries(
+  doc: unknown,
+  renames: ReadonlyMap<string, string>,
+  oldPackId = "",
+  newPackId = "",
+): unknown {
+  const renameValue = (value: string, field: string): string => {
+    const next = renames.get(value);
+    if (next !== undefined && (value.includes(".") || ENTRY_REFERENCE_FIELDS.has(field))) return next;
+    if (!oldPackId || !value.startsWith(oldPackId) || /\s/.test(value)) return value;
+    const rest = value.slice(oldPackId.length);
+    if (rest === "") return newPackId;
+    if (rest[0] !== "." && rest[0] !== "/") return value;
+    const entryId = rest.slice(1);
+    return `${newPackId}${rest[0]}${renames.get(entryId) ?? entryId}`;
+  };
+  const walk = (value: unknown, field: string): unknown => {
+    if (typeof value === "string") return renameValue(value, field);
+    if (Array.isArray(value)) return value.map((item) => walk(item, field));
+    if (!isRecord(value)) return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        field === "entries" ? (renames.get(key) ?? key) : key,
+        // A port keeps its routes by destination, so the field name is one level up.
+        field === "routes" && Array.isArray(item)
+          ? item.map((id) => (typeof id === "string" ? (renames.get(id) ?? id) : id))
+          : walk(item, key),
+      ]),
+    );
+  };
+  return walk(doc, "");
 }
 
 function inferTabForPath(repoPath: string): StudioSubTab {
@@ -164,7 +193,7 @@ function remapSingleMatchingEntry(
   const oldKey = matching[0]!;
   let nextDoc: unknown = cloned;
   if (oldKey !== nextKey) {
-    nextDoc = replaceStringPrefixDeep(cloned, oldKey, nextKey);
+    nextDoc = renameEntries(cloned, new Map([[oldKey, nextKey]]));
   }
   if (label && isRecord(nextDoc) && isRecord(nextDoc.entries)) {
     const targetEntry = nextDoc.entries[nextKey];
@@ -182,7 +211,7 @@ function remapSingleMatchingEntry(
 /**
  * Deep-clone an active Content Studio document under a new slug & optional display label,
  * remapping `manifest.id`, resetting `version: 1` & `digest`, rewriting collision-prone
- * entry IDs & internal references across all pack families, and returning a ready-to-stage `WizardResult`.
+ * entry IDs & internal references across all pack families, and returning a `WizardResult` to stage.
  */
 export function cloneDocumentWithNewSlug(
   sourceDoc: JsonValue,
@@ -208,7 +237,7 @@ export function cloneDocumentWithNewSlug(
     newId.startsWith("neighborhood.")
   ) {
     if (originalId && originalId !== newId) {
-      cloned = replaceStringPrefixDeep(cloned, originalId, newId);
+      cloned = renameEntries(cloned, new Map(), originalId, newId);
       remappedNotes.push(`${originalId} -> ${newId}`);
     }
     if (label && isRecord(cloned) && isRecord(cloned.entries)) {
@@ -242,7 +271,7 @@ export function cloneDocumentWithNewSlug(
   ) {
     const oldRegionKey = Object.keys(cloned.entries).find((k) => k.startsWith("region."));
     if (oldRegionKey && oldRegionKey !== newId) {
-      cloned = replaceStringPrefixDeep(cloned, oldRegionKey, newId);
+      cloned = renameEntries(cloned, new Map([[oldRegionKey, newId]]));
       remappedNotes.push(`${oldRegionKey} -> ${newId}`);
       const oldStem = oldRegionKey.slice("region.".length);
       const oldLocalityKey = `locality.${oldStem}`;
@@ -254,7 +283,7 @@ export function cloneDocumentWithNewSlug(
         oldLocalityKey in cloned.entries &&
         oldLocalityKey !== newLocalityKey
       ) {
-        cloned = replaceStringPrefixDeep(cloned, oldLocalityKey, newLocalityKey);
+        cloned = renameEntries(cloned, new Map([[oldLocalityKey, newLocalityKey]]));
         remappedNotes.push(`${oldLocalityKey} -> ${newLocalityKey}`);
       }
     }
@@ -315,10 +344,9 @@ export function cloneDocumentWithNewSlug(
       const oldKey = keys[0]!;
       const entry = cloned.entries[oldKey];
       if (isRecord(entry) && entry.kind === "recipe" && oldKey !== slug) {
-        const nextEntry = replaceStringPrefixDeep(
+        const nextEntry = renameEntries(
           entry,
-          `tacsim.hull_kit.${oldKey}`,
-          `tacsim.hull_kit.${slug}`,
+          new Map([[`tacsim.hull_kit.${oldKey}`, `tacsim.hull_kit.${slug}`]]),
         );
         cloned.entries = { [slug]: nextEntry };
         remappedNotes.push(`${oldKey} -> ${slug}`);
@@ -347,7 +375,10 @@ export function cloneDocumentWithNewSlug(
       npcKeys.length > 0 &&
       npcKeys.every((k) => k.startsWith(oldNpcPrefix))
     ) {
-      cloned = replaceStringPrefixDeep(cloned, oldNpcPrefix, newNpcPrefix);
+      cloned = renameEntries(
+        cloned,
+        new Map(npcKeys.map((k) => [k, newNpcPrefix + k.slice(oldNpcPrefix.length)])),
+      );
       remappedNotes.push(`${oldNpcPrefix}* -> ${newNpcPrefix}*`);
     }
   }
@@ -428,7 +459,6 @@ export interface CloneVerificationFinding {
   severity: "error" | "warning";
   code: CloneVerificationFindingCode;
   target: string;
-  autoFixable: boolean;
   message: string;
 }
 
@@ -443,15 +473,12 @@ export interface CloneVerificationReport {
   collidingEntryIds: string[];
   leakedSlugPaths: string[];
   qualityScore: number;
-  qualityGrade: WorkspaceQualityGrade;
   qualityErrorCount: number;
   qualityWarningCount: number;
-  qualityAutoFixableCount: number;
   errorCount: number;
   warningCount: number;
-  autoFixableCount: number;
   integrityScore: number;
-  grade: WorkspaceQualityGrade;
+  /** False only when the clone would share an id or a path with a pack that exists. */
   readyToStage: boolean;
   findings: CloneVerificationFinding[];
   rollup: WorkspaceQualityRollupReport;
@@ -460,16 +487,10 @@ export interface CloneVerificationReport {
 
 export interface VerifiedCloneResult {
   result: WizardResult;
-  beforeVerification: CloneVerificationReport;
-  afterVerification: CloneVerificationReport;
-  scrubbedSlugLeaks: number;
-  remappedCollisions: number;
-  domainHealActions: number;
-  totalFixes: number;
-  summary: string;
+  verification: CloneVerificationReport;
+  renamedEntryCount: number;
 }
 
-const SCRUB_DEF_FIELDS = ["area", "body", "location", "region", "station", "venue"] as const;
 const COLLISION_REMAP_PREFIXES = [
   "tacsim.ammunition.",
   "tacsim.space_mount.",
@@ -496,14 +517,6 @@ const COLLISION_REMAP_PREFIXES = [
 
 function cmpOrdinalClone(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function gradeForCloneScore(score: number): WorkspaceQualityGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 function extractOldSlug(originalId: string, originalRepoPath: string): string {
@@ -541,8 +554,7 @@ function extractOldSlug(originalId: string, originalRepoPath: string): string {
 
 /**
  * Audit a cloned Content Studio pack for pack-ID collisions, entry-ID collisions
- * with the source pack, leaked old-slug identifiers, and all 31 domain quality gates
- * before staging it into the Workspace (Engine #109).
+ * with the source pack, leaked old-slug identifiers, and the advice of its domain's audit.
  */
 export function verifyClonedPack(
   sourceDoc: JsonValue,
@@ -588,26 +600,10 @@ export function verifyClonedPack(
 
   const leakedSlugPaths: string[] = [];
   if (oldSlug.length >= 3 && oldSlug !== newSlug) {
-    if (isRecord(clonedDoc) && isRecord(clonedDoc.manifest) && Array.isArray(clonedDoc.manifest.requires)) {
-      const reqs = clonedDoc.manifest.requires
-        .filter((x): x is string => typeof x === "string")
-        .sort(cmpOrdinalClone);
-      for (const req of reqs) {
-        if (req.includes(oldSlug)) leakedSlugPaths.push(`requires:${req}`);
-      }
-    }
     if (clonedEntries) {
       for (const k of Object.keys(clonedEntries).sort(cmpOrdinalClone)) {
         if (k !== "neighborhood" && k.includes(oldSlug)) {
           leakedSlugPaths.push(`entry:${k}`);
-        }
-        const raw = clonedEntries[k];
-        if (!isRecord(raw) || !isRecord(raw.def)) continue;
-        for (const field of SCRUB_DEF_FIELDS) {
-          const v = raw.def[field];
-          if (typeof v === "string" && v.includes(oldSlug)) {
-            leakedSlugPaths.push(`def:${k}.${field}`);
-          }
         }
       }
     }
@@ -622,15 +618,13 @@ export function verifyClonedPack(
       },
     ],
     catalog,
-    stagedFiles.map((f) => f.currentDoc),
+    stagedFiles,
   );
   const row = rollup.rows[0];
   const domain: WorkspaceQualityDomain = row?.domain ?? "unsupported";
   const qualityScore = rollup.overallScore;
-  const qualityGrade = rollup.overallGrade;
   const qualityErrorCount = rollup.totalErrors;
   const qualityWarningCount = rollup.totalWarnings;
-  const qualityAutoFixableCount = rollup.totalAutoFixable;
 
   const findings: CloneVerificationFinding[] = [];
   if (packIdCollision) {
@@ -638,7 +632,6 @@ export function verifyClonedPack(
       severity: "error",
       code: "CLONE_PACK_ID_COLLISION",
       target: targetId,
-      autoFixable: false,
       message: `Target pack '${targetId}' (${targetRepoPath}) already exists in catalog or workspace.`,
     });
   }
@@ -647,7 +640,6 @@ export function verifyClonedPack(
       severity: "error",
       code: "CLONE_ENTRY_ID_COLLISION",
       target: cid,
-      autoFixable: true,
       message: `Cloned entry '${cid}' collides with source pack '${originalId}'.`,
     });
   }
@@ -656,7 +648,6 @@ export function verifyClonedPack(
       severity: "warning",
       code: "CLONE_OLD_SLUG_LEAK",
       target: lp,
-      autoFixable: true,
       message: `Cloned pack still references source slug '${oldSlug}' at ${lp}.`,
     });
   }
@@ -665,7 +656,6 @@ export function verifyClonedPack(
       severity: "error",
       code: "CLONE_QUALITY_ERROR",
       target: targetId,
-      autoFixable: qualityAutoFixableCount > 0,
       message: row?.nextAction || `Cloned ${domain} pack has ${qualityErrorCount} quality error(s).`,
     });
   } else if (qualityWarningCount > 0) {
@@ -673,7 +663,6 @@ export function verifyClonedPack(
       severity: "warning",
       code: "CLONE_QUALITY_WARNING",
       target: targetId,
-      autoFixable: qualityAutoFixableCount > 0,
       message: row?.nextAction || `Cloned ${domain} pack has ${qualityWarningCount} quality warning(s).`,
     });
   }
@@ -687,7 +676,6 @@ export function verifyClonedPack(
 
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warningCount = findings.filter((f) => f.severity === "warning").length;
-  const autoFixableCount = findings.filter((f) => f.autoFixable).length;
 
   const rawIntegrity =
     qualityScore -
@@ -696,8 +684,7 @@ export function verifyClonedPack(
     Math.min(20, leakedSlugPaths.length * 5);
   const clamped = Math.max(0, Math.min(100, rawIntegrity));
   const integrityScore = errorCount > 0 ? Math.min(clamped, 74) : clamped;
-  const grade = gradeForCloneScore(integrityScore);
-  const readyToStage = errorCount === 0;
+  const readyToStage = !packIdCollision && collidingEntryIds.length === 0;
 
   return {
     sourceId: originalId,
@@ -710,19 +697,15 @@ export function verifyClonedPack(
     collidingEntryIds,
     leakedSlugPaths,
     qualityScore,
-    qualityGrade,
     qualityErrorCount,
     qualityWarningCount,
-    qualityAutoFixableCount,
     errorCount,
     warningCount,
-    autoFixableCount,
     integrityScore,
-    grade,
     readyToStage,
     findings,
     rollup,
-    summary: `Clone Grade ${grade} ${integrityScore}% (${domain} · ${errorCount} err · ${warningCount} warn · ${leakedSlugPaths.length} slug leak(s) · ${collidingEntryIds.length} collision(s))`,
+    summary: `Clone: advice score ${integrityScore}% (${domain} · ${errorCount} err · ${warningCount} warn · ${leakedSlugPaths.length} slug leak(s) · ${collidingEntryIds.length} collision(s))`,
   };
 }
 
@@ -738,11 +721,10 @@ function remapCollidingEntryKey(key: string, newSlug: string): string {
 }
 
 /**
- * Deep-clone a document under a fresh slug, scrub any leaked old-slug identifiers
- * and colliding source entry keys across internal references, and auto-heal across
- * all 31 Content Studio domains (Engine #109).
+ * Clone a document under a new slug, and give every entry that would share its id with the
+ * source a fresh one. Nothing else in the clone changes.
  */
-export function cloneAndHealDocumentWithNewSlug(
+export function cloneWithFreshEntryIds(
   sourceDoc: JsonValue,
   originalId: string,
   originalRepoPath: string,
@@ -751,131 +733,40 @@ export function cloneAndHealDocumentWithNewSlug(
   catalog: CatalogData | null = null,
   stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">> = [],
 ): VerifiedCloneResult {
-  const baseClone = cloneDocumentWithNewSlug(
+  const verify = (clone: WizardResult) =>
+    verifyClonedPack(sourceDoc, originalId, originalRepoPath, clone, catalog, stagedFiles);
+  const draft = cloneDocumentWithNewSlug(
     sourceDoc,
     originalId,
     originalRepoPath,
     rawNewSlug,
     rawNewLabel,
   );
-  const beforeVerification = verifyClonedPack(
-    sourceDoc,
-    originalId,
-    originalRepoPath,
-    baseClone,
-    catalog,
-    stagedFiles,
-  );
+  const { collidingEntryIds, oldSlug, newSlug } = verify(draft);
 
-  const oldSlug = beforeVerification.oldSlug;
-  const newSlug = beforeVerification.newSlug;
-  let workingDoc: unknown = JSON.parse(JSON.stringify(baseClone.primary.doc));
-  let scrubbedSlugLeaks = 0;
-  let remappedCollisions = 0;
-
-  // Stage 1: Scrub leaked oldSlug occurrences in entry keys and def identifier fields
-  if (oldSlug.length >= 3 && oldSlug !== newSlug && isRecord(workingDoc) && isRecord(workingDoc.entries)) {
-    const leakKeys = Object.keys(workingDoc.entries)
-      .filter((k) => k !== "neighborhood" && k.includes(oldSlug))
-      .sort(cmpOrdinalClone);
-    for (const oldKey of leakKeys) {
-      if (!isRecord(workingDoc) || !isRecord(workingDoc.entries) || !(oldKey in workingDoc.entries)) {
-        continue;
-      }
-      const nextKey = oldKey.split(oldSlug).join(newSlug);
-      if (nextKey !== oldKey && !(nextKey in workingDoc.entries)) {
-        workingDoc = replaceStringPrefixDeep(workingDoc, oldKey, nextKey);
-        scrubbedSlugLeaks += 1;
-      }
-    }
-    if (isRecord(workingDoc) && isRecord(workingDoc.entries)) {
-      for (const k of Object.keys(workingDoc.entries).sort(cmpOrdinalClone)) {
-        const raw = workingDoc.entries[k];
-        if (!isRecord(raw) || !isRecord(raw.def)) continue;
-        for (const field of SCRUB_DEF_FIELDS) {
-          const v = raw.def[field];
-          if (typeof v === "string" && v.includes(oldSlug)) {
-            raw.def[field] = v.split(oldSlug).join(newSlug);
-            scrubbedSlugLeaks += 1;
-          }
-        }
-      }
-    }
+  const cloned = draft.primary.doc;
+  const taken = new Set(isRecord(cloned) && isRecord(cloned.entries) ? Object.keys(cloned.entries) : []);
+  const renames = new Map<string, string>();
+  for (const key of collidingEntryIds) {
+    const next =
+      oldSlug.length >= 3 && key.includes(oldSlug)
+        ? key.split(oldSlug).join(newSlug)
+        : remapCollidingEntryKey(key, newSlug);
+    if (taken.has(next)) continue;
+    taken.add(next);
+    renames.set(key, next);
   }
 
-  // Stage 2: Remap any entry keys that still collide verbatim with sourceDoc.entries
-  const sourceEntries =
-    isRecord(sourceDoc) && isRecord(sourceDoc.entries) ? sourceDoc.entries : null;
-  if (
-    sourceEntries &&
-    beforeVerification.targetId !== originalId &&
-    isRecord(workingDoc) &&
-    isRecord(workingDoc.entries)
-  ) {
-    const colliding = Object.keys(workingDoc.entries)
-      .filter((k) => k !== "neighborhood" && Object.prototype.hasOwnProperty.call(sourceEntries, k))
-      .sort(cmpOrdinalClone);
-    for (const oldKey of colliding) {
-      if (!isRecord(workingDoc) || !isRecord(workingDoc.entries) || !(oldKey in workingDoc.entries)) {
-        continue;
-      }
-      const nextKey = remapCollidingEntryKey(oldKey, newSlug);
-      if (nextKey !== oldKey && !(nextKey in workingDoc.entries)) {
-        workingDoc = replaceStringPrefixDeep(workingDoc, oldKey, nextKey);
-        remappedCollisions += 1;
-      }
-    }
-  }
-
-  // Stage 3: Run 31-domain workspace quality healer on the scrubbed clone
-  const healRes = healWorkspaceStagedPacks(
-    [
-      {
-        id: baseClone.primary.id,
-        repoPath: baseClone.primary.repoPath,
-        currentDoc: workingDoc as JsonValue,
-      },
-    ],
-    catalog,
-    stagedFiles.map((f) => f.currentDoc),
-  );
-  const domainHealActions = healRes.totalActions;
-  const finalDoc: JsonValue =
-    healRes.healedFiles.length > 0 ? healRes.healedFiles[0]!.nextDoc : (workingDoc as JsonValue);
-
-  const totalFixes = scrubbedSlugLeaks + remappedCollisions + domainHealActions;
-  const nextResult: WizardResult = {
-    ...baseClone,
+  const result: WizardResult = {
+    ...draft,
     primary: {
-      ...baseClone.primary,
-      doc: finalDoc,
+      ...draft.primary,
+      doc: renameEntries(cloned, renames, originalId, draft.primary.id) as JsonValue,
     },
   };
-  const afterVerification = verifyClonedPack(
-    sourceDoc,
-    originalId,
-    originalRepoPath,
-    nextResult,
-    catalog,
-    stagedFiles,
-  );
-
-  const summary =
-    totalFixes > 0
-      ? `Cloned & healed ${normalizeContentRepoPath(originalRepoPath)} -> ${baseClone.primary.repoPath} (${totalFixes} fix(es): ${scrubbedSlugLeaks} slug leak, ${remappedCollisions} collision, ${domainHealActions} domain heal · Grade ${beforeVerification.grade} ${beforeVerification.integrityScore}% -> Grade ${afterVerification.grade} ${afterVerification.integrityScore}%).`
-      : `Cloned & verified ${normalizeContentRepoPath(originalRepoPath)} -> ${baseClone.primary.repoPath} (Grade ${afterVerification.grade} ${afterVerification.integrityScore}%, 0 fixes needed).`;
-  nextResult.summary = summary;
-
-  return {
-    result: nextResult,
-    beforeVerification,
-    afterVerification,
-    scrubbedSlugLeaks,
-    remappedCollisions,
-    domainHealActions,
-    totalFixes,
-    summary,
-  };
+  const verification = verify(result);
+  result.summary = `Cloned ${normalizeContentRepoPath(originalRepoPath)} -> ${draft.primary.repoPath} (${renames.size} entry id(s) renamed).`;
+  return { result, verification, renamedEntryCount: renames.size };
 }
 
 export interface VariantCloneSpec {
@@ -892,8 +783,7 @@ export interface VariantFamilyCloneItem {
   packIdCollision: boolean;
   readyToStage: boolean;
   integrityScore: number;
-  grade: WorkspaceQualityGrade;
-  totalFixes: number;
+  renamedEntryCount: number;
   errorCount: number;
   warningCount: number;
   wizardFile: WizardGeneratedFile;
@@ -907,10 +797,8 @@ export interface VariantFamilyBatchResult {
   readyCount: number;
   blockedCount: number;
   duplicateTargetCount: number;
-  totalFixesApplied: number;
   lowestIntegrityScore: number;
   averageIntegrityScore: number;
-  batchGrade: WorkspaceQualityGrade;
   allReadyToStage: boolean;
   variants: VariantFamilyCloneItem[];
   combinedWizardResult: WizardResult | null;
@@ -945,10 +833,10 @@ export function parseVariantFamilySpecs(rawCsv: string): VariantCloneSpec[] {
 }
 
 /**
- * Batch-clone a source Content Studio pack into an entire verified & healed
- * variant family in 1 click, tracking intra-batch ID/path collisions alongside
+ * Batch-clone a source Content Studio pack into an entire
+ * variant family, tracking intra-batch ID/path collisions alongside
  * catalog and workspace collisions, and bundling all ready variants into a single
- * `WizardResult` ready to stage (PR 250 / Engine #132).
+ * `WizardResult`.
  */
 export function cloneVariantFamilyBatch(
   sourceDoc: JsonValue,
@@ -966,7 +854,6 @@ export function cloneVariantFamilyBatch(
   let readyCount = 0;
   let blockedCount = 0;
   let duplicateTargetCount = 0;
-  let totalFixesApplied = 0;
   let scoreSum = 0;
   let lowestIntegrityScore = specs.length > 0 ? 100 : 0;
 
@@ -974,7 +861,7 @@ export function cloneVariantFamilyBatch(
     const label = (spec.label ?? "").trim();
     const preview = previewCloneTarget(originalId, originalRepoPath, spec.slug);
     const duplicateInBatch = seenBatchTargetIds.has(preview.newId);
-    const verified = cloneAndHealDocumentWithNewSlug(
+    const verified = cloneWithFreshEntryIds(
       sourceDoc,
       originalId,
       originalRepoPath,
@@ -983,7 +870,7 @@ export function cloneVariantFamilyBatch(
       catalog,
       cumulativeStaged,
     );
-    const after = verified.afterVerification;
+    const after = verified.verification;
     if (duplicateInBatch) duplicateTargetCount += 1;
 
     const itemReady = after.readyToStage && !duplicateInBatch;
@@ -1001,7 +888,6 @@ export function cloneVariantFamilyBatch(
       currentDoc: verified.result.primary.doc,
     });
 
-    totalFixesApplied += verified.totalFixes;
     scoreSum += after.integrityScore;
     if (after.integrityScore < lowestIntegrityScore) {
       lowestIntegrityScore = after.integrityScore;
@@ -1016,8 +902,7 @@ export function cloneVariantFamilyBatch(
       packIdCollision: after.packIdCollision,
       readyToStage: itemReady,
       integrityScore: after.integrityScore,
-      grade: after.grade,
-      totalFixes: verified.totalFixes,
+      renamedEntryCount: verified.renamedEntryCount,
       errorCount: after.errorCount,
       warningCount: after.warningCount,
       wizardFile: verified.result.primary,
@@ -1030,14 +915,12 @@ export function cloneVariantFamilyBatch(
   const requestedCount = variants.length;
   const averageIntegrityScore =
     requestedCount > 0 ? roundAwayClone(scoreSum / requestedCount) : 0;
-  const batchGrade: WorkspaceQualityGrade =
-    requestedCount === 0 ? "F" : gradeForCloneScore(lowestIntegrityScore);
   const allReadyToStage = requestedCount > 0 && blockedCount === 0;
 
   const summary =
     requestedCount === 0
       ? "Variant Family Batch: 0 variants requested."
-      : `Variant Family Grade ${batchGrade} (${lowestIntegrityScore}% min / ${averageIntegrityScore}% avg) · ${readyCount}/${requestedCount} ready · ${duplicateTargetCount} dup · ${totalFixesApplied} fix(es)`;
+      : `Variant family: ${readyCount}/${requestedCount} with a free id · ${duplicateTargetCount} duplicate(s) · advice score ${lowestIntegrityScore}% min / ${averageIntegrityScore}% avg`;
 
   const combinedWizardResult: WizardResult | null =
     readyFiles.length > 0
@@ -1049,19 +932,19 @@ export function cloneVariantFamilyBatch(
       : null;
 
   const mdLines: string[] = [
-    `### Variant Family Clone Batch (Grade ${batchGrade} · ${readyCount}/${requestedCount} ready)`,
+    `### Variant Family Clone Batch (${readyCount}/${requestedCount} with a free id)`,
     `- **Source**: \`${originalId}\` (\`${normalizeContentRepoPath(originalRepoPath)}\`)`,
-    `- **Integrity**: ${lowestIntegrityScore}% min / ${averageIntegrityScore}% avg · **Total Fixes**: ${totalFixesApplied} · **Duplicates**: ${duplicateTargetCount}`,
+    `- **Advice score**: ${lowestIntegrityScore}% min / ${averageIntegrityScore}% avg · **Duplicates**: ${duplicateTargetCount}`,
   ];
   if (variants.length > 0) {
     mdLines.push(
       "",
-      "| Slug | Target Pack | Path | Grade | Score | Fixes | Status |",
-      "| :--- | :--- | :--- | :---: | :---: | :---: | :---: |",
+      "| Slug | Target pack | Path | Advice score | Ids renamed | Status |",
+      "| :--- | :--- | :--- | :---: | :---: | :---: |",
     );
     for (const v of variants) {
       mdLines.push(
-        `| \`${v.slug}\` | \`${v.targetId}\` | \`${v.targetRepoPath}\` | ${v.grade} | ${v.integrityScore}% | ${v.totalFixes} | ${v.readyToStage ? "ready" : v.duplicateInBatch ? "duplicate" : "blocked"} |`,
+        `| \`${v.slug}\` | \`${v.targetId}\` | \`${v.targetRepoPath}\` | ${v.integrityScore}% | ${v.renamedEntryCount} | ${v.readyToStage ? "free" : v.duplicateInBatch ? "duplicate" : "taken"} |`,
       );
     }
   }
@@ -1073,10 +956,8 @@ export function cloneVariantFamilyBatch(
     readyCount,
     blockedCount,
     duplicateTargetCount,
-    totalFixesApplied,
     lowestIntegrityScore,
     averageIntegrityScore,
-    batchGrade,
     allReadyToStage,
     variants,
     combinedWizardResult,

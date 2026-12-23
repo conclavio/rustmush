@@ -32,7 +32,6 @@
   } from "$lib/content/quest-npc-graph";
   import {
     assembleNpcPromptPreview,
-    autoGroundCastPackDialogue,
     createNpcFromRolePreset,
     NPC_ROLE_PRESETS,
     type NpcRolePresetId,
@@ -47,19 +46,15 @@
     analyzeCastTokenAndLoreBudget,
     auditCastPack,
     auditCatalogCastCoverage,
-    healCastPackFull,
-    healCastPackHygieneAndBudget,
     syncAllPackCommands,
   } from "$lib/content/cast-pack-audit";
   import {
     type CharterPortfolioPackInput,
     analyzeCharterPackReadiness,
     auditCatalogCharterPortfolio,
-    healCharterPackFull,
     isCharterPortfolioPackDoc,
-    repairCharterContracts,
-    seedMissingCharterCoverage,
   } from "$lib/content/charter-contract-audit";
+  import HealButton from "./HealButton.svelte";
 
   let {
     documentJson,
@@ -171,15 +166,6 @@
   const castPackDialogueQa = $derived(
     documentJson ? runCastPackDialogueQa(documentJson) : null,
   );
-
-  function triggerAutoGroundCastDialogue(): void {
-    if (!documentJson) return;
-    const res = autoGroundCastPackDialogue(documentJson);
-    if (res.changed) {
-      onChange(res.doc);
-    }
-    onStatus?.(res.summary);
-  }
 
   const activeLorePool = $derived<LorePoolEditorModel | null>(
     lorePools.find((l) => l.entryId === selectedEntryId) ??
@@ -594,31 +580,19 @@
           Tiers: {castAudit.tierCounts.major} major · {castAudit.tierCounts.minor} minor · {castAudit.tierCounts.extra} extra · ~{castAudit.totalDailyTokens} tok/day
         </span>
         {#if castAudit.driftedCommandCount > 0 && documentJson}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const { updated, updatedNpcCount, addedCommandCount } = syncAllPackCommands(
-                documentJson,
-                npcs,
-              );
-              if (updatedNpcCount > 0) {
-                onChange(updated);
-                onStatus(
-                  `Synced ${addedCommandCount} command ref(s) across ${updatedNpcCount} cast member(s).`,
-                );
-              }
-            }}
+          <HealButton
+            doc={documentJson}
+            heal={() => syncAllPackCommands(documentJson, npcs).updated}
+            onAccept={onChange}
           >
             Sync All Pack Commands ({castAudit.driftedCommandCount})
-          </button>
+          </HealButton>
         {/if}
       </div>
 
       <div class="cast-audit-head" data-testid="cast-release-gate-bar">
         <strong>
-          Cast Release Gate: Grade {castReleaseGate.grade} ({castReleaseGate.readinessScore}% · {castReleaseGate.readyForRelease ? "Ready" : "Blocked"})
+          Cast advice score: {castReleaseGate.readinessScore}%
         </strong>
         <span class="cast-audit-meta">
           {#each castReleaseGate.pillars as pillar (pillar.id)}
@@ -626,60 +600,18 @@
           {/each}
           {castReleaseGate.errorCount}e/{castReleaseGate.warningCount}w
         </span>
-        {#if castReleaseGate.autoFixableCount > 0 && documentJson}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            data-testid="cast-release-gate-heal-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const res = healCastPackFull(documentJson, catalog, castTokenCap);
-              if (res.changed) {
-                onChange(res.doc);
-                onStatus(res.summary);
-              }
-            }}
-          >
-            Heal Cast Pack ({castReleaseGate.autoFixableCount})
-          </button>
-        {/if}
       </div>
 
       <div class="cast-audit-head" data-testid="cast-ops-budget-bar">
         <strong>
-          Ops Readiness: Grade {castBudget.opsReadinessGrade} ({castBudget.opsReadinessScore}%) · Tokens {castBudget.totalDailyTokens.toLocaleString()}/{castBudget.dailyTokenCap.toLocaleString()} ({castBudget.budgetUtilizationPct}%) · Fallbacks {castBudget.fallbackCoveragePct}% · Lore {castBudget.loreCoveragePct}%
+          Upkeep advice score: {castBudget.opsReadinessScore}% · Tokens {castBudget.totalDailyTokens.toLocaleString()}/{castBudget.dailyTokenCap.toLocaleString()} ({castBudget.budgetUtilizationPct}%) · Fallbacks {castBudget.fallbackCoveragePct}% · Lore {castBudget.loreCoveragePct}%
         </strong>
-        {#if castBudget.needsHealing && documentJson}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            data-testid="cast-heal-hygiene-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const res = healCastPackHygieneAndBudget(
-                documentJson,
-                npcs,
-                lorePools,
-                catalog,
-                castTokenCap,
-              );
-              if (res.healed) {
-                onChange(res.doc);
-                onStatus(
-                  `Healed cast hygiene & budget (cmds ${res.commandsFixed}, fallbacks +${res.fallbacksAdded}, lore +${res.orphanPoolsBound}/-${res.danglingTagsPruned}, budgets scaled ${res.tokenBudgetsScaled}).`,
-                );
-              }
-            }}
-          >
-            Auto-Heal Cast Hygiene &amp; Budget
-          </button>
-        {/if}
       </div>
 
       {#if catalogCastCoverage.totalStations > 0 || catalogCastCoverage.totalNpcs > 0}
         <div class="cast-audit-head" data-testid="catalog-cast-coverage-bar">
           <strong>
-            Catalog Cast Coverage: Grade {catalogCastCoverage.grade} ({catalogCastCoverage.coverageScore}%)
+            Catalog cast coverage advice score: {catalogCastCoverage.coverageScore}%
           </strong>
           <span class="cast-audit-meta">
             {catalogCastCoverage.staffedStationCount}/{catalogCastCoverage.totalStations} stations staffed ·
@@ -742,69 +674,14 @@
             · Passenger Funding: {charterAudit.totalPassengerFundingCr.toLocaleString()} cr
           {/if}
         </span>
-        {#if documentJson && charterAudit.findings.length > 0}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const { doc: fixed, fixedCount } = repairCharterContracts(documentJson);
-              if (fixedCount > 0) {
-                onChange(fixed);
-                onStatus(`Repaired ${fixedCount} crew/passenger contract issue(s).`);
-              }
-            }}
-          >
-            Repair Charter Contracts
-          </button>
-        {/if}
-        {#if documentJson && ((charterCoverage.crewCount > 0 && charterCoverage.missingDuties.length > 0) || charterCoverage.outboundOnlyRoutes.length > 0)}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const res = seedMissingCharterCoverage(documentJson, {
-                defaultPort: catalog.ports[0]?.id ?? "ceres",
-              });
-              if (res.totalSeeded > 0) {
-                onChange(res.doc);
-                onStatus(
-                  `Seeded ${res.seededCrewDuties.length} crew duty(ies) and ${res.seededReturnRoutes.length} return charter(s).`,
-                );
-              }
-            }}
-          >
-            Seed Missing Duties &amp; Returns
-          </button>
-        {/if}
       </div>
       <div class="cast-audit-meta" data-testid="charter-readiness-bar">
-        Charter Readiness: <strong>Grade {charterReadiness.grade} ({charterReadiness.readinessScore}%)</strong> ·
+        Charter advice score: <strong>{charterReadiness.readinessScore}%</strong> ·
         {charterReadiness.totalErrors} err / {charterReadiness.totalWarnings} warn ·
         {charterReadiness.nextPriorityAction}
-        {#if documentJson && charterReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="sync-cmd-btn"
-            data-testid="charter-heal-full-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const res = healCharterPackFull(documentJson, catalog.ports);
-              if (res.changed) {
-                onChange(res.doc);
-                onStatus(
-                  `Healed charter pack (${res.totalActions} action(s): Grade ${res.beforeGrade} ${res.beforeScore}% -> Grade ${res.afterGrade} ${res.afterScore}%).`,
-                );
-              }
-            }}
-          >
-            Heal Charter Pack ({charterReadiness.autoFixableCount})
-          </button>
-        {/if}
       </div>
       <div class="cast-audit-meta" data-testid="charter-coverage-yield">
-        Readiness: <strong>{charterCoverage.charterReadinessScore}% (Grade {charterCoverage.readinessGrade})</strong> ·
+        Coverage advice score: <strong>{charterCoverage.charterReadinessScore}%</strong> ·
         Duty Coverage {charterCoverage.coveredDutyCount}/4 ({charterCoverage.dutyCoveragePct}%)
         {#if charterCoverage.missingDuties.length > 0 && charterCoverage.crewCount > 0}
           · Missing: {charterCoverage.missingDuties.join(", ")}
@@ -815,8 +692,8 @@
       </div>
       {#if catalogCharterPortfolio && catalogCharterPortfolio.totalCharterPacks > 0}
         <div class="cast-audit-meta" data-testid="catalog-charter-portfolio-bar">
-          Charter Portfolio Matrix:
-          <strong>Grade {catalogCharterPortfolio.grade} ({catalogCharterPortfolio.portfolioScore}%)</strong> ·
+          Charter portfolio advice score:
+          <strong>{catalogCharterPortfolio.portfolioScore}%</strong> ·
           {catalogCharterPortfolio.readyPackCount}/{catalogCharterPortfolio.totalCharterPacks} packs ·
           {catalogCharterPortfolio.activeCrewCount} crew ({catalogCharterPortfolio.coveredDuties.length}/4 duties) ·
           {catalogCharterPortfolio.activePassengerCount} passengers ({catalogCharterPortfolio.returnSymmetryPct}% return, {catalogCharterPortfolio.totalActiveFundingCr} cr)
@@ -1572,16 +1449,6 @@
             {#if castPackDialogueQa && castPackDialogueQa.npcCount > 0}
               <div class="battery-box" data-testid="cast-pack-dialogue-qa">
                 <span class="battery-summary">{castPackDialogueQa.summary}</span>
-                {#if castPackDialogueQa.autoFixableCount > 0}
-                  <button
-                    type="button"
-                    class="battery-pill"
-                    data-testid="cast-auto-ground-btn"
-                    onclick={triggerAutoGroundCastDialogue}
-                  >
-                    Auto-Ground Cast Dialogue ({castPackDialogueQa.autoFixableCount})
-                  </button>
-                {/if}
               </div>
             {/if}
             {#if activeDialogueBattery}

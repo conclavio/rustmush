@@ -8,7 +8,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave QX: Ground Weapons Cycle-Floor & Heat Lockout Matrix + Malapert Relay Trunk Network Coverage Atlas.
+    /// Wave QX: Malapert Relay Trunk Network Coverage Atlas.
     /// </summary>
     public sealed class TacSimWaveQXGroundWeaponsAndRelayTrunksTests
     {
@@ -30,26 +30,6 @@ namespace TacSim.Tests
                 }}
             }}"));
             return trade;
-        }
-
-        [Test]
-        public void GroundWeaponCycleMatrix_AuditsFiveWeaponsAndHeatLockout()
-        {
-            var wpn = TacSimEconomyParsers.BuildGroundWeaponCycleAndHeatMatrix(BuildWaveQXTradeFixture("ceres"));
-            Assert.AreEqual("weapon_cycle_matrix_ready", wpn.Status);
-            Assert.AreEqual(5, wpn.WeaponCount);
-            Assert.AreEqual(5, wpn.Weapons.Count);
-            Assert.AreEqual(5000, wpn.MinCycleFloorMs);
-            Assert.AreEqual(20, wpn.LaserHeatPerShot);
-            Assert.AreEqual(60, wpn.LaserHeatCeiling);
-            Assert.AreEqual(3, wpn.LaserShotsBeforeLockout);
-            Assert.AreEqual(250, wpn.MissileSpeedMs);
-            Assert.AreEqual(12, wpn.MissileInnerDispMrad);
-            Assert.AreEqual(2, wpn.MissileOuterDispMrad);
-            Assert.AreEqual(3, wpn.Weapons.Find(w => w.WeaponId == "autocannon_30").BurstRounds);
-            Assert.AreEqual("+bay ship", wpn.CheckBayCommand);
-            Assert.AreEqual("+market", wpn.CheckMarketCommand);
-            Assert.AreEqual("+works/quote he_105", wpn.QuoteHe105Command);
         }
 
         [Test]
@@ -90,15 +70,10 @@ namespace TacSim.Tests
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
 
-                Assert.IsNotNull(panels.LatestGroundWeaponCycle);
-                Assert.AreEqual("weapon_cycle_matrix_ready", panels.LatestGroundWeaponCycle.Status);
                 Assert.IsNotNull(panels.LatestRelayTrunkCoverage);
                 Assert.AreEqual("dark_port_private_relay_needed", panels.LatestRelayTrunkCoverage.Status);
 
                 emitted.Clear();
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ground_weapon_bay", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ground_weapon_market", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ground_weapon_he105", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_trunk_pair", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_trunk_fleet", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_trunk_chart", string.Empty));
@@ -106,9 +81,6 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(
                     new[]
                     {
-                        "+bay ship",
-                        "+market",
-                        "+works/quote he_105",
                         "+relaypair",
                         "+relayfleet",
                         "+chart"
@@ -116,7 +88,6 @@ namespace TacSim.Tests
                     emitted);
 
                 panels.ResetSessionState();
-                Assert.IsNull(panels.LatestGroundWeaponCycle);
                 Assert.IsNull(panels.LatestRelayTrunkCoverage);
             }
             finally

@@ -48,13 +48,10 @@
     buildCorridorMapLayout,
     computeClaimBlockHeat,
     computeCorridorArbitrage,
-    stabilizeCorridorArbitrage,
   } from "$lib/content/corridor-arbitrage";
   import {
     analyzeCorridorServiceReadiness,
     auditCorridorNetwork,
-    healCorridorNetworkServices,
-    symmetrizeAsymmetricRoutes,
   } from "$lib/content/corridor-network-audit";
   import {
     type RelayHardwareEcosystemPackInput,
@@ -67,10 +64,10 @@
   import {
     analyzeRelayCoverageReadiness,
     auditRelayCoverage,
-    healRelayNetworkCoverage,
     syncRelayStationCoverage,
   } from "$lib/content/relay-coverage-audit";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
+  import HealButton from "./HealButton.svelte";
   import RegionBiomePanel from "./RegionBiomePanel.svelte";
   import OuterBodiesStudio from "./OuterBodiesStudio.svelte";
   import StorefrontEconomicsPanel from "./StorefrontEconomicsPanel.svelte";
@@ -481,31 +478,12 @@
       {#if arbitrageStability}
         <div
           class="arb-stability-card"
-          class:is-blocked={!arbitrageStability.ready}
+          class:has-errors={arbitrageStability.errorCount > 0}
           data-testid="corridor-arbitrage-stability"
         >
           <div class="arb-stability-head">
-            <span class="arb-grade-pill">
-              Grade {arbitrageStability.grade} ({arbitrageStability.score}%)
-            </span>
+            <span class="arb-advice-pill">Advice</span>
             <span class="arb-stability-summary">{arbitrageStability.summary}</span>
-            {#if arbitrageStability.autoFixableCount > 0 && documentJson}
-              <button
-                type="button"
-                class="mini-btn"
-                data-testid="corridor-stabilize-arbitrage-btn"
-                onclick={() => {
-                  if (!documentJson) return;
-                  const res = stabilizeCorridorArbitrage(
-                    documentJson,
-                    catalog?.goods ?? [],
-                  );
-                  if (res.changed) onChange(res.doc);
-                }}
-              >
-                Auto-Stabilize Spreads ({arbitrageStability.autoFixableCount})
-              </button>
-            {/if}
           </div>
           {#if arbitrageStability.findings.length > 0}
             <ul class="arb-stability-findings">
@@ -597,37 +575,10 @@
         <strong>
           Corridor Connectivity &amp; Market Liquidity Audit ({networkAudit.reachablePortCount}/{networkAudit.portCount} reachable · {networkAudit.totalCorridorCapitalCr.toLocaleString()} cr org capital)
         </strong>
-        {#if serviceReadiness?.needsHealing && documentJson}
-          <button
-            type="button"
-            class="mini-btn"
-            data-testid="corridor-heal-services-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const res = healCorridorNetworkServices(documentJson);
-              if (res.healed) onChange(res.doc);
-            }}
-          >
-            Heal Services &amp; Return Routes
-          </button>
-        {/if}
-        {#if networkAudit.asymmetricPairs.length > 0 && documentJson}
-          <button
-            type="button"
-            class="mini-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const { doc: repaired, fixedCount } = symmetrizeAsymmetricRoutes(documentJson);
-              if (fixedCount > 0) onChange(repaired);
-            }}
-          >
-            Symmetrize Asymmetric Routes ({networkAudit.asymmetricPairs.length})
-          </button>
-        {/if}
       </div>
       {#if serviceReadiness}
         <div class="vis-hint" data-testid="corridor-service-readiness">
-          Service Readiness: Grade {serviceReadiness.readinessGrade} ({serviceReadiness.readinessScore}%) · Fuel {serviceReadiness.fuelCoveragePct}% · Provisions {serviceReadiness.provisionsCoveragePct}% · Return Symmetry {serviceReadiness.routeSymmetryPct}% ({serviceReadiness.oneWayLegs.length} one-way leg{serviceReadiness.oneWayLegs.length === 1 ? "" : "s"}, {serviceReadiness.thinCapitalHubs.length} thin hub{serviceReadiness.thinCapitalHubs.length === 1 ? "" : "s"})
+          Service advice: {serviceReadiness.readinessScore}% · Fuel {serviceReadiness.fuelCoveragePct}% · Provisions {serviceReadiness.provisionsCoveragePct}% · Return Symmetry {serviceReadiness.routeSymmetryPct}% ({serviceReadiness.oneWayLegs.length} one-way leg{serviceReadiness.oneWayLegs.length === 1 ? "" : "s"}, {serviceReadiness.thinCapitalHubs.length} thin hub{serviceReadiness.thinCapitalHubs.length === 1 ? "" : "s"})
         </div>
       {/if}
       <div class="vis-hint">
@@ -885,6 +836,8 @@
               portDef={activeEntry.def}
               portId={activeEntry.id}
               goods={catalog?.goods ?? []}
+              stations={catalog?.stations ?? []}
+              npcs={catalog?.npcs ?? []}
               onPatchDef={(nextDef) => commitDef(nextDef)}
             />
             {#each portVendors as vendor, vIdx (vIdx)}
@@ -1959,36 +1912,16 @@
                   Station Relay Coverage Parity: {coverageAudit.coverageScore}% · {coverageAudit.totalCoverageRefs} room refs ({coverageAudit.auditedStationCount} audited station{coverageAudit.auditedStationCount === 1 ? "" : "s"}, {coverageAudit.uncoveredRoomCount} dead-zone{coverageAudit.uncoveredRoomCount === 1 ? "" : "s"}, {coverageAudit.orphanRefCount} orphan)
                 </strong>
                 <div class="btn-row">
-                  {#if coverageReadiness.needsHealing}
-                    <button
-                      type="button"
-                      class="mini-btn"
-                      data-testid="relay-heal-coverage-btn"
-                      onclick={() => {
-                        const res = healRelayNetworkCoverage(
-                          activeEntry.def,
-                          catalog?.stations ?? [],
-                        );
-                        if (res.healed) commitDef(res.def as Record<string, unknown>);
-                      }}
-                    >
-                      Heal Relay Coverage
-                    </button>
-                  {/if}
                   {#if coverageAudit.findings.length > 0}
-                    <button
-                      type="button"
-                      class="mini-btn"
-                      onclick={() => {
-                        const { def: synced, fixedCount } = syncRelayStationCoverage(
-                          activeEntry.def,
-                          catalog?.stations ?? [],
-                        );
-                        if (fixedCount > 0) commitDef(synced as Record<string, unknown>);
-                      }}
+                    <HealButton
+                      doc={activeEntry.def as JsonValue}
+                      heal={() =>
+                        syncRelayStationCoverage(activeEntry.def, catalog?.stations ?? [])
+                          .def as JsonValue}
+                      onAccept={(def) => commitDef(def as Record<string, unknown>)}
                     >
                       Sync Station Relay Coverage
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
               </div>
@@ -2573,7 +2506,7 @@
     gap: 6px;
   }
 
-  .arb-stability-card.is-blocked {
+  .arb-stability-card.has-errors {
     background: rgba(248, 81, 73, 0.08);
     border-color: rgba(248, 81, 73, 0.4);
   }
@@ -2585,7 +2518,7 @@
     flex-wrap: wrap;
   }
 
-  .arb-grade-pill {
+  .arb-advice-pill {
     font-size: 11px;
     font-weight: 700;
     padding: 2px 7px;
@@ -2594,7 +2527,7 @@
     color: #79c0ff;
   }
 
-  .arb-stability-card.is-blocked .arb-grade-pill {
+  .arb-stability-card.has-errors .arb-advice-pill {
     background: rgba(248, 81, 73, 0.22);
     color: #ffa198;
   }

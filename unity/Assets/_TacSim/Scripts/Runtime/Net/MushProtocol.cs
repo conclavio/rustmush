@@ -263,6 +263,8 @@ namespace TacSim.Net
         public bool NextObjectiveReady;
         public bool CanCheckNow;
         public bool CanFinishNow;
+        /// <summary>Not sent with the quest: the journal copies it from `tv.status`.</summary>
+        public bool RigOut;
         public string CheckCmd = string.Empty;
         public string FinishCmd = string.Empty;
         public string AbandonCmd = string.Empty;

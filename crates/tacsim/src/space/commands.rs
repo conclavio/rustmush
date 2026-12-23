@@ -162,6 +162,9 @@ pub const NO_SUCH_CONTACT: &str = "No such contact.";
 /// Speed of light in vacuum ($c = 299{,}792{,}458\text{ m/s}$).
 pub const SPEED_OF_LIGHT_MPS: u64 = 299_792_458;
 
+/// How many times its own dry mass a ship may take on a tow line.
+pub(crate) const MAX_TOW_DRY_MASS_RATIO: u32 = 2;
+
 /// Canonical six-seat bridge role taxonomy (`doc 35` §5.2, `D-35-9`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BridgeRole {
@@ -835,6 +838,9 @@ fn space_panel_pair_for_hull_with_context(
             {
                 feed.insert("fire".into(), super::view::fire_feed(&picture));
             }
+            if let Some(feed) = cockpit.as_object_mut() {
+                feed.insert("picket".into(), super::customs::picket_feed(w, hull));
+            }
             (active.bubble.holotank_feed(own_ship_id), cockpit)
         })
         .or_else(|| build_tier1_space_panel_payloads_with_context(w, hull, viewer, ctx))
@@ -1103,7 +1109,15 @@ fn build_tier1_space_panel_payloads_with_context(
     } else if let Some(journey) = w
         .module_state::<JourneyBook>()
         .and_then(|jb| jb.get(hull))
-        .filter(|j| j.state().is_under_way())
+        .filter(|j| {
+            // A wreck drifts where her failed journey left her, until she is towed to a berth.
+            j.state().is_under_way()
+                || (book.is_some_and(|b| b.derelict_for_hull(hull).is_some())
+                    && matches!(
+                        crate::port::ship::berth_of(w, hull),
+                        crate::port::ship::Berth::Elsewhere
+                    ))
+        })
     {
         let (origin_host, dest_host) = journey.route().endpoints();
         let origin_name = display_name(w, origin_host);
@@ -1420,7 +1434,8 @@ fn build_tier1_space_panel_payloads_with_context(
         "disabled": tier1_ship.status.is_disabled(),
         "hull_status": tier1_ship.status.feed_word(),
         "pdc_mode": "AUTO",
-        "emcon": "STD",
+        "emcon": standing_emcon(w, hull).unwrap_or(tier1_ship.emcon).code_str(),
+        "picket": super::customs::picket_feed(w, hull),
         // B-220: `crits` stays empty out here, because a client offers `+helm/repair` for each
         // one and the server takes it only in a bubble. Her real damage has its own field.
         "bubble_active": false,
@@ -2193,6 +2208,15 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     );
     push_space_panels(ctx, hull);
     Ok(())
+}
+
+/// The posture `hull`'s standing `+helm/emcon` order asks for: what she takes when a bubble
+/// opens on her (review 53a B-137). `None` when no such order stands.
+fn standing_emcon(w: &World, hull: ObjId) -> Option<EmconPosture> {
+    match mush_sim::tick::standing_order(w, hull, OrderChannel::Posture)?.value() {
+        OrderValue::Emcon { level } => Some(emcon_posture_for_level(*level)),
+        _ => None,
+    }
 }
 
 fn helm_emcon(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -7169,7 +7193,7 @@ fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
     let tug_dry_mass_t = canonical_hull_dry_mass_t(ctx.w, hull, 240);
     let derelict_dry_mass_t = canonical_hull_dry_mass_t(ctx.w, clamped_derelict, 180);
-    let max_tow_mass_t = tug_dry_mass_t.saturating_mul(2);
+    let max_tow_mass_t = tug_dry_mass_t.saturating_mul(MAX_TOW_DRY_MASS_RATIO);
     if derelict_dry_mass_t > max_tow_mass_t {
         return Err(CmdError::msg(format!(
             "Derelict #{} dry mass ({derelict_dry_mass_t} t) exceeds 2x tug dry-mass cap ({max_tow_mass_t} t for {tug_dry_mass_t} t tug; `doc 27/27a`).",

@@ -929,6 +929,10 @@ namespace TacSim.UI
                 };
                 _files[id] = entry;
             }
+            else if (string.IsNullOrEmpty(entry.BaselinePrettyJson) && baselineDoc != null)
+            {
+                entry.BaselinePrettyJson = baselineDoc.ToPrettyJson();
+            }
             Touch(id);
             if (!string.IsNullOrEmpty(repoPath))
                 entry.RepoPath = repoPath;
@@ -990,8 +994,8 @@ namespace TacSim.UI
         /// <summary>
         /// Take the server's answer to a check. If the author has edited the pack since
         /// <paramref name="sentRevision"/>, the answer is about older text, so it is dropped and the
-        /// pack stays unsigned. <paramref name="baselineDoc"/> is what a pack that was not staged
-        /// before was loaded as. Returns whether the answer was taken.
+        /// pack stays unsigned. A pack that is not staged has no edits, and checking it stages
+        /// nothing. Returns whether the answer was taken.
         /// </summary>
         public bool MarkChecked(
             string id,
@@ -1000,22 +1004,10 @@ namespace TacSim.UI
             string digest,
             IReadOnlyList<string> refusals,
             IReadOnlyList<CascadePackEntry> cascade,
-            long sentRevision,
-            JsonNode baselineDoc = null)
+            long sentRevision)
         {
             if (string.IsNullOrWhiteSpace(id) || sentRevision != RevisionOf(id)) return false;
-            if (!_files.TryGetValue(id, out StagedContentFile entry))
-            {
-                // A refused pack that was not edited comes back without a text, so there is none to stage.
-                if (signedDoc == null) return true;
-                entry = new StagedContentFile
-                {
-                    Id = id,
-                    RepoPath = repoPath ?? string.Empty,
-                    BaselinePrettyJson = baselineDoc != null ? baselineDoc.ToPrettyJson() : string.Empty,
-                };
-                _files[id] = entry;
-            }
+            if (!_files.TryGetValue(id, out StagedContentFile entry)) return true;
             if (ServerPathApplies(entry, repoPath))
                 entry.RepoPath = repoPath;
             entry.Refusals.Clear();
@@ -1270,9 +1262,51 @@ namespace TacSim.UI
 
         public bool Remove(string id)
         {
-            if (string.IsNullOrEmpty(id) || !_files.Remove(id)) return false;
+            var gone = Get(id);
+            if (gone == null) return false;
+            _files.Remove(id);
             Touch(id);
+            ReleasePins(gone);
             return true;
+        }
+
+        // A check raises the pins of the packs that require the checked one. When that one leaves, they go
+        // back to the repository's version of it, and a pack in which nothing else changed leaves too.
+        private void ReleasePins(StagedContentFile gone)
+        {
+            int version = gone.BaselineVersion;
+            if (version <= 0 || gone.CurrentDoc == null) return;
+            string goneId = ManifestId(gone);
+            foreach (var f in GetAllFiles())
+            {
+                if (!_files.ContainsKey(f.Id) || f.CurrentDoc == null || !f.CurrentDoc["manifest"]["requires"].IsArray) continue;
+                var nextDoc = f.CurrentDoc.Clone();
+                bool released = false;
+                foreach (var req in nextDoc["manifest"]["requires"].AsArray())
+                {
+                    if (req.Str("id", string.Empty) != goneId || req.Long("version") == version) continue;
+                    req["version"] = JsonNode.FromLong(version);
+                    released = true;
+                }
+                if (!released) continue;
+                nextDoc["manifest"]["digest"] = JsonNode.FromString(new string('0', 64));
+                RewriteDependent(f, nextDoc);
+                if (f.BaselineVersion <= 0) continue;
+                var atBaselineVersion = nextDoc.Clone();
+                atBaselineVersion["manifest"]["version"] = JsonNode.FromLong(f.BaselineVersion);
+                if (SameApartFromDigest(atBaselineVersion, JsonNode.Parse(f.BaselinePrettyJson))) Remove(f.Id);
+            }
+        }
+
+        /// <summary>Take a staged file out when its text is that of its baseline. Returns whether it was.</summary>
+        public bool RemoveIfUnchanged(string id)
+        {
+            var staged = Get(id);
+            if (staged == null || string.IsNullOrEmpty(staged.BaselinePrettyJson)) return false;
+            return string.Equals(
+                TacSimContentPrCoordinator.FormatStagedFileContent(staged.RepoPath, staged.SignedDoc ?? staged.CurrentDoc),
+                TacSimContentPrCoordinator.FormatBaselineContent(staged.RepoPath, staged.BaselinePrettyJson),
+                StringComparison.Ordinal) && Remove(id);
         }
 
         public void Clear()
@@ -2859,7 +2893,7 @@ namespace TacSim.UI
             if (entries == null) return result;
 
             // The server looks for a giver without `npc_pack` in the quest's own pack.
-            string selfPackId = doc["manifest"].Str("id", string.Empty);
+            string selfPackId = doc["manifest"].IsObject ? doc["manifest"].Str("id", string.Empty) : string.Empty;
 
             var keys = new List<string>(entries.Keys);
             keys.Sort(StringComparer.Ordinal);

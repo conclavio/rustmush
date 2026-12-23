@@ -56,6 +56,8 @@ export interface ActiveQuestView {
   nextObjectiveReady: boolean;
   canCheckNow: boolean;
   canFinishNow: boolean;
+  /** The last `tv.status` of rig 1, which the recover command names, puts it outside the bay. */
+  rigOut?: boolean;
   checkCmd: string;
   finishCmd: string;
   abandonCmd: string;
@@ -112,7 +114,6 @@ export interface QuestStowageReadiness {
 
 export interface QuestRefitHoldReadiness {
   cargoEmpty: boolean;
-  provisionsEmpty: boolean;
   cargoKg: number;
   provisionsCrewDays: number;
   propellantTonnes: number;
@@ -135,11 +136,9 @@ export function evaluateRefitHoldReadiness(
   const hasCargoLines = (stowage.cargoLines ?? []).some((l) => l.qty > 0);
   const cargoEmpty = cargoKg === 0 && !hasCargoLines;
   const provisionsCrewDays = Math.max(0, Math.floor(stowage.provisionsCrewDays));
-  const provisionsEmpty = provisionsCrewDays === 0;
   const propellantTonnes = Math.floor(Math.max(0, stowage.propellantKg) / 1000);
   return {
     cargoEmpty,
-    provisionsEmpty,
     cargoKg,
     provisionsCrewDays,
     propellantTonnes,
@@ -167,7 +166,7 @@ export function extractSurfaceMiningPrepActions(
       { label: "Recover Rig", command: recoverCmd },
     ];
   }
-  return [{ label: "Recover Rig", command: recoverCmd }];
+  return mining.recoverRig ? [{ label: "Recover Rig", command: recoverCmd }] : [];
 }
 
 export function evaluateQuestStowageReadiness(
@@ -382,6 +381,7 @@ export function formatQuestHoldReadinessSummary(
     }
     const targetQty = 1;
     const ready = currentQty >= targetQty;
+    const recover = mining.recoverRig;
     const label = mining.targetOreSlug.replaceAll("_", " ").toUpperCase();
     const primary: QuestStowageReadiness = {
       commoditySlug: mining.targetOreSlug,
@@ -394,10 +394,10 @@ export function formatQuestHoldReadinessSummary(
     };
     return {
       kind: "trade",
-      tag: ready ? "[ORE HOLD READY]" : mining.mineDone ? "[RECOVER RIG FIRST]" : "[ORE HOLD]",
+      tag: ready ? "[ORE HOLD READY]" : recover ? "[RECOVER RIG FIRST]" : "[ORE HOLD]",
       text: ready
         ? `✓ ${label}: ${currentQty}/${targetQty} t`
-        : mining.mineDone
+        : recover
           ? `○ ${label}: ${currentQty}/${targetQty} t · recover rig (+tv/1 recover go)`
           : `○ ${label}: ${currentQty}/${targetQty} t`,
       ready,
@@ -904,6 +904,8 @@ export interface QuestSurfaceMiningStatus {
   soundDone: boolean;
   hasMineStep: boolean;
   mineDone: boolean;
+  /** The ore is mined, rig 1 is known to be out, and the quest cannot be finished or checked here. */
+  recoverRig: boolean;
   nextStepText: string;
 }
 
@@ -1139,43 +1141,12 @@ export function hasStep6RigRecovery(
   );
 }
 
-/**
- * Live-stowage-aware check for whether the current room has a genuine turn-in ready,
- * filtering out Step 6 rig-recovery turn-in markers/flags while `0t` mined ore is stowed.
- */
+/** Whether a quest can be turned in to someone in the current room. */
 export function hasActionableTurnInHere(
   active: readonly ActiveQuestView[],
   roomMarkers: readonly NpcQuestMarker[],
-  stowage?: {
-    cargoKg: number;
-    propellantKg: number;
-    provisionsCrewDays: number;
-    cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
-  } | null,
 ): boolean {
-  const normalized = stowage ? { ...stowage, cargoLines: stowage.cargoLines ?? [] } : null;
-  const step6Blocked = hasStep6RigRecovery(active, normalized);
-  if (
-    active.some(
-      (q) =>
-        q.canFinishNow &&
-        !(
-          normalized &&
-          formatQuestHoldReadinessSummary(q, normalized)?.tag === "[RECOVER RIG FIRST]"
-        ),
-    )
-  ) {
-    return true;
-  }
-  return roomMarkers.some((m) => {
-    if (m.marker !== "turn_in") return false;
-    if (!step6Blocked) return true;
-    const isStep6Marker =
-      !m.questKey ||
-      m.questKey.includes("surface_mining") ||
-      guidedStepNumber(m.questKey) === 6;
-    return !isStep6Marker;
-  });
+  return active.some((q) => q.canFinishNow) || roomMarkers.some((m) => m.marker === "turn_in");
 }
 
 export function computeGuidedTourProgress(
@@ -1215,7 +1186,7 @@ export function extractQuestSuggestedAction(
   }
   if (stowage) {
     const miningGuard = extractActiveSurfaceMiningStatus([quest], quest.key);
-    if (miningGuard?.mineDone) {
+    if (miningGuard?.recoverRig) {
       const wantOre = normalizeGoodSlug(miningGuard.targetOreSlug);
       const haveOre = (stowage.cargoLines ?? []).reduce(
         (sum, l) =>
@@ -1272,22 +1243,20 @@ export function extractQuestSuggestedAction(
   }
   const mining = extractActiveSurfaceMiningStatus([quest], quest.key);
   if (mining?.mineDone) {
-    if (stowage) {
-      const want = normalizeGoodSlug(mining.targetOreSlug);
-      let haveOre = 0;
-      for (const line of stowage.cargoLines ?? []) {
-        if (normalizeGoodSlug(line.good) === want || normalizeGoodSlug(line.label) === want) {
-          haveOre += Math.max(0, Math.floor(line.qty));
-        }
+    const want = normalizeGoodSlug(mining.targetOreSlug);
+    let haveOre = 0;
+    for (const line of stowage?.cargoLines ?? []) {
+      if (normalizeGoodSlug(line.good) === want || normalizeGoodSlug(line.label) === want) {
+        haveOre += Math.max(0, Math.floor(line.qty));
       }
-      if (haveOre >= 1) {
-        const retDest = extractActiveDestinationPort([quest], quest.key);
-        const portId =
-          retDest?.portId ?? inferStationPortFromRoomEntry(quest.nextRoomEntry) ?? "ceres";
-        const portLabel =
-          retDest?.portLabel ?? (portId === "stickney" ? "Stickney Yards" : "Ceres Freeport");
-        return { label: `Plan ${portLabel}`, command: `+ship/plan ${portId}` };
-      }
+    }
+    if (haveOre >= 1 || !mining.recoverRig) {
+      const retDest = extractActiveDestinationPort([quest], quest.key);
+      const portId =
+        retDest?.portId ?? inferStationPortFromRoomEntry(quest.nextRoomEntry) ?? "ceres";
+      const portLabel =
+        retDest?.portLabel ?? (portId === "stickney" ? "Stickney Yards" : "Ceres Freeport");
+      return { label: `Plan ${portLabel}`, command: `+ship/plan ${portId}` };
     }
     return { label: "Recover Rig", command: "+tv/1 recover go" };
   }
@@ -1749,7 +1718,7 @@ export function resolveQuestShipTargetCompartment(
     }
     // Post-mine on surface pad: if live stowage is loaded and mined ore has not yet been recovered
     // from the rig hopper into the ship hold, direct the pilot to Vehicle Bay (+tv/1 recover go).
-    if (stowage) {
+    if (stowage && mining.recoverRig) {
       const targetSlug = normalizeGoodSlug(mining.targetOreSlug);
       const oreQty = (stowage.cargoLines ?? []).reduce(
         (sum, c) =>
@@ -1854,6 +1823,7 @@ export function extractActiveSurfaceMiningStatus(
         soundDone,
         hasMineStep: hasMine,
         mineDone,
+        recoverRig: mineDone && !q.canFinishNow && !q.canCheckNow && Boolean(q.rigOut),
         nextStepText: q.nextStep,
       };
     }
@@ -2195,6 +2165,17 @@ export class QuestsStore {
     return extractQuestSuggestedAction(this.trackedQuest);
   }
 
+  #rigOut = false;
+
+  /** Reads where rig 1 is from a `tv.status` frame. The server sends one only when a rig changes, so
+   * until then no rig is asked for. */
+  observeRigStatus(data: unknown): void {
+    const rig = asObj(asObj(data)?.["rig"]);
+    if (rig?.["slot"] !== 1) return;
+    this.#rigOut = typeof rig["state"] === "string" && rig["state"] !== "bay";
+    for (const a of this.active) a.rigOut = this.#rigOut;
+  }
+
   applyFrame(
     data: unknown,
     stowage?: {
@@ -2207,6 +2188,7 @@ export class QuestsStore {
     const o = asObj(data);
     if (!o) return [];
     const nextActive = parseActive(o["active"]);
+    for (const a of nextActive) a.rigOut = this.#rigOut;
     const nextAvailable = parseAvailable(o["available"]);
     const nextCompleted = parseCompleted(o["completed"]);
 
@@ -2564,6 +2546,7 @@ export class QuestsStore {
     this.roomName = "";
     this.roomMarkers = [];
     this.active = [];
+    this.#rigOut = false;
     this.available = [];
     this.completed = [];
     this.trackedKey = null;
