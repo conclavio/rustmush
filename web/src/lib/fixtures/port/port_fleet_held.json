@@ -109,12 +109,16 @@
               {
                 "attempt": 1,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 1,
+                "port": null,
+                "port_name": null,
                 "position": 1,
                 "refusals": 1,
                 "retry_utc": 160,
                 "state": "held",
                 "summary": "buy metal concentrate, 10 t, not over 4000/t",
+                "venue": null,
                 "what": {
                   "good": "metals",
                   "kind": "buy",
@@ -126,12 +130,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 2,
+                "port": null,
+                "port_name": null,
                 "position": 2,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "buy water ice, fill, if short hold",
+                "venue": null,
                 "what": {
                   "good": "volatiles",
                   "kind": "buy",
@@ -143,12 +151,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 3,
+                "port": null,
+                "port_name": null,
                 "position": 3,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "sell metal concentrate, all, not under 3000/t, if short skip",
+                "venue": null,
                 "what": {
                   "good": "metals",
                   "kind": "sell",
@@ -160,12 +172,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 4,
+                "port": null,
+                "port_name": null,
                 "position": 4,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "depart for Stickney Yards at 00:15 UTC today, throttle 800‰",
+                "venue": null,
                 "what": {
                   "crew_ids": [
                     "#12"
@@ -189,12 +205,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 5,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
                 "position": 5,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "depart for Stickney Yards daily at 19:30 UTC, until 1 h 0 min after, via luna, throttle 800‰",
+                "venue": "stickney",
                 "what": {
                   "crew_ids": [
                     "#12"
@@ -218,12 +238,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 6,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
                 "position": 6,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "await rig 1, at most 2 IC h",
+                "venue": "stickney",
                 "what": {
                   "kind": "await_tv",
                   "slot": 1,
@@ -233,12 +257,16 @@
               {
                 "attempt": 0,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 7,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
                 "position": 7,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "pending",
                 "summary": "stop",
+                "venue": "stickney",
                 "what": {
                   "kind": "stop"
                 }

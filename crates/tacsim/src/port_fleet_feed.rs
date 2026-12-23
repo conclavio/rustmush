@@ -33,7 +33,7 @@ use crate::port::apply::{credit_scale, minor_of};
 use crate::port::berth::{berth_debtor, berth_debts};
 use crate::port::board::money;
 use crate::port::coop::{helm_of, name_of, titled_to, trade_hulls};
-use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, What};
+use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, RunsAt, What};
 use crate::port::owned;
 use crate::port::passenger::store::{self as passenger_store, Booking, Phase as PassengerPhase};
 use crate::port::passenger::{boarding_open, cancellation_open, economy as fare};
@@ -337,24 +337,34 @@ fn build_orders_plan_json(
     };
 
     let goods = store.goods();
-    let mut steps: Vec<(usize, &Order)> = (1..)
+    let next_departure = orders::next_departure(w, doc);
+    let mut steps: Vec<(usize, &Order, Option<RunsAt>)> = (1..)
         .zip(&doc.orders)
-        .filter(|(_, step)| include_completed || order_is_unfinished(step.state))
+        .zip(orders::ports_of_orders(w, doc))
+        .map(|((position, step), at)| (position, step, at))
+        .filter(|(_, step, _)| include_completed || order_is_unfinished(step.state))
         .collect();
-    steps.sort_by_key(|(_, step)| !order_is_unfinished(step.state));
-    let steps = capped(steps, NO_CAP, |(position, step)| {
+    steps.sort_by_key(|(_, step, _)| !order_is_unfinished(step.state));
+    let steps = capped(steps, NO_CAP, |(position, step, at)| {
         let summary = goods.map(|g| orders::order_summary(w, g, &step.what));
-        json!({
+        let venue = at.as_ref().and_then(|at| at.venue.as_ref());
+        let port = merged(
+            port_of_venue_word(w, venue.map(CanonicalId::as_str)),
+            json!({ "port_name": at.as_ref().map(|at| at.name.as_str()) }),
+        );
+        let row = json!({
             "id": step.id,
             "position": position,
             "state": order_state_label(step.state),
             "attempt": step.attempt,
             "refusals": step.refusals,
             "retry_utc": step.retry_at,
+            "due_utc": next_departure.filter(|_| doc.cursor == Some(step.id)),
             "awaited_ic": step.awaited,
             "summary": summary,
             "what": build_step_what_json(w, &step.what),
-        })
+        });
+        merged(row, port)
     });
 
     let recent_log = capped(

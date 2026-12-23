@@ -1225,3 +1225,56 @@ fn the_feed_tells_a_fare_that_is_held_from_one_that_is_paid() {
         json!(["delivered", false, true, false, false])
     );
 }
+
+/// **B-541: the plan in `port.fleet` says when the next departure is due and where each step
+/// runs**, as `+ship/orders` prints them, for a ship under way too.
+#[test]
+fn the_plan_says_when_the_next_departure_is_due_and_where_each_step_runs() {
+    let (mut rig, captain, row, _) = at_stickney();
+    let hull = ObjId(row.hull);
+    captain_boards_at_stickney(&mut rig, captain);
+    let _ = file_and_launch(&mut rig, captain, hull, "+ship/undock ceres");
+    for step in ["depart stickney at=daily 14:00", "sell metals all min=40"] {
+        let out = run(&mut rig.tw, captain, &format!("+ship/order {step}"));
+        assert!(out.contains("filed"), "{out}");
+    }
+    let plan = |rig: &mut Rig| {
+        let (row, _) = fleet_row(rig, captain, hull);
+        let plan = row["orders_plan"].clone();
+        let steps = plan["steps"]["rows"].as_array().expect("steps").clone();
+        let ports = ["port", "venue", "port_name"];
+        let ports: Vec<Value> = steps
+            .iter()
+            .map(|step| json!(ports.map(|key| step[key].clone())))
+            .collect();
+        assert_eq!(steps[1]["due_utc"], Value::Null, "only the next departure");
+        (steps[0]["due_utc"].as_i64(), ports, plan)
+    };
+    let (due, ports, sent) = plan(&mut rig);
+    let due = due.expect("the next departure is due");
+    let now = rig.tw.world().now();
+    assert_eq!(due.rem_euclid(86_400), 14 * 3_600);
+    assert!(due > now && due <= now + 86_400, "{due} at {now}");
+    assert_eq!(sent["departs_utc"], Value::Null, "she is not docked");
+    assert_eq!(
+        ports,
+        [
+            json!(["ceres_port", "ceres", "Ceres Freeport"]),
+            json!(["stickney_port", "stickney", "Stickney Yards"]),
+        ]
+    );
+    let out = run(&mut rig.tw, captain, "+ship/orders");
+    assert!(
+        out.contains("Next due: order 1, departure for Stickney Yards, 14:00 UTC"),
+        "{out}"
+    );
+    for at in ["— next, at Ceres Freeport", "— pending, at Stickney Yards"] {
+        assert!(out.contains(at), "{out}");
+    }
+
+    // Nothing is due while the plan is paused.
+    let _ = run(&mut rig.tw, captain, "+ship/order pause");
+    assert_eq!(plan(&mut rig).0, None);
+    let out = run(&mut rig.tw, captain, "+ship/orders");
+    assert!(out.contains("Next due: nothing while"), "{out}");
+}

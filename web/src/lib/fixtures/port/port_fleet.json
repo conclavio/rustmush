@@ -58,12 +58,16 @@
               {
                 "attempt": 1,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 1,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
                 "position": 1,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "inflight",
                 "summary": "depart for Ceres Freeport now",
+                "venue": "stickney",
                 "what": {
                   "crew_ids": [
                     "#801"

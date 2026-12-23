@@ -43,8 +43,8 @@ use crate::port::executor::MAX_ORDER_REFUSALS;
 use crate::port::families::{TicketId, strict_decimal_u32};
 use crate::port::ship::{Berth, berth_of, hull_view};
 use crate::port::voyage::{
-    Passage, VoyageState, aboard, lane_ports, match_waypoint, parse_throttle, passage_of,
-    souls_aboard, ticket_at, utc_day_word, utc_hhmm, venue_name, waypoint_label,
+    Passage, VoyageState, aboard, journey_venue, lane_ports, match_waypoint, parse_throttle,
+    passage_of, souls_aboard, ticket_at, utc_day_word, utc_hhmm, venue_name, waypoint_label,
 };
 use crate::port::when::{
     MAX_WINDOW_SECS, NotBefore, hhmm_minutes, parse_at, parse_until, render_due, resolve_due,
@@ -1000,15 +1000,28 @@ fn say(ctx: &mut Ctx<'_>, line: impl Into<String>) {
     ctx.out.sys_to_actor(actor, "tacsim", line.into());
 }
 
-/// The port (by name) each order of `orders` will run at, from the cursor on —
+/// **Where an order will run**: the port's name, and its venue when it is a port of the lane.
+#[derive(Clone, Debug)]
+pub(crate) struct RunsAt {
+    pub(crate) venue: Option<CanonicalId>,
+    pub(crate) name: String,
+}
+
+/// The port each order of `orders` will run at, from the cursor on —
 /// `None` for finished orders and where it is not known (lead note 2j(i)): the walk
 /// starts at the hull's berth (or, under way, the passage's destination) and switches
 /// to each open depart's destination after it.
-fn ports_of_orders(w: &World, orders: &Orders) -> Vec<Option<String>> {
+pub(crate) fn ports_of_orders(w: &World, orders: &Orders) -> Vec<Option<RunsAt>> {
     let hull = orders.hull;
-    let mut here: Option<String> = match (passage_of(w, hull), berth_of(w, hull)) {
-        (Some(Passage::UnderWay { port, .. }), _) => Some(port),
-        (_, Berth::Docked { def, .. }) => Some(port_name(def)),
+    let mut here: Option<RunsAt> = match (passage_of(w, hull), berth_of(w, hull)) {
+        (Some(Passage::UnderWay { port, .. }), _) => Some(RunsAt {
+            venue: journey_venue(w, hull),
+            name: port,
+        }),
+        (_, Berth::Docked { def, .. }) => Some(RunsAt {
+            venue: Some(def.venue.clone()),
+            name: port_name(def),
+        }),
         (_, Berth::UnderWay | Berth::Elsewhere) => None,
     };
     let start = orders
@@ -1025,7 +1038,10 @@ fn ports_of_orders(w: &World, orders: &Orders) -> Vec<Option<String>> {
             }
             let at = here.clone();
             if let What::Depart { to, .. } = &order.what {
-                here = Some(venue_name(w, to));
+                here = Some(RunsAt {
+                    venue: Some(to.clone()),
+                    name: venue_name(w, to),
+                });
             }
             at
         })
@@ -1068,6 +1084,18 @@ pub(crate) fn depart_due(w: &World, hull: ObjId, order: &Order) -> Option<i64> {
         )),
         What::Buy { .. } | What::Sell { .. } | What::Stop | What::AwaitTv { .. } => None,
     }
+}
+
+/// **When the plan's next departure is due, as `Next due:` prints it**: `None` while the plan is
+/// paused or held, and while the order at its cursor is at the counter or is no departure. A time
+/// that is past is due now.
+#[must_use]
+pub(crate) fn next_departure(w: &World, orders: &Orders) -> Option<i64> {
+    let order = orders.order(orders.cursor?)?;
+    if orders.state != PlanState::Running || order.state == OrderState::Inflight {
+        return None;
+    }
+    depart_due(w, orders.hull, order)
 }
 
 /// **The departure hour the status renders name** (doc 18 §2 step 15, §4.4: "the
@@ -1166,9 +1194,8 @@ fn render_orders(w: &World, goods: &GoodsTable, orders: &Orders) -> Vec<String> 
         };
         let at = ports
             .get(index)
-            .cloned()
-            .flatten()
-            .filter(|port| under_way || present.as_ref() != Some(port))
+            .and_then(|at| at.as_ref().map(|at| &at.name))
+            .filter(|port| under_way || present.as_ref() != Some(*port))
             .map_or_else(String::new, |port| format!(", at {port}"));
         lines.push(format!(
             "  {}. {} — {word}{at}",
@@ -1200,7 +1227,7 @@ fn render_orders(w: &World, goods: &GoodsTable, orders: &Orders) -> Vec<String> 
 }
 
 /// The `Next due:` clause.
-fn next_due(w: &World, orders: &Orders, ports: &[Option<String>]) -> String {
+fn next_due(w: &World, orders: &Orders, ports: &[Option<RunsAt>]) -> String {
     let Some(id) = orders.cursor else {
         return "nothing; the plan is done.".to_owned();
     };
@@ -1220,7 +1247,7 @@ fn next_due(w: &World, orders: &Orders, ports: &[Option<String>]) -> String {
     let hull = orders.hull;
     match (&order.what, berth_of(w, hull)) {
         (What::Depart { to, .. }, _) => {
-            let due = depart_due(w, hull, order).unwrap_or_else(|| w.now());
+            let due = next_departure(w, orders).unwrap_or_else(|| w.now());
             format!(
                 "order {id}, departure for {}, {}",
                 venue_name(w, to),
@@ -1237,10 +1264,10 @@ fn next_due(w: &World, orders: &Orders, ports: &[Option<String>]) -> String {
         (What::Buy { .. } | What::Sell { .. }, Berth::UnderWay | Berth::Elsewhere) => {
             let port = orders
                 .position(id)
-                .and_then(|index| ports.get(index).cloned().flatten());
+                .and_then(|index| ports.get(index)?.as_ref());
             let name = name_of(w, hull);
             match port {
-                Some(port) => format!("order {id} when the {name} docks at {port}."),
+                Some(port) => format!("order {id} when the {name} docks at {}.", port.name),
                 None => format!("order {id} when the {name} docks."),
             }
         }
