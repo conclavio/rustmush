@@ -268,11 +268,11 @@ export function formatAuditMarkdownReport(
   const statusLabel = !report.catalogLoaded
     ? "Not Loaded"
     : report.releaseReady
-      ? "Release Ready"
+      ? "No error found here"
       : "Action Needed";
   const lines: string[] = [
     `## Content Studio Integrity Audit`,
-    `- **Readiness:** ${report.readinessScore}% (${statusLabel})`,
+    `- **Advice score:** ${report.readinessScore}% (${statusLabel})`,
     `- **Coverage:** ${report.checkedPacks} packs · ${report.errorCount} error(s) · ${report.warningCount} warning(s) · ${report.driftCount} live drift`,
   ];
   if (pillars && pillars.length > 0) {
@@ -337,7 +337,6 @@ export interface LiveWorldDriftSyncPlan {
   sourceAheadCount: number;
   syncedStagedCount: number;
   syncScore: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   readyForPr: boolean;
   items: LiveDriftSyncItem[];
   summary: string;
@@ -370,14 +369,6 @@ function readManifestVersion(doc: JsonValue | null): number {
   if (!man || typeof man !== "object" || Array.isArray(man)) return 0;
   const v = Number((man as Record<string, unknown>).version ?? 0);
   return Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
-}
-
-function driftGradeFromScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 /**
@@ -499,9 +490,8 @@ export function planLiveWorldDriftSync(
 
   const penalty = Math.min(100, blockerCount * 28 + warningCount * 10 + retiredArchiveCount * 2);
   const syncScore = Math.max(0, 100 - penalty);
-  const grade = driftGradeFromScore(syncScore);
   const readyForPr = blockerCount === 0;
-  const summary = `Drift Sync Grade ${grade} (${syncScore}%): ${items.length} drifted (${blockerCount} blockers, ${warningCount} warnings, ${autoFixableCount} auto-fixable)`;
+  const summary = `Drift Sync: advice score ${syncScore}% · ${items.length} drifted (${blockerCount} blockers, ${warningCount} warnings, ${autoFixableCount} auto-fixable)`;
 
   return {
     totalDriftCount: items.length,
@@ -515,7 +505,6 @@ export function planLiveWorldDriftSync(
     sourceAheadCount,
     syncedStagedCount,
     syncScore,
-    grade,
     readyForPr,
     items,
     summary,

@@ -154,7 +154,6 @@ namespace TacSim.Tests
             var unloaded = TacSimStudioHealthDashboardModel.BuildAuthoringBacklogPlan(null, new ContentWorkspaceChangeSet());
             Assert.AreEqual(0, unloaded.TotalItems);
             Assert.AreEqual(100, unloaded.CoverageScore);
-            Assert.AreEqual("A", unloaded.CoverageGrade);
         }
 
         [Test]

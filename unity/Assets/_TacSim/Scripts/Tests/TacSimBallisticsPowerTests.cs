@@ -252,7 +252,6 @@ namespace TacSim.Tests
                     new System.Collections.Generic.List<TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput>());
                 Assert.AreEqual(0, emptySuite.TotalSupportPacks);
                 Assert.AreEqual(0, emptySuite.SuiteScore);
-                Assert.AreEqual("F", emptySuite.Grade);
                 Assert.AreEqual(1, emptySuite.Findings.Count);
                 Assert.AreEqual("EMPTY_SUPPORT_SUITE", emptySuite.Findings[0].Code);
             }

@@ -1447,15 +1447,11 @@ namespace TacSim.UI
                 else rep.WarnCount++;
             }
             rep.ReadinessScore = Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 16 - rep.WarnCount * 6));
-            rep.Grade = rep.ReadinessScore >= 90 ? "A"
-                : (rep.ReadinessScore >= 75 ? "B"
-                : (rep.ReadinessScore >= 60 ? "C"
-                : (rep.ReadinessScore >= 40 ? "D" : "F")));
             rep.ReadyForRelease = rep.ErrorCount == 0 && rep.UncoveredGroundUnitCount == 0 && rep.ReadinessScore >= 85;
-            rep.Summary = $"Look Coverage Grade {rep.Grade} ({rep.ReadinessScore}%) · {rep.CoveredGroundUnitCount}/{rep.GroundUnitCount} ground ({rep.CoveragePct}%) · {looks.Count} look(s) ({rep.SpritesLookCount} sprites, {rep.ModelLookCount} models) · {rep.ErrorCount}e/{rep.WarnCount}w";
+            rep.Summary = $"Look Coverage: advice score {rep.ReadinessScore}% · {rep.CoveredGroundUnitCount}/{rep.GroundUnitCount} ground ({rep.CoveragePct}%) · {looks.Count} look(s) ({rep.SpritesLookCount} sprites, {rep.ModelLookCount} models) · {rep.ErrorCount}e/{rep.WarnCount}w";
 
             var sb = new StringBuilder();
-            sb.Append($"### Catalog Look & Sprite Coverage Matrix (Grade {rep.Grade} · {rep.ReadinessScore}%)\n");
+            sb.Append($"### Catalog Look & Sprite Coverage Matrix (advice score {rep.ReadinessScore}%)\n");
             sb.Append($"- **Ground Unit Coverage**: {rep.CoveredGroundUnitCount}/{rep.GroundUnitCount} ({rep.CoveragePct}%) · **Conflicts**: {rep.ConflictUnitCount}\n");
             sb.Append($"- **Looks**: {looks.Count} total ({rep.DollReadyLookCount} dolls · {rep.SpritesLookCount} sprites · {rep.ModelLookCount} baked models)");
             if (rep.ScaffoldTargets.Count > 0)
@@ -1505,7 +1501,6 @@ namespace TacSim.UI
         public int ErrorCount;
         public int WarnCount;
         public int ReadinessScore = 100;
-        public string Grade = "A";
         public bool ReadyForRelease = true;
         public readonly List<StudioLookScaffoldTarget> ScaffoldTargets = new List<StudioLookScaffoldTarget>();
         public readonly List<StudioCatalogLookCoverageFinding> Findings = new List<StudioCatalogLookCoverageFinding>();

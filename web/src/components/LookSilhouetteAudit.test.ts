@@ -84,7 +84,7 @@ describe("LookStudio Silhouette & Palette Contrast Auditor (PR 49)", () => {
     });
 
     const bar = getByTestId("look-visual-readiness-bar");
-    expect(bar.textContent).toContain("Visual Readiness Grade F");
+    expect(bar.textContent).toMatch(/Look advice score \d+%/);
     expect(bar.textContent).toContain("Missing facings: right");
 
     expect(queryByTestId("look-heal-visual-btn")).toBeNull();

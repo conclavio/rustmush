@@ -326,8 +326,6 @@ export function syncAllPackCommands(
   };
 }
 
-export type CastOpsReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface CastTokenConsumerRow {
   entryId: string;
   name: string;
@@ -351,7 +349,6 @@ export interface CastTokenAndLoreBudgetReport {
   overCapCommandNpcIds: string[];
   topConsumers: CastTokenConsumerRow[];
   opsReadinessScore: number;
-  opsReadinessGrade: CastOpsReadinessGrade;
   /** Always false: no cast fault has an automatic mend. */
   needsHealing: boolean;
 }
@@ -458,16 +455,6 @@ export function analyzeCastTokenAndLoreBudget(
   penalty += Math.min(15, audit.driftedCommandCount * 5 + overCapCommandNpcIds.length * 10);
 
   const opsReadinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const opsReadinessGrade: CastOpsReadinessGrade =
-    opsReadinessScore >= 90
-      ? "A"
-      : opsReadinessScore >= 75
-        ? "B"
-        : opsReadinessScore >= 60
-          ? "C"
-          : opsReadinessScore >= 40
-            ? "D"
-            : "F";
 
   return {
     majorTokens,
@@ -484,7 +471,6 @@ export function analyzeCastTokenAndLoreBudget(
     overCapCommandNpcIds,
     topConsumers: consumers.slice(0, 3),
     opsReadinessScore,
-    opsReadinessGrade,
     needsHealing: false,
   };
 }
@@ -522,7 +508,6 @@ export interface CastReleaseGateReport {
   enabledCount: number;
   lorePoolCount: number;
   readinessScore: number;
-  grade: CastOpsReadinessGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -544,14 +529,6 @@ function pillarRankCast(id: CastReleaseGatePillarId): number {
     case "lore_interfaces":
       return 2;
   }
-}
-
-function gradeForCastScore(score: number): CastOpsReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 function buildSortedCastModels(doc: JsonValue | null): {
@@ -815,7 +792,6 @@ export function analyzeCastPackReleaseGate(
     (p1Score * 30 + p2Score * 25 + p3Score * 25) / 80,
   );
   const readinessScore = errorCount > 0 ? Math.min(rawWeighted, 74) : rawWeighted;
-  const grade = gradeForCastScore(readinessScore);
   const readyForRelease = errorCount === 0 && readinessScore >= 80;
   const nextPriorityAction =
     findings.length > 0
@@ -827,7 +803,6 @@ export function analyzeCastPackReleaseGate(
     enabledCount: audit.enabledCount,
     lorePoolCount: lorePools.length,
     readinessScore,
-    grade,
     readyForRelease,
     errorCount,
     warningCount,
@@ -890,7 +865,6 @@ export interface CatalogCastCoverageReport {
   errorCount: number;
   warningCount: number;
   coverageScore: number;
-  grade: CastOpsReadinessGrade;
   readyForRelease: boolean;
   hubs: CatalogHubStaffingRow[];
   findings: CatalogCastCoverageFinding[];
@@ -1153,7 +1127,6 @@ export function auditCatalogCastCoverage(
 
   let stationCoveragePct = 100;
   let coverageScore = 100;
-  let grade: CastOpsReadinessGrade = "A";
   let readyForRelease = true;
   let summary = "No stations or NPCs in catalog to audit.";
 
@@ -1162,7 +1135,6 @@ export function auditCatalogCastCoverage(
       totalStations > 0 ? roundAwayFromZeroCast((staffedStationCount * 100) / totalStations) : 100;
     const rawScore = Math.max(0, 100 - errorCount * 18 - warningCount * 6);
     coverageScore = errorCount > 0 ? Math.min(rawScore, 74) : rawScore;
-    grade = gradeForCastScore(coverageScore);
     readyForRelease = errorCount === 0 && coverageScore >= 80;
     summary = `Catalog cast coverage: advice score ${coverageScore}%: ${totalNpcs} NPC(s) (${stationRoleNpcs} station / ${crewNpcs} crew / ${passengerNpcs} pax) across ${staffedStationCount}/${totalStations} station(s) · ${errorCount} err / ${warningCount} warn.`;
   }
@@ -1201,7 +1173,6 @@ export function auditCatalogCastCoverage(
     errorCount,
     warningCount,
     coverageScore,
-    grade,
     readyForRelease,
     hubs,
     findings,

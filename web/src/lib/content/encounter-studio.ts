@@ -1765,7 +1765,6 @@ export interface RaiderCampaignCurveReport {
   cooldownWarningCount: number;
   duplicateGateCount: number;
   campaignCurveScore: number;
-  curveGrade: "A" | "B" | "C" | "D";
   orderedWaves: RaiderCampaignWavePoint[];
   findings: RaiderCampaignFinding[];
 }
@@ -1798,7 +1797,6 @@ export function analyzeRaiderCampaignCurve(
       cooldownWarningCount: 0,
       duplicateGateCount: 0,
       campaignCurveScore: 100,
-      curveGrade: "A",
       orderedWaves: [],
       findings: [],
     };
@@ -1908,14 +1906,6 @@ export function analyzeRaiderCampaignCurve(
 
   const lesserCount = spikeCount + cooldownWarningCount + duplicateGateCount;
   const campaignCurveScore = Math.max(0, 100 - invertedGateCount * 22 - lesserCount * 10);
-  const curveGrade: "A" | "B" | "C" | "D" =
-    campaignCurveScore >= 90
-      ? "A"
-      : campaignCurveScore >= 75
-        ? "B"
-        : campaignCurveScore >= 55
-          ? "C"
-          : "D";
 
   return {
     waveCount: orderedWaves.length,
@@ -1927,7 +1917,6 @@ export function analyzeRaiderCampaignCurve(
     cooldownWarningCount,
     duplicateGateCount,
     campaignCurveScore,
-    curveGrade,
     orderedWaves,
     findings,
   };
@@ -1940,7 +1929,6 @@ export function analyzeRaiderCampaignCurve(
 // =========================================================================
 
 export type EncounterSuiteKind = "raiders_table" | "proving_scenarios" | "picket_cast" | "unknown";
-export type EncounterSuiteReadinessGrade = "A" | "B" | "C" | "D" | "F";
 
 export type EncounterSuiteReadinessFindingCode =
   | EncounterAuditFindingCode
@@ -1973,7 +1961,6 @@ export interface EncounterSuiteReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: EncounterSuiteReadinessGrade;
   readyForRelease: boolean;
   findings: EncounterSuiteReadinessFinding[];
 }
@@ -1987,14 +1974,6 @@ export interface EncounterSuiteHealResult {
 }
 
 const CANONICAL_PROVING_MODES = ["skirmish", "hold"] as const;
-
-function encounterSuiteGrade(score: number): EncounterSuiteReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
 
 /**
  * Advice score spanning all 3 TacSim encounter formats; only the server says that a file is ready:
@@ -2132,7 +2111,6 @@ export function analyzeEncounterSuiteReadiness(
   const totalErrors = findings.filter((f) => f.severity === "error").length;
   const totalWarnings = findings.filter((f) => f.severity === "warning").length;
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const grade = encounterSuiteGrade(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 85;
 
   return {
@@ -2148,7 +2126,6 @@ export function analyzeEncounterSuiteReadiness(
     totalWarnings,
     autoFixableCount: repairEncounterSuite(doc, suiteKind, doctrineSources).fixedCount,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
   };
@@ -2223,7 +2200,6 @@ export interface EncounterCatalogPackEntry {
   itemCount: number;
   distinctHullCount: number;
   readinessScore: number;
-  grade: EncounterSuiteReadinessGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -2249,7 +2225,6 @@ export interface EncounterCatalogMatrixReport {
   errorCount: number;
   warningCount: number;
   portfolioScore: number;
-  grade: EncounterSuiteReadinessGrade;
   packs: EncounterCatalogPackEntry[];
   findings: EncounterCatalogFinding[];
   summary: string;
@@ -2425,7 +2400,6 @@ export function auditEncounterCatalogMatrix(
       itemCount,
       distinctHullCount: packHulls.size,
       readinessScore: readiness.readinessScore,
-      grade: readiness.grade,
       readyForRelease: readiness.readyForRelease,
       errorCount: readiness.totalErrors,
       warningCount: readiness.totalWarnings,
@@ -2548,7 +2522,6 @@ export function auditEncounterCatalogMatrix(
     totalPacks === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
-  const grade = encounterSuiteGrade(portfolioScore);
 
   const summary = `Encounter portfolio advice score ${portfolioScore}% · ${totalPacks} pack(s) · ${readyPackCount}/${totalPacks} with no fault found · ${coveredKinds.length}/3 pillars · ${totalRaiderParties} raider(s) · ${totalProvingScenarios} scenario(s) · ${totalPicketActors} picket(s) · ${distinctUnitHulls.length} hull(s) · ${errorCount}e/${warningCount}w`;
 
@@ -2615,7 +2588,6 @@ export function auditEncounterCatalogMatrix(
     errorCount,
     warningCount,
     portfolioScore,
-    grade,
     packs,
     findings,
     summary,

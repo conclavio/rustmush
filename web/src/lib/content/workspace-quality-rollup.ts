@@ -146,8 +146,6 @@ import {
 } from "./relay-coverage-audit";
 import { studioGunCatalog, type GunCatalog } from "./shipped-guns";
 
-export type WorkspaceQualityGrade = "A" | "B" | "C" | "D" | "F";
-
 export type WorkspaceQualityDomain =
   | "station"
   | "unit"
@@ -196,7 +194,6 @@ export interface WorkspaceFileQualityRow {
   domain: WorkspaceQualityDomain;
   supported: boolean;
   readinessScore: number;
-  grade: WorkspaceQualityGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -217,7 +214,6 @@ export interface WorkspaceQualityRollupReport {
   lowestScore: number;
   averageScore: number;
   overallScore: number;
-  overallGrade: WorkspaceQualityGrade;
   readyForRelease: boolean;
   worstFileId: string;
   rows: WorkspaceFileQualityRow[];
@@ -231,8 +227,6 @@ export interface WorkspaceBatchHealFileSummary {
   actionsCount: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: WorkspaceQualityGrade;
-  gradeAfter: WorkspaceQualityGrade;
   nextDoc: JsonValue;
 }
 
@@ -242,8 +236,6 @@ export interface WorkspaceBatchHealResult {
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: WorkspaceQualityGrade;
-  gradeAfter: WorkspaceQualityGrade;
   healedFiles: WorkspaceBatchHealFileSummary[];
   reportBefore: WorkspaceQualityRollupReport;
   reportAfter: WorkspaceQualityRollupReport;
@@ -260,21 +252,6 @@ function isObj(v: unknown): v is Record<string, unknown> {
 
 function roundAwayFromZero(v: number): number {
   return v >= 0 ? Math.floor(v + 0.5) : -Math.floor(-v + 0.5);
-}
-
-function gradeForScore(score: number): WorkspaceQualityGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
-
-function normalizeGrade(raw: string, fallbackScore: number): WorkspaceQualityGrade {
-  if (raw === "A" || raw === "B" || raw === "C" || raw === "D" || raw === "F") {
-    return raw;
-  }
-  return gradeForScore(fallbackScore);
 }
 
 /**
@@ -512,7 +489,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.errorCount,
         warningCount: r.warningCount,
@@ -528,7 +504,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.errorCount,
         warningCount: r.warningCount,
@@ -546,7 +521,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.campaignReadinessScore,
-        grade: normalizeGrade(r.campaignReadinessGrade, r.campaignReadinessScore),
         readyForRelease: r.audit.errorCount === 0 && r.campaignReadinessScore >= 75,
         errorCount: r.audit.errorCount,
         warningCount: r.audit.warningCount,
@@ -565,7 +539,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.audit.errorCount,
         warningCount: r.audit.warnCount,
@@ -581,7 +554,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -597,7 +569,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -616,7 +587,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -632,7 +602,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -654,7 +623,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -676,7 +644,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -702,7 +669,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.readinessGrade, r.readinessScore),
         readyForRelease: ready,
         errorCount: r.networkErrorCount,
         warningCount: warnCount,
@@ -720,7 +686,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -739,7 +704,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -755,7 +719,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.audit.errorCount,
         warningCount:
@@ -774,7 +737,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -790,7 +752,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -806,7 +767,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -822,7 +782,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -841,7 +800,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.readinessGrade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrorCount,
         warningCount: r.totalWarningCount,
@@ -860,7 +818,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.weaponErrorCount,
         warningCount:
@@ -880,7 +837,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -896,7 +852,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -912,7 +867,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.totalErrors,
         warningCount: r.totalWarnings,
@@ -931,7 +885,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount:
           r.audit.errorCount + (r.versionValid ? 0 : 1) + r.missingFieldKeys.length,
@@ -948,7 +901,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount:
           r.audit.errorCount +
@@ -970,7 +922,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.errorCount,
         warningCount: r.warningCount,
@@ -986,7 +937,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.grade, r.readinessScore),
         readyForRelease: r.readyForRelease,
         errorCount: r.errorCount,
         warningCount: r.warningCount,
@@ -1003,7 +953,6 @@ function auditSingleWorkspaceFile(
           domain,
           supported: true,
           readinessScore: 100,
-          grade: "A",
           readyForRelease: true,
           errorCount: 0,
           warningCount: 0,
@@ -1021,7 +970,6 @@ function auditSingleWorkspaceFile(
         domain,
         supported: true,
         readinessScore: r.readinessScore,
-        grade: normalizeGrade(r.readinessGrade, r.readinessScore),
         readyForRelease: r.audit.errorCount === 0 && r.readinessScore >= 75,
         errorCount: r.audit.errorCount,
         warningCount: r.audit.warningCount,
@@ -1038,7 +986,6 @@ function auditSingleWorkspaceFile(
         domain: "unsupported",
         supported: false,
         readinessScore: 100,
-        grade: "A",
         readyForRelease: true,
         errorCount: 0,
         warningCount: 0,
@@ -1188,7 +1135,6 @@ export function analyzeWorkspaceQualityRollup(
   if ((blockedFiles > 0 || totalErrors > 0) && overallScore > 89) {
     overallScore = 89;
   }
-  const overallGrade = gradeForScore(overallScore);
   const readyForRelease = blockedFiles === 0 && totalErrors === 0;
   const worstFileId = auditedFiles > 0 ? (rows[0]?.id ?? "") : "";
 
@@ -1215,7 +1161,6 @@ export function analyzeWorkspaceQualityRollup(
     lowestScore: effectiveLowest,
     averageScore,
     overallScore,
-    overallGrade,
     readyForRelease,
     worstFileId,
     rows,
@@ -1268,8 +1213,6 @@ export function healWorkspaceStagedPacks(
         actionsCount: res.actionsCount,
         scoreBefore: beforeRow.readinessScore,
         scoreAfter: afterRow.readinessScore,
-        gradeBefore: beforeRow.grade,
-        gradeAfter: afterRow.grade,
         nextDoc: res.doc,
       });
       totalActions += res.actionsCount;
@@ -1291,8 +1234,6 @@ export function healWorkspaceStagedPacks(
       totalActions: 0,
       scoreBefore: reportBefore.overallScore,
       scoreAfter: reportBefore.overallScore,
-      gradeBefore: reportBefore.overallGrade,
-      gradeAfter: reportBefore.overallGrade,
       healedFiles: [],
       reportBefore,
       reportAfter,
@@ -1306,8 +1247,6 @@ export function healWorkspaceStagedPacks(
     totalActions,
     scoreBefore: reportBefore.overallScore,
     scoreAfter: reportAfter.overallScore,
-    gradeBefore: reportBefore.overallGrade,
-    gradeAfter: reportAfter.overallGrade,
     healedFiles,
     reportBefore,
     reportAfter,
@@ -1336,8 +1275,6 @@ export interface WorkspaceFileQualityDeltaRow {
   baselineScore: number;
   currentScore: number;
   scoreDelta: number;
-  baselineGrade: WorkspaceQualityGrade;
-  currentGrade: WorkspaceQualityGrade;
   baselineErrors: number;
   currentErrors: number;
   errorDelta: number;
@@ -1497,8 +1434,6 @@ export function analyzeWorkspaceQualityDelta(
         baselineScore: 100,
         currentScore: 100,
         scoreDelta: 0,
-        baselineGrade: "A",
-        currentGrade: "A",
         baselineErrors: 0,
         currentErrors: 0,
         errorDelta: 0,
@@ -1523,8 +1458,6 @@ export function analyzeWorkspaceQualityDelta(
         baselineScore: 0,
         currentScore: cur.readinessScore,
         scoreDelta: cur.readinessScore,
-        baselineGrade: "F",
-        currentGrade: cur.grade,
         baselineErrors: 0,
         currentErrors: cur.errorCount,
         errorDelta: cur.errorCount,
@@ -1586,8 +1519,6 @@ export function analyzeWorkspaceQualityDelta(
       baselineScore: base.readinessScore,
       currentScore: cur.readinessScore,
       scoreDelta,
-      baselineGrade: base.grade,
-      currentGrade: cur.grade,
       baselineErrors: base.errorCount,
       currentErrors: cur.errorCount,
       errorDelta,
@@ -1775,7 +1706,6 @@ export interface ExecutiveDomainScoreRow {
   label: string;
   packCount: number;
   score: number;
-  grade: WorkspaceQualityGrade;
   errorCount: number;
   warningCount: number;
   status: ExecutiveDomainStatus;
@@ -1813,7 +1743,6 @@ export interface WorkspaceCatalogExecutiveMatrixReport {
   averageDomainScore: number;
   lowestDomainScore: number;
   executiveScore: number;
-  grade: WorkspaceQualityGrade;
   verdict: ExecutiveReleaseVerdict;
   domains: ExecutiveDomainScoreRow[];
   topBlockers: ExecutiveBlockerRow[];
@@ -2008,7 +1937,6 @@ function evaluateExecutiveMatrixInternal(
     label: string,
     packCount: number,
     score: number,
-    rawGrade: string,
     errorCount: number,
     warningCount: number,
     summary: string,
@@ -2020,14 +1948,12 @@ function evaluateExecutiveMatrixInternal(
     }>,
   ): void => {
     const clampedScore = Math.max(0, Math.min(100, score));
-    const grade = normalizeGrade(rawGrade, clampedScore);
     const status = executiveStatusFor(clampedScore, errorCount, warningCount);
     domains.push({
       domainId,
       label,
       packCount,
       score: clampedScore,
-      grade,
       errorCount,
       warningCount,
       status,
@@ -2056,7 +1982,6 @@ function evaluateExecutiveMatrixInternal(
       "Ground Weapons Arsenal",
       rep.totalPacks,
       rep.arsenalScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2072,7 +1997,6 @@ function evaluateExecutiveMatrixInternal(
       "Sensor & EW Suite",
       rep.totalPacks,
       rep.suiteScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2088,7 +2012,6 @@ function evaluateExecutiveMatrixInternal(
       "Unit Fleet Matrix",
       rep.totalPacks,
       rep.fleetScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2121,7 +2044,6 @@ function evaluateExecutiveMatrixInternal(
       "Space Ordnance & Fits",
       rep.totalPacks,
       rep.suiteScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2137,7 +2059,6 @@ function evaluateExecutiveMatrixInternal(
       "Economy & Supply Network",
       rep.totalPacks,
       rep.networkScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2153,7 +2074,6 @@ function evaluateExecutiveMatrixInternal(
       "Stations & Cast Portfolio",
       rep.totalPacks,
       rep.portfolioScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2169,7 +2089,6 @@ function evaluateExecutiveMatrixInternal(
       "Ground Support & Power Suite",
       rep.totalSupportPacks,
       rep.suiteScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2185,7 +2104,6 @@ function evaluateExecutiveMatrixInternal(
       "Relay & Hardware Ecosystem",
       rep.totalEcosystemPacks,
       rep.ecosystemScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2201,7 +2119,6 @@ function evaluateExecutiveMatrixInternal(
       "Charter & Corridor Portfolio",
       rep.totalCharterPacks,
       rep.portfolioScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2220,7 +2137,6 @@ function evaluateExecutiveMatrixInternal(
       "Surface Mining & Field-Ops Suite",
       rep.totalFieldOpsPacks,
       rep.suiteScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2243,7 +2159,6 @@ function evaluateExecutiveMatrixInternal(
       "Quest Campaign & Port Coverage",
       rep.packCount,
       rep.score,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2259,7 +2174,6 @@ function evaluateExecutiveMatrixInternal(
       "Region & Biome Atlas",
       rep.totalPacks,
       rep.atlasScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2294,7 +2208,6 @@ function evaluateExecutiveMatrixInternal(
       "Mind Doctrines & ABI Fleet",
       rep.totalDoctrines,
       rep.fleetScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2315,7 +2228,6 @@ function evaluateExecutiveMatrixInternal(
       "Encounters & Proving Suite",
       rep.totalPacks,
       rep.portfolioScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2331,7 +2243,6 @@ function evaluateExecutiveMatrixInternal(
       "Tactical Arena Playlist",
       rep.totalMaps,
       rep.playlistScore,
-      rep.grade,
       rep.errorCount,
       rep.warningCount,
       rep.summary,
@@ -2429,7 +2340,6 @@ function evaluateExecutiveMatrixInternal(
     const capped = totalErrors > 0 || blockedDomainCount > 0 ? Math.min(raw, 89) : raw;
     executiveScore = Math.max(0, Math.min(100, capped));
   }
-  const grade = gradeForScore(executiveScore);
   const verdict: ExecutiveReleaseVerdict =
     evaluatedDomainCount === 0
       ? "NO_MATRIX_DOMAINS"
@@ -2504,7 +2414,6 @@ function evaluateExecutiveMatrixInternal(
     averageDomainScore,
     lowestDomainScore,
     executiveScore,
-    grade,
     verdict,
     domains,
     topBlockers,
@@ -2557,8 +2466,6 @@ export interface ExecutiveMatrixDomainDeltaRow {
   baselineScore: number;
   currentScore: number;
   scoreDelta: number;
-  baselineGrade: WorkspaceQualityGrade;
-  currentGrade: WorkspaceQualityGrade;
   baselineErrors: number;
   currentErrors: number;
   errorDelta: number;
@@ -2707,8 +2614,6 @@ export function auditWorkspaceExecutiveMatrixDelta(
         baselineScore: 0,
         currentScore: cRow.score,
         scoreDelta: 0,
-        baselineGrade: "F",
-        currentGrade: cRow.grade,
         baselineErrors: 0,
         currentErrors: cRow.errorCount,
         errorDelta: cRow.errorCount,
@@ -2733,8 +2638,6 @@ export function auditWorkspaceExecutiveMatrixDelta(
         baselineScore: bRow.score,
         currentScore: 0,
         scoreDelta: -bRow.score,
-        baselineGrade: bRow.grade,
-        currentGrade: "F",
         baselineErrors: bRow.errorCount,
         currentErrors: 0,
         errorDelta: -bRow.errorCount,
@@ -2788,8 +2691,6 @@ export function auditWorkspaceExecutiveMatrixDelta(
         baselineScore: bRow.score,
         currentScore: cRow.score,
         scoreDelta,
-        baselineGrade: bRow.grade,
-        currentGrade: cRow.grade,
         baselineErrors: bRow.errorCount,
         currentErrors: cRow.errorCount,
         errorDelta,

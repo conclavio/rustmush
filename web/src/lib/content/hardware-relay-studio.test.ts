@@ -324,7 +324,7 @@ describe("hardware-relay-studio", () => {
     expect(relayOver.warnings.some((w) => w.includes("1000000"))).toBe(true);
   });
 
-  it("scores shipped governed_hardware.json 100% Grade A", () => {
+  it("scores shipped governed_hardware.json 100%", () => {
     const hwPath = path.resolve(
       process.cwd(),
       "..",
@@ -349,7 +349,6 @@ describe("hardware-relay-studio", () => {
     };
     const shippedReady = analyzeGovernedHardwarePackReadiness(shippedHw, shippedGoodsRaw.goods);
     expect(shippedReady.readinessScore).toBe(100);
-    expect(shippedReady.grade).toBe("A");
     expect(shippedReady.readyForRelease).toBe(true);
     expect(shippedReady.autoFixableCount).toBe(0);
     expect(shippedReady.coveredProcesses).toEqual(["integrate", "refit", "ungovern"]);
@@ -406,10 +405,9 @@ describe("hardware-relay-studio", () => {
     expect(report.warningCount).toBe(1);
     expect(report.findings.map((f) => f.code)).toEqual(["RELAY_NETWORK_SPOF"]);
     expect(report.ecosystemScore).toBe(95);
-    expect(report.grade).toBe("A");
     expect(report.markdownReport).toContain("## Multi-Pack Relay Infrastructure & Governed Hardware Ecosystem Matrix");
 
-    // Hardening the live relay topology ring eliminates the hub SPOF and reaches 100% Grade A (0e/0w)
+    // Hardening the live relay topology ring eliminates the hub SPOF and reaches 100% (0e/0w)
     const hardenedLuna = JSON.parse(JSON.stringify(inputs[0]?.doc)) as Record<string, Record<string, Record<string, unknown>>>;
     const netEntry = hardenedLuna.entries?.network;
     if (netEntry?.def && typeof netEntry.def === "object") {
@@ -423,13 +421,11 @@ describe("hardware-relay-studio", () => {
     expect(hardenedReport.errorCount).toBe(0);
     expect(hardenedReport.warningCount).toBe(0);
     expect(hardenedReport.ecosystemScore).toBe(100);
-    expect(hardenedReport.grade).toBe("A");
 
     // Empty ecosystem guard
     const emptyReport = auditCatalogRelayHardwareEcosystem([], goodsRaw.goods);
     expect(emptyReport.totalEcosystemPacks).toBe(0);
     expect(emptyReport.ecosystemScore).toBe(0);
-    expect(emptyReport.grade).toBe("F");
     expect(emptyReport.findings.map((f) => f.code)).toEqual(["EMPTY_INFRASTRUCTURE_ECOSYSTEM"]);
   });
 });

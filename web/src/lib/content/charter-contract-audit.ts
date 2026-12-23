@@ -363,7 +363,6 @@ export interface CharterCoverageYieldReport {
   avgMaxFareCr: number;
   avgHeadroomPct: number;
   charterReadinessScore: number;
-  readinessGrade: "A" | "B" | "C" | "D";
 }
 
 function roundAwayFromZeroCharter(v: number): number {
@@ -496,14 +495,6 @@ export function analyzeCharterCoverageAndYield(
     0,
     100 - audit.errorCount * 20 - audit.warnCount * 8 - crewGapPenalty - returnGapPenalty,
   );
-  const readinessGrade: "A" | "B" | "C" | "D" =
-    charterReadinessScore >= 90
-      ? "A"
-      : charterReadinessScore >= 75
-        ? "B"
-        : charterReadinessScore >= 55
-          ? "C"
-          : "D";
 
   return {
     crewCount: audit.crewCount,
@@ -524,15 +515,12 @@ export function analyzeCharterCoverageAndYield(
     avgMaxFareCr,
     avgHeadroomPct,
     charterReadinessScore,
-    readinessGrade,
   };
 }
 
 // =========================================================================
 // Charter pack advice: contracts, duty coverage and return trips in one report
 // =========================================================================
-
-export type CharterReadinessGrade = "A" | "B" | "C" | "D" | "F";
 
 export type CharterReadinessFindingCode =
   | CharterContractFindingCode
@@ -567,7 +555,6 @@ export interface CharterPackReadinessReport {
   /** Always 0: no charter fault has an automatic mend. */
   autoFixableCount: number;
   readinessScore: number;
-  grade: CharterReadinessGrade;
   readyForRelease: boolean;
   findings: CharterReadinessFinding[];
   nextPriorityAction: string;
@@ -575,14 +562,6 @@ export interface CharterPackReadinessReport {
 
 function compareCharterOrdinal(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function gradeFromCharterScore(score: number): CharterReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 /**
@@ -658,7 +637,6 @@ export function analyzeCharterPackReadiness(
   }
 
   const readinessScore = Math.max(0, 100 - totalErrors * 15 - totalWarnings * 6);
-  const grade = gradeFromCharterScore(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 80;
 
   let nextPriorityAction: string;
@@ -686,7 +664,6 @@ export function analyzeCharterPackReadiness(
     totalWarnings,
     autoFixableCount: 0,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
     nextPriorityAction,
@@ -731,7 +708,6 @@ export interface CharterPortfolioPackRow {
   passengerCount: number;
   totalPassengerFundingCr: number;
   contractScore: number;
-  grade: CharterReadinessGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -758,7 +734,6 @@ export interface CatalogCharterPortfolioReport {
   errorCount: number;
   warningCount: number;
   portfolioScore: number;
-  grade: CharterReadinessGrade;
   packs: CharterPortfolioPackRow[];
   findings: CharterPortfolioFinding[];
   summary: string;
@@ -1054,7 +1029,6 @@ export function auditCatalogCharterPortfolio(
       passengerCount: audit.passengerCount,
       totalPassengerFundingCr: audit.totalPassengerFundingCr,
       contractScore: audit.contractScore,
-      grade: gradeFromCharterScore(audit.contractScore),
       readyForRelease,
       errorCount: audit.errorCount,
       warningCount: audit.warnCount,
@@ -1163,7 +1137,6 @@ export function auditCatalogCharterPortfolio(
     totalCharterPacks === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 16 - warningCount * 5));
-  const grade = gradeFromCharterScore(portfolioScore);
   const distinctActivePorts = [...activePortsSet].sort(compareCharterOrdinal);
 
   const summary = `Charter portfolio: advice score ${portfolioScore}% · ${readyPackCount}/${totalCharterPacks} packs without errors (${historicalSnapshotCount} hist) · ${activeCrewCount} crew (${coveredDuties.length}/4 duties) · ${activePassengerCount} passengers (${returnSymmetryPct}% return, ${totalActiveFundingCr} cr) · ${errorCount}e/${warningCount}w`;
@@ -1224,7 +1197,6 @@ export function auditCatalogCharterPortfolio(
     errorCount,
     warningCount,
     portfolioScore,
-    grade,
     packs: packRows,
     findings,
     summary,

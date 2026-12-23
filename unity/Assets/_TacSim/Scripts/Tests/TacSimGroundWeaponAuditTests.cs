@@ -199,7 +199,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastGroundWeaponPackReadiness);
                 Assert.IsTrue(view.LastGroundWeaponPackReadiness.IsWeaponPack);
                 Assert.AreEqual(58, view.LastGroundWeaponPackReadiness.ReadinessScore);
-                Assert.AreEqual("D", view.LastGroundWeaponPackReadiness.Grade);
 
                 var res = view.TriggerHealGroundWeaponArsenal();
                 Assert.IsNotNull(res);
@@ -207,11 +206,10 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, res.AmmoRefsRepaired);
                 Assert.AreEqual(1, res.AmmoRequiresAdded.Count);
                 Assert.IsNotNull(committed);
-                StringAssert.Contains("Grade A", statusMsg);
+                StringAssert.EndsWith("58% -> 100%.", statusMsg);
 
                 view.Refresh(committed, "tacsim.weapon.hot_laser", ContentStudioCatalog.Empty());
                 Assert.AreEqual(100, view.LastGroundWeaponPackReadiness.ReadinessScore);
-                Assert.AreEqual("A", view.LastGroundWeaponPackReadiness.Grade);
                 Assert.IsTrue(view.LastGroundWeaponPackReadiness.ReadyForRelease);
                 Assert.IsNotNull(view.LastCatalogWeaponArsenal);
                 Assert.AreEqual(1, view.LastCatalogWeaponArsenal.TotalWeapons);
@@ -237,7 +235,6 @@ namespace TacSim.Tests
             });
             Assert.AreEqual(0, empty.TotalWeapons);
             Assert.AreEqual(0, empty.ArsenalScore);
-            Assert.AreEqual("F", empty.Grade);
             Assert.AreEqual(1, empty.ErrorCount);
             Assert.AreEqual("EMPTY_WEAPON_ARSENAL", empty.Findings[0].Code);
         }

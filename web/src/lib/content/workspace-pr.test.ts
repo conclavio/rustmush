@@ -589,7 +589,6 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(san1.changed).toBe(true);
     expect(san1.files).toHaveLength(1);
     expect(san1.files[0]?.path).toBe("crates/tacsim/content/minds/a.rhai");
-    expect(san1.afterReport.grade).toBe("A");
     expect(san1.afterReport.score).toBe(100);
     expect(sanitizePrFilePayloads(san1.files).changed).toBe(false);
 
@@ -599,7 +598,6 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     );
     const verified = parseAndVerifyOfflinePrBundle(bundle.bundleJson);
     expect(verified.ok).toBe(true);
-    expect(verified.verification.grade).toBe("A");
     expect(verified.verification.score).toBe(100);
     expect(verified.verification.bundleFingerprintHex).toMatch(/^[0-9a-f]{8}$/);
   });

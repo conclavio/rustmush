@@ -721,7 +721,7 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(emptyRep.evaluatedDomainCount).toBe(0);
     expect(emptyRep.remediationPlan).toEqual([]);
     expect(emptyRep.verdict).toBe("NO_MATRIX_DOMAINS");
-    expect(emptyRep.grade).toBe("F");
+    expect(emptyRep.executiveScore).toBe(0);
   });
 
   it("catches cross-pack ripple regressions in economy_supply and relay_hardware when removing goods from market/goods.json (Engine #162)", () => {
