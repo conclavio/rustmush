@@ -1509,7 +1509,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.42** | The wire in one place (§3.13) | new `crates/mush-core/src/panel_wire.rs`; `T/port_feed_wire.rs`; `crates/mush-party/src/panel.rs` | CL.19b, CL.27 |
 | **CL.43** | `home` (§3.14) | `crates/mush-housing/` | CL.42 |
 | **CL.44** | `atlas.travel` (§3.15) | `travel.rs`, `travel_cmd.rs` and a new file in `crates/mush-atlas/src/` | CL.42 |
-| **CL.45** | `campaign`, in two parts (§3.16) | `crates/mush-campaign/`. The rule for a captain's ship: `crates/mush-composition/` | a: CL.42. b: CL.45a. The captain's ship: Q-53-36 |
+| **CL.45** | `campaign`, in two parts (§3.16) | `crates/mush-campaign/`. The rule for a captain's ship: `crates/mush-composition/` | a: CL.42. b: CL.45a. The captain's ship: CL.45b, whose files it writes in, and Q-53-36 |
 | **CL.46** | `build` (§3.17) | `crates/mush-worldgen/`; `hydrate.rs` in `crates/mush-atlas/src/` | CL.42 |
 | **CL.47** | Foundry, relief cruiser and Isidis operation, in two parts (§3.18) | first, by itself: the query in `T/port_network_feed.rs`. a: `T/relay_foundry.rs`, `relay_mobile.rs`. b: `T/op_page.rs`; `trade.rs` of the market; one field in `T/port_jobs_feed.rs` | a: CL.29. b: CL.24, CL.28a, CL.29 |
 | **CL.48** | Vaults, assets and unit grants, in three parts (§3.19) | the fault: `vault_close` and its hook. a, b: `crates/mush-economy/`, and a new file of `port.finance` each; for a, `salvage.rs` in `crates/mush-inventory/src/`. c: a new file of `port.fleet` | the fault: nothing. a: CL.28c, CL.28d; its `can_recover` on Q-53-37. b: CL.48a. c: CL.26a |
@@ -1561,9 +1561,9 @@ Unity twins with `TacSimSceneAndIntelModal.cs` and `TacSimSocialAndMailModal.cs`
   writes in `TacSimMissionOverlays.cs`, so not while CL.32 or CL.8 holds that file.
 - **The second chain, one at a time:** CL.40, CL.38a, CL.60, CL.61, CL.56, CL.57a, CL.58, CL.59, CL.57b, CL.62. The
   first two write in both windows. CL.40 is likely to be ready first. The order of the small desks is by how much a
-  player has of them today. **In both chains a unit whose server part is late, or whose question is open, lets the next
-  one pass.** The one lookup that CL.31 changes in
-  each World window goes in between two units of this chain.
+  player has of them today. The one lookup that CL.31 changes in each World window goes in between two units of this
+  chain.
+- **In both chains a unit whose server part is late, or whose question is open, lets the next one pass.**
 - **There are two chains and not three** (Q-53-34). Once the trade chain is done, the World desks (CL.60, CL.61) and
   the Squad desks (CL.56 to CL.59) can run beside each other: after CL.40 and CL.38a they share only the shared client
   files.
@@ -1580,7 +1580,7 @@ Unity twins with `TacSimSceneAndIntelModal.cs` and `TacSimSocialAndMailModal.cs`
   - CL.19b writes no line in `voyage.rs`: every stage but one goes through `put_voyage`, and the mark of the held
     launch is CL.21's.
   - `commands.rs` and `api.rs` of `crates/mush-economy/src/` have four writers, in this order: the fault of CL.48,
-    CL.28c, CL.48a, CL.48b. Each splits gates out of the one file, and the last two change its events.
+    CL.28c, CL.48a, CL.48b. The last three split gates out of the one file, and CL.48 changes its events.
   - `trade.rs` of the market is CL.28a's, and CL.47b comes after it.
   - The query of `port.network` takes the read context once, before both parts of CL.47.
 - **A ruled desk goes first.** The first is CL.32. It waits for its own server part and for the request layer (CL.20),
