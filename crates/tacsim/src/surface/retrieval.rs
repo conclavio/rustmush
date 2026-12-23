@@ -182,6 +182,20 @@ pub enum RetrievalStage {
     Closed,
 }
 
+impl RetrievalStage {
+    /// The stage, for a list of one's own jobs.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Open => "posted, waiting for somebody to take it",
+            Self::Accepted => "taken",
+            Self::House => "Tycho Mutual's now",
+            Self::Delivered => "handed over, waiting for the fee",
+            Self::Closed => "closed",
+        }
+    }
+}
+
 /// **A handover** (the delivery fact's content): where, when, and by whose act.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -309,6 +323,29 @@ pub(crate) fn orders(w: &World) -> Vec<RetrievalOrder> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The retrieval whose contract is `contract`, when it reads.
+pub(crate) fn order_of_contract(w: &World, contract: u64) -> Option<RetrievalOrder> {
+    orders(w)
+        .into_iter()
+        .find(|order| order.contract == contract)
+}
+
+/// Whether a retrieval's record does not read. Nobody knows whose it is.
+pub(crate) fn any_unreadable(w: &World) -> bool {
+    w.module_state::<TacsimStore>().is_some_and(|store| {
+        store
+            .retrievals
+            .values()
+            .any(|slot| matches!(slot, RetrievalSlot::Unreadable))
+    })
+}
+
+/// Whose job `order` is: those who act for its poster or for its acceptor.
+pub(crate) fn readers(w: &World, order: &RetrievalOrder) -> std::collections::BTreeSet<ObjId> {
+    let posters = mush_economy::principal_holders(w, &order.poster);
+    crate::services::readers(w, posters, order.acceptor.as_ref())
 }
 
 /// **Whether `who` acts for `principal`**: the character themself, or one the economy names

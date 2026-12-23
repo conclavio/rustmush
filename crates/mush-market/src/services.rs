@@ -71,6 +71,17 @@ pub fn services_at(w: &World, venue: &MarketId, kind: Option<ServiceKind>) -> Ve
         .collect()
 }
 
+/// **Whose board a player reads** (Q-53-33): the venue they name, else the one they stand in. `None`
+/// is no board. `+market/jobs` and the panel that shows it both ask this.
+///
+/// The owner has not ruled yet, so this is the default that doc 53c proposes, any port's board. For
+/// the other answer, only the port that they stand in, make it
+/// `here.filter(|here| asked.is_none_or(|asked| asked == *here))`.
+#[must_use]
+pub fn board_to_read(asked: Option<MarketId>, here: Option<MarketId>) -> Option<MarketId> {
+    asked.or(here)
+}
+
 /// The term, in the board's words.
 fn term_words(w: &World, term: ServiceTerm) -> String {
     const DAY: i64 = 86_400;
@@ -130,10 +141,8 @@ pub(crate) fn jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             return Err(CmdError::msg(JOBS_USAGE));
         }
     }
-    let venue = match venue.or_else(|| crate::commands::gate_venue(ctx)) {
-        Some(v) => v,
-        None => return Err(CmdError::msg(JOBS_NO_VENUE)),
-    };
+    let venue = board_to_read(venue, crate::commands::gate_venue(ctx))
+        .ok_or_else(|| CmdError::msg(JOBS_NO_VENUE))?;
     let services = services_at(ctx.w, &venue, kind);
     let actor = ctx.actor;
     if services.is_empty() {

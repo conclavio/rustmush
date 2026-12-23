@@ -1,0 +1,521 @@
+{
+  "aboard_docked_port_name": null,
+  "board": {
+    "more_posted": false,
+    "port": "ceres_port",
+    "port_name": "Ceres Freeport",
+    "record_unreadable": false,
+    "rows": [
+      {
+        "bond_minor": 15000,
+        "bond_text": "150.00cr",
+        "can_take": true,
+        "haul": {
+          "from": {
+            "port": "ceres_port",
+            "port_name": "Ceres Freeport",
+            "venue": "ceres"
+          },
+          "good": "metals",
+          "good_label": "metal concentrate",
+          "mass_kg": 3000,
+          "pay_per_tonne_minor": 6666,
+          "qty": 3,
+          "to": {
+            "port": "stickney_port",
+            "port_name": "Stickney Yards",
+            "venue": "stickney"
+          },
+          "volume_l": 1200
+        },
+        "is_negotiable": false,
+        "job": "19",
+        "kind": "haul",
+        "pay_minor": 20000,
+        "pay_text": "200.00cr",
+        "poster": {
+          "id": "#832",
+          "kind": "object",
+          "name": "Shipper"
+        },
+        "side": "wanted",
+        "subject": "carry 3 metal concentrate to Stickney Yards",
+        "take_blocked_text": null,
+        "term": {
+          "kind": "from_acceptance",
+          "term_ic_secs": 2419200
+        }
+      },
+      {
+        "bond_minor": 400000,
+        "bond_text": "4000.00cr",
+        "can_take": true,
+        "is_negotiable": false,
+        "job": "#585",
+        "kind": "retrieval",
+        "pay_minor": 2000000,
+        "pay_text": "20000.00cr",
+        "poster": {
+          "id": "#841",
+          "kind": "object",
+          "name": "Second"
+        },
+        "retrieval": {
+          "hull_id": "#585",
+          "hull_name": "OWP-TV-08",
+          "lies": {
+            "kind": "elsewhere"
+          },
+          "to": {
+            "port": "ceres_port",
+            "port_name": "Ceres Freeport",
+            "venue": "ceres"
+          }
+        },
+        "side": "wanted",
+        "subject": "bring OWP-TV-08 (lying elsewhere) to Ceres Freeport",
+        "take_blocked_text": null,
+        "term": {
+          "kind": "from_acceptance",
+          "term_ic_secs": 2419200
+        }
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": true,
+        "escort": {
+          "hull_name": null,
+          "journey": {
+            "from": {
+              "port": "ceres_port",
+              "port_name": "Ceres Freeport",
+              "venue": "ceres"
+            },
+            "kind": "passage",
+            "to": {
+              "port": "stickney_port",
+              "port_name": "Stickney Yards",
+              "venue": "stickney"
+            }
+          },
+          "with": [
+            {
+              "can_take": true,
+              "hull_id": "#468",
+              "hull_name": "Sentry",
+              "take_blocked_text": null
+            },
+            {
+              "can_take": false,
+              "hull_id": "#567",
+              "hull_name": "OWP-TV-02",
+              "take_blocked_text": "The escort could not be taken: a passage escort takes a ship hull."
+            }
+          ]
+        },
+        "is_negotiable": false,
+        "job": "20",
+        "kind": "escort",
+        "pay_minor": 30000,
+        "pay_text": "300.00cr",
+        "poster": {
+          "id": "#832",
+          "kind": "object",
+          "name": "Shipper"
+        },
+        "side": "wanted",
+        "subject": "escort Limbo on the passage from Ceres Freeport to Stickney Yards",
+        "take_blocked_text": null,
+        "term": {
+          "kind": "from_acceptance",
+          "term_ic_secs": 2419200
+        }
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": true,
+        "escort": {
+          "hull_name": "Poster Moth",
+          "journey": {
+            "kind": "field",
+            "port_name": "Ahuna Flank",
+            "site": "ahuna_port"
+          },
+          "with": [
+            {
+              "can_take": true,
+              "hull_id": "#468",
+              "hull_name": "Sentry",
+              "take_blocked_text": null
+            },
+            {
+              "can_take": true,
+              "hull_id": "#567",
+              "hull_name": "OWP-TV-02",
+              "take_blocked_text": null
+            }
+          ]
+        },
+        "is_negotiable": false,
+        "job": "17",
+        "kind": "escort",
+        "pay_minor": 10000,
+        "pay_text": "100.00cr",
+        "poster": {
+          "id": "#835",
+          "kind": "object",
+          "name": "Poster"
+        },
+        "side": "wanted",
+        "subject": "escort Poster Moth on a sortie in ahuna_port",
+        "take_blocked_text": null,
+        "term": {
+          "kind": "from_acceptance",
+          "term_ic_secs": 2419200
+        }
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": null,
+        "crew": {
+          "duties": [
+            "mining",
+            "technician"
+          ],
+          "person": {
+            "id": "#836",
+            "name": "Hand"
+          },
+          "rank": "rating"
+        },
+        "is_negotiable": true,
+        "job": "#836",
+        "kind": "crew",
+        "pay_minor": 1000,
+        "pay_text": "10.00cr",
+        "poster": {
+          "id": "#836",
+          "kind": "object",
+          "name": "Hand"
+        },
+        "side": "offered",
+        "subject": "rating for hire (mining, technician)",
+        "take_blocked_text": null,
+        "term": {
+          "kind": "daily"
+        }
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": false,
+        "is_negotiable": false,
+        "job": "kerwan-f",
+        "kind": "survey",
+        "pay_minor": 50000,
+        "pay_text": "500.00cr",
+        "poster": {
+          "id": 4,
+          "kind": "organization",
+          "name": "Occator Water & Propellant"
+        },
+        "side": "wanted",
+        "subject": "fresh soundings of Kerwan Floor block F",
+        "survey": {
+          "block": "F",
+          "pocket_count": 256,
+          "port_name": "Kerwan Floor",
+          "site": "kerwan_port"
+        },
+        "take_blocked_text": "Your account already has an unfinished survey commission.",
+        "term": {
+          "kind": "from_acceptance",
+          "term_ic_secs": 2419200
+        }
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": false,
+        "is_negotiable": false,
+        "job": "juling-k",
+        "kind": "survey",
+        "pay_minor": 50000,
+        "pay_text": "500.00cr",
+        "poster": {
+          "id": 4,
+          "kind": "organization",
+          "name": "Occator Water & Propellant"
+        },
+        "side": "wanted",
+        "subject": "fresh soundings of Juling Shadow block K",
+        "survey": {
+          "block": "K",
+          "pocket_count": 256,
+          "port_name": "Juling Shadow",
+          "site": "juling_port"
+        },
+        "take_blocked_text": "Your account already has an unfinished survey commission.",
+        "term": {
+          "kind": "from_acceptance",
+          "term_ic_secs": 2419200
+        }
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": false,
+        "is_negotiable": false,
+        "job": "occator-p",
+        "kind": "survey",
+        "pay_minor": 50000,
+        "pay_text": "500.00cr",
+        "poster": {
+          "id": 4,
+          "kind": "organization",
+          "name": "Occator Water & Propellant"
+        },
+        "side": "wanted",
+        "subject": "fresh soundings of Occator Rim block P",
+        "survey": {
+          "block": "P",
+          "pocket_count": 256,
+          "port_name": "Occator Rim",
+          "site": "occator_port"
+        },
+        "take_blocked_text": "Your account already has an unfinished survey commission.",
+        "term": {
+          "kind": "from_acceptance",
+          "term_ic_secs": 2419200
+        }
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": false,
+        "is_negotiable": true,
+        "job": "#805",
+        "kind": "passage",
+        "passage": {
+          "to": {
+            "port": "stickney_port",
+            "port_name": "Stickney Yards",
+            "venue": "stickney"
+          },
+          "traveler": {
+            "id": "#805",
+            "name": "Nadia Okafor-Sato"
+          }
+        },
+        "pay_minor": 30000,
+        "pay_text": "300.00cr",
+        "poster": {
+          "id": "#805",
+          "kind": "object",
+          "name": "Nadia Okafor-Sato"
+        },
+        "side": "wanted",
+        "subject": "carry Nadia Okafor-Sato to Stickney Yards",
+        "take_blocked_text": "No passenger service is available here.",
+        "term": {
+          "kind": "on_performance"
+        }
+      }
+    ],
+    "total": 9,
+    "truncated": false,
+    "venue": "ceres"
+  },
+  "enabled": true,
+  "now_ic": 416,
+  "now_utc": 416,
+  "params": {
+    "sections": [
+      "board",
+      "work"
+    ],
+    "venue": "ceres"
+  },
+  "port": "ceres_port",
+  "port_name": "Ceres Freeport",
+  "schema": {
+    "id": "port.jobs",
+    "version": 1
+  },
+  "venue": "ceres",
+  "work": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "bond_minor": 15000,
+        "bond_text": "150.00cr",
+        "can_deliver": false,
+        "can_withdraw": false,
+        "deadline_ic": 2419610,
+        "deliver_blocked_text": "Your hull is not docked at Stickney Yards, the haul's destination.",
+        "haul": {
+          "from": {
+            "port": "ceres_port",
+            "port_name": "Ceres Freeport",
+            "venue": "ceres"
+          },
+          "good": "metals",
+          "good_label": "metal concentrate",
+          "mass_kg": 3000,
+          "pay_per_tonne_minor": 6666,
+          "qty": 3,
+          "to": {
+            "port": "stickney_port",
+            "port_name": "Stickney Yards",
+            "venue": "stickney"
+          },
+          "volume_l": 1200
+        },
+        "job": "18",
+        "kind": "haul",
+        "pay_minor": 20000,
+        "pay_text": "200.00cr",
+        "poster": {
+          "id": "#832",
+          "kind": "object",
+          "name": "Shipper"
+        },
+        "roles": [
+          "taker"
+        ],
+        "stage": "aboard",
+        "stage_text": "aboard, held for the job",
+        "taker": {
+          "id": "#840",
+          "kind": "object",
+          "name": "Guard"
+        },
+        "withdraw_blocked_text": "Only the shipper withdraws a haul, and only before it is taken."
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_deliver": null,
+        "can_withdraw": false,
+        "deadline_ic": 2419584,
+        "deliver_blocked_text": null,
+        "escort": {
+          "hull_name": "Wren",
+          "journey": {
+            "from": {
+              "port": "ceres_port",
+              "port_name": "Ceres Freeport",
+              "venue": "ceres"
+            },
+            "kind": "passage",
+            "to": {
+              "port": "stickney_port",
+              "port_name": "Stickney Yards",
+              "venue": "stickney"
+            }
+          }
+        },
+        "job": "2",
+        "kind": "escort",
+        "pay_minor": 30000,
+        "pay_text": "300.00cr",
+        "poster": {
+          "id": "#832",
+          "kind": "object",
+          "name": "Shipper"
+        },
+        "roles": [
+          "taker"
+        ],
+        "stage": "taken",
+        "stage_text": "taken, waiting for her journey",
+        "taker": {
+          "id": "#840",
+          "kind": "object",
+          "name": "Guard"
+        },
+        "withdraw_blocked_text": "Only the poster withdraws an escort, and only before it is taken."
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_deliver": null,
+        "can_withdraw": true,
+        "deadline_ic": 2419594,
+        "deliver_blocked_text": null,
+        "job": "ahuna-a",
+        "kind": "survey",
+        "pay_minor": 50000,
+        "pay_text": "500.00cr",
+        "poster": {
+          "id": 4,
+          "kind": "organization",
+          "name": "Occator Water & Propellant"
+        },
+        "roles": [
+          "taker"
+        ],
+        "stage": "funded",
+        "stage_text": "reward escrowed",
+        "survey": {
+          "block": "A",
+          "pocket_count": 256,
+          "pockets_done": 0,
+          "port_name": "Ahuna Flank",
+          "site": "ahuna_port"
+        },
+        "taker": {
+          "id": "#840",
+          "kind": "object",
+          "name": "Guard"
+        },
+        "withdraw_blocked_text": null
+      },
+      {
+        "bond_minor": 400000,
+        "bond_text": "4000.00cr",
+        "can_deliver": null,
+        "can_withdraw": null,
+        "deadline_ic": 2419608,
+        "deliver_blocked_text": null,
+        "job": "#564",
+        "kind": "retrieval",
+        "pay_minor": 2000000,
+        "pay_text": "20000.00cr",
+        "poster": {
+          "id": "#835",
+          "kind": "object",
+          "name": "Poster"
+        },
+        "retrieval": {
+          "hull_id": "#564",
+          "hull_name": "OWP-TV-01",
+          "lies": {
+            "kind": "elsewhere"
+          },
+          "to": {
+            "port": "ceres_port",
+            "port_name": "Ceres Freeport",
+            "venue": "ceres"
+          }
+        },
+        "roles": [
+          "taker"
+        ],
+        "stage": "accepted",
+        "stage_text": "taken",
+        "taker": {
+          "id": "#840",
+          "kind": "object",
+          "name": "Guard"
+        },
+        "withdraw_blocked_text": null
+      }
+    ],
+    "total": 4,
+    "truncated": false
+  }
+}

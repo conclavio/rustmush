@@ -459,12 +459,23 @@ pub fn escort_key(contract: u64) -> String {
     format!("{ESCORT_PREFIX}{contract}")
 }
 
+/// Whether an escort's record does not read. Nobody knows whose it is.
+pub(crate) fn any_unreadable(w: &World) -> bool {
+    super::book(w).is_some_and(|book| book.escorts.values().any(|job| job.present().is_none()))
+}
+
 /// Delete an escort record from RAM and persistent storage.
 pub(crate) fn delete(ctx: &mut Ctx<'_>, contract: u64) {
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
-        store.services.escorts.remove(&contract);
+    let gone = ctx.w.module_state_mut::<TacsimStore>().and_then(|store| {
         store.services.live_escorts.remove(&contract);
         store.services.closed_escorts.remove(&contract);
+        store.services.escorts.remove(&contract)
+    });
+    if let Some(job) = gone.as_ref().and_then(Held::present)
+        && job.stage != EscortStage::Closed
+    {
+        let readers = readers(ctx.w, job);
+        crate::port_jobs_feed::work_changed(ctx.w, readers);
     }
     crate::store::push_op(
         ctx.out,
@@ -501,7 +512,7 @@ pub(crate) fn prune_closed(ctx: &mut Ctx<'_>) {
 
 /// Install a record and queue its document.
 pub(crate) fn put(ctx: &mut Ctx<'_>, job: &EscortJob) {
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
+    let before = ctx.w.module_state_mut::<TacsimStore>().and_then(|store| {
         if job.stage == EscortStage::Closed {
             store.services.live_escorts.remove(&job.contract);
             store.services.closed_escorts.insert(job.contract);
@@ -512,7 +523,14 @@ pub(crate) fn put(ctx: &mut Ctx<'_>, job: &EscortJob) {
         store
             .services
             .escorts
-            .insert(job.contract, Held::Present(Box::new(job.clone())));
+            .insert(job.contract, Held::Present(Box::new(job.clone())))
+    });
+    // What the list tells of an escort changes with these alone. The watch is written at every fire
+    // of a journey, and nobody is told of it before the end.
+    let was = before.as_ref().and_then(Held::present);
+    if was.map(|old| (old.stage, old.protected)) != Some((job.stage, job.protected)) {
+        let readers = readers(ctx.w, job);
+        crate::port_jobs_feed::work_changed(ctx.w, readers);
     }
     crate::port::owned::write(ctx, job.key(), job);
     if job.stage == EscortStage::Closed {
@@ -1227,7 +1245,7 @@ fn hull_word(word: &str) -> Option<ObjId> {
 }
 
 /// Whether `who` answers for `hull`: her title, her helm, a live lease of the rig, or the seat.
-fn holds(w: &World, who: ObjId, hull: ObjId) -> bool {
+pub(crate) fn holds(w: &World, who: ObjId, hull: ObjId) -> bool {
     crate::port::coop::helm_of(w, who).is_some_and(|h| h.hull == hull)
         || w.module_state::<mush_economy::EconomyStore>()
             .and_then(|store| store.snapshot().asset(hull))
@@ -1541,27 +1559,26 @@ fn join_terms(
     })
 }
 
-/// **Whether `+escort/accept` takes `job` from `actor` now**, for themselves: once for each hull
-/// and rig that they answer for, with the line the verb would answer, or none.
-pub(crate) fn may_take(
-    w: &World,
-    actor: ObjId,
-    job: &EscortJob,
-) -> (Result<(), String>, Vec<(ObjId, Result<(), String>)>) {
+/// Each hull or rig that a taker could guard with, and the line that refuses her, or none.
+pub(crate) type Guards = Vec<(ObjId, Result<(), String>)>;
+
+/// **Whether `+escort/accept` takes `job` from `actor` now**, for themselves: with the first hull
+/// or rig of theirs that will do, and once for each that they answer for.
+pub(crate) fn may_take(w: &World, actor: ObjId, job: &EscortJob) -> (Result<(), String>, Guards) {
     let open = open_to(w, actor, job, &job.job());
-    let joins = super::own_taker(w, actor)
-        .and_then(|taker| join_terms(job, taker))
-        .and_then(|terms| {
-            mush_economy::may_join_job(w, actor, ContractId(job.contract), &terms)
-                .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))
-        });
-    let with: Vec<_> = held_by(w, actor)
+    // The same for every hull, and asked only when one of them will do.
+    let joins = std::cell::LazyCell::new(|| {
+        let terms = join_terms(job, super::own_taker(w, actor)?)?;
+        mush_economy::may_join_job(w, actor, ContractId(job.contract), &terms)
+            .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))
+    });
+    let with: Guards = held_by(w, actor)
         .into_iter()
         .map(|hull| {
             let taken = open
                 .clone()
                 .and_then(|()| may_guard(w, actor, job, hull))
-                .and_then(|()| joins.clone());
+                .and_then(|()| (*joins).clone());
             (hull, taken)
         })
         .collect();

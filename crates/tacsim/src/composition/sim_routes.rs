@@ -204,6 +204,7 @@ impl CarrierHooks for TacsimCarrierHooks {
             let entry = map.entry.clone();
             let port = crate::port::coop::port_name(def);
             crate::surface::retrieval::on_docked(ctx, hull, &entry);
+            crate::services::haul::on_docked(ctx.w, hull);
             if let Some(helm) = crate::port::coop::helm_holder(ctx.w, hull) {
                 let _ = crate::surface::retrieval::deliver(ctx, hull, &entry, helm);
             }

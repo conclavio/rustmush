@@ -573,9 +573,17 @@ pub fn services(w: &World, venue: &mush_market::MarketId) -> Vec<mush_market::Se
                 ic_secs: offer.term_ic_s,
             },
             contract: None,
-            take: format!("+survey/accept {}", offer.id).into(),
+            take: format!("{TAKE}{}", offer.id).into(),
         })
         .collect()
+}
+
+/// The command that takes an offer, before its name.
+const TAKE: &str = "+survey/accept ";
+
+/// The offer that [`services`] put on the board as `service`.
+pub(crate) fn offer_on_board(service: &mush_market::Service) -> Option<&'static SurveyOffer> {
+    service.take.strip_prefix(TAKE).and_then(offer)
 }
 
 /// **The commission that `+survey/accept` would file for `actor` now**, or the line it refuses with.

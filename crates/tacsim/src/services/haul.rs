@@ -474,18 +474,38 @@ pub(crate) fn live_hauls(w: &World) -> impl Iterator<Item = &HaulJob> {
     })
 }
 
+/// **`hull` docked**: her pilot may be able to hand over the goods she carries now, and is told.
+pub(crate) fn on_docked(w: &mut World, hull: ObjId) {
+    let pilots: Vec<ObjId> = live_hauls(w)
+        .filter(|job| job.hull == Some(hull) && job.stage == HaulStage::Aboard)
+        .filter_map(|job| job.pilot)
+        .collect();
+    crate::port_jobs_feed::work_changed(w, pilots);
+}
+
 /// The haul of `contract`, when it reads.
 #[must_use]
 pub fn haul_of(w: &World, contract: u64) -> Option<HaulJob> {
     super::book(w)?.hauls.get(&contract)?.present().cloned()
 }
 
+/// Whether a haul's record does not read. Nobody knows whose it is.
+pub(crate) fn any_unreadable(w: &World) -> bool {
+    super::book(w).is_some_and(|book| book.hauls.values().any(|job| job.present().is_none()))
+}
+
 /// Delete a haul record from RAM and persistent storage.
 pub(crate) fn delete(ctx: &mut Ctx<'_>, contract: u64) {
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
-        store.services.hauls.remove(&contract);
+    let gone = ctx.w.module_state_mut::<TacsimStore>().and_then(|store| {
         store.services.live_hauls.remove(&contract);
         store.services.closed_hauls.remove(&contract);
+        store.services.hauls.remove(&contract)
+    });
+    if let Some(job) = gone.as_ref().and_then(Held::present)
+        && job.stage != HaulStage::Closed
+    {
+        let readers = readers(ctx.w, job);
+        crate::port_jobs_feed::work_changed(ctx.w, readers);
     }
     crate::store::push_op(
         ctx.out,
@@ -522,7 +542,7 @@ pub(crate) fn prune_closed(ctx: &mut Ctx<'_>) {
 
 /// Install a record and queue its document.
 pub(crate) fn put(ctx: &mut Ctx<'_>, job: &HaulJob) {
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
+    let before = ctx.w.module_state_mut::<TacsimStore>().and_then(|store| {
         if job.stage == HaulStage::Closed {
             store.services.live_hauls.remove(&job.contract);
             store.services.closed_hauls.insert(job.contract);
@@ -533,7 +553,13 @@ pub(crate) fn put(ctx: &mut Ctx<'_>, job: &HaulJob) {
         store
             .services
             .hauls
-            .insert(job.contract, Held::Present(Box::new(job.clone())));
+            .insert(job.contract, Held::Present(Box::new(job.clone())))
+    });
+    // What the list tells of a haul changes with its stage alone.
+    let was = before.as_ref().and_then(Held::present).map(|old| old.stage);
+    if was != Some(job.stage) {
+        let readers = readers(ctx.w, job);
+        crate::port_jobs_feed::work_changed(ctx.w, readers);
     }
     crate::port::owned::write(ctx, job.key(), job);
     if job.stage == HaulStage::Closed {
