@@ -1,31 +1,55 @@
 //! The `market_history` section of `port.finance`: past prices at the port.
 
 use mush_core::World;
-use mush_economy::CatalogRef;
-use mush_market::{
-    MarketId, MarketStore, PERIOD_IC_SECS, PriceSeries, PriceSide, SidePoint, VenueGate,
-};
+use mush_economy::{Amount, CatalogRef};
+use mush_market::{MarketId, MarketStore, PERIOD_IC_SECS, PriceSeries, PriceSide, SidePoint};
+use mush_org::{OrgId, PrincipalId};
 use serde_json::{Value, json};
 
 use super::{MAX_GOODS, good_label};
-use crate::port::market::PortVenueGate;
+use crate::port::market::port_of_venue;
+use crate::port::price::catalog_of_good;
 use crate::port_feed_wire::capped;
 use crate::store::TacsimStore;
 
-/// What the port's houses post `side` at (B-500): the last price, while one of them has the good on
-/// the board that everybody reads. The week of that price does not say it: a house in arrears leaves
-/// its bid as it stands and records no week, and one that is sold out records its weeks all the same.
-fn posted_now(w: &World, series: &PriceSeries, side: PriceSide) -> Option<SidePoint> {
-    let market = w.module_state::<MarketStore>()?;
-    let mut posted = market.listings_for(&series.catalog, &series.venue);
-    let (_, point) = series.latest(side)?;
-    posted
-        .any(|l| {
-            l.source.is_wanted() == (side == PriceSide::Bid)
-                && mush_market::is_public_listing(w, l)
-                && PortVenueGate.port_seller(w, &l.market, &l.seller)
+/// What the port's houses post `side` at now (B-500): their lowest ask or highest bid on the board that
+/// everybody reads, and the last recorded week's point when it is at that price. The point alone does
+/// not say it: a house that is sold out records its weeks all the same, one in arrears records none
+/// while its bid stands, and a bid whose factor holds keeps its price while the recorded one moves with
+/// the reach premium. An ask counts when the port has its house ask the good: the authority that sells
+/// what it seized is a seller of the port too, and no house.
+fn posted_now(
+    w: &World,
+    series: &PriceSeries,
+    side: PriceSide,
+) -> Option<(Amount, Option<SidePoint>)> {
+    let (def, map) = port_of_venue(w, &series.venue)?;
+    let map = map?;
+    let is_bid = side == PriceSide::Bid;
+    let is_house = |seller: &PrincipalId| {
+        def.vendors.iter().any(|v| {
+            (is_bid
+                || v.asks
+                    .iter()
+                    .any(|a| catalog_of_good(&a.good) == series.catalog))
+                && map
+                    .orgs
+                    .get(&v.org)
+                    .is_some_and(|o| *seller == PrincipalId::Organization(OrgId(o.org)))
         })
-        .then_some(point)
+    };
+    let posted = w
+        .module_state::<MarketStore>()?
+        .listings_for(&series.catalog, &series.venue)
+        .filter(|l| {
+            l.source.is_wanted() == is_bid
+                && mush_market::is_public_listing(w, l)
+                && is_house(&l.seller)
+        })
+        .map(|l| l.price);
+    let price = if is_bid { posted.max() } else { posted.min() }?;
+    let week = series.latest(side).map(|(_, point)| point);
+    Some((price, week.filter(|point| point.price == price)))
 }
 
 fn series_side_delta(series: &PriceSeries, side: PriceSide) -> Option<i64> {
@@ -53,8 +77,9 @@ pub(super) fn build_market_history_json(
         .collect();
     capped(seen, MAX_GOODS, |series| {
         let code = series.catalog.code.as_str();
-        let ask = posted_now(w, series, PriceSide::Ask);
-        let bid = posted_now(w, series, PriceSide::Bid);
+        let (ask, ask_week) = posted_now(w, series, PriceSide::Ask).unzip();
+        let (bid, bid_week) = posted_now(w, series, PriceSide::Bid).unzip();
+        let (ask_week, bid_week) = (ask_week.flatten(), bid_week.flatten());
         let periods: Vec<Value> = series
             .periods
             .iter()
@@ -73,12 +98,12 @@ pub(super) fn build_market_history_json(
             "good": code,
             "good_label": good_label(store, code),
             "period_count": series.periods.len(),
-            "latest_ask_minor": ask.map(|sp| sp.price.minor()),
-            "latest_ask_factor_permille": ask.map(|sp| sp.factor_permille),
-            "latest_bid_minor": bid.map(|sp| sp.price.minor()),
-            "latest_bid_factor_permille": bid.map(|sp| sp.factor_permille),
-            "ask_delta_minor": ask.and_then(|_| series_side_delta(series, PriceSide::Ask)),
-            "bid_delta_minor": bid.and_then(|_| series_side_delta(series, PriceSide::Bid)),
+            "latest_ask_minor": ask.map(Amount::minor),
+            "latest_ask_factor_permille": ask_week.map(|sp| sp.factor_permille),
+            "latest_bid_minor": bid.map(Amount::minor),
+            "latest_bid_factor_permille": bid_week.map(|sp| sp.factor_permille),
+            "ask_delta_minor": ask_week.and_then(|_| series_side_delta(series, PriceSide::Ask)),
+            "bid_delta_minor": bid_week.and_then(|_| series_side_delta(series, PriceSide::Bid)),
             "periods": periods,
         })
     })
@@ -87,7 +112,6 @@ pub(super) fn build_market_history_json(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mush_economy::Amount;
     use mush_market::PricePeriod;
     use smol_str::SmolStr;
 

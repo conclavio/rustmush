@@ -431,11 +431,17 @@ a house. Whether the reader did is in `my_listings`.
 ## Past prices
 
 `market_history` has the price at which the port's houses offered each good and bid for it in each IC week,
-the oldest week first. `latest_ask_minor` and `latest_bid_minor`, with their `factor_permille`,
-are what a house asks or bids now. They are null while no house has that side on the board, because it is
-sold out or buys no more, and so is its trend, `ask_delta_minor` or `bid_delta_minor`. The weeks are still
-in `periods`. The newest one does not say whether the good can be had: a house that is sold out records
-its weeks, and one that is in arrears leaves its bid as it stands and records none.
+the oldest week first. `latest_ask_minor` and `latest_bid_minor` are what a house asks or bids now, the
+lowest ask and the highest bid that the port's houses have on the board. They are null while no house has
+that side there, because it is sold out or buys no more. Seized goods that the port's authority sells are
+no house's: `order_depth` has them.
+
+The weeks are in `periods`. The newest one does not say whether the good can be had: a house that is sold
+out records its weeks, and one that is in arrears leaves its bid as it stands and records none. Nor does it
+say what a house pays: a week's bid is worked out from how long the way to the good is that week, and a bid
+whose factor stays the same is left on the board at its old price. So `latest_ask_factor_permille` with
+`ask_delta_minor`, the trend, and the same two of the bid are those of the newest week that has the side.
+They are null when its price is not the one on the board.
 
 ## The order book
 

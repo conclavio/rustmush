@@ -503,8 +503,11 @@ this:
   so nobody is told. **Part c must tell of each write of an obligation** that changes its amount, its `missed_total`
   or its `next_due`, with an ear in `put_obligation` beside the event, or the inbox and the canon would have a line
   for each payment. Until then the feed page says when a client asks again.
-- **A side has a latest price while a house has the good on the board,** and not while the week has a point: a house in
-  arrears records none though its bid stands, and one that is sold out records its weeks.
+- **A side's latest price is that of a house's listing on the board,** and not that of the last week: a house in
+  arrears records none though its bid stands, one that is sold out records its weeks, and `weekly_step` records a bid
+  with the premium of the week though it leaves one at a steady factor as it was posted. `+market/history` prints that
+  week too. The factor and the trend are there when the last week has the listing's price. What an authority seized and
+  sells is no house's ask.
 - **`net_unit_minor`** has the import duty taken off too, which some goods pay in any sale at some ports. The clients
   hold that rate as a constant as well.
 - **`my_orders`** has the orders that are not settled first and then the newest, as the other lists of business have
