@@ -161,7 +161,7 @@ function makeBrokenPortCatalog(): CatalogData {
 }
 
 describe("station-release-gate", () => {
-  it("flags all broken multi-pillar defects and heals to Grade A idempotently in one click", () => {
+  it("flags all broken multi-pillar defects and heals all but the missing words, idempotently, in one click", () => {
     const doc = makeBrokenStationDoc();
     const cat = makeBrokenPortCatalog();
 
@@ -181,10 +181,10 @@ describe("station-release-gate", () => {
     expect(healed.walkabilityFixes).toBeGreaterThan(0);
     expect(healed.proseFixes).toBeGreaterThan(0);
     expect(healed.detailFixes).toBeGreaterThan(0);
-    expect(healed.reportAfter.errorCount).toBe(0);
-    expect(healed.reportAfter.readyForRelease).toBe(true);
-    expect(healed.reportAfter.grade).toBe("A");
-    expect(healed.reportAfter.readinessScore).toBeGreaterThanOrEqual(90);
+    // The market has no short description, and that is the author's to write (B-055).
+    const left = healed.reportAfter.findings.filter((f) => f.severity === "error");
+    expect(left).toMatchObject([{ code: "DETAIL_READINESS_ERROR", focusId: "room.overlap_shop", autoFixable: false }]);
+    expect(healed.doc).toMatchObject({ entries: { "room.overlap_shop": { def: { short_desc: "", details: {} } } } });
 
     // Strictly idempotent on second pass
     const second = healStationReleaseGateFull(healed.doc, cat);

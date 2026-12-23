@@ -851,7 +851,7 @@ describe("StationLayoutStudio component", () => {
       kind: "room",
       def: {
         name: "Orphan Bay",
-        short_desc: "",
+        short_desc: "A bay on its own.",
         desc: "Tiny.",
         kind: "indoor",
         surface: { floor: ["structure.freeport_hub", 1] },
@@ -885,7 +885,7 @@ describe("StationLayoutStudio component", () => {
 
     const healedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: healedDoc, catalog: null, rpc: null, onChange, onStatus });
-    expect(getByTestId("station-release-gate-pill").textContent).toContain("Release Gate A (100%");
+    expect(getByTestId("station-release-gate-pill").textContent).toContain("0 err");
     expect(queryByTestId("station-heal-full-btn")).toBeNull();
   });
 
@@ -1015,8 +1015,7 @@ describe("StationLayoutStudio component", () => {
   });
 
   it("renders Multi-Pack Station Portfolio bar across active station + staged cast pack and copies Markdown (PR 273)", async () => {
-    const { healStationReleaseGateFull } = await import("$lib/content/station-release-gate");
-    const rawStDoc: JsonValue = {
+    const stDoc: JsonValue = {
       manifest: {
         id: "neighborhood.test_pad",
         kind: "neighborhood",
@@ -1039,6 +1038,7 @@ describe("StationLayoutStudio component", () => {
           kind: "room",
           def: {
             name: "Berth One",
+            short_desc: "A docking apron.",
             desc: "A quiet docking apron beneath pressurized bulkheads and gantry cranes.",
             surface: "ground",
             footprint: { rect: [[0, 0], [20, 20]] },
@@ -1048,7 +1048,6 @@ describe("StationLayoutStudio component", () => {
         },
       },
     };
-    const stDoc = healStationReleaseGateFull(rawStDoc, null).doc;
     const castDoc: JsonValue = {
       manifest: { id: "tacsim.cast.test_pad", kind: "campaign_seed", version: 1, requires: [] },
       entries: {

@@ -1,13 +1,8 @@
-// Station Room Detail (`atlas:detail:<kw>`) Coverage Auditor & 1-Click Starter
-// Detail Seeder (Content Studio PR 42) + Multi-Station Catalog Atmosphere Benchmark (PR 251).
+// Station Room Detail (`atlas:detail:<kw>`) Coverage Auditor
+// (Content Studio PR 42) + Multi-Station Catalog Atmosphere Benchmark (PR 251).
 import type { JsonValue } from "../proto";
 import type { CatalogData } from "./store";
-import {
-  extractStationBlueprint,
-  MAX_ATLAS_TEXT_BYTES,
-  type StationBlueprint,
-  type StationRoomNode,
-} from "./station-layout-editor";
+import { MAX_ATLAS_TEXT_BYTES, type StationBlueprint } from "./station-layout-editor";
 
 export interface StationDetailFinding {
   severity: "error" | "warning";
@@ -50,40 +45,6 @@ function wordCount(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).length;
-}
-
-function defaultDetailForRoom(
-  room: StationRoomNode,
-): { keyword: string; prose: string } {
-  const hay = `${room.kind} ${room.name}`.toLowerCase();
-  if (hay.includes("dock") || hay.includes("berth") || hay.includes("airlock")) {
-    return {
-      keyword: "berth manifest",
-      prose: `Stamped cargo chits and arrival timestamps pinned beside the ${room.name} pressure seal.`,
-    };
-  }
-  if (hay.includes("yard") || hay.includes("workshop") || hay.includes("repair") || hay.includes("engineering")) {
-    return {
-      keyword: "work bench",
-      prose: `Heavy torque drivers, weld spools, and hull inspection tags racked along the ${room.name} bulkhead.`,
-    };
-  }
-  if (hay.includes("market") || hay.includes("exchange") || hay.includes("trade") || hay.includes("concourse")) {
-    return {
-      keyword: "trade board",
-      prose: `Chalked commodity bids and freight schedules mounted across the ${room.name} gallery wall.`,
-    };
-  }
-  if (hay.includes("bay")) {
-    return {
-      keyword: "berth manifest",
-      prose: `Stamped cargo chits and arrival timestamps pinned beside the ${room.name} pressure seal.`,
-    };
-  }
-  return {
-    keyword: "bulkhead plaque",
-    prose: `Bolted station deck plate listing pressure ratings, emergency seals, and wayfinding arrows for ${room.name}.`,
-  };
 }
 
 /**
@@ -254,65 +215,6 @@ export function auditStationDetails(
   };
 }
 
-/**
- * Seed starter atmospheric examine details on every room with 0 details
- * (and storefront counter details where storefronts are present) without overwriting existing entries.
- */
-export function seedMissingStationDetails(
-  doc: JsonValue,
-  blueprint: StationBlueprint,
-): {
-  updated: JsonValue;
-  seededRoomCount: number;
-  addedDetailCount: number;
-} {
-  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(next.entries);
-
-  const prefix = blueprint.packId ? `${blueprint.packId}.` : "";
-  const storefrontsByRoom = new Map<string, string[]>();
-  for (const item of blueprint.items) {
-    const rmId = prefix && item.room.startsWith(prefix) ? item.room.slice(prefix.length) : item.room;
-    const list = storefrontsByRoom.get(rmId) ?? [];
-    list.push(item.name);
-    storefrontsByRoom.set(rmId, list);
-  }
-
-  let seededRoomCount = 0;
-  let addedDetailCount = 0;
-
-  for (const room of blueprint.rooms) {
-    if (Object.keys(room.details ?? {}).length > 0) continue;
-    const rawEntry = asRecord(entries[room.id]);
-    const def = asRecord(rawEntry.def);
-    if (!rawEntry.kind) continue;
-
-    const details = { ...asRecord(def.details) };
-    const starter = defaultDetailForRoom(room);
-    details[starter.keyword] = starter.prose;
-    addedDetailCount += 1;
-
-    const shops = storefrontsByRoom.get(room.id) ?? [];
-    if (shops.length > 0) {
-      details["storefront counter"] =
-        `Brass-edged ledger counter serving ${shops.join(", ")} with posted berth tariffs and stock chits.`;
-      addedDetailCount += 1;
-    }
-
-    def.details = details;
-    rawEntry.def = def;
-    entries[room.id] = rawEntry;
-    seededRoomCount += 1;
-  }
-
-  next.entries = entries;
-  return {
-    updated: seededRoomCount > 0 ? (next as JsonValue) : doc,
-    seededRoomCount,
-    addedDetailCount,
-  };
-}
-
 export type StationDetailGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface StationDetailReadinessReport {
@@ -333,24 +235,14 @@ export interface StationDetailReadinessReport {
   uniquenessPct: number;
   readinessScore: number;
   readinessGrade: StationDetailGrade;
-  needsHealing: boolean;
 }
 
 export interface StationDetailHealResult {
   doc: JsonValue;
-  healed: boolean;
   roomsTouched: number;
-  roomProseFilled: number;
   blankKeywordsDropped: number;
-  shortDetailsExpanded: number;
   longDetailsClamped: number;
-  duplicatesDifferentiated: number;
-  emptyRoomsSeeded: number;
-  detailsAdded: number;
   totalFixes: number;
-  scoreBefore: number;
-  scoreAfter: number;
-  summary: string;
 }
 
 function cmpOrdinal(a: string, b: string): number {
@@ -411,7 +303,6 @@ export function analyzeStationDetailReadiness(
       uniquenessPct: 100,
       readinessScore: 100,
       readinessGrade: "A",
-      needsHealing: false,
     };
   }
 
@@ -484,7 +375,6 @@ export function analyzeStationDetailReadiness(
 
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
   const readinessGrade = gradeForScore(readinessScore);
-  const needsHealing = audit.findings.length > 0 || crossRoomDuplicateCount > 0;
 
   return {
     audit,
@@ -504,212 +394,36 @@ export function analyzeStationDetailReadiness(
     uniquenessPct,
     readinessScore,
     readinessGrade,
-    needsHealing,
   };
 }
 
-export function healStationDetails(
-  doc: JsonValue,
-  blueprint: StationBlueprint,
-): StationDetailHealResult {
-  const before = analyzeStationDetailReadiness(blueprint);
-  const noop = (summary: string): StationDetailHealResult => ({
-    doc,
-    healed: false,
-    roomsTouched: 0,
-    roomProseFilled: 0,
-    blankKeywordsDropped: 0,
-    shortDetailsExpanded: 0,
-    longDetailsClamped: 0,
-    duplicatesDifferentiated: 0,
-    emptyRoomsSeeded: 0,
-    detailsAdded: 0,
-    totalFixes: 0,
-    scoreBefore: before.readinessScore,
-    scoreAfter: before.readinessScore,
-    summary,
-  });
-
-  if (!before.needsHealing || !doc || typeof doc !== "object" || Array.isArray(doc)) {
-    return noop("Station room prose and examine details are already polished.");
-  }
-
-  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(next.entries);
-
-  const prefix = blueprint.packId ? `${blueprint.packId}.` : "";
-  const storefrontsByRoom = new Map<string, string[]>();
-  for (const item of blueprint.items) {
-    const rmId =
-      prefix && item.room.startsWith(prefix) ? item.room.slice(prefix.length) : item.room;
-    const list = storefrontsByRoom.get(rmId) ?? [];
-    list.push(item.name);
-    storefrontsByRoom.set(rmId, list);
-  }
-
-  const roomsSorted = [...blueprint.rooms].sort((a, b) => cmpOrdinal(a.id, b.id));
-  const globalSeenProse = new Set<string>();
-
+/**
+ * Drop each blank keyword and cut each text over the limit, for the loader refuses both. Every
+ * other finding needs words, and those are the author's to write.
+ */
+export function healStationDetails(doc: JsonValue): StationDetailHealResult {
+  const next = JSON.parse(JSON.stringify(doc)) as JsonValue;
   let roomsTouched = 0;
-  let roomProseFilled = 0;
   let blankKeywordsDropped = 0;
-  let shortDetailsExpanded = 0;
   let longDetailsClamped = 0;
-  let duplicatesDifferentiated = 0;
-  let emptyRoomsSeeded = 0;
-  let detailsAdded = 0;
-
-  for (const room of roomsSorted) {
-    const rawEntry = asRecord(entries[room.id]);
-    const def = asRecord(rawEntry.def);
-    if (!rawEntry.kind) continue;
-
-    let roomChanged = false;
-    const kindLabel = room.kind.trim() || "station";
-
-    // Step A: fill missing room short_desc / desc prose.
-    if (!String(def.short_desc ?? "").trim()) {
-      def.short_desc = `${room.name} (${kindLabel} deck ${room.floorIndex})`;
-      roomProseFilled++;
-      roomChanged = true;
-    }
-    if (!String(def.desc ?? "").trim()) {
-      def.desc = `${room.name} forms a pressurized ${kindLabel} compartment on deck ${room.floorIndex}, fitted with service conduits and bulkhead signage.`;
-      roomProseFilled++;
-      roomChanged = true;
-    }
-
-    // Step B: clean blank keys, clamp overlong text, expand short stubs, differentiate duplicate prose.
-    const rawDetails = asRecord(def.details);
-    const rawKeys = Object.keys(rawDetails).sort(cmpOrdinal);
-    const nextDetails: Record<string, string> = {};
-    const localSeenProse = new Set<string>();
-
-    for (const rawKw of rawKeys) {
-      const kw = rawKw.trim();
-      if (!kw) {
+  for (const raw of Object.values(asRecord(asRecord(next).entries))) {
+    const entry = asRecord(raw);
+    if (entry.kind !== "room") continue;
+    const details = asRecord(asRecord(entry.def).details);
+    const before = blankKeywordsDropped + longDetailsClamped;
+    for (const [keyword, value] of Object.entries(details)) {
+      if (!keyword.trim()) {
+        delete details[keyword];
         blankKeywordsDropped++;
-        roomChanged = true;
-        continue;
-      }
-      if (Object.prototype.hasOwnProperty.call(nextDetails, kw)) {
-        blankKeywordsDropped++;
-        roomChanged = true;
-        continue;
-      }
-      if (kw !== rawKw) roomChanged = true;
-
-      let text = String(rawDetails[rawKw] ?? "").trim();
-      if (utf8Bytes(text) > MAX_ATLAS_TEXT_BYTES) {
-        text = clampUtf8WithEllipsis(text, MAX_ATLAS_TEXT_BYTES);
+      } else if (typeof value === "string" && utf8Bytes(value.trim()) > MAX_ATLAS_TEXT_BYTES) {
+        details[keyword] = clampUtf8WithEllipsis(value.trim(), MAX_ATLAS_TEXT_BYTES);
         longDetailsClamped++;
-        roomChanged = true;
-      } else if (text.length < 20) {
-        if (text.length === 0) {
-          text = `Weathered ${kw} mounted along the ${room.name} bulkhead with station inspection markings.`;
-        } else {
-          const base = text.endsWith(".") ? text.slice(0, -1) : text;
-          text = `${base} — bolted along the ${room.name} bulkhead with stamped station inspection markings.`;
-        }
-        shortDetailsExpanded++;
-        roomChanged = true;
-      }
-
-      let norm = text.toLowerCase();
-      if (norm.length >= 12 && (localSeenProse.has(norm) || globalSeenProse.has(norm))) {
-        const suffix = ` (Noted on the ${kw} in ${room.name}.)`;
-        if (utf8Bytes(text + suffix) > MAX_ATLAS_TEXT_BYTES) {
-          const maxBase = Math.max(20, MAX_ATLAS_TEXT_BYTES - utf8Bytes(suffix));
-          text = `${clampUtf8WithEllipsis(text, maxBase)}${suffix}`;
-        } else {
-          text = `${text}${suffix}`;
-        }
-        duplicatesDifferentiated++;
-        roomChanged = true;
-        norm = text.toLowerCase();
-      }
-
-      nextDetails[kw] = text;
-      if (norm.length >= 12) {
-        localSeenProse.add(norm);
-        globalSeenProse.add(norm);
       }
     }
-
-    // Step C: seed starter detail (and storefront counter detail) for rooms with zero details.
-    if (Object.keys(nextDetails).length === 0) {
-      const starter = defaultDetailForRoom(room);
-      let starterProse = starter.prose;
-      if (globalSeenProse.has(starterProse.toLowerCase())) {
-        starterProse = `${starterProse} [${room.id}]`;
-      }
-      nextDetails[starter.keyword] = starterProse;
-      globalSeenProse.add(starterProse.toLowerCase());
-      detailsAdded++;
-
-      const shops = storefrontsByRoom.get(room.id) ?? [];
-      if (shops.length > 0) {
-        let shopProse = `Brass-edged ledger counter in ${room.name} serving ${shops.join(", ")} with posted berth tariffs and stock chits.`;
-        if (globalSeenProse.has(shopProse.toLowerCase())) {
-          shopProse = `${shopProse} [${room.id}]`;
-        }
-        nextDetails["storefront counter"] = shopProse;
-        globalSeenProse.add(shopProse.toLowerCase());
-        detailsAdded++;
-      }
-
-      emptyRoomsSeeded++;
-      roomChanged = true;
-    }
-
-    if (roomChanged) {
-      def.details = nextDetails;
-      rawEntry.def = def;
-      entries[room.id] = rawEntry;
-      roomsTouched++;
-    }
+    if (blankKeywordsDropped + longDetailsClamped > before) roomsTouched++;
   }
-
-  const totalFixes =
-    roomProseFilled +
-    blankKeywordsDropped +
-    shortDetailsExpanded +
-    longDetailsClamped +
-    duplicatesDifferentiated +
-    detailsAdded;
-
-  if (totalFixes === 0) {
-    return noop("No automated station detail repairs were applicable.");
-  }
-
-  next.entries = entries;
-  const afterBp = extractStationBlueprint(next as JsonValue);
-  const after = analyzeStationDetailReadiness(afterBp);
-
-  const parts: string[] = [];
-  if (roomProseFilled > 0) parts.push(`${roomProseFilled} room prose field(s) filled`);
-  if (blankKeywordsDropped > 0) parts.push(`${blankKeywordsDropped} blank keyword(s) dropped`);
-  if (shortDetailsExpanded > 0) parts.push(`${shortDetailsExpanded} stub(s) expanded`);
-  if (longDetailsClamped > 0) parts.push(`${longDetailsClamped} overlong detail(s) clamped`);
-  if (duplicatesDifferentiated > 0) parts.push(`${duplicatesDifferentiated} duplicate(s) differentiated`);
-  if (detailsAdded > 0) parts.push(`${detailsAdded} detail(s) seeded`);
-
-  return {
-    doc: next as JsonValue,
-    healed: true,
-    roomsTouched,
-    roomProseFilled,
-    blankKeywordsDropped,
-    shortDetailsExpanded,
-    longDetailsClamped,
-    duplicatesDifferentiated,
-    emptyRoomsSeeded,
-    detailsAdded,
-    totalFixes,
-    scoreBefore: before.readinessScore,
-    scoreAfter: after.readinessScore,
-    summary: `Polished station details (${totalFixes} fix(es) across ${roomsTouched} room(s): ${parts.join(", ")}) — detail readiness ${before.readinessScore}% -> ${after.readinessScore}%.`,
-  };
+  const totalFixes = blankKeywordsDropped + longDetailsClamped;
+  return { doc: totalFixes > 0 ? next : doc, roomsTouched, blankKeywordsDropped, longDetailsClamped, totalFixes };
 }
 
 export type StationAtmosphereTier = "flagship" | "solid" | "sparse" | "hollow";

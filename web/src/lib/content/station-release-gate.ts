@@ -468,7 +468,8 @@ export function analyzeStationReleaseGate(
       code: "DETAIL_READINESS_ERROR",
       focusId: firstErr?.roomId ?? "",
       count: detailErrorCount,
-      autoFixable: true,
+      // Missing prose is the author's to write.
+      autoFixable: detailReadiness.emptyKeywordCount + detailReadiness.overflowDetailCount > 0,
       message: `${detailErrorCount} room prose/detail error(s) (missing prose, blank keywords, or byte overflow).`,
     });
   }
@@ -487,8 +488,7 @@ export function analyzeStationReleaseGate(
       code: "DETAIL_READINESS_WARNING",
       focusId,
       count: detailWarningCount,
-      // A gap in authored details is the author's to fill: no healer writes prose for a sound room.
-      autoFixable: detailErrorCount > 0,
+      autoFixable: false,
       message: `${detailWarningCount} examine detail coverage/uniqueness warning(s) across station rooms.`,
     });
   }
@@ -839,7 +839,7 @@ function repairStationLayoutSchema(doc: JsonValue): { doc: JsonValue; fixedCount
  * Stage 2: Port binding & berth access optimization (when matched to a lane port)
  * Stage 3: Walkability repair (asymmetric exits, orphans, overlaps) & trapped evacuation hatches
  * Stage 4: Post-topology layout schema & portal geometry polish (access, portal.at, distance_m)
- * Stage 5: Theme prose sanitization & examine detail polish
+ * Stage 5: Theme prose sanitization, blank detail keywords & overlong detail text
  */
 export function healStationReleaseGateFull(
   doc: JsonValue,
@@ -913,20 +913,15 @@ export function healStationReleaseGateFull(
     }
   }
 
-  // Stage 5: Theme prose sanitization + examine details polish
+  // Stage 5: Theme prose sanitization, then what the loader refuses in the examine details
   const proseRes = autoSanitizeStationProse(curDoc);
   if (proseRes.totalFixes > 0) {
     curDoc = proseRes.doc;
     proseFixes += proseRes.totalFixes;
   }
-  const bpDetails = extractStationBlueprint(curDoc);
-  if (bpDetails && countDetailErrors(analyzeStationDetailReadiness(bpDetails)) > 0) {
-    const detRes = healStationDetails(curDoc, bpDetails);
-    if (detRes.totalFixes > 0) {
-      curDoc = detRes.doc;
-      detailFixes += detRes.totalFixes;
-    }
-  }
+  const detRes = healStationDetails(curDoc);
+  curDoc = detRes.doc;
+  detailFixes += detRes.totalFixes;
 
   const totalActions =
     (bootstrappedEmptyStation ? 1 : 0) +

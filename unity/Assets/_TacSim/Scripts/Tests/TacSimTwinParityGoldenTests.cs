@@ -4085,17 +4085,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(sdExpB.Int("readinessScore", -1), sdBefore.ReadinessScore);
                 Assert.AreEqual(sdExpB.Str("readinessGrade", ""), sdBefore.ReadinessGrade);
 
-                var sdHealedDoc = TacSimStationDetailAuditModel.HealDetails(dirtyDetailStation, sdBpBefore, out var sdHeal);
+                var sdHealedDoc = TacSimStationDetailAuditModel.HealDetails(dirtyDetailStation, out var sdHeal);
                 var sdExpA = sdSec["afterHeal"];
-                Assert.IsTrue(sdHeal.Healed);
                 Assert.AreEqual(sdExpA.Int("roomsTouched", -1), sdHeal.RoomsTouched);
-                Assert.AreEqual(sdExpA.Int("roomProseFilled", -1), sdHeal.RoomProseFilled);
                 Assert.AreEqual(sdExpA.Int("blankKeywordsDropped", -1), sdHeal.BlankKeywordsDropped);
-                Assert.AreEqual(sdExpA.Int("shortDetailsExpanded", -1), sdHeal.ShortDetailsExpanded);
                 Assert.AreEqual(sdExpA.Int("longDetailsClamped", -1), sdHeal.LongDetailsClamped);
-                Assert.AreEqual(sdExpA.Int("duplicatesDifferentiated", -1), sdHeal.DuplicatesDifferentiated);
-                Assert.AreEqual(sdExpA.Int("emptyRoomsSeeded", -1), sdHeal.EmptyRoomsSeeded);
-                Assert.AreEqual(sdExpA.Int("detailsAdded", -1), sdHeal.DetailsAdded);
                 Assert.AreEqual(sdExpA.Int("totalFixes", -1), sdHeal.TotalFixes);
 
                 var sdBpAfter = TacSimStationLayoutModel.ParseBlueprint(sdHealedDoc);
@@ -4111,8 +4105,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(sdExpA.Int("readinessScoreAfter", -1), sdAfter.ReadinessScore);
                 Assert.AreEqual(sdExpA.Str("readinessGradeAfter", ""), sdAfter.ReadinessGrade);
 
-                TacSimStationDetailAuditModel.HealDetails(sdHealedDoc, sdBpAfter, out var sdHeal2);
-                Assert.AreEqual(sdExpA.Bool("secondRunHealed", true), sdHeal2.Healed);
+                TacSimStationDetailAuditModel.HealDetails(sdHealedDoc, out var sdHeal2);
+                Assert.AreEqual(sdExpA.Bool("secondRunHealed", true), sdHeal2.TotalFixes > 0);
             }
 
             // Ship Interior Resilience Profiler & 1-Click Full Interior/Bay/Store/Payload Healer (engine #76)

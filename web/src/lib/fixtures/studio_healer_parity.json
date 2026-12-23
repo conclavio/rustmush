@@ -1420,14 +1420,20 @@
     }
   },
   "stationReleaseGateAndFullHealer": {
+    "brokenBefore": {
+      "autoFixableCount": 10
+    },
     "brokenAfter": {
       "layoutSchemaFixes": 8,
-      "totalActions": 26,
+      "totalActions": 22,
       "layoutScoreAfter": 80,
-      "errorCountAfter": 1,
+      "errorCountAfter": 2,
       "readinessScoreAfter": 89,
       "gradeAfter": "B",
-      "readyForReleaseAfter": false
+      "readyForReleaseAfter": false,
+      "detailFixes": 1,
+      "detailScoreAfter": 69,
+      "warningCountAfter": 1
     }
   },
   "castPackHygieneAndTokenBudget": {
@@ -1435,6 +1441,76 @@
       "serverDefaultNpcCount": 0,
       "opsReadinessScore": 65,
       "opsReadinessGrade": "C"
+    }
+  },
+  "stationDetailRichnessAndPolishHealer": {
+    "afterHeal": {
+      "roomsTouched": 2,
+      "roomProseFilled": "(removed)",
+      "shortDetailsExpanded": "(removed)",
+      "duplicatesDifferentiated": "(removed)",
+      "emptyRoomsSeeded": "(removed)",
+      "detailsAdded": "(removed)",
+      "totalFixes": 2,
+      "totalDetailsAfter": 5,
+      "coveragePctAfter": 67,
+      "uniquenessPctAfter": 60,
+      "emptyRoomCountAfter": 1,
+      "findingCountAfter": 5,
+      "crossRoomDuplicateCountAfter": 1,
+      "readinessScoreAfter": 59,
+      "readinessGradeAfter": "D"
+    }
+  },
+  "catalogStationPortfolioMatrix": {
+    "expectedDegraded": {
+      "stations": [
+        {
+          "packId": "atlas/neighborhood.dup_a.json",
+          "stationPackId": "neighborhood.dup_outpost",
+          "stationName": "neighborhood.dup_outpost",
+          "roomCount": 1,
+          "exitCount": 0,
+          "isMajorHub": false,
+          "placedNpcCount": 1,
+          "readinessScore": 89,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 3,
+          "warningCount": 1,
+          "autoFixableCount": 2
+        },
+        {
+          "packId": "atlas/neighborhood.dup_b.json",
+          "stationPackId": "neighborhood.dup_outpost",
+          "stationName": "neighborhood.dup_outpost",
+          "roomCount": 1,
+          "exitCount": 0,
+          "isMajorHub": false,
+          "placedNpcCount": 1,
+          "readinessScore": 89,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 2,
+          "warningCount": 1,
+          "autoFixableCount": 1
+        },
+        {
+          "packId": "atlas/neighborhood.empty_hub.json",
+          "stationPackId": "neighborhood.empty_hub",
+          "stationName": "Isidis Concession",
+          "roomCount": 5,
+          "exitCount": 4,
+          "isMajorHub": true,
+          "placedNpcCount": 0,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 1,
+          "autoFixableCount": 0
+        }
+      ]
     }
   }
 }

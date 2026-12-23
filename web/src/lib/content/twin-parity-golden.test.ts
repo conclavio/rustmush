@@ -5151,16 +5151,10 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sdBefore.readinessScore).toBe(sdSec.beforeHeal.readinessScore);
       expect(sdBefore.readinessGrade).toBe(sdSec.beforeHeal.readinessGrade);
 
-      const sdHeal = healStationDetails(dirtyDetailStation, sdBpBefore);
-      expect(sdHeal.healed).toBe(true);
+      const sdHeal = healStationDetails(dirtyDetailStation);
       expect(sdHeal.roomsTouched).toBe(sdSec.afterHeal.roomsTouched);
-      expect(sdHeal.roomProseFilled).toBe(sdSec.afterHeal.roomProseFilled);
       expect(sdHeal.blankKeywordsDropped).toBe(sdSec.afterHeal.blankKeywordsDropped);
-      expect(sdHeal.shortDetailsExpanded).toBe(sdSec.afterHeal.shortDetailsExpanded);
       expect(sdHeal.longDetailsClamped).toBe(sdSec.afterHeal.longDetailsClamped);
-      expect(sdHeal.duplicatesDifferentiated).toBe(sdSec.afterHeal.duplicatesDifferentiated);
-      expect(sdHeal.emptyRoomsSeeded).toBe(sdSec.afterHeal.emptyRoomsSeeded);
-      expect(sdHeal.detailsAdded).toBe(sdSec.afterHeal.detailsAdded);
       expect(sdHeal.totalFixes).toBe(sdSec.afterHeal.totalFixes);
 
       const sdBpAfter = extractStationBlueprint(sdHeal.doc)!;
@@ -5183,9 +5177,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(sdAfter.readinessScore).toBe(sdSec.afterHeal.readinessScoreAfter);
       expect(sdAfter.readinessGrade).toBe(sdSec.afterHeal.readinessGradeAfter);
-      expect(healStationDetails(sdHeal.doc, sdBpAfter).healed).toBe(
-        sdSec.afterHeal.secondRunHealed,
-      );
+      expect(healStationDetails(sdHeal.doc).totalFixes > 0).toBe(sdSec.afterHeal.secondRunHealed);
     }
 
     // Ship Interior Resilience Profiler & 1-Click Full Interior/Bay/Store/Payload Healer (engine #76)

@@ -1,5 +1,4 @@
-// Unity Content Studio Station Room Detail (`atlas:detail:<kw>`) Coverage Auditor
-// & 1-Click Starter Detail Seeder — parity with web/src/lib/content/station-detail-audit.ts (PR 42 + PR 251).
+// Unity Content Studio Station Room Detail (`atlas:detail:<kw>`) Coverage Auditor — parity with web/src/lib/content/station-detail-audit.ts (PR 42 + PR 251).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -209,84 +208,6 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static JsonNode SeedMissingDetails(JsonNode doc, StationBlueprint blueprint, out int seededRooms, out int addedDetails)
-        {
-            seededRooms = 0;
-            addedDetails = 0;
-            if (doc == null || !doc.IsObject || blueprint == null) return doc;
-            var next = doc.Clone();
-            var entries = next["entries"];
-            if (!entries.IsObject) return next;
-
-            string prefix = !string.IsNullOrEmpty(blueprint.PackId) ? blueprint.PackId + "." : string.Empty;
-            var shopsByRoom = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            for (int i = 0; i < blueprint.Items.Count; i++)
-            {
-                var it = blueprint.Items[i];
-                string rmKey = !string.IsNullOrEmpty(prefix) && it.Room.StartsWith(prefix, StringComparison.Ordinal)
-                    ? it.Room.Substring(prefix.Length)
-                    : it.Room;
-                if (!shopsByRoom.TryGetValue(rmKey, out List<string> list))
-                {
-                    list = new List<string>();
-                    shopsByRoom[rmKey] = list;
-                }
-                list.Add(it.Name);
-            }
-
-            for (int i = 0; i < blueprint.Rooms.Count; i++)
-            {
-                var rm = blueprint.Rooms[i];
-                if (rm.Details != null && rm.Details.Count > 0) continue;
-                var entry = entries[rm.Id];
-                if (!entry.IsObject || !entry["def"].IsObject) continue;
-                var def = entry["def"];
-                if (!def["details"].IsObject) def["details"] = JsonNode.NewObject();
-
-                string hay = ((rm.Kind ?? string.Empty) + " " + (rm.Name ?? string.Empty)).ToLowerInvariant();
-                string kw;
-                string prose;
-                if (hay.Contains("dock") || hay.Contains("berth") || hay.Contains("airlock"))
-                {
-                    kw = "berth manifest";
-                    prose = $"Stamped cargo chits and arrival timestamps pinned beside the {rm.Name} pressure seal.";
-                }
-                else if (hay.Contains("yard") || hay.Contains("workshop") || hay.Contains("repair") || hay.Contains("engineering"))
-                {
-                    kw = "work bench";
-                    prose = $"Heavy torque drivers, weld spools, and hull inspection tags racked along the {rm.Name} bulkhead.";
-                }
-                else if (hay.Contains("market") || hay.Contains("exchange") || hay.Contains("trade") || hay.Contains("concourse"))
-                {
-                    kw = "trade board";
-                    prose = $"Chalked commodity bids and freight schedules mounted across the {rm.Name} gallery wall.";
-                }
-                else if (hay.Contains("bay"))
-                {
-                    kw = "berth manifest";
-                    prose = $"Stamped cargo chits and arrival timestamps pinned beside the {rm.Name} pressure seal.";
-                }
-                else
-                {
-                    kw = "bulkhead plaque";
-                    prose = $"Bolted station deck plate listing pressure ratings and wayfinding arrows for {rm.Name}.";
-                }
-                def["details"][kw] = JsonNode.FromString(prose);
-                addedDetails++;
-
-                if (shopsByRoom.TryGetValue(rm.Id, out List<string> shops) && shops.Count > 0)
-                {
-                    def["details"]["storefront counter"] = JsonNode.FromString(
-                        $"Brass-edged ledger counter serving {string.Join(", ", shops)} with posted berth tariffs and stock chits.");
-                    addedDetails++;
-                }
-
-                seededRooms++;
-            }
-
-            return seededRooms > 0 ? next : doc;
-        }
-
         public sealed class StudioStationDetailReadinessReport
         {
             public StudioStationDetailAuditReport Audit = new StudioStationDetailAuditReport();
@@ -306,24 +227,14 @@ namespace TacSim.UI
             public double UniquenessPct = 100.0;
             public int ReadinessScore = 100;
             public string ReadinessGrade = "A";
-            public bool NeedsHealing;
         }
 
         public sealed class StudioStationDetailHealResult
         {
-            public bool Healed;
             public int RoomsTouched;
-            public int RoomProseFilled;
             public int BlankKeywordsDropped;
-            public int ShortDetailsExpanded;
             public int LongDetailsClamped;
-            public int DuplicatesDifferentiated;
-            public int EmptyRoomsSeeded;
-            public int DetailsAdded;
             public int TotalFixes;
-            public int ScoreBefore = 100;
-            public int ScoreAfter = 100;
-            public string Summary = string.Empty;
         }
 
         private static string GradeForScore(int score)
@@ -356,36 +267,6 @@ namespace TacSim.UI
                 end = i;
             }
             return text.Substring(0, end).TrimEnd() + "...";
-        }
-
-        private static void DefaultStarterDetail(StationRoomInfo rm, out string kw, out string prose)
-        {
-            string hay = ((rm.Kind ?? string.Empty) + " " + (rm.Name ?? string.Empty)).ToLowerInvariant();
-            if (hay.Contains("dock") || hay.Contains("berth") || hay.Contains("airlock"))
-            {
-                kw = "berth manifest";
-                prose = $"Stamped cargo chits and arrival timestamps pinned beside the {rm.Name} pressure seal.";
-            }
-            else if (hay.Contains("yard") || hay.Contains("workshop") || hay.Contains("repair") || hay.Contains("engineering"))
-            {
-                kw = "work bench";
-                prose = $"Heavy torque drivers, weld spools, and hull inspection tags racked along the {rm.Name} bulkhead.";
-            }
-            else if (hay.Contains("market") || hay.Contains("exchange") || hay.Contains("trade") || hay.Contains("concourse"))
-            {
-                kw = "trade board";
-                prose = $"Chalked commodity bids and freight schedules mounted across the {rm.Name} gallery wall.";
-            }
-            else if (hay.Contains("bay"))
-            {
-                kw = "berth manifest";
-                prose = $"Stamped cargo chits and arrival timestamps pinned beside the {rm.Name} pressure seal.";
-            }
-            else
-            {
-                kw = "bulkhead plaque";
-                prose = $"Bolted station deck plate listing pressure ratings, emergency seals, and wayfinding arrows for {rm.Name}.";
-            }
         }
 
         public static StudioStationDetailReadinessReport AnalyzeReadiness(StationBlueprint blueprint)
@@ -466,210 +347,42 @@ namespace TacSim.UI
 
             rep.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
             rep.ReadinessGrade = GradeForScore(rep.ReadinessScore);
-            rep.NeedsHealing = audit.Findings.Count > 0 || rep.CrossRoomDuplicateCount > 0;
             return rep;
         }
 
-        public static JsonNode HealDetails(
-            JsonNode doc,
-            StationBlueprint blueprint,
-            out StudioStationDetailHealResult result)
+        /// <summary>
+        /// Drop each blank keyword and cut each text over the limit, for the loader refuses both. Every
+        /// other finding needs words, and those are the author's to write.
+        /// </summary>
+        public static JsonNode HealDetails(JsonNode doc, out StudioStationDetailHealResult result)
         {
-            var before = AnalyzeReadiness(blueprint);
-            result = new StudioStationDetailHealResult
-            {
-                ScoreBefore = before.ReadinessScore,
-                ScoreAfter = before.ReadinessScore,
-                Summary = "Station room prose and examine details are already polished.",
-            };
-            if (!before.NeedsHealing || doc == null || !doc.IsObject || blueprint == null) return doc;
-
+            result = new StudioStationDetailHealResult();
+            if (doc == null || !doc["entries"].IsObject) return doc;
             var next = doc.Clone();
-            var entries = next["entries"];
-            if (!entries.IsObject) return doc;
-
-            string prefix = !string.IsNullOrEmpty(blueprint.PackId) ? blueprint.PackId + "." : string.Empty;
-            var shopsByRoom = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            for (int i = 0; i < blueprint.Items.Count; i++)
+            foreach (var entry in next["entries"].AsObject())
             {
-                var it = blueprint.Items[i];
-                string rmKey = !string.IsNullOrEmpty(prefix) && it.Room.StartsWith(prefix, StringComparison.Ordinal)
-                    ? it.Room.Substring(prefix.Length)
-                    : it.Room;
-                if (!shopsByRoom.TryGetValue(rmKey, out List<string> list))
+                if (entry.Value.Str("kind", string.Empty) != "room") continue;
+                var details = entry.Value["def"]["details"].AsObject();
+                if (details == null) continue;
+                int before = result.BlankKeywordsDropped + result.LongDetailsClamped;
+                foreach (string keyword in new List<string>(details.Keys))
                 {
-                    list = new List<string>();
-                    shopsByRoom[rmKey] = list;
-                }
-                list.Add(it.Name);
-            }
-
-            var roomsSorted = new List<StationRoomInfo>(blueprint.Rooms);
-            roomsSorted.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
-            var globalSeenProse = new HashSet<string>(StringComparer.Ordinal);
-
-            for (int i = 0; i < roomsSorted.Count; i++)
-            {
-                var rm = roomsSorted[i];
-                var entry = entries[rm.Id];
-                if (!entry.IsObject || !entry["def"].IsObject) continue;
-                var def = entry["def"];
-                var defObj = def.AsObject();
-
-                bool roomChanged = false;
-                string kindLabel = string.IsNullOrWhiteSpace(rm.Kind) ? "station" : rm.Kind.Trim();
-
-                // Step A: fill missing room short_desc / desc prose.
-                if (string.IsNullOrWhiteSpace(def.Str("short_desc", string.Empty)))
-                {
-                    defObj["short_desc"] = JsonNode.FromString($"{rm.Name} ({kindLabel} deck {rm.FloorIndex})");
-                    result.RoomProseFilled++;
-                    roomChanged = true;
-                }
-                if (string.IsNullOrWhiteSpace(def.Str("desc", string.Empty)))
-                {
-                    defObj["desc"] = JsonNode.FromString($"{rm.Name} forms a pressurized {kindLabel} compartment on deck {rm.FloorIndex}, fitted with service conduits and bulkhead signage.");
-                    result.RoomProseFilled++;
-                    roomChanged = true;
-                }
-
-                // Step B: clean blank keys, clamp overlong text, expand short stubs, differentiate duplicate prose.
-                var nextDetails = JsonNode.NewObject();
-                var nextDetailsObj = nextDetails.AsObject();
-                var localSeenProse = new HashSet<string>(StringComparer.Ordinal);
-
-                var rawDetailsObj = def["details"].IsObject ? def["details"].AsObject() : null;
-                if (rawDetailsObj != null)
-                {
-                    var rawKeys = new List<string>(rawDetailsObj.Keys);
-                    rawKeys.Sort(StringComparer.Ordinal);
-
-                    for (int k = 0; k < rawKeys.Count; k++)
+                    string text = details[keyword].AsString(string.Empty).Trim();
+                    if (string.IsNullOrWhiteSpace(keyword))
                     {
-                        string rawKw = rawKeys[k];
-                        string kw = rawKw.Trim();
-                        if (string.IsNullOrEmpty(kw))
-                        {
-                            result.BlankKeywordsDropped++;
-                            roomChanged = true;
-                            continue;
-                        }
-                        if (nextDetailsObj.ContainsKey(kw))
-                        {
-                            result.BlankKeywordsDropped++;
-                            roomChanged = true;
-                            continue;
-                        }
-                        if (kw != rawKw) roomChanged = true;
-
-                        string text = rawDetailsObj[rawKw].AsString(string.Empty).Trim();
-                        if (Utf8ByteCount(text) > TacSimStationLayoutModel.MaxAtlasTextBytes)
-                        {
-                            text = ClampUtf8WithEllipsis(text, TacSimStationLayoutModel.MaxAtlasTextBytes);
-                            result.LongDetailsClamped++;
-                            roomChanged = true;
-                        }
-                        else if (text.Length < 20)
-                        {
-                            if (text.Length == 0)
-                            {
-                                text = $"Weathered {kw} mounted along the {rm.Name} bulkhead with station inspection markings.";
-                            }
-                            else
-                            {
-                                string baseText = text.EndsWith(".", StringComparison.Ordinal) ? text.Substring(0, text.Length - 1) : text;
-                                text = $"{baseText} — bolted along the {rm.Name} bulkhead with stamped station inspection markings.";
-                            }
-                            result.ShortDetailsExpanded++;
-                            roomChanged = true;
-                        }
-
-                        string norm = text.ToLowerInvariant();
-                        if (norm.Length >= 12 && (localSeenProse.Contains(norm) || globalSeenProse.Contains(norm)))
-                        {
-                            string suffix = $" (Noted on the {kw} in {rm.Name}.)";
-                            if (Utf8ByteCount(text + suffix) > TacSimStationLayoutModel.MaxAtlasTextBytes)
-                            {
-                                int maxBase = Math.Max(20, TacSimStationLayoutModel.MaxAtlasTextBytes - Utf8ByteCount(suffix));
-                                text = ClampUtf8WithEllipsis(text, maxBase) + suffix;
-                            }
-                            else
-                            {
-                                text += suffix;
-                            }
-                            result.DuplicatesDifferentiated++;
-                            roomChanged = true;
-                            norm = text.ToLowerInvariant();
-                        }
-
-                        nextDetailsObj[kw] = JsonNode.FromString(text);
-                        if (norm.Length >= 12)
-                        {
-                            localSeenProse.Add(norm);
-                            globalSeenProse.Add(norm);
-                        }
+                        details.Remove(keyword);
+                        result.BlankKeywordsDropped++;
+                    }
+                    else if (Utf8ByteCount(text) > TacSimStationLayoutModel.MaxAtlasTextBytes)
+                    {
+                        details[keyword] = JsonNode.FromString(ClampUtf8WithEllipsis(text, TacSimStationLayoutModel.MaxAtlasTextBytes));
+                        result.LongDetailsClamped++;
                     }
                 }
-
-                // Step C: seed starter detail (and storefront counter detail) for rooms with zero details.
-                if (nextDetailsObj.Count == 0)
-                {
-                    DefaultStarterDetail(rm, out string kw, out string starterProse);
-                    if (globalSeenProse.Contains(starterProse.ToLowerInvariant()))
-                        starterProse = $"{starterProse} [{rm.Id}]";
-                    nextDetailsObj[kw] = JsonNode.FromString(starterProse);
-                    globalSeenProse.Add(starterProse.ToLowerInvariant());
-                    result.DetailsAdded++;
-
-                    if (shopsByRoom.TryGetValue(rm.Id, out List<string> shops) && shops.Count > 0)
-                    {
-                        string shopProse = $"Brass-edged ledger counter in {rm.Name} serving {string.Join(", ", shops)} with posted berth tariffs and stock chits.";
-                        if (globalSeenProse.Contains(shopProse.ToLowerInvariant()))
-                            shopProse = $"{shopProse} [{rm.Id}]";
-                        nextDetailsObj["storefront counter"] = JsonNode.FromString(shopProse);
-                        globalSeenProse.Add(shopProse.ToLowerInvariant());
-                        result.DetailsAdded++;
-                    }
-
-                    result.EmptyRoomsSeeded++;
-                    roomChanged = true;
-                }
-
-                if (roomChanged)
-                {
-                    defObj["details"] = nextDetails;
-                    result.RoomsTouched++;
-                }
+                if (result.BlankKeywordsDropped + result.LongDetailsClamped > before) result.RoomsTouched++;
             }
-
-            result.TotalFixes =
-                result.RoomProseFilled +
-                result.BlankKeywordsDropped +
-                result.ShortDetailsExpanded +
-                result.LongDetailsClamped +
-                result.DuplicatesDifferentiated +
-                result.DetailsAdded;
-
-            if (result.TotalFixes == 0)
-            {
-                result.Summary = "No automated station detail repairs were applicable.";
-                return doc;
-            }
-
-            var afterBp = TacSimStationLayoutModel.ParseBlueprint(next);
-            var after = AnalyzeReadiness(afterBp);
-            var parts = new List<string>();
-            if (result.RoomProseFilled > 0) parts.Add($"{result.RoomProseFilled} room prose field(s) filled");
-            if (result.BlankKeywordsDropped > 0) parts.Add($"{result.BlankKeywordsDropped} blank keyword(s) dropped");
-            if (result.ShortDetailsExpanded > 0) parts.Add($"{result.ShortDetailsExpanded} stub(s) expanded");
-            if (result.LongDetailsClamped > 0) parts.Add($"{result.LongDetailsClamped} overlong detail(s) clamped");
-            if (result.DuplicatesDifferentiated > 0) parts.Add($"{result.DuplicatesDifferentiated} duplicate(s) differentiated");
-            if (result.DetailsAdded > 0) parts.Add($"{result.DetailsAdded} detail(s) seeded");
-
-            result.Healed = true;
-            result.ScoreAfter = after.ReadinessScore;
-            result.Summary = $"Polished station details ({result.TotalFixes} fix(es) across {result.RoomsTouched} room(s): {string.Join(", ", parts)}) — detail readiness {before.ReadinessScore}% -> {after.ReadinessScore}%.";
-            return next;
+            result.TotalFixes = result.BlankKeywordsDropped + result.LongDetailsClamped;
+            return result.TotalFixes > 0 ? next : doc;
         }
 
         public sealed class StudioStationAtmosphereRow

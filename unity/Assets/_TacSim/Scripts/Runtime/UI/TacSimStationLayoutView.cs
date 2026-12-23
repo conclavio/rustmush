@@ -234,29 +234,6 @@ namespace TacSim.UI
             return $"Path ({route.Steps.Count} {hopWord} · {route.TotalDistanceM.ToString("0.#", CultureInfo.InvariantCulture)}m · ~{route.EstimatedWalkSeconds.ToString("0.#", CultureInfo.InvariantCulture)}s{deckPart})";
         }
 
-        public int TriggerSeedMissingDetails()
-        {
-            if (_doc == null || _blueprint == null) return 0;
-            var updated = TacSimStationDetailAuditModel.SeedMissingDetails(_doc, _blueprint, out int seededRooms, out int addedDetails);
-            if (seededRooms > 0)
-                _onCommitDoc?.Invoke(updated, $"Seeded {addedDetails} starter detail(s) across {seededRooms} room(s).");
-            return seededRooms;
-        }
-
-        public TacSimStationDetailAuditModel.StudioStationDetailHealResult TriggerHealStationDetails()
-        {
-            if (_doc == null || _blueprint == null)
-            {
-                return new TacSimStationDetailAuditModel.StudioStationDetailHealResult
-                {
-                    Summary = "No active station blueprint to polish.",
-                };
-            }
-            var updated = TacSimStationDetailAuditModel.HealDetails(_doc, _blueprint, out var res);
-            if (res.Healed) _onCommitDoc?.Invoke(updated, res.Summary);
-            return res;
-        }
-
         public Color GetTileColorForRoom(string roomId)
         {
             for (int i = 0; i < _roomTileIds.Count; i++)

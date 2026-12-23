@@ -125,9 +125,6 @@ namespace TacSim.UI
             return "F";
         }
 
-        private static int CountDetailErrors(TacSimStationDetailAuditModel.StudioStationDetailReadinessReport r) =>
-            r.MissingRoomProseCount + r.EmptyKeywordCount + r.OverflowDetailCount;
-
         /// <summary>The layout errors that `RepairStationLayoutSchema` can mend. The author has to mend the rest.</summary>
         private static readonly HashSet<string> RepairableLayoutCodes = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -441,7 +438,8 @@ namespace TacSim.UI
                     Code = "DETAIL_READINESS_ERROR",
                     FocusId = firstErrRoom,
                     Count = detailErrorCount,
-                    AutoFixable = true,
+                    // Missing prose is the author's to write.
+                    AutoFixable = detailReadiness.EmptyKeywordCount + detailReadiness.OverflowDetailCount > 0,
                     Message = $"{detailErrorCount} room prose/detail error(s) (missing prose, blank keywords, or byte overflow).",
                 });
             }
@@ -471,8 +469,7 @@ namespace TacSim.UI
                     Code = "DETAIL_READINESS_WARNING",
                     FocusId = firstWarnRoom,
                     Count = detailWarningCount,
-                    // A gap in authored details is the author's to fill: no healer writes prose for a sound room.
-                    AutoFixable = detailErrorCount > 0,
+                    AutoFixable = false,
                     Message = $"{detailWarningCount} examine detail coverage/uniqueness warning(s) across station rooms.",
                 });
             }
@@ -1017,23 +1014,15 @@ namespace TacSim.UI
                 }
             }
 
-            // Stage 5: Theme prose sanitization + examine details polish
+            // Stage 5: Theme prose sanitization, then what the loader refuses in the examine details
             var nextProseDoc = TacSimStationProseLinterModel.AutoSanitizeStationProse(curDoc, out var proseRes);
             if (proseRes != null && proseRes.TotalFixes > 0)
             {
                 curDoc = nextProseDoc;
                 proseFixes += proseRes.TotalFixes;
             }
-            var bpDetails = TacSimStationLayoutModel.ParseBlueprint(curDoc);
-            if (bpDetails != null && CountDetailErrors(TacSimStationDetailAuditModel.AnalyzeReadiness(bpDetails)) > 0)
-            {
-                var nextDetDoc = TacSimStationDetailAuditModel.HealDetails(curDoc, bpDetails, out var detRes);
-                if (detRes != null && detRes.TotalFixes > 0)
-                {
-                    curDoc = nextDetDoc;
-                    detailFixes += detRes.TotalFixes;
-                }
-            }
+            curDoc = TacSimStationDetailAuditModel.HealDetails(curDoc, out var detRes);
+            detailFixes += detRes.TotalFixes;
 
             int totalActions =
                 (bootstrappedEmptyStation ? 1 : 0) +

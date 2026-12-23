@@ -103,7 +103,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnalyzeAndHealBrokenStationReachesGradeAIdempotently()
+        public void AnalyzeAndHealBrokenStationMendsAllButTheMissingWordsIdempotently()
         {
             var doc = MakeBrokenStationDoc();
             var cat = MakeBrokenPortCatalog();
@@ -119,10 +119,10 @@ namespace TacSim.Tests
             Assert.Greater(healed.WalkabilityFixes, 0);
             Assert.Greater(healed.ProseFixes, 0);
             Assert.Greater(healed.DetailFixes, 0);
-            Assert.AreEqual(0, healed.ReportAfter.ErrorCount);
-            Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
-            Assert.AreEqual("A", healed.ReportAfter.Grade);
-            Assert.GreaterOrEqual(healed.ReportAfter.ReadinessScore, 90);
+            // The market has no short description, and that is the author's to write (B-055).
+            var left = healed.ReportAfter.Findings.FindAll(f => f.Severity == "error");
+            Assert.AreEqual(1, left.Count);
+            Assert.AreEqual("DETAIL_READINESS_ERROR room.overlap_shop False", $"{left[0].Code} {left[0].FocusId} {left[0].AutoFixable}");
 
             var second = TacSimStationReleaseGateModel.HealStationFull(healed.Doc, cat);
             Assert.IsFalse(second.Healed);
@@ -185,12 +185,9 @@ namespace TacSim.Tests
                 Assert.That(committedNote, Does.Contain("Healed station"));
 
                 view.Refresh(committedDoc, cat);
-                Assert.IsTrue(view.LastReleaseGateReport.ReadyForRelease);
-                Assert.AreEqual("A", view.LastReleaseGateReport.Grade);
-                Assert.AreEqual(0, view.LastReleaseGateReport.ErrorCount);
+                Assert.AreEqual(1, view.LastReleaseGateReport.ErrorCount);
                 Assert.IsNotNull(view.LastCatalogStationPortfolio);
                 Assert.AreEqual(1, view.LastCatalogStationPortfolio.StationPackCount);
-                Assert.AreEqual(1, view.LastCatalogStationPortfolio.ReadyStationCount);
 
                 var emptyPort = TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(
                     new System.Collections.Generic.List<TacSimStationReleaseGateModel.StudioStationPortfolioPackInput>(), null);

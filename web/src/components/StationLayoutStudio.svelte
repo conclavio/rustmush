@@ -84,8 +84,6 @@
   import {
     analyzeStationDetailReadiness,
     auditCatalogStationAtmosphere,
-    healStationDetails,
-    seedMissingStationDetails,
     type CatalogStationAtmosphereBenchmark,
     type StationDetailAuditReport,
     type StationDetailReadinessReport,
@@ -1983,46 +1981,6 @@
           <strong>
             Examine Detail Coverage ({detailAudit.roomsWithDetails}/{detailAudit.totalRooms} rooms · {detailAudit.totalDetails} keywords · avg {detailAudit.avgDetailsPerRoom}/room)
           </strong>
-          <div class="btn-row">
-            {#if detailReadiness.needsHealing && documentJson && blueprint}
-              <button
-                type="button"
-                class="walk-fix-btn"
-                data-testid="station-heal-details-btn"
-                onclick={() => {
-                  if (!documentJson || !blueprint) return;
-                  const res = healStationDetails(documentJson, blueprint);
-                  if (res.healed) {
-                    onChange(res.doc);
-                    onStatus?.(res.summary);
-                  }
-                }}
-              >
-                Polish &amp; Heal All Details
-              </button>
-            {/if}
-            {#if detailAudit.emptyRoomCount > 0 && documentJson && blueprint}
-              <button
-                type="button"
-                class="walk-fix-btn"
-                onclick={() => {
-                  if (!documentJson || !blueprint) return;
-                  const { updated, seededRoomCount, addedDetailCount } = seedMissingStationDetails(
-                    documentJson,
-                    blueprint,
-                  );
-                  if (seededRoomCount > 0) {
-                    onChange(updated);
-                    onStatus?.(
-                      `Seeded ${addedDetailCount} starter detail(s) across ${seededRoomCount} empty room(s).`,
-                    );
-                  }
-                }}
-              >
-                Seed Missing Details ({detailAudit.emptyRoomCount})
-              </button>
-            {/if}
-          </div>
         </div>
         <div class="hint" data-testid="station-detail-readiness-bar">
           Detail Readiness {detailReadiness.readinessGrade} ({detailReadiness.readinessScore}%) ·
