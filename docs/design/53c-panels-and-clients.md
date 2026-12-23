@@ -315,6 +315,12 @@ a landing on a pad and a ship that leaves her lane, each read by the pilot and b
 - `held_text` is the line that the pilot is told. The cause itself goes to the log of staff, as before.
 - `+ship/plan` counted the trades after a departure at the counter on the board of the port she was leaving. It says
   now that they run at the next one, as the forecast has it.
+- It also counted trades that the plan does not make: those of a step that takes all or nothing and comes out short,
+  and of one that buys too little fuel for the next departure. The step and its dry run ask one function now. Both end
+  at a step that would hold.
+- The forecast has the limit of the sky chart, 8 at once and then one in 2 seconds. Before a departure for a mining
+  site on another body, each buy plans the leg home for 31 days. Fifteen buys take about 35 ms in a release build.
+- A departure waits for `docking` while she is under way, and has its hour in `due_utc` as long as that is ahead.
 
 **The marks that these fields need,** none of which is made yet (CL.19b, or this unit after it):
 - `launch_hold` in `voyage.rs`, where `launch_warned` takes her in: `port.fleet/hulls` and `port.trade/ship`. It writes

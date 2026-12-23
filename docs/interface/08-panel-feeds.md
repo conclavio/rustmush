@@ -189,19 +189,27 @@ there. It edits, launches or leaves that other ship, so send none for this row.
 | `paused`, `held` | Nothing happens until `+ship/order resume`. For `held`, `hold` says why |
 | `inflight` | The step is being carried out |
 | `next_tick` | The step runs on the next tick, some seconds from now |
-| `scheduled` | The step is a departure, due at `due_utc`. One that is not after `now_utc` is due now |
+| `scheduled` | The step is a departure from where she lies, due at `due_utc`. One that is not after `now_utc` is due now |
 | `waiting` | The step waits for what `waits_for` says: `"docking"`, until she docks, or `"parking"`, until her rigs are parked |
 
-`due_utc` is there for `scheduled` alone. `departs_utc` of the plan is another thing: the hour that
+`due_utc` is there for `scheduled`, and for a departure that waits for docking while its hour is ahead:
+she leaves no sooner than both. `departs_utc` of the plan is another thing: the hour that
 `status_line` names, so it is null when she is neither docked nor settled.
 
 `forecast` of a step is what a buy or a sell would do as the hold, the money and the board stand, after
 the steps before it. `+ship/plan` prints the same. `units` is what it would trade, at
 `unit_price_minor` each, with `vendor_name` at the other side. `cut_by_text` is null, or says why that is
-less than the step asks for: what runs short, or why nothing is traded at all. Nothing is promised, and
-another trader can come first. It is null for a step that is no trade, that is finished or in flight, or
-that comes after the next departure or stop. It is null for every step while she is at no port, or while
-`can_order` is false: the prices of a port are for those who are there.
+less than the step asks for. That is what runs short, such as `"funds"`, or for a step that is not carried
+out a sentence that begins with "it would be passed over" or "it would hold", with no price. A step with
+`short=skip` or `short=hold` trades all of it or nothing, and one that buys too little fuel or stores for
+the next departure holds. A `fill` with enough aboard buys 0, and nothing cuts it. Nothing is promised, and
+another trader can come first.
+
+`forecast` is null for a step that is no trade, that is finished or in flight, or that comes after the next
+departure or stop, or after a step that would hold. It is null for every step while she is at no port, or
+while `can_order` is false: the prices of a port are for those who are there. It takes work, so a reader
+gets it 8 times at once and then once in 2 seconds. In between it is null, and the rest of the plan is
+there.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
