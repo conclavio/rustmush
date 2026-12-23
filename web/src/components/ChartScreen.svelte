@@ -457,28 +457,31 @@
     app.focusComposer?.(cmd);
   }
 
-  const activeDrawerItem = $derived.by(() => {
-    if (orderedRouteItems.length === 0) return null;
-    const want = (
-      selectedRouteKey ||
-      app.tacsim?.selectedDestination ||
-      questDest?.portId ||
-      ""
-    )
-      .trim()
-      .toLowerCase();
-    if (want) {
-      const found = orderedRouteItems.find(
+  function routeItemFor(key: string | null | undefined) {
+    const want = (key ?? "").trim().toLowerCase();
+    if (!want) return null;
+    return (
+      orderedRouteItems.find(
         (it) =>
           it.route &&
           (it.route.venue.toLowerCase() === want ||
             it.route.to.toLowerCase() === want ||
             it.route.body.toLowerCase() === want),
-      );
-      if (found) return found;
-    }
-    return orderedRouteItems[0] ?? null;
-  });
+      ) ?? null
+    );
+  }
+  /** The route that the player picked here. Without one the drawer shows a route, and no ship leaves for it. */
+  const pickedRouteItem = $derived(routeItemFor(selectedRouteKey));
+  const activeDrawerItem = $derived(
+    pickedRouteItem ??
+      routeItemFor(app.tacsim?.selectedDestination || questDest?.portId) ??
+      orderedRouteItems[0] ??
+      null,
+  );
+  const drawerDepartBlock = $derived(
+    chartDepartBlock ??
+      (pickedRouteItem ? null : { label: "Pick a Route First", reason: "Pick a route on the chart or in the list" }),
+  );
 
   const activeDrawerPreflight = $derived.by(() => {
     const item = activeDrawerItem;
@@ -794,13 +797,15 @@
                 <button
                   type="button"
                   class="drawer-btn depart"
-                  disabled={chartDepartBlock !== null}
-                  title={chartDepartBlock?.reason ?? `+ship/undock ${pf.portId}`}
+                  disabled={drawerDepartBlock !== null}
+                  title={drawerDepartBlock?.reason ?? `+ship/undock ${pf.portId}`}
                   onclick={() => {
-                    if (!chartDepartBlock) dispatchMapCommand(`+ship/undock ${pf.portId}`);
+                    if (!drawerDepartBlock) dispatchMapCommand(`+ship/undock ${pf.portId}`);
                   }}
                 >
-                  {chartDepartBlock ? chartDepartBlock.label : "Undock & Depart"}
+                  {drawerDepartBlock
+                    ? drawerDepartBlock.label
+                    : `${pf.fuelOk ? (pf.storesOk ? "" : "Low Stores — ") : "Low Fuel — "}Undock & Depart`}
                 </button>
               </div>
             </div>

@@ -810,10 +810,16 @@ describe("ChartScreen quest destination guidance", () => {
 
     const { container } = render(ChartScreen, { props: { app } });
 
+    // B-338: nobody picked a route yet, so the drawer shows one and sends no ship there.
+    const depart = () => container.querySelector<HTMLButtonElement>(".drawer-btn.depart")!;
+    expect(depart().disabled).toBe(true);
+    expect(depart().textContent?.trim()).toBe("Pick a Route First");
+
     // Click Mars on the SVG map -> focuses Stickney route in the Preflight Drawer
     const marsHit = container.querySelector('[data-map-body="mars"]') as SVGElement | null;
     expect(marsHit).not.toBeNull();
     await fireEvent.click(marsHit!);
+    expect(depart().disabled).toBe(false);
 
     const drawer = screen.getByLabelText("map route preflight drawer");
     expect(drawer.textContent).toContain("Route Preflight: Stickney Yards");
@@ -833,7 +839,7 @@ describe("ChartScreen quest destination guidance", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Plot Route" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
 
-    await fireEvent.click(screen.getByRole("button", { name: "Undock & Depart" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Low Fuel — Undock & Depart" }));
     expect(submit).toHaveBeenCalledWith("+ship/undock stickney");
   });
 
