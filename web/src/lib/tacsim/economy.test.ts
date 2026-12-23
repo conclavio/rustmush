@@ -3952,6 +3952,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "hull  intact  400/400",
       "      cannon_105  intact  15/40 rounds",
       "      coax_mg  intact  1250/2000 rounds",
+      "rearm cannon_105 (25 rounds, 25 ammo_he_105)  6.25cr  0h30",
     ]);
     const munPlan = buildMunitionsRestockPlan(trade, bayReport, "#88");
     expect(munPlan.hasAnyBayAmmoShortage).toBe(true);
@@ -4208,6 +4209,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "hull  damaged  300/400",
       "      cannon_105  intact  10/40 rounds",
       "armor hull  400.00cr  2h00",
+      "rearm cannon_105 (30 rounds, 30 ammo_he_105)  7.50cr  0h30",
     ]);
 
     const preflight = buildVoyagePreflightChecklist(trade, "stickney", bayReport, "#77");
@@ -4630,6 +4632,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "hull  damaged  300/400",
       "      cannon_105  intact  10/40 rounds",
       "armor hull  400.00cr  2h00",
+      "rearm cannon_105 (30 rounds, 30 ammo_he_105)  7.50cr  0h30",
     ]);
     const wrkDesk = parseWreckAndLedgerLines([
       "Sentinel is sealed aboard the Phoenix under license 12, at Class II.",

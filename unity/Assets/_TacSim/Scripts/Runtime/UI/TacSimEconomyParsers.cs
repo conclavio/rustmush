@@ -12187,16 +12187,16 @@ namespace TacSim.UI
         /// <summary>
         /// The order for all the work on <paramref name="target"/>. The server refuses `all` when it covers a
         /// missing part or a second store part, so when the quote shows one the order names its jobs. Empty when
-        /// the stores lack the part of every job. <paramref name="price"/> is the price and the time of this
-        /// order, and is empty when the quote is not for this hull.
+        /// the quote has no job, or the stores lack the part of every job. <paramref name="price"/> is the price and
+        /// the time of this order, and is empty when the quote is not for this hull.
         /// </summary>
         public static string BuildBayFullOrder(ParsedBayReport bay, string target, out string leftOut, out string price)
         {
             leftOut = string.Empty;
             price = string.Empty;
-            if (bay != null && (string.Equals(bay.HullRef, target, StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(bay.HullName, target, StringComparison.OrdinalIgnoreCase)))
+            if (IsBayQuoteFor(bay, target))
             {
+                if (bay.QuotedJobs.Count == 0) return string.Empty;
                 var all = SummarizeBayBucket("full_overhaul", "All Work", bay.QuotedJobs, target, 0L);
                 leftOut = all.LeftOut;
                 if (leftOut.Length > 0)
@@ -12208,6 +12208,23 @@ namespace TacSim.UI
             }
             return $"+bay/order {target}=all";
         }
+
+        private static bool IsBayQuoteFor(ParsedBayReport bay, string target) =>
+            bay != null && (string.Equals(bay.HullRef, target, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(bay.HullName, target, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// The order for the reloads of <paramref name="target"/>. Empty when the quote is for this hull and has none:
+        /// a mount that is short by less than one unit of its good gets no job.
+        /// </summary>
+        public static string BuildBayRearmOrder(ParsedBayReport bay, string target) =>
+            IsBayQuoteFor(bay, target) && !bay.QuotedJobs.Exists(j => j.Kind == "rearm" || j.Kind == "recharge")
+                ? string.Empty
+                : $"+bay/order {target}=rearm";
+
+        /// <summary>The reloads in the report's own quote. Empty when it has none, or names no hull, as the reply to an order does.</summary>
+        public static string BuildQuotedBayRearm(ParsedBayReport bay) =>
+            string.IsNullOrEmpty(bay?.HullRef) ? string.Empty : BuildBayRearmOrder(bay, bay.HullRef);
 
         private static string NormalizeCorridorHubId(string raw)
         {
@@ -13602,7 +13619,7 @@ namespace TacSim.UI
             {
                 HullRef = hullRef,
                 HasAnyBayAmmoShortage = hasShortAmmo,
-                BayRearmCommand = (hasShortAmmo && !string.IsNullOrEmpty(hullRef)) ? $"+bay/order {hullRef}=rearm" : string.Empty
+                BayRearmCommand = BuildQuotedBayRearm(bay)
             };
 
             int totalShortUnits = 0;
@@ -14375,7 +14392,7 @@ namespace TacSim.UI
                 AdvisoryNote = $"Run {(planCmd.Length > 0 ? planCmd : "+ship/plan")} for the true burn",
                 PlotRouteCommand = planCmd,
                 InspectBayCommand = (hullDamaged && !string.IsNullOrEmpty(hullRef)) ? $"+bay {hullRef}" : string.Empty,
-                RearmBayCommand = (ordnanceShort && !string.IsNullOrEmpty(hullRef)) ? $"+bay/order {hullRef}=rearm" : string.Empty
+                RearmBayCommand = BuildQuotedBayRearm(bay)
             };
         }
 
@@ -16020,7 +16037,7 @@ namespace TacSim.UI
                 UnsealMindPreviewCommand = mindSealed ? "+ship/mind off" : string.Empty,
                 UnsealMindConfirmCommand = mindSealed ? "+ship/mind off go" : string.Empty,
                 ReturnLoanerCommand = !string.IsNullOrEmpty(loanerId) ? "@recovery/return" : string.Empty,
-                RearmBayCommand = ordnanceShort ? $"+bay/order {hullRef}=rearm" : string.Empty
+                RearmBayCommand = BuildQuotedBayRearm(bayReport)
             };
 
             int score = 100;

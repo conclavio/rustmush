@@ -13,6 +13,7 @@ import {
   buildCargoLiquidationPlan,
   buildDrayPBayPairingPlanner,
   buildFacilityWorkOrderRouter,
+  buildFleetBayReadinessAdvisor,
   buildGroundMunitionsRefitAdvisor,
   buildGroundWeaponMountCraftAdvisor,
   buildHeavyRecoveryFleetAdvisor,
@@ -24,6 +25,7 @@ import {
   buildOreHaulPipelinePlan,
   buildOuterSystemBodiesAtlas,
   buildPowerPlantWorksAdvisor,
+  buildQuotedBayOrder,
   buildRecipeProcurementPlan,
   buildRefitPlantAndCoreBudgetAdvisor,
   buildRelayManufacturingAdvisor,
@@ -40,6 +42,7 @@ import {
   buildSpaceRcsAndMagazineAtlas,
   buildTwoStageRelayChainPlanner,
   buildVendorOreIntakeSaturationAdvisor,
+  buildVoyagePreflightChecklist,
   buildWorkshopThroughputOptimizer,
   buildWorksRefiningAndAmmoMatrix,
   foldBayLines,
@@ -136,6 +139,31 @@ describe("the bay report", () => {
     expect(buildBayBulkOrder(charged, "#88", ["rearm"]).command).toBe("+bay/order #88=rearm");
     // A report with no work in it has nothing to order.
     expect(buildBayBulkOrder({ ...bay, quotedJobs: [] }, "#88").command).toBeNull();
+  });
+
+  it("orders a reload on every card only from the report's own quote (B-071)", () => {
+    // A mount that is short by less than one unit of its good gets no job, so the quote can be empty.
+    expect(JOBS).toMatch(/if units == 0 \{\s*continue;/);
+    const nothing = one(COMMAND, /"(  Nothing needs doing\.)"/);
+    const orders = (...lines: string[]) => {
+      const bay = parseBayLines([lines.join("\n")]);
+      expect(bay.hasReport, lines[0]).toBe(true);
+      return [
+        buildQuotedBayOrder(bay, ["rearm"]),
+        buildMunitionsRestockPlan(null, bay, "#7").bayRearmCommand,
+        buildVoyagePreflightChecklist(null, "stickney", bay, "#7").rearmBayCommand,
+        buildFleetBayReadinessAdvisor(null, bay, null, null, "#7").rearmBayCommand,
+      ];
+    };
+    const doll = [stands("Phoenix", 90, WORKSHOP), "  Condition: operational.", "    hull                         intact       100/100"];
+    expect(orders(...doll, "      machine_gun                intact 460/500 rounds", nothing)).toEqual([null, null, null, null]);
+    const reload = "  rearm machine_gun (400 rounds, 4 ammo_ball_762)   100.00cr  0h30";
+    expect(new Set(orders(...doll, "      machine_gun                intact 60/500 rounds", reload))).toEqual(new Set(["+bay/order #90=rearm"]));
+
+    // The reply to a berth or to an order names no hull that a card could order for.
+    const berthed = one(COMMAND, /"(\{name\} is towed out of [^"]+)"/).replace("{name}", "Phoenix");
+    expect(orders(berthed)).toEqual([null, null, null, null]);
+    for (const kinds of [["rearm"], ["armor"], ["mend", "unjam"]]) expect(buildQuotedBayOrder(parseBayLines([berthed]), kinds)).toBeNull();
   });
 });
 

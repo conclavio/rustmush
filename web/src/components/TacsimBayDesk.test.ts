@@ -80,8 +80,20 @@ describe("the bay desk", () => {
     const { onCmd } = await openDesk([HEAD, "  unjam machine_gun                       15.00cr  0h30", ALL]);
     onCmd.mockClear();
     for (const name of ["Repair Armor", /^Rearm \(/]) expect(screen.queryByRole("button", { name }), String(name)).toBeNull();
+    expect(button("Rearm Magazines").disabled).toBe(true);
     await fireEvent.click(button("Mend & Unjam"));
     expect(onCmd.mock.calls).toEqual([["+bay/order #77=unjam"]]);
+  });
+
+  it("offers no kind of work from a reply that has no quote (B-071)", async () => {
+    for (const reply of ["Phoenix is towed out of her carrier's bay and berthed in the workshop.", "Order 5 taken in the workshop: armor hull. 120.00cr is held until the work is done, in 4h00 IC time."]) {
+      await openDesk([reply]);
+      expect(screen.getByLabelText("ship bay and ordnance status")).toBeTruthy();
+      for (const name of ["Repair Armor", /^Rearm \(/, "Mend & Unjam"]) expect(screen.queryByRole("button", { name }), `${reply}: ${name}`).toBeNull();
+      // No quote is read yet, so the server decides.
+      expect(button("Rearm Magazines").disabled).toBe(false);
+      cleanup();
+    }
   });
 
   it("shows the hull that was asked for, and a workshop's buttons only in a workshop (B-058, B-059)", async () => {

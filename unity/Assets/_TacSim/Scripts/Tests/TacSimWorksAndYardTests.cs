@@ -147,6 +147,47 @@ namespace TacSim.Tests
             Assert.IsNotNull(Find(Desk(sent, lines.Append("  armor hull                            120.00cr  4h00").ToArray()), "ARMOR"));
         }
 
+        [Test]
+        public void AReloadIsOrderedOnEveryCardOnlyFromTheReportsOwnQuote()
+        {
+            // A mount that is short by less than one unit of its good gets no job, so the quote can be empty.
+            StringAssert.IsMatch(@"if units == 0 \{\s*continue;", Jobs);
+            string nothing = One(Command, @"""(  Nothing needs doing\.)""");
+            string[] Orders(params string[] lines)
+            {
+                var bay = TacSimEconomyParsers.ParseBayLines(lines);
+                Assert.IsTrue(bay.HasReport, lines[0]);
+                return new[]
+                {
+                    TacSimEconomyParsers.BuildMunitionsRestockPlan(null, bay, "#7").BayRearmCommand,
+                    TacSimEconomyParsers.BuildVoyagePreflightChecklist(null, "stickney", bay, "#7").RearmBayCommand,
+                    TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(null, bay, null, null, "#7").RearmBayCommand
+                };
+            }
+            var none = new[] { string.Empty, string.Empty, string.Empty };
+            var topped = new[]
+            {
+                Stands("Phoenix", 90, Workshop), "  Condition: operational.", "    hull                         intact       100/100",
+                "      machine_gun                intact 460/500 rounds", nothing
+            };
+            CollectionAssert.AreEqual(none, Orders(topped), "B-071");
+            var low = topped.Take(3).Append("      machine_gun                intact 60/500 rounds")
+                .Append("  rearm machine_gun (400 rounds, 4 ammo_ball_762)   100.00cr  0h30").ToArray();
+            CollectionAssert.AreEqual(Enumerable.Repeat("+bay/order #90=rearm", 3), Orders(low));
+            // The reply to a berth names no hull that a card could order for.
+            CollectionAssert.AreEqual(none, Orders(One(Command, @"""(\{name\} is towed out of [^""]+)""").Replace("{name}", "Phoenix")));
+
+            // The full service and the two buttons on the top row order nothing when the quote for the hull is empty.
+            var bayReport = TacSimEconomyParsers.ParseBayLines(topped);
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.BuildBayFullOrder(bayReport, "#90", out _, out _));
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.BuildBayRearmOrder(bayReport, "#90"));
+            Assert.AreEqual("+bay/order #91=all", TacSimEconomyParsers.BuildBayFullOrder(bayReport, "#91", out _, out _));
+            Assert.AreEqual("+bay/order #91=rearm", TacSimEconomyParsers.BuildBayRearmOrder(bayReport, "#91"));
+            var desk = Desk(new List<string>(), topped);
+            Assert.IsFalse(Find(desk, "FULL SVC").interactable);
+            Assert.IsNull(Find(desk, "REARM"));
+        }
+
         private static TacSimTradeAndShipState Ship(string hullId, string unit, string cls, params string[] hold)
         {
             string items = string.Join(",", hold.Select(good => $@"{{ ""good"": ""{good}"", ""label"": ""{good}"", ""qty"": 1, ""unit"": ""each"" }}"));

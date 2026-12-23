@@ -12043,9 +12043,11 @@ namespace TacSim.UI
                 onFirstClickPreview: () =>
                 {
                     if (_industryOutputText != null)
-                        _industryOutputText.text = $"<color=#FFCC66>Confirm magazine rearm for {MushProtocol.EscapeUnityRichText(ResolveBayTarget())}: click CONFIRM REARM to commit.</color>";
+                        _industryOutputText.text = string.IsNullOrEmpty(TacSimEconomyParsers.BuildBayRearmOrder(LatestBayReport, ResolveBayTarget()))
+                            ? $"<color=#FFAA55>No reload to order for {MushProtocol.EscapeUnityRichText(ResolveBayTarget())}.</color>"
+                            : $"<color=#FFCC66>Confirm magazine rearm for {MushProtocol.EscapeUnityRichText(ResolveBayTarget())}: click CONFIRM REARM to commit.</color>";
                 },
-                sends: () => $"+bay/order {ResolveBayTarget()}=rearm");
+                sends: () => TacSimEconomyParsers.BuildBayRearmOrder(LatestBayReport, ResolveBayTarget()));
             CreateConfirmButton(
                 topRow,
                 "Full Repair",
@@ -17309,9 +17311,9 @@ namespace TacSim.UI
                     var canBayBtn = CreateButton(bayCard.transform, "CANCEL BAY", new Color(0.46f, 0.18f, 0.20f), () => _emitCommand?.Invoke($"+bay/cancel {bayTarget}"));
                     SetRect(canBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 5f), new Vector2(-186f, -5f));
                 }
-                else if (bay.QuotedJobs.Exists(j => j.Kind == "rearm" || j.Kind == "recharge"))
+                else if (TacSimEconomyParsers.BuildQuotedBayRearm(bay) is { Length: > 0 } rearmCmd)
                 {
-                    var rearmBtn = CreateButton(bayCard.transform, "REARM", new Color(0.54f, 0.36f, 0.12f), () => _emitCommand?.Invoke($"+bay/order {bayTarget}=rearm"));
+                    var rearmBtn = CreateButton(bayCard.transform, "REARM", new Color(0.54f, 0.36f, 0.12f), () => _emitCommand?.Invoke(rearmCmd));
                     SetRect(rearmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 5f), new Vector2(-186f, -5f));
                 }
                 if (bay.QuotedJobs.Exists(j => j.Kind == "armor"))

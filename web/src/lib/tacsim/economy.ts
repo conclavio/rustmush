@@ -14070,6 +14070,14 @@ export function buildBayBulkOrder(bay: ParsedBayReport, target: string, kinds?: 
   return { command: words.length > 0 ? `+bay/order ${target}=${words.join(",")}` : null, leftOut };
 }
 
+/**
+ * The order for the jobs of these kinds in the report's own quote. Null when it has none. A mount that is short by
+ * less than one unit of its good gets no job, and the reply to an order or a berth names no hull.
+ */
+export function buildQuotedBayOrder(bay: ParsedBayReport | null | undefined, kinds: readonly string[]): string | null {
+  return bay?.hullRef ? buildBayBulkOrder(bay, bay.hullRef, kinds).command : null;
+}
+
 export type CorridorRiskTier = "low" | "moderate" | "high";
 
 export interface CorridorTradeOpportunity {
@@ -15910,7 +15918,7 @@ export function buildMunitionsRestockPlan(
     hasAnyBayAmmoShortage,
     totalShortfallUnits,
     totalEstimatedBuyCostMinor,
-    bayRearmCommand: hasAnyBayAmmoShortage && hullRef ? `+bay/order ${hullRef}=rearm` : null,
+    bayRearmCommand: buildQuotedBayOrder(bay, ["rearm"]),
     rows,
   };
 }
@@ -16729,7 +16737,7 @@ export function buildVoyagePreflightChecklist(
     advisoryNote: `Fuel and stores for this passage are not checked here. Run ${plotRouteCommand ?? "+ship/plan"} for the true burn.`,
     plotRouteCommand,
     inspectBayCommand: hullDamaged && hullRef ? `+bay ${hullRef}` : null,
-    rearmBayCommand: ordnanceShort && hullRef ? `+bay/order ${hullRef}=rearm` : null,
+    rearmBayCommand: buildQuotedBayOrder(bay, ["rearm"]),
   };
 }
 
@@ -18595,7 +18603,7 @@ export function buildFleetBayReadinessAdvisor(
     unsealMindPreviewCommand: shipMindSealed ? "+ship/mind off" : null,
     unsealMindConfirmCommand: shipMindSealed ? "+ship/mind off go" : null,
     returnLoanerCommand: activeRecoveryLoanerId ? "@recovery/return" : null,
-    rearmBayCommand: ordnanceShort ? `+bay/order ${hullRef}=rearm` : null,
+    rearmBayCommand: buildQuotedBayOrder(bayReport, ["rearm"]),
   };
 }
 

@@ -64,7 +64,8 @@ namespace TacSim.Tests
             "Condition: operational.",
             "hull  intact  400/400",
             "      cannon_105  intact  15/40 rounds",
-            "      coax_mg  intact  1250/2000 rounds"
+            "      coax_mg  intact  1250/2000 rounds",
+            "rearm cannon_105 (25 rounds, 25 ammo_he_105)  6.25cr  0h30"
         };
 
         [Test]

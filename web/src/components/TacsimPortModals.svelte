@@ -44,6 +44,7 @@
     buildBayReturnBaleCommand,
     buildBayScrapCommand,
     buildBayBulkOrder,
+    buildQuotedBayOrder,
     buildBaySelectiveOrderCommand,
     buildBayStowCommand,
     buildBayStripCommand,
@@ -2266,6 +2267,7 @@
     bayTargetOverrideDraft.trim() || bayHullTarget,
   );
   const fullRepair = $derived(buildBayBulkOrder(parsedBayReport, effectiveBayInspectTarget));
+  const rearmMagazines = $derived(buildBayBulkOrder(parsedBayReport, effectiveBayInspectTarget, ["rearm"]).command);
   const effectiveCoreFitTarget = $derived(
     coreFitTargetDraft.trim() || effectiveBayInspectTarget,
   );
@@ -6998,7 +7000,8 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => onCmd(`+bay/order ${effectiveBayInspectTarget}=rearm`)}
+                disabled={!rearmMagazines}
+                onclick={() => rearmMagazines && onCmd(rearmMagazines)}
               >
                 Rearm Magazines
               </button>
@@ -13678,9 +13681,9 @@
               {@const selectiveBayCmd = buildBaySelectiveOrderCommand(bayTarget, selectedBayWorkTokens)}
               {@const fullService = buildBayBulkOrder(parsedBayReport, bayTarget)}
               {@const rebuildReplace = buildBayBulkOrder(parsedBayReport, bayTarget, ["rebuild", "replace"])}
-              {@const rearm = buildBayBulkOrder(parsedBayReport, bayTarget, ["rearm"]).command}
-              {@const repairArmor = buildBayBulkOrder(parsedBayReport, bayTarget, ["armor"]).command}
-              {@const mendUnjam = buildBayBulkOrder(parsedBayReport, bayTarget, ["mend", "unjam"]).command}
+              {@const rearm = buildQuotedBayOrder(parsedBayReport, ["rearm"])}
+              {@const repairArmor = buildQuotedBayOrder(parsedBayReport, ["armor"])}
+              {@const mendUnjam = buildQuotedBayOrder(parsedBayReport, ["mend", "unjam"])}
               {@const bayBerthCmd = buildBayBerthCommand(bayTarget)}
               {@const bayStowCmd = buildBayStowCommand(
                 bayTarget,
