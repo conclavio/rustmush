@@ -696,13 +696,15 @@ pub fn right_of(ctx: &Ctx<'_>, hull: ObjId) -> Option<Right> {
 
 /// [`right_of`] for `actor`, the one who asks, through a command's context or a feed's.
 pub(crate) fn right_in(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<Right> {
-    right_by(ctx, actor, hull, mush_economy::acts_for)
+    let grant = || unit_grant(ctx, hull, UnitCapability::MaintainRefit);
+    right_by(ctx, actor, hull, mush_economy::acts_for, grant)
 }
 
 /// [`right_in`] without what staff may do for being staff. Staff act for every organization, so
 /// there her title hides a grant, a lease or a custody of their own (B-489).
 pub(crate) fn own_right_in(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<Right> {
-    right_by(ctx, actor, hull, mush_economy::acts_for_by_right)
+    let grant = || unit_grant(ctx, hull, UnitCapability::MaintainRefit);
+    right_by(ctx, actor, hull, mush_economy::acts_for_by_right, grant)
 }
 
 fn right_by(
@@ -710,6 +712,7 @@ fn right_by(
     actor: ObjId,
     hull: ObjId,
     acts_for: crate::port::owned::ActsFor,
+    has_grant: impl Fn() -> bool,
 ) -> Option<Right> {
     let w = ctx.world();
     let custody = crate::surface::salvage::custody_of(ctx, hull);
@@ -726,7 +729,7 @@ fn right_by(
     {
         return Some(Right::Title);
     }
-    if unit_grant(ctx, hull, UnitCapability::MaintainRefit) {
+    if has_grant() {
         return Some(Right::Grant);
     }
     if leases(w, actor, hull)
@@ -1353,7 +1356,9 @@ pub struct Taken {
 /// The refusal, as a sentence. Nothing is written on any refusal before the escrow; a refused
 /// escrow cancels its own contract.
 pub fn take_order(ctx: &mut Ctx<'_>, hull: ObjId, selector: &str) -> Result<Taken, String> {
-    take(ctx, hull, selector, None)
+    let bench = order_gate(ctx, ctx.actor, hull)?;
+    let plan = check_order(ctx, ctx.actor, hull, &bench, selector)?;
+    take(ctx, hull, bench, plan, None)
 }
 
 /// **`+bay/fit`** (Q-36-37): an order that fits the part in `lot`, from the carrier's hold,
@@ -1365,8 +1370,9 @@ pub fn take_order(ctx: &mut Ctx<'_>, hull: ObjId, selector: &str) -> Result<Take
 ///
 /// The refusal, as a sentence: a hot part is refused here, and again at the draw.
 pub fn fit_order(ctx: &mut Ctx<'_>, hull: ObjId, slot: &str, lot: LotId) -> Result<Taken, String> {
-    let part = fitting_part(ctx, lot)?;
-    take(ctx, hull, slot, Some((lot, part)))
+    let bench = order_gate(ctx, ctx.actor, hull);
+    let plan = check_fit(ctx, ctx.actor, hull, &bench, slot, lot)?;
+    take(ctx, hull, bench?, plan, Some(lot))
 }
 
 /// **The part in `lot`, when a workshop fits it at all**, into whatever slot: traced, clean, in
@@ -1375,7 +1381,7 @@ pub fn fit_order(ctx: &mut Ctx<'_>, hull: ObjId, slot: &str, lot: LotId) -> Resu
 /// # Errors
 ///
 /// The refusal, as a sentence.
-pub(crate) fn fitting_part(ctx: &impl Reads, lot: LotId) -> Result<act::PartProvenance, String> {
+fn fitting_part(ctx: &impl Reads, lot: LotId) -> Result<act::PartProvenance, String> {
     let part = act::provenance(ctx, lot)?
         .ok_or("The bay fits only parts it can trace; that lot carries no part provenance.")?;
     if let mush_tactics::field_ops::ProvenanceLegalityStatus::ContrabandHotPart {
@@ -1480,15 +1486,15 @@ pub(crate) struct Bench {
     /// Her record, with no order open and no act owed.
     record: BayHull,
     /// Where she stands.
-    pub facility: Facility,
+    facility: Facility,
     /// The work she needs, priced there.
-    pub quote: BayQuote,
+    quote: BayQuote,
     /// The right of the one who asks.
     right: Right,
 }
 
 /// **Whether the bay takes any order on `hull` from `actor` now**, whatever the work: the first
-/// half of `take`'s refusals. [`plan_order`] has the rest.
+/// half of an order's refusals. [`plan_order`] has the rest.
 ///
 /// # Errors
 ///
@@ -1558,7 +1564,7 @@ pub(crate) fn order_gate(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Result<
 /// # Errors
 ///
 /// The refusal, as a sentence: the slot takes no such part, or needs a workshop.
-pub(crate) fn pick_fit(
+fn pick_fit(
     w: &World,
     hull: ObjId,
     Bench {
@@ -1581,7 +1587,7 @@ pub(crate) fn pick_fit(
 /// # Errors
 ///
 /// The refusal, as a sentence: no such work, or a workshop's.
-pub(crate) fn pick_jobs(
+fn pick_jobs(
     w: &World,
     hull: ObjId,
     Bench {
@@ -1611,7 +1617,7 @@ pub(crate) fn pick_jobs(
 /// **What an order takes**, worked out before anything is written.
 pub(crate) struct OrderPlan {
     /// Its jobs, each at its price, a part from the stores with its lot.
-    pub jobs: Vec<QuotedJob>,
+    jobs: Vec<QuotedJob>,
     /// The goods drawn from the hold.
     goods: Vec<GoodUnits>,
     /// The hull's bale once the work is done.
@@ -1630,12 +1636,12 @@ pub(crate) struct OrderPlan {
 }
 
 /// **An order for `picked` on the bench, and why it would be refused**: the second half of
-/// `take`'s refusals, after [`order_gate`]. `fit` is the lot of a part from the hold.
+/// its refusals, after [`order_gate`]. `fit` is the lot of a part from the hold.
 ///
 /// # Errors
 ///
 /// The refusal, as a sentence.
-pub(crate) fn plan_order(
+fn plan_order(
     ctx: &impl Reads,
     actor: ObjId,
     hull: ObjId,
@@ -1785,19 +1791,55 @@ fn fee_of(
     Ok((fee_minor, Some(payer.id)))
 }
 
+/// **What `+bay/order` would take for `selector` on `bench`.**
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+pub(crate) fn check_order(
+    ctx: &impl Reads,
+    actor: ObjId,
+    hull: ObjId,
+    bench: &Bench,
+    selector: &str,
+) -> Result<OrderPlan, String> {
+    let picked = pick_jobs(ctx.world(), hull, bench, selector)?;
+    plan_order(ctx, actor, hull, bench, picked, None)
+}
+
+/// **What `+bay/fit` would take for the part in `lot` and `slot`**, on what [`order_gate`]
+/// answered. The part is looked at first, as the command does.
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+pub(crate) fn check_fit(
+    ctx: &impl Reads,
+    actor: ObjId,
+    hull: ObjId,
+    bench: &Result<Bench, String>,
+    slot: &str,
+    lot: LotId,
+) -> Result<OrderPlan, String> {
+    let part = fitting_part(ctx, lot)?;
+    let bench = bench.as_ref().map_err(Clone::clone)?;
+    let from = (lot, &part);
+    let job = pick_fit(ctx.world(), hull, bench, slot, from)?;
+    plan_order(ctx, actor, hull, bench, vec![job], Some(from))
+}
+
+/// Take the order that `plan` worked out on the bench: file its fee and write it down. `fit` is
+/// the lot of a part from the hold.
 fn take(
     ctx: &mut Ctx<'_>,
     hull: ObjId,
-    selector: &str,
-    fit: Option<(LotId, act::PartProvenance)>,
-) -> Result<Taken, String> {
-    let bench = order_gate(ctx, ctx.actor, hull)?;
-    let fit = fit.as_ref().map(|(lot, part)| (*lot, part));
-    let picked = match fit {
-        Some(from) => vec![pick_fit(ctx.w, hull, &bench, selector, from)?],
-        None => pick_jobs(ctx.w, hull, &bench, selector)?,
-    };
-    let OrderPlan {
+    Bench {
+        mut record,
+        facility,
+        right,
+        ..
+    }: Bench,
+    OrderPlan {
         jobs: picked,
         goods,
         bale_after,
@@ -1807,13 +1849,9 @@ fn take(
         store_lot,
         fee_minor,
         payer,
-    } = plan_order(ctx, ctx.actor, hull, &bench, picked, fit)?;
-    let Bench {
-        mut record,
-        facility,
-        right,
-        ..
-    } = bench;
+    }: OrderPlan,
+    fit: Option<LotId>,
+) -> Result<Taken, String> {
     let unit_revision = mush_tactics::module::unit_of(ctx.w, hull)
         .map(TacticalUnit::revision)
         .ok_or(NO_HULL)?;
@@ -1888,7 +1926,7 @@ fn take(
     // act the port tick lands; one refused every try cancels the order.
     // Doc 39 cut IN.6: a part from the stores is held the same way, at the storefront.
     let held = match (fit, vault, store_lot) {
-        (Some((lot, _)), Some(vault), _) => Some((lot, vault)),
+        (Some(lot), Some(vault), _) => Some((lot, vault)),
         (None, _, from_the_stores) => from_the_stores,
         _ => None,
     };

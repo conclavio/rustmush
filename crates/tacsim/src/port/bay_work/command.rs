@@ -290,16 +290,30 @@ fn taken_line(ctx: &Ctx<'_>, order: &super::BayOrder) -> String {
 /// disclosure via `+bay #<id>`. `port.industry` asks it for a hull that its reader names (B-489).
 pub(crate) fn may_inspect(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> bool {
     let w = ctx.world();
-    if crate::commands::is_staff(w, actor) || super::right_in(ctx, actor, hull).is_some() {
-        return true;
-    }
+    crate::commands::is_staff(w, actor)
+        || super::right_in(ctx, actor, hull).is_some()
+        || stands_by(w, actor, hull)
+}
+
+/// Whether `actor` is aboard `hull`, or in the room that she stands in.
+pub(crate) fn stands_by(w: &mush_core::World, actor: ObjId, hull: ObjId) -> bool {
     if crate::space::commands::hull_aboard_for_actor(w, actor) == Some(hull) {
         return true;
     }
-    let Some(here) = w.get(actor).and_then(|o| o.location) else {
-        return false;
-    };
-    w.get(hull).and_then(|o| o.location) == Some(here)
+    let here = w.get(actor).and_then(|o| o.location);
+    here.is_some() && w.get(hull).and_then(|o| o.location) == here
+}
+
+/// What a right lets its holder have done, as `+bay` prints it.
+pub(crate) const fn right_words(right: super::Right) -> &'static str {
+    use super::Right;
+    match right {
+        Right::Title => "title (everything)",
+        Right::Grant => "a maintain/refit grant (repair, rearm, refit)",
+        Right::Lessee => "lessee (repair and rearm)",
+        Right::Salvor => "salvage custody (repair at your own risk)",
+        Right::Retrieval => "retrieval (berth and stow, for the job's handover)",
+    }
 }
 
 /// The quote and the record, as lines.
@@ -464,17 +478,7 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
         }
     }
     lines.push(match super::right_of(ctx, hull) {
-        Some(super::Right::Title) => "  Your right: title (everything).".to_owned(),
-        Some(super::Right::Grant) => {
-            "  Your right: a maintain/refit grant (repair, rearm, refit).".to_owned()
-        }
-        Some(super::Right::Lessee) => "  Your right: lessee (repair and rearm).".to_owned(),
-        Some(super::Right::Salvor) => {
-            "  Your right: salvage custody (repair at your own risk).".to_owned()
-        }
-        Some(super::Right::Retrieval) => {
-            "  Your right: retrieval (berth and stow, for the job's handover).".to_owned()
-        }
+        Some(right) => format!("  Your right: {}.", right_words(right)),
         None => "  You hold no right to have this hull worked on.".to_owned(),
     });
     if let Some(BayHullState::Present(row)) = ctx
