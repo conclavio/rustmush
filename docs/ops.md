@@ -3717,6 +3717,9 @@ unless it is a `dry_run` it commits to a new `content-studio/<name>-<random>` br
 again. Preflight and status read the
 checkout directly; preflight and `/pr` first fetch the base branch from `origin`, if there is one.
 
+The token is checked before the body is read, and a body that takes longer than `[web] request_timeout_ms` (30
+seconds) is refused.
+
 | Route | What it does |
 |---|---|
 | `GET /api/content-studio/repo-status` | says whether the service is on, the base branch, and the open studio branches |

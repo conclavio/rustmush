@@ -167,7 +167,8 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
     // Keep `/ws` and `/api/content-studio/*` outside the 30 s `request_timeout`
     // middleware: WS is governed by ping/pong timeouts, and Content Studio git/PR
     // operations manage their own per-command timeouts + worktree cleanup guards
-    // inside spawned tasks (B-110) while remaining rate-limited (B-111).
+    // inside spawned tasks (B-110) while remaining rate-limited (B-111). Only the
+    // read of a request body has the same limit there (`content_pr::Authorized`).
     let ws_routes = Router::new().route("/ws", get(ws::ws_route));
 
     // P2-EDGE-2: check `is_ip_blocked` across ALL routes (static assets,

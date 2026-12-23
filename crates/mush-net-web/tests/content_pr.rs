@@ -10,9 +10,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use common::{MockWebHooks, spawn_server, test_config};
 use mush_net_web::{AppliedBundle, apply_content_bundle};
+use mush_storykit::within;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 const TEST_TOKEN_1: &str = "studio-secret-token-42-padding-for-32-bytes";
 const TEST_TOKEN_2: &str = "preflight-secret-99-padding-for-32-bytes-ok";
@@ -1359,6 +1361,18 @@ async fn post(url: &str, body: &Value) -> (StatusCode, Value) {
     (status, resp.json().await.expect("reply"))
 }
 
+/// Give `repo` an `origin` that has its `main`: a folder, which is the answer.
+fn add_origin(repo: &TempGitRepo) -> PathBuf {
+    let origin = repo.dir.join(".git/test-origin.git");
+    run_git(&repo.dir, &["init", "--bare", ".git/test-origin.git"]);
+    run_git(
+        &repo.dir,
+        &["remote", "add", "origin", &origin.to_string_lossy()],
+    );
+    run_git(&repo.dir, &["push", "origin", "main"]);
+    origin
+}
+
 fn commit_file(repo: &TempGitRepo, path: &str, text: &str) {
     let at = repo.dir.join("crates/tacsim/content").join(path);
     std::fs::create_dir_all(at.parent().expect("folder")).expect("mkdir");
@@ -1623,13 +1637,7 @@ async fn content_pr_writes_a_file_whole_when_its_layout_cannot_stay_and_says_so(
 #[tokio::test]
 async fn content_pr_pushes_twice_under_one_name_and_reports_a_missing_pull_request() {
     let repo = TempGitRepo::create();
-    let origin = repo.dir.join(".git/test-origin.git");
-    run_git(&repo.dir, &["init", "--bare", ".git/test-origin.git"]);
-    run_git(
-        &repo.dir,
-        &["remote", "add", "origin", &origin.to_string_lossy()],
-    );
-    run_git(&repo.dir, &["push", "origin", "main"]);
+    let origin = add_origin(&repo);
     let url = studio_server(&repo, true).await;
 
     let mut branches = Vec::new();
@@ -1667,6 +1675,38 @@ async fn content_pr_pushes_twice_under_one_name_and_reports_a_missing_pull_reque
         run_git(&repo.dir, &["branch", "--list", "content-studio/*"]),
         ""
     );
+}
+
+/// 53a, B-435: a request with a bad token is refused before its body is read, and a body that does not
+/// come is not waited for.
+#[tokio::test]
+async fn content_pr_checks_the_token_before_the_body_and_ends_a_slow_body() {
+    let repo = TempGitRepo::create();
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_7.to_owned());
+    cfg.request_timeout_ms = 200;
+    let addr = spawn_server(Arc::new(MockWebHooks::new()), cfg).await;
+
+    for route in ["pr", "preflight"] {
+        for (token, status) in [("wrong", "401"), (TEST_TOKEN_7, "408")] {
+            let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
+            let head = format!(
+                "POST /api/content-studio/{route} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: 4000000\r\n\r\n{{"
+            );
+            stream.write_all(head.as_bytes()).await.expect("send");
+            let mut start = [0_u8; 12];
+            within("an answer without the body", stream.read_exact(&mut start))
+                .await
+                .expect("read");
+            assert_eq!(
+                String::from_utf8_lossy(&start),
+                format!("HTTP/1.1 {status}"),
+                "{route} with {token}"
+            );
+        }
+    }
 }
 
 /// Apply the bundle that a studio client gives out for `files` to the folder of `repo`.

@@ -32,9 +32,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{FromRequest, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tokio::process::Command;
@@ -288,6 +289,37 @@ fn authorize_request(
         return Err((StatusCode::UNAUTHORIZED, "Invalid Content Studio PR token."));
     }
     Ok(repo_dir)
+}
+
+/// A JSON request body, with the checkout that its token opens. The token is checked before the body is
+/// read, and the body must arrive within `request_timeout_ms`: the routes here have no other limit on
+/// it, since git may take longer than that.
+pub(crate) struct Authorized<T> {
+    repo_dir: PathBuf,
+    req: T,
+}
+
+impl<T: DeserializeOwned> FromRequest<AppState> for Authorized<T> {
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &AppState) -> Result<Self, Response> {
+        let repo_dir = authorize_request(state, request.headers())
+            .map_err(|(status, msg)| err_json(status, msg))?;
+        let read = Json::<T>::from_request(request, state);
+        let read = match state.config.request_timeout_ms {
+            0 => read.await,
+            limit_ms => tokio::time::timeout(Duration::from_millis(limit_ms), read)
+                .await
+                .map_err(|_| {
+                    err_json(
+                        StatusCode::REQUEST_TIMEOUT,
+                        "The request body took too long to arrive.",
+                    )
+                })?,
+        };
+        let Json(req) = read.map_err(IntoResponse::into_response)?;
+        Ok(Self { repo_dir, req })
+    }
 }
 
 /// Refuse staged `.json` or `.rhai` content that cannot be read. The digest of a pack is for
@@ -674,14 +706,8 @@ pub(crate) async fn repo_status(State(state): State<AppState>, headers: HeaderMa
 /// diff, and optionally commits, pushes, and opens a GitHub PR.
 pub(crate) async fn submit_content_pr(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(req): Json<SubmitContentPrReq>,
+    Authorized { repo_dir, req }: Authorized<SubmitContentPrReq>,
 ) -> Response {
-    let repo_dir = match authorize_request(&state, &headers) {
-        Ok(dir) => dir,
-        Err((status, msg)) => return err_json(status, msg),
-    };
-
     let base_branch_raw = req
         .base_branch
         .as_deref()
@@ -1772,14 +1798,8 @@ async fn pins_in_no_file(
 /// a worktree or mutating git state.
 pub(crate) async fn preflight_content_pr(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(req): Json<PreflightContentPrReq>,
+    Authorized { repo_dir, req }: Authorized<PreflightContentPrReq>,
 ) -> Response {
-    let repo_dir = match authorize_request(&state, &headers) {
-        Ok(dir) => dir,
-        Err((status, msg)) => return err_json(status, msg),
-    };
-
     if req.files.len() > MAX_PR_FILES {
         return err_json(
             StatusCode::BAD_REQUEST,
