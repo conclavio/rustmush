@@ -2206,6 +2206,29 @@ fn sm2_land_and_leave_survives_a_restart() {
     );
 }
 
+/// **A lift filed under a studio trial of the lane can still burn after a restart**: the pad's
+/// ascent is read from the lane that the server was built with.
+#[test]
+fn a_lift_filed_under_a_trial_of_the_lane_burns_after_a_restart() {
+    let (mut rig, pilot, row) = aboard(0, 80, 120);
+    let hull = ObjId(row.hull);
+    let (_, t) = file_and_launch(&mut rig, pilot, hull, "+ship/undock ahuna");
+    let _ = to_ic(&mut rig, arrival_of(&t));
+    let (out, queued) = command(&mut rig, pilot, "+ship/lift ceres");
+    assert!(out.contains("Clearance filed for "), "{out}");
+    fold_module_ops_into(&mut rig.store, rig.tw.take_module_ops());
+    support::lane_trial(&mut rig.store, &mut rig.typed);
+    let mut rig = reboot(rig);
+    land_all(&mut rig, &queued);
+    let _ = fire_quietly(&mut rig);
+    let back = ticket(&mut rig.tw, hull, t.seq + 1).expect("the lift's ticket");
+    let events = to_ic(&mut rig, arrival_of(&back));
+    assert!(
+        said(&rig.tw, &events, pilot).contains("Salt Moth docks at Ceres Freeport."),
+        "she docks"
+    );
+}
+
 /// **A departure for a site holds back the leg home** (decision 7): an empty tank plans the
 /// shortfall and the leg home and refuses with `SITE_TANK_SHORT`, never a dark plan (reviewer
 /// F1); a tank of exactly the outbound burn refuses with `SITE_TANK_SHORT`; a tonne more and a locker of exactly the

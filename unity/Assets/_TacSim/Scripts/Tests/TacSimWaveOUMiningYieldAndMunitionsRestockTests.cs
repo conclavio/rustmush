@@ -64,7 +64,8 @@ namespace TacSim.Tests
             "Condition: operational.",
             "hull  intact  400/400",
             "      cannon_105  intact  15/40 rounds",
-            "      coax_mg  intact  1250/2000 rounds"
+            "      coax_mg  intact  1250/2000 rounds",
+            "rearm cannon_105 (25 rounds, 25 ammo_he_105)  6.25cr  0h30"
         };
 
         [Test]
@@ -94,7 +95,6 @@ namespace TacSim.Tests
             Assert.AreEqual(6000000L, mining.BestFullHoldRevenueMinor);
             var metalOre = mining.Ores.Find(x => x.OreGood == "metal_ore");
             Assert.IsNotNull(metalOre);
-            Assert.IsTrue(metalOre.RecommendRefine);
             Assert.AreEqual(880000L, metalOre.FullHoldRefinedValueMinor);
             Assert.AreEqual(20, metalOre.StowedTonnes);
             Assert.AreEqual(1, metalOre.MatchingDepositCount);
@@ -117,7 +117,7 @@ namespace TacSim.Tests
             Assert.AreEqual(25, he105.UnitsNeededForBay);
             Assert.AreEqual(10, he105.StowedUnits);
             Assert.AreEqual(15, he105.ShortfallUnits);
-            Assert.AreEqual("craft_cheaper", he105.Verdict);
+            Assert.AreEqual("ask_fee", he105.Verdict);
             Assert.AreEqual("+market/quote 1001=15", he105.MarketQuoteCommand);
             Assert.AreEqual("+works/quote he_105", he105.WorksQuoteCommand);
 

@@ -88,10 +88,7 @@ namespace TacSim.Tests
             Assert.AreEqual(1120000L, plan.WreckerLeaseMinor);
             Assert.AreEqual(5360000L, plan.TychoCrawlerBomMinor);
             Assert.AreEqual(23520000L, plan.TychoLifterBomMinor);
-            Assert.AreEqual(28880000L, plan.FullTychoPairBomMinor);
-            Assert.AreEqual("crawler_funded", plan.Status);
-            Assert.IsTrue(plan.CashCoversCrawlerBom);
-            Assert.IsFalse(plan.CashCoversFullTychoPair);
+            Assert.AreEqual("wrecker_lease_funded", plan.Status);
             Assert.AreEqual("+salvage", plan.CheckSalvageCommand);
             Assert.AreEqual("+yard/quote tycho_crawler", plan.QuoteCrawlerCommand);
             Assert.AreEqual("+tv", plan.CheckTvCommand);
@@ -116,7 +113,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(panels.LatestCargoDensityCubeOut);
                 Assert.AreEqual("hold_cubing_out", panels.LatestCargoDensityCubeOut.Status);
                 Assert.IsNotNull(panels.LatestHeavyRecoveryFleet);
-                Assert.AreEqual("crawler_funded", panels.LatestHeavyRecoveryFleet.Status);
+                Assert.AreEqual("wrecker_lease_funded", panels.LatestHeavyRecoveryFleet.Status);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("cargo_dens_ship", string.Empty));

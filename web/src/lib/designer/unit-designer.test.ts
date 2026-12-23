@@ -129,8 +129,8 @@ describe("the unit designer's engine (doc 31 cut UD.2)", () => {
     const d = tank();
     const pack = { manifest: { id: "tacsim.pack.line_tank_mk2" }, entries: {} };
     const [rules, look] = exportFiles(d, pack) as [ExportFile, ExportFile];
-    expect(rules.path).toBe("crates/tacsim/content/units/line_tank_mk2.json");
-    expect(look.path).toBe("crates/mush-pixel/looks/line_tank_mk2.json");
+    expect(rules.path).toBe("crates/tacsim/content/units/design_line_tank_mk2.json");
+    expect(look.path).toBe("crates/mush-pixel/looks/design_line_tank_mk2.json");
     expect(rules.text.endsWith("}\n")).toBe(true);
     expect(JSON.parse(look.text).units).toEqual([d.id]);
     expect(look.text).toContain('\n  "units": [');
@@ -149,21 +149,23 @@ describe("the unit designer's engine (doc 31 cut UD.2)", () => {
     d = setCore(d, initialCores[0]!.id, nextCore.id);
     expect(sensorComponents(d)[0]!.sensor).toBe(nextSensor.id);
     expect(coreComponents(d)[0]!.core).toBe(nextCore.id);
-    expect(designSlug(d)).toBe("line_tank_mk2");
+    expect(designSlug(d)).toBe("design_line_tank_mk2");
+    // 53a, B-163: a design with a shipped look's name does not take its file.
+    expect(designSlug(rename(d, "heavy"))).toBe("design_heavy");
 
     const pack = { manifest: { id: "tacsim.pack.line_tank_mk2" }, entries: {} };
     const summary = buildDesignPrSummary(d, pack);
-    expect(summary.rulesPath).toBe("crates/tacsim/content/units/line_tank_mk2.json");
-    expect(summary.lookPath).toBe("crates/mush-pixel/looks/line_tank_mk2.json");
-    expect(summary.registrationSnippet).toContain("units/line_tank_mk2.json");
+    expect(summary.rulesPath).toBe("crates/tacsim/content/units/design_line_tank_mk2.json");
+    expect(summary.lookPath).toBe("crates/mush-pixel/looks/design_line_tank_mk2.json");
+    expect(summary.registrationSnippet).toContain("units/design_line_tank_mk2.json");
     expect(summary.registrationSnippet).toContain("tacsim.pack.line_tank_mk2");
 
     const req = await buildDesignPrRequest(d, pack, { dryRun: true, baseBranch: "main" });
     expect(req.dry_run).toBe(true);
-    expect(req.branch_slug).toBe("unit-line-tank-mk2");
+    expect(req.branch_slug).toBe("unit-design-line-tank-mk2");
     expect(req.files.map((f) => f.path)).toEqual([
-      "crates/tacsim/content/units/line_tank_mk2.json",
-      "crates/mush-pixel/looks/line_tank_mk2.json",
+      "crates/tacsim/content/units/design_line_tank_mk2.json",
+      "crates/mush-pixel/looks/design_line_tank_mk2.json",
     ]);
   });
 });

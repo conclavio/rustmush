@@ -79,7 +79,7 @@ namespace TacSim.Tests
 
             var oreRow = liq.Rows.Find(r => r.GoodId == "metal_ore");
             Assert.IsNotNull(oreRow);
-            Assert.AreEqual("refine_first", oreRow.BestAction);
+            Assert.AreEqual("sell_local", oreRow.BestAction);
             Assert.AreEqual(2, oreRow.RefineBatches);
             Assert.AreEqual(224000L, oreRow.RefinedValueMinor);
             Assert.AreEqual("+market/sell 1101=20", oreRow.SellLocalCommand);

@@ -743,9 +743,21 @@ namespace TacSim.Tests
                 Assert.AreEqual(4, view.LastArenaReport.BlueCount);
                 Assert.IsNotNull(view.LastArenaRouteAudit);
                 Assert.AreEqual(100, view.LastArenaRouteAudit.RouteHealthScore);
-                Assert.AreEqual(2, view.LastArenaRouteAudit.Objectives.Count);
+                Assert.AreEqual(1, view.LastArenaRouteAudit.Objectives.Count);
                 Assert.AreEqual(0, view.LastArenaRouteAudit.Objectives[0].RoadDeltaM);
-                Assert.AreEqual(0, view.LastArenaRouteAudit.Objectives[1].RoadDeltaM);
+
+                // B-017: the server knows one mode, an arena declares each mode once, and a slot names a shipped unit.
+                var shipped = new[] { "tacsim.unit.line_tank", "tacsim.unit.scout_mk1", "tacsim.unit.biped_mk2" };
+                foreach (var preset in TacSimArenaStudioModel.ArenaScenarioPresets)
+                {
+                    view.Refresh(arenaDoc, "tacsim.arena.test", ContentStudioCatalog.Empty());
+                    Assert.IsTrue(view.TriggerApplyArenaScenarioPreset(preset.Id));
+                    var def = committed["entries"]["tacsim.arena.test"]["def"];
+                    Assert.AreEqual(1, def["modes"].Count, preset.Id);
+                    Assert.AreEqual("hold", def["modes"][0].Str("mode"), preset.Id);
+                    foreach (var tank in def["tanks"].AsArray())
+                        CollectionAssert.Contains(shipped, tank.Str("unit"), preset.Id);
+                }
             }
             finally
             {

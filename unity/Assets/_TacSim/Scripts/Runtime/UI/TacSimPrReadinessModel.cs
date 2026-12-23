@@ -303,14 +303,28 @@ namespace TacSim.UI
             else
                 AddGate(report, "signed", "Check & Sign", "pass", $"All {count} file(s) checked and digest-signed.");
 
+            // A pack loads only with the exact versions that it pins. Of a pack that is not staged the
+            // catalog knows what the server was built with. A pin that is older than that is wrong.
+            // Whether the base branch has a newer one, or a pack that only the running world has, is for
+            // the preflight to say.
             if (dag.CyclePackIds.Count > 0)
                 AddGate(report, "dag", "Dependencies", "block", $"Circular manifest dependency detected ({string.Join(", ", dag.CyclePackIds)}).");
-            else if (StagedDriftDetail(dag, out string driftDetail))
-                AddGate(report, "dag", "Dependencies", "block", driftDetail);
-            else if (dag.DriftCount > 0 || dag.MissingCount > 0)
-                AddGate(report, "dag", "Dependencies", "warn", $"{dag.DriftCount} drifted pin(s), {dag.MissingCount} missing dependency ref(s).");
+            else if (DriftedPins(dag, true) is string stagedDrift)
+                AddGate(report, "dag", "Dependencies", "block", $"A pin does not match the staged version: {stagedDrift}. Run Check & Sign All.");
+            else if (DriftedPins(dag, false) is string unstagedDrift)
+                AddGate(report, "dag", "Dependencies", "block", $"A pin is out of date: {unstagedDrift}. Sync the pins.");
+            else if ((preflight == null || !preflight.Ok) && PinsNotInBuild(dag, catalogPacks) is string notInBuild)
+                AddGate(report, "dag", "Dependencies", "warn", $"This server's build does not have a pinned version: {notInBuild}. The preflight says whether the base branch has it.");
+            else if (dag.MissingCount > 0)
+                AddGate(report, "dag", "Dependencies", "warn", $"{dag.MissingCount} missing dependency ref(s).");
             else
                 AddGate(report, "dag", "Dependencies", "pass", $"Acyclic publish order ({dag.PublishOrder.Count} staged pack(s)).");
+
+            var stalePins = StaleManifestPins(files);
+            if (stalePins.Count > 0)
+                AddGate(report, "doctrine", "Doctrine Digests", "block", $"{string.Join("; ", stalePins)}. Correct the digest, publish the changed file, and check the manifest again.");
+            else
+                AddGate(report, "doctrine", "Doctrine Digests", "pass", "Every staged manifest holds the digests of the files staged with it.");
 
             if (preflight == null)
             {
@@ -918,24 +932,72 @@ namespace TacSim.UI
             return string.IsNullOrEmpty(s) ? "content-update" : s;
         }
 
-        /// <summary>
-        /// Name the pins that miss the version of a pack staged beside them. They would put two files
-        /// that contradict each other into one pull request.
-        /// </summary>
-        private static bool StagedDriftDetail(StudioPackDependencyDagReport dag, out string detail)
+        // The pins that are out of date, to the packs that are staged or to those that are not. Null when
+        // there are none.
+        private static string DriftedPins(StudioPackDependencyDagReport dag, bool toStaged)
         {
-            var staged = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < dag.Nodes.Count; i++)
-                if (dag.Nodes[i].Staged) staged.Add(dag.Nodes[i].Id);
+            var staged = StagedPackIds(dag);
             var drifts = new List<string>();
             for (int i = 0; i < dag.Edges.Count; i++)
             {
                 var e = dag.Edges[i];
-                if (e.Status == DependencyEdgeStatus.VersionDrift && staged.Contains(e.ToPackId))
-                    drifts.Add($"{e.FromPackId} pins {e.ToPackId}@{e.RequiredVersion}, staged is {e.ActualVersion}");
+                if (e.Status == DependencyEdgeStatus.VersionDrift && staged.Contains(e.ToPackId) == toStaged)
+                    drifts.Add($"{e.FromPackId} pins {e.ToPackId}@{e.RequiredVersion}, {(toStaged ? "staged is" : "the repository has")} {e.ActualVersion}");
             }
-            detail = $"{drifts.Count} pin(s) do not match the staged version: {string.Join("; ", drifts)}. Run Check & Sign All.";
-            return drifts.Count > 0;
+            return drifts.Count > 0 ? string.Join("; ", drifts) : null;
+        }
+
+        // The pins on a version that this server was not built with. Null when there are none.
+        private static string PinsNotInBuild(
+            StudioPackDependencyDagReport dag, IReadOnlyList<StudioPackSummary> catalogPacks)
+        {
+            var staged = StagedPackIds(dag);
+            var liveOnly = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; catalogPacks != null && i < catalogPacks.Count; i++)
+                if (catalogPacks[i].LiveOnly) liveOnly.Add(catalogPacks[i].Id);
+            var pins = new List<string>();
+            for (int i = 0; i < dag.Edges.Count; i++)
+            {
+                var e = dag.Edges[i];
+                if (e.Status == DependencyEdgeStatus.Ok && !staged.Contains(e.ToPackId)
+                    && (e.RequiredVersion != e.ActualVersion || liveOnly.Contains(e.ToPackId)))
+                    pins.Add($"{e.FromPackId} pins {e.ToPackId}@{e.RequiredVersion}");
+            }
+            return pins.Count > 0 ? string.Join("; ", pins) : null;
+        }
+
+        private static HashSet<string> StagedPackIds(StudioPackDependencyDagReport dag)
+        {
+            var staged = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < dag.Nodes.Count; i++)
+                if (dag.Nodes[i].Staged) staged.Add(dag.Nodes[i].Id);
+            return staged;
+        }
+
+        // Each digest in a staged manifest that is not that of the text this pull request writes. A
+        // manifest was checked against what the server held then, and its files may have changed since.
+        private static List<string> StaleManifestPins(IReadOnlyList<StagedContentFile> files)
+        {
+            const string ext = ".manifest.json";
+            var stale = new List<string>();
+            var byPath = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
+            for (int i = 0; files != null && i < files.Count; i++)
+                if (files[i] != null) byPath[TacSimContentPrCoordinator.FullRepoPath(files[i].RepoPath)] = files[i];
+            foreach (var kv in byPath)
+            {
+                var doc = kv.Value.SignedDoc ?? kv.Value.CurrentDoc;
+                if (!kv.Key.EndsWith(ext, StringComparison.Ordinal) || doc == null || !doc.IsObject) continue;
+                string stem = kv.Key.Substring(0, kv.Key.Length - ext.Length);
+                foreach (var (field, sibling) in new[] { ("source_sha256", ".rhai"), ("envelope_sha256", ".envelope.json") })
+                {
+                    if (!doc.ContainsKey(field) || !byPath.TryGetValue(stem + sibling, out StagedContentFile file)) continue;
+                    string digest = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(
+                        TacSimContentPrCoordinator.FormatStagedFileContent(file.RepoPath, file.SignedDoc ?? file.CurrentDoc));
+                    if (doc.Str(field, string.Empty) != digest)
+                        stale.Add($"{kv.Value.RepoPath} needs {field} {digest} for {file.RepoPath}");
+                }
+            }
+            return stale;
         }
 
         private static void AddGate(StudioPrReadinessReport rep, string id, string label, string status, string detail)
@@ -1096,18 +1158,18 @@ namespace TacSim.UI
                 }
             }
 
-            var effectiveVersionByPack = new Dictionary<string, int>(StringComparer.Ordinal);
+            var effectiveVersionByPack = new Dictionary<string, (int version, bool staged)>(StringComparer.Ordinal);
             if (catalogPacks != null)
             {
                 for (int i = 0; i < catalogPacks.Count; i++)
                 {
                     var p = catalogPacks[i];
                     if (p != null && !string.IsNullOrEmpty(p.Id) && p.Version >= 1)
-                        effectiveVersionByPack[p.Id] = p.Version;
+                        effectiveVersionByPack[p.Id] = (p.Version, false);
                 }
             }
             foreach (var kv in plannedVersions)
-                effectiveVersionByPack[kv.Key] = kv.Value;
+                effectiveVersionByPack[kv.Key] = (kv.Value, true);
 
             for (int i = 0; i < sortedFiles.Count; i++)
             {
@@ -1117,7 +1179,8 @@ namespace TacSim.UI
                 bool fileHasDrift = false;
                 for (int r = 0; r < reqs.Count; r++)
                 {
-                    if (effectiveVersionByPack.TryGetValue(reqs[r].Key, out int targetVer) && targetVer != reqs[r].Value)
+                    if (effectiveVersionByPack.TryGetValue(reqs[r].Key, out var held)
+                        && TacSimPackDependencyDagModel.IsStalePin(reqs[r].Value, held))
                     {
                         rep.ProjectedDriftedPinCount++;
                         fileHasDrift = true;
@@ -1243,21 +1306,21 @@ namespace TacSim.UI
             }
 
             // Step 4: cascade manifest.requires version pins against updated versions.
-            var liveVersionByPack = new Dictionary<string, int>(StringComparer.Ordinal);
+            var liveVersionByPack = new Dictionary<string, (int version, bool staged)>(StringComparer.Ordinal);
             if (catalogPacks != null)
             {
                 for (int i = 0; i < catalogPacks.Count; i++)
                 {
                     var p = catalogPacks[i];
                     if (p != null && !string.IsNullOrEmpty(p.Id) && p.Version >= 1)
-                        liveVersionByPack[p.Id] = p.Version;
+                        liveVersionByPack[p.Id] = (p.Version, false);
                 }
             }
             for (int i = 0; i < remainingSortedIds.Count; i++)
             {
                 string id = remainingSortedIds[i];
                 int? ver = ReadDocManifestVersion(nextById[id].SignedDoc ?? nextById[id].CurrentDoc);
-                if (ver.HasValue) liveVersionByPack[id] = ver.Value;
+                if (ver.HasValue) liveVersionByPack[id] = (ver.Value, true);
             }
 
             for (int i = 0; i < remainingSortedIds.Count; i++)
@@ -1269,7 +1332,8 @@ namespace TacSim.UI
                 bool needsPinUpdate = false;
                 for (int r = 0; r < reqs.Count; r++)
                 {
-                    if (liveVersionByPack.TryGetValue(reqs[r].Key, out int targetVer) && targetVer != reqs[r].Value)
+                    if (liveVersionByPack.TryGetValue(reqs[r].Key, out var held)
+                        && TacSimPackDependencyDagModel.IsStalePin(reqs[r].Value, held))
                     {
                         needsPinUpdate = true;
                         break;
@@ -1288,10 +1352,10 @@ namespace TacSim.UI
                         if (!rec.IsObject) continue;
                         string reqId = rec.Str("id", string.Empty).Trim();
                         if (!string.IsNullOrEmpty(reqId) &&
-                            liveVersionByPack.TryGetValue(reqId, out int targetVer) &&
-                            rec.Int("version", 0) != targetVer)
+                            liveVersionByPack.TryGetValue(reqId, out var held) &&
+                            TacSimPackDependencyDagModel.IsStalePin(rec.Int("version", 0), held))
                         {
-                            rec["version"] = JsonNode.FromLong(targetVer);
+                            rec["version"] = JsonNode.FromLong(held.version);
                             res.PinsSyncedCount++;
                         }
                     }

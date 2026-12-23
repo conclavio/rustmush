@@ -13,14 +13,16 @@
 //!   `manifest.digest` under [`crate::pack::PACK_DIGEST_DOMAIN`] (or standalone
 //!   table digest), runs strict schema/bound validators, and when `live_check`
 //!   is true runs [`mush_content::check_pack`] against the attached live world.
-//! - `Publish` — signs and applies a `campaign_seed` pack live to the running
-//!   world via [`mush_content::apply_pack`] + [`mush_atlas::stage_pack`] (with
-//!   optional live NPC relocation per D-34-9), or persists a `rules_definition`
-//!   pack into the studio registry for next boot.
+//! - `Publish` — a trial on the running world; the repository is the only lasting
+//!   copy. The summary opens with one of four outcomes (Q-53-22): a world pack is
+//!   applied via [`mush_content::apply_pack`] + [`mush_atlas::stage_pack`] (with
+//!   optional live NPC relocation per D-34-9) at a raised version; the goods table
+//!   is live until a restart; every other table and every `rules_definition` pack
+//!   is stored for the next build; and what the game cannot load is refused.
 //! - `Assist` — `BUILDER_LLM`-gated co-authoring (`LlmFeature::ContentAssist`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use mush_core::module::{InvokeHandler, ModError, Registrar};
 use mush_core::{AttrFlags, CanonicalId, ConnId, Ctx, Flags, GOD, ObjKind, Powers, perm};
@@ -917,6 +919,112 @@ fn infer_repo_path(id: &str) -> String {
     format!("{id}.json")
 }
 
+/// The repository path of `doc`. A new pack's id does not name its folder (`tacsim.pack.foo` may be
+/// a unit or an arena), so its entries do.
+fn repo_path_of(id: &str, doc: &Value) -> String {
+    let inferred = infer_repo_path(id);
+    let Some(manifest) = doc.get("manifest") else {
+        return inferred;
+    };
+    if !inferred.starts_with("packs/") && inferred != format!("{id}.json") {
+        return inferred;
+    }
+    if let Some("neighborhood" | "region" | "site") = manifest.get("kind").and_then(Value::as_str) {
+        return format!("atlas/{id}.json");
+    }
+    let kinds: BTreeSet<&str> = doc
+        .get("entries")
+        .and_then(Value::as_object)
+        .map(|entries| {
+            entries
+                .values()
+                .filter_map(|entry| entry.get("kind").and_then(Value::as_str))
+                .collect()
+        })
+        .unwrap_or_default();
+    let folder = [
+        ("unit", "units"),
+        ("arena", "arenas"),
+        ("weapon", "weapons"),
+        ("ammunition", "ammunition"),
+        ("sensor", "sensors"),
+        ("core", "cores"),
+        ("plant", "plants"),
+        ("recipe", "industry"),
+        ("port", "lane"),
+        ("crew_offer", "crew"),
+        ("passenger", "passengers"),
+        ("quest", "quests"),
+        ("npc", "cast"),
+        ("lore", "cast"),
+    ]
+    .into_iter()
+    .find_map(|(kind, folder)| kinds.contains(kind).then_some(folder));
+    match folder {
+        Some(folder) => {
+            let slug = id.rsplit('.').next().unwrap_or(id);
+            format!("{folder}/{slug}.json")
+        }
+        None => inferred,
+    }
+}
+
+/// One document of the catalog: a shipped one as this world has it, or a pack that only the live
+/// shelf holds, because somebody published it since the build.
+struct CatalogDoc {
+    id: String,
+    repo_path: String,
+    family: &'static str,
+    doc: Value,
+    shipped: bool,
+}
+
+fn catalog_docs(
+    atlas_state: Option<&mush_atlas::AtlasState>,
+    tacsim_store: Option<&TacsimStore>,
+) -> Vec<CatalogDoc> {
+    let mut docs: Vec<CatalogDoc> = shipped_docs()
+        .iter()
+        .map(|spec| CatalogDoc {
+            id: spec.id.to_owned(),
+            repo_path: spec.repo_path.to_owned(),
+            family: spec.family,
+            doc: shelf_or_shipped_value(atlas_state, tacsim_store, spec),
+            shipped: true,
+        })
+        .collect();
+    // The starter area ships with the atlas, outside the folders that the studio writes to.
+    let known: BTreeSet<String> = docs
+        .iter()
+        .map(|doc| doc.id.clone())
+        .chain(mush_atlas::starter::SOURCES.map(|(id, _)| id.to_owned()))
+        .collect();
+    for (id, pack) in atlas_state.into_iter().flat_map(|atlas| &atlas.shelf) {
+        if known.contains(id.as_str()) {
+            continue;
+        }
+        let Ok(doc) = serde_json::to_value(pack) else {
+            continue;
+        };
+        let repo_path = repo_path_of(id.as_str(), &doc);
+        let family = match repo_path.split('/').next() {
+            Some("units") => "unit",
+            Some("quests") => "quest",
+            Some("crew" | "passengers" | "cast") => "npc",
+            Some("atlas" | "lane") => "corridor",
+            _ => "component",
+        };
+        docs.push(CatalogDoc {
+            id: id.to_string(),
+            repo_path,
+            family,
+            doc,
+            shipped: shipped_text(id.as_str()).is_some(),
+        });
+    }
+    docs
+}
+
 /// Code-bound NPC bindings from `port/relationships.rs` and `lane/ceres_phobos.json`.
 fn code_bound_npcs() -> BTreeMap<(String, String), Vec<String>> {
     let mut bound: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
@@ -1065,27 +1173,14 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
 
     // 2. Stations, Relay Compounds & Surface Sites (rooms + authored details + live details)
     let mut stations = Vec::new();
-    for (pack_id, bytes) in STATION_SOURCES
-        .iter()
-        .chain(SITE_SOURCES.iter())
-        .chain(WIDE_SITE_SOURCES.iter())
-        .chain(crate::relay_content::RELAY_STATION_SOURCES.iter())
+    let docs = catalog_docs(atlas_state, tacsim_store);
+    for CatalogDoc {
+        id: pack_id, doc, ..
+    } in &docs
     {
         if !pack_id.starts_with("neighborhood.") {
             continue;
         }
-        let doc = if let Some(atlas) = atlas_state
-            && let Ok(cid) = CanonicalId::new(pack_id)
-            && let Some(pack) = atlas.shelf.get(&cid)
-            && let Ok(val) = serde_json::to_value(pack)
-        {
-            val
-        } else {
-            let Ok(val) = serde_json::from_str::<Value>(bytes) else {
-                continue;
-            };
-            val
-        };
         let version = doc
             .get("manifest")
             .and_then(|m| m.get("version"))
@@ -1271,9 +1366,8 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
     let mut pack_summaries = Vec::new();
 
     // First pass over all documents to count quests per NPC
-    let docs = shipped_docs();
     for spec in &docs {
-        let doc_val = shelf_or_shipped_value(atlas_state, tacsim_store, spec);
+        let doc_val = &spec.doc;
         if let Some(entries) = doc_val.get("entries").and_then(Value::as_object) {
             for entry in entries.values() {
                 if entry.get("kind").and_then(Value::as_str) == Some("quest")
@@ -1283,7 +1377,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                     let npc_pack = def
                         .get("npc_pack")
                         .and_then(Value::as_str)
-                        .unwrap_or(spec.id)
+                        .unwrap_or(&spec.id)
                         .to_string();
                     *quest_counts.entry((npc_pack, npc.to_string())).or_insert(0) += 1;
                 }
@@ -1292,7 +1386,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
     }
 
     for spec in &docs {
-        let doc_val = shelf_or_shipped_value(atlas_state, tacsim_store, spec);
+        let doc_val = &spec.doc;
         let version = doc_val
             .get("manifest")
             .and_then(|m| m.get("version"))
@@ -1325,20 +1419,25 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                     .flatten()
             })
             .unwrap_or(1);
-        let latch = CanonicalId::new(spec.id)
+        let latch = CanonicalId::new(spec.id.as_str())
             .ok()
             .and_then(|cid| content_state.and_then(|cs| cs.latches.applied(&cid)));
 
-        pack_summaries.push(json!({
+        let mut summary = json!({
             "id": spec.id,
             "repo_path": spec.repo_path,
             "family": spec.family,
             "kind": kind,
-            "version": version,
+            "version": repository_version(content_state, &spec.id).map_or(version, u64::from),
             "entry_count": entry_count,
             "latched_version": latch.map(mush_content::Applied::version),
             "retired": latch.is_some_and(mush_content::Applied::is_retired),
-        }));
+        });
+        if !spec.shipped {
+            // The version is then this world's, and says nothing of the repository.
+            summary["live_only"] = json!(true);
+        }
+        pack_summaries.push(summary);
 
         if spec.family == "look" {
             let doll = doc_val.get("doll");
@@ -1351,7 +1450,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
             looks.push(json!({
                 "id": spec.id,
                 "repo_path": spec.repo_path,
-                "label": doc_val.get("label").and_then(Value::as_str).unwrap_or(spec.id),
+                "label": doc_val.get("label").and_then(Value::as_str).unwrap_or(&spec.id),
                 "short": doc_val.get("short").and_then(Value::as_str).unwrap_or("??"),
                 "model": doc_val.get("model").and_then(Value::as_str),
                 "size_cm": doc_val.get("size_cm").cloned().unwrap_or_else(|| json!([0, 0])),
@@ -1409,7 +1508,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                     let room_pack = def
                         .get("room_pack")
                         .and_then(Value::as_str)
-                        .unwrap_or(spec.id);
+                        .unwrap_or(&spec.id);
                     let bindings = code_bounds
                         .get(&(spec.id.to_string(), entry_id.clone()))
                         .cloned()
@@ -1465,7 +1564,12 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                 }
                 Some("unit") => {
                     if let Some(def) = entry.get("def") {
-                        units.push(summarize_unit_entry(spec.id, spec.repo_path, entry_id, def));
+                        units.push(summarize_unit_entry(
+                            &spec.id,
+                            &spec.repo_path,
+                            entry_id,
+                            def,
+                        ));
                     }
                 }
                 _ => {}
@@ -2468,7 +2572,7 @@ fn read_document(ctx: &Ctx<'_>, id: &str) -> InvokeResult {
         let latch = content_state.and_then(|cs| cs.latches.applied(&cid));
         return InvokeResult::ContentStudio(ContentStudioResponse::Document {
             id: id.to_string(),
-            repo_path: infer_repo_path(id),
+            repo_path: repo_path_of(id, &content),
             latched_version: latch.map(mush_content::Applied::version),
             retired: latch.is_some_and(mush_content::Applied::is_retired),
             content,
@@ -2868,26 +2972,37 @@ fn validate_mind_envelope(id: &str, content: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn resolve_sibling_bytes(
-    tacsim_store: Option<&TacsimStore>,
-    sibling_path: &str,
-    is_rhai: bool,
-) -> Option<String> {
-    if let Some(store) = tacsim_store
-        && let Some(val) = store.studio_tables.get(sibling_path)
-    {
-        if is_rhai {
-            if let Some(src) = val.get("source").and_then(Value::as_str) {
-                return Some(src.to_owned());
-            }
-        } else if let Ok(pretty) = serde_json::to_string_pretty(val) {
-            return Some(pretty);
-        }
+/// The text a pull request writes for this document: the script itself, or its JSON, each ending in
+/// one newline. The digests that one file holds of another are over these bytes.
+fn committed_text(doc: &Value) -> Option<String> {
+    let mut text = match doc.get("source").and_then(Value::as_str) {
+        Some(source) => source.replace("\r\n", "\n"),
+        None => serde_json::to_string_pretty(doc).ok()?,
+    };
+    if !text.ends_with('\n') {
+        text.push('\n');
     }
-    shipped_docs()
+    Some(text)
+}
+
+/// The text of the file beside this one: the copy that Publish stored, or the shipped one.
+fn resolve_sibling_bytes(tacsim_store: Option<&TacsimStore>, sibling_path: &str) -> Option<String> {
+    let shipped = shipped_docs()
         .into_iter()
-        .find(|d| d.repo_path == sibling_path)
-        .map(|d| d.bytes.to_owned())
+        .find(|d| d.repo_path == sibling_path);
+    // A stored copy equal to the shipped file changes nothing in a pull request.
+    if let Some(stored) = tacsim_store.and_then(|store| store.studio_tables.get(sibling_path))
+        && shipped.as_ref().and_then(shipped_value).as_ref() != Some(stored)
+    {
+        return committed_text(stored);
+    }
+    shipped.map(|d| d.bytes.to_owned())
+}
+
+fn not_compared(id: &str, pin: &str, sibling_path: &str) -> String {
+    format!(
+        "{id}: `{pin}` was not compared, because the server has no `{sibling_path}`: publish that file first"
+    )
 }
 
 fn validate_doctrine_manifest(
@@ -2950,11 +3065,12 @@ fn validate_doctrine_manifest(
     let store = ctx.w.module_state::<TacsimStore>();
     if let Some(stem) = repo_path.strip_suffix(".manifest.json") {
         let rhai_path = format!("{stem}.rhai");
-        if let Some(rhai_bytes) = resolve_sibling_bytes(store, &rhai_path, true) {
+        if let Some(rhai_bytes) = resolve_sibling_bytes(store, &rhai_path) {
             let actual_sha = mush_roll::source_digest(&rhai_bytes).to_hex();
             if sha != actual_sha {
                 return Err(format!(
-                    "{id}: `source_sha256` ({sha}) does not match sibling `{rhai_path}` ({actual_sha})"
+                    "{id}: `source_sha256` ({sha}) does not match sibling `{rhai_path}` ({actual_sha}). \
+                     If the script is edited, publish it first"
                 ));
             }
             if let Some(expected_len) = obj.get("source_bytes").and_then(Value::as_u64)
@@ -2965,6 +3081,8 @@ fn validate_doctrine_manifest(
                     rhai_bytes.len()
                 ));
             }
+        } else {
+            return Err(not_compared(id, "source_sha256", &rhai_path));
         }
         let is_house_recipe = repo_path.starts_with("minds/house/");
         if is_house_recipe && obj.get("content_version").and_then(Value::as_u64) != Some(3) {
@@ -2983,13 +3101,16 @@ fn validate_doctrine_manifest(
                 ));
             }
             let env_path = format!("{stem}.envelope.json");
-            if let Some(env_bytes) = resolve_sibling_bytes(store, &env_path, false) {
+            if let Some(env_bytes) = resolve_sibling_bytes(store, &env_path) {
                 let actual_env_sha = mush_roll::source_digest(&env_bytes).to_hex();
                 if env_sha != actual_env_sha {
                     return Err(format!(
-                        "{id}: `envelope_sha256` ({env_sha}) does not match sibling `{env_path}` ({actual_env_sha})"
+                        "{id}: `envelope_sha256` ({env_sha}) does not match sibling `{env_path}` ({actual_env_sha}). \
+                         If the envelope is edited, publish it first"
                     ));
                 }
+            } else {
+                return Err(not_compared(id, "envelope_sha256", &env_path));
             }
         } else if is_house_recipe {
             return Err(format!(
@@ -3041,7 +3162,7 @@ fn try_validate_encounter_table(
                 ));
             }
             let rhai_path = format!("minds/{doctrine}.rhai");
-            if let Some(src) = resolve_sibling_bytes(store, &rhai_path, true) {
+            if let Some(src) = resolve_sibling_bytes(store, &rhai_path) {
                 let bytes: [u8; 32] = Sha256::digest(src.as_bytes()).into();
                 let actual: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
                 if sha != actual {
@@ -3120,8 +3241,54 @@ fn try_validate_encounter_table(
     None
 }
 
+/// Run one validator, and answer a panic inside it as a refusal. The release build traps arithmetic
+/// overflow and unwinds, so without this one odd number in a staff document stops the world.
+fn guarded<T>(
+    id: &str,
+    validator: impl FnOnce() -> Result<T, Vec<String>>,
+) -> Result<T, Vec<String>> {
+    // A validator only reads the world, so a caught panic leaves nothing half written.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(validator)).unwrap_or_else(|_| {
+        Err(vec![format!(
+            "{id}: the validator failed on a value in this document; look for a number far out of range"
+        )])
+    })
+}
+
+/// The venue words of the loaded ports (`ceres`), which a crew offer and a passenger name, and not
+/// the ports' entry ids (`ceres_port`). A world with no lane pack answers from the shipped one.
+fn port_venues(ctx: &Ctx<'_>) -> BTreeSet<String> {
+    let loaded: BTreeSet<String> = crate::port::market::ports(ctx.w)
+        .iter()
+        .map(|(_, def, _)| def.venue.to_string())
+        .collect();
+    if !loaded.is_empty() {
+        return loaded;
+    }
+    crate::pack::load_pack(LANE_JSON)
+        .map(|lane| {
+            lane.entries()
+                .values()
+                .filter_map(|entry| match entry {
+                    crate::pack::PackEntry::Port(def) => Some(def.venue.to_string()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Core validation + signing logic shared by `Check` and `Publish`.
 fn validate_and_sign(
+    ctx: &Ctx<'_>,
+    id: &str,
+    content: Value,
+    live_check: bool,
+) -> Result<CheckedDocument, Vec<String>> {
+    guarded(id, || validate_document(ctx, id, content, live_check))
+}
+
+fn validate_document(
     ctx: &Ctx<'_>,
     id: &str,
     mut content: Value,
@@ -3209,7 +3376,8 @@ fn validate_and_sign(
                         )]
                     })?
                     .to_owned();
-                let digest_bytes: [u8; 32] = Sha256::digest(source.as_bytes()).into();
+                let committed = committed_text(&json!({ "source": source })).unwrap_or_default();
+                let digest_bytes: [u8; 32] = Sha256::digest(committed.as_bytes()).into();
                 let sha256: String = digest_bytes.iter().map(|b| format!("{b:02x}")).collect();
                 crate::minds::standard_sandbox()
                     .compile(
@@ -3233,7 +3401,8 @@ fn validate_and_sign(
             }
             if repo_path.ends_with(".envelope.json") {
                 validate_mind_envelope(id, &content).map_err(|e| vec![e])?;
-                let digest_bytes: [u8; 32] = Sha256::digest(encoded.as_bytes()).into();
+                let committed = committed_text(&content).unwrap_or_default();
+                let digest_bytes: [u8; 32] = Sha256::digest(committed.as_bytes()).into();
                 let sha256: String = digest_bytes.iter().map(|b| format!("{b:02x}")).collect();
                 return Ok(CheckedDocument {
                     pack: None,
@@ -3316,6 +3485,7 @@ fn validate_and_sign(
     let pack = mush_content::load_pack(&signed_bytes).map_err(|e| vec![e.to_string()])?;
 
     let mut refusals = Vec::new();
+    let venues = port_venues(ctx);
 
     // Entry-level offline checks
     for (entry_id, entry) in pack.entries() {
@@ -3328,6 +3498,22 @@ fn validate_and_sign(
             "arena" => {
                 if let Err(err) = validate_arena_entry(entry_id.as_str(), entry.def()) {
                     refusals.push(err);
+                }
+            }
+            "crew_offer" | "passenger" => {
+                let def = entry.def();
+                let named = [
+                    def.get("terms").and_then(|terms| terms.get("port")),
+                    def.get("origin"),
+                    def.get("destination"),
+                ];
+                for venue in named.into_iter().flatten().filter_map(Value::as_str) {
+                    if !venues.contains(venue) {
+                        refusals.push(format!(
+                            "{entry_id}: no port has the venue `{venue}`; the venues are {}",
+                            venues.iter().cloned().collect::<Vec<_>>().join(", ")
+                        ));
+                    }
                 }
             }
             _ => {}
@@ -3352,13 +3538,15 @@ fn validate_and_sign(
                     {
                         refusals.push(err.to_string());
                     }
-                } else if pack.manifest().kind() == PackKind::RulesDefinition {
+                } else if pack.manifest().kind() == PackKind::RulesDefinition
+                    || rules_pack.holds_catalog_kinds()
+                {
                     let incoming = LoadedPack {
                         source: repo_path.clone(),
                         pack: rules_pack.clone(),
                     };
                     if let Some(store) = ctx.w.module_state::<TacsimStore>() {
-                        if let Err(err) = store.check_studio_rules_pack(&incoming) {
+                        if let Err(err) = store.check_studio_pack(&incoming) {
                             refusals.push(err.to_string());
                         }
                     } else {
@@ -3386,16 +3574,45 @@ fn validate_and_sign(
         }
     }
 
-    // Live world applier checks when requested and world has ContentState
+    // Live world checks when requested and world has ContentState: the validator that
+    // `@atlas/pack apply` runs first, then the appliers' own.
     if live_check
         && matches!(
             pack.manifest().kind(),
             PackKind::CampaignSeed | PackKind::Neighborhood | PackKind::Region | PackKind::Site
         )
-        && ctx.w.module_state::<mush_content::ContentState>().is_some()
-        && let Err(err) = mush_content::check_pack(ctx, &pack)
+        && let Some(content_state) = ctx.w.module_state::<mush_content::ContentState>()
     {
-        refusals.push(err.to_string());
+        let live = live_form(ctx, &pack).map_err(|err| vec![err.to_string()])?;
+        if let Some(atlas) = ctx.w.module_state::<mush_atlas::AtlasState>() {
+            let faults = |pack: &mush_content::Pack| -> Vec<String> {
+                let cx = mush_atlas::validate::ValidateContext::for_pack(
+                    ctx.w,
+                    atlas,
+                    content_state,
+                    pack,
+                );
+                mush_atlas::validate::validate(pack, &cx)
+                    .iter()
+                    .filter(|finding| finding.blocks())
+                    .map(mush_atlas::validate::Finding::line)
+                    .collect()
+            };
+            // The boot applies what ships without this validator, and three relay compounds have
+            // rooms that no public way reaches. Only a fault that this document adds is refused.
+            let held = atlas
+                .shelf
+                .get(pack.manifest().id())
+                .map_or_else(Vec::new, faults);
+            refusals.extend(
+                faults(&live)
+                    .into_iter()
+                    .filter(|line| !held.contains(line)),
+            );
+        }
+        if let Err(err) = mush_content::check_pack(ctx, &live) {
+            refusals.push(err.to_string());
+        }
     }
 
     if !refusals.is_empty() {
@@ -3412,7 +3629,8 @@ fn validate_and_sign(
 }
 
 /// Automatically ensure `manifest.requires` includes any `room_pack` or `npc_pack`
-/// referenced by `entries` (using the live latch version or shipped version).
+/// referenced by `entries`, and that no pin is older than what the repository holds. A newer pin is
+/// the author's own: it may name a pack that is staged and not published yet.
 fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
     let mut needed: BTreeSet<String> = BTreeSet::new();
     let self_id = content
@@ -3480,14 +3698,13 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
         }
     }
 
-    if needed.is_empty() {
-        return;
-    }
-
     let content_state = ctx.w.module_state::<mush_content::ContentState>();
     let Some(manifest) = content.get_mut("manifest").and_then(Value::as_object_mut) else {
         return;
     };
+    if needed.is_empty() && !manifest.contains_key("requires") {
+        return;
+    }
     let req_arr = manifest
         .entry("requires")
         .or_insert_with(|| Value::Array(Vec::new()));
@@ -3495,41 +3712,70 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
         return;
     };
 
-    for dep_id in needed {
-        let already = reqs
-            .iter()
-            .any(|r| r.get("id").and_then(Value::as_str) == Some(dep_id.as_str()));
-        if !already {
-            let version = resolve_pack_version(content_state, &dep_id);
-            reqs.push(json!({
-                "id": dep_id,
-                "version": version,
-            }));
+    for pin in reqs.iter_mut().filter_map(Value::as_object_mut) {
+        let (Some(id), Some(version)) = (
+            pin.get("id").and_then(Value::as_str),
+            pin.get("version").and_then(Value::as_u64),
+        ) else {
+            continue;
+        };
+        needed.remove(id);
+        let held = repository_version(content_state, id).unwrap_or(1);
+        if version < u64::from(held) {
+            pin.insert("version".to_owned(), json!(held));
         }
+    }
+
+    for dep_id in needed {
+        let version = repository_version(content_state, &dep_id).unwrap_or(1);
+        reqs.push(json!({
+            "id": dep_id,
+            "version": version,
+        }));
     }
 }
 
-fn resolve_pack_version(content_state: Option<&mush_content::ContentState>, pack_id: &str) -> u32 {
-    if let Some(cs) = content_state
-        && let Ok(cid) = CanonicalId::new(pack_id)
-        && let Some(latch) = cs.latches.applied(&cid)
-        && !latch.is_retired()
-    {
-        return latch.version();
-    }
-    for spec in shipped_docs() {
-        if spec.id == pack_id
-            && let Ok(val) = serde_json::from_str::<Value>(spec.bytes)
-            && let Some(v) = val
-                .get("manifest")
-                .and_then(|m| m.get("version"))
-                .and_then(Value::as_u64)
-                .and_then(|v| u32::try_from(v).ok())
-        {
-            return v;
-        }
-    }
-    1
+/// The version and the digest of a pack in the repository that this server was built from.
+fn shipped_text(pack_id: &str) -> Option<(u32, &'static str)> {
+    static SHIPPED: LazyLock<BTreeMap<String, (u32, String)>> = LazyLock::new(|| {
+        // The studio lists the arenas' grounds from the live shelf only.
+        let grounds = [
+            crate::definitions::content::PROVING_GROUND_ATLAS_JSON,
+            crate::definitions::content::WINTER_VALLEY_ATLAS_JSON,
+            crate::definitions::content::MARS_CANYON_ATLAS_JSON,
+        ];
+        shipped_docs()
+            .into_iter()
+            .map(|spec| spec.bytes)
+            .chain(grounds)
+            .filter_map(|bytes| {
+                let doc: Value = serde_json::from_str(bytes).ok()?;
+                let manifest = doc.get("manifest")?;
+                let id = manifest.get("id")?.as_str()?.to_owned();
+                let version = u32::try_from(manifest.get("version")?.as_u64()?).ok()?;
+                let digest = manifest.get("digest")?.as_str()?.to_owned();
+                Some((id, (version, digest)))
+            })
+            .collect()
+    });
+    let (version, digest) = SHIPPED.get(pack_id)?;
+    Some((*version, digest))
+}
+
+/// The version that the repository holds of a pack, or else the version of a pack that only this
+/// world has. A trial of a shipped pack does not count: its version is in no file.
+fn repository_version(
+    content_state: Option<&mush_content::ContentState>,
+    pack_id: &str,
+) -> Option<u32> {
+    let shipped = shipped_text(pack_id).map(|(version, _)| version);
+    shipped.or_else(|| {
+        content_state?
+            .latches
+            .applied(&CanonicalId::new(pack_id).ok()?)
+            .filter(|latch| !latch.is_retired())
+            .map(mush_content::Applied::version)
+    })
 }
 
 /// Every shipped pack that must change with `pack`'s new version: those that pin it at another
@@ -3628,8 +3874,10 @@ fn compute_cascade(pack: &mush_content::Pack) -> Vec<Value> {
 }
 
 fn check_document(ctx: &Ctx<'_>, id: &str, content: Value, live_check: bool) -> InvokeResult {
-    let repo_path = infer_repo_path(id);
-    match validate_and_sign(ctx, id, content, live_check) {
+    let repo_path = repo_path_of(id, &content);
+    let checked = validate_and_sign(ctx, id, content, live_check)
+        .and_then(|checked| above_the_trial(ctx, id, checked, live_check));
+    match checked {
         Ok(CheckedDocument {
             signed_doc,
             digest,
@@ -3654,298 +3902,291 @@ fn check_document(ctx: &Ctx<'_>, id: &str, content: Value, live_check: bool) -> 
     }
 }
 
+/// Changed text moves above a trial. The author would otherwise commit it under a version that is not
+/// newer than the world's, and the world would never take it. After a restart the studio opens the
+/// shipped text, so changed text may also be at a version below the trial's.
+fn above_the_trial(
+    ctx: &Ctx<'_>,
+    id: &str,
+    checked: CheckedDocument,
+    live_check: bool,
+) -> Result<CheckedDocument, Vec<String>> {
+    let Some(pack) = &checked.pack else {
+        return Ok(checked);
+    };
+    let manifest = pack.manifest();
+    let live = live_form(ctx, pack).map_err(|err| vec![err.to_string()])?;
+    let raised = live.manifest().version();
+    // The live form is one above what the world holds. Where that is what ships, there is no trial.
+    let stays = shipped_text(manifest.id().as_str()).is_some_and(|(version, digest)| {
+        raised <= version.saturating_add(1) || digest == manifest.digest().to_hex()
+    });
+    if raised == manifest.version() || stays {
+        return Ok(checked);
+    }
+    validate_and_sign(ctx, id, at_version(checked.signed_doc, raised), live_check)
+}
+
+fn at_version(mut doc: Value, version: u32) -> Value {
+    if let Some(manifest) = doc.get_mut("manifest").and_then(Value::as_object_mut) {
+        manifest.insert("version".to_owned(), json!(version));
+    }
+    doc
+}
+
+// The four outcomes of a publish (doc 53, Q-53-22). A summary opens with one of them.
+const APPLIED: &str = "Applied to the world";
+const LIVE_UNTIL_RESTART: &str = "Live until restart";
+const STORED_FOR_BUILD: &str = "Stored for the next build";
+const REFUSED: &str = "Refused: the game cannot load this document, and nothing was published.";
+
+fn published(
+    id: &str,
+    version: u32,
+    refusals: Vec<String>,
+    summary: String,
+    pack: Option<Value>,
+) -> InvokeResult {
+    InvokeResult::ContentStudio(ContentStudioResponse::Published {
+        id: id.to_string(),
+        version,
+        refusals,
+        summary,
+        pack,
+    })
+}
+
+fn publish_refused(id: &str, refusals: Vec<String>) -> InvokeResult {
+    published(id, 0, refusals, REFUSED.to_owned(), None)
+}
+
 fn publish_document(
     ctx: &mut Ctx<'_>,
     id: &str,
     content: Value,
     relocate_npcs: &[String],
 ) -> InvokeResult {
-    let CheckedDocument {
-        pack: maybe_pack,
-        signed_doc,
-        ..
-    } = match validate_and_sign(ctx, id, content, true) {
-        Ok(res) => res,
-        Err(refusals) => {
-            return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                id: id.to_string(),
-                version: 0,
-                refusals,
-                summary: "Validation failed; nothing was published.".to_string(),
-                pack: None,
-            });
-        }
+    let checked = match validate_and_sign(ctx, id, content, true) {
+        Ok(checked) => checked,
+        Err(refusals) => return publish_refused(id, refusals),
     };
-
-    let Some(pack) = maybe_pack else {
-        let ver = signed_doc
-            .get("version")
-            .and_then(Value::as_u64)
-            .and_then(|v| u32::try_from(v).ok())
-            .unwrap_or(1);
-        let repo_path = infer_repo_path(id);
-        let encoded = serde_json::to_string_pretty(&signed_doc).unwrap_or_default();
-        let mut hot_reloaded_goods = false;
-        if let Some(store) = ctx.state_mut::<TacsimStore>() {
-            // P2-TSW-44: check studio_tables capacity BEFORE mutating store.goods or studio_tables.
-            if !store.can_insert_studio_table(&repo_path) {
-                return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                    id: id.to_string(),
-                    version: 0,
-                    refusals: vec![format!(
-                        "studio table shelf is full ({} tables); reuse an existing table path",
-                        crate::store::MAX_STUDIO_TABLES
-                    )],
-                    summary: "Publish refused; studio table shelf is full.".to_string(),
-                    pack: None,
-                });
-            }
-            if repo_path == "market/goods.json" {
-                let table = match GoodsTable::load("goods.json", &encoded) {
-                    Ok(t) => t,
-                    Err(err) => {
-                        return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                            id: id.to_string(),
-                            version: 0,
-                            refusals: vec![err.to_string()],
-                            summary: "GoodsTable hot-reload refused; nothing was published."
-                                .to_string(),
-                            pack: None,
-                        });
-                    }
-                };
-                if let Err(err) = store.swap_goods_table(table) {
-                    return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                        id: id.to_string(),
-                        version: 0,
-                        refusals: vec![err],
-                        summary: "GoodsTable hot-reload refused; nothing was published."
-                            .to_string(),
-                        pack: None,
-                    });
-                }
-                hot_reloaded_goods = true;
-            }
-            if let Err(err) = store.insert_studio_table(repo_path.clone(), signed_doc.clone()) {
-                return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                    id: id.to_string(),
-                    version: 0,
-                    refusals: vec![err],
-                    summary: "Publish refused; nothing was published.".to_string(),
-                    pack: None,
-                });
-            }
-        }
-        let summary = if hot_reloaded_goods {
-            format!(
-                "Hot-reloaded GoodsTable on running world and staged `{repo_path}`; download and commit to persist across restarts."
-            )
-        } else {
-            format!(
-                "Hot-reloaded standalone table `{repo_path}` in Content Studio; download and commit to persist across restarts."
-            )
-        };
-        return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-            id: id.to_string(),
-            version: ver,
-            refusals: Vec::new(),
-            summary,
-            pack: Some(signed_doc),
-        });
+    let Some(pack) = &checked.pack else {
+        return publish_table(ctx, id, checked.signed_doc);
     };
+    if pack.manifest().kind() == PackKind::RulesDefinition {
+        return publish_rules_pack(ctx, checked);
+    }
+    let live = match live_form(ctx, pack) {
+        Ok(live) => live,
+        Err(err) => return publish_refused(id, vec![err.to_string()]),
+    };
+    let version = live.manifest().version();
+    if version == pack.manifest().version() {
+        return publish_world_pack(ctx, checked, &live, "", relocate_npcs);
+    }
+    match validate_and_sign(ctx, id, at_version(checked.signed_doc, version), true) {
+        Ok(checked) => publish_world_pack(
+            ctx,
+            checked,
+            &live,
+            " The version was raised, so check the document again before you commit it.",
+            relocate_npcs,
+        ),
+        Err(refusals) => publish_refused(id, refusals),
+    }
+}
 
-    let version = pack.manifest().version();
-    match pack.manifest().kind() {
-        PackKind::CampaignSeed | PackKind::Neighborhood | PackKind::Region | PackKind::Site => {
-            let signed_bytes = serde_json::to_string(&signed_doc).unwrap_or_default();
-            let has_owned_kind = pack
-                .entries()
-                .values()
-                .any(|e| crate::pack::OWNED_KINDS.contains(&e.kind().as_str()));
-            let rules_pack = if has_owned_kind {
-                match crate::pack::load_pack(&signed_bytes) {
-                    Ok(rp) => Some(rp),
-                    Err(err) => {
-                        return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                            id: pack.manifest().id().to_string(),
-                            version,
-                            refusals: vec![err.to_string()],
-                            summary: format!("TacSim pack validation refused: {err}"),
-                            pack: None,
-                        });
-                    }
-                }
-            } else {
-                None
-            };
-            // P2-TSW-44: apply first and mutate AtlasState / TacsimStore ONLY after `apply_pack`
-            // succeeds with no anomaly.
-            match mush_content::apply_pack(ctx, &pack) {
-                Ok((applied, report)) => {
-                    if let Some(anomaly) = report.anomaly {
-                        return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                            id: pack.manifest().id().to_string(),
-                            version,
-                            refusals: vec![anomaly.clone()],
-                            summary: format!("Apply stopped with anomaly: {anomaly}"),
-                            pack: Some(signed_doc),
-                        });
-                    }
-                    if ctx.w.module_state::<mush_atlas::AtlasState>().is_some()
-                        && let Err(err) = mush_atlas::stage_pack(ctx, pack.clone())
-                    {
-                        return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                            id: pack.manifest().id().to_string(),
-                            version,
-                            refusals: vec![err.clone()],
-                            summary: format!("Atlas staging failed: {err}"),
-                            pack: None,
-                        });
-                    }
-                    if let Some(rules_pack) = rules_pack
-                        && let Some(store) = ctx.state_mut::<TacsimStore>()
-                    {
-                        store.loaded.insert(
-                            (
-                                rules_pack.manifest().id().clone(),
-                                rules_pack.manifest().version(),
-                            ),
-                            LoadedPack {
-                                source: format!("<studio {}>", infer_repo_path(id)),
-                                pack: rules_pack,
-                            },
-                        );
-                        store.reindex();
-                    }
-                    let relocated = relocate_live_npcs(ctx, &pack, &applied, relocate_npcs);
-                    let summary = format!(
-                        "Applied {}@{}: {} created, {} updated, {} retired, {} unchanged{}.",
-                        pack.manifest().id(),
-                        applied.version(),
-                        report.created,
-                        report.updated,
-                        report.retired,
-                        report.unchanged,
-                        if relocated > 0 {
-                            format!(", {relocated} relocated")
-                        } else {
-                            String::new()
-                        }
-                    );
-                    InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                        id: pack.manifest().id().to_string(),
-                        version: applied.version(),
-                        refusals: Vec::new(),
-                        summary,
-                        pack: Some(signed_doc),
-                    })
-                }
-                Err(err) => InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                    id: pack.manifest().id().to_string(),
-                    version,
-                    refusals: vec![err.to_string()],
-                    summary: format!("Live apply refused: {err}"),
-                    pack: None,
-                }),
+/// `pack` as this world can apply it. Its pins name the versions that are live, because somebody may
+/// be trying a required pack out. Its own version is one more than the live one when the world holds
+/// another text at that version or a newer one, so that one version never names two texts. Only the
+/// apply uses this form: a pull request must pin what the repository holds.
+fn live_form(
+    ctx: &Ctx<'_>,
+    pack: &mush_content::Pack,
+) -> Result<mush_content::Pack, mush_content::PackError> {
+    let Some(content) = ctx.w.module_state::<mush_content::ContentState>() else {
+        return Ok(pack.clone());
+    };
+    let (id, version) = (pack.manifest().id(), pack.manifest().version());
+    let live = pack.raised(version, |pin| {
+        content.latches.newer_than(&pin.id, pin.version)
+    })?;
+    match content.latches.applied(id) {
+        Some(latch)
+            if !latch.is_retired()
+                && latch.version() >= version
+                && (latch.version(), latch.digest()) != (version, live.manifest().digest()) =>
+        {
+            live.raised(latch.version().saturating_add(1), |_| None)
+        }
+        _ => Ok(live),
+    }
+}
+
+/// Keep a standalone table. The running game reads one of them again, the goods table; it holds the
+/// others as they were compiled in.
+fn publish_table(ctx: &mut Ctx<'_>, id: &str, doc: Value) -> InvokeResult {
+    let version = doc
+        .get("version")
+        .and_then(Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(1);
+    let repo_path = infer_repo_path(id);
+    let is_goods = repo_path == "market/goods.json";
+    if let Some(store) = ctx.state_mut::<TacsimStore>() {
+        // P2-TSW-44: check studio_tables capacity BEFORE mutating store.goods or studio_tables.
+        if !store.can_insert_studio_table(&repo_path) {
+            return publish_refused(
+                id,
+                vec![format!(
+                    "studio table shelf is full ({} tables); reuse an existing table path",
+                    crate::store::MAX_STUDIO_TABLES
+                )],
+            );
+        }
+        if is_goods {
+            let encoded = serde_json::to_string_pretty(&doc).unwrap_or_default();
+            let swapped = GoodsTable::load("goods.json", &encoded)
+                .map_err(|err| err.to_string())
+                .and_then(|table| store.swap_goods_table(table));
+            if let Err(err) = swapped {
+                return publish_refused(id, vec![err]);
             }
         }
-        PackKind::RulesDefinition => {
-            let signed_bytes = serde_json::to_string(&signed_doc).unwrap_or_default();
-            let rules_pack = match crate::pack::load_pack(&signed_bytes) {
-                Ok(rp) => rp,
-                Err(err) => {
-                    return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                        id: pack.manifest().id().to_string(),
-                        version,
-                        refusals: vec![err.to_string()],
-                        summary: format!("Rules definition pack validation refused: {err}"),
-                        pack: None,
-                    });
-                }
-            };
-            let repo_path = infer_repo_path(id);
-            let target_id = rules_pack.manifest().id().clone();
-            // P2-TSW-44: validate and commit TacsimStore BEFORE touching AtlasState, merging all
-            // active operator/studio packs + cored-hull definitions and failing closed on errors.
-            if target_id.as_str() == crate::hardware::PACK {
-                if let Err(err) = crate::hardware::PublishedHardware::from_source(&signed_bytes) {
-                    return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                        id: target_id.to_string(),
-                        version,
-                        refusals: vec![err.to_string()],
-                        summary: format!("Governed hardware pack refused: {err}"),
-                        pack: None,
-                    });
-                }
-                if let Some(store) = ctx.state_mut::<TacsimStore>() {
-                    store.loaded.insert(
-                        (target_id.clone(), rules_pack.manifest().version()),
-                        LoadedPack {
-                            source: format!("<studio {repo_path}>"),
-                            pack: rules_pack,
-                        },
-                    );
-                    store.reindex();
-                }
-            } else if target_id.as_str() == crate::sky::OUTER_BODIES_PACK {
-                if let Err(err) = crate::sky::outer_catalog_from_pack(&rules_pack) {
-                    return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                        id: target_id.to_string(),
-                        version,
-                        refusals: vec![err.clone()],
-                        summary: format!("Outer bodies pack refused: {err}"),
-                        pack: None,
-                    });
-                }
-                if let Some(store) = ctx.state_mut::<TacsimStore>() {
-                    store.loaded.insert(
-                        (target_id.clone(), rules_pack.manifest().version()),
-                        LoadedPack {
-                            source: format!("<studio {repo_path}>"),
-                            pack: rules_pack,
-                        },
-                    );
-                    store.reindex();
-                }
-            } else if let Some(store) = ctx.state_mut::<TacsimStore>() {
-                let incoming = LoadedPack {
-                    source: format!("<studio {repo_path}>"),
-                    pack: rules_pack,
-                };
-                if let Err(err) = store.stage_studio_rules_pack(incoming) {
-                    return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                        id: target_id.to_string(),
-                        version,
-                        refusals: vec![err.to_string()],
-                        summary: format!("Catalog hot-reload refused: {err}"),
-                        pack: None,
-                    });
-                }
-            }
-            if ctx.w.module_state::<mush_atlas::AtlasState>().is_some()
-                && let Err(err) = mush_atlas::stage_pack(ctx, pack.clone())
-            {
-                return InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                    id: pack.manifest().id().to_string(),
-                    version,
-                    refusals: vec![err.clone()],
-                    summary: format!("Atlas staging failed: {err}"),
-                    pack: None,
-                });
-            }
-            InvokeResult::ContentStudio(ContentStudioResponse::Published {
-                id: pack.manifest().id().to_string(),
-                version,
-                refusals: Vec::new(),
-                summary: format!(
-                    "Registered and hot-reloaded {}@{}; persisted unit schemas bind after restart.",
-                    pack.manifest().id(),
-                    version
-                ),
-                pack: Some(signed_doc),
-            })
+        if let Err(err) = store.insert_studio_table(repo_path.clone(), doc.clone()) {
+            return publish_refused(id, vec![err]);
         }
     }
+    let summary = if is_goods {
+        format!(
+            "{LIVE_UNTIL_RESTART}: the running game reads this goods table now. Hold and locker \
+             limits and the market's list of goods still follow the build. Commit `{repo_path}` to \
+             keep it."
+        )
+    } else {
+        format!(
+            "{STORED_FOR_BUILD}: the running game does not read `{repo_path}` again, so nothing in \
+             it has changed. Commit the file; the studio's copy is lost at a restart."
+        )
+    };
+    published(id, version, Vec::new(), summary, Some(doc))
+}
+
+/// Keep a rules pack for the next build. Its definitions are frozen into the registry at boot:
+/// swapped into a running game, a changed unit could no longer be fielded, and a changed hardware
+/// price would leave the refit counter without its recipe.
+fn publish_rules_pack(ctx: &mut Ctx<'_>, checked: CheckedDocument) -> InvokeResult {
+    let CheckedDocument {
+        pack: Some(pack),
+        signed_doc,
+        ..
+    } = checked
+    else {
+        return error("invalid", "A rules pack was expected.");
+    };
+    let id = pack.manifest().id().clone();
+    let version = pack.manifest().version();
+    let signed_bytes = serde_json::to_string(&signed_doc).unwrap_or_default();
+    let rules_pack = match crate::pack::load_pack(&signed_bytes) {
+        Ok(rules_pack) => rules_pack,
+        Err(err) => return publish_refused(id.as_str(), vec![err.to_string()]),
+    };
+    if ctx.w.module_state::<mush_atlas::AtlasState>().is_some()
+        && let Err(err) = mush_atlas::stage_pack(ctx, pack)
+    {
+        return publish_refused(id.as_str(), vec![err]);
+    }
+    if let Some(store) = ctx.state_mut::<TacsimStore>() {
+        store.studio_rules.insert(
+            id.clone(),
+            LoadedPack {
+                source: format!("<studio {id}>"),
+                pack: rules_pack,
+            },
+        );
+    }
+    let summary = format!(
+        "{STORED_FOR_BUILD}: {id}@{version}. The running game keeps the definitions that it booted \
+         with. Commit the file; the studio's copy is lost at a restart."
+    );
+    published(id.as_str(), version, Vec::new(), summary, Some(signed_doc))
+}
+
+fn publish_world_pack(
+    ctx: &mut Ctx<'_>,
+    checked: CheckedDocument,
+    live: &mush_content::Pack,
+    note: &str,
+    relocate_npcs: &[String],
+) -> InvokeResult {
+    let CheckedDocument {
+        pack: Some(pack),
+        signed_doc,
+        ..
+    } = checked
+    else {
+        return error("invalid", "A world pack was expected.");
+    };
+    let id = pack.manifest().id().clone();
+    let version = pack.manifest().version();
+    let has_owned_kind = pack
+        .entries()
+        .values()
+        .any(|e| crate::pack::OWNED_KINDS.contains(&e.kind().as_str()));
+    let rules_pack = if has_owned_kind {
+        let signed_bytes = serde_json::to_string(&signed_doc).unwrap_or_default();
+        match crate::pack::load_pack(&signed_bytes) {
+            Ok(rules_pack) => Some(rules_pack),
+            Err(err) => return publish_refused(id.as_str(), vec![err.to_string()]),
+        }
+    } else {
+        None
+    };
+    // P2-TSW-44: apply first and mutate AtlasState / TacsimStore ONLY after `apply_pack`
+    // succeeds with no anomaly.
+    let (applied, report) = match mush_content::apply_pack(ctx, live) {
+        Ok(done) => done,
+        Err(err) => return publish_refused(id.as_str(), vec![err.to_string()]),
+    };
+    // From here the world has changed, so a fault is not one of the four outcomes: it says so.
+    let part_way = |err: String, doc: Option<Value>| {
+        let summary = format!("Stopped part way, and the world is changed in part: {err}");
+        published(id.as_str(), version, vec![err], summary, doc)
+    };
+    if let Some(anomaly) = report.anomaly {
+        return part_way(anomaly, Some(signed_doc));
+    }
+    if ctx.w.module_state::<mush_atlas::AtlasState>().is_some()
+        && let Err(err) = mush_atlas::stage_pack(ctx, pack.clone())
+    {
+        return part_way(err, Some(signed_doc));
+    }
+    if let Some(rules_pack) = rules_pack
+        && let Some(store) = ctx.state_mut::<TacsimStore>()
+        && let Err(err) = store.install_studio_pack(LoadedPack {
+            source: format!("<studio {id}>"),
+            pack: rules_pack,
+        })
+    {
+        return part_way(err.to_string(), Some(signed_doc));
+    }
+    let relocated = relocate_live_npcs(ctx, &pack, &applied, relocate_npcs);
+    let mut summary = format!(
+        "{APPLIED}: {id}@{version}, {} created, {} updated, {} retired, {} unchanged",
+        report.created, report.updated, report.retired, report.unchanged,
+    );
+    if relocated > 0 {
+        summary.push_str(&format!(", {relocated} relocated"));
+    }
+    summary.push('.');
+    summary.push_str(note);
+    if has_owned_kind {
+        summary.push_str(
+            " After a restart the game reads these definitions from its own build, so commit this \
+             version before the next one.",
+        );
+    }
+    published(id.as_str(), version, Vec::new(), summary, Some(signed_doc))
 }
 
 /// Move requested live NPC objects (`npc.<slug>`) to their newly authored `room`
@@ -4074,20 +4315,25 @@ pub fn prepare_assist_snapshot(
 const CONTENT_ASSIST_TOOL_NAME: &str = "emit_content_patch";
 const CONTENT_ASSIST_MAX_TOKENS: u32 = 2048;
 
+/// The venue words of the catalog's ports, which `terms.port` names.
+fn catalog_venues(catalog: &Value) -> Vec<&str> {
+    catalog
+        .get("ports")
+        .and_then(Value::as_array)
+        .map(|ports| {
+            ports
+                .iter()
+                .filter_map(|port| port.get("venue").and_then(Value::as_str))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Build the [`mush_llm::StructuredSpec`] for a Content Studio co-authoring call
 /// (`LlmFeature::ContentAssist`, D-34-8, cut CS.5a).
 #[must_use]
 pub fn build_content_assist_spec(snap: &ContentAssistSnapshot) -> mush_llm::StructuredSpec {
-    let ports: Vec<&str> = snap
-        .catalog
-        .get("ports")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|p| p.get("id").and_then(Value::as_str))
-                .collect()
-        })
-        .unwrap_or_default();
+    let ports = catalog_venues(&snap.catalog);
     let mut station_rooms = Vec::new();
     if let Some(stations) = snap.catalog.get("stations").and_then(Value::as_array) {
         for st in stations {
@@ -4124,7 +4370,7 @@ pub fn build_content_assist_spec(snap: &ContentAssistSnapshot) -> mush_llm::Stru
          Emit a JSON patch object via the `{CONTENT_ASSIST_TOOL_NAME}` tool matching the requested \
          `family` (`{family}`) and `scope` (`{scope}`).\n\
          Never invent station packs, rooms, ports, interfaces, or command_refs outside this catalog:\n\
-         Valid ports: {ports}\n\
+         Valid values of `terms.port`: {ports}\n\
          Valid stations and rooms:\n{stations}\n\
          Valid interfaces: {interfaces}\n\
          Valid command_refs: {command_refs}\n\
@@ -4284,15 +4530,7 @@ pub fn validate_and_clamp_assist_patch(
         .and_then(Value::as_array)
         .map(|arr| arr.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    let valid_ports: BTreeSet<&str> = catalog
-        .get("ports")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|p| p.get("id").and_then(Value::as_str))
-                .collect()
-        })
-        .unwrap_or_default();
+    let valid_ports = catalog_venues(catalog);
     let mut station_rooms: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     if let Some(stations) = catalog.get("stations").and_then(Value::as_array) {
         for st in stations {
@@ -4338,10 +4576,11 @@ pub fn validate_and_clamp_assist_patch(
         if let Some(terms) = obj.get_mut("terms").and_then(Value::as_object_mut) {
             if let Some(port) = terms.get("port").and_then(Value::as_str)
                 && !valid_ports.is_empty()
-                && !valid_ports.contains(port)
+                && !valid_ports.contains(&port)
             {
                 return Err(format!(
-                    "unknown `terms.port` `{port}`; must be one of the catalog ports"
+                    "unknown `terms.port` `{port}`; must be one of {}",
+                    valid_ports.join(", ")
                 ));
             }
             if let Some(duties_val) = terms.get_mut("duties")
@@ -4642,38 +4881,38 @@ fn bounded_replace(text: &str, from: &str, to: &str, max_bytes: usize) -> String
 }
 
 fn synthesize_npc_patch(scope: &str, brief: &str, lower: &str, context: &Value) -> Value {
-    let (port_id, room_pack, default_room, station_label) =
+    let (venue, room_pack, default_room, station_label) =
         if lower.contains("stickney") || lower.contains("phobos") {
             (
-                "stickney_port",
+                "stickney",
                 "neighborhood.stickney_yards",
                 "room.p10_shift_board",
                 "Stickney Yards",
             )
         } else if lower.contains("aitken") || lower.contains("luna") {
             (
-                "luna_port",
+                "luna",
                 "neighborhood.aitken_highport",
                 "room.l08_receiving",
                 "Aitken Highport",
             )
         } else if lower.contains("voltaire") || lower.contains("deimos") {
             (
-                "deimos_port",
+                "deimos",
                 "neighborhood.voltaire_anchorage",
                 "room.d07_receiving",
                 "Voltaire Anchorage",
             )
         } else if lower.contains("ligeia") || lower.contains("titan") {
             (
-                "titan_port",
+                "titan",
                 "neighborhood.ligeia_terminal",
                 "room.t03_arrivals",
                 "Ligeia Terminal",
             )
         } else {
             (
-                "ceres_port",
+                "ceres",
                 "neighborhood.ceres_freeport",
                 "room.c10_slack_line",
                 "Ceres Freeport",
@@ -4790,7 +5029,7 @@ fn synthesize_npc_patch(scope: &str, brief: &str, lower: &str, context: &Value) 
             },
             "terms": {
                 "schema": 1,
-                "port": port_id,
+                "port": venue,
                 "mission_scope": "subordinate_operator",
                 "duties": duties,
             }
@@ -4825,6 +5064,41 @@ fn synthesize_quest_patch(scope: &str, brief: &str, _lower: &str, _context: &Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 53a, B-024: a panic in a validator must not reach the world task.
+    #[test]
+    fn a_panic_in_a_validator_is_a_refusal() -> Result<(), Box<dyn std::error::Error>> {
+        let cell = std::hint::black_box(i64::MAX);
+        let answer = guarded("field/raiders.json", || {
+            Ok(cell.checked_add(1).expect("the sum fits"))
+        });
+        check!(answer.is_err_and(|refusals| {
+            refusals.len() == 1 && refusals[0].starts_with("field/raiders.json: ")
+        }));
+
+        with_staff_studio_ctx(|ctx| {
+            let mut raiders: Value =
+                serde_json::from_str(include_str!("../content/field/raiders.json"))?;
+            let carrier = raiders
+                .pointer_mut("/raiders/0/carrier")
+                .and_then(Value::as_object_mut)
+                .ok_or("a raider's carrier")?;
+            carrier.insert("cell".to_owned(), json!([i64::MAX, 0]));
+            carrier.insert("ramp".to_owned(), json!([i64::MIN, 0]));
+            let request = InvokeRequest::ContentStudio(ContentStudioRequest::Check {
+                id: "field/raiders.json".to_owned(),
+                content: raiders,
+                live_check: true,
+            });
+            let InvokeResult::ContentStudio(ContentStudioResponse::Checked { refusals, .. }) =
+                dispatch(ctx, &request)
+            else {
+                return Err("expected Checked".into());
+            };
+            check_eq!(refusals.len(), 1);
+            Ok(())
+        })
+    }
 
     #[test]
     fn shipped_documents_parse_and_roundtrip_through_studio_check()
@@ -4924,7 +5198,7 @@ mod tests {
                 .get("terms")
                 .and_then(|t| t.get("port"))
                 .and_then(Value::as_str),
-            Some("ceres_port")
+            Some("ceres")
         );
         Ok(())
     }
@@ -4965,7 +5239,7 @@ mod tests {
                     },
                     "terms": {
                         "schema": 1,
-                        "port": "ceres_port",
+                        "port": "ceres",
                         "mission_scope": "subordinate_operator",
                         "duties": ["recovery"]
                     }
@@ -4999,7 +5273,7 @@ mod tests {
                     },
                     "terms": {
                         "schema": 1,
-                        "port": "ceres_port",
+                        "port": "ceres",
                         "mission_scope": "subordinate_operator",
                         "duties": ["recovery", "bogus_duty"]
                     }
@@ -5118,7 +5392,7 @@ mod tests {
     }
 
     #[test]
-    fn publish_hot_reloads_standalone_tables_and_rules_definitions_cs5e()
+    fn publish_says_what_the_running_game_does_with_a_table_and_a_rules_pack()
     -> Result<(), Box<dyn std::error::Error>> {
         with_staff_studio_ctx(|ctx| {
             // 1. Read `market/goods.json`, update `metals` reference_major to 1950, and Publish
@@ -5148,7 +5422,7 @@ mod tests {
                 return Err("expected Published for market/goods.json".into());
             };
             check!(refusals.is_empty(), "goods publish refusals: {refusals:?}");
-            check!(summary.contains("Hot-reloaded GoodsTable"));
+            check!(summary.starts_with(LIVE_UNTIL_RESTART), "{summary}");
 
             // Verify live `TacsimStore::goods` and `build_catalog_from_world` immediately reflect 1950
             let metals_ref = ctx
@@ -5171,7 +5445,7 @@ mod tests {
                 .and_then(Value::as_u64);
             check_eq!(cat_metals_ref, Some(1950));
 
-            // 2. Read `tacsim.pack.he_105`, update `count_per_load` to 24, and Publish
+            // 2. Read `tacsim.pack.he_105`, update `count_per_load` to 25, and Publish
             let InvokeResult::ContentStudio(ContentStudioResponse::Document {
                 content: mut ammo_doc,
                 ..
@@ -5185,11 +5459,12 @@ mod tests {
                 .and_then(|e| e.get_mut("def"))
                 .and_then(Value::as_object_mut)
             {
-                def.insert("count_per_load".to_string(), json!(24));
+                def.insert("count_per_load".to_string(), json!(25));
             }
             let pub_ammo = publish_document(ctx, "tacsim.pack.he_105", ammo_doc, &[]);
             let InvokeResult::ContentStudio(ContentStudioResponse::Published {
                 refusals: ammo_refusals,
+                summary: ammo_summary,
                 ..
             }) = pub_ammo
             else {
@@ -5199,17 +5474,109 @@ mod tests {
                 ammo_refusals.is_empty(),
                 "ammo publish refusals: {ammo_refusals:?}"
             );
-            let count_per_load = ctx
-                .w
-                .module_state::<TacsimStore>()
-                .and_then(|s| {
-                    CanonicalId::new("tacsim.ammunition.he_105")
-                        .ok()
-                        .and_then(|cid| s.definitions.ammunition.get(&cid))
-                })
-                .map(|a| a.count_per_load);
-            check_eq!(count_per_load, Some(24));
+            // The registry of definitions froze at boot, so the running game keeps its own table.
+            check!(ammo_summary.starts_with(STORED_FOR_BUILD), "{ammo_summary}");
+            let round = CanonicalId::new("tacsim.ammunition.he_105")?;
+            let pack = CanonicalId::new("tacsim.pack.he_105")?;
+            let store = ctx.w.module_state::<TacsimStore>().ok_or("the store")?;
+            check!(
+                store
+                    .definitions
+                    .ammunition
+                    .get(&round)
+                    .is_some_and(|a| a.count_per_load != 25)
+            );
+            check!(store.studio_rules.contains_key(&pack));
 
+            Ok(())
+        })
+    }
+
+    /// 53a, B-217: a manifest holds the digest of the file that a pull request writes for its envelope,
+    /// which is sorted JSON and one newline.
+    #[test]
+    fn an_edited_mind_envelope_and_its_manifest_both_pass_check()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let read = |ctx: &mut Ctx<'_>, id: &str| match read_document(ctx, id) {
+                InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                    content, ..
+                }) => Ok(content),
+                other => Err(format!("{id}: {other:?}")),
+            };
+            let envelope_id = "minds/house/safe_conduct.envelope.json";
+            let manifest_id = "minds/house/safe_conduct.manifest.json";
+            let mut envelope = read(ctx, envelope_id)?;
+            let mut manifest = read(ctx, manifest_id)?;
+            let refusals_of = |ctx: &mut Ctx<'_>, id: &str, doc: &Value| {
+                validate_and_sign(ctx, id, doc.clone(), true).err()
+            };
+
+            // A publish that changes nothing leaves the shipped manifest right.
+            publish_document(ctx, envelope_id, envelope.clone(), &[]);
+            check_eq!(refusals_of(ctx, manifest_id, &manifest), None);
+
+            envelope["schema"]["sections"][0]["label"] = json!("Conduct");
+            publish_document(ctx, envelope_id, envelope.clone(), &[]);
+            let stale = refusals_of(ctx, manifest_id, &manifest).ok_or("a stale digest passed")?;
+            check!(
+                stale.iter().any(|line| line.contains("envelope_sha256")),
+                "{stale:?}"
+            );
+            let file = format!("{}\n", serde_json::to_string_pretty(&envelope)?);
+            let digest: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(file.as_bytes()).into();
+            let digest: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+            manifest["envelope_sha256"] = json!(digest);
+            check_eq!(refusals_of(ctx, manifest_id, &manifest), None);
+            Ok(())
+        })
+    }
+
+    /// A digest that nothing was compared with is not a good one, so Check says which file it needs.
+    #[test]
+    fn a_manifest_waits_for_the_files_that_it_pins() -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let read = |ctx: &mut Ctx<'_>, id: &str| match read_document(ctx, id) {
+                InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                    content, ..
+                }) => Ok(content),
+                other => Err(format!("{id}: {other:?}")),
+            };
+            let shipped = "minds/house/safe_conduct";
+            let new = "minds/house/new_conduct";
+            let manifest = read(ctx, &format!("{shipped}.manifest.json"))?;
+            for file in ["rhai", "envelope.json"] {
+                let refusals =
+                    validate_and_sign(ctx, &format!("{new}.manifest.json"), manifest.clone(), true)
+                        .err()
+                        .ok_or("a digest that was not compared passed")?;
+                check!(
+                    refusals
+                        .iter()
+                        .any(|line| line.contains(&format!("the server has no `{new}.{file}`"))),
+                    "{refusals:?}"
+                );
+                let doc = if file == "rhai" {
+                    // An editor on Windows may send its own line ends, which no file here has.
+                    let doc = read(ctx, &format!("{shipped}.rhai"))?;
+                    let source = doc["source"].as_str().ok_or("a source")?;
+                    json!({ "source": source.trim_end().replace('\n', "\r\n") })
+                } else {
+                    read(ctx, &format!("{shipped}.envelope.json"))?
+                };
+                publish_document(ctx, &format!("{new}.{file}"), doc, &[]);
+            }
+            // The shipped envelope is not in the order that a pull request writes, so its digest is
+            // of another text; the script's own digest was compared and is right.
+            let refusals =
+                validate_and_sign(ctx, &format!("{new}.manifest.json"), manifest, true).err();
+            check!(
+                refusals.as_deref().is_none_or(|lines| lines
+                    .iter()
+                    .all(|line| line.contains("does not match sibling")
+                        && line.contains("envelope_sha256"))),
+                "{refusals:?}"
+            );
             Ok(())
         })
     }
@@ -5480,14 +5847,16 @@ mod tests {
                 .ok_or("missing TacsimStore")?;
             check_eq!(store.fitted_definitions().specs.len(), fitted_before);
             let missile_id = CanonicalId::new("tacsim.ammunition.missile_round")?;
-            check_eq!(
+            check!(
                 store
                     .definitions()
                     .ammunition
                     .get(&missile_id)
-                    .map(|a| a.count_per_load),
-                Some(6)
+                    .is_some_and(|a| a.count_per_load != 6)
             );
+            for pack in ["tacsim.pack.missile_round", "tacsim.pack.ap_30"] {
+                check!(store.studio_rules.contains_key(&CanonicalId::new(pack)?));
+            }
 
             // 5. `studio_tables` cap is enforced cleanly.
             let mut capped = TacsimStore::default();

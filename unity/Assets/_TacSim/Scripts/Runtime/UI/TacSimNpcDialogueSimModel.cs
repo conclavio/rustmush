@@ -525,7 +525,8 @@ namespace TacSim.UI
             string presetId,
             out StudioNpcModel createdModel,
             string roomPack = null,
-            string room = null)
+            string room = null,
+            ContentStudioCatalog catalog = null)
         {
             StudioNpcRolePresetSpec preset = NpcRolePresets[0];
             for (int i = 0; i < NpcRolePresets.Count; i++)
@@ -575,7 +576,7 @@ namespace TacSim.UI
             }
 
             createdModel = model;
-            return TacSimContentStudioModel.ApplyNpcModelToDoc(doc, model);
+            return TacSimContentStudioModel.ApplyNpcModelToDoc(doc, model, catalog);
         }
 
         private static StudioCrewTerms StarterCrewTerms(string entryId, string slug)

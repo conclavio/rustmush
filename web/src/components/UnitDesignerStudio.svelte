@@ -46,6 +46,7 @@
   import { UnitDesignRpc } from "$lib/designer/rpc";
   import {
     buildOfflinePrBundle,
+    describePrResult,
     submitContentPr,
     type SubmitContentPrResponse,
   } from "$lib/content/workspace-pr";
@@ -301,9 +302,7 @@
     prResponse = res.data;
     prStatus = dryRun
       ? `Dry-run validated ${res.data.files_changed.length} file(s) against ${res.data.base_branch}.`
-      : res.data.pr_url
-        ? `Opened PR: ${res.data.pr_url}`
-        : `Created local branch ${res.data.branch} (${res.data.files_changed.length} file(s)).`;
+      : describePrResult(res.data);
   }
 
   function downloadPrBundle(): void {
@@ -431,6 +430,9 @@
               — <a href={prResponse.pr_url} target="_blank" rel="noreferrer">{prResponse.pr_url}</a>
             {/if}
           </p>
+          {#each prResponse.notes ?? [] as note (note)}
+            <p class="muted">{note}</p>
+          {/each}
           {#if prResponse.next_command}
             <pre class="code-box">{prResponse.next_command}</pre>
           {/if}

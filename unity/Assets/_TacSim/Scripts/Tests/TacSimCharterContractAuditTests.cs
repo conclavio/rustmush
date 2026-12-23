@@ -108,8 +108,8 @@ namespace TacSim.Tests
             {
                 var view = new TacSimQuestNpcView(host.transform, null, (_, __) => { }, _ => { }, () => { });
                 var cat = ContentStudioCatalog.Empty();
-                cat.Ports.Add(new StudioPortEntry { Id = "ceres", Venue = "ceres", Location = "ceres" });
-                cat.Ports.Add(new StudioPortEntry { Id = "stickney", Venue = "stickney", Location = "stickney" });
+                cat.Ports.Add(new StudioPortEntry { Id = "ceres_port", Venue = "ceres", Location = "ceres_freeport" });
+                cat.Ports.Add(new StudioPortEntry { Id = "stickney_port", Venue = "stickney", Location = "stickney_yards" });
 
                 var doc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.charters.full_heal"", ""version"": 1, ""kind"": ""campaign_seed"" },
@@ -124,7 +124,7 @@ namespace TacSim.Tests
                         },
                         ""passenger.nadia"": {
                             ""kind"": ""passenger"",
-                            ""def"": { ""npc"": ""npc.nadia"", ""origin"": ""ceres"", ""destination"": ""ghost_port"", ""opening_fare_minor"": 40000, ""max_fare_minor"": 40000, ""funding_minor"": 20000 }
+                            ""def"": { ""npc"": ""npc.nadia"", ""origin"": ""ceres"", ""destination"": ""stickney_port"", ""opening_fare_minor"": 40000, ""max_fare_minor"": 40000, ""funding_minor"": 20000 }
                         }
                     }
                 }");

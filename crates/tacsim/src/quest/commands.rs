@@ -905,6 +905,15 @@ impl InterfaceAbilityProvider for QuestInterface {
         Ok(InterfaceReply::text(text))
     }
 
+    fn serves_through(&self, w: &World, npc: ObjId) -> bool {
+        !definitions(w, npc).is_empty()
+            || w.iter().any(|giver| {
+                definitions(w, giver.id)
+                    .iter()
+                    .any(|quest| quest.turn_in_npc == Some(npc))
+            })
+    }
+
     fn npc_context(&self, w: &World, npc: ObjId) -> Option<String> {
         if definitions(w, npc).is_empty() {
             return None;

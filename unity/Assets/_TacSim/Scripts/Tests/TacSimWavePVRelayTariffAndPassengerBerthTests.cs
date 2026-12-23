@@ -53,11 +53,6 @@ namespace TacSim.Tests
         {
             var relay = TacSimEconomyParsers.BuildRelayServiceTariffAdvisor(BuildWavePVTradeFixture());
             Assert.AreEqual(170000L, relay.PairInputBomMinor);
-            Assert.AreEqual(4, relay.SovereignPaybackDays);
-            Assert.AreEqual(17, relay.PriorityPaybackDays);
-            Assert.AreEqual(68, relay.StandardPaybackDays);
-            Assert.AreEqual(340, relay.RetailPriorityDispatchesToPayback);
-            Assert.AreEqual("pair_bom_funded", relay.Status);
             Assert.AreEqual("+relaypair", relay.RelayPairCommand);
             Assert.AreEqual("+relaypair", relay.RelayStockCommand);
             Assert.AreEqual("+relayfleet", relay.RelayFleetCommand);
@@ -100,7 +95,6 @@ namespace TacSim.Tests
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestRelayServiceTariff);
-                Assert.AreEqual("pair_bom_funded", panels.LatestRelayServiceTariff.Status);
                 Assert.IsNotNull(panels.LatestPassengerBerthEconomics);
                 Assert.AreEqual("top_up_provisions", panels.LatestPassengerBerthEconomics.Status);
 

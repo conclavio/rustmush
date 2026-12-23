@@ -43,7 +43,7 @@ namespace TacSim.Tests
             "Facility #42: customers public, margin 80 per mille; policy revision 2.",
             "Facility #43: 4 slots (2 available)",
             "Facility #43: customers public, margin 35 per mille; policy revision 1.",
-            "wo#1111222233334444: Ready at facility #43, quantity 2.",
+            "wo#1111222233334444: AwaitingDelivery at facility #43, quantity 2.",
             "wo#5555666677778888: Draft at facility #42, quantity 1."
         };
 
@@ -87,15 +87,13 @@ namespace TacSim.Tests
             Assert.AreEqual("+salvage/claim #901", plan.Claims[0].ClaimCommand);
             Assert.AreEqual("+hull/box #901", plan.Claims[0].BlackBoxCommand);
 
-            // Dray BOM: 163*400cr + 55*450cr = 89,950cr vs 50,000cr -> bargain (+39,950cr savings)
+            // Dray: 163*400cr + 55*450cr = 89,950cr of bulk materials. The parts and the yard fee are not known here.
             Assert.AreEqual(2, plan.ForSaleCount);
             Assert.AreEqual(2, plan.AffordableDealCount);
             var dray = plan.ForSaleDeals.Find(d => d.HullRef == "#950");
             Assert.IsNotNull(dray);
             Assert.AreEqual("dray", dray.MatchedYardRecipeId);
             Assert.AreEqual(8995000L, dray.EstNewBuildMaterialMinor);
-            Assert.AreEqual(3995000L, dray.SavingsVsNewBuildMinor);
-            Assert.AreEqual("bargain", dray.DealVerdict);
             Assert.IsTrue(dray.AffordableNow);
             Assert.AreEqual("+salvage/buy #950", dray.PreviewCommand);
             Assert.AreEqual("+salvage/buy #950 go", dray.BuyCommand);

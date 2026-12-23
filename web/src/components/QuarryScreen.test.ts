@@ -2097,6 +2097,9 @@ describe("QuarryScreen's side pane", () => {
     render(QuarryScreen, { props: { app } });
     const plan = screen.getAllByRole("button", { name: "+Plan" });
     expect(plan).toHaveLength(1);
+    // B-345: Mine names the reading beside it. A field has no address, so its row has no Mine.
+    await fireEvent.click(screen.getByRole("button", { name: "Mine" }));
+    expect(app.focusComposer).toHaveBeenLastCalledWith("+tv/1 plan C117 family=metals go");
     await fireEvent.click(plan[0]!);
     expect(screen.getByLabelText("queued surface route plan").textContent).toContain("Plan (1): C117");
     quarry.stepRig();
