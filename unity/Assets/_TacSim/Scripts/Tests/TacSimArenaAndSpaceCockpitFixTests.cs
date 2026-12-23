@@ -817,6 +817,29 @@ namespace TacSim.Tests
             coord.Hud.FloatingCallouts.ResetSessionState();
             Assert.IsTrue(space.TryHandleOrbital3DClick("B"));
             Assert.AreNotEqual("ALREADY MATCHED TO ROCK B", coord.Hud.FloatingCallouts.LastShownText);
+
+            // The directory's own APPROACH button.
+            var directory = coord.Hud.OpsDirectory;
+            var sent = new List<string>();
+            directory.OnCommandRequested += sent.Add;
+            int Row(string label)
+            {
+                directory.UpdateLiveRoom(null, TacSimActiveStage.ShipHelmSeated);
+                directory.SetOpen(true);
+                return Enumerable.Range(0, directory.VisibleDirectoryRowCount).First(i => directory.GetDirectoryRowLabel(i).Contains(label));
+            }
+            Matched(@"""A""");
+            Assert.IsFalse(directory.TriggerDirectoryRowAction(Row("ROCK A")));
+            Assert.IsTrue(directory.TriggerDirectoryRowAction(Row("ROCK B")));
+            CollectionAssert.AreEqual(new[] { "+helm/approach B" }, sent);
+            Matched("null");
+            Assert.IsTrue(directory.TriggerDirectoryRowAction(Row("ROCK A")));
+            CollectionAssert.AreEqual(new[] { "+helm/approach B", "+helm/approach A" }, sent);
+            // The match can come while the list is open.
+            int drawn = Row("ROCK A");
+            Matched(@"""A""");
+            directory.TriggerDirectoryRowAction(drawn);
+            Assert.AreEqual(2, sent.Count);
         }
 
         [Test]
@@ -838,12 +861,25 @@ namespace TacSim.Tests
                 Assert.AreEqual("HULL WRECKED", Chart());
             }
 
-            coord.SimulateServerRoomViewForTests(new MushRoomView
+            void Bridge() => coord.SimulateServerRoomViewForTests(new MushRoomView
             {
                 Id = "#10",
                 Name = "Bridge",
                 TacSim = new TacSimRoomAmbient { Mode = "interior", HullName = "Phoenix", RoomTemplateId = "bridge" }
             });
+            var ws = (MushWsClient)typeof(TacSimGameCoordinator).GetField("_ws", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(coord);
+            ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope(@"{""seq"":1,""ts"":1,""t"":""hello"",""d"":{""server"":""t"",""panels"":[""space.cockpit""]}}"));
+            ws.PumpMainThread();
+            int CockpitsAsked()
+            {
+                int asked = 0;
+                while (ws.TryDequeueOutbound(out string wire))
+                    if (wire.Contains("panel_subscribe") && wire.Contains("space.cockpit")) asked++;
+                return asked;
+            }
+
+            Bridge();
+            CockpitsAsked();
             Wrecked();
             coord.SimulateServerRoomViewForTests(new MushRoomView
             {
@@ -853,6 +889,13 @@ namespace TacSim.Tests
             });
             Assert.IsFalse(space.IsHullWrecked, "The server sends no cockpit frame to people ashore");
             Assert.AreNotEqual("HULL WRECKED", Chart());
+            Assert.AreEqual(0, CockpitsAsked());
+
+            // The server sends none at boarding, so the client asks how the hull is. It asks once.
+            Bridge();
+            Assert.AreEqual(1, CockpitsAsked());
+            Bridge();
+            Assert.AreEqual(0, CockpitsAsked());
 
             Wrecked();
             space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""active"": false }"));

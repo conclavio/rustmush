@@ -5838,6 +5838,9 @@ namespace TacSim.Core
                 {
                     _navWalker.Cancel();
                     _pendingLeaveShipAtAirlock = false;
+                    // Going ashore forgot the hull, and the server pushes no space frame at boarding (B-324).
+                    if (!firstSync && _ws != null && _ws.HasAdvertisedPanel("space.cockpit"))
+                        _ws.SendPanelSubscribe("space.cockpit");
                 }
                 else
                 {
