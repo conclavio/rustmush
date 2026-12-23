@@ -385,11 +385,15 @@ act is refused. `stow_targets` is null for a hull that is stowed already and hel
 that she came off is not in it when that carrier will not take her back for the player, as after a sale
 of the hull in the workshop.
 
-**Who reads what.** The whole row is for the ship's crew, a rig's title holder and staff. One whose
-business her work is reads the quote, the flags, `facility`, `magazines` and `held_for` too: they hold a
-right over her, or are the one she is held for. To anybody else what `+bay` would not tell them is null,
-and so is the quote. The one who booked the last order reads that order whole and has `can_cancel`, also
-when they hold no right over her any more.
+**Who reads what.** The whole row is for the ship's crew, a rig's title holder and staff. But a title
+holder reads the `carrier_id` and the `bay_room_id` of `berthed` only while the carrier that the rig
+came off will take her back for them, and the `facility_id` of `last_order` only when they booked that
+order. Those can name the carrier of somebody who sold her.
+
+One whose business her work is reads the quote, the flags, `facility`, `magazines` and `held_for` too:
+they hold a right over her, or are the one she is held for. To anybody else what `+bay` would not tell
+them is null, and so is the quote. The one who booked the last order reads that order whole and has
+`can_cancel`, also when they hold no right over her any more.
 
 ## Debts and contracts
 

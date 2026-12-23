@@ -367,8 +367,8 @@ async fn port_feed_gates_match_the_commands() {
 
 /// **What lies in a hold, and which carrier a hull came off, are told to those whom they serve.** That
 /// is one who may order there, on a berth that still stands. The new holder of a hull that was sold in
-/// the workshop is told of neither. Nor is the seller, whose order was her last: all that the seller
-/// may do is to cancel it.
+/// the workshop is told of neither, nor of the place where the seller had her worked on. The seller,
+/// whose order was her last, is told of that order alone, and all that they may do is to cancel it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_hold_is_told_to_those_whom_it_serves() {
     let mut rig = stocked();
@@ -400,6 +400,11 @@ async fn a_hold_is_told_to_those_whom_it_serves() {
     }
     let fits = |row: &Value| of(&row["quote"]["jobs"], "target", gun.as_str())["fits"].clone();
     let by_good = |good: &str| format!("+bay/fit {escort}={gun} {good}");
+    let came_off = |row: &Value| {
+        let berthed = &row["berthed"];
+        assert_eq!(berthed["workshop_id"], workshop.to_string(), "{row}");
+        [&berthed["carrier_id"], &berthed["bay_room_id"]].map(Clone::clone)
+    };
 
     // From another room nothing can be fitted, and nothing is said of the hold.
     put(&mut rig, captain, exchange, false);
@@ -420,6 +425,8 @@ async fn a_hold_is_told_to_those_whom_it_serves() {
         seen["stow_targets"][0]["hull_id"],
         ObjId(dray.hull).to_string()
     );
+    let home = [dray.hull, dray.rooms[&crate::driving_rig::cid("bay")]];
+    assert_eq!(came_off(&seen), home.map(|id| json!(ObjId(id).to_string())));
     let said = run(&mut rig.tw, captain, &by_good(mg));
     assert!(said.contains("taken in the workshop"), "{said}");
     let settle = |rig: &mut Rig| {
@@ -440,6 +447,10 @@ async fn a_hold_is_told_to_those_whom_it_serves() {
     assert_eq!(seen["can_order"], true, "{seen}");
     assert_eq!(fits(&seen), Value::Null, "{seen}");
     assert_eq!(seen["stow_targets"], json!([]), "{seen}");
+    assert_eq!(came_off(&seen), [Value::Null, Value::Null]);
+    let last = &seen["last_order"];
+    assert_eq!(last["facility_class"], "workshop", "{last}");
+    assert_eq!(last["facility_id"], Value::Null, "{last}");
     for good in [mg, "structural_alloys"] {
         let said = run(&mut rig.tw, buyer, &by_good(good));
         assert!(
@@ -450,6 +461,7 @@ async fn a_hold_is_told_to_those_whom_it_serves() {
 
     let beside = row(&mut rig.tw, captain, escort);
     assert!(beside["last_order"]["jobs"].is_array(), "{beside}");
+    assert_eq!(beside["last_order"]["facility_id"], workshop.to_string());
     let acts = offers(&beside).into_iter().map(|offer| offer.command);
     assert_eq!(acts.collect::<Vec<_>>(), [cancel]);
     for kept in ["right", "quote", "facility", "magazines", "stow_targets"] {

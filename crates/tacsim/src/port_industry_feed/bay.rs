@@ -190,8 +190,9 @@ const fn status_word(status: OrderStatus) -> &'static str {
     }
 }
 
-/// A hull's open or last order in the bays.
-fn build_bay_order_json(w: &World, rec: &BayHull, now_ic: i64) -> Option<Value> {
+/// A hull's open or last order in the bays. The place is for a reader `shown_where`: it can be the
+/// bay of a former holder's carrier.
+fn build_bay_order_json(w: &World, rec: &BayHull, now_ic: i64, shown_where: bool) -> Option<Value> {
     let ord = rec.order.as_ref()?;
     let remaining_ic_secs = if ord.status == OrderStatus::Open {
         Some(
@@ -211,7 +212,7 @@ fn build_bay_order_json(w: &World, rec: &BayHull, now_ic: i64) -> Option<Value> 
         "seq": ord.seq,
         "status": status_word(ord.status),
         "right": ord.right,
-        "facility_id": ord.facility.to_string(),
+        "facility_id": shown_where.then(|| ord.facility.to_string()),
         "facility_class": ord.class.word(),
         "fee_minor": ord.fee_minor,
         "fee_text": money(w, Amount::from_minor(ord.fee_minor)),
@@ -385,7 +386,8 @@ fn build_bay_json(
     // Same P2-TSW-45 authorization gate as `port.trade`: never expose bay/repair internals
     // to passengers, visitors, stowaways, or captives.
     let free = crate::field::crew::held(w, actor).is_none();
-    let full = crew || crate::commands::is_staff(w, actor) || (right == Some(Right::Title) && free);
+    let insider = crew || crate::commands::is_staff(w, actor);
+    let full = insider || (right == Some(Right::Title) && free);
     let standing = match standing {
         None if crew => json!(standing_for_hull(w, actor, hull).standing_word),
         None => json!(right),
@@ -410,18 +412,21 @@ fn build_bay_json(
         || (free && (right.is_some() || bay_record.is_some_and(|rec| held_for(w, rec, actor))));
 
     let mut berthed_json = bay_record.and_then(|rec| {
+        // A new title holder is not told which carrier she came off, when that one does not serve them.
+        let served = insider || bay_work::berth_stands(hook, actor, rec).is_ok();
         rec.berth.as_ref().map(|b| {
             json!({
                 "workshop_id": b.workshop.to_string(),
                 "workshop_name": name_of(w, b.workshop),
-                "carrier_id": b.carrier.map(|id| id.to_string()),
-                "bay_room_id": b.bay_room.map(|id| id.to_string()),
+                "carrier_id": b.carrier.filter(|_| served).map(|id| id.to_string()),
+                "bay_room_id": b.bay_room.filter(|_| served).map(|id| id.to_string()),
                 "at_ic": b.at_ic,
             })
         })
     });
 
-    let mut last_order_json = bay_record.and_then(|rec| build_bay_order_json(w, rec, now_ic));
+    let mut last_order_json =
+        bay_record.and_then(|rec| build_bay_order_json(w, rec, now_ic, insider || booked));
 
     for (block, told, whole) in [
         (&mut berthed_json, &BERTH_TOLD[..], full),
@@ -800,7 +805,7 @@ mod tests {
         }))?;
         let mut line = |order: &BayOrder| {
             rec.order = Some(order.clone());
-            let sent = build_bay_order_json(tw.world(), &rec, 0).unwrap_or_default();
+            let sent = build_bay_order_json(tw.world(), &rec, 0, true).unwrap_or_default();
             sent["jobs"][0].clone()
         };
         let docked = line(&order);

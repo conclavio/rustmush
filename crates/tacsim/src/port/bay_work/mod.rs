@@ -629,7 +629,7 @@ fn right_held_by(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<Right> {
 /// # Errors
 ///
 /// The sentence for a berth whose carrier is nobody's here to use.
-fn berth_stands(ctx: &impl Reads, actor: ObjId, record: &BayHull) -> Result<(), String> {
+pub(crate) fn berth_stands(ctx: &impl Reads, actor: ObjId, record: &BayHull) -> Result<(), String> {
     let Some(berth) = &record.berth else {
         return Ok(());
     };

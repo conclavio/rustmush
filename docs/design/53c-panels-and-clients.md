@@ -370,7 +370,9 @@ the table above in this:
 - `quote`, the flags and what stands beside them go to one whose business the work is. One who only stands by the hull
   gets her condition, sections and parts.
 - `fits` tells what is in somebody's hold, so it goes only to one who may order there now, on a berth that still
-  stands. It is a list with `total` and `truncated`.
+  stands. It is a list with `total` and `truncated`. The same question decides whether a title holder is told which
+  carrier the hull came off, in `stow_targets` and in `berthed`. Where her last order was worked goes to the one who
+  booked it, the ship's crew and staff.
 - A job has the price of an order for it alone. For the price of several, CL.35 needs the answer of `check_order` for
   the jobs that the player picked, and the feed has no parameter for them.
 - An order that the player cannot pay is refused before a contract is written, and a stow into the bay she came from
