@@ -403,9 +403,20 @@ pub(crate) fn vantage_reading<'w>(
     vantage_for_world(w, actor)
 }
 
+/// **The port that `actor` stands in** (B-562): the one whose domain their room hosts, else the
+/// one that owns the room, a corridor or an observation deck as much as a counter.
+pub(crate) fn port_stood_in(w: &World, actor: ObjId) -> Option<&PortDef> {
+    let here = w.get(actor)?.location?;
+    crate::port::voyage::lane_ports(w)
+        .into_iter()
+        .find(|(_, map)| map.is_some_and(|map| map.host == Some(here.0)))
+        .map(|(def, _)| def)
+        .or_else(|| crate::port::market::port_of_room(w, here))
+}
+
 /// **The vantage without a helm** (doc 19 cut A.3b, for the `sky.chart` panel,
-/// which answers from a `World` and an actor): the port whose domain host, gallery or
-/// counter the actor stands in, else the port where the ship they are
+/// which answers from a `World` and an actor): the port that the actor stands in
+/// ([`port_stood_in`]), else the port where the ship they are
 /// aboard is docked (B-562), else the lane's first
 /// station (never a site, doc 20 cut SM.2), planned with the port's programme hull — else the game's Dray — empty.
 /// `+chart` from a docked charter's helm plans the charter's load instead
@@ -422,23 +433,14 @@ pub(crate) fn vantage_for_world(w: &World, actor: mush_core::ObjId) -> Result<Va
     let pack = pack.ok_or_else(|| CHART_NO_LANE.to_owned())?;
     let goods = store.goods().ok_or_else(|| CHART_NO_LANE.to_owned())?;
     let sky_entry = cached_sky(pack, &store.config().time.ephemeris);
-    let here = w.get(actor).and_then(|o| o.location).map(|room| room.0);
-    let standing = crate::port::voyage::lane_ports(w)
-        .into_iter()
-        .find(|(def, map)| {
-            here.is_some_and(|room| {
-                map.is_some_and(|map| map.host == Some(room) || map.presentation == Some(room))
-                    || crate::port::market::port_rooms(w, def).contains(&mush_core::ObjId(room))
-            })
-        })
-        .map(|(def, _)| def)
-        .or_else(|| {
-            let (ship, _) = crate::port::ship::hull_of_room(w, mush_core::ObjId(here?))?;
-            match berth_of(w, ship.hull()) {
-                Berth::Docked { def, .. } => Some(def),
-                Berth::UnderWay | Berth::Elsewhere => None,
-            }
-        });
+    let standing = port_stood_in(w, actor).or_else(|| {
+        let here = w.get(actor)?.location?;
+        let (ship, _) = crate::port::ship::hull_of_room(w, here)?;
+        match berth_of(w, ship.hull()) {
+            Berth::Docked { def, .. } => Some(def),
+            Berth::UnderWay | Berth::Elsewhere => None,
+        }
+    });
     // Doc 20 cut SM.2: the fallback is the lane's first **station** — the site ports'
     // ids sort before `ceres_port`, and a walker nowhere reads the sky from a port.
     let def = match standing {

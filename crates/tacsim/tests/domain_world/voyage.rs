@@ -1119,10 +1119,20 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
             .world()
             .has_marker(pilot, "tacsim.last_port.stickney")
     );
-    // At a counter of that port, away from her and from the gallery, the chart is the same.
-    let counter = station_room(&rig.tw, "stickney_port", "room.p08_exchange");
-    teleport(&mut rig.tw, pilot, counter);
-    assert_eq!(chart_vantage(&rig.tw, pilot), (from, routes));
+    // Away from her and from the gallery, at a counter or in a corridor of that port, the chart is
+    // the same.
+    for room in [
+        "room.p08_exchange",
+        "room.p04_concourse",
+        "room.p12_observation",
+    ] {
+        let room = station_room(&rig.tw, "stickney_port", room);
+        teleport(&mut rig.tw, pilot, room);
+        assert_eq!(
+            chart_vantage(&rig.tw, pilot),
+            (from.clone(), routes.clone())
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
