@@ -405,6 +405,12 @@ namespace TacSim.World
         public ulong ShipHoldVaultId { get; private set; }
         public bool ShipHoldCharterLocked { get; private set; }
         public bool HasPortLocker { get; private set; }
+        /// <summary>
+        /// At a port the server sends a locker, open or not. It sends null there only when the goods in
+        /// the locker do not read, so null does not mean that there is none (B-432).
+        /// </summary>
+        public bool PortLockerUnread => !HasPortLocker && !string.IsNullOrEmpty(ActiveVenue);
+        public const string LockerUnreadText = "Your port locker cannot be read right now.";
         public bool PortLockerOpen { get; private set; }
         public string PortLockerVenue { get; private set; } = string.Empty;
         public ulong PortLockerVaultId { get; private set; }

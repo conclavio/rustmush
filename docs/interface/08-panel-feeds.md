@@ -53,7 +53,8 @@ not covered here.
 
 - **A feed is asked for, never pushed.** The client sends `PanelSubscribe` with the feed's name and
   a JSON object of parameters, over a signed-in connection. The answer is one `Panel` keyframe with
-  the whole answer in it. Ask again to refresh.
+  the whole answer in it. Ask again to refresh. [`panel.changed`](#when-to-ask-again-panelchanged),
+  which is pushed, says when.
 - **Every parameter is optional.** An empty object asks for everything a player usually wants. The
   parameters may take 256 bytes at most.
 - **A mistake is refused.** An unknown parameter, a value of the wrong type or an unknown section name
@@ -96,6 +97,55 @@ Every other parameter changes only the sections named here. The other sections s
 | | `faction` | `factions` | Only this faction, by name or alias |
 | | `faction_id` | `factions` | Only this faction, by number. Staff only |
 | | `region_id` | `regions` | Only this region |
+
+## When to ask again: `panel.changed`
+
+`panel.changed` is the one feed on this page that the server pushes. It carries no data. It says
+which sections changed for this player:
+
+```json
+{
+  "schema": { "id": "panel.changed", "version": 1, "retain": "latest" },
+  "started_utc": 1797967200,
+  "revisions": { "port.fleet/hulls": 12, "port.finance/credit": 3 }
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `schema` | `"retain": "latest"` says that only the newest frame counts. A resume brings that one and none before it. |
+| `started_utc` | When the server began to count for this player. |
+| `revisions` | How often each section has changed for this player since then, by the feed's name, a slash and the section's. Every section that has changed is in it, not only the new ones. One that is missing has not changed, and its number is 0. |
+
+**No section is counted yet, so the server sends no such frame today.** When sections are, the
+header of an answer will carry the number of each section in it. The table fills up as they come:
+
+| Section | Its number goes up when |
+| --- | --- |
+| none yet | |
+
+The rules for a client:
+
+- **Keep the number beside each section, and compare for "different", not for "larger".** When the
+  frame shows another number than the one you hold, the section is old. Ask for it if it is on the
+  screen, and otherwise when it next is.
+- **When `started_utc` is another one than before, everything you hold is old,** even where the
+  numbers agree. The count begins again when a player comes back after they left the game, and when
+  the server restarts.
+- **Every new connection gets a frame within about a second,** even when nothing has changed: after a
+  login, after a resume, and when the server is back after a restart. `revisions` is empty if
+  nothing has changed since `started_utc`. Compare what you hold with it as with any other frame.
+- **While the server cannot write its store, no frame comes.** After a new login or a refused resume,
+  take what you hold for old until the first frame has come.
+- **Before the first frame you have no `started_utc` to compare with.** Take the one in that frame as
+  the start for what you asked for while you waited, and compare only the numbers.
+- **An answer is at least as new as the frame that you ask on,** even when you ask at once.
+- **At most one frame comes in a second.** Apart from the first frame of a new connection, which goes
+  to the player's other connections too, none comes when nothing has changed.
+- **A frame can come for nothing.** The new answer may then be the one you hold, so do not tell the
+  player that something changed.
+- **The numbers belong to the character.** Each of their connections gets the same frame.
+- **There is nothing to ask for.** A `PanelSubscribe` for `panel.changed` gets one line and no frame.
 
 ## The header
 

@@ -311,6 +311,28 @@ fn passenger_negotiation_requires_exact_unexpired_captain_acceptance() {
     no_refused_writes(&rig.tw);
 }
 
+/// **B-424**: right after a restart, before the bookings are read again, a traveler who is booked is
+/// not marked as one who seeks passage.
+#[test]
+fn a_booked_traveler_has_no_passage_mark_after_a_restart() {
+    let (mut rig, captain, _, npc) = at_stickney();
+    let mark = |rig: &mut Rig| {
+        let seen = rig.tw.run(captain, "look");
+        let marks = seen.iter().find_map(|(_, event)| match event {
+            OutputEvent::Room(room) => room.ambient.get("quest_markers").cloned(),
+            _ => None,
+        })?;
+        let id = format!("#{}", npc.0);
+        let one = marks.as_array()?.iter().find(|one| one["npc_id"] == id)?;
+        Some(one["symbol"].clone())
+    };
+    assert_eq!(mark(&mut rig), Some(json!("$")));
+    let _ = book(&mut rig, captain, npc, "350.00");
+    assert_eq!(mark(&mut rig), None);
+    rig = reboot(rig, &[captain]);
+    assert_eq!(mark(&mut rig), None);
+}
+
 #[test]
 fn passenger_real_voyage_survives_restart_and_pays_and_remembers_once() {
     let (mut rig, captain, hull, npc) = at_stickney();

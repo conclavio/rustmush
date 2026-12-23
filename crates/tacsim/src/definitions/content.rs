@@ -89,8 +89,8 @@
 //! | `weapons/missile_lr.json` | `tacsim.pack.missile_lr` | rules | never |
 //!
 //! **16b cut AE.3** adds the ground drone — a small tracked sight with no gun,
-//! the one unit of class `drone` (doc 16 §2 W2) — as [`EXTENSIONS_DRONE`], a
-//! ninth, fielded last:
+//! the one unit of class `drone` (doc 16 §2 W2) — as [`EXTENSIONS_DRONE`],
+//! fielded after the chassis:
 //!
 //! | file | pack | kind | applied |
 //! |---|---|---|---|
@@ -98,7 +98,7 @@
 //!
 //! **Doc 18 cut IC2** adds the trade run's hull — the Dray, class `hauler`,
 //! carrying `logistics` and `interior` (doc 18 §4.2, D-18-29) — as
-//! [`EXTENSIONS_HAULER`], a tenth, fielded last and never fielded in an arena:
+//! [`EXTENSIONS_HAULER`], fielded after the drone and never in an arena:
 //!
 //! | file | pack | kind | applied |
 //! |---|---|---|---|
@@ -106,8 +106,8 @@
 //!
 //! **Doc 20 cut SM.3a** adds the terrain vehicle — class `vehicle`, stowage-only
 //! logistics, no drive — and its carrier, the Dray-P (the Dray with a two-rig
-//! vehicle bay), as [`EXTENSIONS_VEHICLES`], an eleventh, fielded after the
-//! Dray and never fielded in an arena:
+//! vehicle bay), as [`EXTENSIONS_VEHICLES`], fielded after the
+//! Dray and never in an arena:
 //!
 //! | file | pack | kind | applied |
 //! |---|---|---|---|
@@ -140,11 +140,11 @@
 //!
 //! **16b cut Q.8** answers X.1 deviation 1's open question — *whether the
 //! extensions join the shipped catalog* — with **yes for the game, and no for
-//! the stock game**. [`fielded_sources`] is [`sources`] followed by all ten
-//! extension tables in `requires` order — doc 16 §9's five, since 16b cut O.3
+//! the stock game**. [`fielded_sources`] is [`sources`] followed by every
+//! extension table in `requires` order — doc 16 §9's five, since 16b cut O.3
 //! the range's target, since 16b cut AE.2 the two weapons, since 16b cut
-//! AE.1 the three chassis, since 16b cut AE.3 the drone, and since doc 18 cut
-//! IC2 the Dray (in the catalog, never in an arena) — and
+//! AE.1 the three chassis, since 16b cut AE.3 the drone, since doc 18 cut
+//! IC2 the Dray (in the catalog, never in an arena), and each later cut's — and
 //! [`super::Catalog::build_fielded`] is what the three production sites build
 //! from, so `SIM UNIT` can offer a pilot a biped or a scout car, `@unit/create`
 //! can name a laser tank on a shipped server, and `SIM RANGE` can field a
@@ -961,7 +961,7 @@ pub const DRAY_P: &str = "tacsim.unit.dray_p";
 /// acceptance states the whole of what it adds (the TV, class `vehicle`, and
 /// the Dray-P, class `hauler`) and no earlier table's count moves. The TV
 /// requires the stock sight, the Dray-P nothing; it is fielded **after**
-/// [`EXTENSIONS_HAULER`], an eleventh table, so every earlier table keeps its
+/// [`EXTENSIONS_HAULER`], so every earlier table keeps its
 /// place. Both are fielded into the catalog (each binds and mints a
 /// `DefinitionRef`; the Dray-P has a burn-table row, the drive-less TV none) and
 /// **neither is ever fielded in an arena**: `UnitClass::fieldable` is false for
@@ -1279,20 +1279,22 @@ pub fn sources() -> Vec<PackSource> {
 /// and the heavy's the missile rack, so both weapons (and the two rounds they
 /// fire, ahead of them in their own table) come first.
 ///
-/// **16b cut AE.3** appends a ninth, [`EXTENSIONS_DRONE`], last: it requires
-/// only the stock sight, and last moves no earlier table.
+/// **16b cut AE.3** appends [`EXTENSIONS_DRONE`]: it requires only the stock
+/// sight, and a table appended moves no earlier one.
 ///
-/// **Doc 18 cut IC2** appends a tenth, [`EXTENSIONS_HAULER`], last: the Dray
-/// requires nothing, and last moves no earlier table. It is in the catalog and
+/// **Doc 18 cut IC2** appends [`EXTENSIONS_HAULER`] after it: the Dray
+/// requires nothing. It is in the catalog and
 /// never in an arena (class `hauler`; doc 18 §4.2, D-18-29).
 ///
-/// **Doc 20 cut SM.3a** appends an eleventh, [`EXTENSIONS_VEHICLES`], after it:
+/// **Doc 20 cut SM.3a** appends [`EXTENSIONS_VEHICLES`] after that:
 /// the terrain vehicle requires the stock sight (in [`SOURCES`]), the Dray-P
-/// nothing, and last moves no earlier table. Both are in the catalog and never
+/// nothing. Both are in the catalog and never
 /// in an arena (classes `vehicle` and `hauler`; D-20-6, D-20-7).
 ///
+/// Every later table follows in the order of the array below.
+///
 /// Named `<built-in …>` like [`sources`], and not `<extension …>` like
-/// [`extension_sources_of`]: through this route the eleven are shipped content
+/// [`extension_sources_of`]: through this route every table is shipped content
 /// and not an operator's file, and the name is what a refusal quotes.
 #[must_use]
 pub fn fielded_sources() -> Vec<PackSource> {
