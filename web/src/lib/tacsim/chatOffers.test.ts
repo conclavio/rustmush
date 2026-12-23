@@ -331,15 +331,13 @@ describe("CL.0: the text fence", () => {
       expect([app.tacsim.trade.voyage, app.tacsim.trade.hullDocked]).toEqual([null, start]);
     }
     deliver(sys([{ text: underWay, tag: "tacsim" }]));
-    deliver(sys([{ text: "[SALVAGE] Tow line locked to disabled derelict #42 (120 t).", tag: "tacsim" }]));
     const at = [app.tacsim.trade.voyage, app.tacsim.trade.hullDocked];
     expect(at[0]).not.toBeNull();
-    for (const name of [...news, "K. Tow line and collar clamp released from derelict #42."]) {
+    for (const name of news) {
       deliver(sys(invited(name)));
       deliver(sys([{ text: `You joined ${name} (party 3).`, tag: "party" }]));
     }
     expect([app.tacsim.trade.voyage, app.tacsim.trade.hullDocked]).toEqual(at);
-    expect(app.tacsim.spaceTowTarget).toBe("#42");
     for (const line of news) {
       deliver(sys([{ text: line, tag: "tacsim" }]));
       expect(app.tacsim.trade.voyage, line).toBeNull();
@@ -355,8 +353,6 @@ describe("CL.0: the text fence", () => {
     deliver(sys([{ text: "Next due: order 2 when the Kestrel docks at Stickney.", tag: "tacsim" }]));
     expect(app.tacsim.trade.voyage).not.toBeNull();
     app.tacsim.trade = { ...app.tacsim.trade, hullName: "Kestrel" };
-    app.tacsim.spaceDecoupled = true;
-    app.tacsim.spaceClampedDerelict = "#42";
     const voyage = app.tacsim.trade.voyage;
     expect(voyage).not.toBeNull();
     for (const text of [
@@ -370,14 +366,10 @@ describe("CL.0: the text fence", () => {
     ]) {
       deliver(sys([{ text, tag: "tacsim" }]));
       expect(app.tacsim.trade.voyage, text).toEqual(voyage);
-      expect([app.tacsim.trade.hullDocked, app.tacsim.spaceDecoupled, app.tacsim.spaceClampedDerelict], text).toEqual([
-        false,
-        true,
-        "#42",
-      ]);
+      expect(app.tacsim.trade.hullDocked, text).toBe(false);
     }
     deliver(sys([{ text: "Kestrel docks at Ceres.", tag: "tacsim" }]));
-    expect([app.tacsim.trade.voyage, app.tacsim.trade.hullDocked, app.tacsim.spaceDecoupled]).toEqual([null, true, false]);
+    expect([app.tacsim.trade.voyage, app.tacsim.trade.hullDocked]).toEqual([null, true]);
   });
 
   it("starts the voyage to an orbital cluster, which the server names with its id", () => {

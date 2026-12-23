@@ -4,8 +4,8 @@
 //! same captain once she has left, `port_network_operator.json` for a reader who acts for the
 //! relays' operator, `port_network_faction.json` for the one faction that she names, and
 //! `port_operations_ticket.json` for the one ticket that a prospector names. The other files there
-//! are written by the feeds' own tests, and `port_operations_salvage.json` by `voyage`'s story of a
-//! hull under tow in space.
+//! are written by the feeds' own tests, `port_operations_salvage.json` by `voyage`'s story of a
+//! hull under tow in space, and `port_network_law.json` by `domain_economy`'s story of a private sale.
 //!
 //! One world with real business in it, and each feed's frame as the engine answers a client's
 //! query there, with every section named. A client is written against these files, so a key that the
@@ -259,6 +259,9 @@ fn port_feed_samples_match_the_live_frames() {
     launched(&mut rig, digger, tvs[0]);
     let out = say(&mut rig, digger, "+request Rig lamp=The mast lamp is out.");
     assert!(out.contains("Request filed"), "{out}");
+    let note = "+note me/route=Block C first, then home by way of Ceres.";
+    let out = run(&mut rig.tw, digger, note);
+    assert!(out.contains("Note 'route' set"), "{out}");
     ground_business(&mut rig, digger, ObjId(digger_row.hull));
     // One pulse after its start a drive is in the rig's telemetry, and not yet at its end.
     let (out, queued) = command(&mut rig, digger, "+tv/1 drive 132,124 go");
@@ -270,7 +273,7 @@ fn port_feed_samples_match_the_live_frames() {
         digger,
         tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
         json!({ "sections": [
-            "license", "rigs", "claims", "salvage", "open_fields", "active_fields", "tickets",
+            "license", "rigs", "claims", "salvage", "open_fields", "active_fields", "tickets", "notes",
         ] }),
     );
     let telemetry = &first(&operations, "/rigs")["telemetry"];
@@ -283,6 +286,7 @@ fn port_feed_samples_match_the_live_frames() {
         "salvage/custody",
         "open_fields",
         "tickets",
+        "notes",
     ] {
         let _ = first(&operations, &format!("/{list}"));
     }
@@ -338,7 +342,7 @@ fn port_feed_samples_match_the_live_frames() {
     let mate = network_business(&mut rig, captain);
 
     let every_network = json!({ "sections": [
-        "relays", "envelopes", "factions", "my_memberships", "regions", "stances",
+        "relays", "envelopes", "factions", "my_memberships", "regions", "stances", "law_receipts",
     ] });
     let mut pull = |feed, asked| support::pull_feed(&mut rig.tw, captain, feed, asked);
     let industry = pull(

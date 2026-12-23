@@ -108,6 +108,21 @@
     "status": "in_force",
     "terms_bought": 1
   },
+  "notes": {
+    "rows": [
+      {
+        "can_delete": true,
+        "can_edit": true,
+        "category": "route",
+        "delete_blocked_text": null,
+        "edit_blocked_text": null,
+        "is_approved": false,
+        "text": "Block C first, then home by way of Ceres."
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
   "now_ic": 5110,
   "now_utc": 5110,
   "open_fields": {
@@ -131,7 +146,8 @@
       "salvage",
       "open_fields",
       "active_fields",
-      "tickets"
+      "tickets",
+      "notes"
     ]
   },
   "port": null,

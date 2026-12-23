@@ -2679,13 +2679,7 @@ namespace TacSim.Core
                         bool safeMatchToken = MushProtocol.TryValidateSafeCommandToken(lk.ShipId, out string safeMatchId, maxLen: 48);
                         bool spaceBeamsBlocked = TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts).IsBlocked;
                         bool spaceDryDv = SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0;
-                        string activeTowId = Hud.Overlays != null ? Hud.Overlays.ActiveSpaceTowTargetSnapshot : string.Empty;
-                        bool lockedIsTowed = lockedIsDerelict &&
-                            !string.IsNullOrEmpty(activeTowId) &&
-                            string.Equals(
-                                TacSimSpaceCombatTactics.NormalizeSpaceHullToken(activeTowId),
-                                TacSimSpaceCombatTactics.NormalizeSpaceHullToken(lk.ShipId),
-                                StringComparison.OrdinalIgnoreCase);
+                        bool lockedIsTowed = lockedIsDerelict && SpaceStage.IsTowedContact(lk.ShipId);
                         string tgtCrest = lockedIsDerelict ? "HULK" : (lockedIsFriendly ? "ALLY" : (lockedIsNeutral ? "NEUT" : "LOCK"));
                         Color tgtCrestCol = lockedIsDerelict
                             ? new Color(0.14f, 0.56f, 0.42f, 0.96f)
@@ -2722,7 +2716,7 @@ namespace TacSim.Core
                                 ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/hail {safeMatchId}" : "+tac/hail"))
                                 : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/beam {safeMatchId}" : "+tac/beam")));
                         bool spaceAct1Ok = !spaceWrecked && (lockedIsDerelict
-                            ? (lockedIsTowed || string.IsNullOrEmpty(activeTowId))
+                            ? (lockedIsTowed || SpaceStage.CanTowContact(lk.ShipId))
                             : ((lockedIsFriendly || lockedIsNeutral) || !spaceBeamsBlocked));
                         Hud.UnitFrames.SetTarget(
                             tgtCrest,
@@ -5880,8 +5874,6 @@ namespace TacSim.Core
                         bool nowDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
                         if (nowDocked && TradeState != null)
                             TradeState.ReconcileAuthoritativeDocked(rv.TacSim.Port, rv.TacSim.SettledPad);
-                        if (nowDocked)
-                            Hud?.Overlays?.ObserveSpaceShipDocked();
                         bool nowUnderWay = !nowDocked || (TradeState != null && TradeState.HasActiveVoyage);
                         _hullIsDocked = nowDocked;
                         _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark}) — {(rv.TacSim.Docked ? "DOCKED" : (rv.TacSim.SettledPad ? "SETTLED PAD" : "UNDER WAY"))}";
@@ -6787,11 +6779,7 @@ namespace TacSim.Core
                     }
                 }
 
-                // Review B-164: Scope bridge seat updates to the active local character name.
-                Hud?.Overlays?.ObserveSpaceSysLine(plainLine, _ws?.ActiveCharacter?.Name);
-                // The line may have begun or ended free flight.
-                if (SpaceStage != null)
-                    Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
+                Hud?.Overlays?.ObserveRigPostureLine(plainLine);
                 if (TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(plainLine, out var spaceEv))
                 {
                     DispatchSpaceCombatEventFeedback(spaceEv);
@@ -7058,8 +7046,6 @@ namespace TacSim.Core
                     // Review B-92: Clear stale `+mine/ping` rock assays when switching/leaving orbital clusters.
                     TradeState?.ReconcileOrbitalCluster(SpaceStage.AuthoritativeMiningClusterId, SpaceStage.HasClusterMiningTelemetry);
                     ShipInterior?.SetHoloHullWrecked(SpaceStage.IsHullWrecked);
-                    if (data != null && data.ContainsKey("free_flight"))
-                        Hud?.Overlays?.ObserveSpaceFreeFlight(data.Bool("free_flight", false));
                     Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                     RefreshOrbitalReadout();
                     break;

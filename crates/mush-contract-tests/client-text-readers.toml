@@ -132,11 +132,10 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 "which family may read a reply" = { functions = ["classifyPendingParserFamilies"], units = ["CL.41"] }
 "the pace of a batch" = { functions = ["observeBatchServerLine"], units = ["CL.41"] }
 "any line refreshes port.trade" = { functions = ["#maybeAutoRefreshTrade"], units = ["CL.31"] }
+"which shot flashes" = { functions = ["observeSys"], tests = 2, units = ["CL.8"] }
 "where a mail or a recap begins and ends" = { functions = ["observeSys"], tests = 3, units = ["CL.41"] }
 "a row of the job board is no offer" = { functions = ["observeSys"], tests = 1, units = ["CL.10"] }
 "the voyage: cleared, sealed, under way, at port" = { functions = ["observeSys"], tests = 4, units = ["CL.32"] }
-"guidance, autopilot, seat, free flight, clamp and tow" = { functions = ["observeSys"], tests = 8, units = ["CL.8"] }
-"which shot flashes" = { functions = ["observeSys"], tests = 2, units = ["CL.8"] }
 marketHistory = { functions = ["observeSys"], tests = 1, units = ["CL.31"] }
 journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 
@@ -265,8 +264,8 @@ worldgenBuilder = { functions = ["IngestOutput"], units = ["CL.61"] }
 "any line that names a mind or a license" = { functions = ["HandleSystemLine"], units = ["CL.36"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMissionOverlays.cs"]
-"guidance, autopilot, seat, free flight, clamp and tow" = { functions = ["ObserveSpaceSysLine"], tests = 12, units = ["CL.8"] }
 simHistory = { functions = ["IngestSimHistoryOutput"], units = ["CL.52"] }
+"the posture of a rig" = { functions = ["ObserveRigPostureLine"], units = ["CL.38b"] }
 "the words of the quarry's frames" = { functions = ["RefreshSurfacePipelineStrip"], units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceCombatTactics.cs"]
