@@ -808,7 +808,7 @@ stands at one end of a finished pair, and the other place is not in their frame.
 - A pair has two states, `to_collect` and `collected`, and each half says `is_installed`. A half can be sold, so a pair can
   have two owners. A state of the whole pair would tell one of them what the other did.
 - So a pair is in the list of everybody who has it to collect or holds the title of a half of it, with their own halves
-  alone. `can_collect` is null once it is collected. Staff own none, though every command takes them for the owner.
+  alone. `can_collect` is null once it is collected. Staff read only their own, though each command takes them for the owner.
 - **`is_relaying` is not for everybody.** `+relayfleet` does not print it. The other half of that pair stands at the Lunar
   dock, where everybody can look at it. While the pair is aboard it goes to those who act for the Fleet or may know of
   the link, by `discoverable:136`.
@@ -818,7 +818,8 @@ stands at one end of a finished pair, and the other place is not in their frame.
   needs repair, and the log has the rest.
 - **The commands give one answer now** to a number that nothing has and to somebody else's half: `/discover`, `/install`,
   `/collect` and `+relayfleet/refit` did not. `/load` and `/unload` did already. `/discover` takes a half only when `look`
-  at its mount shows it, or a number could be tried for a hidden one. `/refit` asks for the command of the cruiser first.
+  at its mount shows it, or a number could be tried for a hidden one. It also took the number of the other half, which
+  told whoever tried it which number that is. `/refit` asks for the command of the cruiser first.
 - `/load` says of a full bay what `+tv/lease` says of it.
 - A discovery gives the owner no hint, and changes nothing in their row.
 - The gates are held to the commands by `port_feed_gates_match_the_commands` in
