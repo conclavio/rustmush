@@ -11,10 +11,8 @@ import { describe, expect, it } from "vitest";
 
 const FILES = [
   "src/lib/widgets.ts",
-  "src/lib/rollbuilder.ts",
   "src/lib/stores/unit.svelte.ts",
   "src/components/VitalsBoard.svelte",
-  "src/components/RollBuilder.svelte",
   "src/components/UnitScreen.svelte",
   "src/components/UnitSectionMap.svelte",
   "src/components/widgets/Gauge.svelte",

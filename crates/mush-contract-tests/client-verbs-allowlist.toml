@@ -3,11 +3,6 @@
 # fails on a row no client line uses.
 
 [[allow]]
-head = "+roll"
-switch = "last"
-reason = "KNOWN DEAD END (found by TS.7): the web's dice screen binds a key to `+roll/last`, and `+roll` declares no switches, so dispatch answers `Unknown switch \"/last\" for +roll.` The terminal dropped its key (B-478). Owed: drop the web's, take the verb off both clients' allowlists, then remove this row."
-
-[[allow]]
 head = "+act"
 reason = "answered by the gateway's bridge (mush-gateway/src/bridge_common.rs, the legal-action offer), before the server's registry"
 
