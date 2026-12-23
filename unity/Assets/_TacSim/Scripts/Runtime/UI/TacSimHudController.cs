@@ -11462,8 +11462,7 @@ namespace TacSim.UI
         /// Adds a line to the open modal's reply log. `playerText` marks words another player may have written
         /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
         /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
-        /// marked as its own offers in this line. `tabLine` is what the tab logs keep in place of `richLine`: the
-        /// server's own words from a line that also quotes a player. `unasked` marks what is no answer to the player's last
+        /// marked as its own offers in this line. `unasked` marks what is no answer to the player's last
         /// command (speech, a mail, a notice, the answer to a query that a window sent by itself): the panes that show
         /// what a player asked to read leave it out.
         /// </summary>
@@ -11472,7 +11471,6 @@ namespace TacSim.UI
             bool resetPreviousResponses = false,
             bool playerText = false,
             IReadOnlyList<string> serverOffers = null,
-            string tabLine = null,
             bool unasked = false)
         {
             if (!unasked)
@@ -11484,7 +11482,7 @@ namespace TacSim.UI
             bool helpEcho = resetPreviousResponses && _askingForTradeHelp;
             if (_tradePanel != null && _tradePanel.activeSelf && !helpEcho)
             {
-                if (!playerText || tabLine != null)
+                if (!playerText)
                 {
                     var tabLines = _tabEchoLines[ActiveTradeTab];
                     if (resetPreviousResponses && !(EconomyPanels != null && EconomyPanels.IsAskingForPreview))
@@ -11493,10 +11491,9 @@ namespace TacSim.UI
                         if (ActiveTradeTab == TradeTerminalTab.History)
                             EconomyPanels?.HistoryReply.Clear();
                     }
-                    string kept = tabLine ?? richLine;
-                    if (!string.IsNullOrWhiteSpace(kept))
+                    if (!string.IsNullOrWhiteSpace(richLine))
                     {
-                        foreach (string sub in kept.Split('\n'))
+                        foreach (string sub in richLine.Split('\n'))
                         {
                             if (string.IsNullOrWhiteSpace(sub)) continue;
                             string clean = sub.TrimEnd('\r');
