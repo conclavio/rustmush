@@ -1,10 +1,9 @@
 # 53c. Panels and clients — what the five port feeds still need, and how the clients move onto them
 
 **Draft 0.3, 2026-12-23, docs only.** Follows Q-53-1, Q-53-2, Q-53-8, Q-53-9, Q-53-10 and Q-53-26 of
-[doc 53](53-clients-and-studio-retrospective.md), and cuts its units CL.7 and CL.9 into pieces. Its five questions,
-Q-53-30 to Q-53-34, are ruled (§6). By the last ruling the small desks move in this round too, so that at the end no
-desk on any client reads printed text (CL.42 to CL.62). They bring four new questions, Q-53-35 to Q-53-38, each with
-a proposed default.
+[doc 53](53-clients-and-studio-retrospective.md), and cuts its units CL.7 and CL.9 into pieces. Its nine questions,
+Q-53-30 to Q-53-38, are ruled (§6). By Q-53-34 the small desks move in this round too, so that at the end no desk on
+any client reads printed text (CL.42 to CL.62).
 
 Read at `e93adf7f1`. `port.operations` and `port.network` were read at `70769acb8` (branch
 `claude/w2-feeds-fleet`), where they are still being mended, so line numbers for those two feeds are from there.
@@ -49,13 +48,12 @@ right, but they are not the whole set. None of the six desks that Q-53-2 puts in
 6. **The order.** The wire, the cost of a pull and one request layer on each client come first. Then the ruled
    order: sailing plan, bay, works and yard, jobs, party and field, treasury. A second chain for the World and
    Squad windows runs beside it. The small desks go to the ends of the two chains, and CL.41 comes last (§7.2).
-7. **Five questions are ruled** (§6): which desks get no feed, what happens to the two sortie desks, whether an open
+7. **The first five questions are ruled** (§6): which desks get no feed, what happens to the two sortie desks, whether an open
    field is public, whether another port's job board may be read, and how far this round goes.
-8. **Four questions are open,** all about the small desks: whether three desks with nothing behind them go
-   (Q-53-35), whether a captain may commit their ship to a declared operation (Q-53-36), whether the cargo of a lost
-   ship comes in from anywhere (Q-53-37), and which acts of the asset card keep a button (Q-53-38). What waits for an
-   answer stands in §7.1: the three deletions (CL.55b, CL.57b), the rule for a captain's ship in CL.45, one gate of
-   CL.48a, and the windows of CL.54a and CL.54b. CL.62 and CL.41 come after them.
+8. **So are the four about the small desks.** Three desks with nothing behind them go (Q-53-35: CL.55b, CL.57b). A
+   captain may commit their ship to an operation that they declared (Q-53-36: CL.45). The cargo of a lost ship comes
+   in only at the port where the player stands, and never under a Co-op charter (Q-53-37: CL.48a, CL.54a). The asset
+   card keeps Assign, Unassign and Deposit (Q-53-38: CL.48b, CL.54b).
 
 ## 1. How it is today
 
@@ -152,7 +150,7 @@ means that the terminal shows the reply and takes no value from it.
 | **section** | the feed is right and needs a new section |
 | **feed** | needs a feed that does not exist |
 | **text** | only read by people: the window shows the server's words, and the parser goes |
-| **delete** | the window and its parser go, and the typed command stays. The system is off or empty, or another desk does the same (Q-53-30, Q-53-31). Three such deletions are proposed and not ruled (Q-53-35) |
+| **delete** | the window and its parser go, and the typed command stays. The system is off or empty, or another desk does the same (Q-53-30, Q-53-31). Three small desks go by Q-53-35 |
 | **later** | another unit of doc 53 |
 
 ### 2.2 The map
@@ -232,13 +230,13 @@ means that the terminal shows the reply and takes no value from it.
 | | **The small desks (Q-53-34)** | | | | | | |
 | 71 | Home and guests | `quartersAndRelay.ts:79` | `TacSimQuartersAndRelayParser.cs:78` | raw | `home` `homes`, `guest_of` | feed | CL.56 |
 | 72 | One's journey: by road, aboard a vehicle or a ship | `travelSeatsOrders.ts:229`, `:233-238` | `TacSimTravelSeatsOrdersParser.cs:107`, `:119-135` | raw | `atlas.travel` `journey` | feed | CL.57a |
-| 73 | The roads out of here, and setting out on one | `travelSeatsOrders.ts:230` | `TacSimTravelSeatsOrdersParser.cs:111` | — | nothing: no pack has a road that a player can take | delete, if Q-53-35 is ruled so | CL.57b |
+| 73 | The roads out of here, and setting out on one | `travelSeatsOrders.ts:230` | `TacSimTravelSeatsOrdersParser.cs:111` | — | nothing: no pack has a road that a player can take | delete (Q-53-35) | CL.57b |
 | 74 | Stakeout and interception | `travelSeatsOrders.ts:239-245` | `TacSimTravelSeatsOrdersParser.cs:139-159` | raw | `atlas.travel` `watch` | feed | CL.57a |
 | 75 | Seats of an operation, offered and driven | `travelSeatsOrders.ts:246-251` | `TacSimTravelSeatsOrdersParser.cs:163-175` | raw | `campaign` `seats` | feed | CL.58 |
 | 76 | Muster and roster lock | `relayFoundryAndMuster.ts:165-167` | `TacSimRelayFoundryAndMusterParser.cs:95-103` | prefilled rows | `campaign` `muster` | feed | CL.58 |
 | 77 | Declared operations | `economy.ts:10252` | `U:11464` | — | `campaign` `operations` | feed | CL.55a |
-| 78 | Order of battle | `economyLines.ts:3198-3203` | `U:11435-11444` | — | nothing: no pack authors a kind of formation, so nobody can make one, staff included | delete, if Q-53-35 is ruled so | CL.55b |
-| 79 | Sale of one object to a vendor | `economyLines.ts:2370` | `U:8977` | — | nothing: the server refuses it to everybody | delete, if Q-53-35 is ruled so | CL.55b |
+| 78 | Order of battle | `economyLines.ts:3198-3203` | `U:11435-11444` | — | nothing: no pack authors a kind of formation, so nobody can make one, staff included | delete (Q-53-35) | CL.55b |
+| 79 | Sale of one object to a vendor | `economyLines.ts:2370` | `U:8977` | — | nothing: the server refuses it to everybody | delete (Q-53-35) | CL.55b |
 | 80 | The Isidis operation | `worldAffairs.ts:149-156` | `TacSimWorldAffairsParser.cs:163-184` | a row that sends `+territory` | `port.network` `isidis_operation` | section | CL.60 |
 | 81 | Relay foundry | `relayFoundryAndMuster.ts:156-162` | `TacSimRelayFoundryAndMusterParser.cs:75-87` | raw | `port.network` `relay_foundry` | section | CL.59 |
 | 82 | The relief cruiser's program (`+relayfleet`) | `relayFoundryAndMuster.ts:163` | `TacSimRelayFoundryAndMusterParser.cs:91` | raw | `port.network` `relay_fleet` | section | CL.59 |
@@ -641,7 +639,7 @@ pushed. Functions are in `travel.rs` of that crate unless named.
   offline. Then it does what its own sentence says: "if it comes this way, you stop it."
 - The hooks of scenes, tactics and custody need a `Ctx`, so `can_watch` cannot ask them.
 - `+stakeout` takes the whole name of a checkpoint before a part of another's (`matches_name:124` in `travel_cmd.rs`).
-- **If Q-53-35 keeps the roads,** a third section is needed, `routes` {`place`, `mode`, `way`, `takes_utc_secs`,
+- **When a pack brings a road that players can take,** its desk comes back with a third section, `routes` {`place`, `mode`, `way`, `takes_utc_secs`,
   `leaves_from`, `can_depart`}, from `options_from:3393` and `route_real_s:3515`. Its test needs a pack with a road.
 
 **Test:** `crates/mush-atlas/tests/travel.rs`, on the tour of the starting lot: a passenger, a player who watches a
@@ -690,7 +688,7 @@ unless named.
   stays empty, and a new captain of a committed ship cannot take her out, because `op_withdraw:1113` wants a reader of
   the plan. `+seat/offer` asks `may_seat` of the NPC too, so it still takes an NPC that the player controls. This is a
   pull request of its own, and the feed does not wait for it.
-- **If Q-53-35 keeps the order of battle,** a third section is needed, `formations`: the rows by
+- **When a pack authors kinds of formation,** the order of battle comes back with a third section, `formations`: the rows by
   `may_read_formation:1603`, the kinds that a pack authors, and why none can be made.
 - The Isidis operation is one of these records too. Both feeds send its number, so that a client can draw it once.
 
@@ -1176,7 +1174,7 @@ desk, and gets none.
 
 | | a. Vaults, and the cargo of a lost ship | b. Assets and unit grants |
 |---|---|---|
-| Server must have | CL.48a, and `lots` of CL.28d. The answer to Q-53-37 | CL.48b and CL.48c. The answer to Q-53-38 |
+| Server must have | CL.48a, and `lots` of CL.28d. | CL.48b and CL.48c |
 | Web deletes | the vault half of `parseFleetCustodyLines`; the rest of `parseWreckAndLedgerLines`; `buildWreckRecoveryLogisticsAdvisor` with its card | the rest of `parseFleetCustodyLines` with `tryParseUnitGrantJson` |
 | | each field where a player types the number of a vault or a lot becomes a list to choose from, the vault of Deposit too | the acts by Q-53-38, each on the row of its asset. **Deposit** (`custodyDepositPreviewCmd`, `TacsimPortModals.svelte:1261`; `TacSimEconomyPanels.cs:6045`) goes there from the form, with the vaults of `deposit_into[]` |
 | Unity deletes | the twins | the twins |
@@ -1187,11 +1185,11 @@ desk, and gets none.
 
 ### 5.17 CL.55 — declared operations, and what goes with them
 
-Two parts, so that a can land while b still waits for its answer. The terminal has no such desk, and gets none.
+Two parts: a is the move, and b only deletes, so it can land at any time. The terminal has no such desk, and gets none.
 
 | | a. Declared operations | b. The order of battle, and the sale to a vendor |
 |---|---|---|
-| Server must have | CL.45a | the answer to Q-53-35. At its default, nothing more |
+| Server must have | CL.45a | nothing |
 | Web deletes | the half of `parseCampaignForcesAndOpsLines` that reads operations, with the `OP_*` patterns of `economyLines.ts`. The half for formations stays, and its window with it | the rest of that function, and the order of battle with its buttons; the sale with `VENDOR_CUSTODY_OFFER_RE`, and with it the last of `parseCorridorAtlasAndClockLines` |
 | | the form shows the terms as they stand, and the second press of Activate names the operation and the bond. **Drop** is new, from `can_drop`, and asks twice | — |
 | Unity deletes | the twins | the twins |
@@ -1217,7 +1215,7 @@ Two parts, as in CL.55, and for the same reason.
 
 | | a. The journey, the checkpoints, what is held | b. The roads, and setting out on one |
 |---|---|---|
-| Server must have | CL.44 | the answer to Q-53-35. At its default, nothing more |
+| Server must have | CL.44 | nothing |
 | Web deletes | the patterns from `STANDING_VEHICLE_RE` to `STOP_WAITING_RE` in `travelSeatsOrders.ts` with their branches, but for the two of part b | `ROUTE_ROW_RE` and `STRANDED_ROW_RE` with their branches; the list of roads and Depart |
 | Unity deletes | the twins | the twins |
 | Terminal | rows for the journey, the checkpoints, what is held and whom one waits for | nothing: it lists no roads |
@@ -1321,8 +1319,7 @@ printed text.
 
 ## 6. Questions for the owner
 
-Numbered on from doc 53. **Q-53-30 to Q-53-34 were ruled on 2026-12-23. Q-53-35 to Q-53-38 came with the small desks
-and are open.** Four things that look like questions are not, because a ruling answers them: another port's price
+Numbered on from doc 53. **All were ruled on 2026-12-23. Q-53-35 to Q-53-38 came with the small desks.** Four things that look like questions are not, because a ruling answers them: another port's price
 history closes (Q-53-10), the two bay presets go (Q-53-1), the terminal gets no planners (Q-53-26), and a plan is filed
 by one act (Q-53-8).
 
@@ -1348,8 +1345,8 @@ by one act (Q-53-8).
 - **Expensive to reverse:** no. Text can become a feed at any time.
 - **Ruled 2026-12-23: at the default, but the two desks of the third reason stay.** Declared operations, with the order
   of battle and the muster, and the sale of one object to a vendor keep their windows, and move to a feed with the
-  small desks of Q-53-34. *Found since: of these only the declared operations and the muster can work. Q-53-35 asks
-  about the other two.*
+  small desks of Q-53-34. *Found since: of these only the declared operations and the muster can work. The other two
+  go, by Q-53-35.*
 
 **Q-53-31 — What happens to the two sortie desks?**
 - **Proposed default:** both go for now. No client can make a draft; only a typed line of JSON does. So both are
@@ -1412,8 +1409,7 @@ by one act (Q-53-8).
 - **Why not the others that are empty today:** a home and a seat are given by staff, with commands that exist. The
   relay foundry is run by officials, whom staff appoint.
 - **Expensive to reverse:** no.
-- **Until it is ruled** they keep their windows and their parsers. They are parts of their own, CL.55b and CL.57b, so
-  CL.55a and CL.57a land without them. CL.62 and CL.41 wait.
+- **Ruled 2026-12-23: at the default.** The deletions are parts of their own, CL.55b and CL.57b.
 
 **Q-53-36 — May a captain commit their ship to an operation that they declared?**
 - **Proposed default:** yes, whoever may command her. Today `@op/join` asks who controls the object, and no player
@@ -1424,6 +1420,7 @@ by one act (Q-53-8).
 - **Alternative:** no. Both desks move as they are.
 - **Why:** the ruling kept this desk as one that works.
 - **Expensive to reverse:** yes, after launch. Players will build on it.
+- **Ruled 2026-12-23: at the default.**
 
 **Q-53-37 — May the cargo of a lost ship come in from anywhere?**
 - **Proposed default:** yes, wherever she drifts, but only into a hold or a locker at the port where the player stands,
@@ -1433,7 +1430,7 @@ by one act (Q-53-8).
   a lost ship past the Co-op's share.
 - **Why:** the command is older than that rule, and asks for four numbers. A list with a button makes it easy.
 - **Expensive to reverse:** no.
-- **Until it is ruled** CL.48a builds everything but `can_recover`, and the window of CL.54a waits.
+- **Ruled 2026-12-23: at the default.**
 
 **Q-53-38 — Which acts of the asset card keep a button?**
 - **Proposed default:** Assign, Unassign and Deposit. The typed commands of the others stay.
@@ -1450,7 +1447,7 @@ by one act (Q-53-8).
     A report stops the bay and every sale until staff lift it.
 - **Alternative:** the last two keep a button, with a second press that says what is lost.
 - **Expensive to reverse:** no.
-- **Until it is ruled** CL.48b builds the gates of the three, and the window of CL.54b waits.
+- **Ruled 2026-12-23: at the default.**
 
 **Decided here, and cheap to change:**
 - Somebody who is offered a seat reads the unit, the NPC and the task, because they are asked to consent.
@@ -1509,19 +1506,19 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.42** | The wire in one place (§3.13) | new `crates/mush-core/src/panel_wire.rs`; `T/port_feed_wire.rs`; `crates/mush-party/src/panel.rs` | CL.19b, CL.27 |
 | **CL.43** | `home` (§3.14) | `crates/mush-housing/` | CL.42 |
 | **CL.44** | `atlas.travel` (§3.15) | `travel.rs`, `travel_cmd.rs` and a new file in `crates/mush-atlas/src/` | CL.42 |
-| **CL.45** | `campaign`, in two parts (§3.16) | `crates/mush-campaign/`. The rule for a captain's ship: `crates/mush-composition/` | a: CL.42. b: CL.45a. The captain's ship: CL.45b, whose files it writes in, and Q-53-36 |
+| **CL.45** | `campaign`, in two parts (§3.16) | `crates/mush-campaign/`. The rule for a captain's ship: `crates/mush-composition/` | a: CL.42. b: CL.45a. The captain's ship: CL.45b, whose files it writes in |
 | **CL.46** | `build` (§3.17) | `crates/mush-worldgen/`; `hydrate.rs` in `crates/mush-atlas/src/` | CL.42 |
 | **CL.47** | Foundry, relief cruiser and Isidis operation, in two parts (§3.18) | first, by itself: the query in `T/port_network_feed/`. a: `T/relay_foundry.rs`, `relay_mobile.rs`. b: `T/op_page.rs`; `trade.rs` of the market; one field in `T/port_jobs_feed.rs` | a: CL.29. b: CL.24, CL.28a, CL.29 |
-| **CL.48** | Vaults, assets and unit grants, in three parts (§3.19) | the fault: `vault_close` and its hook. a, b: `crates/mush-economy/`, and a new file of `port.finance` each; for a, `salvage.rs` in `crates/mush-inventory/src/`. c: a new file of `port.fleet` | the fault: nothing. a: CL.28c, CL.28d; its `can_recover` on Q-53-37. b: CL.48a. c: CL.26a |
+| **CL.48** | Vaults, assets and unit grants, in three parts (§3.19) | the fault: `vault_close` and its hook. a, b: `crates/mush-economy/`, and a new file of `port.finance` each; for a, `salvage.rs` in `crates/mush-inventory/src/`. c: a new file of `port.fleet` | the fault: nothing. a: CL.28c, CL.28d. b: CL.48a. c: CL.26a |
 | **CL.49** | The last matches (§3.20) | `T/match_/replay.rs`; a new file of `port.trade` | CL.17 |
 | **CL.50** | The legs of a voyage (§3.21) | the `hulls` file | CL.21, CL.22, CL.25 |
 | **CL.51** | One letter (§3.22) | `crates/mush-mail/src/query.rs` | nothing |
 | **CL.52** | Simulator history (§5.14) | the trade files; the ground and simulator files of each client | CL.20, CL.49 |
 | **CL.53** | Carrier journeys (§5.15) | the trade files | CL.32, CL.36, CL.50 |
-| **CL.54** | Vaults, assets, grants, the cargo of a lost ship, in two parts (§5.16) | the trade files | a: CL.39, CL.48a, Q-53-37. b: CL.48b, CL.48c, CL.54a, Q-53-38 |
-| **CL.55** | Declared operations; the order of battle and the sale to a vendor, in two parts (§5.17) | the trade files | a: CL.20, CL.45a. b: CL.40, CL.55a, Q-53-35 |
+| **CL.54** | Vaults, assets, grants, the cargo of a lost ship, in two parts (§5.16) | the trade files | a: CL.39, CL.48a. b: CL.48b, CL.48c, CL.54a |
+| **CL.55** | Declared operations; the order of battle and the sale to a vendor, in two parts (§5.17) | the trade files | a: CL.20, CL.45a. b: nothing |
 | **CL.56** | Home and guests (§5.18) | the Squad files | CL.38a, CL.40, CL.43 |
-| **CL.57** | Travel and stakeout; the roads, in two parts (§5.19) | the Squad files | a: CL.40, CL.44. b: CL.57a, Q-53-35 |
+| **CL.57** | Travel and stakeout; the roads, in two parts (§5.19) | the Squad files | a: CL.40, CL.44. b: nothing |
 | **CL.58** | Seats and muster (§5.20) | the Squad files | CL.40, CL.45b |
 | **CL.59** | Relay foundry and relief cruiser (§5.21) | the Squad files; three cards in the trade files | CL.40, CL.47a |
 | **CL.60** | The Isidis operation (§5.22) | the World files | CL.40, CL.47b |
@@ -1610,9 +1607,9 @@ Unity twins with `TacSimSceneAndIntelModal.cs` and `TacSimSocialAndMailModal.cs`
 | A flag that is asked for silently tells what the command tells only to somebody who tries | the three gates of §3.13 that say less than their command, and the stranger in the test of every feed |
 | A row that goes away, or a hint at a telling moment, says what no field says | §3.13; the traveler who arrives (§3.15) and the covert report (§3.19), each with a test that nothing changes for the others |
 | A new feed copies the rules of the wire once more, and the copies drift | CL.42 comes before the four new feeds |
-| Work goes into desks that no player can use today: home, seats, most of the relay foundry | their units are small and stand near the end of their chain. Three desks with nothing behind them are proposed for deletion (Q-53-35) |
-| A move makes easy what a command should not allow | Q-53-37, before the window of CL.54a is built |
-| A part that waits for an answer holds back its whole unit, or a unit lands and blanks a window that stays | CL.55 and CL.57 have a part b with rows of its own in `client-text-readers.toml` |
+| Work goes into desks that no player can use today: home, seats, most of the relay foundry | their units are small and stand near the end of their chain. Three desks with nothing behind them go (Q-53-35) |
+| A move makes easy what a command should not allow | Q-53-37: `@salvage/recover` gets the rule in CL.48a, before the window of CL.54a |
+| A unit lands and blanks a window that still stays | CL.55 and CL.57 have a part b with rows of its own in `client-text-readers.toml` |
 
 ## 8. What was checked, and what was not
 
