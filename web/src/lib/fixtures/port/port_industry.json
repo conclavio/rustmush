@@ -182,8 +182,8 @@
     }
   },
   "max_open_contracts": 16,
-  "now_ic": 292505,
-  "now_utc": 292505,
+  "now_ic": 292517,
+  "now_utc": 292517,
   "open_contract_count": 1,
   "orders": {
     "record_unreadable": false,
@@ -211,7 +211,7 @@
             "shortfall": 1
           }
         ],
-        "booked_ic": 292445,
+        "booked_ic": 292457,
         "booking_minor": 84700,
         "booking_text": "847.00cr",
         "can_cancel": true,
