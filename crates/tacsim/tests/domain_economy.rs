@@ -29,6 +29,8 @@ mod field_raiders_rig;
 mod geology_keyed;
 #[path = "support/field/grounds_rig.rs"]
 mod grounds_rig;
+#[path = "support/operations_gates.rs"]
+mod operations_gates;
 #[path = "support/field/site_record_rig.rs"]
 mod site_record_rig;
 mod support;
@@ -155,6 +157,8 @@ mod pl8_parts_market;
 mod plans;
 #[path = "domain_economy/plumbing.rs"]
 mod plumbing;
+#[path = "domain_economy/port_feed_gates_operations.rs"]
+mod port_feed_gates_operations;
 #[path = "domain_economy/port_feed_rules.rs"]
 mod port_feed_rules;
 #[path = "domain_economy/port_security_rs7.rs"]

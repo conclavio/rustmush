@@ -184,10 +184,94 @@ fn occupied_rig_for_leave(w: &World, actor: ObjId) -> Result<(ObjId, ObjId, ObjI
     Ok((unit, bay, carrier))
 }
 
+/// **The rig that `+tv/<n> board` means**, with `named` its number.
+fn rental_to_board(
+    ctx: &impl Reads,
+    actor: ObjId,
+    named: Option<u8>,
+) -> Result<super::tv::TvLease, String> {
+    let w = ctx.world();
+    let store = w
+        .module_state::<crate::TacsimStore>()
+        .ok_or("Rig leases unavailable.")?;
+    let mut rentals = store
+        .tv_leases_of(actor)
+        .filter(|r| r.live() && named.is_none_or(|n| n == r.slot))
+        .cloned()
+        .collect::<Vec<_>>();
+    // Doc 39 cut IN.9 (§4.13): or a rig titled to them (or an org they act for) riding a
+    // carrier they have the run of, by its title view.
+    if rentals.is_empty() {
+        rentals = crate::port::owned::title_views_for(w, actor)
+            .into_iter()
+            .filter(|r| named.is_none_or(|n| n == r.slot))
+            .collect();
+    }
+    // Doc 36a lane 3 (P1-6): or a live lease on the carrier whose bay the actor stands in, when
+    // its lessee delegated OperateCrew to them (`+tv/<n>/permissions`, then `@unitgrant/issue`
+    // within that loan); the lessee stays the lease's principal.
+    if rentals.is_empty() {
+        let here = w.get(actor).and_then(|o| o.location);
+        rentals = store
+            .tv_leases_live()
+            .filter(|r| r.pilot != actor && named.is_none_or(|n| n == r.slot))
+            .filter(|r| bay(w, r.tv, r.hull).ok() == here)
+            .filter(|r| operate_crew(ctx, r.tv))
+            .cloned()
+            .collect();
+    }
+    match <[_; 1]>::try_from(rentals) {
+        Ok([rental]) => Ok(rental),
+        Err(_) => Err("Name one of your current rental rig slots.".into()),
+    }
+}
+
+/// **One rig's cab**, for the one who works the rig.
+pub(crate) struct Cab {
+    /// The helm console, when the rig is in the bay and nobody else has it.
+    pub station: Option<StationId>,
+    /// Whether they are inside.
+    pub inside: bool,
+    /// Whether `+tv/<n> board` lets them in now.
+    pub board: Result<(), String>,
+    /// Whether `+tv/<n> leave` lets them out now, or asks for the end of their control first.
+    pub leave: Result<(), String>,
+}
+
+/// The cab of `rental`'s rig, for `actor`.
+pub(crate) fn cab_of(ctx: &impl Reads, actor: ObjId, rental: &super::tv::TvLease) -> Cab {
+    let w = ctx.world();
+    let held = crate::field::crew::refusal(w, actor, crate::field::crew::Gate::Move);
+    let free = || held.clone().map_or(Ok(()), Err);
+    let board = || {
+        free()?;
+        let named = rental_to_board(ctx, actor, Some(rental.slot))?;
+        if named.tv != rental.tv {
+            return Err(super::tv::slot_is_another(w, &named));
+        }
+        may_board(ctx, actor, rental).map(drop)
+    };
+    let leave = || {
+        free()?;
+        if occupied_rig_for_leave(w, actor)?.0 != rental.tv {
+            return Err("You are not inside that rig.".into());
+        }
+        flight_over(ctx, rental.tv)
+    };
+    Cab {
+        station: console(w, rental.tv, rental.hull, actor)
+            .ok()
+            .map(|(station, _, _)| station),
+        inside: projection::physically_aboard(w, actor, rental.tv),
+        board: board(),
+        leave: leave(),
+    }
+}
+
 /// **Who steps into a rig's cab, and where**, once `+tv/<n> board` would let them.
-pub(crate) struct Boarding {
+struct Boarding {
     /// The helm console.
-    pub station: StationId,
+    station: StationId,
     /// The room it stands in.
     room: ObjId,
     /// Whether the billet is theirs already.
@@ -199,7 +283,7 @@ pub(crate) struct Boarding {
 /// # Errors
 ///
 /// The refusal of `+tv/<n> board`.
-pub(crate) fn may_board(
+fn may_board(
     ctx: &impl Reads,
     actor: ObjId,
     rental: &super::tv::TvLease,
@@ -293,48 +377,14 @@ pub(crate) fn player(ctx: &mut Ctx<'_>) -> Result<(), String> {
         ctx.show_room(actor, bay);
         return Ok(());
     }
-    let store = ctx
-        .w
-        .module_state::<crate::TacsimStore>()
-        .ok_or("Rig leases unavailable.")?;
-    let mut rentals = store
-        .tv_leases_of(ctx.actor)
-        .filter(|r| r.live() && named.is_none_or(|n| n == r.slot))
-        .cloned()
-        .collect::<Vec<_>>();
-    // Doc 39 cut IN.9 (§4.13): or a rig titled to them (or an org they act for) riding a
-    // carrier they have the run of, by its title view.
-    if rentals.is_empty() {
-        rentals = crate::port::owned::title_views_for(ctx.w, ctx.actor)
-            .into_iter()
-            .filter(|r| named.is_none_or(|n| n == r.slot))
-            .collect();
-    }
-    // Doc 36a lane 3 (P1-6): or a live lease on the carrier whose bay the actor stands in, when
-    // its lessee delegated OperateCrew to them (`+tv/<n>/permissions`, then `@unitgrant/issue`
-    // within that loan); the lessee stays the lease's principal.
-    if rentals.is_empty() {
-        let here = ctx.w.get(ctx.actor).and_then(|o| o.location);
-        let delegated: Vec<_> = store
-            .tv_leases_live()
-            .filter(|r| r.pilot != ctx.actor && named.is_none_or(|n| n == r.slot))
-            .filter(|r| bay(ctx.w, r.tv, r.hull).ok() == here)
-            .cloned()
-            .collect();
-        rentals = delegated
-            .into_iter()
-            .filter(|r| operate_crew(&*ctx, r.tv))
-            .collect();
-    }
-    let [rental] = rentals.as_slice() else {
-        return Err("Name one of your current rental rig slots.".into());
-    };
-    let (unit, actor) = (rental.tv, ctx.actor);
+    let actor = ctx.actor;
+    let rental = rental_to_board(&*ctx, actor, named)?;
+    let unit = rental.tv;
     let Boarding {
         station,
         room,
         assigned,
-    } = may_board(&*ctx, actor, rental)?;
+    } = may_board(&*ctx, actor, &rental)?;
     if ctx.w.get(actor).and_then(|o| o.location) != Some(room) {
         move_person(ctx, actor, room)?;
     }

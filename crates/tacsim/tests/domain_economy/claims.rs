@@ -49,6 +49,7 @@ use tacsim::surface::opening::{OpeningRow, opening_plan};
 use tacsim::surface::{ChartKey, ChartRecord, GeologyBoot, GeologyState, RigKey, RigRecord};
 use tacsim::{TacsimConfig, TacsimStore};
 
+use crate::operations_gates::{self, Seen};
 use geology_keyed::{KEY_1, secret};
 use support::claims::{ALL_BARREN, ALL_RICH, METALS_ONLY, MapOracle, install_oracle};
 
@@ -1984,6 +1985,52 @@ fn sm10_a_claim_worked_one_cycle_is_not_renewed_and_reopens() {
     recharge(&mut rig, ta);
     assert!(mine_out(&mut rig, a, ta), "one cycle");
     let worked = drawn_block(&mut rig.tw, AHUNA, letter);
+    // The feed says the same as the commands (doc 53c, CL.26): the holder reads what is wanting and
+    // may give the block up, and a stranger reads what `+registry` prints.
+    let mut gates = Seen::default();
+    let hers = gates.agree(&mut rig.tw, a);
+    let row = feed_row(&hers, AHUNA, &block);
+    let answers = json!([row["can_renew"], row["can_release"], row["can_contest"]]);
+    assert_eq!(answers, json!([false, true, null]), "{row}");
+    assert_eq!(row["claim"]["worked_t"], json!(worked));
+    assert_eq!(row["claim"]["floor_t"], 50);
+    assert_eq!(row["claim"]["first_reading_ic"], json!(held.discovered_ic));
+    assert_eq!(hers["claims"]["claims_held"], 1);
+    assert_eq!(hers["claims"]["max_claims"], 2);
+    let theirs = gates.agree(&mut rig.tw, s);
+    let seen = feed_row(&theirs, AHUNA, &block);
+    let answers = json!([seen["can_renew"], seen["can_release"], seen["can_contest"]]);
+    assert_eq!(answers, json!([null, null, false]), "{seen}");
+    for public in [
+        "worked_t",
+        "floor_t",
+        "first_reading_ic",
+        "contest_until_ic",
+    ] {
+        assert_eq!(seen["claim"][public], row["claim"][public], "{public}");
+        assert!(!seen["claim"][public].is_null(), "{public}");
+    }
+    assert_eq!(theirs["claims"]["claims_held"], 0);
+    // `+claim/contest` takes a block of the site where the ship stands, so from anywhere else the feed
+    // names the site and not the command's answer about another block.
+    let away = pilot_on(&mut rig, "Cato", "CatoAcct");
+    let away = Seen::default().agree(&mut rig.tw, away);
+    let row = feed_row(&away, AHUNA, &block);
+    assert_eq!(row["can_contest"], false, "{row}");
+    assert_eq!(
+        row["contest_blocked_text"],
+        json!(cl::CONTEST_ELSEWHERE.replace("{site}", "Ahuna Flank"))
+    );
+    // The blocks with no row are counted as `+registry` counts them.
+    let registry = run(&mut rig.tw, s, "+registry ahuna flank");
+    let site = json!({ "site": "Ahuna Flank" });
+    let there = operations_gates::pull(&mut rig.tw, s, site);
+    let site = &there["claims"]["sites"][0];
+    let tail = format!(
+        "{} open, {} commons, unclaimed.",
+        site["open_block_count"], site["commons_block_count"]
+    );
+    assert!(registry.contains(&tail), "{tail}: {registry}");
     let (out, queued) = claim_cmd(&mut rig, a, &format!("+claim/renew {letter}"));
     assert_eq!(
         out.trim(),
@@ -2058,6 +2105,15 @@ fn claim_cmd(rig: &mut Rig, who: ObjId, line: &str) -> (String, Vec<Authoritativ
     command(rig, who, line)
 }
 
+/// The row of a site's block in `frame`'s `claims`.
+fn feed_row<'a>(frame: &'a Value, site: &str, block: &str) -> &'a Value {
+    let rows = frame["claims"]["rows"].as_array().expect("the claims");
+    let row = rows
+        .iter()
+        .find(|row| row["site"] == site && row["block"] == block);
+    row.unwrap_or_else(|| panic!("no row of {block}: {frame}"))
+}
+
 /// **C7 — a lapse is the clerk's, with its canon line and its epoch** (§9.2, lead ruling 5):
 /// past the term, before the clerk's act lands, a stranger's mine is allowed (R20) and
 /// `+registry` reads "lapsing"; landed: `lapsed_at`, epoch + 1, one cooling row, exactly one
@@ -2106,6 +2162,11 @@ fn sm10_a_lapse_is_the_clerks_with_its_canon_line_and_epoch() {
         let (out, none) = claim_cmd(&mut rig, who, &line);
         assert_eq!(out.trim(), lapsing, "{line}");
         assert!(none.is_empty(), "{line}");
+        let frame = Seen::default().agree(&mut rig.tw, who);
+        let row = feed_row(&frame, AHUNA, &block);
+        assert_eq!(row["claim"]["lapsing"], true, "{row}");
+        assert_eq!(row["claim"]["worked_t"].is_null(), who != a, "{row}");
+        assert_eq!(row["claim"]["contest_until_ic"], Value::Null);
     }
     let cell = stand_in(&mut rig.tw, AHUNA, letter);
     to_cell_on(&mut rig, AHUNA, ts, cell);
@@ -2414,6 +2475,13 @@ fn sm10_a_heard_sounding_inside_the_epoch_takes_the_claim() {
         ContractState::Settled { .. }
     ));
     let ada_before = available(&rig.tw, a);
+    let row = Seen::default().agree(&mut rig.tw, b);
+    let row = feed_row(&row, AHUNA, &block);
+    assert_eq!(row["can_contest"], true, "{row}");
+    let until = row["claim"]["contest_until_ic"].as_i64().expect("a window");
+    let shown = run(&mut rig.tw, b, "+registry ahuna flank");
+    let until = format!("contestable to {}", tacsim::port::licence::ic_stamp(until));
+    assert!(shown.contains(&until), "{until}: {shown}");
     let (preview, queued) = claim(&mut rig, b, &format!("+claim/contest {letter}"));
     assert!(queued.is_empty());
     assert!(
@@ -2883,6 +2951,11 @@ fn sm10_the_registrar_suspends_the_paper_at_100_t() {
     let (out, queued) = claim(&mut rig, p, "+claim/stake go");
     assert_eq!(out.trim(), cl::STAKE_YOURS.replace("{block}", "B"));
     assert!(queued.is_empty());
+    let frame = Seen::default().agree(&mut rig.tw, p);
+    let row = feed_row(&frame, OCCATOR, "B");
+    assert_eq!(row["can_renew"], true, "{row}");
+    assert_eq!(row["claim"]["worked_t"], json!(worked));
+    assert_eq!(row["claim"]["floor_t"], 100, "under another's paper");
     let (preview, queued) = claim(&mut rig, p, "+claim/renew B");
     assert!(queued.is_empty());
     assert!(

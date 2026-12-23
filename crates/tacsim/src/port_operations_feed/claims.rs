@@ -4,12 +4,18 @@ use mush_core::{CanonicalId, HookReadContext, ObjId, World};
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
+use super::{gate_json, money_json};
+use crate::port::claims::{
+    claims_held, may_contest, may_release, may_renew, registry_info, stakes_of, unclaimed,
+    worked_and_floor,
+};
 use crate::port::def::BLOCK_LETTERS;
 use crate::port::families::PortHandles;
 use crate::port_feed_wire::{
-    capped, is_active_member, marked, merged, principal_json, site_fields,
+    capped, is_active_member, marked, merged, port_of_entry, principal_json, site_fields,
 };
-use crate::surface::claims::{BlockKey, BlockTenure, PaperState};
+use crate::surface::claims::{BlockClaim, BlockKey, BlockTenure, PaperState};
+use crate::surface::tenure::{CONTEST_WINDOW_IC_SECS, MAX_LIVE_CLAIMS_PER_ACCOUNT, contest_open};
 
 /// Maximum public mining claims returned per frame.
 const MAX_CLAIMS: usize = 64;
@@ -30,9 +36,113 @@ fn is_own(w: &World, actor: ObjId, holder: &PrincipalId) -> bool {
     }
 }
 
+/// Whether a change of `claim` is told to `reader`: it is their own, or they lost it by a contest.
+pub(super) fn reads_as_own(w: &World, reader: ObjId, claim: &BlockClaim) -> bool {
+    let lost = claim.refund.as_ref().is_some_and(|owed| owed.to == reader);
+    lost || is_own(w, reader, &claim.holder)
+}
+
+/// The place that can be mined, with the word that the `+ship` commands take for it.
+fn place_fields(w: &World, site: &CanonicalId) -> Value {
+    let venue = json!({ "venue": port_of_entry(w, Some(site))["venue"] });
+    merged(site_fields(w, Some(site)), venue)
+}
+
+/// **What `+registry` prints of a claim beside its term**: the tonnes worked and wanted, the first
+/// reading, and how long it may be contested. Only of a player's, which is standing or the reader's
+/// own: an organization's hold has no term's work, and of one past its term the line says no more.
+fn build_work_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    tenure: &BlockTenure,
+    claim: &BlockClaim,
+    now_ic: i64,
+) -> Value {
+    let live = claim.live(now_ic);
+    let told = claim.player_held()
+        && claim.lapsed_ic.is_none()
+        && (live || claim.holder == PrincipalId::Object(actor));
+    let work = ctx
+        .zip(tenure.key())
+        .filter(|_| told)
+        .map(|(ctx, key)| worked_and_floor(w, ctx, &key.site, key.letter, tenure, claim));
+    let tonnes = work.flatten();
+    let contested_until = claim.registered_ic.saturating_add(CONTEST_WINDOW_IC_SECS);
+    let open = told && live && contest_open(claim.registered_ic, now_ic);
+    json!({
+        "record_unreadable": work.is_some() && tonnes.is_none(),
+        "worked_t": tonnes.map(|(worked, _)| worked),
+        "floor_t": tonnes.map(|(_, floor)| floor),
+        "first_reading_ic": claim.discovered_ic.filter(|_| told),
+        "contest_until_ic": open.then_some(contested_until),
+    })
+}
+
+/// The answers of `+claim/renew`, `/release` and `/contest` on one block, `None` for one that is not
+/// the reader's to do there.
+type Acts = [Option<Result<(), String>>; 3];
+
+/// **What the reader may do with `claim`**: renew or release their own, contest another player's. An
+/// organization's is nobody's to do either with.
+fn acts_of(
+    ctx: &HookReadContext<'_>,
+    w: &World,
+    actor: ObjId,
+    key: &BlockKey,
+    claim: &BlockClaim,
+) -> Acts {
+    if claim.holder == PrincipalId::Object(actor) && claim.lapsed_ic.is_none() {
+        let renew = may_renew(w, ctx, actor, key);
+        return [Some(renew), Some(may_release(w, ctx, actor, key)), None];
+    }
+    let others = claim.player_held() && claim.lapsed_ic.is_none();
+    [None, None, others.then(|| may_contest(w, ctx, actor, key))]
+}
+
+fn build_acts_json([renew, release, contest]: Acts) -> Value {
+    let own = merged(gate_json("renew", renew), gate_json("release", release));
+    merged(own, gate_json("contest", contest))
+}
+
+/// **The sites asked for**, with the blocks of each that nobody claims, and which have no row (B-549).
+fn build_sites_json(ctx: &HookReadContext<'_>, w: &World, sites: &[CanonicalId]) -> Vec<Value> {
+    sites
+        .iter()
+        .map(|site| {
+            let free = crate::surface::act::site_def_of(w, site)
+                .and_then(|def| unclaimed(ctx, site, &def).ok());
+            let row = json!({
+                "record_unreadable": free.is_none(),
+                "open_block_count": free.map(|free| free.open),
+                "commons_block_count": free.map(|free| free.commons),
+            });
+            merged(row, place_fields(w, site))
+        })
+        .collect()
+}
+
+/// **Each rig that the reader works**, and whether a stake from it would be filed.
+fn build_stakes_json(ctx: &HookReadContext<'_>, w: &World, actor: ObjId) -> Vec<Value> {
+    stakes_of(w, ctx, actor)
+        .into_iter()
+        .map(|from| {
+            let block = from.block.as_ref();
+            let row = json!({
+                "slot": from.rig.slot,
+                "tv_id": from.rig.tv.to_string(),
+                "block": block.map(|block| block.letter.to_string()),
+            });
+            let row = merged(row, site_fields(w, block.map(|block| &block.site)));
+            merged(row, gate_json("stake", Some(from.stake)))
+        })
+        .collect()
+}
+
 /// One block's public tenure. A lapsed claim is null unless `include_lapsed`, which leaves the row
 /// to the other issuer's paper.
 fn build_claim_json(
+    ctx: Option<&HookReadContext<'_>>,
     w: &World,
     tenure: &BlockTenure,
     now_ic: i64,
@@ -50,7 +160,7 @@ fn build_claim_json(
         } else {
             0
         };
-        json!({
+        let told = json!({
             "holder": principal_json(w, &c.holder),
             "is_own": is_own,
             "player_held": c.player_held(),
@@ -65,7 +175,8 @@ fn build_claim_json(
             "declared_ore": c.declared.map(|f| f.id()),
             // Only on the player's own claims: `+registry` does not print it (B-497).
             "fee_contract_id": c.fee.filter(|_| is_own),
-        })
+        });
+        merged(told, build_work_json(ctx, w, actor, tenure, c, now_ic))
     });
     let paper_json = tenure.paper.as_ref().map(|p| {
         json!({
@@ -83,7 +194,12 @@ fn build_claim_json(
         "claim": claim_json,
         "paper": paper_json,
     });
-    merged(row, site_fields(w, Some(&tenure.site)))
+    let row = merged(row, place_fields(w, &tenure.site));
+    let acts = ctx
+        .zip(tenure.key())
+        .zip(claim)
+        .map(|((ctx, key), claim)| acts_of(ctx, w, actor, &key, claim));
+    merged(row, build_acts_json(acts.unwrap_or_default()))
 }
 
 /// A block whose tenure does not read. It may be anybody's, so it is sent and named: left out, it
@@ -96,7 +212,8 @@ fn build_dark_claim_json(w: &World, key: &BlockKey) -> Value {
         "claim": Value::Null,
         "paper": Value::Null,
     });
-    merged(row, site_fields(w, Some(&key.site)))
+    let row = merged(row, place_fields(w, &key.site));
+    merged(row, build_acts_json(Acts::default()))
 }
 
 /// The public tenure of every block that is held or papered: standing before run out, the reader's own
@@ -162,10 +279,26 @@ pub(super) fn build_claims_json(
     let list = capped(seen, MAX_CLAIMS, |(key, tenure)| {
         tenure.map_or_else(
             || build_dark_claim_json(w, &key),
-            |tenure| build_claim_json(w, tenure, now_ic, actor, include_lapsed),
+            |tenure| build_claim_json(ctx, w, tenure, now_ic, actor, include_lapsed),
         )
     });
-    marked(list, reads.is_none())
+    let list = marked(list, reads.is_none());
+    let registry = registry_info(w);
+    let stake = registry
+        .as_ref()
+        .and_then(|registry| registry.stake_minor.checked_add(registry.term_minor));
+    let own = json!({
+        "claims_held": ctx.and_then(|ctx| claims_held(w, ctx, actor)),
+        "max_claims": MAX_LIVE_CLAIMS_PER_ACCOUNT,
+        "stakes": ctx.map(|ctx| build_stakes_json(ctx, w, actor)),
+        "sites": ctx.map(|ctx| build_sites_json(ctx, w, sites)),
+    });
+    let renewal = registry.map(|registry| registry.term_minor);
+    let fees = merged(
+        money_json(w, "stake_fee", stake),
+        money_json(w, "renew_fee", renewal),
+    );
+    merged(merged(list, own), fees)
 }
 
 #[cfg(test)]
@@ -237,7 +370,7 @@ mod tests {
             paper: None,
         };
         let w = tw.world();
-        let row = |reader| build_claim_json(w, &tenure, 150, reader, false);
+        let row = |reader| build_claim_json(None, w, &tenure, 150, reader, false);
         check_eq!(row(alice)["claim"]["fee_contract_id"], json!(4));
         check_eq!(row(bob)["claim"]["is_own"], json!(false));
         check_eq!(row(bob)["claim"]["fee_contract_id"], Value::Null);

@@ -1607,8 +1607,8 @@ pub(crate) fn hopper_goods_of(w: &World, tv: ObjId) -> Option<(Vec<CanonicalId>,
 /// # Errors
 ///
 /// The rig has no hopper, or a pool will not read.
-pub(crate) fn hopper_load_of(ctx: &Ctx<'_>, tv: ObjId) -> Result<(u64, u64), String> {
-    let unit = pool_unit(ctx.w);
+pub(crate) fn hopper_load_of(ctx: &impl Reads, tv: ObjId) -> Result<(u64, u64), String> {
+    let unit = pool_unit(ctx.world());
     hopper_load(ctx, tv, unit.as_ref())
 }
 
@@ -2854,6 +2854,162 @@ fn select_among(
             Err(which.replace("{slots}", &slots_words(&slots)))
         }
     }
+}
+
+// ---- what a panel feed asks of `+tv` --------------------------------------------------
+
+/// `+tv/<n>` names another rig than the row it stands on: `{n}`, `{mark}`, `{name}`.
+pub const SLOT_IS_ANOTHER: &str = "+tv/{n} names {mark} in the {name}'s bay.";
+
+/// [`SLOT_IS_ANOTHER`] for the rig that the number names.
+pub(crate) fn slot_is_another(w: &World, named: &TvLease) -> String {
+    SLOT_IS_ANOTHER
+        .replace("{n}", &named.slot.to_string())
+        .replace("{mark}", &named.mark)
+        .replace("{name}", &hull_name(w, named.hull))
+}
+
+/// Whether `+tv/<slot>` works `record`'s rig for `actor`. The slots of two ships have the same
+/// numbers.
+pub(crate) fn is_reached_by_tv(w: &World, actor: ObjId, record: &TvLease) -> bool {
+    select_in(w, actor, Some(record.slot), WHICH_RIG_ACT).is_ok_and(|rig| rig.tv == record.tv)
+}
+
+/// What keeps a held person from every act of `+tv` ([`tv_cmd`]'s first gate).
+fn held_back(w: &World, actor: ObjId) -> Option<String> {
+    crate::field::crew::refusal(w, actor, crate::field::crew::Gate::Operate)
+}
+
+/// Who has one slot of the bay that `+tv` reads.
+pub(crate) enum SlotRig {
+    /// A rig with a record on the hull, whoever's.
+    Listed(TvLease),
+    /// A rig in the bay that no record names, by its mark.
+    Unlisted(String),
+    /// Nobody.
+    Empty,
+}
+
+/// **The bay that `+tv` reads for `actor`**: its ship, and who has each slot.
+///
+/// # Errors
+///
+/// The line that `+tv` prints in place of the slots.
+pub(crate) fn bay_of(w: &World, actor: ObjId) -> Result<(ObjId, Vec<(u8, SlotRig)>), String> {
+    let StatusBay {
+        hull, view, max, ..
+    } = status_bay(w, actor)?;
+    let BaySlots {
+        records,
+        unlisted,
+        slots,
+        filled_unlisted,
+    } = bay_slots(w, &view, max);
+    let holder = |n: u8| {
+        if let Some(record) = records.iter().find(|record| record.slot == n) {
+            return SlotRig::Listed(record.clone());
+        }
+        let at = filled_unlisted.iter().position(|slot| *slot == n);
+        at.and_then(|at| unlisted.get(at))
+            .map_or(SlotRig::Empty, |rig| SlotRig::Unlisted(rig.mark.clone()))
+    };
+    Ok((hull, slots.into_iter().map(|n| (n, holder(n))).collect()))
+}
+
+/// **What is owed on a lease past its term**: the terms due and their price. `None` before the
+/// term's end, and on a lease that staff have ended, which accrues nothing.
+pub(crate) fn term_owed(w: &World, record: &TvLease, now: i64) -> Option<(u32, i64)> {
+    owed_of(record, now)
+        .filter(|_| record.status == TvLeaseStatus::Active && rig_lease_live(w, record))
+}
+
+/// **One design that Occator leases.**
+pub(crate) struct LeaseOffer {
+    /// The word after `+tv/lease`, none for the pool's own design.
+    pub word: Option<String>,
+    /// Its unit.
+    pub unit: CanonicalId,
+    /// One term's fee, minor units.
+    pub fee_minor: Option<i64>,
+    /// The deposit held while leased, minor units.
+    pub deposit_minor: Option<i64>,
+    /// One term, IC days.
+    pub term_ic_days: u32,
+    /// What `+tv/lease` would sign now: the bay slot and the rig's mark.
+    pub take: Result<(u8, String), String>,
+}
+
+/// **Every design on offer**, as `+tv/lease` answers `actor` now.
+pub(crate) fn lease_offers(ctx: &impl Reads, actor: ObjId) -> Vec<LeaseOffer> {
+    let w = ctx.world();
+    let Some(pool) = programme_port(w).and_then(|port| port.def.vehicles.as_deref()) else {
+        return Vec::new();
+    };
+    let barred = held_back(w, actor).or_else(|| crate::surface::retrieval::desk_line(w, actor));
+    let take = |word: Option<&str>| {
+        if let Some(line) = &barred {
+            return Err(line.clone());
+        }
+        match plan_take(ctx, actor, None, word) {
+            Ok(plan) => Ok((plan.slot, plan.mark)),
+            Err(TakeRefusal::Line(line)) => Err(line),
+            Err(TakeRefusal::Licence(refusal)) => Err(refusal.line),
+        }
+    };
+    pool.all_terms()
+        .map(|terms| LeaseOffer {
+            word: terms.word.map(str::to_owned),
+            unit: terms.unit.clone(),
+            fee_minor: minor(w, terms.fee_major),
+            deposit_minor: minor(w, terms.deposit_major),
+            term_ic_days: terms.term_ic_days,
+            take: take(terms.word),
+        })
+        .collect()
+}
+
+/// **What handing a rig back brings and costs.**
+pub(crate) struct ReturnTerms {
+    /// The rig is a wreck out of the bay: it stays where it fell and the deposit is gone.
+    pub write_off: bool,
+    /// What its restoration costs, minor units; `None` when nobody quotes one, for a wreck.
+    pub restoration_minor: Option<i64>,
+    /// What of the deposit comes back.
+    pub released_minor: i64,
+    /// What is owed beyond the deposit.
+    pub debt_minor: i64,
+}
+
+/// **Whether `+tv/<slot>/lease return` hands `record`'s rig back for `actor` now, and for what.**
+///
+/// # Errors
+///
+/// The refusal of the command.
+pub(crate) fn may_return(
+    ctx: &impl Reads,
+    actor: ObjId,
+    record: &TvLease,
+) -> Result<ReturnTerms, String> {
+    let w = ctx.world();
+    if let Some(line) = held_back(w, actor) {
+        return Err(line);
+    }
+    let plan = plan_return(ctx, actor, Some(record.slot))?;
+    if plan.record.lease != record.lease {
+        return Err(slot_is_another(w, &plan.record));
+    }
+    let restoration_minor = match &plan.charge {
+        _ if plan.write_off => None,
+        Some(charge) if charge.past_repair => None,
+        Some(charge) => Some(charge.total_minor),
+        None => Some(0),
+    };
+    Ok(ReturnTerms {
+        write_off: plan.write_off,
+        restoration_minor,
+        released_minor: plan.released_minor(),
+        debt_minor: plan.debt_minor(),
+    })
 }
 
 // ---- the status --------------------------------------------------------------------
@@ -4705,6 +4861,17 @@ impl ReturnPlan {
         } else {
             self.record.deposit_minor
         }
+    }
+
+    /// What of the deposit comes back.
+    fn released_minor(&self) -> i64 {
+        let left = self.deposit_left_minor();
+        let kept = match &self.charge {
+            _ if self.write_off => left,
+            Some(charge) => charge.charged_minor(left),
+            None => 0,
+        };
+        left.saturating_sub(kept)
     }
 
     /// What the restoration costs beyond the deposit, as a debt.

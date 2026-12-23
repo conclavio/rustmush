@@ -920,6 +920,23 @@ fn plan_buy(w: &World, actor: ObjId) -> Result<BuyPlan, String> {
     })
 }
 
+/// **What the license costs**: the fee in minor units, the term and the grace in IC days. `None` on
+/// a lane that sells none.
+pub(crate) fn licence_terms(w: &World) -> Option<(Option<i64>, u32, u32)> {
+    let (_, _, licence) = licence_port(w)?;
+    let (term, grace) = (licence.term_ic_days, licence.grace_ic_days);
+    Some((fee_minor(w, licence), term, grace))
+}
+
+/// **Whether `+license/buy` sells `pilot` a license, or more of theirs, now.**
+///
+/// # Errors
+///
+/// The refusal of the command.
+pub(crate) fn may_buy(w: &World, pilot: ObjId) -> Result<(), String> {
+    plan_buy(w, pilot).map(drop)
+}
+
 /// `/buy`: the preview. Writes nothing.
 fn preview(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let plan = plan_buy(ctx.w, ctx.actor).map_err(CmdError::msg)?;

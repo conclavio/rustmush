@@ -1,17 +1,22 @@
 //! The `rigs` section of `port.operations`: leased and owned rigs, and what they are doing.
 
 use std::cmp::Reverse;
+use std::collections::BTreeSet;
 
 use mush_core::{CanonicalId, HookReadContext, ObjId, World};
 use mush_economy::Amount;
 use serde_json::{Value, json};
 
+use super::{gate_json, money_json};
 use crate::port::board::money;
+use crate::port::boarding::cab_of;
 use crate::port::coop::name_of;
+use crate::port::equipment::rig_loans;
 use crate::port::families::PortHandles;
-use crate::port::owned::{title_views_dark, title_views_for};
+use crate::port::owned::{title_view_for, title_views_dark, title_views_for};
+use crate::port::ship::hull_view;
 use crate::port::site_map::excursion_log;
-use crate::port::tv::{TvLease, TvLeaseStatus};
+use crate::port::tv::{self, RigPlace, SlotRig, TvLease, TvLeaseStatus};
 use crate::port_feed_wire::{capped, marked, merged, site_fields};
 use crate::store::TacsimStore;
 use crate::surface::excursion::{
@@ -168,6 +173,112 @@ fn build_tv_rec_json(
     merged(telemetry, site_fields(w, rec.site.as_ref()))
 }
 
+/// **What `+tv` prints of one rig**: where it is, its charge, its hopper and its posture. All of it
+/// is null on a lease that is over, because the rig is somebody else's by then.
+fn build_status_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    lease: &TvLease,
+    now_ic: i64,
+) -> Value {
+    let lease = Some(lease).filter(|lease| lease.live());
+    let rig = |tv: ObjId| -> Option<Option<&RigRecord>> {
+        let handles = w.module_state::<PortHandles>()?;
+        let families = &handles.families;
+        ctx?.action_state(&families.excursions, &RigKey(tv)).ok()
+    };
+    let record = lease.and_then(|lease| rig(lease.tv));
+    let charge = lease
+        .zip(record)
+        .and_then(|(lease, record)| tv::rig_charge_pct(w, lease.tv, record, now_ic));
+    let hopper = lease
+        .zip(ctx)
+        .and_then(|(lease, ctx)| tv::hopper_load_of(ctx, lease.tv).ok());
+    let place = lease.and_then(|lease| {
+        let view = hull_view(w, lease.hull)?;
+        let berth = crate::surface::act::site_berth(w, &view).ok();
+        let place = tv::rig_place(w, &view, berth.as_ref(), lease.tv);
+        let (kind, ramp_m) = match place {
+            RigPlace::Bay => ("bay", None),
+            RigPlace::Ground { ramp_m } => ("ground", Some(ramp_m)),
+            RigPlace::Away => ("away", None),
+        };
+        let text = tv::place_words(w, &view, berth.as_ref(), place);
+        let site = berth.as_ref().filter(|_| ramp_m.is_some());
+        Some(merged(
+            json!({ "kind": kind, "text": text, "ramp_m": ramp_m }),
+            site_fields(w, site.map(|berth| &berth.entry)),
+        ))
+    });
+    json!({
+        "where": place,
+        "charge_pct": charge,
+        "hopper_kg": hopper.map(|(kg, _)| kg),
+        "hopper_capacity_kg": hopper.map(|(_, capacity)| capacity),
+        "queued_unload": record.map(|record| record.is_some_and(|rig| rig.queued.is_some())),
+        "posture": lease.map(|lease| crate::posture::record::of(w, lease.tv).as_str()),
+    })
+}
+
+/// **What the reader may do with one rig**: hand it back, sign for its loans, sit in its cab.
+fn build_acts_json(ctx: &HookReadContext<'_>, w: &World, actor: ObjId, lease: &TvLease) -> Value {
+    let rented = !lease.is_house();
+    let returned = rented.then(|| tv::may_return(ctx, actor, lease));
+    let terms = returned.as_ref().and_then(|terms| terms.as_ref().ok());
+    let terms = terms.map(|terms| {
+        let amounts = [
+            money_json(w, "restoration", terms.restoration_minor),
+            money_json(w, "deposit_released", Some(terms.released_minor)),
+            money_json(w, "debt", Some(terms.debt_minor)),
+        ];
+        let first = json!({ "is_write_off": terms.write_off });
+        amounts.into_iter().fold(first, merged)
+    });
+    let loans = rented.then(|| rig_loans(ctx, actor, lease));
+    let (loans, offer) = match loans {
+        None => (None, None),
+        Some(Err(line)) => (None, Some(Err(line))),
+        Some(Ok(on_record)) => (Some(on_record.loans), on_record.offer),
+    };
+    let loans = loans.map(|loans| -> Vec<Value> {
+        let row = |loan: crate::port::equipment::Loan| {
+            json!({
+                "grant_id": loan.grant,
+                "capability": loan.capability.as_str(),
+                "is_allowed": loan.allowed,
+                "is_delegable": loan.delegable,
+            })
+        };
+        loans.into_iter().map(row).collect()
+    });
+    let cab = cab_of(ctx, actor, lease);
+    let seat = json!({
+        "station": cab.station.map(|station| station.to_string()),
+        "is_inside": cab.inside,
+    });
+    let seat = merged(seat, gate_json("board", Some(cab.board)));
+    let acts = json!({
+        "is_reached_by_tv": tv::is_reached_by_tv(w, actor, lease),
+        "return_terms": terms,
+        "loans": loans,
+        "cab": merged(seat, gate_json("leave", Some(cab.leave))),
+    });
+    let acts = merged(
+        acts,
+        gate_json("return", returned.map(|terms| terms.map(drop))),
+    );
+    merged(acts, gate_json("sign_loans", offer))
+}
+
+/// The keys of [`build_acts_json`], for a rig that the reader has no more.
+fn no_acts() -> Value {
+    let keys = ["is_reached_by_tv", "return_terms", "loans", "cab"];
+    let none = keys.map(|key| (key.to_owned(), Value::Null));
+    let acts = Value::Object(none.into_iter().collect());
+    let acts = merged(acts, gate_json("return", None));
+    merged(acts, gate_json("sign_loans", None))
+}
+
 /// One rig of the reader's. A rig they own comes as a view in the shape of a lease with no fee and an
 /// endless term, so everything a lease alone has is null on its row.
 fn build_rig_json(
@@ -187,6 +298,11 @@ fn build_rig_json(
         "slot": lease.slot,
         "telemetry": build_telemetry_json(ctx, w, store, actor, lease, now_ic),
     });
+    let rig = merged(rig, build_status_json(ctx, w, lease, now_ic));
+    let acts = ctx
+        .filter(|_| lease.live())
+        .map_or_else(no_acts, |ctx| build_acts_json(ctx, w, actor, lease));
+    let rig = merged(rig, acts);
     let mut of_lease = build_lease_json(w, lease, now_ic);
     if lease.is_house()
         && let Value::Object(fields) = &mut of_lease
@@ -199,17 +315,23 @@ fn build_rig_json(
 
 /// What a row says of the lease itself.
 fn build_lease_json(w: &World, lease: &TvLease, now_ic: i64) -> Value {
-    let past_term = lease.status == TvLeaseStatus::Active && now_ic >= lease.term_ends_ic;
-    let remaining_term_ic_secs = if lease.status == TvLeaseStatus::Active {
+    // Staff can end a lease that the record still has as running (B-547).
+    let ended = !lease.live() || !tv::rig_lease_live(w, lease);
+    let running = lease.status == TvLeaseStatus::Active && !ended;
+    let past_term = running && now_ic >= lease.term_ends_ic;
+    let remaining_term_ic_secs = if running {
         lease.term_ends_ic.saturating_sub(now_ic).max(0)
     } else {
         0
     };
-    json!({
+    let owed = tv::term_owed(w, lease, now_ic);
+    let row = json!({
         "standing": "lease",
         "lease_id": lease.lease,
         "status": tv_lease_status_label(lease.status),
+        "lease_ended": ended,
         "past_term": past_term,
+        "terms_due": owed.map_or(0, |(due, _)| due),
         "fee_minor": lease.fee_minor,
         "fee_text": money(w, Amount::from_minor(lease.fee_minor)),
         "deposit_minor": lease.deposit_minor,
@@ -223,7 +345,77 @@ fn build_lease_json(w: &World, lease: &TvLease, now_ic: i64) -> Value {
         "written_off": lease.written_off,
         "wreck_aboard_ic": lease.wreck_aboard_ic,
         "loans_issued": lease.loans_issued,
-    })
+    });
+    merged(
+        row,
+        money_json(w, "owed", Some(owed.map_or(0, |(_, owed)| owed))),
+    )
+}
+
+/// **The bay that `+tv` reads for the reader**, slot by slot, the empty ones and other people's
+/// rigs too. Of another's rig it has what `+tv` prints and the reader needs to find a free slot.
+fn build_bay_json(w: &World, actor: ObjId, own: &[&TvLease]) -> Value {
+    let (hull, slots) = match tv::bay_of(w, actor) {
+        Ok(bay) => bay,
+        Err(line) => return json!({ "bay": Value::Null, "bay_blocked_text": line }),
+    };
+    let slot = |(n, rig): (u8, SlotRig)| {
+        let (holder, mark, tv) = match rig {
+            SlotRig::Empty => ("empty", None, None),
+            SlotRig::Unlisted(mark) => ("unlisted", Some(mark), None),
+            SlotRig::Listed(lease) if own.iter().any(|row| row.live() && row.tv == lease.tv) => {
+                ("own", Some(lease.mark), Some(lease.tv.to_string()))
+            }
+            SlotRig::Listed(lease) => ("other", Some(lease.mark), None),
+        };
+        json!({ "slot": n, "holder": holder, "mark": mark, "tv_id": tv })
+    };
+    let bay = json!({
+        "hull_id": hull.to_string(),
+        "hull_name": name_of(w, hull),
+        "slots": slots.into_iter().map(slot).collect::<Vec<_>>(),
+    });
+    json!({ "bay": bay, "bay_blocked_text": Value::Null })
+}
+
+/// **What Occator leases**, a row for each design.
+fn build_lease_offers_json(ctx: &HookReadContext<'_>, w: &World, actor: ObjId) -> Vec<Value> {
+    tv::lease_offers(ctx, actor)
+        .into_iter()
+        .map(|offer| {
+            let next = offer.take.as_ref().ok();
+            let row = json!({
+                "design": offer.word,
+                "unit": offer.unit.as_str(),
+                "term_ic_days": offer.term_ic_days,
+                "slot": next.map(|(slot, _)| slot),
+                "mark": next.map(|(_, mark)| mark),
+            });
+            let row = merged(row, money_json(w, "fee", offer.fee_minor));
+            let row = merged(row, money_json(w, "deposit", offer.deposit_minor));
+            merged(row, gate_json("lease", Some(offer.take.map(drop))))
+        })
+        .collect()
+}
+
+/// Whoever has a row for `tv` while it works: its lessee, or those who hold its title.
+pub(super) fn readers_of_rig(w: &World, tv: ObjId) -> BTreeSet<ObjId> {
+    let store = w.module_state::<TacsimStore>();
+    let lessee = store
+        .and_then(|store| store.tv_lease_on(tv))
+        .map(|lease| lease.pilot);
+    let titled = crate::port::owned::rig_row(w, tv).is_some();
+    w.connected()
+        .filter(|who| titled && title_view_for(w, tv, *who).is_some())
+        .chain(lessee)
+        .collect()
+}
+
+/// Those who are on and read the slots of `hull`'s bay.
+pub(super) fn readers_of_bay(w: &World, hull: ObjId) -> BTreeSet<ObjId> {
+    w.connected()
+        .filter(|who| tv::bay_of(w, *who).is_ok_and(|(theirs, _)| theirs == hull))
+        .collect()
 }
 
 /// The rigs the reader leases or owns: running before forfeit before returned, then by bay slot, the
@@ -250,12 +442,18 @@ pub(super) fn build_rigs_json(
         };
         (rank, l.slot, Reverse(l.lease))
     });
+    let bay = build_bay_json(w, actor, &leases);
     let list = capped(leases, MAX_RIGS, |l| {
         build_rig_json(ctx, w, store, actor, l, now_ic)
     });
     // A lease that does not read is on this list when it still names the reader, as `+tv` has it.
     let unreadable = store.tv_lease_unreadable_for(actor) || title_views_dark(w, actor);
-    marked(list, unreadable)
+    let list = marked(merged(list, bay), unreadable);
+    let desk = json!({
+        "quiet_soundings": store.tv_quiet(actor),
+        "lease_offers": ctx.map(|ctx| build_lease_offers_json(ctx, w, actor)),
+    });
+    merged(list, desk)
 }
 
 #[cfg(test)]

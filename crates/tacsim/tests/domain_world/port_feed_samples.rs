@@ -10,7 +10,7 @@
 //! server renames, drops or gives another kind of value fails here first. Run with `TACSIM_BLESS=1` to rewrite the
 //! files from the live frames.
 //!
-//! **Seeds**: the holds' goods; the prospector's claim and the salvage he knows of; the captain's
+//! **Seeds**: the holds' goods; the prospector's seat, claim and the salvage he knows of; the captain's
 //! faction, its stance, one order of hers in flight, one she is under and a report to her. The rest
 //! is reached by commands.
 
@@ -234,6 +234,14 @@ fn port_feed_samples_match_the_live_frames() {
     // ---- A prospector at Ahuna Flank with his rig out on a scan ----
     let (digger, digger_row, tvs) = on_pad_as(&mut rig, "Digger", 302, "Salt Moth", 1);
     launched(&mut rig, digger, tvs[0]);
+    support::with_ctx(&mut rig.tw, |ctx| {
+        let (hull, station) = (ObjId(digger_row.hull), mush_sim::StationId::new("mate"));
+        let station = station.expect("a station id");
+        let channels = [mush_core::ChannelId::new("comms").expect("a channel id")].into();
+        mush_sim::declare_station(ctx, hull, &station, "mate", &channels, None, 1)
+            .expect("the station");
+        mush_sim::commands::assign_station(ctx, hull, &station, digger).expect("the seat");
+    });
     let out = say(&mut rig, digger, "+request Rig lamp=The mast lamp is out.");
     assert!(out.contains("Request filed"), "{out}");
     ground_business(&mut rig, digger, ObjId(digger_row.hull));
@@ -247,7 +255,8 @@ fn port_feed_samples_match_the_live_frames() {
         digger,
         tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
         json!({ "sections": [
-            "license", "rigs", "claims", "salvage", "open_fields", "active_fields", "tickets",
+            "license", "rigs", "stations", "claims", "salvage", "open_fields", "active_fields",
+            "tickets",
         ] }),
     );
     let telemetry = &first(&operations, "/rigs")["telemetry"];
@@ -256,6 +265,7 @@ fn port_feed_samples_match_the_live_frames() {
     let _ = first(telemetry, "/recent_log");
     assert_eq!(first(&operations, "/claims")["claim"]["is_own"], true);
     for list in [
+        "stations",
         "salvage/known_salvage",
         "salvage/custody",
         "open_fields",

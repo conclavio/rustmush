@@ -13,7 +13,7 @@ to obey. A test holds the keys and the kinds of value in each file to the frame 
 today, so write a decoder against them. It is `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
-What that captain has none of is in six more files, each with only the sections it is about:
+What that captain has none of is in seven more files, each with only the sections it is about:
 
 | File | Shows |
 | --- | --- |
@@ -21,6 +21,7 @@ What that captain has none of is in six more files, each with only the sections 
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
 | `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, and a field operation |
+| `port_operations_cab.json` | A rented rig in the bay with its lessee at its console: the loans, the bay slot by slot, what Occator leases, and a billet |
 | `port_operations_salvage.json` | A hull under tow in space, with a salvage claim filed on her |
 | `port_network_operator.json` | The relays to a reader who acts for the organization that operates them: `representation`, and the `endpoints` of each link |
 
@@ -75,7 +76,7 @@ text. The others are not covered here.
 | `port.industry` | `facilities`, `recipes`, `orders`, `bay` |
 | `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `crew_status` |
-| `port.operations` | `license`, `rigs`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets` |
+| `port.operations` | `license`, `rigs`, `stations`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
 
 Every other parameter changes only the sections named here. The other sections stay as they are.
@@ -92,7 +93,7 @@ Every other parameter changes only the sections named here. The other sections s
 | `port.fleet` | `hull_id` | `hulls` | Only this hull, if the player may see it |
 | | `include_completed_orders` | `hulls` | Adds the finished steps of each sailing plan |
 | | `include_completed_passengers` | `passengers` | Adds finished bookings |
-| `port.operations` | `site` | `claims`, `salvage`, `open_fields` | Only this site, by its `port` key |
+| `port.operations` | `site` | `claims`, `salvage`, `open_fields` | Only this site, by its name, its location or its `site` key. A word that names no site is refused |
 | | `own_claims_only` | `claims` | Only the player's own and their organizations' |
 | | `include_lapsed_claims` | `claims` | Adds claims that have lapsed |
 | | `include_returned_leases` | `rigs` | Adds leases of returned rigs |
@@ -121,12 +122,18 @@ which sections changed for this player:
 | `started_utc` | When the server began to count for this player. |
 | `revisions` | How often each section has changed for this player since then, by the feed's name, a slash and the section's. Every section that has changed is in it, not only the new ones. One that is missing has not changed, and its number is 0. |
 
-**No section is counted yet, so the server sends no such frame today.** When sections are, the
-header of an answer will carry the number of each section in it. The table fills up as they come:
+**Only the sections in this table are counted yet.** It fills up as more come. The header of an answer
+will then carry the number of each counted section that is in it.
 
 | Section | Its number goes up when |
 | --- | --- |
-| none yet | |
+| `port.operations/license` | The player's license is bought or runs on for more |
+| `port.operations/rigs` | A rig of theirs is leased, paid for, forfeit or handed back, or has done something on a site: an act that starts or ends, a cycle of its run, a line in its log. Also when a lease on another rig in their bay begins or ends |
+| `port.operations/claims` | A claim of theirs, or of an organization they are a member of, is staked, renewed, released, contested or lapsed, and when they lose one by a contest. Tonnes worked are not told, and neither is another's claim |
+
+Of a section that is not in the table no change is told. In `port.operations` that is `stations`, which
+only the player's own act changes, and for now `salvage`, `open_fields`, `active_fields` and `tickets`.
+A charge, a deadline and a hopper that fills run on between two answers.
 
 The rules for a client:
 
@@ -193,9 +200,98 @@ not refuse there. They edit or launch that other ship, so send none for this row
   `extract_from_ic` of the `location`.
 - **A captive** still sees the ships that are theirs, and none that they only had a station on.
 
-## Rigs and salvage
+## Rigs, billets, claims and the license
 
-These rules are for `port.operations`.
+These rules are for `port.operations`. Each `can_*` is the answer of the check that the command itself
+makes, and the text beside it is the line with which it would refuse. Both are null where the act is
+not the player's to do.
+
+| Where | Flag | The command |
+| --- | --- | --- |
+| `license` | `can_buy` | `+license/buy go` |
+| A row of `lease_offers` in `rigs` | `can_lease` | `+tv/lease go`, or `+tv/lease <design> go` where `design` is not null |
+| A row of `rigs` | `can_return` | `+tv/<slot> lease return go` |
+| | `can_sign_loans` | `+tv/<slot>/permissions go` |
+| Its `cab` | `can_board`, `can_leave` | `+tv/<slot> board`, `+tv/<slot> leave` |
+| A row of `stations` | `can_focus` | `+focus <unit_id>/<station>` |
+| | `can_handoff`, `can_release` | `@station/handoff <unit_id>/<station>`, `@station/release <unit_id>/<station>` |
+| A row of `stakes` in `claims` | `can_stake` | `+claim/stake <slot> go` |
+| A row of `claims` | `can_renew`, `can_release` | `+claim/renew <site> <block> go`, `+claim/release <site> <block> go` |
+| | `can_contest` | `+claim/contest <block> go` |
+
+Every line with `go` can be sent without it first. It then says what the act would do, and does nothing.
+
+**Two reasons are no line of the command:**
+
+- **`+claim/contest` takes a block of the site where the player's ship stands.** For a claim at any other
+  site `can_contest` is false, and the text names the site to go to. Do not send the command from
+  elsewhere: it would be about another block.
+- **`+tv/<slot>` numbers the slots of one ship.** A player with rigs in two ships can have two rigs with
+  the same number. Where the number would name the other one, the text says which. `is_reached_by_tv`
+  says whether the number reaches this rig for its work: a launch, a drive, a scan and the rest.
+
+**A rig:**
+
+- **`where`** has a `kind`: `"bay"`, `"ground"` or `"away"`. On the ground `ramp_m` is the way to the
+  ship's ramp in meters, zero at its foot, and `site` the place. Away is anywhere but with the ship that
+  it is leased into.
+- **`where`, `charge_pct`, `hopper_kg`, `hopper_capacity_kg`, `queued_unload`, `posture` and what the
+  player may do are null once the lease is over.** The rig is somebody else's then. `queued_unload` says
+  that the hopper goes into the hold by itself, as soon as there is room.
+- **`lease_ended` is the end of the lease itself**, which staff can bring about while `status` still says
+  `"active"`. No days are left then and nothing is owed. Hand the rig back.
+- **`terms_due` and `owed_minor`** are what the lessee owes for terms begun after `term_ends_ic`. It is
+  taken at the counter, with the next lease or return.
+- **`return_terms`** is what a return would come to now, and null while it is refused:
+  `restoration_minor` is what Occator charges for the damage, `deposit_released_minor` what of the
+  deposit comes back, and `debt_minor` what is owed beyond it. `restoration_minor` is null for a rig past
+  repair, and for a wreck out of the bay, which `is_write_off` marks. The deposit is gone then.
+- **`loans`** are the rights that Occator lends with the rig: `capability`, whether the player has it now,
+  and whether they may pass it on. A lessee signs for them once a lease. `can_sign_loans` is null when
+  that is done. **The loans land a moment after the command, and nothing tells of it,** so ask again
+  after a second or two.
+- **`cab`**: `station` is the console at which a pilot sits, and `is_inside` whether the player does. Its
+  billet is then a row of `stations`.
+
+**Beside the rows `rigs` has:**
+
+- **`bay`**, the ship whose slots `+tv` numbers for the player, with a row for each slot. `holder` is
+  `"own"`, `"other"`, `"unlisted"` (a load that no lease names) or `"empty"`. Only a rig of the player's
+  own has its `tv_id` there. Without such a ship `bay` is null, and `bay_blocked_text` says why.
+- **`lease_offers`**, a row for each design that Occator leases, with the slot and the rig that it would be.
+- **`quiet_soundings`**, whether `+tv/quiet` is on.
+
+**A billet** in `stations` is a seat of the player's own. Where `directs_id` is not null the seat is that
+crew member's and the player directs them: the three flags are false, and `+seat/leave` gives it up.
+
+**A claim:**
+
+- **`worked_t` and `floor_t`** are the tonnes that were worked in this term and those that a renewal
+  wants. `first_reading_ic` is the reading that it rests on, and `contest_until_ic` when it can no longer
+  be contested. They are what `+registry` prints, so they are null for an organization's hold, and for
+  another's claim that is past its term. The claim's own `record_unreadable` is true when the tonnes do
+  not read.
+- **`is_own` is true for the claim of an organization that the player is a member of,** and nobody can
+  renew that one by hand. So draw the button from `can_renew`. The `kind` of `holder` tells the two apart.
+- **`venue`** is the word for the site that `+ship/undock` and `+ship/plan` take.
+
+**Beside the rows `claims` has:**
+
+- **`claims_held` and `max_claims`**: what the player's account holds or is filing, all characters of it,
+  and the most that it may.
+- **`stake_fee_minor`** is the price of a stake with its first term, and of a contest.
+  `renew_fee_minor` is that of one more term.
+- **`stakes`**, a row for each rig that the player works, with the block that it stands in.
+- **`sites`**, a row for each site asked for, with the number of its open blocks and of its commons. **They
+  have no row in `claims`.** A block without a row that is in neither number is held by an organization,
+  and the Registry has not written it down yet.
+
+**The license** says what it costs and how long it runs also when the player has none: `fee_minor`,
+`term_ic_days` and `grace_ic_days`.
+
+## Salvage and fields
+
+These rules are for `port.operations` too.
 
 - **`standing` of a rig** is `"lease"` or `"title"`. A rig held by title is the reader's own, or their
   organization's when they act for it, and it is listed while it rides in or works from a ship that is
@@ -270,7 +366,8 @@ Three places need a rule of their own:
   whole book unreadable.
 - **A row of `claims` can carry it for one block.** The row then names the block and its site, and the
   rest is null. It is sent also when the client asked for the player's own claims only, because it may
-  be one of them. Do not show the block as open ground.
+  be one of them. Do not show the block as open ground. A row of its `sites` can carry the flag too:
+  the two numbers are null then.
 - **A row of `orders` in `port.industry`** is made from several records, and the flag says that at
   least one of them cannot be read: the work order, the materials delivered to it, or, once there is
   something to collect, the goods. Every `can_*` is then false. Only what comes from the lost record is
@@ -399,8 +496,9 @@ A port always comes with three keys, side by side:
 Where an object has two ports, each is an object of its own, under `from` and `to`. A destination that
 is no port has a null `port`.
 
-`site` is the `port` key of a place that can be mined, and only `port_name` comes with it. A price
-series carries `venue` alone, because its market is the one in the header.
+`site` is the `port` key of a place that can be mined. `port_name` comes with it, and `venue` too in
+the rows of `claims` and of its `sites`. A price series carries `venue` alone, because its market is
+the one in the header.
 
 ## Times
 
@@ -474,6 +572,7 @@ cap is cut only when the frame is too large.
 | `recent_log` of a sailing plan or a rig | 8 | Newest line first |
 | `passengers` | 32 | Live before finished, newest |
 | `port.operations` `rigs` | 16 | Running or owned, forfeit, returned; then bay slot; then newest |
+| `stations` | 64 | By unit and station, then the seat of a crew member that the player directs |
 | `claims` | 64 | Standing or under paper before run out, own, then by site and block |
 | `known_salvage`, `open_fields`, `active_fields` | none | By site |
 | `custody` | 32 | Held by the reader, last recovered first; then the rest by number |

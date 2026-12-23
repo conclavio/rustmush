@@ -658,6 +658,70 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
     issue(ctx, &rental, roots, organization, counter, lease)
 }
 
+/// One operational loan of a rented rig.
+pub(crate) struct Loan {
+    /// The number of its grant.
+    pub grant: u64,
+    /// What it lets the lessee do.
+    pub capability: UnitCapability,
+    /// Whether they may now.
+    pub allowed: bool,
+    /// Whether they may let somebody else.
+    pub delegable: bool,
+}
+
+/// **Occator's loans of one rented rig**, as `+tv/<n>/permissions` tells them.
+pub(crate) struct RigLoans {
+    /// The loans on record.
+    pub loans: Vec<Loan>,
+    /// Whether `+tv/<n>/permissions go` records the agreement now. `None` once it is on record.
+    pub offer: Option<Result<(), String>>,
+}
+
+/// The loans of `rental`, which `actor` leases.
+///
+/// # Errors
+///
+/// The refusal of the command.
+pub(crate) fn rig_loans(
+    ctx: &impl Reads,
+    actor: ObjId,
+    rental: &super::tv::TvLease,
+) -> Result<RigLoans, String> {
+    use crate::field::crew::{Gate, refusal};
+    let w = ctx.world();
+    if let Some(line) = refusal(w, actor, Gate::Operate) {
+        return Err(line);
+    }
+    let (rental, roots, organization, counter) = selected(w, actor, Some(rental.slot))?;
+    let on_record = loans(ctx, &binding(w, actor, &rental, organization)?)?
+        .into_iter()
+        .map(|grant| {
+            Ok(Loan {
+                grant: grant.id.0,
+                capability: grant.capability,
+                allowed: allowed(ctx, rental.tv, grant.capability)?,
+                delegable: grant.delegable,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let sign = || {
+        may_sign(w, actor, &rental, &roots, counter)?;
+        let queued = w
+            .module_state::<crate::TacsimStore>()
+            .is_some_and(|store| !store.pending_loan_revokes.is_empty());
+        if queued || !seen_loans(ctx, organization)?.1.is_empty() {
+            return Err(LOANS_CLOSING.to_owned());
+        }
+        Ok(())
+    };
+    let offer = (on_record.is_empty() && !rental.loans_issued).then(sign);
+    Ok(RigLoans {
+        loans: on_record,
+        offer,
+    })
+}
+
 fn issue(
     ctx: &mut Ctx<'_>,
     rental: &super::tv::TvLease,

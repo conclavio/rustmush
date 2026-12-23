@@ -744,7 +744,8 @@ pub(crate) mod test_rig {
                         fields.contains_key("port") || fields.contains_key("site")
                     } else if key == "venue" {
                         // A price series names only its market.
-                        fields.contains_key("port") == fields.contains_key("port_name")
+                        let place = fields.contains_key("port") || fields.contains_key("site");
+                        place == fields.contains_key("port_name")
                     } else {
                         !ends(&["_at", "_s", "_major", "_port", "_entry", "_venue"])
                             && !matches!(key.as_str(), "since" | "ts" | "utc" | "ic" | "secs")
@@ -872,7 +873,7 @@ mod tests {
             ("port.fleet", "hulls passengers crew_status"),
             (
                 "port.operations",
-                "license rigs claims salvage open_fields active_fields tickets",
+                "license rigs stations claims salvage open_fields active_fields tickets",
             ),
             (
                 "port.network",

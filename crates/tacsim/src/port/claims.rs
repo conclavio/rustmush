@@ -152,6 +152,9 @@ pub const CONTEST_SHUT: &str = "Block {block}'s claim was registered more than {
 pub const CONTEST_OPEN: &str = "Block {block} is not under claim; stake it instead.";
 /// An org's: `{block}`, `{org}`.
 pub const CONTEST_HELD: &str = "Block {block} is held by {org}; it cannot be contested.";
+/// A claim at another site than the one the ship stands at: `{site}`. `+claim/contest` takes no
+/// site, so it never says this; a panel feed does.
+pub const CONTEST_ELSEWHERE: &str = "A claim at {site} is contested from aboard your ship there.";
 /// The contest filed: `{block}`, `{site}`, `{total}`.
 pub const CONTEST_FILED: &str =
     "You contest block {block} at {site}; {total} is held until the Registry records it.";
@@ -771,6 +774,9 @@ pub(crate) enum Phase {
     Go,
     /// The authority's re-plan of an order at the offer.
     Offer,
+    /// A panel feed's question. Whose soundings were heard is not counted: that walks the charts of
+    /// everybody, and refuses nothing.
+    Panel,
 }
 
 /// The act a plan makes.
@@ -1124,16 +1130,12 @@ fn plan_stake(
     }
     let site_name = stand.site_name.clone();
     // 3. The block and the site.
-    let letter = stand
-        .scheme
-        .pocket_of_cell(stand.cell)
-        .and_then(|(px, py)| stand.scheme.block_letter(px, py))
-        .ok_or_else(|| {
-            dark_because(
-                &site_name,
-                &"a site, block place or issuer does not resolve",
-            )
-        })?;
+    let letter = block_of(&stand).ok_or_else(|| {
+        dark_because(
+            &site_name,
+            &"a site, block place or issuer does not resolve",
+        )
+    })?;
     let site = crate::surface::act::site_def_of(w, &stand.site).ok_or_else(|| {
         dark_because(
             &site_name,
@@ -1223,7 +1225,7 @@ fn plan_stake(
         .and_then(|row| evidence_at(row, letter, since))
         .ok_or_else(|| STAKE_NO_EVIDENCE.replace("{block}", &block))?;
     // 11. The heard count, in the command's phases only (D12).
-    let (heard, heard_truncated) = if phase == Phase::Offer {
+    let (heard, heard_truncated) = if matches!(phase, Phase::Offer | Phase::Panel) {
         (0, false)
     } else {
         let (rows, truncated) = reads
@@ -1303,6 +1305,104 @@ fn plan_stake(
             ..PlanView::default()
         },
     })
+}
+
+/// The block that a rig stands in.
+fn block_of(stand: &crate::surface::act::Stand) -> Option<char> {
+    let (px, py) = stand.scheme.pocket_of_cell(stand.cell)?;
+    stand.scheme.block_letter(px, py)
+}
+
+/// **What `actor` could file now**, as `+claim/... go` would: the plan, and for one that costs
+/// something the money.
+///
+/// # Errors
+///
+/// The refusal of the command.
+fn may_file(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    ask: &ClaimAsk,
+) -> Result<(), String> {
+    let plan = plan_claim(w, reads, actor, ask, Phase::Panel, w.world_ic_now().at)?;
+    if plan.core.fee_minor > 0 {
+        payer(w, actor, plan.core.fee_minor)?;
+    }
+    Ok(())
+}
+
+/// Whether `+claim/renew` takes `actor`'s own claim on a block now.
+pub(crate) fn may_renew(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    block: &BlockKey,
+) -> Result<(), String> {
+    let (site, letter) = (Some(block.site.clone()), Some(block.letter));
+    may_file(w, reads, actor, &ClaimAsk::Renew { site, letter })
+}
+
+/// Whether `+claim/release` takes `actor`'s own claim on a block now.
+pub(crate) fn may_release(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    block: &BlockKey,
+) -> Result<(), String> {
+    let (site, letter) = (Some(block.site.clone()), Some(block.letter));
+    may_file(w, reads, actor, &ClaimAsk::Release { site, letter })
+}
+
+/// Whether `+claim/contest` takes another's claim on a block from `actor` now. The command takes a
+/// block of the site where their ship stands, so no other is asked for.
+pub(crate) fn may_contest(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    block: &BlockKey,
+) -> Result<(), String> {
+    if hull_site(w, actor).is_none_or(|(here, _)| here != block.site) {
+        return Err(CONTEST_ELSEWHERE.replace("{site}", &site_name_of(w, &block.site)));
+    }
+    let letter = block.letter;
+    may_file(w, reads, actor, &ClaimAsk::Contest { letter })
+}
+
+/// **One rig that could stake.**
+pub(crate) struct StakeFrom {
+    /// The rig.
+    pub rig: crate::surface::act::RigAt,
+    /// The block it stands in, when it is on a site's ground.
+    pub block: Option<BlockKey>,
+    /// Whether `+claim/stake <n>` files a claim on it now.
+    pub stake: Result<(), String>,
+}
+
+/// **Each rig that `actor` works**, with what a stake from it would be answered.
+pub(crate) fn stakes_of(w: &World, reads: &dyn SurfaceReads, actor: ObjId) -> Vec<StakeFrom> {
+    let rigs = crate::surface::act::operator_rigs(w, actor);
+    rigs.into_iter()
+        .map(|rig| {
+            let stand = crate::surface::act::stand_of(w, actor, &rig).ok();
+            let block = stand.filter(|stand| !stand.from_bay).and_then(|stand| {
+                Some(BlockKey {
+                    letter: block_of(&stand)?,
+                    site: stand.site,
+                })
+            });
+            let (slot, declared) = (Some(rig.slot), None);
+            let stake = may_file(w, reads, actor, &ClaimAsk::Stake { slot, declared });
+            StakeFrom { rig, block, stake }
+        })
+        .collect()
+}
+
+/// **How many claims the cap counts for `actor`**: those their account holds and those it is filing.
+/// `None` when they have no account, or a block does not read.
+pub(crate) fn claims_held(w: &World, reads: &dyn SurfaceReads, actor: ObjId) -> Option<usize> {
+    let account = crate::port::licence::gateway_account(w, actor)?;
+    account_claims(w, reads, &account, w.world_ic_now().at, None).ok()
 }
 
 /// Say once a boot that the heard count's scan stopped at its bound (D12).
@@ -2300,7 +2400,7 @@ fn go(ctx: &mut Ctx<'_>, ask: ClaimAsk) -> Result<(), CmdError> {
 }
 
 /// The worked tonnes and the floor of one block claim.
-fn worked_and_floor(
+pub(crate) fn worked_and_floor(
     w: &World,
     reads: &dyn SurfaceReads,
     entry: &CanonicalId,

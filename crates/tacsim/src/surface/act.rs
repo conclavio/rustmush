@@ -663,9 +663,10 @@ pub(crate) use self::fixed::{
 #[allow(unused_imports)]
 use self::plans::*;
 pub(crate) use self::plans::{
-    ActPlan, LeaseBar, UnloadRoom, battery_of, doing_words, drilling_words, drive_plan, dump_plan,
-    launch_plan, lease_gate, percent, recover_plan, rig_battery_id, rig_rates, rig_scanner_id,
-    scan_plan, scanner_of, sound_plan, stand_of, unload_plan, unload_room, world_rigs,
+    ActPlan, LeaseBar, Stand, UnloadRoom, battery_of, doing_words, drilling_words, drive_plan,
+    dump_plan, launch_plan, lease_gate, percent, recover_plan, rig_battery_id, rig_rates,
+    rig_scanner_id, scan_plan, scanner_of, sound_plan, stand_of, unload_plan, unload_room,
+    world_rigs,
 };
 #[allow(unused_imports)]
 use self::providers::*;

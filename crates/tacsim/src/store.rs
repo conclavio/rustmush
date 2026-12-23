@@ -2756,6 +2756,7 @@ pub(crate) fn put_licence(ctx: &mut Ctx<'_>, record: &crate::port::licence::Lice
         store.licence_keys.insert(key.clone());
         store.licences.insert(record.account, record.clone());
     }
+    crate::port_operations_feed::license_changed(ctx.w, record.holder);
     let value = match serde_json::to_value(record) {
         Ok(value) => value,
         Err(error) => {
@@ -3093,6 +3094,7 @@ pub(crate) fn put_tv_lease(ctx: &mut Ctx<'_>, record: &crate::port::tv::TvLease)
             crate::port::tv::TvLeaseState::Present(record.clone()),
         );
     }
+    crate::port_operations_feed::lease_changed(ctx.w, record);
     let value = match serde_json::to_value(record) {
         Ok(value) => value,
         Err(error) => {
@@ -3134,6 +3136,7 @@ pub(crate) fn put_tv_rec(ctx: &mut Ctx<'_>, rec: &crate::surface::excursion::TvR
             crate::surface::excursion::TvRecState::Present(rec.clone()),
         );
     }
+    crate::port_operations_feed::rig_changed(ctx.w, rec.tv);
     push_op(
         ctx.out,
         ModuleWrite::JsonSet {

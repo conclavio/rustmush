@@ -1,0 +1,186 @@
+{
+  "rigs": {
+    "bay": {
+      "hull_id": "#411",
+      "hull_name": "Quiet Finch",
+      "slots": [
+        {
+          "holder": "own",
+          "mark": "OWP-TV-01",
+          "slot": 1,
+          "tv_id": "#564"
+        },
+        {
+          "holder": "empty",
+          "mark": null,
+          "slot": 2,
+          "tv_id": null
+        }
+      ]
+    },
+    "bay_blocked_text": null,
+    "lease_offers": [
+      {
+        "can_lease": false,
+        "deposit_minor": 500000,
+        "deposit_text": "5000.00cr",
+        "design": null,
+        "fee_minor": 140000,
+        "fee_text": "1400.00cr",
+        "lease_blocked_text": "Occator's rigs are leased at the Exchange Hall in Ceres Freeport.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_prospector"
+      },
+      {
+        "can_lease": false,
+        "deposit_minor": 1500000,
+        "deposit_text": "15000.00cr",
+        "design": "escort",
+        "fee_minor": 250000,
+        "fee_text": "2500.00cr",
+        "lease_blocked_text": "Occator's rigs are leased at the Exchange Hall in Ceres Freeport.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_escort"
+      },
+      {
+        "can_lease": false,
+        "deposit_minor": 700000,
+        "deposit_text": "7000.00cr",
+        "design": "tender",
+        "fee_minor": 180000,
+        "fee_text": "1800.00cr",
+        "lease_blocked_text": "Occator's rigs are leased at the Exchange Hall in Ceres Freeport.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_tender"
+      },
+      {
+        "can_lease": false,
+        "deposit_minor": 900000,
+        "deposit_text": "9000.00cr",
+        "design": "wrecker",
+        "fee_minor": 220000,
+        "fee_text": "2200.00cr",
+        "lease_blocked_text": "Occator's rigs are leased at the Exchange Hall in Ceres Freeport.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_wrecker"
+      }
+    ],
+    "quiet_soundings": true,
+    "record_unreadable": false,
+    "rows": [
+      {
+        "cab": {
+          "board_blocked_text": null,
+          "can_board": true,
+          "can_leave": true,
+          "is_inside": true,
+          "leave_blocked_text": null,
+          "station": "pilot"
+        },
+        "can_return": false,
+        "can_sign_loans": null,
+        "charge_pct": 100,
+        "deposit_minor": 500000,
+        "deposit_text": "5000.00cr",
+        "ended_at_ic": null,
+        "fee_minor": 140000,
+        "fee_text": "1400.00cr",
+        "hopper_capacity_kg": 12000,
+        "hopper_kg": 0,
+        "hull_id": "#411",
+        "hull_name": "Quiet Finch",
+        "is_reached_by_tv": true,
+        "lease_ended": false,
+        "lease_id": 3,
+        "leased_at_ic": 372,
+        "loans": [
+          {
+            "capability": "unit.operate_crew",
+            "grant_id": 1,
+            "is_allowed": true,
+            "is_delegable": true
+          },
+          {
+            "capability": "unit.deploy",
+            "grant_id": 2,
+            "is_allowed": true,
+            "is_delegable": false
+          },
+          {
+            "capability": "unit.command_assigned_ai",
+            "grant_id": 3,
+            "is_allowed": true,
+            "is_delegable": true
+          },
+          {
+            "capability": "unit.recover_load",
+            "grant_id": 4,
+            "is_allowed": true,
+            "is_delegable": false
+          }
+        ],
+        "loans_issued": false,
+        "mark": "OWP-TV-01",
+        "owed_minor": 0,
+        "owed_text": "0.00cr",
+        "past_term": false,
+        "posture": "return",
+        "queued_unload": false,
+        "remaining_term_ic_secs": 14515200,
+        "repossessed": false,
+        "return_blocked_text": "Crew are still inside this rig; have them step into the vehicle bay first.",
+        "return_terms": null,
+        "sign_loans_blocked_text": null,
+        "slot": 1,
+        "standing": "lease",
+        "status": "active",
+        "telemetry": null,
+        "term_ends_ic": 14515572,
+        "terms_due": 0,
+        "terms_paid": 1,
+        "tv_id": "#564",
+        "tv_name": "OWP-TV-01",
+        "where": {
+          "kind": "bay",
+          "port_name": null,
+          "ramp_m": null,
+          "site": null,
+          "text": "in the bay"
+        },
+        "wreck_aboard_ic": null,
+        "written_off": false
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "stations": {
+    "rows": [
+      {
+        "can_focus": true,
+        "can_handoff": true,
+        "can_release": true,
+        "directs_id": null,
+        "directs_name": null,
+        "focus_blocked_text": null,
+        "handoff_blocked_text": null,
+        "is_focused": true,
+        "release_blocked_text": null,
+        "role": "pilot",
+        "station": "pilot",
+        "unit_id": "#564",
+        "unit_name": "OWP-TV-01"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  }
+}
