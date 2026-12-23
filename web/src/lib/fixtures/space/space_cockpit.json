@@ -127,6 +127,7 @@
       }
     ]
   },
+  "free_flight": false,
   "heat_permille": 0,
   "hull_pct": 91,
   "hull_status": "operational",

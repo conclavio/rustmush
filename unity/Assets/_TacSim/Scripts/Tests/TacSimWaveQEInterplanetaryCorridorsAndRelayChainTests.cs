@@ -36,7 +36,7 @@ namespace TacSim.Tests
                     }}
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -98,7 +98,7 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("corridor_matrix_chart", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("corridor_matrix_plan", string.Empty));
+                Assert.IsFalse(panels.TriggerProfitAdvisorActionForTests("corridor_matrix_plan", string.Empty), "Luna clears no ship for Stickney.");
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("corridor_matrix_ship", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_chain_pair", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_chain_stock", string.Empty));
@@ -108,7 +108,6 @@ namespace TacSim.Tests
                     new[]
                     {
                         "+chart",
-                        "+ship/plan stickney",
                         "+ship",
                         "+relaypair",
                         "+relaypair",

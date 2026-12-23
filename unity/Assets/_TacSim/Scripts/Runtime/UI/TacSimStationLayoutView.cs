@@ -234,29 +234,6 @@ namespace TacSim.UI
             return $"Path ({route.Steps.Count} {hopWord} · {route.TotalDistanceM.ToString("0.#", CultureInfo.InvariantCulture)}m · ~{route.EstimatedWalkSeconds.ToString("0.#", CultureInfo.InvariantCulture)}s{deckPart})";
         }
 
-        public int TriggerSeedMissingDetails()
-        {
-            if (_doc == null || _blueprint == null) return 0;
-            var updated = TacSimStationDetailAuditModel.SeedMissingDetails(_doc, _blueprint, out int seededRooms, out int addedDetails);
-            if (seededRooms > 0)
-                _onCommitDoc?.Invoke(updated, $"Seeded {addedDetails} starter detail(s) across {seededRooms} room(s).");
-            return seededRooms;
-        }
-
-        public TacSimStationDetailAuditModel.StudioStationDetailHealResult TriggerHealStationDetails()
-        {
-            if (_doc == null || _blueprint == null)
-            {
-                return new TacSimStationDetailAuditModel.StudioStationDetailHealResult
-                {
-                    Summary = "No active station blueprint to polish.",
-                };
-            }
-            var updated = TacSimStationDetailAuditModel.HealDetails(_doc, _blueprint, out var res);
-            if (res.Healed) _onCommitDoc?.Invoke(updated, res.Summary);
-            return res;
-        }
-
         public Color GetTileColorForRoom(string roomId)
         {
             for (int i = 0; i < _roomTileIds.Count; i++)
@@ -1016,19 +993,19 @@ namespace TacSim.UI
             {
                 if (LastOccupancyReport == null) LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
                 string gatePart = LastReleaseGateReport != null
-                    ? $"Release Gate {LastReleaseGateReport.Grade} ({LastReleaseGateReport.ReadinessScore}%, {LastReleaseGateReport.ErrorCount} err, {LastReleaseGateReport.WarningCount} warn)  |  "
+                    ? $"Station advice ({LastReleaseGateReport.ReadinessScore}%, {LastReleaseGateReport.ErrorCount} err, {LastReleaseGateReport.WarningCount} warn)  |  "
                     : string.Empty;
                 string portPart = !string.IsNullOrEmpty(LastPortBindingReport.MatchedPortId)
-                    ? $"  |  Port Roles {LastPortBindingReport.BindingScore}% ({LastPortBindingReport.BoundRoles}/{LastPortBindingReport.TotalRoles}, Access {LastPortAccessReadiness.ReadinessGrade} {LastPortAccessReadiness.ReadinessScore}%, max {LastPortAccessReadiness.MaxHopsFromBerth} berth hops)"
+                    ? $"  |  Port Roles {LastPortBindingReport.BindingScore}% ({LastPortBindingReport.BoundRoles}/{LastPortBindingReport.TotalRoles}, Access {LastPortAccessReadiness.ReadinessScore}%, max {LastPortAccessReadiness.MaxHopsFromBerth} berth hops)"
                     : string.Empty;
-                string evacPart = $"  |  Evac {LastEvacuationReport.SafetyGrade} ({LastEvacuationReport.SafetyScore}%, max {LastEvacuationReport.MaxEvacuationS.ToString("0.#", CultureInfo.InvariantCulture)}s, {LastEvacuationReport.TrappedRoomIds.Count} trapped)";
-                string resiliencePart = $"  |  Resilience {LastStructuralResilience.ResilienceGrade} ({LastStructuralResilience.ResilienceScore}%, {LastStructuralResilience.ArticulationPoints.Count} chokes, {LastStructuralResilience.BridgeCorridors.Count} bridges)";
-                string detailPart = $"Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw, Grade {LastDetailReadinessReport.ReadinessGrade} {LastDetailReadinessReport.ReadinessScore}%, {LastDetailReadinessReport.UniquenessPct.ToString("0.#", CultureInfo.InvariantCulture)}% unique)";
+                string evacPart = $"  |  Evac {LastEvacuationReport.SafetyScore}% (max {LastEvacuationReport.MaxEvacuationS.ToString("0.#", CultureInfo.InvariantCulture)}s, {LastEvacuationReport.TrappedRoomIds.Count} trapped)";
+                string resiliencePart = $"  |  Resilience {LastStructuralResilience.ResilienceScore}% ({LastStructuralResilience.ArticulationPoints.Count} chokes, {LastStructuralResilience.BridgeCorridors.Count} bridges)";
+                string detailPart = $"Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw, advice score {LastDetailReadinessReport.ReadinessScore}%, {LastDetailReadinessReport.UniquenessPct.ToString("0.#", CultureInfo.InvariantCulture)}% unique)";
                 string catAtmosPart = LastCatalogAtmosphereBenchmark != null && LastCatalogAtmosphereBenchmark.TotalStations > 0
-                    ? $"  |  Catalog Atmosphere {LastCatalogAtmosphereBenchmark.OverallGrade} ({LastCatalogAtmosphereBenchmark.MeanAtmosphereScore}%, {LastCatalogAtmosphereBenchmark.FlagshipCount}/{LastCatalogAtmosphereBenchmark.TotalStations} flagship)"
+                    ? $"  |  Catalog Atmosphere {LastCatalogAtmosphereBenchmark.MeanAtmosphereScore}% ({LastCatalogAtmosphereBenchmark.FlagshipCount}/{LastCatalogAtmosphereBenchmark.TotalStations} flagship)"
                     : string.Empty;
                 string portfolioPart = LastCatalogStationPortfolio != null && LastCatalogStationPortfolio.TotalPacks > 0
-                    ? $"  |  {LastCatalogStationPortfolio.Summary}"
+                    ? $"  |  {LastCatalogStationPortfolio.Summary}{TacSimGunCatalogModel.SuiteScopeNote}"
                     : string.Empty;
                 string walkSummary = $"{gatePart}Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps){evacPart}{resiliencePart}  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  {detailPart}{catAtmosPart}  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}{portfolioPart}";
                 if (issues.Count == 0 && LastWalkabilityReport.WalkabilityScore >= 90)
@@ -1128,7 +1105,7 @@ namespace TacSim.UI
             {
                 _doc = res.Doc;
                 _blueprint = TacSimStationLayoutModel.ParseBlueprint(_doc);
-                _onCommitDoc?.Invoke(res.Doc, $"Repaired station geometry ({res.FixesApplied} fix(es) -> Grade {res.AfterReport.Grade} {res.AfterReport.GeometryScore}%).");
+                _onCommitDoc?.Invoke(res.Doc, $"Repaired station geometry ({res.FixesApplied} fix(es) -> {res.AfterReport.GeometryScore}%).");
             }
             return res;
         }

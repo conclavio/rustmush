@@ -252,6 +252,16 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
             tacsim::port::ship::Berth::Docked { map, .. } if map.entry == cid("stickney_port")),
         "the House's Dray docked at Stickney Yards"
     );
+    // Aboard her, the sky chart is of the port where she lies, with the passages that
+    // `+ship/plan` takes from there (53a B-063).
+    let chart = tacsim::port::chart_panel::chart_frame(rig.tw.world(), flyer).expect("a chart");
+    let vantage = |chart: &serde_json::Value| chart["chart"]["vantage"]["port"].clone();
+    assert_eq!(vantage(&chart), "Stickney Yards", "the chart from aboard");
+    for route in chart["chart"]["routes"].as_array().expect("routes") {
+        let venue = route["venue"].as_str().expect("a venue word");
+        let plan = run(&mut rig.tw, flyer, &format!("+ship/plan {venue}"));
+        assert!(!plan.contains("No passage leaves"), "{venue}: {plan}");
+    }
     // The pilot flies her and trades nothing from the House's hold: a part in her hold, and the
     // Yards' bid for it, refused to the pilot without office.
     const PLANT: &str = "tacsim.part.plant.light_mk1";
@@ -259,6 +269,16 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
     crate::in10_pools::settle(&mut rig, 4);
     let ashore = run(&mut rig.tw, flyer, "+ship/leave");
     assert!(!ashore.contains("Usage"), "{ashore}");
+    let berth = rig.tw.world().get(flyer).and_then(|o| o.location);
+    let counter = crate::driving_rig::station_room(&rig.tw, "stickney_port", "room.p11_service");
+    teleport(&mut rig.tw, flyer, counter);
+    let chart = tacsim::port::chart_panel::chart_frame(rig.tw.world(), flyer).expect("a chart");
+    assert_eq!(
+        vantage(&chart),
+        "Stickney Yards",
+        "the chart from a room of the port"
+    );
+    teleport(&mut rig.tw, flyer, berth.expect("the berth gallery"));
     let bid = crate::driving_rig::port_map(&rig.tw, "stickney_port").vendors
         [&cid("stickney_yards")]
         .bids[&cid(PLANT)]

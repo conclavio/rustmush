@@ -3570,7 +3570,8 @@ impl LocalSpaceBubble {
     /// `crits` holds the faults `+helm/repair` takes, so outside a bubble it is empty.
     /// `damaged_subsystems` holds every crit she carries, in a bubble or out of one, and
     /// `bubble_active` says whether `+helm/repair`, `+helm/coolant` and `+tac/decoy` work at
-    /// all (review 53a B-215, B-220).
+    /// all (review 53a B-215, B-220). `free_flight` says whether `+helm/guidance` takes a mode,
+    /// and in a bubble it takes none (B-007).
     #[must_use]
     pub fn cockpit_feed(&self, observer_ship_id: &str) -> Value {
         let Some(obs) = self.ships.get(observer_ship_id) else {
@@ -3675,6 +3676,7 @@ impl LocalSpaceBubble {
             "pdc_mode": if obs.pdc_auto { "AUTO" } else { "MAN" },
             "emcon": obs.emcon.code_str(),
             "bubble_active": true,
+            "free_flight": false,
             "crits": crits_json,
             "damaged_subsystems": obs.damaged_subsystems(),
             "patches": patches_json,

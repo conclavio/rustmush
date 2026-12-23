@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { GameApp } from "$lib/game.svelte";
-import { decodePortTradeFeed, emptyPortTradeSnapshot } from "$lib/tacsim/trade";
+import { buildLockerEconomicsAdvisor } from "$lib/tacsim/economy";
+import { decodePortTradeFeed, emptyPortTradeSnapshot, LOCKER_UNREAD } from "$lib/tacsim/trade";
 
 type Json = Record<string, unknown>;
 
@@ -104,6 +105,22 @@ describe("a sale from the locker (B-092)", () => {
   });
 });
 
+describe("a bid whose buyer has not the money for all of it (B-493)", () => {
+  it.each([
+    [40, "wants 40 t"],
+    [1, "wants 40 t, buys 1 t now"],
+    [0, "wants 40 t · (unfunded)"],
+  ])("with money for %i t reads %s", (available_qty, words) => {
+    open("trade", (frame) => {
+      const bid = (frame["listings"] as Json[])[0]!;
+      Object.assign(bid, { available_qty, wanted_qty: 40, funded: available_qty > 0 });
+    });
+    const row = document.querySelector(".sellbtn")!.closest(".lrow")!;
+    const text = row.querySelector(".lmeta > .muted")!.textContent!.trim();
+    expect(text.slice(text.indexOf("wants"))).toBe(words);
+  });
+});
+
 describe("a sale from the hold of a ship that lies elsewhere (B-042)", () => {
   /** The server falls back to the helm's ship when none is docked at this port. */
   const away = (frame: Json): void => {
@@ -180,6 +197,24 @@ it("the advisor loads the locker's goods for a port house with one press (B-042)
   expect(within(card).queryByRole("button", { name: /Sell/ })?.textContent?.trim()).toBe("Load ×9 to Sell");
   await fireEvent.click(within(card).getByRole("button", { name: "Load ×9 to Sell" }));
   expect(onCmd).toHaveBeenLastCalledWith(expect.stringMatching(/^@inv\/move 77\/metals:9=\d+$/));
+});
+
+it("a locker that the server cannot read is not shown as none (B-432)", async () => {
+  const unread = (frame: Json): void => {
+    frame["locker"] = null;
+  };
+  const { app } = open("inventory", unread);
+  await fireEvent.click(screen.getByRole("button", { name: /^Port Locker/ }));
+  const deck = screen.getByLabelText("ship hold and port locker transfer");
+  expect(within(deck).getByRole("status").textContent).toBe(LOCKER_UNREAD);
+  expect(deck.textContent).not.toMatch(/open a port locker/i);
+  const advice = buildLockerEconomicsAdvisor(app.tacsim.trade);
+  expect([advice.statusLabel, advice.advisoryNote, advice.openLockerCommand]).toEqual(["Not Known", LOCKER_UNREAD, null]);
+
+  cleanup();
+  open("trade", unread);
+  await fireEvent.click(screen.getByRole("button", { name: "Post Bid" }));
+  expect(screen.getByLabelText("buy bid destination vault").textContent).toContain(LOCKER_UNREAD);
 });
 
 it("the inventory says that a cost is unknown (B-040)", () => {

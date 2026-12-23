@@ -59,9 +59,8 @@ namespace TacSim.Tests
         {
             var trade = BuildTradeFixture();
             TacSimEconomyParsers.ParseActiveCrewAndPassages(RosterEchoLines, out var crew, out var pax);
-            var mockCircuit = new RoundTripCircuitRow { NetMinorPerIcDay = 35000L };
 
-            var plan = TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(crew, pax, trade, new[] { mockCircuit });
+            var plan = TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(crew, pax, trade);
 
             Assert.AreEqual(1, plan.CrewCount);
             Assert.AreEqual(1, plan.ActivePassengerCount);
@@ -75,8 +74,7 @@ namespace TacSim.Tests
             Assert.AreEqual(24, plan.MissingProvisionsDays);
             Assert.AreEqual("+market/quote 1701=24", plan.TopUpProvisionsCommand);
             Assert.IsFalse(string.IsNullOrEmpty(plan.BoardNextPassengerCommand));
-            Assert.AreEqual("profitable", plan.Status);
-            Assert.AreEqual(15000L, plan.DailyNetCashflowMinor);
+            Assert.AreEqual("active", plan.Status);
         }
 
         [Test]

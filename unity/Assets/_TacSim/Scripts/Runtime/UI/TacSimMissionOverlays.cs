@@ -1071,6 +1071,14 @@ namespace TacSim.UI
             if (changed) RefreshSpaceFlightState();
         }
 
+        /// <summary>The cockpit frame says whether the ship flies free, to all the crew and after a reconnect.</summary>
+        public void ObserveSpaceFreeFlight(bool free)
+        {
+            if (_spaceDecoupled == free) return;
+            _spaceDecoupled = free;
+            RefreshSpaceFlightState();
+        }
+
         /// <summary>A docked ship flies neither free nor under guidance or autopilot.</summary>
         public void ObserveSpaceShipDocked()
         {
@@ -5410,8 +5418,14 @@ namespace TacSim.UI
                     }
                     if (decoySec > 0)
                         engParts.Add($"<color=#66EEFF><b>ECM ACTIVE {decoySec}s</b></color>");
+                    if (!_space.BubbleActionsAllowed)
+                        engParts.Add("COOLANT, DECOY: COMBAT BUBBLE ONLY");
                     if (_spaceEngineeringText != null)
+                    {
                         _spaceEngineeringText.text = string.Join("  ·  ", engParts);
+                        // Outside a bubble the repair button is away, and the text takes its place.
+                        _spaceEngineeringText.rectTransform.offsetMax = new Vector2(_space.BubbleActionsAllowed ? -248f : -160f, -1f);
+                    }
 
                     var repairable = _space.RepairableSubsystems();
                     if (repairable.Count > 0)
@@ -5441,7 +5455,7 @@ namespace TacSim.UI
                         _spaceCoolantBtn.interactable = canCoolNow;
                     }
                     if (_spaceCoolantLabel != null)
-                        _spaceCoolantLabel.text = _space.HeatPermille >= 750 ? "BLOWDOWN!" : "COOLANT";
+                        _spaceCoolantLabel.text = _space.BubbleActionsAllowed && _space.HeatPermille >= 750 ? "BLOWDOWN!" : "COOLANT";
                     if (_spaceCoolantBg != null)
                         _spaceCoolantBg.color = canCoolNow && _space.HeatPermille >= 750
                             ? new Color(0.62f, 0.24f, 0.12f, 0.96f)
@@ -7441,6 +7455,7 @@ namespace TacSim.UI
         private void LaunchTournamentDrill(string drillSlug)
         {
             if (string.IsNullOrWhiteSpace(drillSlug)) return;
+            if (_arena == null || !_arena.IsShipSimBay) return;
             if (IsLobbyLaunchBlocked()) return;
             if (_arenaLobbyModal != null) _arenaLobbyModal.SetActive(false);
             OnCommandRequested?.Invoke($"sim drill {drillSlug}");
@@ -7746,7 +7761,7 @@ namespace TacSim.UI
 
             if (_arenaLobbyRecommendedBtn != null)
             {
-                bool hasRec = !string.IsNullOrEmpty(_recommendedDrillId);
+                bool hasRec = _arena.IsShipSimBay && !string.IsNullOrEmpty(_recommendedDrillId);
                 _arenaLobbyRecommendedBtn.gameObject.SetActive(hasRec);
                 _arenaLobbyRecommendedBtn.interactable = hasRec && !IsLobbyLaunchBlocked();
                 if (hasRec && _arenaLobbyRecommendedBtnLabel != null)
@@ -7926,7 +7941,7 @@ namespace TacSim.UI
             if (_arenaLobbyTournamentText == null) return;
             if (_arena == null || _arena.TournamentDrills == null || _arena.TournamentDrills.Count == 0)
             {
-                _arenaLobbyTournamentText.text = "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> Click any drill button above to launch a deterministic solo run — verified ledger digests rank across all ships.";
+                _arenaLobbyTournamentText.text = "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> A drill is a deterministic solo run — verified ledger digests rank across all ships.";
                 return;
             }
 
@@ -8004,8 +8019,8 @@ namespace TacSim.UI
                     if (filtered.Count == 0)
                     {
                         string emptyMsg = _selectedTournamentScope == TournamentBoardScope.All
-                            ? "No verified runs recorded yet. Launch this drill above to post the first cryptographic digest!"
-                            : $"No verified runs matching {scopeLabel} yet. Switch scope or launch this drill above!";
+                            ? "No verified runs recorded yet." + (_arena.IsShipSimBay ? " Launch this drill above to post the first cryptographic digest!" : string.Empty)
+                            : $"No verified runs matching {scopeLabel} yet. Switch scope{(_arena.IsShipSimBay ? " or launch this drill above" : string.Empty)}!";
                         sb.Append($"\n<color=#88AABB>{emptyMsg}</color>");
                     }
                     else
@@ -8056,7 +8071,7 @@ namespace TacSim.UI
         public bool IsLobbyStartInteractable => _arenaLobbyStartBtn != null && _arenaLobbyStartBtn.interactable;
         public string LobbyStartButtonLabelForTests => _arenaLobbyStartBtnLabel != null ? _arenaLobbyStartBtnLabel.text : string.Empty;
         public bool IsLobbyRangeInteractable => _arenaLobbyRangeButton != null && _arenaLobbyRangeButton.interactable;
-        public bool IsLobbyDrillsInteractable => _arenaLobbyDrillButtons.Count > 0 && _arenaLobbyDrillButtons[0] != null && _arenaLobbyDrillButtons[0].interactable;
+        public bool IsLobbyDrillsInteractable => _arenaLobbyDrillButtons.Count > 0 && _arenaLobbyDrillButtons[0] != null && _arenaLobbyDrillButtons[0].gameObject.activeSelf && _arenaLobbyDrillButtons[0].interactable;
         public bool IsLobbyRecommendedDrillInteractable => _arenaLobbyRecommendedBtn != null && _arenaLobbyRecommendedBtn.gameObject.activeSelf && _arenaLobbyRecommendedBtn.interactable;
         public bool IsLobbyDebriefReflyInteractable => _arenaLobbyReflyBtn != null && _arenaLobbyReflyBtn.interactable;
         public bool IsLobbyDebriefNextDrillInteractable => _arenaLobbyNextDrillBtn != null && _arenaLobbyNextDrillBtn.gameObject.activeSelf && _arenaLobbyNextDrillBtn.interactable;
@@ -8092,8 +8107,9 @@ namespace TacSim.UI
                 _arena.SelectedLobbyMode = safeMode;
             }
             RefreshLobbySelectionHighlights();
-            OnCommandRequested?.Invoke($"sim ai {safeCount}");
+            // B-318: the mode goes first, because the server refuses an AI fill while the center is a range.
             OnCommandRequested?.Invoke($"sim mode {safeMode}");
+            OnCommandRequested?.Invoke($"sim ai {safeCount}");
         }
 
         public bool ClickRecentReplayPillForTests(int index) => HandleRecentReplayPillClick(index);
@@ -8254,7 +8270,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    _arenaLobbyRelayText.text = "OOC Simulator Center terminal — full 6v6 arenas & Co-op Async Tournament Leaderboard.";
+                    _arenaLobbyRelayText.text = "OOC Simulator Center terminal — full 6v6 arenas & tournament board. Drills launch from the simulator bay in your ship's Engineering.";
                 }
             }
             bool matchRunning = string.Equals(_arena.LiveLobbyMatchState, "running", StringComparison.OrdinalIgnoreCase);
@@ -8272,8 +8288,10 @@ namespace TacSim.UI
             if (_arenaLobbyRangeButton != null) _arenaLobbyRangeButton.interactable = !launchBlocked;
             for (int di = 0; di < _arenaLobbyDrillButtons.Count; di++)
             {
-                if (_arenaLobbyDrillButtons[di] != null)
-                    _arenaLobbyDrillButtons[di].interactable = !launchBlocked;
+                if (_arenaLobbyDrillButtons[di] == null) continue;
+                // B-471: the server flies a drill only in a ship's own simulator bay.
+                _arenaLobbyDrillButtons[di].gameObject.SetActive(shipBay);
+                _arenaLobbyDrillButtons[di].interactable = !launchBlocked;
             }
             for (int mi = 0; mi < _modeButtons.Count; mi++)
             {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render } from "@testing-library/svelte";
+import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
 import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
@@ -100,8 +100,9 @@ describe("WorkspacePrDrawer Dependency Graph panel", () => {
     await fireEvent.click(getByRole("button", { name: "Clear Focus" }));
     expect(queryByRole("region", { name: "Pack impact inspector" })).toBeNull();
 
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => {} }, configurable: true });
     await fireEvent.click(getByRole("button", { name: "Copy Graph Summary" }));
-    expect(getByText(/Copied graph summary|Clipboard unavailable/)).toBeTruthy();
+    await waitFor(() => expect(getByText(/Copied graph summary/)).toBeTruthy());
   });
 
   it("displays release-wave readiness bar, and leaves a cycle to the author", async () => {

@@ -911,9 +911,13 @@ space mounts put a stock name or stock figures in place of an unknown one, and t
 section it does not know. So Heal All leaves these four out.
 A web test runs every healer that a button calls over every shipped file
 (`web/src/lib/content/healers.test.ts`), and over a list of legal but unusual values and misspelled names. Heal
-All finds no change. One single heal still changes shipped files:
-`healStationDetails` writes prose in four stations. Its mend belongs to the station tools.
-Some of the audits show no letter. Those of units, hulls, sensors, guns, fits, mounts, goods and hardware still do.
+All finds no change, and no single heal does, but for the pin sync, which moves a pin of one old version.
+The two station buttons that wrote room prose are withdrawn. The full station heal and the prose button leave
+an empty or a short description to the author. They cut a text that is over the server's limit, and they put a
+stock word in place of a banned one, which the server only warns of. The full heal also drops a blank detail
+keyword. A room that it adds has stock text: the first of a station with no rooms, or a port room that is missing.
+Some of the audits show no letter, those of stations and the wizard previews among them. Those of units,
+hulls, sensors, guns, fits, mounts, goods and hardware still do.
 
 **The wizards.** Twelve wizards build a new draft, and clone and batch tools copy or change many. A Rust
 test loads the output of some of them (`content_studio.rs:6454`), offline.

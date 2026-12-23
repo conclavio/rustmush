@@ -34,7 +34,7 @@ namespace TacSim.Tests
                     ""port"": ""{venue}""
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]

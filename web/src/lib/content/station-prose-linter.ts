@@ -547,8 +547,6 @@ export interface StationProseSanitizeResult {
   doc: JsonValue;
   roomsTouched: number;
   termsReplaced: number;
-  stubsFilled: number;
-  shortExpanded: number;
   truncatedCount: number;
   totalFixes: number;
 }
@@ -624,8 +622,8 @@ export function sanitizeProseText(text: string): { text: string; replacements: n
 
 /**
  * Immutably sanitize every room's `desc`, `short_desc`, and `details` prose across
- * a station document: replaces banned clichés, fills empty descriptions, expands
- * under-length stubs, and enforces mush-atlas UTF-8 byte limits.
+ * a station document: replaces banned clichés and cuts a text over its mush-atlas
+ * UTF-8 byte limit. An empty or a short description is the author's to write.
  */
 export function autoSanitizeStationProse(doc: JsonValue): StationProseSanitizeResult {
   if (!isRecord(doc) || !isRecord(doc.entries)) {
@@ -633,8 +631,6 @@ export function autoSanitizeStationProse(doc: JsonValue): StationProseSanitizeRe
       doc,
       roomsTouched: 0,
       termsReplaced: 0,
-      stubsFilled: 0,
-      shortExpanded: 0,
       truncatedCount: 0,
       totalFixes: 0,
     };
@@ -645,46 +641,23 @@ export function autoSanitizeStationProse(doc: JsonValue): StationProseSanitizeRe
 
   let roomsTouched = 0;
   let termsReplaced = 0;
-  let stubsFilled = 0;
-  let shortExpanded = 0;
   let truncatedCount = 0;
 
   for (const id of entryIds) {
     const raw = entries[id];
     if (!isRecord(raw) || raw.kind !== "room" || !isRecord(raw.def)) continue;
     const def = raw.def;
-    const roomName = String(def.name ?? id).trim() || id;
     let touched = false;
 
     // 1. desc
     const rawDesc = typeof def.desc === "string" ? def.desc : "";
     const sanDesc = sanitizeProseText(rawDesc);
-    let nextDesc = sanDesc.text;
-    if (sanDesc.replacements > 0) {
-      termsReplaced += sanDesc.replacements;
+    termsReplaced += sanDesc.replacements;
+    const truncDesc = truncateUtf8Bytes(sanDesc.text, MAX_ATLAS_TEXT_BYTES);
+    if (truncDesc.truncated) truncatedCount++;
+    if (truncDesc.text !== rawDesc) {
+      def.desc = truncDesc.text;
       touched = true;
-    }
-    const trimmedDesc = nextDesc.trim();
-    if (trimmedDesc.length === 0) {
-      nextDesc = `${roomName} occupies a pressurized bay along the station deck, fitted with deck plates and service conduits.`;
-      stubsFilled++;
-      touched = true;
-    } else if (trimmedDesc.length < 24) {
-      nextDesc = `${trimmedDesc} Deck plates and service conduits line the pressurized bay.`;
-      shortExpanded++;
-      touched = true;
-    }
-    const truncDesc = truncateUtf8Bytes(nextDesc, MAX_ATLAS_TEXT_BYTES);
-    if (truncDesc.truncated) {
-      nextDesc = truncDesc.text;
-      truncatedCount++;
-      touched = true;
-    }
-    if (touched || def.desc !== nextDesc) {
-      if (def.desc !== nextDesc) {
-        def.desc = nextDesc;
-        touched = true;
-      }
     }
 
     // 2. short_desc
@@ -725,13 +698,11 @@ export function autoSanitizeStationProse(doc: JsonValue): StationProseSanitizeRe
     if (touched) roomsTouched++;
   }
 
-  const totalFixes = termsReplaced + stubsFilled + shortExpanded + truncatedCount;
+  const totalFixes = termsReplaced + truncatedCount;
   return {
     doc: totalFixes > 0 ? (clone as JsonValue) : doc,
     roomsTouched,
     termsReplaced,
-    stubsFilled,
-    shortExpanded,
     truncatedCount,
     totalFixes,
   };

@@ -29,7 +29,7 @@ import { healShipFlightLogistics } from "./ship-logistics-rail-audit";
 import { healSpaceFitPack } from "./space-fit-audit";
 import { healSpaceMountPack } from "./space-mount-ballistics";
 import { healStationDetails } from "./station-detail-audit";
-import { extractStationBlueprint } from "./station-layout-editor";
+import { autoSanitizeStationProse } from "./station-prose-linter";
 import { healStationReleaseGateFull } from "./station-release-gate";
 import { healUnitHardpointLoadout } from "./unit-hardpoint-audit";
 import { healUnitReleaseGateFull } from "./unit-release-gate";
@@ -102,10 +102,8 @@ function entryIds(doc: JsonValue, kind: string): string[] {
 const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
   healQuestPackIntegrity: { domains: ["quest"], run: (doc, f) => healQuestPackIntegrity(doc, LIVE, f.id).doc },
   healStationReleaseGateFull: { domains: ["station"], run: (doc) => healStationReleaseGateFull(doc, LIVE).doc },
-  healStationDetails: {
-    domains: ["station"],
-    run: (doc) => healStationDetails(doc, extractStationBlueprint(doc)!).doc,
-  },
+  healStationDetails: { domains: ["station"], run: (doc) => healStationDetails(doc).doc },
+  autoSanitizeStationProse: { domains: ["station"], run: (doc) => autoSanitizeStationProse(doc).doc },
   healUnitReleaseGateFull: { domains: ["unit"], run: (doc) => healUnitReleaseGateFull(doc).doc },
   healUnitHardpointLoadout: { domains: ["unit"], run: (doc) => healUnitHardpointLoadout(doc).doc },
   healUnitVulnerabilityIntegrity: { domains: ["unit"], run: (doc) => healUnitVulnerabilityIntegrity(doc).doc },
@@ -170,20 +168,8 @@ const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
   syncLookSizeToModel: { domains: ["look"], run: (doc) => syncLookSizeToModel(doc, LIVE.models).doc },
 };
 
-const STATIONS_IN_HOUSE_STYLE = [
-  "atlas/neighborhood.kirkwood_depot.json",
-  "atlas/neighborhood.malapert_exchange.json",
-  "atlas/neighborhood.mercury_relay.json",
-  "atlas/neighborhood.phobos_exchange.json",
-];
-/**
- * The healer that still changes shipped files: it writes prose. Take it out of this list when it is
- * mended or withdrawn. The pin sync moves a pin of one old version, which the studio does not list.
- */
-const STILL_CHANGED: Record<string, string[]> = {
-  healStationDetails: STATIONS_IN_HOUSE_STYLE,
-  syncStagedRequiresVersions: ["relays/luna_ceres-v1.json"],
-};
+/** The pin sync moves a pin of one old version, which the studio does not list. */
+const OLD_PINS: Record<string, string[]> = { syncStagedRequiresVersions: ["relays/luna_ceres-v1.json"] };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** What the server takes, or a name that only the author can mend. No healer may write it. */
@@ -311,6 +297,14 @@ const LEFT_ALONE_BY_A_BUTTON: Array<[string, (doc: any) => void]> = [
   ["resources.json", (d) => { d.resources[0].code = d.resources[1].code; }],
   ["atlas/neighborhood.ceres_freeport.json", (d) => { d.entries["exit.c05_c16"].def.to = "room.c16_authorty"; }],
   ["atlas/neighborhood.ceres_freeport.json", (d) => { d.entries["exit.c05_c16"].def.to = "limbo"; }],
+  // Room prose and details: short, repeated or missing is the author's choice (B-055).
+  ["atlas/neighborhood.ceres_freeport.json", (d) => {
+    const { def } = d.entries["room.c05_registry"];
+    def.desc = "Tiny.";
+    def.short_desc = "";
+    def.details = { "lay board": "Chalk.", pigeonholes: "Full of paper notices.", stamps: "Full of paper notices." };
+    Object.assign(d.entries["room.c07_exchange"].def, { desc: "", details: {} });
+  }],
   ["atlas/neighborhood.ceres_freeport.json", (d) => {
     d.entries["exit.c05_c16"].def.to = "neighborhood.ceres_freeport.room.c16_authority";
   }],
@@ -336,7 +330,7 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       const hit = own.filter((f) => !isDeepStrictEqual(healer.run(f.currentDoc, f), f.currentDoc));
       if (hit.length > 0) changed[name] = hit.map((f) => f.repoPath);
     }
-    expect(changed).toEqual(STILL_CHANGED);
+    expect(changed).toEqual(OLD_PINS);
     for (const catalog of [null, LIVE]) {
       expect(healWorkspaceStagedPacks(files, catalog).healedFiles.map((f) => f.repoPath)).toEqual([]);
       for (const f of files) expect(healWorkspaceStagedPacks([f], catalog).healed, f.repoPath).toBe(false);
@@ -347,7 +341,7 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
     const modules = import.meta.glob("./*.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
     const names = Object.entries(modules)
       .filter(([file]) => !file.endsWith(".test.ts"))
-      .flatMap(([, source]) => [...source.matchAll(/^export function ((?:heal|normalize)\w+)\(/gm)].map((m) => m[1]!));
+      .flatMap(([, source]) => [...source.matchAll(/^export function ((?:heal|normalize|autoSanitize)\w+)\(/gm)].map((m) => m[1]!));
     const elsewhere = [
       "healWorkspaceStagedPacks",
       // One entry of a pack that a healer above mends whole.

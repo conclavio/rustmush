@@ -637,7 +637,7 @@ namespace TacSim.UI
             {
                 return new StudioStationGeometryAuditReport
                 {
-                    Summary = "Grade A (100%): 0 rooms / 0 decks | 0 overlaps, 0 isolated decks, 0 shaft drift (0e/0w)",
+                    Summary = "Advice score 100%: 0 rooms / 0 decks | 0 overlaps, 0 isolated decks, 0 shaft drift (0e/0w)",
                 };
             }
 
@@ -886,7 +886,7 @@ namespace TacSim.UI
             report.GeometryScore = Math.Max(0, 100 - Math.Min(100, penalty));
             report.Grade = GeoGradeFromScore(report.GeometryScore);
             report.Ready = report.ErrorCount == 0;
-            report.Summary = $"Grade {report.Grade} ({report.GeometryScore}%): {report.RoomCount} rooms / {report.DeckCount} decks | {report.OverlapPairCount} overlaps, {report.DisconnectedDeckCount} isolated decks, {report.MisalignedShaftCount} shaft drift ({report.ErrorCount}e/{report.WarnCount}w)";
+            report.Summary = $"Advice score {report.GeometryScore}%: {report.RoomCount} rooms / {report.DeckCount} decks | {report.OverlapPairCount} overlaps, {report.DisconnectedDeckCount} isolated decks, {report.MisalignedShaftCount} shaft drift ({report.ErrorCount}e/{report.WarnCount}w)";
             return report;
         }
 

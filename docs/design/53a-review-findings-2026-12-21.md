@@ -280,6 +280,9 @@ Checked by running the web advice function in node. The server and Unity code we
 **Fix.** In a fight, offer a heading order toward the target plus thrust. Enable the guidance
 buttons by free-flight state, not by target lock, in both clients.
 
+**Left.** Q-53-15 rules that `intercept` and `match` work against the lock in a fight. Unit CL.8 brings
+them, and the advice gets its button back then. Until then it is a label with no button.
+
 **Where.** [space-fire.ts:3553](../../web/src/lib/tacsim/space-fire.ts#L3553),
 [TacsimSceneDeck.svelte:4546](../../web/src/components/TacsimSceneDeck.svelte#L4546),
 [TacSimSpaceCombatTactics.cs:1215](../../unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceCombatTactics.cs#L1215),
@@ -5225,7 +5228,8 @@ wanted later, send one row per line that names no recipient.
   `bid_take`, divides the available money by the price. Workaround: `+market/sell <listing>` shows
   what a bid would really take. Checked by reading. **Fix:** Work out the units a buyer can pay for
   as `bid_take` does, from available money or escrow divided by price and capped at the quantity.
-  Share one account's money across all of its bids.
+  Share one account's money across all of its bids. **Left:** Each bid still counts the whole account,
+  which is true for any one sale.
   [port_finance_feed.rs:488](../../crates/tacsim/src/port_finance_feed.rs#L488),
   [commands.rs:460](../../crates/mush-market/src/commands.rs#L460),
   [trade.rs:2635](../../crates/mush-market/src/trade.rs#L2635)
@@ -6397,3 +6401,16 @@ wanted later, send one row per line that names no recipient.
   [works.rs:675](../../crates/tacsim/src/port/works.rs#L675),
   [works.rs:710](../../crates/tacsim/src/port/works.rs#L710),
   [port_industry_feed.rs:310](../../crates/tacsim/src/port_industry_feed.rs#L310)
+
+- **B-562. Aboard a ship at any port but Ceres, the star chart shows the sky and the routes of
+  Ceres.** (server; found 2026-12-22 while B-338 was mended) A captain stands aboard their ship,
+  docked at Stickney, and opens the chart. The `sky.chart` frame has Ceres Freeport as its vantage. Its
+  routes lead to Stickney and leave out Ceres, so the clients offer a departure to the port where the
+  ship lies. `vantage_for_world` asks only for the room: in a port's own room it gives that port, and in
+  any other room, a ship's compartment too, the lane's first station. The head of `chart_panel.rs` and
+  doc 19 §5 promise the docked ship's port first. At Ceres the answer is right by chance. `+chart` from
+  the helm is not affected. Checked by reading. **Fix:** Ask for the port of the ship that the player
+  is aboard and that is docked, by the function that `+ship` uses, before the fallback. Test the frame
+  aboard at Stickney, and once more under way.
+  [chart.rs:416](../../crates/tacsim/src/port/chart.rs#L416),
+  [chart_panel.rs:449](../../crates/tacsim/src/port/chart_panel.rs#L449)

@@ -27,6 +27,7 @@
     removeNpcFromDoc,
     utf8ByteLength,
   } from "$lib/content/npc-editor";
+  import { SUITE_SCOPE_NOTE } from "$lib/content/shipped-guns";
   import {
     buildNpcNetworkGraph,
     computeNpcByteBudgets,
@@ -128,7 +129,7 @@
     if (!catalogCharterPortfolio) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogCharterPortfolio.markdownReport);
+        await navigator.clipboard.writeText(`${catalogCharterPortfolio.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         charterPortfolioCopyNote = "Copied Charter Portfolio (.md)";
         return;
       } catch {
@@ -701,7 +702,8 @@
           <strong>{catalogCharterPortfolio.portfolioScore}%</strong> ·
           {catalogCharterPortfolio.readyPackCount}/{catalogCharterPortfolio.totalCharterPacks} packs ·
           {catalogCharterPortfolio.activeCrewCount} crew ({catalogCharterPortfolio.coveredDuties.length}/4 duties) ·
-          {catalogCharterPortfolio.activePassengerCount} passengers ({catalogCharterPortfolio.returnSymmetryPct}% return, {catalogCharterPortfolio.totalActiveFundingCr} cr)
+          {catalogCharterPortfolio.activePassengerCount} passengers ({catalogCharterPortfolio.returnSymmetryPct}% return, {catalogCharterPortfolio.totalActiveFundingCr} cr) ·
+          {SUITE_SCOPE_NOTE}
           <button
             type="button"
             class="sync-cmd-btn"

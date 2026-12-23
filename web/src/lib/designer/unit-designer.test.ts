@@ -13,6 +13,7 @@ import {
   type ExportFile,
   exportFiles,
   figures,
+  type JsonObject,
   loadDraft,
   models,
   rename,
@@ -134,6 +135,22 @@ describe("the unit designer's engine (doc 31 cut UD.2)", () => {
     expect(rules.text.endsWith("}\n")).toBe(true);
     expect(JSON.parse(look.text).units).toEqual([d.id]);
     expect(look.text).toContain('\n  "units": [');
+  });
+
+  it("fits a thermal sight with its thermal channel, and takes the channel off with the sight (B-176)", () => {
+    const sight = (d: Draft) => (d.rules.components as JsonObject[]).find((c) => c.id === id)!.role;
+    const { id } = sensorComponents(tank())[0]!;
+    const visual = setSensor(tank(), id, "tacsim.sensor.visual_mk1");
+    const thermal = setSensor(visual, id, "tacsim.sensor.thermal_mk1");
+    expect(sight(thermal)).toEqual({
+      kind: "sensor",
+      sensor: "tacsim.sensor.thermal_mk1",
+      thermal: { powered_permille: 650, cold_permille: 120 },
+    });
+    expect(sight(setSensor(thermal, id, "tacsim.sensor.visual_mk1"))).toEqual({
+      kind: "sensor",
+      sensor: "tacsim.sensor.visual_mk1",
+    });
   });
 
   it("edits sensor and compute-core components and builds paired source-tree PR payloads", async () => {

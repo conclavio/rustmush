@@ -9,8 +9,8 @@
 //! - [`PORT_TRADE_FEED`] (`"port.trade"`): structured port venue (gated by
 //!   [`PortVenueGate`]), actor liquid credit balance (via
 //!   [`crate::port::credit::own_account`]), paginated visible market asks/bids
-//!   with post-spread execution prices and funding flags (via
-//!   [`mush_market::summarize_listing`]), open buyer quotes for correlated
+//!   with post-spread execution prices (via [`mush_market::summarize_listing`])
+//!   and what a bid can pay for (via [`mush_market::bid_units`]), open buyer quotes for correlated
 //!   purchase confirmation, own-hull stowage gauges, and contextual berth /
 //!   simulator rosters.
 //! - [`CLIENT_CONTENT_FEED`] (`"tacsim.content"`): SHA-256 content manifest and
@@ -2153,6 +2153,12 @@ fn build_listings_json(
         let summary = mush_market::summarize_listing(w, l);
         let is_bid = l.source.is_wanted();
         let side = if is_bid { "bid" } else { "ask" };
+        // B-493: a bid is good for what its buyer can pay for, as in the bulletin.
+        let available_qty = if is_bid {
+            mush_market::bid_units(w, l)
+        } else {
+            l.quantity
+        };
         let supply_kind = if l.object.is_some() {
             "asset"
         } else {
@@ -2191,10 +2197,11 @@ fn build_listings_json(
             "good_label": good_label,
             "vendor_name": seller_display,
             "is_personal": l.is_personal(),
-            "funded": summary.funded,
+            "funded": available_qty > 0,
             "unit_price_minor": summary.price.minor(),
             "price_text": format_price(w, summary.instrument.as_ref(), summary.price),
-            "available_qty": l.quantity,
+            "available_qty": available_qty,
+            "wanted_qty": is_bid.then_some(l.quantity),
         }));
     }
     (listings_json, page.next.map(|id| id.0))

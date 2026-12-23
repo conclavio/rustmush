@@ -143,6 +143,7 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(view.LastCatalogCharterPortfolio);
                 Assert.AreEqual(1, view.LastCatalogCharterPortfolio.TotalCharterPacks);
+                StringAssert.Contains(view.LastCatalogCharterPortfolio.Summary + TacSimGunCatalogModel.SuiteScopeNote, view.TelemetryText);
 
                 var emptyPort = TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(
                     new System.Collections.Generic.List<TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput>(), cat.Ports);

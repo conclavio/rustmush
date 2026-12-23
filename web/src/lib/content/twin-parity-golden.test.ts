@@ -454,6 +454,9 @@ const HEALER_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_healer_p
 // doc 53a). The documents are read with a mode that it accepts.
 const mendLift = (json: string): string => json.replaceAll('"lift"', '"ladder"');
 
+/** The wizard previews show no letter any more (Q-53-20, B-202 of doc 53a). */
+const mendLetters = (json: string): string => json.replace(/(server: Quality|Refs) [A-F] (\d+%)/g, "$1 $2");
+
 /** Answers of the gun, mount, fit and resolution tools that replace the older ones in the file
  * above, laid over it key by key. A list is replaced whole. */
 const GUN_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_gun_parity.json");
@@ -473,7 +476,7 @@ function layFixture(base: any, over: any): any {
 
 const FIXTURE = [GUN_FIXTURE_PATH, UNIT_FIXTURE_PATH, HEALER_FIXTURE_PATH].reduce(
   (base, file) => layFixture(base, JSON.parse(readFileSync(file, "utf8"))),
-  JSON.parse(mendLift(readFileSync(FIXTURE_PATH, "utf8"))),
+  JSON.parse(mendLetters(mendLift(readFileSync(FIXTURE_PATH, "utf8")))),
 );
 
 function toGoodEntry(g: Record<string, unknown>): GoodCatalogEntry {
@@ -3423,8 +3426,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     const psRes = autoSanitizeStationProse(dirtyProseDoc);
     expect(psRes.roomsTouched).toBe(psSec.roomsTouched);
     expect(psRes.termsReplaced).toBe(psSec.termsReplaced);
-    expect(psRes.stubsFilled).toBe(psSec.stubsFilled);
-    expect(psRes.shortExpanded).toBe(psSec.shortExpanded);
     expect(psRes.truncatedCount).toBe(psSec.truncatedCount);
     expect(psRes.totalFixes).toBe(psSec.totalFixes);
 
@@ -5151,16 +5152,10 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sdBefore.readinessScore).toBe(sdSec.beforeHeal.readinessScore);
       expect(sdBefore.readinessGrade).toBe(sdSec.beforeHeal.readinessGrade);
 
-      const sdHeal = healStationDetails(dirtyDetailStation, sdBpBefore);
-      expect(sdHeal.healed).toBe(true);
+      const sdHeal = healStationDetails(dirtyDetailStation);
       expect(sdHeal.roomsTouched).toBe(sdSec.afterHeal.roomsTouched);
-      expect(sdHeal.roomProseFilled).toBe(sdSec.afterHeal.roomProseFilled);
       expect(sdHeal.blankKeywordsDropped).toBe(sdSec.afterHeal.blankKeywordsDropped);
-      expect(sdHeal.shortDetailsExpanded).toBe(sdSec.afterHeal.shortDetailsExpanded);
       expect(sdHeal.longDetailsClamped).toBe(sdSec.afterHeal.longDetailsClamped);
-      expect(sdHeal.duplicatesDifferentiated).toBe(sdSec.afterHeal.duplicatesDifferentiated);
-      expect(sdHeal.emptyRoomsSeeded).toBe(sdSec.afterHeal.emptyRoomsSeeded);
-      expect(sdHeal.detailsAdded).toBe(sdSec.afterHeal.detailsAdded);
       expect(sdHeal.totalFixes).toBe(sdSec.afterHeal.totalFixes);
 
       const sdBpAfter = extractStationBlueprint(sdHeal.doc)!;
@@ -5183,9 +5178,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(sdAfter.readinessScore).toBe(sdSec.afterHeal.readinessScoreAfter);
       expect(sdAfter.readinessGrade).toBe(sdSec.afterHeal.readinessGradeAfter);
-      expect(healStationDetails(sdHeal.doc, sdBpAfter).healed).toBe(
-        sdSec.afterHeal.secondRunHealed,
-      );
+      expect(healStationDetails(sdHeal.doc).totalFixes > 0).toBe(sdSec.afterHeal.secondRunHealed);
     }
 
     // Ship Interior Resilience Profiler & 1-Click Full Interior/Bay/Store/Payload Healer (engine #76)
@@ -9104,7 +9097,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(cfrCode.summary).toBe(cfrSec.expectedCodeBound.summary);
     }
 
-    // Unified Content Studio Release Dossier & Offline Patch Bundle Exporter (engine #111)
+    // Unified Content Studio Release Dossier (engine #111)
     {
       const urdSec = FIXTURE.unifiedReleaseDossierExporter;
       expect(computeFnv1a32Hex(urdSec.fnvTestInput)).toBe(urdSec.expectedFnvTestHex);
@@ -9142,7 +9135,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(urdReady.files).toEqual(urdSec.expectedReady.files);
       expect(urdReady.summary).toBe(urdSec.expectedReady.summary);
       expect(JSON.parse(urdReady.auditManifestJson).schema).toBe(urdSec.expectedReady.schema);
-      expect(urdReady.offlineApplyScript).toContain("fnv1a32Hex");
 
       const urdBlockedStaged: StagedWorkspaceFile[] = [
         {

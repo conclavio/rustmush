@@ -853,6 +853,12 @@ const SIM_LOADOUTS: [(&str, &str); 9] = [
     ("Jack In & Start Match", "SIM START"),
 ];
 
+/// The first rows of [`SIM_LOADOUTS`]: the drills.
+const SIM_DRILL_ROWS: usize = 4;
+
+/// What the simulator center says of a drill. The server flies one only in a ship's own bay.
+const SIM_DRILLS_ELSEWHERE: &str = "Drills launch from your ship's Engineering bay.";
+
 const DOC48_JOB_ACTIONS: [(&str, &str); 9] = [
     ("All Open Port Jobs", "+market/jobs"),
     ("Haulage Contracts", "+market/jobs haul"),
@@ -2522,6 +2528,21 @@ impl PortWalkState {
         }
     }
 
+    /// Whether the simulator that the pilot stands at is the center and not a ship's own bay. The
+    /// server refuses every drill there (B-471).
+    fn in_sim_center(&self) -> bool {
+        self.simulator.as_ref().is_some_and(|s| !s.is_ship_sim)
+    }
+
+    /// The rows of the simulator drawer.
+    fn sim_loadouts(&self) -> &'static [(&'static str, &'static str)] {
+        if self.in_sim_center() {
+            &SIM_LOADOUTS[SIM_DRILL_ROWS..]
+        } else {
+            &SIM_LOADOUTS
+        }
+    }
+
     /// Wave 205: Returns the pilot's onboard simulator medal cabinet and next recommended drill.
     #[must_use]
     pub fn sim_career_summary(&self) -> Option<ShipSimCareerSummary> {
@@ -2548,7 +2569,7 @@ impl PortWalkState {
             Line::from(Span::styled("Simulator Honors", header_style)),
             Line::from(Span::raw(career.plain_summary_text)),
         ];
-        if !career.recommended_action_label.is_empty() {
+        if !career.recommended_action_label.is_empty() && !self.in_sim_center() {
             out.push(Line::from(Span::styled(
                 format!(
                     "Next Drill: {} (SIM DRILL {})",
@@ -6689,7 +6710,7 @@ impl PortWalkState {
                     self.cursor_row = self.cursor_row.saturating_sub(1);
                 }
                 Key::Down | Key::Char('j') => {
-                    self.cursor_row = (self.cursor_row + 1).min(SIM_LOADOUTS.len() - 1);
+                    self.cursor_row = (self.cursor_row + 1).min(self.sim_loadouts().len() - 1);
                 }
                 Key::Left | Key::Char('[' | 'h') => {
                     let count = self.simulator.as_ref().map_or(0, |s| s.tournaments.len());
@@ -6707,6 +6728,9 @@ impl PortWalkState {
                 }
                 Key::Char('v' | 'V') => {
                     self.sim_tour_scope = self.sim_tour_scope.cycle();
+                }
+                Key::Char('r' | 'R' | 'n' | 'N' | 'c' | 'C') if self.in_sim_center() => {
+                    self.push_drawer_log(format!("[SIM] {SIM_DRILLS_ELSEWHERE}"));
                 }
                 Key::Char('r' | 'R') => {
                     if let Some(drill_id) = self
@@ -6841,7 +6865,7 @@ impl PortWalkState {
                     }
                 }
                 Key::Enter => {
-                    if let Some(&(label, cmd)) = SIM_LOADOUTS.get(self.cursor_row) {
+                    if let Some(&(label, cmd)) = self.sim_loadouts().get(self.cursor_row) {
                         let running = self
                             .simulator
                             .as_ref()
@@ -7041,8 +7065,11 @@ impl PortWalkState {
         let Some(bid) = self.bids.get(self.cursor_row).cloned() else {
             return;
         };
-        if bid.quantity_wanted <= 0 {
-            self.push_drawer_log(format!("[SELL] Bid #{} is already filled.", bid.listing_id));
+        if !bid.funded || bid.quantity_wanted <= 0 {
+            self.push_drawer_log(format!(
+                "[SELL] Bid #{} is not buying right now: the buyer cannot pay, or takes no more.",
+                bid.listing_id
+            ));
             return;
         }
         if !self.stowage_loaded {
@@ -7118,9 +7145,11 @@ impl PortWalkState {
 
     fn execute_locker_transfer(&mut self, out: &mut WalkKeyOutcome) {
         let Some(ref locker) = self.locker else {
-            self.push_drawer_log(
-                "[Locker] No port locker data here (press o to open).".to_string(),
-            );
+            self.push_drawer_log(if self.current_venue.is_some() {
+                format!("[Locker] {}", super::trade_desk::LOCKER_UNREAD)
+            } else {
+                "[Locker] No port locker data here (press o to open).".to_string()
+            });
             return;
         };
         if !locker.open {
@@ -8981,6 +9010,7 @@ impl PortWalkState {
                                     held_item,
                                 );
                                 let pl_suffix = match (&pl, held_item) {
+                                    _ if !bid.funded => " (unfunded)".to_string(),
                                     (Some(p), _) => format!(" [{}]", p.badge_text),
                                     (None, Some(_)) => " [Cost unknown]".to_string(),
                                     (None, None) => String::new(),
@@ -9051,6 +9081,9 @@ impl PortWalkState {
                             )
                         }
                         Some(_) => "Locker Closed (o: +locker/open)".to_string(),
+                        None if self.current_venue.is_some() => {
+                            super::trade_desk::LOCKER_UNREAD.to_string()
+                        }
                         None => "No port locker here (o: +locker/open)".to_string(),
                     };
                     let lock_badge = if self.hold_charter_locked {
@@ -9148,8 +9181,14 @@ impl PortWalkState {
                             }
                         }
                     } else {
+                        // The header is cut at 120 columns, so an unread locker says so here too.
+                        let empty = if self.locker.is_none() && self.current_venue.is_some() {
+                            super::trade_desk::LOCKER_UNREAD
+                        } else {
+                            "Port locker is empty or closed (h/l: Ship Hold | o: +locker/open)."
+                        };
                         lines.push(Line::from(Span::styled(
-                            "Port locker is empty or closed (h/l: Ship Hold | o: +locker/open).",
+                            empty,
                             Style::default().fg(Color::DarkGray),
                         )));
                     }
@@ -9934,7 +9973,12 @@ impl PortWalkState {
                         } else {
                             "Career"
                         };
-                        let cta = if career.recommended_action_label.is_empty() {
+                        // A line of its own: at 120 columns the career line has no room for it.
+                        if !sim.is_ship_sim {
+                            lines.push(Line::from(truncate_str(SIM_DRILLS_ELSEWHERE, inner_w)));
+                        }
+                        let cta = if !sim.is_ship_sim || career.recommended_action_label.is_empty()
+                        {
                             String::new()
                         } else {
                             format!(" · [c] {}", career.recommended_action_label)
@@ -10029,7 +10073,12 @@ impl PortWalkState {
                         );
                         if filtered.is_empty() {
                             let msg = if scope == SimTournamentScope::All {
-                                "  No verified runs yet — launch drill below!".to_string()
+                                let launch = if sim.is_ship_sim {
+                                    " — launch drill below!"
+                                } else {
+                                    "."
+                                };
+                                format!("  No verified runs yet{launch}")
                             } else {
                                 format!(
                                     "  No verified runs matching {scope_tag} — press [v] to switch scope."
@@ -10145,9 +10194,10 @@ impl PortWalkState {
                     Style::default().fg(Color::LightCyan),
                 )));
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
-                let cur = self.cursor_row.min(SIM_LOADOUTS.len() - 1);
-                for idx in visible_window(SIM_LOADOUTS.len(), cur, list_rows) {
-                    if let Some(&(label, cmd)) = SIM_LOADOUTS.get(idx) {
+                let rows = self.sim_loadouts();
+                let cur = self.cursor_row.min(rows.len() - 1);
+                for idx in visible_window(rows.len(), cur, list_rows) {
+                    if let Some(&(label, cmd)) = rows.get(idx) {
                         let sel = idx == cur;
                         let mark = if sel { "> " } else { "  " };
                         let st = if sel {
@@ -12097,6 +12147,32 @@ mod tests {
         st.cargo_lots.clear();
         let zero_sell = st.handle_key(Key::Char('s'), false, false, &[], now);
         assert!(zero_sell.commands.is_empty());
+    }
+
+    /// B-493: a bid whose buyer has no money comes with nothing to sell into it. It is not filled.
+    #[test]
+    fn a_bid_with_no_money_behind_it_is_marked_and_says_why_nothing_sells() {
+        let mut frame = live_port_trade_fixture();
+        frame["listings"][1]["available_qty"] = json!(0);
+        frame["listings"][1]["funded"] = json!(false);
+        let mut st = PortWalkState::new();
+        let now = Instant::now();
+        let _ = st.observe_port_trade(&frame, now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new(), now);
+        let _ = st.handle_key(Key::Right, false, false, &[], now);
+        let sell = st.handle_key(Key::Char('s'), false, false, &[], now);
+        assert!(sell.commands.is_empty(), "{:?}", sell.commands);
+        assert_eq!(
+            st.drawer_log.back().map(String::as_str),
+            Some("[SELL] Bid #43 is not buying right now: the buyer cannot pay, or takes no more.")
+        );
+        let backend = ratatui::backend::TestBackend::new(96, 24);
+        let mut term = ratatui::Terminal::new(backend).expect("test terminal");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw trade drawer");
+        let cells = term.backend().buffer().content.iter();
+        let drawn = cells.map(|c| c.symbol()).collect::<String>();
+        assert!(drawn.contains("(unfunded)"), "{drawn}");
     }
 
     #[test]
@@ -15523,6 +15599,36 @@ mod tests {
         assert_eq!(st.drawer, Some(PortDrawerKind::Coop));
     }
 
+    /// B-432: at a port, `locker: null` says that the goods do not read, not that there is no locker.
+    #[test]
+    fn a_locker_that_the_server_cannot_read_is_not_shown_as_none() {
+        use crate::tui::trade_desk::LOCKER_UNREAD;
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut st = PortWalkState::new();
+        st.drawer = Some(PortDrawerKind::Trade);
+        st.trade_subtab = 2;
+        st.locker_pane_right = true;
+        let mut drawn = |venue: Value| -> String {
+            let _ = st.observe_port_trade(
+                &json!({ "enabled": true, "venue": venue, "locker": null }),
+                Instant::now(),
+            );
+            // The drawer has three fifths of the 120-column floor.
+            let mut term = Terminal::new(TestBackend::new(120, 20)).expect("terminal");
+            term.draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| {}))
+                .expect("draw");
+            let cells = term.backend().buffer().content();
+            cells.iter().map(ratatui::buffer::Cell::symbol).collect()
+        };
+        assert!(drawn(Value::Null).contains("Port locker is empty or closed"));
+        let at_ceres = drawn(json!("ceres"));
+        assert!(at_ceres.contains(LOCKER_UNREAD), "{at_ceres}");
+        assert!(!at_ceres.contains("+locker/open"), "{at_ceres}");
+        let _ = st.handle_drawer_key(Key::Enter, &[], Instant::now());
+        let last = st.drawer_log.back().expect("an answer to Enter");
+        assert!(last.contains(LOCKER_UNREAD), "{last}");
+    }
+
     #[test]
     fn locker_transfer_allows_supplies_on_owned_hull_and_refuses_chartered_hold() {
         let mut st = PortWalkState::new();
@@ -17703,6 +17809,59 @@ mod tests {
             st.drawer, None,
             "Launching a sim drill must auto-close the drawer"
         );
+    }
+
+    #[test]
+    fn the_simulator_center_offers_no_drill() {
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_port_trade(
+            &serde_json::json!({
+                "listings": [],
+                "simulator": {
+                    "is_ship_sim": false,
+                    "room": "lobby",
+                    "arena": "proving_ground",
+                    "match_state": "idle",
+                    "slots": [],
+                    "tournaments": [{
+                        "id": "gunnery",
+                        "title": "Belt Gunnery Qualification",
+                        "target_s": 180,
+                        "leaderboard": []
+                    }]
+                }
+            }),
+            now,
+        );
+        let mut queries = Vec::new();
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries, now);
+
+        for key in [Key::Char('r'), Key::Char('n'), Key::Char('c')] {
+            assert!(press(&mut st, key).commands.is_empty());
+            assert_eq!(st.drawer, Some(PortDrawerKind::Sim));
+        }
+        press(&mut st, Key::Char('l'));
+        let text = drawn_drawer(&st);
+        assert!(!text.contains("SIM DRILL"), "{text}");
+        assert!(!text.contains("launch drill below"), "{text}");
+        // On a line of its own, for the career line is cut at the drawer's width.
+        let on_its_own = |l: &str| l.contains(SIM_DRILLS_ELSEWHERE) && !l.contains("Career");
+        assert!(text.lines().any(on_its_own), "{text}");
+        let sheet: String = st
+            .sim_honors_sheet_lines()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert!(sheet.contains("Simulator Honors"), "{sheet}");
+        assert!(!sheet.contains("SIM DRILL"), "{sheet}");
+
+        // Enter on the fresh drawer, and on its last row.
+        assert_eq!(press(&mut st, Key::Enter).commands, vec!["SIM TOURNAMENT"]);
+        for _ in 0..SIM_LOADOUTS.len() {
+            press(&mut st, Key::Down);
+        }
+        assert_eq!(press(&mut st, Key::Enter).commands, vec!["SIM START"]);
     }
 
     #[test]

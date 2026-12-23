@@ -63,6 +63,7 @@
     gateWord,
     speedLine,
   } from "$lib/picture";
+  import { copyText } from "./copyText";
   import PictureView from "./PictureView.svelte";
   import DollView from "./DollView.svelte";
   import ContextActionBar, { type ContextActionSlot } from "./ContextActionBar.svelte";
@@ -500,10 +501,11 @@
         (frame.match === null && debriefCopiedFallback)),
   );
 
-  function copyGroundDebrief(): void {
+  async function copyGroundDebrief(): Promise<void> {
     if (!frame) return;
+    const { match } = frame;
     const summary = formatGroundWreckDebriefSummary({
-      matchId: frame.match,
+      matchId: match,
       mode: frame.mode,
       kills: matchKills,
       hits: matchHits,
@@ -511,11 +513,9 @@
       elapsedSec: frame.t_ms !== null ? frame.t_ms / 1000 : null,
       heat: frame.heat,
     });
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(summary).catch(() => {});
-    }
-    if (frame.match !== null) {
-      debriefCopiedMatch = frame.match;
+    if (!(await copyText(summary))) return;
+    if (match !== null) {
+      debriefCopiedMatch = match;
     } else {
       debriefCopiedFallback = true;
     }
