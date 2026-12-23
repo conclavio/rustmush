@@ -36,6 +36,7 @@ namespace TacSim.Tests
                     ""docked"": true,
                     ""port"": ""ceres"",
                     ""stowage"": {
+                        ""charter_locked"": true,
                         ""cargo_kg"": 20000,
                         ""cargo_limit_kg"": 60000,
                         ""cargo_l"": 18000,

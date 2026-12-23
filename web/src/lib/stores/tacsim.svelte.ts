@@ -2,6 +2,7 @@
 // Lazily syncs `tacsim.content` packs and `port.trade` over the existing WebSocket
 // without altering `GameApp`'s pinned `hydrationQueries` sequence.
 
+import { SKY_CHART_FEED, type ChartFrame } from "../chart";
 import type { NarrativeKind, ObjRef, RichText, RoomView } from "../proto";
 import { plainText } from "../render";
 import { storageGet, storageSet } from "../storage";
@@ -55,10 +56,20 @@ import {
   foldMindMarketLines,
   foldSortiePlanningAndStationLines,
   foldJourneyAndMindWorkshopLines,
+  formatMindInfoCommand,
+  MIND_JOB_QUEUED_RE,
+  MIND_SAVED_RE,
+  parseJourneyAndMindWorkshopLines,
   foldRecoveryAndContactsLines,
   foldCampaignForcesAndOpsLines,
+  deskListOf,
   isValidHullDbref,
+  marketHistoryAsked,
+  MARKET_HISTORY_NONE_RE,
+  parseMarketHistoryLines,
   SequentialBatchDispatcher,
+  startDeskList,
+  type MarketHistorySource,
 } from "../tacsim/economy";
 import {
   mergeSimHistoryReplays,
@@ -102,7 +113,9 @@ import {
   parseGoodsJson,
   PORT_TRADE_FEED,
   resolvePendingQuoteFromFeed,
+  goodCodeNamed,
   suggestUniqueHullName,
+  venueNamed,
   TACSIM_CONTENT_FEED,
   type GoodItemDef,
   type PendingQuoteLatch,
@@ -219,6 +232,8 @@ export interface TacsimTransportHooks {
   selfCharacterId: () => string | null;
   /** Optional active character display name for self-scoped system parsers (B-22). */
   selfCharacterName?: () => string | null;
+  /** Writes a line of the client's own in the main scrollback. */
+  notice?: (text: string) => void;
   /** Optional session/server/character scope key to partition pack caches across switches. */
   sessionScopeKey?: () => string | null;
 }
@@ -284,7 +299,7 @@ interface PendingSysQuery {
   expiresAtMs: number;
   /** Only the desk asked, so the scrollback leaves the answer out. */
   silent: boolean;
-  /** The desk asked last. The panel shows the answer, so the strip of server lines leaves it out. */
+  /** The desk asked last, by itself. The panel shows the answer, so the strip of server lines leaves it out. */
   deskAsked: boolean;
 }
 
@@ -606,6 +621,9 @@ export class TacsimPortStore {
   helpPage = $state.raw<{ title: string; body: string } | null>(null);
   /** The latest whole `+market/history` reply (heading plus every week row). */
   marketHistoryLines = $state<string[]>([]);
+  /** The good and the venue of `marketHistoryLines`, from the question that they answer. */
+  marketHistorySource = $state<MarketHistorySource | null>(null);
+  #marketHistoryAsked: MarketHistorySource[] = [];
   /** Latest `+market/depth` order-book ladder & 7d trade tape reply lines. */
   marketDepthLines = $state<string[]>([]);
   /** Latest `+market/jobs` and `+sortie/crew` reply lines for interactive Job Board cards. */
@@ -620,6 +638,7 @@ export class TacsimPortStore {
   coopStatementLines = $state<string[]>([]);
   /** Latest `+sortie/contract` & `+passage` lines for active crew and passenger roster cards. */
   activeRosterLines = $state<string[]>([]);
+  #crewDischarged = "";
   /** Latest `+haul`, `+escort`, `+survey`, & `+salvage/jobs` lines for Active Contracts Portfolio cards. */
   activeContractLines = $state<string[]>([]);
   /** Wave OA: Latest `+salvage` claims, legal recovery, & `+salvage/forsale` dealership lines. */
@@ -644,6 +663,9 @@ export class TacsimPortStore {
   sortiePlanningLines = $state<string[]>([]);
   /** Wave ON: Latest `@journey/*` & `@mind/*` workshop/filing/proving/doctrine lines. */
   journeyWorkshopLines = $state<string[]>([]);
+  /** The draft that the check reports on the desk are of. The server's own lines do not name it (53a B-248). */
+  mindCheckedDraft = $state("");
+  #mindJobDraft = "";
   /** Wave OO: Latest `@recovery/*`, `+contacts`, `+contact`, `+order/report`, & `@prop/envelopes` lines. */
   recoveryAndContactsLines = $state<string[]>([]);
   /** Wave OP: Latest `@formation/*`, `@force/*`, & `@op/*` fleet order-of-battle and operations lines. */
@@ -698,6 +720,8 @@ export class TacsimPortStore {
   relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
   /** Wave V: Structured Tactical Ground Field ROE (+field) and Dray-P Terrain Vehicle Rig Bay (+tv). */
   fieldAndRigs = $state<FieldAndRigsState>(emptyFieldAndRigsState());
+  /** The last `+tv` asked for the whole bay, and no row of the answer has come. */
+  #rigListAsked = false;
   /** Wave W: Structured Worldgen Site Builder (+build/status, /place, /show, /answer, /feedback, /go, /withdraw). */
   worldgenBuilder = $state<WorldgenBuilderState>(emptyWorldgenBuilderState());
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
@@ -796,6 +820,10 @@ export class TacsimPortStore {
   #lastAutoTradeRefreshAt = 0;
   #playerChoseBridgeInterior = false;
   #pendingSysQueries = new Map<PendingSysParserFamily, PendingSysQuery>();
+  /** The desk lists asked for whose answer has not started, each with the line sent. */
+  #deskListsAsked = new Map<string, string>();
+  /** The line that a dialog's button asks now. Its answer goes in the dialog's log. */
+  #askedInLog: string | null = null;
   #recentQuerySentAtMs = new Map<string, number>();
   #mailReadState: "idle" | "header" | "body" = "idle";
   #inRecapStream = false;
@@ -936,6 +964,8 @@ export class TacsimPortStore {
     this.modalLog = [];
     this.helpPage = null;
     this.marketHistoryLines = [];
+    this.marketHistorySource = null;
+    this.#marketHistoryAsked = [];
     this.marketDepthLines = [];
     this.jobBoardLines = [];
     this.industryOrderLines = [];
@@ -955,6 +985,7 @@ export class TacsimPortStore {
     this.mindMarketLines = [];
     this.sortiePlanningLines = [];
     this.journeyWorkshopLines = [];
+    this.mindCheckedDraft = "";
     this.recoveryAndContactsLines = [];
     this.campaignForcesOpsLines = [];
     this.personalMarketLines = [];
@@ -1009,6 +1040,10 @@ export class TacsimPortStore {
     this.#pendingQuote = null;
     this.#tradePageAskedAfter = 0;
     this.#pendingSysQueries.clear();
+    this.#deskListsAsked.clear();
+    this.#chart = null;
+    this.#chartAskedFor = null;
+    this.icClock = null;
     this.#recentQuerySentAtMs.clear();
     this.#mailReadState = "idle";
     this.#inRecapStream = false;
@@ -1042,9 +1077,22 @@ export class TacsimPortStore {
    * cannot inject rows or buttons into UI panels.
    */
   recordOutboundCommand(rawCmd: string, silent = false, nowMs = Date.now()): void {
+    const deskAsked = silent && this.#askedInLog !== rawCmd.trim();
+    this.#askedInLog = null;
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
+    const asked = marketHistoryAsked(rawCmd, this.trade.venueId);
+    if (asked) {
+      const waiting = this.#pendingQueryEntry("marketHistory", nowMs) ? this.#marketHistoryAsked : [];
+      this.#marketHistoryAsked = [...waiting, asked].slice(-8);
+    }
+    const list = deskListOf(rawCmd);
+    if (list) this.#deskListsAsked.set(list, rawCmd.trim());
+    const mindJob = /^@mind\/(?:check|save)\s+([^=@]+)/i.exec(rawCmd.trim());
+    if (mindJob) this.#mindJobDraft = mindJob[1]!.trim();
+    this.#crewDischarged = /^\+sortie\/discharge\s+#?(\d+)$/i.exec(rawCmd.trim())?.[1] ?? this.#crewDischarged;
     const trimmed = rawCmd.trim().toLowerCase();
+    if (/^\+tv\b/.test(trimmed)) this.#rigListAsked = trimmed === "+tv";
     if (trimmed === "+party" || trimmed.startsWith("+party ")) {
       this.squadAndLog = prepareFreshPartyQuery(this.squadAndLog);
     }
@@ -1056,9 +1104,24 @@ export class TacsimPortStore {
       this.#pendingSysQueries.set(fam, {
         expiresAtMs: nowMs + PENDING_QUERY_WINDOW_MS,
         silent: keepSilent,
-        deskAsked: silent,
+        deskAsked,
       });
     }
+  }
+
+  /**
+   * The question about `good` that the server answers now. It takes them in turn, so the ones before this one got a
+   * refusal or no answer at all.
+   */
+  #historyAnswered(good: string | null): MarketHistorySource | null {
+    const code = goodCodeNamed(good, this.goodsById);
+    const at = this.#marketHistoryAsked.findIndex((asked) => asked.goodId === code);
+    return at < 0 ? null : (this.#marketHistoryAsked.splice(0, at + 1).pop() ?? null);
+  }
+
+  /** A desk's kept lines, without the old answer when `line` starts the new one. */
+  #answerStart(desk: PendingSysParserFamily, kept: readonly string[], line: string): readonly string[] {
+    return startDeskList(desk, kept, line, this.#deskListsAsked);
   }
 
   #pendingQueryEntry(
@@ -1333,6 +1396,17 @@ export class TacsimPortStore {
   }
 
   /**
+   * A save makes a newer revision, so the one that the workshop desk read is old. The desk keeps the
+   * answer, which blanks it, and asks for the info again (53a B-093). The mind editor saves by RPC, so
+   * no line of the server says it, and the editor calls this itself.
+   */
+  mindSaved(answer: string): void {
+    this.journeyWorkshopLines = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, answer) ?? this.journeyWorkshopLines;
+    const read = formatMindInfoCommand(parseJourneyAndMindWorkshopLines(this.journeyWorkshopLines).draftInfo?.name ?? "");
+    if (read) this.#dispatchUiQuery(read, true);
+  }
+
+  /**
    * `serverOffers`: the commands the server marked as its own offers in this line.
    * `playerText`: how much of the line another person wrote (`playerTextIn`).
    */
@@ -1432,7 +1506,10 @@ export class TacsimPortStore {
     const pHist = pending("marketHistory");
     if (pHist) {
       const history = foldMarketHistoryLine(this.marketHistoryLines, line);
+      const none = MARKET_HISTORY_NONE_RE.exec(line);
+      if (none) this.#historyAnswered(none[1]!);
       if (history !== null) {
+        if (history.length === 1) this.marketHistorySource = this.#historyAnswered(parseMarketHistoryLines(history).goodLabel);
         this.marketHistoryLines = history;
         markConsumed(pHist);
       }
@@ -1487,7 +1564,7 @@ export class TacsimPortStore {
     }
     const pRoster = pending("activeRoster");
     if (pRoster) {
-      const roster = foldActiveRosterLines(this.activeRosterLines, line);
+      const roster = foldActiveRosterLines(this.activeRosterLines, line, this.#crewDischarged);
       if (roster !== null) {
         this.activeRosterLines = roster;
         markConsumed(pRoster);
@@ -1511,7 +1588,7 @@ export class TacsimPortStore {
     }
     const pTreasury = pending("treasuryDesk");
     if (pTreasury) {
-      const treasury = foldTreasuryGovernanceLines(this.treasuryDeskLines, line);
+      const treasury = foldTreasuryGovernanceLines(this.#answerStart("treasuryDesk", this.treasuryDeskLines, line), line);
       if (treasury !== null) {
         this.treasuryDeskLines = treasury;
         markConsumed(pTreasury);
@@ -1519,7 +1596,7 @@ export class TacsimPortStore {
     }
     const pCustody = pending("fleetCustody");
     if (pCustody) {
-      const custody = foldFleetCustodyLines(this.fleetCustodyLines, line);
+      const custody = foldFleetCustodyLines(this.#answerStart("fleetCustody", this.fleetCustodyLines, line), line);
       if (custody !== null) {
         this.fleetCustodyLines = custody;
         markConsumed(pCustody);
@@ -1527,7 +1604,7 @@ export class TacsimPortStore {
     }
     const pFacWo = pending("facilityWorkOrders");
     if (pFacWo) {
-      const facWo = foldFacilityWorkOrderLines(this.facilityWorkOrderLines, line);
+      const facWo = foldFacilityWorkOrderLines(this.#answerStart("facilityWorkOrders", this.facilityWorkOrderLines, line), line);
       if (facWo !== null) {
         this.facilityWorkOrderLines = facWo;
         markConsumed(pFacWo);
@@ -1535,7 +1612,7 @@ export class TacsimPortStore {
     }
     const pExtract = pending("extractionDesk");
     if (pExtract) {
-      const ext = foldExtractionDeskLines(this.extractionDeskLines, line);
+      const ext = foldExtractionDeskLines(this.#answerStart("extractionDesk", this.extractionDeskLines, line), line);
       if (ext !== null) {
         this.extractionDeskLines = ext;
         markConsumed(pExtract);
@@ -1543,7 +1620,7 @@ export class TacsimPortStore {
     }
     const pWreckLedger = pending("wreckAndLedger");
     if (pWreckLedger) {
-      const wl = foldWreckAndLedgerLines(this.wreckAndLedgerLines, line);
+      const wl = foldWreckAndLedgerLines(this.#answerStart("wreckAndLedger", this.wreckAndLedgerLines, line), line);
       if (wl !== null) {
         this.wreckAndLedgerLines = wl;
         markConsumed(pWreckLedger);
@@ -1551,7 +1628,7 @@ export class TacsimPortStore {
     }
     const pAutonomy = pending("autonomyAndCaptives");
     if (pAutonomy) {
-      const au = foldAutonomyAndCaptivesLines(this.autonomyAndCaptivesLines, line);
+      const au = foldAutonomyAndCaptivesLines(this.#answerStart("autonomyAndCaptives", this.autonomyAndCaptivesLines, line), line);
       if (au !== null) {
         this.autonomyAndCaptivesLines = au;
         markConsumed(pAutonomy);
@@ -1575,23 +1652,28 @@ export class TacsimPortStore {
     }
     const pSortiePlan = pending("sortiePlanning");
     if (pSortiePlan) {
-      const sp = foldSortiePlanningAndStationLines(this.sortiePlanningLines, line);
+      const sp = foldSortiePlanningAndStationLines(this.#answerStart("sortiePlanning", this.sortiePlanningLines, line), line);
       if (sp !== null) {
         this.sortiePlanningLines = sp;
         markConsumed(pSortiePlan);
       }
     }
     const pJourneyWorkshop = pending("journeyWorkshop");
-    if (pJourneyWorkshop) {
+    // A save is checked by a worker first, so its answer can come after the time that a question waits.
+    if (serverLine && MIND_SAVED_RE.test(trimmed)) {
+      this.mindSaved(line);
+      if (pJourneyWorkshop) markConsumed(pJourneyWorkshop);
+    } else if (pJourneyWorkshop) {
       const jw = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, line);
       if (jw !== null) {
+        if (MIND_JOB_QUEUED_RE.test(trimmed)) this.mindCheckedDraft = this.#mindJobDraft;
         this.journeyWorkshopLines = jw;
         markConsumed(pJourneyWorkshop);
       }
     }
     const pRecoveryContacts = pending("recoveryAndContacts");
     if (pRecoveryContacts) {
-      const rc = foldRecoveryAndContactsLines(this.recoveryAndContactsLines, line);
+      const rc = foldRecoveryAndContactsLines(this.#answerStart("recoveryAndContacts", this.recoveryAndContactsLines, line), line);
       if (rc !== null) {
         this.recoveryAndContactsLines = rc;
         markConsumed(pRecoveryContacts);
@@ -1599,7 +1681,7 @@ export class TacsimPortStore {
     }
     const pCampaignOps = pending("campaignForcesOps");
     if (pCampaignOps) {
-      const co = foldCampaignForcesAndOpsLines(this.campaignForcesOpsLines, line);
+      const co = foldCampaignForcesAndOpsLines(this.#answerStart("campaignForcesOps", this.campaignForcesOpsLines, line), line);
       if (co !== null) {
         this.campaignForcesOpsLines = co;
         markConsumed(pCampaignOps);
@@ -1607,7 +1689,7 @@ export class TacsimPortStore {
     }
     const pPersonal = pending("personalMarket");
     if (pPersonal) {
-      const personal = foldPersonalMarketLines(this.personalMarketLines, line);
+      const personal = foldPersonalMarketLines(this.#answerStart("personalMarket", this.personalMarketLines, line), line);
       if (personal !== null) {
         this.personalMarketLines = personal;
         markConsumed(pPersonal);
@@ -1769,7 +1851,12 @@ export class TacsimPortStore {
     // Review B-162: Always admit exact server unsolicited `+field` / `VOID_OFFERED` / `VOID_WAITING`
     // push notifications even outside a pending `+field` reply window.
     if (pField || (serverLine && isUnsolicitedFieldPushLine(trimmed))) {
-      const nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
+      let nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
+      if (this.#rigListAsked && nextFieldRigs.next.rigs !== this.fieldAndRigs.rigs) {
+        // The first row of a new list: what is no longer in the bay goes (53a B-348).
+        this.#rigListAsked = false;
+        nextFieldRigs = foldFieldAndRigsOutput({ ...this.fieldAndRigs, rigs: [] }, line);
+      }
       if (nextFieldRigs.changed) {
         const offered = nextFieldRigs.next.friendlyFireVoidPending && !this.fieldAndRigs.friendlyFireVoidPending;
         this.fieldAndRigs = nextFieldRigs.next;
@@ -1954,6 +2041,37 @@ export class TacsimPortStore {
     return { consumedBySilentQuery };
   }
 
+  /** The sky chart as last read: the port it is of, and the ports that one clears for. */
+  #chart: { port: string; venues: readonly string[] } | null = null;
+  /** The port and the room that the chart was last asked for, so that each asks once. */
+  #chartAskedFor: string | null = null;
+
+  /** The IC clock at the last sky chart. Each chart sets a new one. */
+  icClock = $state.raw<{ icNow: number } | null>(null);
+
+  observeSkyChart(frame: ChartFrame): void {
+    this.icClock = { icNow: frame.chart.ic_now };
+    this.#chart = {
+      port: venueNamed(frame.chart.vantage.port)?.id ?? "",
+      venues: frame.chart.routes.map((route) => route.venue),
+    };
+    this.trade = this.#withClearedVenues(this.trade);
+  }
+
+  /**
+   * `trade` with the ports that this one clears for. The chart is a pull feed, read from the port where the ship is
+   * docked, so an arrival asks for it again. So does another room, for a chart that never came or is of another port.
+   */
+  #withClearedVenues(trade: PortTradeSnapshot): PortTradeSnapshot {
+    const here = venueNamed((trade.hullDocked && trade.hullPort) || trade.portName)?.id ?? null;
+    const known = here !== null && this.#chart?.port === here;
+    const asking = `${here} ${this.roomView?.id}`;
+    if (here !== null && !known && this.#chartAskedFor !== asking && this.#hooks.hasPanel(SKY_CHART_FEED)) {
+      if (this.#hooks.subscribePanel(SKY_CHART_FEED)) this.#chartAskedFor = asking;
+    }
+    return { ...trade, clearedVenues: known ? this.#chart!.venues : null };
+  }
+
   observePortTrade(data: unknown): void {
     const prevTrade = this.trade;
     const prevHullId = prevTrade.hullId;
@@ -1967,7 +2085,9 @@ export class TacsimPortStore {
     // The reply to a refresh may land before the further page. It begins at the newest listing, so its ids tell.
     const after = this.#tradePageAskedAfter;
     const append = after > 0 && [...alone.asks, ...alone.bids].every((r) => r.listingId < after);
-    const updated = append ? decodePortTradeFeed(data, this.goodsById, prevTrade, true) : alone;
+    const updated = this.#withClearedVenues(
+      append ? decodePortTradeFeed(data, this.goodsById, prevTrade, true) : alone,
+    );
     if (updated.voyage?.destination) {
       this.#lastVoyageDestination = updated.voyage.destination;
     }
@@ -2049,8 +2169,10 @@ export class TacsimPortStore {
       this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
       this.#lastOrbitalClusterId = null;
     }
-    // Review B-22: Prefer structured bridge seat from the cockpit frame when provided.
     const obj = asObj(data);
+    // B-007: the frame says whether the ship flies free, to all the crew and after a reload.
+    if (typeof obj?.["free_flight"] === "boolean") this.spaceDecoupled = obj["free_flight"];
+    // Review B-22: Prefer structured bridge seat from the cockpit frame when provided.
     const rawSeat = obj
       ? (typeof obj["seat"] === "string"
           ? obj["seat"]
@@ -2728,6 +2850,10 @@ export class TacsimPortStore {
         this.#hooks.sendCommand(cmd);
       },
       () => this.requestPortTrade(),
+      (reason, dropped) => {
+        this.logStoppedBatch(reason, dropped);
+        this.requestPortTrade();
+      },
     );
   }
 
@@ -2744,6 +2870,23 @@ export class TacsimPortStore {
     tacsimAudio.playMarketFillChime();
     this.#hooks.sendCommand(cmd);
     this.requestPortTrade();
+  }
+
+  /** A dialog's button asks the server something: its line goes in the dialog's log, over the answer. */
+  logAsk(cmd: string): void {
+    this.#pushModalLine(`> ${cmd.trim()}`);
+    this.#askedInLog = cmd.trim();
+  }
+
+  /**
+   * A run of commands ended early: say why, and how many were not sent. The scrollback has it too, since the
+   * run also ends when its dialog closes (53a B-229).
+   */
+  logStoppedBatch(reason: string, dropped: number): void {
+    if (dropped === 0) return;
+    const said = `${reason} ${dropped} more ${dropped === 1 ? "command was" : "commands were"} not sent.`;
+    this.#pushModalLine(said);
+    this.#hooks.notice?.(said);
   }
 
   #pushModalLine(line: string): void {
@@ -2970,12 +3113,11 @@ export class TacsimPortStore {
 
   saveSelfAvatar(profile: AvatarProfile): void {
     const clean = clampAvatarProfile(profile);
-    const wire = encodeAvatarSpec(clean);
     this.#savedAvatar = clean;
     this.discardAvatarEdits();
-    this.avatarSyncedWire = wire;
     saveLocalAvatar(clean, this.#hooks.selfCharacterId());
-    this.#hooks.sendCommand(`+avatar/set ${wire}`);
+    // The avatar feed answers a save, and that answer is what sets `avatarSyncedWire` (B-342).
+    this.#hooks.sendCommand(`+avatar/set ${encodeAvatarSpec(clean)}`);
   }
 
   resetSelfAvatar(): void {

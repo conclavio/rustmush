@@ -103,14 +103,6 @@ namespace TacSim.UI
             @"^[#A-Za-z0-9][A-Za-z0-9 .,'_-]{0,47}$",
             RegexOptions.Compiled);
 
-        private static readonly Regex RxSafeUnit = new Regex(
-            @"^[#A-Za-z0-9][A-Za-z0-9 .,'_-]{0,47}$",
-            RegexOptions.Compiled);
-
-        private static readonly Regex RxSafeStation = new Regex(
-            @"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$",
-            RegexOptions.Compiled);
-
         private readonly QuartersAndRelaySnapshot _snapshot = new QuartersAndRelaySnapshot();
         private StreamMode _stream = StreamMode.None;
         private HomeTenancyEntry _currentTenancy;
@@ -170,14 +162,6 @@ namespace TacSim.UI
         {
             string tid = TacSimSquadAndLogState.StripNumericId(tenancyId);
             return string.IsNullOrEmpty(tid) ? "+home/leave" : $"+home/leave #{tid}";
-        }
-
-        public static string BuildFocusCommand(string unitName, string stationId)
-        {
-            string unit = (unitName ?? string.Empty).Trim();
-            string st = (stationId ?? string.Empty).Trim();
-            if (!RxSafeUnit.IsMatch(unit) || !RxSafeStation.IsMatch(st)) return string.Empty;
-            return $"+focus {unit}/{st}";
         }
 
         public static string BuildReleaseFocusCommand(bool isProxySeat)

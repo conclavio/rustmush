@@ -12,6 +12,7 @@
     syncStagedRequiresVersions,
     type DependencyEdgeStatus,
   } from "../lib/content/pack-dependency-dag";
+  import { copyText } from "./copyText";
   import HealPreview from "./HealPreview.svelte";
 
   let {
@@ -84,12 +85,7 @@
 
   async function handleCopySummary() {
     const md = `${formatPackDagSummary(dag)}\n${formatReleaseWaveChecklist(releasePlan)}\n${blastReport.markdownMatrix}`;
-    try {
-      await navigator.clipboard?.writeText(md);
-      copyFeedback = "Copied graph summary to clipboard.";
-    } catch {
-      copyFeedback = "Clipboard unavailable.";
-    }
+    copyFeedback = (await copyText(md)) ? "Copied graph summary to clipboard." : "Clipboard unavailable.";
   }
 </script>
 

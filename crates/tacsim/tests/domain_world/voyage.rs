@@ -841,6 +841,17 @@ pub(crate) fn undock_and_burn(
 // The verify lens, end to end
 // ---------------------------------------------------------------------------
 
+/// The port that the star chart of `who` is drawn from, and the venues its routes lead to.
+fn chart_vantage(tw: &TestWorld, who: ObjId) -> (String, Vec<String>) {
+    let frame = tacsim::port::chart_frame(tw.world(), who).expect("a chart");
+    let word = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
+    let routes = frame["chart"]["routes"].as_array().expect("the routes");
+    (
+        word(&frame["chart"]["vantage"]["port"]),
+        routes.iter().map(|route| word(&route["venue"])).collect(),
+    )
+}
+
 /// **The verify lens** (the IC9 brief §1): plan, undock, the burn, the launch, the
 /// Kirkwood boundary and the docking heard in the Crew Compartment, the under-way
 /// renders, and `+ship/leave` into P01.
@@ -1011,6 +1022,8 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         row.mark
     );
     assert!(look.contains(&status_prefix), "{look}");
+    // Under way she lies at no port, so the chart is the first station's.
+    assert_eq!(chart_vantage(&rig.tw, pilot).0, "Ceres Freeport");
     let travel = run(&mut rig.tw, pilot, "+travel/status");
     assert!(
         travel.contains("You are aboard the Salt Moth, under way: leg 1 of 2, bound for Stickney Yards; it arrives in "),
@@ -1086,6 +1099,14 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         tacsim::port::ship::Berth::Docked { def, .. } => assert_eq!(def.venue.as_str(), "stickney"),
         other => panic!("the hull is not docked at Stickney: {other:?}"),
     }
+    // B-562: from inside her, the star chart is drawn from the port where she is docked.
+    assert_eq!(location(&rig.tw, pilot), Some(crew));
+    let (from, routes) = chart_vantage(&rig.tw, pilot);
+    assert_eq!(from, "Stickney Yards");
+    assert!(
+        routes.iter().any(|to| to == "ceres") && routes.iter().all(|to| to != "stickney"),
+        "{routes:?}"
+    );
     // +ship/leave from the Airlock lands in P01, stamped Stickney.
     let _ = run(&mut rig.tw, pilot, "passage");
     let _ = run(&mut rig.tw, pilot, "airlock");
@@ -1098,6 +1119,20 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
             .world()
             .has_marker(pilot, "tacsim.last_port.stickney")
     );
+    // Away from her and from the gallery, at a counter or in a corridor of that port, the chart is
+    // the same.
+    for room in [
+        "room.p08_exchange",
+        "room.p04_concourse",
+        "room.p12_observation",
+    ] {
+        let room = station_room(&rig.tw, "stickney_port", room);
+        teleport(&mut rig.tw, pilot, room);
+        assert_eq!(
+            chart_vantage(&rig.tw, pilot),
+            (from.clone(), routes.clone())
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1583,7 +1618,7 @@ fn feed_undock_refusal(rig: &mut Rig, who: ObjId) -> Option<String> {
         &mut rig.tw,
         who,
         tacsim::port_fleet_feed::PORT_FLEET_FEED,
-        serde_json::json!({}),
+        serde_json::json!({ "sections": ["hulls"] }),
     );
     let row = &frame["hulls"]["rows"][0];
     let why = row["undock_blocked_text"].as_str().map(str::to_owned);
@@ -4501,12 +4536,21 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
 
     // 1. Decouple from the corridor leg into 3D heliocentric free flight (`+helm/decouple`).
-    let dec_out = run(&mut rig.tw, pilot_actor, "+helm/decouple");
+    let free_flight = |rig: &mut Rig| {
+        let feed = tacsim::space::SPACE_COCKPIT_FEED;
+        query_space_panel(&mut rig.tw, pilot_actor, feed)["free_flight"].clone()
+    };
+    assert_eq!(free_flight(&mut rig), serde_json::json!(false));
+    let dec_events = rig.tw.run(pilot_actor, "+helm/decouple");
+    let dec_out = said(&rig.tw, &dec_events, pilot_actor);
     assert!(
         dec_out.contains("Decoupled from corridor leg")
             && dec_out.contains("3D heliocentric free flight"),
         "decouple output: {dec_out}"
     );
+    // Review 53a B-007: the crew's cockpits hear at once that a guidance mode is taken now.
+    let frame = last_cockpit_frame(&dec_events, pilot_actor).expect("a frame as she decouples");
+    assert_eq!(frame["free_flight"], serde_json::json!(true), "{frame}");
     {
         let jbook = rig
             .tw
@@ -4594,11 +4638,15 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     // 4. Recouple onto a planned corridor passage via `+helm/autopilot stickney` (`D-35-6`)
     //    using the prepaid unflown fuel credit from the decoupled corridor leg (`35b` §5 #14) —
     //    no second `seed_pool` required!
-    let auto_out = run(&mut rig.tw, pilot_actor, "+helm/autopilot stickney");
+    let auto_events = rig.tw.run(pilot_actor, "+helm/autopilot stickney");
+    let auto_out = said(&rig.tw, &auto_events, pilot_actor);
     assert!(
         auto_out.contains("Autopilot engaged for Stickney Yards (`stickney_yards`)"),
         "autopilot output: {auto_out}"
     );
+    // Review 53a B-007: and at once that none is taken on the passage.
+    let frame = last_cockpit_frame(&auto_events, pilot_actor).expect("a frame as she recouples");
+    assert_eq!(frame["free_flight"], serde_json::json!(false), "{frame}");
     for s in drain(&mut rig.tw) {
         land(&mut rig, &s).expect("autopilot passage burn lands on hull vault");
     }
@@ -4946,6 +4994,26 @@ fn sfr5_chartered_dray_p_buys_licence_matches_velocity_in_pallas_mines_into_stow
         ping_staked.contains("your claim"),
         "Block C now held by Pilot: {ping_staked}"
     );
+    // B-422: a pulled frame cannot read the claim, so it says nothing of who holds the rock. The
+    // frame that a command sends can.
+    let block_c = |holo: &serde_json::Value| {
+        let rocks = holo["contacts"].as_array().expect("the contacts");
+        let rock = rocks.iter().find(|rock| rock["id"] == "C").expect("rock C");
+        (rock["tenure_kind"].clone(), rock["contestable"].clone())
+    };
+    let pulled = query_space_panel(&mut rig.tw, pilot_actor, tacsim::space::HOLOTANK_FEED);
+    assert_eq!(block_c(&pulled), Default::default(), "{pulled}");
+    let sent = rig.tw.run(pilot_actor, "+helm/status");
+    let sent = sent
+        .iter()
+        .find_map(|(_, event)| match event {
+            OutputEvent::Panel { feed, data, .. } if feed == tacsim::space::HOLOTANK_FEED => {
+                Some(data)
+            }
+            _ => None,
+        })
+        .expect("the frame sent to the crew");
+    assert_eq!(block_c(sent), ("yours".into(), false.into()), "{sent}");
 
     // Within the 30-IC-day contest window, `rival_actor` contests Block C (`+mine/contest C`).
     let contest_out = run(&mut rig.tw, rival_actor, "+mine/contest C");
@@ -6368,6 +6436,15 @@ fn sfr9_authority_closeout_gates_docking_removes_cluster_teleport_stops_1s_burn_
         "Usage: +helm/dock tape <session_id> <rle_tape>",
         "mandatory <session_id> enforced on +helm/dock tape"
     );
+
+    // Review 53a B-118: every docking frame carries the seconds the server still gives.
+    for (spent, left) in [(0, 60), (20, 40)] {
+        rig.tw.set_now(rig.tw.world().now() + spent);
+        let events = rig.tw.run(pilot, "+helm/status");
+        let frame = last_space_frame(&events, pilot, tacsim::space::SPACE_DOCKING_FEED)
+            .expect("a docking frame");
+        assert_eq!(frame["seconds_left"], serde_json::json!(left), "{frame}");
+    }
 
     // Leave the docking session open past `DOCKING_SESSION_TIMEOUT_WALL_S` (`60 s`) and verify
     // `space_tick` automatically aborts it, debits RCS propellant, and unpauses the hull:
@@ -10296,6 +10373,16 @@ fn rs8_a_space_retrieval_job_is_delivered_by_the_tug_that_docks_her() {
     );
     assert!(!minted.contains("Usage"), "{minted}");
 
+    // The preview says who takes a job that nobody accepts: none but the players, for this port.
+    let preview = run(
+        &mut rig.tw,
+        owner,
+        &format!("+salvage/retrieve #{}=stickney", raider_hull.0),
+    );
+    assert!(
+        preview.contains("Tycho Mutual takes only jobs bound for Ceres Freeport, so this one"),
+        "{preview}"
+    );
     let posted = run(
         &mut rig.tw,
         owner,
@@ -13468,12 +13555,21 @@ fn last_cockpit_frame(
     events: &[(mush_core::Audience, OutputEvent)],
     who: ObjId,
 ) -> Option<serde_json::Value> {
+    last_space_frame(events, who, tacsim::space::SPACE_COCKPIT_FEED)
+}
+
+/// The last `wanted` frame that `events` sent to `who`.
+fn last_space_frame(
+    events: &[(mush_core::Audience, OutputEvent)],
+    who: ObjId,
+    wanted: &str,
+) -> Option<serde_json::Value> {
     events
         .iter()
         .rev()
         .find_map(|(audience, event)| match (audience, event) {
             (mush_core::Audience::Actor(actor), OutputEvent::Panel { feed, data, .. })
-                if *actor == who && feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED =>
+                if *actor == who && feed.as_str() == wanted =>
             {
                 Some(data.clone())
             }

@@ -301,6 +301,16 @@
   },
   "now_ic": 292505,
   "now_utc": 292505,
+  "params": {
+    "sections": [
+      "relays",
+      "envelopes",
+      "factions",
+      "my_memberships",
+      "regions",
+      "stances"
+    ]
+  },
   "port": "stickney_port",
   "port_name": "Stickney Yards",
   "regions": {

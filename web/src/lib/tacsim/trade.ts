@@ -37,7 +37,10 @@ export interface PortListingRow {
   itemName: string;
   vendorName: string;
   venue: string;
+  /** What a sale can move now: of a bid, what its buyer can pay for. */
   quantity: number;
+  /** All that a bid's buyer asks for. */
+  wantedQuantity?: number;
   unit: string;
   unitPriceMinor: number;
   unitPriceText: string;
@@ -387,6 +390,19 @@ export interface PortLockerSnapshot {
   items: CargoLine[];
 }
 
+/** What is shown in place of a locker while {@link isLockerUnread}. */
+export const LOCKER_UNREAD = "Your port locker cannot be read right now.";
+
+/**
+ * At a port the server sends a locker, open or not. It sends `null` there only when the goods in the
+ * locker do not read, so `null` does not mean that there is none (B-432).
+ */
+export function isLockerUnread(
+  trade: { venueId?: string | null; locker?: object | null } | null | undefined,
+): boolean {
+  return Boolean(trade?.venueId) && trade?.locker === null;
+}
+
 export interface PortTradeSnapshot {
   venueId: string;
   venueLabel: string;
@@ -410,6 +426,8 @@ export interface PortTradeSnapshot {
   hullUnit?: string | null;
   hullDocked: boolean;
   hullPort: string | null;
+  /** The venue words this port clears a ship for, from the sky chart. None while the chart is of another port. */
+  clearedVenues?: readonly string[] | null;
   voyage: PortVoyageSnapshot | null;
   berth: BerthGallerySnapshot | null;
   marketBulletins?: MarketBulletinSnapshot | null;
@@ -464,6 +482,24 @@ export const CORRIDOR_DESTINATIONS: ReadonlyArray<{ id: string; label: string; b
   // Doc 50 cut OP.1: the Isidis Concession, a ground port of the lane.
   { id: "isidis", label: "Isidis Concession", body: "Mars · port" },
 ];
+
+/**
+ * The port or site that `raw` names in full: by its venue word (`luna`), its name (`Aitken Highport`), its place
+ * in the pack (`aitken_highport`) or its port entry (`luna_port`). Two sites are called Commons and two names hold
+ * "Freeport", so a part of a name is no match (53a B-082).
+ */
+export function venueNamed(raw: string | null | undefined): (typeof CORRIDOR_DESTINATIONS)[number] | null {
+  const snake = (name: string): string => name.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const key = snake(raw ?? "").replace(/_port$/, "");
+  return CORRIDOR_DESTINATIONS.find((venue) => venue.id === key || snake(venue.label) === key) ?? null;
+}
+
+/** The port or site whose whole name stands last in `text`: where a job from the board goes, or where its work is. */
+export function lastVenueIn(text: string | null | undefined): (typeof CORRIDOR_DESTINATIONS)[number] | null {
+  const low = (text ?? "").toLowerCase();
+  const at = (venue: (typeof CORRIDOR_DESTINATIONS)[number]): number => low.lastIndexOf(venue.label.toLowerCase());
+  return CORRIDOR_DESTINATIONS.filter((venue) => at(venue) >= 0).sort((a, b) => at(b) - at(a))[0] ?? null;
+}
 
 function asObj(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v)
@@ -531,6 +567,25 @@ export function parseGoodsJson(rawJson: string): Map<string, GoodItemDef> {
     });
   }
   return out.size > 0 ? out : buildFallbackGoodsTable();
+}
+
+/**
+ * The code of the good that the server prints as `name`, or null when no good is known by it. The server prints a
+ * good's name from the goods table ("metal concentrate"), and no shipped name is its code (53a B-083).
+ */
+export function goodCodeNamed(
+  name: string | null | undefined,
+  goodsById: ReadonlyMap<string, GoodItemDef> | null | undefined,
+): string | null {
+  const key = (name ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+  if (!key) return null;
+  for (const good of goodsById?.values() ?? []) {
+    const code = good.id.replace(/^tacsim:/i, "");
+    if (code.toLowerCase() === key || good.label.trim().toLowerCase() === key) return code;
+  }
+  // Until the pack with the whole table arrives, the bulk goods are known by the names above.
+  const bulk = canonicalCargoGoodSlug(name);
+  return bulk !== key.replace(/,.*$/, "").replace(/[\s-]+/g, "_") ? bulk : null;
 }
 
 export function emptyStowageSnapshot(): StowageSnapshot {
@@ -629,6 +684,7 @@ function parseListingRow(
       0,
       Math.trunc(asNum(r["available_qty"], asNum(r["qty"], asNum(r["quantity"], 0)))),
     ),
+    ...(typeof r["wanted_qty"] === "number" ? { wantedQuantity: r["wanted_qty"] } : {}),
     unit: asStr(r["unit"], goodDef ? goodDef.ledgerUnit : "t"),
     unitPriceMinor,
     unitPriceText,
@@ -3293,6 +3349,15 @@ export function cargoLineUnitCostMinor(
 
 export const COOP_DEFAULT_SHARE_PERMILLE = 250;
 export const PERSONAL_LISTING_FEE_PERMILLE = 10;
+/** The least listing fee at a port, 10 cr (`berth.rs`, `LISTING_FLOOR_CR`). */
+export const PERSONAL_LISTING_FEE_FLOOR_MINOR = 1_000;
+
+/** What a personal listing of `grossMinor` costs to post (53a B-235). */
+export function personalListingFeeMinor(grossMinor: number): number {
+  if (grossMinor <= 0) return 0;
+  return Math.max(PERSONAL_LISTING_FEE_FLOOR_MINOR, Math.floor((grossMinor * PERSONAL_LISTING_FEE_PERMILLE) / 1000));
+}
+
 export const PERSONAL_SALE_CUT_PERMILLE = 30;
 export const PERSONAL_SALE_LEVY_PERMILLE = 10;
 export const PORT_LOCKER_MAX_KG = 20_000;
@@ -3324,7 +3389,7 @@ const DEFAULT_GOOD_REFERENCE_MINOR: Readonly<Record<string, number>> = {
 
 export function resolveGoodReferencePriceMinor(
   goodSlug: string | null | undefined,
-  stowage?: StowageSnapshot | null,
+  stowage?: { cargoLines?: readonly { good: string; label?: string | null; referenceMinor?: number }[] } | null,
   goodsById?: ReadonlyMap<string, GoodItemDef> | null,
   fallbackBidMinor = 0,
 ): number {
@@ -3831,6 +3896,14 @@ export interface WashFamilyOreMarketQuote {
   isLiveBulletin: boolean;
   freeHoldTonnes: number;
   estFullHoldMinor: number;
+}
+
+/** What `tonnes` of the ore bring at the quote's bid: no more of it than the bid takes. A reference price has no limit (53a B-041). */
+export function oreSaleMinor(
+  quote: Pick<WashFamilyOreMarketQuote, "bestBidMinor" | "bestBidQty" | "isLiveBulletin">,
+  tonnes: number,
+): number {
+  return quote.bestBidMinor * (quote.isLiveBulletin ? Math.min(tonnes, quote.bestBidQty) : tonnes);
 }
 
 /**
@@ -4608,6 +4681,7 @@ export interface SpectralOreValuation {
   topOreSlug: string;
   topOreLabel: string;
   bestBidMinor: number;
+  bestBidQty: number;
   bestPortLabel: string;
   isLiveBulletin: boolean;
 }
@@ -4659,6 +4733,7 @@ export function resolveSpectralOreMarket(
     topOreSlug: best.oreSlug,
     topOreLabel: best.oreLabel,
     bestBidMinor: best.bestBidMinor,
+    bestBidQty: best.bestBidQty,
     bestPortLabel: best.bestPortLabel,
     isLiveBulletin: best.isLiveBulletin,
   };
@@ -4704,35 +4779,36 @@ const WORKS_OUTPUT_REF_SELL: Record<string, { minor: number; port: string }> = {
   instrument_boards: { minor: 85_000, port: "Ceres Freeport" },
 };
 
+/**
+ * The prices for a works input, in the order that a buyer takes them: the asks here, then the other ports' best asks, and
+ * past them, with no limit, the best bid in the bulletins or the reference price (53a B-041).
+ */
+function worksInputLevels(
+  slug: string,
+  trade: Pick<PortTradeSnapshot, "asks" | "marketBulletins"> | null | undefined,
+): PricedUnits[] {
+  const cheapestFirst = (a: PricedUnits, b: PricedUnits): number => a.unitMinor - b.unitMinor;
+  const here = (trade?.asks ?? [])
+    .filter((row) => row?.side === "ask" && row.quantity > 0 && row.unitPriceMinor > 0)
+    .filter((row) => (canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName)) === slug)
+    .map((row) => ({ unitMinor: row.unitPriceMinor, qty: row.quantity }))
+    .sort(cheapestFirst);
+  const quotes =
+    trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`] ?? [];
+  const posted = quotes
+    .filter((q) => (q?.bestAskMinor ?? 0) > 0 && q.askQty > 0 && !(q.isCurrentPort && here.length > 0))
+    .map((q) => ({ unitMinor: q.bestAskMinor!, qty: q.askQty }))
+    .sort(cheapestFirst);
+  const bestBid = Math.max(0, ...quotes.filter((q) => q && q.bidQty > 0).map((q) => q.bestBidMinor ?? 0));
+  const rest = { unitMinor: bestBid || (WORKS_INPUT_REF_MINOR[slug] ?? 0), qty: Number.POSITIVE_INFINITY };
+  return [...here, ...posted, rest];
+}
+
 function resolveWorksInputUnitMinor(
   slug: string,
   trade: Pick<PortTradeSnapshot, "asks" | "marketBulletins"> | null | undefined,
 ): number {
-  let bestAsk = 0;
-  for (const row of trade?.asks ?? []) {
-    if (!row || row.side !== "ask" || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
-    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
-    if (g === slug && (bestAsk === 0 || row.unitPriceMinor < bestAsk)) {
-      bestAsk = row.unitPriceMinor;
-    }
-  }
-  if (bestAsk > 0) return bestAsk;
-
-  const quotes =
-    trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
-  let bestBid = 0;
-  for (const q of quotes ?? []) {
-    if (!q) continue;
-    if (q.bestAskMinor !== null && q.bestAskMinor > 0 && q.askQty > 0) {
-      if (bestAsk === 0 || q.bestAskMinor < bestAsk) bestAsk = q.bestAskMinor;
-    }
-    if (q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
-      if (q.bestBidMinor > bestBid) bestBid = q.bestBidMinor;
-    }
-  }
-  if (bestAsk > 0) return bestAsk;
-  if (bestBid > 0) return bestBid;
-  return WORKS_INPUT_REF_MINOR[slug] ?? 0;
+  return worksInputLevels(slug, trade)[0]!.unitMinor;
 }
 
 /** The bid that pays the most for `qty` units of `slug`: a port's in the bulletin, else one here. */
@@ -4797,12 +4873,11 @@ export function evaluateWorksRecipeMargin(
     heldBySlug.set(slug, (heldBySlug.get(slug) ?? 0) + line.qty);
   }
 
-  let inputValueMinor = 0;
+  const inputs: Array<{ slug: string; qty: number }> = [];
   let allReady = Boolean(stowage);
   let anyInHold = false;
   let minBatches = Number.POSITIVE_INFINITY;
   let firstShortfall: string | null = null;
-  let parsedInputs = 0;
 
   for (const p of parts) {
     const m = p.match(/^(\d+)\s+([a-z0-9_]+)$/i);
@@ -4810,8 +4885,7 @@ export function evaluateWorksRecipeMargin(
     const qty = Number(m[1]);
     const slug = canonicalCargoGoodSlug(m[2]!) || m[2]!.toLowerCase();
     if (!Number.isFinite(qty) || qty <= 0 || !slug) continue;
-    parsedInputs++;
-    inputValueMinor += qty * resolveWorksInputUnitMinor(slug, trade);
+    inputs.push({ slug, qty });
     const held = heldBySlug.get(slug) ?? 0;
     if (held > 0) anyInHold = true;
     const batchesForInput = Math.max(0, Math.floor(held / qty));
@@ -4823,9 +4897,12 @@ export function evaluateWorksRecipeMargin(
       }
     }
   }
-  if (parsedInputs === 0) return null;
+  if (inputs.length === 0) return null;
   const maxCraftableBatches =
     stowage && Number.isFinite(minBatches) ? Math.min(100, Math.max(0, Math.floor(minBatches))) : 0;
+  const inputsFor = (batches: number): number =>
+    inputs.reduce((sum, { slug, qty }) => sum + priceFromBook(worksInputLevels(slug, trade), qty * batches).totalMinor, 0);
+  const inputValueMinor = inputsFor(1);
 
   let outputValueMinor = 0;
   let maxBatchOutputValueMinor = 0;
@@ -4862,7 +4939,7 @@ export function evaluateWorksRecipeMargin(
     holdProgressText: allReady ? "Inputs Ready" : firstShortfall,
     maxCraftableBatches,
     maxBatchValueAddMinor: hasOutputValuation
-      ? maxBatchOutputValueMinor - inputValueMinor * maxCraftableBatches
+      ? maxBatchOutputValueMinor - inputsFor(maxCraftableBatches)
       : 0,
     maxBatchOutputValueMinor,
   };
@@ -5228,7 +5305,6 @@ export function evaluateOrbitalOreHoldReturn(
     ice_ore: { batchOreT: 20, recipeId: "volatiles", outputSlug: "volatiles", yieldT: 8, refMinor: 12_000 },
     carbon_ore: { batchOreT: 5, recipeId: "carbon_feedstock", outputSlug: "carbon_feedstock", yieldT: 4, refMinor: 11_000 },
   };
-  let refinedTotalMinor = 0;
   let hasCraftableMillBatch = false;
   let topRecipeId: string | null = null;
   let topRecipeBatches = 0;
@@ -5247,37 +5323,27 @@ export function evaluateOrbitalOreHoldReturn(
     const rawInfo = ORE_DISPLAY_NAMES[slug] ?? { label: titleCaseGoodSlug(slug), refMinor: 5_000 };
     const rawAllValue = bestSaleValueMinor(slug, qty, rawInfo.refMinor);
     const rule = MILLING_RULES[slug];
-    if (!rule) {
-      refinedTotalMinor += rawAllValue;
-      continue;
-    }
+    if (!rule) continue;
     const batches = Math.min(99, Math.floor(qty / rule.batchOreT));
-    if (batches < 1) {
-      refinedTotalMinor += rawAllValue;
-      continue;
-    }
+    if (batches < 1) continue;
     hasCraftableMillBatch = true;
     const remainderOre = qty - batches * rule.batchOreT;
     const milledValue =
       bestSaleValueMinor(rule.outputSlug, batches * rule.yieldT, rule.refMinor) +
       bestSaleValueMinor(slug, remainderOre, rawInfo.refMinor);
     const uplift = milledValue - rawAllValue;
-    if (uplift > 0) {
-      refinedTotalMinor += milledValue;
-      if (uplift > topRecipeUpliftMinor) {
-        topRecipeUpliftMinor = uplift;
-        topRecipeId = rule.recipeId;
-        topRecipeBatches = batches;
-      }
-    } else {
-      refinedTotalMinor += rawAllValue;
+    if (uplift > topRecipeUpliftMinor) {
+      topRecipeUpliftMinor = uplift;
+      topRecipeId = rule.recipeId;
+      topRecipeBatches = batches;
     }
   }
 
-  const refinedEstGrossMinor = Math.max(bestGross, refinedTotalMinor);
-  const refinedUpliftMinor = Math.max(0, refinedEstGrossMinor - bestGross);
-  const recommendedWorksRecipeId = refinedUpliftMinor > 0 ? topRecipeId : null;
-  const recommendedWorksBatches = refinedUpliftMinor > 0 ? topRecipeBatches : 0;
+  // What the named recipe adds, and not what the other ores bring at another port (53a B-334).
+  const refinedUpliftMinor = topRecipeUpliftMinor;
+  const refinedEstGrossMinor = bestGross + refinedUpliftMinor;
+  const recommendedWorksRecipeId = topRecipeId;
+  const recommendedWorksBatches = topRecipeBatches;
   const recommendedWorksSummary =
     refinedUpliftMinor > 0 && recommendedWorksRecipeId
       ? `Mill +${Math.round(refinedUpliftMinor / 100)}cr ${BEFORE_WORKS_FEE} @ Works (${recommendedWorksBatches}x ${recommendedWorksRecipeId})`
@@ -5590,11 +5656,10 @@ export function resolveSurfaceReadingOreMarket(
 
   const safeLoaded = Math.max(0, Math.floor(hopperLoadedTonnes || 0));
   const safeCap = Math.max(0, Math.floor(hopperCapacityTonnes || 0));
-  const wanted = base.isLiveBulletin ? base.bestBidQty : Number.POSITIVE_INFINITY;
   return {
     ...base,
-    estHopperLoadedMinor: base.bestBidMinor * Math.min(safeLoaded, wanted),
-    estFullHopperMinor: base.bestBidMinor * Math.min(safeCap, wanted),
+    estHopperLoadedMinor: oreSaleMinor(base, safeLoaded),
+    estFullHopperMinor: oreSaleMinor(base, safeCap),
   };
 }
 
@@ -5706,8 +5771,7 @@ export function evaluatePersonalPostPricing(
 
   // Review B-79: Show personal post hold proceeds net of 1% listing fee + 3% operator cut + 1% sink levy.
   const estGrossMinor = holdQty > 0 && draftMinor > 0 ? draftMinor * holdQty : 0;
-  const estListingFeeMinor =
-    estGrossMinor > 0 ? Math.floor((estGrossMinor * PERSONAL_LISTING_FEE_PERMILLE) / 1000) : 0;
+  const estListingFeeMinor = personalListingFeeMinor(estGrossMinor);
   const postSaleNet = computeSaleNetProceeds({
     unitPriceMinor: draftMinor,
     quantity: holdQty,
@@ -5924,22 +5988,7 @@ const ORDER_DEPART_PORT_RE =
  * bulletin venue id (`"stickney"`, `"luna"`, `"ceres"`, `"deimos"`, `"isidis"`, `"titan"`, etc.).
  */
 export function resolveCanonicalVenuePortId(raw: string | null | undefined): string {
-  const low = (raw ?? "").trim().toLowerCase();
-  if (!low) return "";
-  if (low === "stickney" || low.includes("stickney") || low === "phobos") return "stickney";
-  if (low === "ceres" || low.includes("ceres") || (low.includes("freeport") && !low.includes("commons"))) return "ceres";
-  if (low === "luna" || low.includes("aitken") || low.includes("luna_port")) return "luna";
-  if (low === "deimos" || low.includes("voltaire") || low.includes("deimos_port")) return "deimos";
-  if (low === "isidis" || low.includes("isidis")) return "isidis";
-  if (low === "titan" || low.includes("ligeia") || low.includes("titan_port")) return "titan";
-  if (low === "commons" || low.includes("commons")) return "commons";
-  if (low === "kerwan" || low.includes("kerwan")) return "kerwan";
-  if (low === "ahuna" || low.includes("ahuna")) return "ahuna";
-  if (low === "juling" || low.includes("juling")) return "juling";
-  if (low === "occator" || low.includes("occator")) return "occator";
-  if (low === "rheasilvia" || low.includes("rheasilvia")) return "rheasilvia";
-  if (low === "urvara" || low.includes("urvara")) return "urvara";
-  return low;
+  return venueNamed(raw)?.id ?? (raw ?? "").trim().toLowerCase();
 }
 
 /** A price, and the units that trade at it. */
@@ -6095,13 +6144,13 @@ export function evaluateSailingPlanPnl(
   if (!orders || orders.length === 0) return null;
 
   let simPort = resolveCanonicalVenuePortId(trade?.venueId || trade?.hullPort || "");
-  const heldBySlug = new Map<string, number>();
+  // One hold through the whole plan: a buy adds to it and a sale takes from it (53a B-333).
+  const aboard = new Map<string, number>();
   for (const line of stowage?.cargoLines ?? []) {
     if (!line || line.qty <= 0) continue;
     const g = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
-    if (g) heldBySlug.set(g, (heldBySlug.get(g) ?? 0) + line.qty);
+    if (g) aboard.set(g, (aboard.get(g) ?? 0) + line.qty);
   }
-  const plannedBought = new Map<string, number>();
 
   let remainingLegs = 0;
   let buyLegs = 0;
@@ -6155,11 +6204,12 @@ export function evaluateSailingPlanPnl(
     const slug = canonicalCargoGoodSlug(goodTok);
     if (!slug || slug === "propellant" || slug === "provisions") continue;
 
+    const aboardQty = aboard.get(slug) ?? 0;
     let qty = 0;
     if (/^\d+$/.test(qtyTok)) {
       qty = Number(qtyTok);
     } else if (qtyTok === "all") {
-      qty = (heldBySlug.get(slug) ?? 0) + (plannedBought.get(slug) ?? 0);
+      qty = aboardQty;
     }
     if (!Number.isFinite(qty) || qty <= 0) continue;
 
@@ -6169,17 +6219,15 @@ export function evaluateSailingPlanPnl(
         buyLegs++;
         const boughtQty = Math.min(qty, ask.qty);
         estBuyOutlayMinor += ask.unitMinor * boughtQty;
-        plannedBought.set(slug, (plannedBought.get(slug) ?? 0) + boughtQty);
+        aboard.set(slug, aboardQty + boughtQty);
       }
     } else if (action === "sell") {
       const bid = resolveOrderPortBid(simPort, slug, trade, qty);
       if (bid.unitMinor > 0) {
         sellLegs++;
-        const cur = plannedBought.get(slug);
-        const aboardQty = cur === undefined ? qty : cur + (heldBySlug.get(slug) ?? 0);
         const soldQty = Math.min(qty, aboardQty, bid.qty);
         estSellRevenueMinor += bid.unitMinor * soldQty;
-        if (cur !== undefined) plannedBought.set(slug, Math.max(0, cur - soldQty));
+        aboard.set(slug, aboardQty - soldQty);
       }
     }
   }
@@ -6297,8 +6345,7 @@ export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
     const hasHoldCap = Boolean(stowage && stowage.cargoMaxKg > 0);
     // Review B-139: A full hold (`cargoMaxKg > 0 && freeHoldTonnes === 0`) shows 0 t free, never 100 t.
     const estHoldTonnes = hasHoldCap ? mkt.freeHoldTonnes : 100;
-    const estHoldGrossMinor =
-      mkt.bestBidMinor * (mkt.isLiveBulletin ? Math.min(estHoldTonnes, mkt.bestBidQty) : estHoldTonnes);
+    const estHoldGrossMinor = oreSaleMinor(mkt, estHoldTonnes);
     const burnTonnes = parseGroundPassageBurnTonnes(s.passage);
     const roundTripFuelTonnes = burnTonnes > 0 ? burnTonnes * 2 : 0;
     const creditsPerFuelTonne =

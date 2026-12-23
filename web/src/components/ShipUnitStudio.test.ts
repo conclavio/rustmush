@@ -352,8 +352,11 @@ describe("ShipUnitStudio component", () => {
     expect(table.textContent).toContain("Total Armor");
     expect(table.textContent).toContain("Head-to-Head TTK");
 
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => {} }, configurable: true });
     await fireEvent.click(getByRole("button", { name: "Copy Comparison Markdown" }));
-    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Copied side-by-side comparison Markdown"));
+    await waitFor(() =>
+      expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Copied side-by-side comparison Markdown")),
+    );
 
     // Switch to Hardpoints & Mobility and apply EW Recon Scout tactical loadout preset
     await fireEvent.click(getByRole("button", { name: /Hardpoints & Mobility/i }));

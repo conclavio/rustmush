@@ -9,8 +9,8 @@
 //! - [`PORT_TRADE_FEED`] (`"port.trade"`): structured port venue (gated by
 //!   [`PortVenueGate`]), actor liquid credit balance (via
 //!   [`crate::port::credit::own_account`]), paginated visible market asks/bids
-//!   with post-spread execution prices and funding flags (via
-//!   [`mush_market::summarize_listing`]), open buyer quotes for correlated
+//!   with post-spread execution prices (via [`mush_market::summarize_listing`])
+//!   and what a bid can pay for (via [`mush_market::bid_units`]), open buyer quotes for correlated
 //!   purchase confirmation, own-hull stowage gauges, and contextual berth /
 //!   simulator rosters.
 //! - [`CLIENT_CONTENT_FEED`] (`"tacsim.content"`): SHA-256 content manifest and
@@ -52,6 +52,7 @@ use crate::port::ship::{
     Berth, berth_gallery_json, berth_of, hull_of_room, hull_stowage_json, hull_view,
     locker_stowage_json, may_view_stowage, resolve_actor_hull, simulator_lobby_json,
 };
+use crate::port_feed_wire::{FeedFrame, Sections, disabled_frame, enabled_store};
 use crate::store::TacsimStore;
 
 /// Pulled panel feed returning structured port market listings, actor credits,
@@ -1763,7 +1764,20 @@ struct ContentQueryParams {
 struct PortTradeParams {
     #[serde(default)]
     after: Option<u64>,
+    #[serde(default)]
+    sections: Sections,
 }
+
+/// The sections of `port.trade` a client may ask for by name.
+const TRADE_SECTIONS: [&str; 7] = [
+    "listings",
+    "open_quotes",
+    "market_bulletins",
+    "ship",
+    "locker",
+    "berth",
+    "simulator",
+];
 
 fn require_live_player(w: &World, actor: ObjId, err_msg: &str) -> Result<(), RichText> {
     match w.get(actor) {
@@ -2116,179 +2130,219 @@ fn build_open_quotes_json(w: &World, market_store: &MarketStore, actor: ObjId) -
     out
 }
 
+/// One page of what `actor` may trade at `venue`, and where the next page starts.
+fn build_listings_json(
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    venue: Option<&mush_market::MarketId>,
+    after: Option<u64>,
+) -> (Vec<Value>, Option<u64>) {
+    let Some((market_store, venue)) = w.module_state::<MarketStore>().zip(venue) else {
+        return (Vec::new(), None);
+    };
+    let filter = MarketFilter::Market(venue.clone());
+    let after = after.map(ListingId);
+    let page = mush_market::visible(w, actor, Some(&filter), MARKET_PAGE, after);
+    let goods = store.goods();
+    let mut listings_json = Vec::new();
+    for id in &page.ids {
+        let Some(l) = market_store.listing(*id) else {
+            continue;
+        };
+        let summary = mush_market::summarize_listing(w, l);
+        let is_bid = l.source.is_wanted();
+        let side = if is_bid { "bid" } else { "ask" };
+        // B-493: a bid is good for what its buyer can pay for, as in the bulletin.
+        let available_qty = if is_bid {
+            mush_market::bid_units(w, l)
+        } else {
+            l.quantity
+        };
+        let supply_kind = if l.object.is_some() {
+            "asset"
+        } else {
+            match &l.source {
+                Supply::Stock { .. } => "stock",
+                Supply::Lot { .. } => "lot",
+                Supply::Wanted { .. } => "wanted",
+                Supply::Market { .. } => "market",
+                Supply::Procurement { .. } => "procurement",
+            }
+        };
+        let is_exact_lot = l.source.exact_lot().is_some();
+        let is_private = l.private_to.is_some();
+        let grade = l.source.lot().map(|(_, _, g)| g);
+        let good_code = l.catalog.code.to_string();
+        let good_label = goods
+            .and_then(|g| {
+                mush_core::CanonicalId::new(&good_code)
+                    .ok()
+                    .and_then(|cid| g.good(&cid))
+            })
+            .map_or_else(|| good_code.clone(), |row| row.label.clone());
+        let seller_display = if summary.seller_name.is_empty() {
+            l.market.as_str().to_owned()
+        } else {
+            summary.seller_name
+        };
+        listings_json.push(json!({
+            "id": l.id.0,
+            "side": side,
+            "supply_kind": supply_kind,
+            "is_exact_lot": is_exact_lot,
+            "is_private": is_private,
+            "grade": grade,
+            "good": good_code,
+            "good_label": good_label,
+            "vendor_name": seller_display,
+            "is_personal": l.is_personal(),
+            "funded": available_qty > 0,
+            "unit_price_minor": summary.price.minor(),
+            "price_text": format_price(w, summary.instrument.as_ref(), summary.price),
+            "available_qty": available_qty,
+            "wanted_qty": is_bid.then_some(l.quantity),
+        }));
+    }
+    (listings_json, page.next.map(|id| id.0))
+}
+
+/// The ship that `actor` is aboard or acts from.
+fn build_ship_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    actor_room: Option<ObjId>,
+    venue: Option<&mush_market::MarketId>,
+) -> Option<Value> {
+    let resolved = resolve_actor_hull(w, actor, actor_room, venue)?;
+    let view = hull_view(w, resolved.hull)?;
+    let (docked, port_entry) = match berth_of(w, resolved.hull) {
+        Berth::Docked { map, .. } => (true, Some(map.entry.to_string())),
+        Berth::UnderWay | Berth::Elsewhere => (false, None),
+    };
+    let (sales, buyout_minor) = match resolved.charter_contract {
+        Some(contract) => store
+            .enrolment_for_lease(contract.0)
+            .filter(|e| e.status == EnrolmentStatus::Active)
+            .map_or((0_u32, 0_i64), |e| (e.sales, e.buyout_minor)),
+        None => (0_u32, 0_i64),
+    };
+    // P2-TSW-45: only reveal itemized hold stowage to authorized crew/operators (never
+    // visitors, passengers, stowaways, or held captives).
+    let stowage = ctx
+        .filter(|_| may_view_stowage(w, actor, resolved.hull))
+        .and_then(|c| hull_stowage_json(c, w, store, actor, &view));
+    let voyage = crate::port::voyage::passage_summary_json(w, resolved.hull);
+    Some(json!({
+        "hull_id": resolved.hull.to_string(),
+        "hull_name": name_of(w, resolved.hull),
+        "mark": view.row.mark,
+        "unit": view.unit.to_string(),
+        "class": view.class_word(),
+        "docked": docked,
+        "port": port_entry,
+        "standing": resolved.standing_word,
+        "sales": sales,
+        "buyout_minor": buyout_minor,
+        "buyout_text": money(w, Amount::from_minor(buyout_minor)),
+        "stowage": stowage,
+        "voyage": voyage,
+    }))
+}
+
 fn build_port_trade_frame(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     actor: ObjId,
-    after: Option<u64>,
+    params: &Value,
+    asked: PortTradeParams,
 ) -> Value {
-    let Some(store) = w.module_state::<TacsimStore>() else {
-        return json!({
-            "schema": { "id": PORT_TRADE_FEED, "version": SCHEMA_VERSION },
-            "enabled": false,
-        });
+    let Some(store) = enabled_store(w) else {
+        return disabled_frame(PORT_TRADE_FEED, SCHEMA_VERSION);
     };
-    if !store.enabled() {
-        return json!({
-            "schema": { "id": PORT_TRADE_FEED, "version": SCHEMA_VERSION },
-            "enabled": false,
-        });
-    }
+    let named = !asked.sections.left_out();
+    let sections = asked.sections.or_all(&TRADE_SECTIONS);
     let (balance_minor, balance_text) = actor_credit_balance(w, actor);
     let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
-    let venue_port_label = venue
+    let port_label = venue
         .as_ref()
         .and_then(|v| port_of_venue(w, v))
         .map(|(def, _)| port_name(def));
-
-    let after_cursor = after.map(ListingId);
-
-    let mut listings_json = Vec::new();
-    let mut next_after: Option<u64> = None;
-    let mut open_quotes_json = Vec::new();
-
-    if let Some(market_store) = w.module_state::<MarketStore>() {
-        open_quotes_json = build_open_quotes_json(w, market_store, actor);
-        if let Some(v) = venue.as_ref() {
-            let filter = MarketFilter::Market(v.clone());
-            let page = mush_market::visible(w, actor, Some(&filter), MARKET_PAGE, after_cursor);
-            next_after = page.next.map(|id| id.0);
-            let goods = store.goods();
-            for id in &page.ids {
-                let Some(l) = market_store.listing(*id) else {
-                    continue;
-                };
-                let summary = mush_market::summarize_listing(w, l);
-                let is_bid = l.source.is_wanted();
-                let side = if is_bid { "bid" } else { "ask" };
-                let supply_kind = if l.object.is_some() {
-                    "asset"
-                } else {
-                    match &l.source {
-                        Supply::Stock { .. } => "stock",
-                        Supply::Lot { .. } => "lot",
-                        Supply::Wanted { .. } => "wanted",
-                        Supply::Market { .. } => "market",
-                        Supply::Procurement { .. } => "procurement",
-                    }
-                };
-                let is_exact_lot = l.source.exact_lot().is_some();
-                let is_private = l.private_to.is_some();
-                let grade = l.source.lot().map(|(_, _, g)| g);
-                let good_code = l.catalog.code.to_string();
-                let good_label = goods
-                    .and_then(|g| {
-                        mush_core::CanonicalId::new(&good_code)
-                            .ok()
-                            .and_then(|cid| g.good(&cid))
-                    })
-                    .map_or_else(|| good_code.clone(), |row| row.label.clone());
-                let seller_display = if summary.seller_name.is_empty() {
-                    l.market.as_str().to_owned()
-                } else {
-                    summary.seller_name
-                };
-                listings_json.push(json!({
-                    "id": l.id.0,
-                    "side": side,
-                    "supply_kind": supply_kind,
-                    "is_exact_lot": is_exact_lot,
-                    "is_private": is_private,
-                    "grade": grade,
-                    "good": good_code,
-                    "good_label": good_label,
-                    "vendor_name": seller_display,
-                    "is_personal": l.is_personal(),
-                    "funded": summary.funded,
-                    "unit_price_minor": summary.price.minor(),
-                    "price_text": format_price(w, summary.instrument.as_ref(), summary.price),
-                    "available_qty": l.quantity,
-                }));
-            }
-        }
-    }
-
-    let actor_room = w.get(actor).and_then(|o| o.location);
-    let ship_json = resolve_actor_hull(w, actor, actor_room, venue.as_ref()).and_then(|resolved| {
-        let view = hull_view(w, resolved.hull)?;
-        let (docked, port_entry) = match berth_of(w, resolved.hull) {
-            Berth::Docked { map, .. } => (true, Some(map.entry.to_string())),
-            Berth::UnderWay | Berth::Elsewhere => (false, None),
-        };
-        let (sales, buyout_minor) = match resolved.charter_contract {
-            Some(contract) => store
-                .enrolment_for_lease(contract.0)
-                .filter(|e| e.status == EnrolmentStatus::Active)
-                .map_or((0_u32, 0_i64), |e| (e.sales, e.buyout_minor)),
-            None => (0_u32, 0_i64),
-        };
-        // P2-TSW-45: only reveal itemized hold stowage to authorized crew/operators (never
-        // visitors, passengers, stowaways, or held captives).
-        let stowage = ctx
-            .filter(|_| may_view_stowage(w, actor, resolved.hull))
-            .and_then(|c| hull_stowage_json(c, w, store, actor, &view));
-        let voyage = crate::port::voyage::passage_summary_json(w, resolved.hull);
-        Some(json!({
-            "hull_id": resolved.hull.to_string(),
-            "hull_name": name_of(w, resolved.hull),
-            "mark": view.row.mark,
-            "unit": view.unit.to_string(),
-            "class": view.class_word(),
-            "docked": docked,
-            "port": port_entry,
-            "standing": resolved.standing_word,
-            "sales": sales,
-            "buyout_minor": buyout_minor,
-            "buyout_text": money(w, Amount::from_minor(buyout_minor)),
-            "stowage": stowage,
-            "voyage": voyage,
-        }))
-    });
-
-    let berth_json = actor_room.and_then(|room| berth_gallery_json(w, store, actor, room));
-    let simulator_json = actor_room.and_then(|room| simulator_lobby_json(w, actor, room));
-    let market_bulletins_json = crate::port::bulletin::project_bulletin_json(
-        w,
-        venue.as_ref().map(mush_market::MarketId::as_str),
+    let mut frame = FeedFrame::empty(&sections, venue.clone());
+    let venue = venue.as_ref();
+    let venue_word = venue.map(mush_market::MarketId::as_str);
+    frame.put(
+        "schema",
+        json!({ "id": PORT_TRADE_FEED, "version": SCHEMA_VERSION }),
     );
-    let locker_json = ctx
-        .zip(venue.as_ref())
-        .and_then(|(c, v)| locker_stowage_json(c, w, store, actor, v));
+    frame.put("enabled", json!(true));
+    if named {
+        frame.put("params", params.clone());
+    }
+    frame.put("venue", json!(venue_word));
+    frame.put("port_name", json!(port_label));
+    frame.put("aboard_docked_port", json!(aboard_docked_port));
+    frame.put("balance_minor", json!(balance_minor));
+    frame.put("balance_text", json!(balance_text));
 
-    json!({
-        "schema": { "id": PORT_TRADE_FEED, "version": SCHEMA_VERSION },
-        "enabled": true,
-        "venue": venue.as_ref().map(mush_market::MarketId::as_str),
-        "port_name": venue_port_label,
-        "aboard_docked_port": aboard_docked_port,
-        "balance_minor": balance_minor,
-        "balance_text": balance_text,
-        "listings": listings_json,
-        "next_after": next_after,
-        "open_quotes": open_quotes_json,
-        "market_bulletins": market_bulletins_json,
-        "ship": ship_json,
-        "locker": locker_json,
-        "berth": berth_json,
-        "simulator": simulator_json,
+    if sections.asks("listings") {
+        let (listings, next_after) = build_listings_json(w, store, actor, venue, asked.after);
+        frame.put("listings", json!(listings));
+        frame.put("next_after", json!(next_after));
+    }
+    frame.section("open_quotes", || {
+        let market = w.module_state::<MarketStore>();
+        json!(market.map_or_else(Vec::new, |market| build_open_quotes_json(w, market, actor)))
+    });
+    let actor_room = w.get(actor).and_then(|o| o.location);
+    frame.section("market_bulletins", || {
+        json!(crate::port::bulletin::project_bulletin_json(w, venue_word))
+    });
+    frame.section("ship", || {
+        json!(build_ship_json(ctx, w, store, actor, actor_room, venue))
+    });
+    frame.section("locker", || {
+        json!(
+            ctx.zip(venue)
+                .and_then(|(c, v)| locker_stowage_json(c, w, store, actor, v))
+        )
+    });
+    frame.section("berth", || {
+        json!(actor_room.and_then(|room| berth_gallery_json(w, store, actor, room)))
+    });
+    frame.section("simulator", || {
+        json!(actor_room.and_then(|room| simulator_lobby_json(w, actor, room)))
+    });
+    frame.finish()
+}
+
+fn answer_port_trade(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    params: &Value,
+) -> Result<OutputEvent, RichText> {
+    const BAD_QUERY: &str = "Invalid port trade query.";
+    let asked: PortTradeParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+    asked.sections.check(&TRADE_SECTIONS, BAD_QUERY)?;
+    let data = build_port_trade_frame(ctx, w, actor, params, asked);
+    check_keyframe_size(
+        &data,
+        MAX_TRADE_KEYFRAME_BYTES,
+        "Port trade payload too large.",
+    )?;
+    Ok(OutputEvent::Panel {
+        feed: SmolStr::new_static(PORT_TRADE_FEED),
+        kind: PanelFrameKind::Keyframe,
+        data,
     })
 }
 
 impl QueryHandler for PortTradeQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port trade query.";
-        let parsed: PortTradeParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
-        let data = build_port_trade_frame(None, w, actor, parsed.after);
-        check_keyframe_size(
-            &data,
-            MAX_TRADE_KEYFRAME_BYTES,
-            "Port trade payload too large.",
-        )?;
-        Ok(OutputEvent::Panel {
-            feed: SmolStr::new_static(PORT_TRADE_FEED),
-            kind: PanelFrameKind::Keyframe,
-            data,
-        })
+        answer_port_trade(None, w, actor, params)
     }
 
     fn query_with_context(
@@ -2297,20 +2351,7 @@ impl QueryHandler for PortTradeQuery {
         actor: ObjId,
         params: &Value,
     ) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port trade query.";
-        let parsed: PortTradeParams =
-            decode_closed_params(context.world(), actor, params, BAD_QUERY)?;
-        let data = build_port_trade_frame(Some(context), context.world(), actor, parsed.after);
-        check_keyframe_size(
-            &data,
-            MAX_TRADE_KEYFRAME_BYTES,
-            "Port trade payload too large.",
-        )?;
-        Ok(OutputEvent::Panel {
-            feed: SmolStr::new_static(PORT_TRADE_FEED),
-            kind: PanelFrameKind::Keyframe,
-            data,
-        })
+        answer_port_trade(Some(context), context.world(), actor, params)
     }
 }
 

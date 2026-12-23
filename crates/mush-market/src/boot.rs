@@ -101,7 +101,7 @@ pub(crate) fn sweep_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core
 
 /// ---- doc 18 cut IC14 row 9: a boot-healed settlement folds once ----
 ///
-/// A sale into a bid whose settlement the economy healed at boot and never announced is
+/// A lot sale whose settlement the economy healed at boot and never announced is
 /// stamped by [`reconcile_contracts`], which cannot tell the proceeds policy: the game
 /// layer's store boots after the built-ins and is not hydrated yet (lead ruling L4).
 /// The ids wait in `MarketStore::healed_sales` (RAM) and are drained here, at the top of
@@ -740,11 +740,10 @@ fn reconcile_contracts(ctx: &mut Ctx<'_>) {
                      the trade row and delivering"
                 );
                 crate::trade::stamp_settlement(ctx, &q, transaction);
-                // Doc 18 cut IC14 row 9 + P2-MOD-71: every settled quote that `trade::settled_sale`
-                // would notify the proceeds policy about (sales into bids, personal lot asks with
-                // cuts/basis, and private hidden lot sales) is folded on the first sweep
-                // (`fold_healed_sales`), once.
-                if crate::trade::needs_proceeds_notification(&q)
+                // Doc 18 cut IC14 row 9 + P2-MOD-71: `trade::settled_sale` tells the proceeds policy
+                // of every lot sale, a purchase (B-431) or a sale into a bid, so each is folded on
+                // the first sweep (`fold_healed_sales`), once.
+                if q.lot.is_some()
                     && let Some(store) = ctx.w.module_state_mut::<MarketStore>()
                 {
                     store.healed_sales.push(q.id);

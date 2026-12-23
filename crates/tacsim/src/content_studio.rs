@@ -7252,14 +7252,12 @@ mod tests {
                 return Err("expected Catalog".into());
             };
             let look_warnings: Vec<&Value> = catalog
-                .get("audit_findings")
+                .pointer("/audit/findings")
                 .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter(|f| f.get("category").and_then(Value::as_str) == Some("look"))
-                        .collect()
-                })
-                .unwrap_or_default();
+                .ok_or("the catalog has no /audit/findings")?
+                .iter()
+                .filter(|f| f.get("category").and_then(Value::as_str) == Some("look"))
+                .collect();
             check!(
                 look_warnings.is_empty(),
                 "shipped catalog should produce zero false look warnings: {look_warnings:?}"

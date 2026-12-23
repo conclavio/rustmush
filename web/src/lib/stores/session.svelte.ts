@@ -58,8 +58,7 @@ export class SessionStore {
 
   /** The active ruleset's roll panel feed (e.g. `"wod.roll"`); same
    * suffix-derived convention as `sheetFeed`. Feature-gates the Rolls tab.
-   * Note this is the feed the ROLL BUILDER targets — `#routePanel` renders
-   * every `.roll` feed's frames, not just this one (LB-21). */
+   * `#routePanel` renders every `.roll` feed's frames, not just this one (LB-21). */
   get rollFeed(): string | null {
     return this.#feedWithSuffix(".roll");
   }

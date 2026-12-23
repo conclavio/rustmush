@@ -50,12 +50,12 @@ namespace TacSim.Tests
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         private static readonly string[] JobBoardEchoLines =
         {
-            "Haul: 20 t alloys to Stickney Yards. Pays 4,000.00cr, bond 500.00cr.",
+            "Haul: carry 20 structural alloy stock to Stickney Yards. Pays 4,000.00cr, bond 500.00cr.",
             "10 IC days; posted by Ceres Exchange. Take it: +haul/accept #501",
             "Haul: 30 t ice to Luna Aitken. Pays 5,000.00cr, bond 500.00cr.",
             "14 IC days; posted by Ceres Exchange. Take it: +haul/accept #502"
@@ -113,6 +113,8 @@ namespace TacSim.Tests
                 Assert.IsNotNull(panels.LatestJobAndTradeStack);
                 Assert.AreEqual(520000L, panels.LatestOptimalCargoMix.MixProfitBonusMinor);
                 Assert.AreEqual(1, panels.LatestJobAndTradeStack.MatchedJobCount);
+                var alloyRow = new List<UnityEngine.UI.Text>(root.GetComponentsInChildren<UnityEngine.UI.Text>(true)).Find(t => t.text.StartsWith("  Load 60t"));
+                StringAssert.EndsWith("(18.0 m3)", alloyRow.text, "53a B-269");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("cargo_mix_refresh_jobs", string.Empty));
                 Assert.AreEqual("+market/jobs", emitted[emitted.Count - 1]);
@@ -127,6 +129,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+market/quote 1402=60", emitted[emitted.Count - 1]);
 
                 string jobKey = panels.LatestJobAndTradeStack.StackedJobs[0].Key;
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("stacked_job_take", jobKey));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("stacked_job_take", jobKey));
                 Assert.IsTrue(emitted[emitted.Count - 1].Contains("+haul/accept #501"));
             }

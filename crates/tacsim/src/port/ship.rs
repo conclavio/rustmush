@@ -2113,7 +2113,9 @@ pub(crate) fn hull_stowage_json(
 }
 
 /// Projects the actor's port storage locker at `venue` (capacity, daily rent, arrears,
-/// vault endpoint id, and itemized stored lots) for the `port.trade` feed (Wave H).
+/// vault endpoint id, and itemized stored lots) for the `port.trade` feed (Wave H). `None` when a
+/// good in it does not read, as [`hull_stowage_json`] answers for a hold: at a port the clients take
+/// a null locker for one that cannot be read, not for none (B-432).
 pub(crate) fn locker_stowage_json(
     ctx: &HookReadContext<'_>,
     w: &World,
@@ -2155,7 +2157,7 @@ pub(crate) fn locker_stowage_json(
     let mut volume_l: u64 = 0;
     let mut items = Vec::new();
     for good in &goods.goods {
-        let qty = crate::port_tick::read_held_in(ctx, endpoint, &good.id).unwrap_or(0);
+        let qty = crate::port_tick::read_held_in(ctx, endpoint, &good.id).ok()?;
         if qty == 0 {
             continue;
         }

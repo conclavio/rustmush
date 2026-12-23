@@ -103,6 +103,7 @@
     type UnitCatalogPackInput,
     type UnitReleaseGateReport,
   } from "$lib/content/unit-release-gate";
+  import { copyText } from "./copyText";
   import HealButton from "./HealButton.svelte";
   import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
 
@@ -1758,9 +1759,8 @@
                 <button
                   type="button"
                   class="primary-btn"
-                  onclick={() => {
-                    const md = exportFleetBalanceMarkdown(fleetBalance);
-                    void navigator.clipboard?.writeText(md);
+                  onclick={async () => {
+                    if (!(await copyText(exportFleetBalanceMarkdown(fleetBalance)))) return;
                     onStatus?.(`Copied Markdown balance table (${fleetBalance.rows.length} designs).`);
                   }}
                 >
@@ -1912,9 +1912,8 @@
               <button
                 type="button"
                 class="primary-btn"
-                onclick={() => {
-                  const md = formatUnitComparisonMarkdown(unitComparison);
-                  void navigator.clipboard?.writeText(md);
+                onclick={async () => {
+                  if (!(await copyText(formatUnitComparisonMarkdown(unitComparison)))) return;
                   onStatus?.(`Copied side-by-side comparison Markdown (${unitComparison.leftLabel} vs ${unitComparison.rightLabel}).`);
                 }}
               >
