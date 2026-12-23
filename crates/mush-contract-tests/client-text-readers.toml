@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30"]
+landed = ["CL.30", "CL.55b"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -194,7 +194,7 @@ activeContracts = { functions = ["ParseActiveContractsLines"], units = ["CL.37"]
 activeRoster = { functions = ["ParseActiveCrewAndPassages", "ParseDailyCrewWageMinor"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["ParseAutonomyAndCaptivesLines", "TryReadRigPosture"], units = ["CL.38b"] }
 bayReport = { functions = ["ParseBayLines", "ParseBayQuoteCreditsMinor", "ParseBayQuoteMinutes"], units = ["CL.35"] }
-campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["CL.55a", "CL.55b"] }
+campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 contactsAndTraffic = { functions = ["ParseContactsAndTrafficLines", "EnvelopeRowWithoutPayload"], units = ["CL.40"] }
 coopStatement = { functions = ["ParseCoopStatementLines"], units = ["CL.39"] }
 coreDesk = { functions = ["ParseCoreLines"], units = ["CL.36"] }
@@ -214,7 +214,6 @@ sailingOrders = { functions = ["ParseSailingPlanLines"], units = ["CL.33"] }
 salvageDesk = { functions = ["ParseSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["ParseStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["ParseTreasuryGovernanceLines"], units = ["CL.39"] }
-vendorCustody = { functions = ["ParseVendorCustodyLines"], units = ["CL.55b"] }
 wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36", "CL.54a"] }
 "a row of the job board is no offer" = { functions = ["IsJobListingLine", "IsUnofferedJobLine"], units = ["CL.10"] }
 "the pace of a batch" = { functions = ["ObserveServerLine", "NotifyReceipt", "IsServerRefusalLine"], units = ["CL.41"] }
@@ -344,7 +343,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
 "CL.55a" = ["@op/brief", "@op/full", "@op/list", "@op/show"]
-"CL.55b" = ["@formation/list", "@formation/show"]
 "CL.56" = ["+guest", "+home"]
 "CL.57a" = ["+stakeout", "+travel/status"]
 "CL.57b" = ["+travel"]
