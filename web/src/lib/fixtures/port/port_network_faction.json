@@ -1,0 +1,81 @@
+{
+  "aboard_docked_port_name": null,
+  "enabled": true,
+  "factions": {
+    "rows": [
+      {
+        "aliases": [
+          "guild"
+        ],
+        "charter": "The crews of the crater berths.",
+        "charter_truncated": false,
+        "edges": [
+          {
+            "kind": "contracted to",
+            "to_faction_id": null,
+            "to_faction_name": "Freeport",
+            "visibility": null
+          }
+        ],
+        "id": null,
+        "is_hidden": null,
+        "is_member": true,
+        "members": {
+          "rows": [
+            {
+              "level": 2,
+              "name": "Captain",
+              "title": "Agent"
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "name": "Dock Guild",
+        "organization_id": null,
+        "resources": [
+          {
+            "amount": 4,
+            "kind": "influence.docks"
+          }
+        ],
+        "standing": {
+          "band": "neutral",
+          "receipts": {
+            "rows": [
+              {
+                "cause": "haul:4001",
+                "delta": 6,
+                "is_voided": false,
+                "reason": "A haul delivered."
+              }
+            ],
+            "total": 1,
+            "truncated": false
+          },
+          "score": 6
+        },
+        "voices": [
+          "Old Marrow"
+        ]
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "now_ic": 292517,
+  "now_utc": 292517,
+  "params": {
+    "faction": "guild",
+    "sections": [
+      "factions"
+    ]
+  },
+  "port": "stickney_port",
+  "port_name": "Stickney Yards",
+  "schema": {
+    "id": "port.network",
+    "version": 1
+  },
+  "venue": "stickney"
+}

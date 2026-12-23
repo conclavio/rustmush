@@ -1802,6 +1802,12 @@ fn show_scene(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Whether `viewer` may read who answered what in the consent requests of `s`: the facilitator and
+/// staff. Everybody else reads the counts. The `scenes` feed asks this too.
+pub(crate) fn reads_votes(w: &World, viewer: ObjId, s: &SceneRecord) -> bool {
+    viewer == s.facilitator || is_staff(w, viewer)
+}
+
 /// The consent tally for `+timestop/who` (D6): everyone sees counts; the
 /// facilitator and staff also see who answered what.
 fn consent_lines(ctx: &Ctx<'_>, s: &SceneRecord) -> Vec<String> {
@@ -1811,7 +1817,7 @@ fn consent_lines(ctx: &Ctx<'_>, s: &SceneRecord) -> Vec<String> {
     if subjects.is_empty() {
         return Vec::new();
     }
-    let privileged = ctx.actor == s.facilitator || is_staff(ctx.w, ctx.actor);
+    let privileged = reads_votes(ctx.w, ctx.actor, s);
     let mut lines = vec!["Consent:".to_string()];
     for about in subjects {
         let tally = s.consent_tally(about);

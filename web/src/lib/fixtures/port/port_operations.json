@@ -255,6 +255,7 @@
       {
         "assignee_name": null,
         "comment_count": 1,
+        "comments": null,
         "id": 1,
         "is_assignee": false,
         "is_opener": true,
