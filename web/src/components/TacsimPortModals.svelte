@@ -502,7 +502,7 @@
     type InventorySortMode,
     type PortListingRow,
     type TournamentBoardScope,
-  } from "$lib/tacsim/trade";
+  } from "$lib/tacsim/tradePlans";
 
   let {
     app,
