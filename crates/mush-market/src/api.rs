@@ -1821,6 +1821,20 @@ pub fn may_view_listing(w: &World, viewer: ObjId, l: &Listing) -> bool {
     }
 }
 
+/// **Whether everybody at its market reads `l` on the board** (B-494), an ask or a bid: it is
+/// public and offered to nobody alone, its seller is not hidden, and it has not lapsed or sold
+/// out. It asks nothing of who reads, so what is made of these listings alone tells nobody more
+/// than it tells the rest.
+#[must_use]
+pub fn is_public_listing(w: &World, l: &Listing) -> bool {
+    let hidden = match &l.seller {
+        PrincipalId::Organization(org) if is_hidden_org(w, *org) => vec![*org],
+        _ => Vec::new(),
+    };
+    w.module_state::<MarketStore>()
+        .is_some_and(|store| store.on_public_board(l, &hidden, w.now()))
+}
+
 /// Whether `l` is the viewer's own business, wherever they stand: they act for its seller, or
 /// it is offered to them alone (doc 48 cut EX.1a, Q-48-5: a private offer is `Hidden`, and its
 /// one counterparty may see it).
