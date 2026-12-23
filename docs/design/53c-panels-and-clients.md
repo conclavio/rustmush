@@ -520,6 +520,21 @@ that a faction condemns; and the number of hops of an order. The typed commands 
 **Test:** the feed's own tests, and `domain_world/port_feed_samples.rs`. An officer, a member and a stranger each read
 of one faction what `+faction` tells them. In `mush-scenes`, a participant reads no voter's name.
 
+**Built, with these differences:**
+- `can_acknowledge` has `acknowledge_blocked_text` beside it, by rule 1 of §3. The gate asks the allowance for
+  acknowledgements too. It cannot know whether a link on the way is full, because the way is chosen when it is sent.
+- `tariff` says too whether anything can be bought (`is_on_sale`). The board prints that in the line above the prices,
+  and the web shows both lines as one.
+- The members, the voices and the pools are null in the list of all factions, and so are the receipts. Staff read no
+  receipts of anybody else, because `+standing` shows them none.
+- The voices go to members and staff, the levels and the pools to officers and staff, as `+faction` has it.
+- `tickets` stays the reader's own: those they opened and those they are assigned. A `ticket_id` of anybody else's gets no
+  row, for staff too, who have `+jobs`. A thread has 32 rows at most.
+- `who` in `votes` is null for a voter who is dark to the facilitator, as the command says "Someone".
+- Staff read `is_hidden` on a faction (B-551).
+- Two new sample files, `port_network_faction.json` and `port_operations_ticket.json`, because the two whole samples name
+  neither a faction nor a ticket.
+
 ## 4. How a client learns of a change
 
 **One signal for every panel: `panel.changed`.** The data stays asked for. The signal says only which sections

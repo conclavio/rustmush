@@ -16,7 +16,8 @@ to obey. A test holds the keys and the kinds of value in each file to the frame 
 today, so write a decoder against them. It is `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
-What that captain has none of is in six more files, each with only the sections it is about:
+What that captain has none of, or did not ask for, is in eight more files, each with only the sections
+it is about:
 
 | File | Shows |
 | --- | --- |
@@ -25,7 +26,9 @@ What that captain has none of is in six more files, each with only the sections 
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
 | `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, and a field operation |
 | `port_operations_salvage.json` | A hull under tow in space, with a salvage claim filed on her |
+| `port_operations_ticket.json` | One ticket by its `ticket_id`, with its thread in `comments` |
 | `port_network_operator.json` | The relays to a reader who acts for the organization that operates them: `representation`, and the `endpoints` of each link |
+| `port_network_faction.json` | One faction by its name, to an officer of it: `members`, `voices`, `resources`, and the `receipts` of their standing |
 
 `party.json` beside them is the sample of `party`, by somebody who leads one party, is in a locked
 one, and holds two invitations. `the_clients_sample_matches_the_live_frame` in
@@ -53,8 +56,8 @@ Rust structs, so a set of types would be a second copy that nothing compares wit
 sample files are the contract.
 
 The feeds that clients already read are older than this page and do not follow all of it.
-[The last section](#porttrade) says where `port.trade`, the nearest of them, differs. The others are
-not covered here.
+[The last section](#porttrade) says where `port.trade`, the nearest of them, differs, and [the one
+before it](#scenes) is about two keys of `scenes`. The others are not covered here.
 
 ## Asking
 
@@ -104,9 +107,10 @@ Every other parameter changes only the sections named here. The other sections s
 | | `include_lapsed_claims` | `claims` | Adds claims that have lapsed |
 | | `include_returned_leases` | `rigs` | Adds leases of returned rigs |
 | | `include_closed_tickets` | `tickets` | Adds closed tickets |
+| | `ticket_id` | `tickets` | Only this ticket, also when it is closed, and its thread with it |
 | `port.network` | `include_terminal_envelopes` | `envelopes` | Adds finished orders and reports, and orders that a newer one replaced |
-| | `faction` | `factions` | Only this faction, by name or alias |
-| | `faction_id` | `factions` | Only this faction, by number. Staff only |
+| | `faction` | `factions` | Only this faction, by name or alias, and [its dossier](#factions-and-territory) with it |
+| | `faction_id` | `factions` | The same by number. Staff only |
 | | `region_id` | `regions` | Only this region |
 
 ## When to ask again: `panel.changed`
@@ -254,8 +258,55 @@ These rules are for `port.network`.
   report never stands. `standing` is null for an order that the reader sent, because nothing tells them
   what became of it.
 - **`contact`** of a report is the contact it hands over.
+- **`can_acknowledge`** of an order or a report: whether `+orders/ack` takes it from the reader now. An
+  order that they sent never can be. The way back is chosen when the answer is sent, so a link that is
+  full just then can still refuse it.
+- **`tariff`** of `relays` is what the Exchange takes for each `unit_bytes` of a message, for each one
+  who gets it, in the class `"standard"` and in `"priority"`. A part of a unit counts as a whole one.
+  Traffic that nobody pays for goes as `"deferred"`. `is_on_sale` is false until the Exchange has its capital,
+  and nothing can be bought before that. `tariff` is null where no paid service is.
+
+## Factions and territory
+
+These rules are for `port.network` too.
+
+**The dossier of a faction comes only when the request names one.** In the list of all of them
+`members`, `voices`, `resources` and the `receipts` of `standing` are null.
+
+| Key | What it is | Who reads it |
+| --- | --- | --- |
+| `members` | `name`, `title` (empty for none) and `level` of each member | Everybody reads those whom `+faction` lists for them, and `total` counts no others. The `level` is for officers and staff |
+| `voices` | The names of the characters who speak for the faction | Members and staff |
+| `resources` | `kind` and `amount` of each pool | Officers and staff |
+| `receipts` of `standing` | Why the reader stands as they do: `delta`, `reason`, `cause` and `is_voided` | The reader alone. Nobody reads another's, and staff do not either |
+
+- **The order of `members`** says something only to those who read the `level`: the highest stands first
+  for them. For everybody else it is by name.
+- **`voices` and `resources` are null for somebody who may not know them**, whether there are any or
+  not.
+- **A `cause`** is the key of what the reader did. It is no command and no id to ask by. A receipt with
+  `is_voided` no longer counts in `score`.
+- **`standing`** is null for a faction that keeps itself hidden, to its members too.
+- **`is_hidden`** marks such a faction for staff, so that they do not name it in public. It is null for
+  everybody else.
+- **`footprint`** of a region is the place on the map that it stands on: `kind`, `name`, how large it is
+  (`width_m`, `height_m`) and its corner with the least x and y (`x_m`, `y_m`), all in meters. It is
+  null for a region that is on no map. `atlas` is the id of that place and nothing to show.
 - **A covert hold** of a region is in `control` for the officers of the faction that holds it, and for
   staff. To everybody else the region looks as if there were no such hold.
+
+## Tickets
+
+These rules are for `tickets` in `port.operations`.
+
+- **A ticket goes to the player who opened it and to the staff member who works on it.** Staff too read
+  only those two kinds of their own, and use `+jobs` for the rest. A `ticket_id` that is not theirs
+  gets no row, as one that nobody has.
+- **`comments`** is the whole thread, with every text in full. It is null unless the request named the
+  ticket. The first row is the first comment, which is what the player asked, and the newest come
+  after it, because a cut takes the last rows. `latest_comment` is a preview.
+- **The `title` and every `text` are other people's words,** as [`player_text`](#money-and-text) is.
+  Show them as plain text and read nothing from them.
 
 ## Parties
 
@@ -345,7 +396,7 @@ starts and logs each one, or can no longer tell whose they are:
 ## What the player may do
 
 Each of these flags is the answer of the command's own check. When it is false, the text beside it is
-the reason, in the words of the command. All but the last are in `port.industry`, and [those of
+the reason, in the words of the command. All but the last two are in `port.industry`, and [those of
 `party`](#parties) have a table of their own:
 
 | Object | Flag | Reason | The command |
@@ -356,6 +407,7 @@ the reason, in the words of the command. All but the last are in `port.industry`
 | A facility | `may_order` | `order_blocked_text` | `+works/order <recipe>`, for the player |
 | | `may_order_for_operator` | `order_for_operator_blocked_text` | The same with `=<org>`, for the facility's operator. Null to those who do not act for it |
 | A row of `obligations` in `port.finance` | `can_pay` | `pay_blocked_text` | `+debts/pay <id>` |
+| A row of `envelopes` in `port.network` | `can_acknowledge` | `acknowledge_blocked_text` | `+orders/ack <id>` |
 
 `recipes` is what the `works` and the `yard` of `facilities` make, under the same two keys. It is long
 and almost never changes, so ask for it once at each port. A recipe's `max_order_qty` is the most that
@@ -479,7 +531,8 @@ A deadline that can be on any clock is an object, `{ "clock": "ic", "at": 1200 }
   They can copy any line that the game prints. Show them as plain text and read nothing from them: no
   command, no price, no state and no offer, so never make a button from them.
 - **A long text is a preview** of 512 bytes at most, cut between two characters, and the field
-  beside it says whether it was cut: `charter` and `charter_truncated`.
+  beside it says whether it was cut: `charter` and `charter_truncated`. The `text` in the thread of a
+  ticket is the exception. It is whole.
 
 ## Lists
 
@@ -523,10 +576,13 @@ cap is cut only when the frame is too large.
 | `known_salvage`, `open_fields`, `active_fields` | none | By site |
 | `custody` | 32 | Held by the reader, last recovered first; then the rest by number |
 | `tickets` | 32 | Open before closed, last touched first |
+| `comments` of a ticket | 32 | The first, then newest |
 | `port.network` `pairs` | none | By code |
 | `private_grants`, `my_memberships` | none | No order to rely on |
 | `envelopes` | 32 | Orders the reader is under, then live before finished, newest |
 | `factions` | 64 | Own, then by name |
+| `receipts` of a standing | 10 | Newest |
+| `members` of a faction | none | Highest level for officers and staff, else by name |
 | `regions` | 64 | Held by an own faction, then by name |
 | `stances` | 128 | Own, then no order to rely on |
 | `party` `parties`, `invitations` | 20 | Lowest number of the party |
@@ -544,6 +600,19 @@ them.
 
 A frame that is too large even with every list empty is refused with one line, such as
 `Port fleet payload too large.`
+
+## scenes
+
+`scenes` is pushed to each member of a scene when something in it changes, and it can be asked for. It
+has no `params` and no sections. Two of its keys follow the rules above:
+
+- **`pause_reason`** is `"facilitator"` when the facilitator or staff paused the scene, and
+  `"server_restart"` when the server did as it came back. Then nothing goes on until the facilitator
+  resumes it. It is null while the scene is not paused.
+- **`votes`** is who gave which answer when the scene asked for consent: `who`, `about`, `choice` and
+  `round`. It goes to the facilitator and staff. For everybody else it is null, also for their own
+  answer, and `consent` has the counts. `who` is `{ "id": "#12", "name": "Ann" }`, or null for somebody
+  whom the reader may not see.
 
 ## port.trade
 
