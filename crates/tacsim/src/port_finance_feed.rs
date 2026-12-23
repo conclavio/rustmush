@@ -50,7 +50,7 @@ pub const PORT_FINANCE_FEED: &str = "port.finance";
 pub const PORT_FINANCE_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-const SECTIONS: [&str; 7] = [
+pub(crate) const SECTIONS: [&str; 7] = [
     "credit",
     "accounts",
     "coop",
@@ -120,7 +120,12 @@ impl QueryHandler for PortFinanceQuery {
         parsed.good = validate_good_filter(parsed.good.take(), BAD_QUERY)?;
         let reader = Reader::of(w, actor, parsed.include_every_organization, BAD_QUERY)?;
         let data = build_port_finance_frame(w, reader, &parsed);
-        panel_reply(PORT_FINANCE_FEED, data, "Port finance payload too large.")
+        panel_reply(
+            PORT_FINANCE_FEED,
+            params,
+            data,
+            "Port finance payload too large.",
+        )
     }
 
     fn query_with_context(
@@ -718,7 +723,6 @@ fn build_port_finance_frame(w: &World, reader: Reader, params: &PortFinanceParam
     let good = params.good.as_deref();
     frame.put("history_window_periods", json!(HISTORY_PERIODS));
     frame.put("history_period_ic_secs", json!(PERIOD_IC_SECS));
-    frame.put("good_filter", json!(good));
 
     frame.section("credit", || {
         json!(own_account(w, actor).map(|account| build_account_json(w, actor, account)))
@@ -886,8 +890,11 @@ mod tests {
         }
 
         let w = &tw.engine().world;
-        let alice_frame =
-            build_port_finance_frame(w, own_reader(w, alice)?, &PortFinanceParams::default());
+        let coop = PortFinanceParams {
+            sections: Sections::default().or_all(&["coop"]),
+            ..Default::default()
+        };
+        let alice_frame = build_port_finance_frame(w, own_reader(w, alice)?, &coop);
         check_eq!(alice_frame["enabled"], json!(true));
         check_eq!(alice_frame["history_window_periods"], json!(24));
         check_eq!(alice_frame["coop"]["status"], json!("active"));
@@ -905,9 +912,8 @@ mod tests {
         check_eq!(name_faults(&alice_frame), Vec::<String>::new());
 
         // Bob must never see Alice's enrollment.
-        let bob_frame =
-            build_port_finance_frame(w, own_reader(w, bob)?, &PortFinanceParams::default());
-        check_eq!(bob_frame["coop"], Value::Null);
+        let bob_frame = build_port_finance_frame(w, own_reader(w, bob)?, &coop);
+        check_eq!(bob_frame.get("coop"), Some(&Value::Null));
         Ok(())
     }
 

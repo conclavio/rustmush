@@ -155,7 +155,7 @@ fn ex4_a_week_offline_costs_a_hull_840_cr_as_arrears_and_she_still_undocks() {
         &mut rig.tw,
         who,
         tacsim::port_fleet_feed::PORT_FLEET_FEED,
-        serde_json::json!({}),
+        serde_json::json!({ "sections": ["hulls"] }),
     );
     let her = &frame["hulls"]["rows"][0];
     assert_eq!(her["docked"], false);

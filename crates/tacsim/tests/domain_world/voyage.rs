@@ -1618,7 +1618,7 @@ fn feed_undock_refusal(rig: &mut Rig, who: ObjId) -> Option<String> {
         &mut rig.tw,
         who,
         tacsim::port_fleet_feed::PORT_FLEET_FEED,
-        serde_json::json!({}),
+        serde_json::json!({ "sections": ["hulls"] }),
     );
     let row = &frame["hulls"]["rows"][0];
     let why = row["undock_blocked_text"].as_str().map(str::to_owned);

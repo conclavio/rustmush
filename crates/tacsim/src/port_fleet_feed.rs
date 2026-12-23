@@ -56,7 +56,7 @@ pub const PORT_FLEET_FEED: &str = "port.fleet";
 pub const PORT_FLEET_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-const SECTIONS: [&str; 3] = ["hulls", "passengers", "crew_status"];
+pub(crate) const SECTIONS: [&str; 3] = ["hulls", "passengers", "crew_status"];
 /// Maximum authorized hulls included in one frame.
 const MAX_FLEET_HULLS: usize = 16;
 /// Maximum recent sailing-plan log lines returned per hull.
@@ -100,7 +100,12 @@ fn answer(
     let parsed: PortFleetParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
     parsed.sections.check(&SECTIONS, BAD_QUERY)?;
     let data = build_port_fleet_frame(ctx, w, actor, &parsed);
-    panel_reply(PORT_FLEET_FEED, data, "Port fleet payload too large.")
+    panel_reply(
+        PORT_FLEET_FEED,
+        params,
+        data,
+        "Port fleet payload too large.",
+    )
 }
 
 impl QueryHandler for PortFleetQuery {
@@ -882,7 +887,11 @@ mod tests {
         crew::hold_for_tests(tw.world_mut(), rec);
 
         let w = &tw.engine().world;
-        let alice_frame = build_port_fleet_frame(None, w, alice, &PortFleetParams::default());
+        let crew_status = PortFleetParams {
+            sections: Sections::default().or_all(&["crew_status"]),
+            ..Default::default()
+        };
+        let alice_frame = build_port_fleet_frame(None, w, alice, &crew_status);
         check_eq!(alice_frame["enabled"], json!(true));
         if !alice_frame["crew_status"].is_null() {
             check_eq!(alice_frame["crew_status"]["condition"], json!("injured"));
@@ -901,8 +910,8 @@ mod tests {
         check_eq!(name_faults(&alice_frame), Vec::<String>::new());
 
         // Bob must never see Alice's crew/medical record.
-        let bob_frame = build_port_fleet_frame(None, w, bob, &PortFleetParams::default());
-        check_eq!(bob_frame["crew_status"], Value::Null);
+        let bob_frame = build_port_fleet_frame(None, w, bob, &crew_status);
+        check_eq!(bob_frame.get("crew_status"), Some(&Value::Null));
 
         crew::hold_for_tests(tw.world_mut(), stranded.clone());
         let stranded = build_crew_status_json(tw.world(), 600, &stranded);

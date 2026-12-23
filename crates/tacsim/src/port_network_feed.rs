@@ -81,7 +81,7 @@ pub const PORT_NETWORK_FEED: &str = "port.network";
 pub const PORT_NETWORK_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-const SECTIONS: [&str; 6] = [
+pub(crate) const SECTIONS: [&str; 6] = [
     "relays",
     "envelopes",
     "factions",
@@ -138,7 +138,12 @@ impl QueryHandler for PortNetworkQuery {
             return Err(RichText::plain(BAD_QUERY));
         }
         let data = build_port_network_frame(w, actor, &parsed);
-        panel_reply(PORT_NETWORK_FEED, data, "Port network payload too large.")
+        panel_reply(
+            PORT_NETWORK_FEED,
+            params,
+            data,
+            "Port network payload too large.",
+        )
     }
 }
 
@@ -791,6 +796,14 @@ mod tests {
         ])
     }
 
+    /// A request for every section.
+    fn every() -> PortNetworkParams {
+        PortNetworkParams {
+            sections: Sections::default().or_all(&SECTIONS),
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn disabled_world_returns_enabled_false_schema_v1() -> TestResult {
         let mut tw = mush_testkit::TestWorld::new();
@@ -935,7 +948,7 @@ mod tests {
         }
 
         let w = &tw.engine().world;
-        let bob_frame = build_port_network_frame(w, bob, &PortNetworkParams::default());
+        let bob_frame = build_port_network_frame(w, bob, &every());
         check_eq!(
             bob_frame["factions"]["rows"].as_array().map(Vec::len),
             Some(1)
@@ -963,7 +976,7 @@ mod tests {
 
         // Alice is an officer of Shadow Cabal, so she sees both factions and the
         // stance referencing it, plus her own membership and its covert hold (B-519).
-        let alice_frame = build_port_network_frame(w, alice, &PortNetworkParams::default());
+        let alice_frame = build_port_network_frame(w, alice, &every());
         check_eq!(
             alice_frame["factions"]["rows"].as_array().map(Vec::len),
             Some(2)
@@ -1227,7 +1240,7 @@ mod tests {
 
         let w = &tw.engine().world;
         // Bob (recipient) sees ONLY the delivered envelope (#2), NEVER in-flight (#1).
-        let bob_frame = build_port_network_frame(w, bob, &PortNetworkParams::default());
+        let bob_frame = build_port_network_frame(w, bob, &every());
         let bob_envs = bob_frame["envelopes"]["rows"]
             .as_array()
             .ok_or("missing bob envelopes")?;
@@ -1237,7 +1250,7 @@ mod tests {
         check_eq!(bob_envs[0]["state"], json!("delivered"));
 
         // Alice (issuer) sees both #1 and #2 as "transmitted" (NEVER "delivered" before ACK).
-        let alice_frame = build_port_network_frame(w, alice, &PortNetworkParams::default());
+        let alice_frame = build_port_network_frame(w, alice, &every());
         let alice_envs = alice_frame["envelopes"]["rows"]
             .as_array()
             .ok_or("missing alice envelopes")?;
@@ -1251,7 +1264,7 @@ mod tests {
     fn rows(tw: &mut mush_testkit::TestWorld, who: ObjId, all: bool) -> Vec<Value> {
         let params = PortNetworkParams {
             include_terminal_envelopes: Some(all),
-            ..Default::default()
+            ..every()
         };
         let frame = build_port_network_frame(&tw.engine().world, who, &params);
         frame["envelopes"]["rows"]
@@ -1600,7 +1613,7 @@ mod tests {
             }],
         );
         let w = &tw.engine().world;
-        let player = build_port_network_frame(w, alice, &PortNetworkParams::default());
+        let player = build_port_network_frame(w, alice, &every());
         let hold = &player["regions"]["rows"][0]["control"][0];
         check_eq!(hold["faction_name"], json!("Freeport Guild"));
         check!(hold["since_date_text"].is_string(), "{hold}");
@@ -1621,7 +1634,7 @@ mod tests {
         }
         let w = &tw.engine().world;
         for who in [ObjId(1), alice] {
-            let staff = build_port_network_frame(w, who, &PortNetworkParams::default());
+            let staff = build_port_network_frame(w, who, &every());
             check_eq!(staff["factions"]["rows"][0]["id"], json!(1));
             check_eq!(staff["factions"]["rows"][0]["organization_id"], json!(77));
             let hold = &staff["regions"]["rows"][0]["control"][0];
@@ -1668,7 +1681,7 @@ mod tests {
             }
             let named = PortNetworkParams {
                 faction: Some("freeport guild".to_owned()),
-                ..Default::default()
+                ..every()
             };
             let w = &tw.engine().world;
             let frame = build_port_network_frame(w, alice, &named);
@@ -1765,8 +1778,7 @@ mod tests {
                     detail: json!({}),
                 },
             )?;
-            let frame =
-                build_port_network_frame(&tw.engine().world, alice, &PortNetworkParams::default());
+            let frame = build_port_network_frame(&tw.engine().world, alice, &every());
             check_eq!(
                 frame["stances"]["rows"].as_array().map(Vec::len),
                 Some(seen),
@@ -1999,7 +2011,7 @@ mod tests {
                 .insert(RegionId(id), held.into_iter().collect());
         }
         let w = &tw.engine().world;
-        let frame = build_port_network_frame(w, alice, &PortNetworkParams::default());
+        let frame = build_port_network_frame(w, alice, &every());
         let names: Vec<&Value> = rows_of(&frame["regions"])?
             .iter()
             .map(|row| &row["name"])

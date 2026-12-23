@@ -270,6 +270,14 @@
   },
   "now_ic": 0,
   "now_utc": 0,
+  "params": {
+    "include_completed_passengers": true,
+    "sections": [
+      "hulls",
+      "passengers",
+      "crew_status"
+    ]
+  },
   "passengers": {
     "record_unreadable": false,
     "rows": [

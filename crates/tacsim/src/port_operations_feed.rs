@@ -27,12 +27,13 @@
 //! - `active_fields` include ONLY running fields where the actor leads a party now
 //!   (as `+field` asks it), pilots a unit, or is crew aboard an admitted
 //!   carrier. A captive, a passenger or a visitor aboard one gets nothing.
-//! - `jobs` include ONLY tickets opened by or assigned to the actor.
+//! - `tickets` include ONLY those opened by or assigned to the actor.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
 //! it until they explicitly query `port.operations`.
 
+use std::cell::LazyCell;
 use std::cmp::Reverse;
 use std::sync::Arc;
 
@@ -71,7 +72,7 @@ use crate::surface::excursion::{
 };
 use crate::surface::plan::plan_view_for;
 use crate::surface::salvage::{ClaimSeam, SalvageCustody};
-use crate::surface::site_record::{KnownSalvage, SiteKey, SiteRecord};
+use crate::surface::site_record::{SiteKey, SiteRecord};
 use crate::surface::tick::projection_of_plan;
 
 /// Pulled panel feed returning live operations state (prospecting license,
@@ -83,13 +84,14 @@ pub const PORT_OPERATIONS_FEED: &str = "port.operations";
 pub const PORT_OPERATIONS_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-const SECTIONS: [&str; 6] = [
+pub(crate) const SECTIONS: [&str; 7] = [
     "license",
     "rigs",
     "claims",
     "salvage",
+    "open_fields",
     "active_fields",
-    "jobs",
+    "tickets",
 ];
 /// Maximum terrain vehicles returned per frame.
 const MAX_RIGS: usize = 16;
@@ -100,7 +102,7 @@ const MAX_CLAIMS: usize = 64;
 /// Maximum salvage custody records returned per frame.
 const MAX_CUSTODY_ROWS: usize = 32;
 /// Maximum actor-scoped tickets returned per frame.
-const MAX_JOBS: usize = 32;
+const MAX_TICKETS: usize = 32;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,7 +116,7 @@ struct PortOperationsParams {
     #[serde(default)]
     include_returned_leases: Option<bool>,
     #[serde(default)]
-    include_closed_jobs: Option<bool>,
+    include_closed_tickets: Option<bool>,
     #[serde(default)]
     sections: Sections,
 }
@@ -144,6 +146,7 @@ fn answer(
     let data = build_port_operations_frame(ctx, w, actor, &parsed);
     panel_reply(
         PORT_OPERATIONS_FEED,
+        params,
         data,
         "Port operations payload too large.",
     )
@@ -562,7 +565,18 @@ fn build_dark_claim_json(w: &World, key: &BlockKey) -> Value {
     merged(row, site_fields(w, Some(&key.site)))
 }
 
-fn build_known_salvage_json(w: &World, site: &CanonicalId, known: &KnownSalvage) -> Value {
+/// Strictly the reader's own surveyed salvage memories (Q-CF-28); never expose raw `rec.units`,
+/// `rec.objects`, or another principal's `rec.known` rows.
+fn build_known_salvage_json(
+    w: &World,
+    actor: ObjId,
+    site: &CanonicalId,
+    rec: &SiteRecord,
+) -> Option<Value> {
+    let known = rec.known.iter().find(|k| k.principal == actor)?;
+    if known.items.is_empty() {
+        return None;
+    }
     let items: Vec<Value> = known
         .items
         .iter()
@@ -575,7 +589,7 @@ fn build_known_salvage_json(w: &World, site: &CanonicalId, known: &KnownSalvage)
         })
         .collect();
     let row = json!({ "seen_ic": known.seen_ic, "items": items });
-    merged(row, site_fields(w, Some(site)))
+    Some(merged(row, site_fields(w, Some(site))))
 }
 
 /// A salvaged hull the reader has a part in. `site` is where she was brought to, or none while she is
@@ -672,67 +686,76 @@ fn collect_site_entries(
     out
 }
 
-/// What the sites' records hold for the reader. One record that does not read marks all three
-/// lists: any of them may be missing rows, and nobody knows which. The hulls under tow in space are
-/// in the space state, so `custody` is marked too while that is held for repair.
+/// The records of the sites asked for.
+struct SiteRecords<'a> {
+    read: Vec<(&'a CanonicalId, &'a SiteRecord)>,
+    /// Whether one of them does not read. Every list made from them is marked then: any may be
+    /// missing rows, and nobody knows which.
+    unreadable: bool,
+}
+
+impl<'a> SiteRecords<'a> {
+    fn read(ctx: Option<&'a HookReadContext<'_>>, w: &'a World, sites: &'a [CanonicalId]) -> Self {
+        let reads = ctx.zip(w.module_state::<PortHandles>());
+        let mut records = Self {
+            read: Vec::new(),
+            unreadable: reads.is_none(),
+        };
+        let Some((hook, handles)) = reads else {
+            return records;
+        };
+        for site in sites {
+            match hook.action_state(&handles.families.sites, &SiteKey(site.clone())) {
+                Ok(Some(rec)) => records.read.push((site, rec)),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(site = site.as_str(), %error, "tacsim: a site record cannot be read");
+                    records.unreadable = true;
+                }
+            }
+        }
+        records
+    }
+
+    /// The list of what `row` makes of each record.
+    fn list(&self, row: impl Fn(&CanonicalId, &SiteRecord) -> Option<Value>) -> Value {
+        let rows: Vec<Value> = self
+            .read
+            .iter()
+            .filter_map(|(site, rec)| row(site, rec))
+            .collect();
+        marked(capped(rows, NO_CAP, |row| row), self.unreadable)
+    }
+}
+
+/// What the sites' records hold for the reader. The hulls under tow in space are in the space state,
+/// so `custody` is marked too while that is held for repair.
 fn build_salvage_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     store: &TacsimStore,
     actor: ObjId,
-    sites: &[CanonicalId],
+    records: &SiteRecords<'_>,
     site_filter: Option<&str>,
 ) -> Value {
-    let mut known_out = Vec::new();
-    let mut promoted_out = Vec::new();
-    let reads = ctx.zip(w.module_state::<PortHandles>());
-    let mut unreadable = reads.is_none();
-
-    for site_id in sites {
-        let Some((hook, handles)) = reads else {
-            break;
-        };
-        let rec = match hook.action_state(&handles.families.sites, &SiteKey(site_id.clone())) {
-            Ok(Some(rec)) => rec,
-            Ok(None) => continue,
-            Err(error) => {
-                tracing::warn!(site = site_id.as_str(), %error, "tacsim: a site record cannot be read");
-                unreadable = true;
-                continue;
-            }
-        };
-        collect_site_record_views(w, actor, site_id, rec, &mut known_out, &mut promoted_out);
-    }
-
     let custody = build_custody_list(ctx, w, actor, site_filter);
+    let custody_unreadable = records.unreadable || store.is_space_state_held();
     json!({
-        "known_salvage": marked(capped(known_out, NO_CAP, |row| row), unreadable),
-        "custody": marked(custody, unreadable || store.is_space_state_held()),
-        "promoted_sites": marked(capped(promoted_out, NO_CAP, |row| row), unreadable),
+        "known_salvage": records.list(|site, rec| build_known_salvage_json(w, actor, site, rec)),
+        "custody": marked(custody, custody_unreadable),
     })
 }
 
-fn collect_site_record_views(
-    w: &World,
-    actor: ObjId,
-    site_id: &CanonicalId,
-    rec: &SiteRecord,
-    known_out: &mut Vec<Value>,
-    promoted_out: &mut Vec<Value>,
-) {
-    // Strictly actor's own surveyed salvage memories (Q-CF-28); never expose raw
-    // `rec.units`, `rec.objects`, or another principal's `rec.known` rows.
-    if let Some(known) = rec.known.iter().find(|k| k.principal == actor)
-        && !known.items.is_empty()
-    {
-        known_out.push(build_known_salvage_json(w, site_id, known));
-    }
+/// The sites where a field is open.
+fn build_open_fields_json(w: &World, records: &SiteRecords<'_>) -> Value {
+    records.list(|site, rec| build_open_field_json(w, site, rec))
+}
 
-    // Physical promotion state ONLY (never disclose `promoted.by`, which is private).
-    if let Some(promo) = &rec.promoted {
-        let row = json!({ "ordinal": promo.ordinal, "opened_ic": promo.at_ic });
-        promoted_out.push(merged(row, site_fields(w, Some(site_id))));
-    }
+/// Physical promotion state ONLY (never disclose `promoted.by`, which is private).
+fn build_open_field_json(w: &World, site: &CanonicalId, rec: &SiteRecord) -> Option<Value> {
+    let promo = rec.promoted.as_ref()?;
+    let row = json!({ "ordinal": promo.ordinal, "opened_ic": promo.at_ic });
+    Some(merged(row, site_fields(w, Some(site))))
 }
 
 /// The public tenure of every block that is held or papered: standing before run out, the reader's own
@@ -883,7 +906,7 @@ fn build_active_fields_json(ctx: Option<&HookReadContext<'_>>, w: &World, actor:
 }
 
 /// The names and the comments are those `+jobs` and `+job` print to the opener and the assignee.
-fn build_job_json(w: &World, actor: ObjId, job: &Job) -> Value {
+fn build_ticket_json(w: &World, actor: ObjId, job: &Job) -> Value {
     let latest_comment = job.comments.last().map(|c| {
         let (text, text_truncated) = preview(&c.text);
         json!({
@@ -912,10 +935,10 @@ fn build_job_json(w: &World, actor: ObjId, job: &Job) -> Value {
 }
 
 /// The reader's tickets: open before closed, the last touched first.
-fn build_jobs_json(w: &World, actor: ObjId, include_closed: bool) -> Value {
+fn build_tickets_json(w: &World, actor: ObjId, include_closed: bool) -> Value {
     let mut jobs = jobs_for_actor(w, actor, include_closed);
     jobs.sort_by_key(|j| (j.status.is_terminal(), Reverse((j.updated_at, j.id))));
-    capped(jobs, MAX_JOBS, |j| build_job_json(w, actor, j))
+    capped(jobs, MAX_TICKETS, |j| build_ticket_json(w, actor, j))
 }
 
 /// Build the structured `port.operations` keyframe JSON for `actor`.
@@ -949,12 +972,15 @@ fn build_port_operations_frame(
         let lapsed = params.include_lapsed_claims.unwrap_or(false);
         build_claims_json(ctx, w, actor, now_ic, &sites, own_only, lapsed)
     });
+    // Two sections are made from the site records, and a frame with both reads them once.
+    let records = LazyCell::new(|| SiteRecords::read(ctx, w, &sites));
     frame.section("salvage", || {
-        build_salvage_json(ctx, w, store, actor, &sites, params.site.as_deref())
+        build_salvage_json(ctx, w, store, actor, &records, params.site.as_deref())
     });
+    frame.section("open_fields", || build_open_fields_json(w, &records));
     frame.section("active_fields", || build_active_fields_json(ctx, w, actor));
-    frame.section("jobs", || {
-        build_jobs_json(w, actor, params.include_closed_jobs.unwrap_or(false))
+    frame.section("tickets", || {
+        build_tickets_json(w, actor, params.include_closed_tickets.unwrap_or(false))
     });
     frame.finish()
 }
@@ -974,8 +1000,8 @@ mod tests {
     };
     use crate::surface::plan::{FillPlan, FillState, PLAN_BOUND_IC_SECS, PlanStep, PlanTally};
     use crate::surface::site_record::{
-        GroundKind, GroundObject, KnownItem, KnownWhat, LeftCondition, LeftUnit, PromotedBy,
-        Promotion, SITE_RECORD_SCHEMA, SitePose,
+        GroundKind, GroundObject, KnownItem, KnownSalvage, KnownWhat, LeftCondition, LeftUnit,
+        PromotedBy, Promotion, SITE_RECORD_SCHEMA, SitePose,
     };
     use mush_core::{Flags, ObjKind};
     use mush_proto::PanelFrameKind;
@@ -1595,7 +1621,8 @@ mod tests {
         Ok(())
     }
 
-    /// **B-552**: a site record that does not read marks the three lists made from it.
+    /// **B-552**: a site record that does not read marks the three lists made from it, whichever
+    /// section they are in.
     #[test]
     fn salvage_of_a_site_that_does_not_read_says_so() -> TestResult {
         let mut tw = wired_world();
@@ -1606,8 +1633,12 @@ mod tests {
                 handles_mut(&mut tw)?.families.sites = foreign_handles()?.families.sites;
             }
             let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
-            for name in ["known_salvage", "custody", "promoted_sites"] {
-                let list = &frame["salvage"][name];
+            let salvage = &frame["salvage"];
+            for (name, list) in [
+                ("known_salvage", &salvage["known_salvage"]),
+                ("custody", &salvage["custody"]),
+                ("open_fields", &frame["open_fields"]),
+            ] {
                 check_eq!((name, rows(list)?.len()), (name, 0));
                 check_eq!((name, &list["record_unreadable"]), (name, &json!(dark)));
                 check_eq!((name, &list["total"]), (name, &total));
@@ -1634,11 +1665,8 @@ mod tests {
             let salvage = &frame["salvage"];
             check_eq!(salvage["custody"]["record_unreadable"], json!(held));
             check_eq!(salvage["custody"]["total"], total);
-            for name in ["known_salvage", "promoted_sites"] {
-                check_eq!(
-                    (name, &salvage[name]["record_unreadable"]),
-                    (name, &json!(false))
-                );
+            for list in [&salvage["known_salvage"], &frame["open_fields"]] {
+                check_eq!(list["record_unreadable"], json!(false));
             }
         }
         Ok(())
@@ -2182,7 +2210,7 @@ mod tests {
                         "site": "occator_port",
                         "own_claims_only": true,
                         "include_returned_leases": true,
-                        "include_closed_jobs": true
+                        "include_closed_tickets": true
                     })
                 )
                 .is_ok()
@@ -2390,22 +2418,14 @@ mod tests {
         };
 
         let w = &tw.engine().world;
-        let (mut a_known, mut a_promo) = (Vec::new(), Vec::new());
-        collect_site_record_views(w, alice, &site_id, &rec, &mut a_known, &mut a_promo);
-        check_eq!(a_known.len(), 1);
-        check_eq!(a_promo.len(), 1);
-        check_eq!(
-            name_faults(&json!([a_known, a_promo])),
-            Vec::<String>::new()
-        );
+        let known = build_known_salvage_json(w, alice, &site_id, &rec).ok_or("her salvage")?;
+        let open = build_open_field_json(w, &site_id, &rec).ok_or("the field")?;
         // Must NEVER include `promoted.by` (who fired or marked is private).
-        check!(a_promo[0].get("by").is_none());
+        check!(open.get("by").is_none());
+        check_eq!(name_faults(&json!([known, open])), Vec::<String>::new());
 
         // Bob must not see Alice's surveyed salvage, and NEVER the raw un-surveyed units/objects.
-        let (mut b_known, mut b_promo) = (Vec::new(), Vec::new());
-        collect_site_record_views(w, bob, &site_id, &rec, &mut b_known, &mut b_promo);
-        check_eq!(b_known.len(), 0);
-        check_eq!(b_promo.len(), 1);
+        check!(build_known_salvage_json(w, bob, &site_id, &rec).is_none());
 
         // The same through the engine, with more taken than one frame carries: a full record at
         // each of two sites. Bob's one is in no count of hers.
@@ -2438,7 +2458,7 @@ mod tests {
             let frame = pull(&mut tw, reader, json!({})).ok_or("the feed answers")?;
             let salvage = &frame["salvage"];
             check_eq!(rows(&salvage["known_salvage"])?.len(), known);
-            check_eq!(rows(&salvage["promoted_sites"])?.len(), 2);
+            check_eq!(rows(&frame["open_fields"])?.len(), 2);
             check_eq!(rows(&salvage["custody"])?.len(), sent);
             check_eq!(salvage["custody"]["total"], json!(total));
             check_eq!(salvage["custody"]["truncated"], json!(total > sent));
@@ -2457,15 +2477,16 @@ mod tests {
                 check_eq!(last[format!("claim_{of_claim}")], Value::Null);
             }
         }
-        // The `site` parameter asks of the salvage too.
+        // The `site` parameter asks of the salvage and of the open fields too.
         let args = json!({ "site": "ahuna_port" });
         let one = pull(&mut tw, alice, args).ok_or("the feed answers")?;
         check_eq!(one["salvage"]["custody"]["total"], json!(31));
+        check_eq!(one["open_fields"]["total"], json!(1));
         Ok(())
     }
 
     #[test]
-    fn isolates_actor_tickets_and_filters_closed_jobs() -> TestResult {
+    fn isolates_actor_tickets_and_filters_closed_ones() -> TestResult {
         let mut tw = enabled_world();
         let alice = tw.spawn_player("Alice");
         let bob = tw.spawn_player("Bob");
@@ -2473,23 +2494,22 @@ mod tests {
         let _ = tw.run(alice, "+request Need clearance check=please verify");
         let _ = tw.run(bob, "+request Bob private request=secret");
 
-        let w = &tw.engine().world;
-        let alice_frame =
-            build_port_operations_frame(None, w, alice, &PortOperationsParams::default());
-        let bob_frame = build_port_operations_frame(None, w, bob, &PortOperationsParams::default());
+        let args = json!({ "sections": ["tickets"] });
+        let alice_frame = pull(&mut tw, alice, args.clone()).ok_or("the feed answers")?;
+        let bob_frame = pull(&mut tw, bob, args).ok_or("the feed answers")?;
 
-        let alice_jobs = rows(&alice_frame["jobs"])?;
-        let bob_jobs = rows(&bob_frame["jobs"])?;
-        check_eq!(alice_jobs.len(), 1);
-        check_eq!(bob_jobs.len(), 1);
-        check_eq!(alice_jobs[0]["is_opener"], json!(true));
+        let alice_tickets = rows(&alice_frame["tickets"])?;
+        let bob_tickets = rows(&bob_frame["tickets"])?;
+        check_eq!(alice_tickets.len(), 1);
+        check_eq!(bob_tickets.len(), 1);
+        check_eq!(alice_tickets[0]["is_opener"], json!(true));
         check!(
-            alice_jobs[0]["title"]
+            alice_tickets[0]["title"]
                 .as_str()
                 .is_some_and(|t| t.contains("Need clearance check"))
         );
         check!(
-            bob_jobs[0]["title"]
+            bob_tickets[0]["title"]
                 .as_str()
                 .is_some_and(|t| t.contains("Bob private request"))
         );
@@ -2510,7 +2530,7 @@ mod tests {
         let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
         check!(frame["license"].is_object(), "{frame}");
         check_eq!(name_faults(&frame), Vec::<String>::new());
-        let list = rows(&frame["jobs"])?;
+        let list = rows(&frame["tickets"])?;
         check_eq!(list.len(), 16);
         let find = |id: u64| list.iter().find(|row| row["id"] == json!(id));
         let waiting = find(2).ok_or("ticket 2")?;
@@ -2538,10 +2558,10 @@ mod tests {
             let _ = tw.run(staff, &format!("+request Ticket {n}=please"));
         }
         let _ = tw.run(staff, "+job/approve 41=done");
-        let all = json!({ "include_closed_jobs": true });
+        let all = json!({ "include_closed_tickets": true });
         let frame = pull(&mut tw, staff, all).ok_or("the feed answers")?;
-        let list = &frame["jobs"];
-        check_eq!(rows(list)?.len(), MAX_JOBS);
+        let list = &frame["tickets"];
+        check_eq!(rows(list)?.len(), MAX_TICKETS);
         check_eq!(list["total"], json!(41));
         check_eq!(list["truncated"], json!(true));
         check!(

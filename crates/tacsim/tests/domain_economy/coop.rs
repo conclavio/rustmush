@@ -3383,7 +3383,7 @@ fn finance(rig: &mut Rig, who: ObjId) -> serde_json::Value {
         &mut rig.tw,
         who,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
-        serde_json::json!({}),
+        serde_json::json!({ "sections": ["coop", "obligations", "contracts"] }),
     )
 }
 
