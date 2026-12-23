@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
-using System.Text.RegularExpressions;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -44,8 +43,6 @@ namespace TacSim.UI
     public static class TacSimReleaseDossierModel
     {
         public const string ReleaseDossierSchema = "tacsim.content_release_dossier.v1";
-        private static readonly Regex HistoricalSnapRegex =
-            new Regex(@"-v\d+\.json$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static string GradeForScore(int score)
         {
@@ -176,6 +173,10 @@ namespace TacSim.UI
             string suggestedTitle = !string.IsNullOrWhiteSpace(titleOverride) ? titleOverride.Trim() : suggested.Title;
             string suggestedBranch = !string.IsNullOrWhiteSpace(branchSlugOverride) ? branchSlugOverride.Trim() : suggested.BranchSlug;
 
+            // Not by the name: a live pack may be called `recipes-v2.json`.
+            var keptCopies = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < sortedStaged.Count; i++)
+                keptCopies.Add(TacSimContentPrCoordinator.KeptCopyPath(sortedStaged[i]) ?? string.Empty);
             var builtWire = TacSimContentPrCoordinator.BuildStagedPrFiles(sortedStaged);
             var wireEntries = new List<WireEntry>(builtWire.Count);
             for (int i = 0; i < builtWire.Count; i++)
@@ -188,7 +189,7 @@ namespace TacSim.UI
                     Content = wc,
                     Bytes = Encoding.UTF8.GetByteCount(wc),
                     Fnv1a32 = ComputeFnv1a32Hex(wc),
-                    IsHistoricalSnapshot = HistoricalSnapRegex.IsMatch(wp),
+                    IsHistoricalSnapshot = keptCopies.Contains(wp),
                 });
             }
             wireEntries.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));

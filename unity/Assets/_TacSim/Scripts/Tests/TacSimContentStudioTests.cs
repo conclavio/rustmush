@@ -270,6 +270,11 @@ namespace TacSim.Tests
             Assert.AreEqual("passengers/stickney_v1.json", TacSimContentStudioModel.HistoricalSnapshotPath("passengers/stickney.json", 1));
             Assert.AreEqual("relays/luna_ceres-v2.json", TacSimContentStudioModel.HistoricalSnapshotPath("relays/luna_ceres.json", 2));
             Assert.That(TacSimContentStudioModel.NewPackRegistrationSnippet("tacsim.crew.stickney", "crew/stickney.json"), Does.Contain("TACSIM_CREW_STICKNEY_JSON"));
+            // B-409: a look is one row of a list in the picture crate.
+            const string look = "crates/mush-pixel/looks/abc.json";
+            string lookRow = TacSimContentStudioModel.NewPackRegistrationSnippet(look, look);
+            Assert.That(lookRow, Does.Contain("(\"abc.json\", include_str!(\"../looks/abc.json\")),").And.Contain("crates/mush-pixel/src/look.rs"));
+            Assert.That(lookRow, Does.Not.Contain("tacsim/content"));
         }
 
         [Test]

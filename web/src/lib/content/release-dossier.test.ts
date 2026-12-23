@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import {
   buildWorkspaceReleaseDossier,
   compareReleaseDossiers,
@@ -6,7 +7,7 @@ import {
   parseReleaseDossierManifest,
   RELEASE_DOSSIER_SCHEMA,
 } from "./release-dossier";
-import type { StagedWorkspaceFile } from "./workspace-pr";
+import { ContentWorkspace, type StagedWorkspaceFile } from "./workspace-pr";
 
 describe("release-dossier", () => {
   it("computes deterministic UTF-8 FNV-1a 32-bit hex digests", () => {
@@ -182,5 +183,32 @@ describe("release-dossier", () => {
     const selfDiff = compareReleaseDossiers(cleanDossier, cleanDossier);
     expect(selfDiff.hasChanges).toBe(false);
     expect(selfDiff.revisionVerdict).toBe("neutral");
+  });
+
+  it("B-397: marks the kept copies as old snapshots, whatever the files are called", () => {
+    const file = (repoPath: string, preserveHistorical: boolean): StagedWorkspaceFile => ({
+      id: repoPath,
+      repoPath,
+      baselineDoc: { manifest: { id: repoPath, version: 1 }, entries: {} },
+      currentDoc: { manifest: { id: repoPath, version: 2 }, entries: {} },
+      checked: true,
+      digest: null,
+      refusals: [],
+      cascade: false,
+      latchedVersion: 1,
+      preserveHistorical,
+    });
+    const snapshots = (f: StagedWorkspaceFile): string[] =>
+      buildWorkspaceReleaseDossier([f]).files.filter((x) => x.isHistoricalSnapshot).map((x) => x.path);
+    expect(snapshots(file("industry/recipes-v2.json", false))).toEqual([]);
+    expect(snapshots(file("passengers/stickney.json", true))).toEqual(["crates/tacsim/content/passengers/stickney_v1.json"]);
+  });
+
+  it("B-418: small decimals have the checksum that Unity gives them", () => {
+    const doc = JSON.parse('{"manifest":{"id":"p","version":1},"entries":{"n":[0.000062695,10.0,-1.5e-7,2e22]}}') as JsonValue;
+    const ws = new ContentWorkspace();
+    ws.stageEdit("p", "lane/p.json", null, doc);
+    // The same document and figure are in `B418_SmallDecimalsHaveTheChecksumThatTheWebGivesThem`.
+    expect(buildWorkspaceReleaseDossier(ws.list()).files[0]!.fnv1a32).toBe("d4148ca5");
   });
 });

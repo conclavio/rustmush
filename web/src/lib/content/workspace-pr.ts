@@ -284,7 +284,8 @@ export function historicalVersionOf(
   return typeof own === "number" ? own : latchedVersion;
 }
 
-function historicalPrFile(f: StagedWorkspaceFile): { path: string; content: string } | null {
+/** The kept `-vN` copy that goes out beside `f`, or null when the author did not ask for one. */
+export function historicalPrFile(f: StagedWorkspaceFile): { path: string; content: string } | null {
   const version = f.preserveHistorical ? historicalVersionOf(f.baselineDoc, f.latchedVersion) : null;
   if (version === null || !f.baselineDoc) return null;
   const snapPath = historicalSnapshotPath(f.repoPath, version);

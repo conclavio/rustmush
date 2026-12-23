@@ -161,12 +161,13 @@ namespace TacSim.UI
             if (_doc == null || !_doc.IsObject) return false;
             var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
             var active = FindNpc(npcs, _selectedEntryId);
+            var at = TacSimContentStudioModel.DefaultRoomOf(_doc, _catalog);
             string resolvedPack = !string.IsNullOrWhiteSpace(roomPack)
                 ? roomPack
-                : (active != null ? active.RoomPack : null);
+                : (active != null ? active.RoomPack : at.roomPack);
             string resolvedRoom = !string.IsNullOrWhiteSpace(room)
                 ? room
-                : (active != null ? active.Room : null);
+                : (active != null ? active.Room : at.room);
             var nextDoc = TacSimNpcDialogueSimModel.CreateNpcFromRolePreset(
                 _doc,
                 presetId,
@@ -332,16 +333,18 @@ namespace TacSim.UI
             {
                 var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
                 StudioQuestModel active = FindQuest(quests, _selectedEntryId);
+                var at = TacSimContentStudioModel.DefaultRoomOf(_doc, _catalog);
                 if (slot == 1)
                 {
                     string entryId = TacSimContentStudioModel.NextUniqueEntryId(_doc, "quest", "quest");
+                    // The giver of the quest that it follows, or none: the author picks one.
                     var q = new StudioQuestModel
                     {
                         EntryId = entryId,
                         Title = "New Corridor Invitation",
-                        Npc = "npc.oduya",
-                        NpcPack = "neighborhood.ceres_freeport",
-                        Destination = "ceres",
+                        Npc = active != null ? active.Npc : string.Empty,
+                        NpcPack = active != null ? active.NpcPack : string.Empty,
+                        Destination = active != null ? active.Destination : "ceres",
                         Introduction = "Bring the record back to my desk when the run is done.",
                         Completion = "The captain completed the work and returned.",
                     };
@@ -355,9 +358,10 @@ namespace TacSim.UI
                     q.Checkpoints.Add(new StudioQuestCheckpoint
                     {
                         Id = "step_1",
-                        Title = "Check Registry",
-                        RoomPack = "neighborhood.ceres_freeport",
-                        RoomEntry = "room.c05_registry",
+                        Title = "Checkpoint 1",
+                        RoomPack = at.roomPack,
+                        RoomEntry = at.room,
+                        Detail = at.detail,
                     });
                     _selectedEntryId = q.EntryId;
                     _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, q, _catalog), "Added chained quest " + q.EntryId + ".");
@@ -370,8 +374,9 @@ namespace TacSim.UI
                     {
                         Id = cpId,
                         Title = "Checkpoint " + idx,
-                        RoomPack = "neighborhood.ceres_freeport",
-                        RoomEntry = "room.c05_registry",
+                        RoomPack = at.roomPack,
+                        RoomEntry = at.room,
+                        Detail = at.detail,
                     });
                     _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active, _catalog), "Added checkpoint #" + idx + " to " + active.EntryId + ".");
                 }
@@ -394,14 +399,15 @@ namespace TacSim.UI
                 {
                     string entryId = TacSimContentStudioModel.NextUniqueEntryId(_doc, "npc", "specialist");
                     string slug = entryId.StartsWith("npc.", StringComparison.Ordinal) ? entryId.Substring(4) : entryId;
+                    var at = TacSimContentStudioModel.DefaultRoomOf(_doc, _catalog);
                     var npc = new StudioNpcModel
                     {
                         Slug = slug,
                         EntryId = entryId,
                         Name = "New Corridor Specialist",
                         Tier = "minor",
-                        RoomPack = "neighborhood.ceres_freeport",
-                        Room = "room.c10_slack_line",
+                        RoomPack = at.roomPack,
+                        Room = at.room,
                         Persona = "Practical corridor hand with clean logbooks.",
                         Background = "Worked Freeport drydocks and Belt hauler watches.",
                         SpeechStyle = "Clipped and direct.",

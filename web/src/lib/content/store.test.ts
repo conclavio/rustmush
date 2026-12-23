@@ -149,4 +149,12 @@ describe("Content Studio store & export helpers (CS.0a)", () => {
       "tacsim.industry.recipes",
     ]);
   });
+
+  it("B-409: the snippet for a look is its row in the list of the picture crate", () => {
+    const path = "crates/mush-pixel/looks/abc.json";
+    const snippet = newPackRegistrationSnippet(path, path);
+    expect(snippet).toContain('("abc.json", include_str!("../looks/abc.json")),');
+    expect(snippet).toContain("crates/mush-pixel/src/look.rs");
+    expect(snippet).not.toContain("tacsim/content");
+  });
 });

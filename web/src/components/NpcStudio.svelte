@@ -38,6 +38,7 @@
     probeNpcDialogue,
     runCastPackDialogueQa,
     runNpcDialogueBattery,
+    defaultRoomOf,
     syncRecommendedCommands,
   } from "$lib/content/npc-dialogue-sim";
   import {
@@ -198,13 +199,14 @@
 
   function addNewNpc(role: "station" | "crew" | "passenger" = "crew"): void {
     const { slug, entryId } = nextUniqueEntryId(documentJson, "npc", "new_npc");
+    const at = defaultRoomOf(documentJson, catalog.stations);
     const model: NpcEditorModel = {
       slug,
       entryId,
       name: "New Corridor Specialist",
       tier: "minor",
-      roomPack: "neighborhood.ceres_freeport",
-      room: "room.c10_slack_line",
+      roomPack: at.roomPack,
+      room: at.room,
       enabled: true,
       cooldownS: null,
       dailyTokens: null,
@@ -242,11 +244,12 @@
 
   function addNpcFromPreset(): void {
     if (!documentJson) return;
+    const at = activeNpc ?? defaultRoomOf(documentJson, catalog.stations);
     const res = createNpcFromRolePreset(
       documentJson,
       selectedPresetId,
-      activeNpc?.roomPack,
-      activeNpc?.room,
+      at.roomPack,
+      at.room,
       catalog.packs,
     );
     roleFilter = "all";

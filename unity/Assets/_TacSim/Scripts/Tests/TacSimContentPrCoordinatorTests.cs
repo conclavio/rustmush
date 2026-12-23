@@ -482,5 +482,31 @@ namespace TacSim.Tests
             Assert.AreEqual(string.Empty, staged.Digest);
             Assert.IsTrue(staged.IsPublished);
         }
+
+        [Test]
+        public void B415_AnExportedBundlePassesItsOwnVerifier()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("tacsim.pack.dray", "units/dray.json", PackDoc("tacsim.pack.dray", 1, ""), PackDoc("tacsim.pack.dray", 2, "", "new"));
+            string bundle = TacSimContentPrCoordinator.BuildOfflineBundleJson(ws, " Dray: Mk 2 ", "t", "b", "main");
+            var node = JsonNode.Parse(bundle);
+            Assert.AreEqual("content-studio/dray-mk-2", node.Str("branch"));
+            Assert.IsFalse(node.ContainsKey("branch_slug") || node.ContainsKey("dry_run"));
+            var verified = TacSimContentPrCoordinator.ParseAndVerifyOfflinePrBundle(bundle);
+            Assert.IsFalse(verified.Verification.Findings.Exists(f => f.Code == "NONSTANDARD_BRANCH_PREFIX"));
+        }
+
+        [TestCase("0.000063129", "0.000063129")]
+        [TestCase("-0.0000062695", "-0.0000062695")]
+        [TestCase("1.5e-7", "1.5e-7")]
+        [TestCase("2e22", "2e+22")]
+        [TestCase("123456789012345680000.0", "123456789012345680000")]
+        [TestCase("-0.0", "0")]
+        [TestCase("10.5", "10.5")]
+        public void B418_ANumberIsWrittenAsJavaScriptWritesIt(string json, string expected)
+        {
+            Assert.AreEqual(expected, JsonNode.Parse(json).ToJson());
+            Assert.AreEqual(expected, JsonNode.Parse(json).ToPrettyJson());
+        }
     }
 }

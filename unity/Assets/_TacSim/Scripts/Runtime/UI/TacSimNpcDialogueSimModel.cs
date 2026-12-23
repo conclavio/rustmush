@@ -541,7 +541,8 @@ namespace TacSim.UI
             string entryId = TacSimContentStudioModel.NextUniqueEntryId(doc, "npc", preset.BaseSlug);
             string slug = entryId.StartsWith("npc.", StringComparison.Ordinal) ? entryId.Substring(4) : entryId;
             string resolvedRoomPack = !string.IsNullOrWhiteSpace(roomPack) ? roomPack.Trim() : InferDefaultRoomPack(doc);
-            string resolvedRoom = !string.IsNullOrWhiteSpace(room) ? room.Trim() : "room.c04_concourse";
+            // An empty room is one that the author picks. Only a missing one has a stand-in.
+            string resolvedRoom = room?.Trim() ?? "room.c04_concourse";
 
             var model = new StudioNpcModel
             {
