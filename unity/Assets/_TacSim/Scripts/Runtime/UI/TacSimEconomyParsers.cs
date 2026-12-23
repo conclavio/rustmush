@@ -10494,6 +10494,10 @@ namespace TacSim.UI
         private static readonly Regex RxMindInfo = new Regex(
             @"^([^:\r\n]+?):\s+(\d+)\s+bytes;\s+class\s+([^;]+);\s+edit\s+(\d+);\s+revision\s+([^;]+);\s+(\d+)\s+named versions\.$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        /// <summary>The answer to a save. It names no draft.</summary>
+        private static readonly Regex RxMindSaved = new Regex(
+            @"^Saved revision \d+ \([0-9a-f]+\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxMindCheckReport = new Regex(
             @"^(\S+)\s+(armed|unarmed):\s+ops\s+(\d+);\s+fees\s+(\d+);\s+(\d+)\s+intents;\s+fault\s+(.+?)\.?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -10693,6 +10697,14 @@ namespace TacSim.UI
                             NamedVersions = named
                         };
                         if (!desk.DraftNames.Contains(name)) desk.DraftNames.Add(name);
+                        continue;
+                    }
+
+                    if (RxMindSaved.IsMatch(s))
+                    {
+                        // The info read before a save has the revision before it (53a B-093).
+                        if (desk.DraftInfo != null) desk.DraftInfo.Revision = string.Empty;
+                        desk.LatestNotice = s;
                         continue;
                     }
 

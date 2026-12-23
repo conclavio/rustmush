@@ -18626,7 +18626,7 @@ namespace TacSim.UI
                 {
                     var di = journeyMindDesk.DraftInfo;
                     var dic = CreateCardRow(_industryOrderCardsRoot, $"MindDraftInfoCard_{di.Name}", new Color(0.12f, 0.20f, 0.34f, 0.95f), 36f);
-                    var dil = CreateText(dic.transform, $"[MIND DRAFT] {di.Name} · {di.Bytes} B · Class {di.DeclaredClass} · Edit {di.Edit} · Rev {di.Revision} · {di.NamedVersions} named", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    var dil = CreateText(dic.transform, $"[MIND DRAFT] {di.Name} · {di.Bytes} B · Class {di.DeclaredClass} · Edit {di.Edit} · Rev {(di.Revision.Length > 0 ? di.Revision : "not read since the save")} · {di.NamedVersions} named", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(dil.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
                 }
 

@@ -11330,6 +11330,17 @@ namespace TacSim.UI
         }
 
         /// <summary>
+        /// The mind terminal saves by RPC, so no line of the server says it. The mind desk of the Industry tab gets
+        /// the words that `@mind/save` prints, and gives up the revision that it read before (53a B-093).
+        /// </summary>
+        public void ObserveMindSaved(long revision, string digest)
+        {
+            var lines = _tabEchoLines[TradeTerminalTab.Industry];
+            lines.Add($"Saved revision {revision} ({digest})");
+            EconomyPanels?.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+        }
+
+        /// <summary>
         /// Adds a line to the open modal's reply log. `playerText` marks words another player may have written
         /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
         /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
