@@ -1158,7 +1158,8 @@ impl GameModule for MarketModule {
         // 17g C2c (C2 plan §2.4): the `+minds` commands' bounded read of the
         // entitlement listings, granted to TacSim. 17g C2g: registered after
         // the paid-resale families, which its `ResaleOffers` kind reads when
-        // the market composes paid resale.
+        // the market composes paid resale. Doc 53 unit CL.23: and after the
+        // renewals', which its `RenewalOffers` kind reads.
         if let (Some(config), Some(families)) = (
             &self.state.mind_entitlements,
             &self.state.entitlement_families,
@@ -1172,6 +1173,10 @@ impl GameModule for MarketModule {
                 reg,
                 families.clone(),
                 self.state.paid_resale_families.clone(),
+                crate::mind_commands::RenewalFamilies {
+                    personal: self.state.renewal_families.clone(),
+                    house: self.state.house_renewal_families.clone(),
+                },
                 config,
                 gate,
             )?;

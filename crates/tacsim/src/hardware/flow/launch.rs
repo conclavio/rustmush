@@ -1858,7 +1858,7 @@ async fn market_parameters_satisfy_the_registered_providers() -> Result {
             key.owner.as_str() == "market"
                 && key.kind.as_str() == "owner_read"
                 && key.id.as_str() == "mind_market_commands"
-                && entry.reference().version() == 3
+                && entry.reference().version() == 4
         }),
         "the market's command read is registered"
     );
