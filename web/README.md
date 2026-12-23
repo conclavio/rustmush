@@ -64,9 +64,6 @@ edit, so a reload loses none of it. It says so when the browser could not save.
 One ordinary `import` of a studio file from a game screen puts the studio back into the main script.
 Import only the type, or move the shared part out of `lib/content` and `lib/designer`.
 
-**No source file may pass 10,000 lines** (`crates/mush-contract-tests/long-files.toml`). The longer
-ones are listed there with a line count that may only fall.
-
 ## Tests
 
 `vitest` runs with `environment: "node"` and no setup file. A file that needs
