@@ -145,12 +145,12 @@ export function auditCharterContracts(
         });
       } else {
         const cmds = npcCommandsById.get(npcId) ?? [];
-        if (!cmds.includes("+sortie") && !cmds.includes("+crew")) {
+        if (!cmds.includes("+sortie")) {
           findings.push({
             code: "MISSING_CHARTER_COMMAND",
             severity: "warn",
             entryId,
-            message: `Crew character "${npcId}" lacks "+sortie" or "+crew" command ref.`,
+            message: `Crew character "${npcId}" lacks the "+sortie" command ref.`,
           });
         }
       }

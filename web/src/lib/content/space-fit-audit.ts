@@ -140,9 +140,10 @@ export function analyzeSpaceFit(
   let rotaryPds = 0;
   let torpedoTubes = 0;
   let spinalGuns = 0;
-  let totalPdcRounds = 0;
   let totalTorpRounds = 0;
-  let totalSpinalRounds = 0;
+  // Every mount fires from its own magazine, so the first one to run dry sets the time.
+  let pdcBurstEnduranceS: number | null = null;
+  let spinalEnduranceS: number | null = null;
 
   const seenIds = new Set<string>();
   const findings: SpaceFitFinding[] = [];
@@ -168,13 +169,18 @@ export function analyzeSpaceFit(
 
     findings.push(...slotLoaderFaults(m, id || ref, guns));
 
-    const family = spaceMountRow(ref, guns)?.family;
+    const row = spaceMountRow(ref, guns);
+    const family = row?.family;
+    const firesForS =
+      row && row.burstRounds > 0
+        ? Math.round((Math.floor(Math.max(0, mag) / row.burstRounds) * row.cycleMs) / 1000)
+        : 0;
     if (family === "laser") {
       if (mode === "defence") defenseLasers += 1;
       else offenseLasers += 1;
     } else if (family === "point_defence") {
       rotaryPds += 1;
-      totalPdcRounds += Math.max(0, mag);
+      pdcBurstEnduranceS = Math.min(pdcBurstEnduranceS ?? firesForS, firesForS);
       if (m.magazine === 0) {
         findings.push({
           severity: "warning",
@@ -200,7 +206,7 @@ export function analyzeSpaceFit(
       }
     } else if (family === "spinal") {
       spinalGuns += 1;
-      totalSpinalRounds += Math.max(0, mag);
+      spinalEnduranceS = Math.min(spinalEnduranceS ?? firesForS, firesForS);
       if (m.magazine === 0) {
         findings.push({
           severity: "warning",
@@ -275,9 +281,7 @@ export function analyzeSpaceFit(
     });
   }
 
-  const pdcBurstEnduranceS = Math.round((totalPdcRounds / 50) * 0.5);
   const torpedoSalvos = Math.floor(totalTorpRounds / 2);
-  const spinalEnduranceS = totalSpinalRounds * 6;
 
   const errCount = findings.filter((f) => f.severity === "error").length;
   const warnCount = findings.filter((f) => f.severity === "warning").length;
@@ -293,9 +297,9 @@ export function analyzeSpaceFit(
     decoys,
     screenCapacity,
     screenRating,
-    pdcBurstEnduranceS,
+    pdcBurstEnduranceS: pdcBurstEnduranceS ?? 0,
     torpedoSalvos,
-    spinalEnduranceS,
+    spinalEnduranceS: spinalEnduranceS ?? 0,
     transDampPct,
     attitudeDampPct,
     rollDampPct,

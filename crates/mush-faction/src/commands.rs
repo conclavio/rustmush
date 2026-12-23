@@ -1569,10 +1569,7 @@ fn cmd_faction_info(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .flat_map(|(region, recs)| {
             recs.iter()
                 .filter(|r| r.faction == f.id)
-                .filter(|r| {
-                    st.visibility_passes(actor, staff, r.faction, r.visibility)
-                        || st.is_officer(actor, r.faction)
-                })
+                .filter(|r| st.control_visible(actor, staff, r))
                 .map(|r| {
                     let region_name = st
                         .regions
@@ -1639,15 +1636,9 @@ fn cmd_territory(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             .get(&r.id)
             .map(|recs| {
                 recs.iter()
-                    .filter(|rec| {
-                        st.visibility_passes(actor, staff, rec.faction, rec.visibility)
-                            || st.is_officer(actor, rec.faction)
-                    })
+                    .filter(|rec| st.control_visible(actor, staff, rec))
                     .filter_map(|rec| {
                         let holder = st.factions.get(&rec.faction)?;
-                        if !st.faction_listed(actor, staff, holder) {
-                            return None;
-                        }
                         let contested: Vec<String> = rec
                             .contested_by
                             .iter()

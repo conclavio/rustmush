@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import CatalogStudio from "./CatalogStudio.svelte";
@@ -658,5 +660,21 @@ describe("CatalogStudio.svelte", () => {
       const last = (await type(goods, pick)).at(-1) as typeof goods;
       expect(last.goods.map((g) => g.label)).toEqual(want);
     }
+  });
+});
+
+describe("CatalogStudio ammunition form (B-460)", () => {
+  it("offers one penetration class control, which shows the ball class of a shipped round", () => {
+    const doc = JSON.parse(
+      readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content/ammunition/ball_762.json"), "utf8"),
+    ) as JsonValue;
+    const { getAllByLabelText } = render(CatalogStudio, {
+      documentJson: doc,
+      catalog: emptyCatalog(),
+      onChange: vi.fn(),
+    });
+    const controls = getAllByLabelText(/^Penetration Class/) as HTMLSelectElement[];
+    expect(controls).toHaveLength(1);
+    expect(controls[0]!.value).toBe("ball");
   });
 });

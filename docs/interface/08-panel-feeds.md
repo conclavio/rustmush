@@ -8,19 +8,20 @@ follow one set of rules, and this page is that set. The code that keeps it is
 **A sample of each feed** is in `web/src/lib/fixtures/port/`: `port_industry.json`,
 `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json`. Each is the
 engine's answer to a captain with real business: a work order, a passenger, a claimed block, a leased
-rig, accounts, a debt, a relay grant and an order in flight. A test holds the keys and the kinds of
-value in each file to the frame that the server sends today, so write a decoder against them. It is
-`port_feed_samples_match_the_live_frames` in `crates/tacsim/tests/domain_world/port_feed_samples.rs`,
-and `TACSIM_BLESS=1` rewrites the files.
+rig, accounts, a debt, a relay grant, an order in flight and one to obey. A test holds the keys and
+the kinds of value in each file to the frame that the server sends today, so write a decoder against
+them. It is `port_feed_samples_match_the_live_frames` in
+`crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
-What that captain has none of is in five more files, each with only the sections it is about:
+What that captain has none of is in six more files, each with only the sections it is about:
 
 | File | Shows |
 | --- | --- |
 | `port_industry_bay.json` | A ship in the bay with work under way and loose material aboard, and an order to collect |
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
-| `port_operations_field.json` | A rig at work under a plan, a block under a paper, and a field operation |
+| `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, and a field operation |
+| `port_operations_salvage.json` | A hull under tow in space, with a salvage claim filed on her |
 | `port_network_operator.json` | The relays to a reader who acts for the organization that operates them: `representation`, and the `endpoints` of each link |
 
 Some objects have a `kind`, and other keys for each one. These kinds are in no sample:
@@ -91,7 +92,7 @@ Every other parameter changes only the sections named here. The other sections s
 | | `include_lapsed_claims` | `claims` | Adds claims that have lapsed |
 | | `include_returned_leases` | `rigs` | Adds leases of returned rigs |
 | | `include_closed_jobs` | `jobs` | Adds closed tickets |
-| `port.network` | `include_terminal_envelopes` | `envelopes` | Adds finished orders and reports |
+| `port.network` | `include_terminal_envelopes` | `envelopes` | Adds finished orders and reports, and orders that a newer one replaced |
 | | `faction` | `factions` | Only this faction, by name or alias |
 | | `faction_id` | `factions` | Only this faction, by number. Staff only |
 | | `region_id` | `regions` | Only this region |
@@ -133,6 +134,58 @@ not refuse there. They edit or launch that other ship, so send none for this row
   `extract_from_ic` of the `location`.
 - **A captive** still sees the ships that are theirs, and none that they only had a station on.
 
+## Rigs and salvage
+
+These rules are for `port.operations`.
+
+- **`standing` of a rig** is `"lease"` or `"title"`. A rig held by title is the reader's own, or their
+  organization's when they act for it, and it is listed while it rides in or works from a ship that is
+  theirs to run. It has no lease, so `lease_id`, `status`, the term, the fee, the deposit and the rest
+  of what a lease has are null. A rig that somebody else leased into the reader's ship is not listed.
+- **`slot` of a rig** is the number that `+tv/<slot>` takes. A rig held by title keeps the slot that it
+  launched from while it is out, so one that is stowed after it can have a number past the bay's own
+  slots. In a workshop it has no slot, and it is not listed until it is in a ship again.
+- **`custody`** has a row for each salvaged hull that `+salvage` lists for the reader. `roles` says why,
+  with any of `"custodian"` (they hold her), `"title"` (they answer for the title she had),
+  `"landholder"` (she lay on their block) and `"evidence"` (they hold evidence of the recovery). It is
+  empty for somebody who was only told of the claim.
+- **Only the custodian reads** `carrier_id`, `recovered_by_id`, `recovered_ic` and `left_ic`. They are
+  null for the others, because `+salvage` does not print them.
+- **`in_space`** is true for a hull under tow that is not at a port yet. Its `site` is null then, and
+  once it is docked `site` is the key of that port, which need not be a place that can be mined.
+- **`claim_window_ends_utc`** is when the contest window of the claim ends, in real time, so count down
+  against `now_utc`. It is null while `claim_window_paused` is true, when nobody knows it. With a
+  `claim_status` of `"filed"`, no end and no pause, the window has closed. `claim_contest_count` is how
+  many have contested the claim.
+- **The end of the window alone passes no title.** A claim that no contest has defeated is settled after
+  it, but not while `in_space` is true: a port must have her first, and letting her go before that
+  withdraws the claim. It also waits while an organization's hull is leased or chartered, and while a
+  field is open at the site. The custodian has the title when the row is gone and she is listed as theirs.
+
+## Relays, orders and holds
+
+These rules are for `port.network`.
+
+- **`can_use`** of a link: whether it takes what the reader sends. A right to use the link is not
+  enough. It is false while the operator suspends the reader's service, and on every link while
+  `representation` is not `valid`. Whether the link works at all is its `state`.
+- **`service`** is how the operator serves the reader on that link: `"served"`, `"throttled"` (one class
+  lower) or `"suspended"`. `service_class` is the class of their new traffic, `"sovereign"`,
+  `"priority"`, `"standard"` or `"deferred"`, and null while the service is suspended. `service_text`
+  says why the service is less than full, a line for each cause, as `+relay/status` does.
+- **`representation`** is the organization that the reader chose to speak for with `+relay/represent`, or
+  null when they speak for themselves. When `valid` is false they have lost the right to. Everything they
+  send is then refused, with the line in `blocked_text`, until they choose again.
+- **`player_text`** of an order is what it says. The one who sent it and the one who got it both read it.
+- **`standing`** of an order: whether the reader is under it. An order stands from its arrival, also when
+  its `state` is `"acknowledged"`, until a newer one from the same sender replaces it or until 30 IC days
+  after `issued_ic`. At that limit it ends and its row is gone, also with `include_terminal_envelopes`. A
+  report never stands. `standing` is null for an order that the reader sent, because nothing tells them
+  what became of it.
+- **`contact`** of a report is the contact it hands over.
+- **A covert hold** of a region is in `control` for the officers of the faction that holds it, and for
+  staff. To everybody else the region looks as if there were no such hold.
+
 ## Null, absent and unreadable
 
 - **`null` means "not for you" or "does not apply".** The feed does not say which of the two.
@@ -150,8 +203,10 @@ Three places need a rule of their own:
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
   be booked by somebody else.
   In `active_fields`, `claims`, `salvage` and `passengers` nobody can tell whose the missing row is,
-  so every player gets the flag, and it does not mean that the row is theirs. With `passengers` no
-  row is sent then, because one booking that cannot be read makes the whole book unreadable.
+  so every player gets the flag, and it does not mean that the row is theirs. While the server
+  holds its records of space for repair, `custody` alone is marked, because the hulls under tow are
+  missing. With `passengers` no row is sent then, because one booking that cannot be read makes the
+  whole book unreadable.
 - **A row of `claims` can carry it for one block.** The row then names the block and its site, and the
   rest is null. It is sent also when the client asked for the player's own claims only, because it may
   be one of them. Do not show the block as open ground.
@@ -255,6 +310,8 @@ A field whose name is `id` or ends in `_id` holds an id, or null. The name befor
   or region) is a JSON number: `901`.
 - **A code from the game's content** (a good, recipe, site, relay link or ship design) is a word:
   `"water_ice"`. Its field is named for the thing, `good` or `site`, and never ends in `_id`.
+- **A sensor contact** is a word too, 32 letters and digits long. `+contacts` shows the first 12, and
+  `+contact` takes them.
 - **Where a field can hold different kinds of holder**, it is an object, and `kind` says which:
   `{ "kind": "organization", "id": 7, "name": "Dock Union" }`. The other kinds are `"object"`, whose
   id is a string as above, and `"system"`, whose id is null. A side of a stance is `"faction"` or
@@ -306,7 +363,11 @@ A deadline that can be on any clock is an object, `{ "clock": "ic", "at": 1200 }
 
 - **Money ends in `_minor`**, a whole number of the smallest unit. The field beside it that ends in
   `_text` is the same amount ready to show. Compute with the first and print the second.
-- **A field that ends in `_text` is for people.** Do not read values out of it.
+- **A field that ends in `_text` is for people.** Do not read values out of it, and do not make a button
+  from it: `service_text` can hold what an operator typed.
+- **`player_text` is another person's words**, as the `player_text` tag marks them in a line of the game.
+  They can copy any line that the game prints. Show them as plain text and read nothing from them: no
+  command, no price, no state and no offer, so never make a button from them.
 - **A long text is a preview** of 512 bytes at most, cut between two characters, and the field
   beside it says whether it was cut: `charter` and `charter_truncated`.
 
@@ -347,14 +408,14 @@ cap is cut only when the frame is too large.
 | `steps` of a sailing plan | none | Still to do before finished, then queue order. `position` is the place in the queue, from 1 |
 | `recent_log` of a sailing plan or a rig | 8 | Newest line first |
 | `passengers` | 32 | Live before finished, newest |
-| `port.operations` `rigs` | 16 | Running, forfeit, returned; then bay slot; then newest |
+| `port.operations` `rigs` | 16 | Running or owned, forfeit, returned; then bay slot; then newest |
 | `claims` | 64 | Standing or under paper before run out, own, then by site and block |
 | `known_salvage`, `promoted_sites`, `active_fields` | none | By site |
-| `custody` | 32 | Last recovered first |
+| `custody` | 32 | Held by the reader, last recovered first; then the rest by number |
 | `jobs` | 32 | Open before closed, last touched first |
 | `port.network` `pairs` | none | By code |
 | `private_grants`, `my_memberships` | none | No order to rely on |
-| `envelopes` | 32 | Live before finished, newest |
+| `envelopes` | 32 | Orders the reader is under, then live before finished, newest |
 | `factions` | 64 | Own, then by name |
 | `regions` | 64 | Held by an own faction, then by name |
 | `stances` | 128 | Own, then no order to rely on |

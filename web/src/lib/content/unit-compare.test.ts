@@ -13,6 +13,24 @@ import { extractUnitShipModel } from "./unit-ship-editor";
 import type { UnitCatalogEntry } from "./store";
 
 describe("unit-compare workbench model", () => {
+  it("does not call a unit that runs dry first unable to engage (B-391)", () => {
+    const heavy = buildBenchmarkOpponentModel("heavy_mk1");
+    const missile = {
+      ...heavy,
+      components: heavy.components.map((c) =>
+        c.roleKind === "weapon" ? { ...c, refId: "tacsim.weapon.missile_lr" } : c,
+      ),
+    };
+    // A target too deep for the racks to finish, which still kills the shooter.
+    const deep = { ...heavy, sections: [{ ...heavy.sections[0]!, internals: 5000 }, ...heavy.sections.slice(1)] };
+    const report = analyzeUnitMatchupParity(missile, deep, { rangeM: 1000, facet: "front" });
+    expect(report.leftTtkS).toBeNull();
+    expect(report.rightTtkS).not.toBeNull();
+    const codes = report.findings.map((f) => f.code);
+    expect(codes).toContain("AMMO_DRY_BEFORE_KILL");
+    expect(codes).not.toContain("UNARMED_OR_OUTRANGED");
+  });
+
   it("computes head-to-head duel verdict, signed metric deltas, and Markdown table", () => {
     const heavy = buildBenchmarkOpponentModel("heavy_mk1");
     const scout = buildBenchmarkOpponentModel("scout_mk1");

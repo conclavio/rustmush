@@ -3222,6 +3222,11 @@ namespace TacSim.UI
                     ? _boundTradeState.ShipHullId
                     : _activeHullRef,
                 () => _boundTradeState);
+            EconomyPanels.FillInputLine = line =>
+            {
+                _tradePanel.SetActive(false);
+                FillChatInput(line);
+            };
             EconomyPanels.BuildSubPanels(_tradePanel.transform);
             EconomyPanels.OnIndustryQuestTurnInDispatched += () =>
             {
@@ -4267,7 +4272,13 @@ namespace TacSim.UI
         private void HandleChatOfferClicked(int slotIdx)
         {
             if (slotIdx < 0 || slotIdx >= _activeChatOffers.Count || _chatInput == null) return;
-            string command = _activeChatOffers[slotIdx].Command;
+            FillChatInput(_activeChatOffers[slotIdx].Command);
+        }
+
+        /// <summary>Puts a command in the input line and sends nothing (Q-53-6). What was typed there goes to the history.</summary>
+        private void FillChatInput(string command)
+        {
+            if (_chatInput == null) return;
             string typed = _chatInput.text.Trim();
             if (!string.Equals(typed, command, StringComparison.Ordinal))
                 RecordCommandHistory(typed);
@@ -11432,6 +11443,17 @@ namespace TacSim.UI
             LayoutRebuilder.ForceRebuildLayoutImmediate(_modalBodyText.rectTransform);
             if (_modalScrollRect != null)
                 _modalScrollRect.verticalNormalizedPosition = 0f;
+        }
+
+        /// <summary>
+        /// The mind terminal saves by RPC, so no line of the server says it. The mind desk of the Industry tab gets
+        /// the words that `@mind/save` prints, and gives up the revision that it read before (53a B-093).
+        /// </summary>
+        public void ObserveMindSaved(long revision, string digest)
+        {
+            var lines = _tabEchoLines[TradeTerminalTab.Industry];
+            lines.Add($"Saved revision {revision} ({digest})");
+            EconomyPanels?.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
         }
 
         /// <summary>

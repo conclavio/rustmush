@@ -1874,44 +1874,99 @@ fn adrift_in_space_custody(w: &World, hull: ObjId) -> bool {
         )
 }
 
-/// **Every custody record on every lane site's record** (plus any space derelict custody in
-/// [`crate::space::tick::SpaceBubbleBook::space_custody`], `SF.R19`), with its site.
-fn custody_rows(ctx: &Ctx<'_>) -> Vec<(CanonicalId, SalvageCustody)> {
-    let mut rows = Vec::new();
-    if let Some(handles) = ctx.w.module_state::<crate::port::families::PortHandles>() {
-        for site in crate::surface::chart::lane_sites(ctx.w) {
-            let key = SiteKey(site.entry.clone());
-            if let Ok(Some(record)) = ctx.action_state(&handles.families.sites, &key) {
-                for row in &record.custody {
-                    rows.push((site.entry.clone(), row.clone()));
-                }
-            }
+/// **Every custody record**: those on every lane site's record, which `record_of` reads, with
+/// their site, and those of the hulls taken under tow in space
+/// ([`crate::space::tick::SpaceBubbleBook::space_custody`], `SF.R19`), with the port where the
+/// hull is docked, else the one where the carrier is, or none while both are in space. The hull is
+/// asked first: the row outlives the delivery, and the carrier may be docked elsewhere by then.
+pub(crate) fn custody_records<'a>(
+    w: &'a World,
+    record_of: impl Fn(&SiteKey) -> Option<&'a SiteRecord>,
+) -> Vec<(Option<CanonicalId>, &'a SalvageCustody)> {
+    use crate::port::ship::{Berth, berth_of};
+    let mut rows: Vec<(Option<CanonicalId>, &SalvageCustody)> = Vec::new();
+    for site in crate::surface::chart::lane_sites(w) {
+        let record = record_of(&SiteKey(site.entry.clone()));
+        for row in record.into_iter().flat_map(|record| &record.custody) {
+            rows.push((Some(site.entry.clone()), row));
         }
     }
-    if let Some(book) = ctx.w.module_state::<crate::space::tick::SpaceBubbleBook>() {
-        let fallback_site = CanonicalId::new("freeport").ok().or_else(|| {
-            crate::port::voyage::lane_ports(ctx.w)
-                .into_iter()
-                .next()
-                .and_then(|(_, map)| map.map(|m| m.entry.clone()))
-        });
-        for row in book.space_custody.rows() {
-            if rows.iter().any(|(_, r)| r.hull == row.hull) {
-                continue;
-            }
-            let site = match crate::port::ship::berth_of(ctx.w, row.carrier) {
-                crate::port::ship::Berth::Docked { map, .. } => Some(map.entry.clone()),
-                _ => match crate::port::ship::berth_of(ctx.w, row.hull) {
-                    crate::port::ship::Berth::Docked { map, .. } => Some(map.entry.clone()),
-                    _ => fallback_site.clone(),
-                },
-            };
-            if let Some(site_id) = site {
-                rows.push((site_id, row.clone()));
-            }
+    let docked_at = |unit: ObjId| match berth_of(w, unit) {
+        Berth::Docked { map, .. } => Some(map.entry.clone()),
+        _ => None,
+    };
+    let book = w.module_state::<crate::space::tick::SpaceBubbleBook>();
+    for row in book.into_iter().flat_map(|book| book.space_custody.rows()) {
+        if !rows.iter().any(|(_, r)| r.hull == row.hull) {
+            let port = docked_at(row.hull).or_else(|| docked_at(row.carrier));
+            rows.push((port, row));
         }
     }
     rows
+}
+
+/// [`custody_records`] as the commands name them: a hull still in space goes under the Freeport.
+fn custody_rows(ctx: &Ctx<'_>) -> Vec<(CanonicalId, SalvageCustody)> {
+    let handles = ctx.w.module_state::<crate::port::families::PortHandles>();
+    let rows = custody_records(ctx.w, |key| {
+        ctx.action_state(&handles?.families.sites, key)
+            .ok()
+            .flatten()
+    });
+    let in_space = CanonicalId::new("freeport").ok().or_else(|| {
+        crate::port::voyage::lane_ports(ctx.w)
+            .into_iter()
+            .next()
+            .and_then(|(_, map)| map.map(|m| m.entry.clone()))
+    });
+    rows.into_iter()
+        .filter_map(|(site, row)| Some((site.or_else(|| in_space.clone())?, row.clone())))
+        .collect()
+}
+
+/// **A part somebody has in a salvage claim.**
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClaimRole {
+    /// They hold the hull.
+    Custodian,
+    /// They answer for the title it had.
+    Title,
+    /// They hold the block it lay on.
+    Landholder,
+    /// They hold evidence of how it was recovered.
+    Evidence,
+}
+
+impl ClaimRole {
+    /// The part as `+salvage` prints it.
+    fn words(self) -> &'static str {
+        match self {
+            Self::Custodian => "custodian",
+            Self::Title => "answers for the title",
+            Self::Landholder => "landholder",
+            Self::Evidence => "you hold evidence",
+        }
+    }
+}
+
+/// **The parts `who` has in the claim on `row`'s hull**: `None` for a stranger to it, who does not
+/// learn that it exists, and no parts for somebody who was only told of it.
+pub(crate) fn claim_roles(row: &SalvageCustody, who: ObjId) -> Option<Vec<ClaimRole>> {
+    let pin = row.pin.as_ref();
+    let parts = [
+        (ClaimRole::Custodian, row.holder == who),
+        (ClaimRole::Title, pin.is_some_and(|p| p.answers_for(who))),
+        (
+            ClaimRole::Landholder,
+            pin.and_then(TenurePin::landholder) == Some(who),
+        ),
+        (ClaimRole::Evidence, evidence_of(row, who).is_some()),
+    ];
+    let roles: Vec<ClaimRole> = parts
+        .into_iter()
+        .filter_map(|(role, theirs)| theirs.then_some(role))
+        .collect();
+    (!roles.is_empty() || row.told.contains(&who)).then_some(roles)
 }
 
 /// The hull a `+salvage` argument names among the custody rows: `#n`, or a hull's name.
@@ -1948,7 +2003,7 @@ fn window(w: &World, id: u64) -> Option<(i64, bool)> {
 /// earlier than the deadline the claim was filed with — an outage extends the end; nothing
 /// shortens it below the filing's — and whether it is paused. `None` for an unfiled row, or a
 /// contract the economy no longer knows.
-fn effective_window(w: &World, row: &SalvageCustody) -> Option<(i64, bool)> {
+pub(crate) fn effective_window(w: &World, row: &SalvageCustody) -> Option<(i64, bool)> {
     let ClaimSeam::Filed { contract } = row.claim else {
         return None;
     };
@@ -2622,23 +2677,10 @@ fn list_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let me = ctx.actor;
     let mut lines: Vec<String> = Vec::new();
     for (site, row) in custody_rows(ctx) {
-        let pin = row.pin.as_ref();
-        let mut roles: Vec<&str> = Vec::new();
-        if row.holder == me {
-            roles.push("custodian");
-        }
-        if pin.is_some_and(|p| p.answers_for(me)) {
-            roles.push("answers for the title");
-        }
-        if pin.and_then(TenurePin::landholder) == Some(me) {
-            roles.push("landholder");
-        }
-        if evidence_of(&row, me).is_some() {
-            roles.push("you hold evidence");
-        }
-        if roles.is_empty() && !row.told.contains(&me) {
+        let Some(roles) = claim_roles(&row, me) else {
             continue;
-        }
+        };
+        let roles: Vec<&str> = roles.into_iter().map(ClaimRole::words).collect();
         let claim = match (&row.claim, row.file.as_deref()) {
             (ClaimSeam::Owed, _) => "a claim owed".to_owned(),
             (ClaimSeam::Filed { contract }, file) => {

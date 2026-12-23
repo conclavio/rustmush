@@ -1962,28 +1962,16 @@
       {
         "id": "exchange_standard",
         "burstBytesCap": 1024,
-        "windowCapacityUnits": 480,
-        "utilizationPct": 166.7,
-        "backlogUnits": 320,
-        "congested": true,
         "dailyRetailRevenueCr": 1600
       },
       {
         "id": "priority_express",
         "burstBytesCap": 3072,
-        "windowCapacityUnits": 17280,
-        "utilizationPct": 4.6,
-        "backlogUnits": 0,
-        "congested": false,
         "dailyRetailRevenueCr": 2500
       },
       {
         "id": "high_traffic_clearing",
         "burstBytesCap": 8192,
-        "windowCapacityUnits": 122880,
-        "utilizationPct": 0.7,
-        "backlogUnits": 0,
-        "congested": false,
         "dailyRetailRevenueCr": 3600
       }
     ]
@@ -2228,22 +2216,22 @@
         "id": "stock_direct_fire",
         "pMin": 10,
         "pMax": 950,
-        "tank1KmHitPct": 39.2,
-        "tank2KmHitPct": 6.7
+        "tank1KmHitPct": 30,
+        "tank2KmHitPct": 5
       },
       {
         "id": "precision_optics",
         "pMin": 15,
         "pMax": 970,
-        "tank1KmHitPct": 52.3,
-        "tank2KmHitPct": 10.3
+        "tank1KmHitPct": 39.3,
+        "tank2KmHitPct": 7.8
       },
       {
         "id": "suppression_heavy",
         "pMin": 5,
         "pMax": 900,
-        "tank1KmHitPct": 28,
-        "tank2KmHitPct": 4
+        "tank1KmHitPct": 21.3,
+        "tank2KmHitPct": 3.1
       }
     ]
   },
@@ -2442,37 +2430,37 @@
       }
     ],
     "sweepBeforeFrontal": {
-      "engagedRangeCount": 5,
+      "engagedRangeCount": 3,
       "favorableRangeCount": 0,
       "bestTtkRangeM": 250,
       "bestTtkS": 66,
       "optimalStandOffRangeM": 250,
-      "maxEffectiveRangeM": 2000,
+      "maxEffectiveRangeM": 1000,
       "envelopeVerdict": "outmatched",
       "row250MarginS": -1.1,
       "row1000TtkS": 227.3
     },
     "sweepAfterFrontal": {
-      "engagedRangeCount": 5,
+      "engagedRangeCount": 3,
       "favorableRangeCount": 2,
       "bestTtkRangeM": 250,
       "bestTtkS": 66,
       "optimalStandOffRangeM": 250,
-      "maxEffectiveRangeM": 2000,
+      "maxEffectiveRangeM": 1000,
       "envelopeVerdict": "close_brawler",
       "row250MarginS": 18.3,
       "row500MarginS": 18.1
     },
     "sweepHeavyTwinAc": {
-      "engagedRangeCount": 5,
-      "favorableRangeCount": 4,
+      "engagedRangeCount": 3,
+      "favorableRangeCount": 3,
       "bestTtkRangeM": 250,
       "bestTtkS": 72.5,
-      "optimalStandOffRangeM": 2000,
-      "maxEffectiveRangeM": 2000,
-      "envelopeVerdict": "long_range_specialist",
+      "optimalStandOffRangeM": 1000,
+      "maxEffectiveRangeM": 1000,
+      "envelopeVerdict": "mid_range_line",
       "row1000MarginS": 74.3,
-      "row1500MarginS": -513.9
+      "row1500MarginS": null
     }
   },
   "stationEvacuationAndBottlenecks": {
@@ -5261,9 +5249,8 @@
     "relayBefore": {
       "suiteKind": "relay_service",
       "itemCount": 2,
-      "baselineCongested": true,
       "totalErrors": 7,
-      "totalWarnings": 4,
+      "totalWarnings": 3,
       "autoFixableCount": 7,
       "readinessScore": 0,
       "grade": "F",
@@ -5274,12 +5261,10 @@
       "totalActions": 7,
       "itemCountAfter": 2,
       "burstUnitsAfter": 8,
-      "baselineUtilizationPctAfter": 1250,
-      "baselineCongestedAfter": true,
       "totalErrorsAfter": 3,
-      "totalWarningsAfter": 3,
+      "totalWarningsAfter": 2,
       "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 37,
+      "readinessScoreAfter": 43,
       "gradeAfter": "F",
       "readyForReleaseAfter": false,
       "secondRunChanged": false
@@ -10863,7 +10848,7 @@
         "help"
       ],
       "command_refs": [
-        "+crew",
+        "+sortie",
         "+passage",
         "+ship",
         "+quest",
@@ -12281,7 +12266,7 @@
         "help"
       ],
       "command_refs": [
-        "+crew",
+        "+sortie",
         "+passage",
         "+ship",
         "+quest",
@@ -12767,7 +12752,7 @@
         "help"
       ],
       "command_refs": [
-        "+crew",
+        "+sortie",
         "+passage",
         "+ship",
         "+quest",
@@ -12956,7 +12941,7 @@
         "help"
       ],
       "command_refs": [
-        "+crew",
+        "+sortie",
         "+passage",
         "+ship",
         "+quest",
@@ -13579,7 +13564,7 @@
         "help"
       ],
       "command_refs": [
-        "+crew",
+        "+sortie",
         "+passage",
         "+ship",
         "+quest",
@@ -13704,7 +13689,7 @@
         "help"
       ],
       "command_refs": [
-        "+crew",
+        "+sortie",
         "+passage",
         "+ship",
         "+quest",
@@ -14878,7 +14863,7 @@
             "hire"
           ],
           "command_refs": [
-            "+crew"
+            "+sortie"
           ],
           "tags": [],
           "quest_count": 0,

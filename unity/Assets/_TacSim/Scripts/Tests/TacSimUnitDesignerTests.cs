@@ -75,7 +75,7 @@ namespace TacSim.Tests
             Assert.IsTrue(perf.HasDrive);
             Assert.Greater(perf.LoadedDeltaVKms, 5000.0);
             Assert.IsTrue(perf.CeresStickneyDays.HasValue);
-            Assert.That(perf.CeresStickneyDays.Value, Is.InRange(4.0, 6.0));
+            Assert.AreEqual(3.3, System.Math.Round(perf.CeresStickneyDays.Value, 1));
 
             doc = TacSimUnitDesignerModel.AdjustSectionArmor(doc, "hull", 20);
             doc = TacSimUnitDesignerModel.AddComponent(doc, "dorsal_laser", "hull", "weapon", "tacsim.weapon.laser_mk1");

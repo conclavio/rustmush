@@ -521,7 +521,8 @@ export function analyzeUnitMatchupParity(
       autoFixable: false,
       message: `Neither ${left.label} nor ${right.label} can score a kill at ${rangeM} m (${facet}).`,
     });
-  } else if (leftTtkS === null && rightTtkS !== null) {
+    // A unit that runs dry first is in range and armed: AMMO_DRY_BEFORE_KILL says so.
+  } else if (leftTtkS === null && rightTtkS !== null && !primary.leftDuel.runsDryBeforeKill) {
     findings.push({
       code: "UNARMED_OR_OUTRANGED",
       severity: "error",

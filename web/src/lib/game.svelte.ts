@@ -381,7 +381,8 @@ export class GameApp {
   requests = new RequestStore();
   notifications = new NotificationStore();
   minds = new MindsStore((request, progress) => this.#mindRpc!.request(request, progress),
-    (run, page) => this.#req({ kind: "mind.bulk" }, { t: "mind_bulk", d: { run, page } }));
+    (run, page) => this.#req({ kind: "mind.bulk" }, { t: "mind_bulk", d: { run, page } }),
+    (answer) => this.tacsim.mindSaved(answer));
   mindTrace = $state<MindTrace | null>(null);
   mindReadoutOpen = $state(false);
   #mindRpc: MindRpcClient | null = null;
@@ -399,7 +400,9 @@ export class GameApp {
               ? "port.trade"
               : feed === AVATAR_FEED
                 ? "tacsim.avatar"
-                : "tacsim.content",
+                : feed === SKY_CHART_FEED
+                  ? "chart"
+                  : "tacsim.content",
         },
         {
           t: "panel_subscribe",
@@ -1369,6 +1372,7 @@ export class GameApp {
       // The sky chart (doc 19 cut A.3b): every frame is a whole keyframe.
       if (d.kind === "keyframe") {
         this.chart.applyKeyframe(d.data);
+        if (this.chart.frame) this.tacsim.observeSkyChart(this.chart.frame);
       }
     } else if (d.feed === SPACE_HOLOTANK_FEED) {
       if (d.kind === "keyframe") {

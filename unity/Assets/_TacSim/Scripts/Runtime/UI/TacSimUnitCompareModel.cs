@@ -499,7 +499,8 @@ namespace TacSim.UI
                     Message = $"Neither {left.Label} nor {right.Label} can score a kill at {rangeM} m ({facet}).",
                 });
             }
-            else if (!leftTtkS.HasValue && rightTtkS.HasValue)
+            // A unit that runs dry first is in range and armed: AMMO_DRY_BEFORE_KILL says so.
+            else if (!leftTtkS.HasValue && rightTtkS.HasValue && !primary.LeftDuel.RunsDryBeforeKill)
             {
                 report.Findings.Add(new StudioUnitMatchupFinding
                 {

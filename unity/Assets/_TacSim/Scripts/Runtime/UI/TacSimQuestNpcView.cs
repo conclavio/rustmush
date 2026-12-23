@@ -62,7 +62,6 @@ namespace TacSim.UI
         public TacSimQuestIntegrityModel.StudioCatalogQuestCoverageReport LastCatalogQuestCoverage { get; private set; }
         public StudioQuestGiverWorkloadReport LastGiverWorkloadReport { get; private set; }
         public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
-        public long CastDailyTokenCap { get; private set; } = TacSimCastPackAuditModel.DefaultDailyTokenCap;
         public TacSimCastPackAuditModel.StudioCastTokenAndLoreBudgetReport LastCastBudgetReport { get; private set; }
         public TacSimCastPackAuditModel.StudioCastReleaseGateReport LastCastReleaseGate { get; private set; }
         public TacSimCastPackAuditModel.StudioCatalogCastCoverageReport LastCatalogCastCoverage { get; private set; }
@@ -210,12 +209,6 @@ namespace TacSim.UI
                     $"Synced {addedCommands} command ref(s) across {updatedNpcs} cast member(s).");
             }
             return addedCommands;
-        }
-
-        public void SetCastDailyTokenCap(long cap)
-        {
-            CastDailyTokenCap = Math.Max(1000L, cap);
-            if (_doc != null && _mode == ContentStudioTab.Npcs) RenderNpcNetwork();
         }
 
         public StudioCastPackDialogueQaReport RunCastPackDialogueQa()
@@ -597,7 +590,7 @@ namespace TacSim.UI
         {
             var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
             var net = TacSimQuestNpcGraphModel.BuildNpcNetworkSummary(npcs, _catalog);
-            LastCastReleaseGate = TacSimCastPackAuditModel.AnalyzeReleaseGate(_doc, _catalog, CastDailyTokenCap);
+            LastCastReleaseGate = TacSimCastPackAuditModel.AnalyzeReleaseGate(_doc, _catalog);
             LastCastPackAudit = LastCastReleaseGate.Audit;
             LastCastBudgetReport = LastCastReleaseGate.Budget;
             LastCatalogCastCoverage = TacSimCastPackAuditModel.AuditCatalogCastCoverage(_catalog);
@@ -607,7 +600,7 @@ namespace TacSim.UI
             _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs · Advice score {LastCastReleaseGate.ReadinessScore}% · Health {LastCastPackAudit.PackScore}% · Ops {LastCastBudgetReport.OpsReadinessScore}%)";
             var tel = new StringBuilder();
             tel.AppendLine($"Rooms: {net.Clusters.Count}  |  Code-bound: {net.CodeBoundCount}  |  Shared Lore Tags: {net.LoreTagCounts.Count} ({net.TotalLoreLinks} links)");
-            tel.AppendLine($"Token Budget: {LastCastBudgetReport.TotalDailyTokens}/{LastCastBudgetReport.DailyTokenCap} tok/day ({LastCastBudgetReport.BudgetUtilizationPct.ToString("0.#", CultureInfo.InvariantCulture)}%)  |  Fallbacks: {LastCastBudgetReport.FallbackCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%  |  Lore Coverage: {LastCastBudgetReport.LoreCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%");
+            tel.AppendLine($"Tokens named: {LastCastBudgetReport.TotalDailyTokens}/day, {LastCastBudgetReport.ServerDefaultNpcCount} NPC(s) on the server's default  |  Fallbacks: {LastCastBudgetReport.FallbackCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%  |  Lore Coverage: {LastCastBudgetReport.LoreCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%");
             LastCastDialogueQa = TacSimNpcDialogueSimModel.RunCastPackDialogueQa(_doc);
             if (active != null)
             {

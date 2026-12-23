@@ -111,7 +111,8 @@ export function auditCastPack(
     roleCounts[npc.role] += 1;
     if (npc.enabled) {
       enabledCount += 1;
-      totalDailyTokens += npc.dailyTokens ?? (npc.tier === "major" ? 1600 : npc.tier === "extra" ? 400 : 800);
+      // Only what the pack names: the rest take the server's default for each NPC.
+      totalDailyTokens += npc.dailyTokens ?? 0;
     }
 
     // Room placement validation against loaded station catalog
@@ -325,8 +326,6 @@ export function syncAllPackCommands(
   };
 }
 
-export const DEFAULT_CAST_DAILY_TOKEN_CAP = 12_000;
-
 export type CastOpsReadinessGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface CastTokenConsumerRow {
@@ -337,14 +336,12 @@ export interface CastTokenConsumerRow {
 }
 
 export interface CastTokenAndLoreBudgetReport {
-  dailyTokenCap: number;
   majorTokens: number;
   minorTokens: number;
   extraTokens: number;
   totalDailyTokens: number;
-  budgetUtilizationPct: number;
-  overBudgetTokens: number;
-  isOverBudget: boolean;
+  /** Enabled NPCs that name no `daily_tokens`: each takes the server's `per_npc_default`. */
+  serverDefaultNpcCount: number;
   missingFallbackNpcIds: string[];
   fallbackCoveragePct: number;
   orphanPoolTags: string[];
@@ -371,25 +368,16 @@ function compareOrdinalCast(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function defaultTokensForTier(tier: "major" | "minor" | "extra"): number {
-  return tier === "major" ? 1600 : tier === "extra" ? 400 : 800;
-}
-
 /**
- * Audit a cast pack's daily LLM token budget, offline fallback coverage,
+ * Audit the daily LLM tokens that a cast pack names, offline fallback coverage,
  * lore-pool subscriber hygiene, and command-ref compliance.
  */
 export function analyzeCastTokenAndLoreBudget(
   npcs: NpcEditorModel[],
   lorePools: LorePoolEditorModel[],
   catalog: CatalogData | null,
-  dailyTokenCap = DEFAULT_CAST_DAILY_TOKEN_CAP,
 ): CastTokenAndLoreBudgetReport {
   const audit = auditCastPack(npcs, lorePools, catalog);
-  const tokenCap = Math.max(
-    1000,
-    Number.isFinite(dailyTokenCap) ? roundAwayFromZeroCast(dailyTokenCap) : DEFAULT_CAST_DAILY_TOKEN_CAP,
-  );
 
   const knownLoreTags = new Set<string>();
   for (const pool of lorePools) {
@@ -406,14 +394,16 @@ export function analyzeCastTokenAndLoreBudget(
   let majorTokens = 0;
   let minorTokens = 0;
   let extraTokens = 0;
+  let serverDefaultNpcCount = 0;
   const missingFallbackNpcIds: string[] = [];
   const overCapCommandNpcIds: string[] = [];
   const consumers: CastTokenConsumerRow[] = [];
   let danglingTagCount = 0;
 
   for (const npc of npcs) {
-    if (npc.enabled) {
-      const tok = npc.dailyTokens ?? defaultTokensForTier(npc.tier);
+    if (npc.enabled && npc.dailyTokens === null) serverDefaultNpcCount += 1;
+    if (npc.enabled && npc.dailyTokens !== null) {
+      const tok = npc.dailyTokens;
       if (npc.tier === "major") majorTokens += tok;
       else if (npc.tier === "extra") extraTokens += tok;
       else minorTokens += tok;
@@ -454,9 +444,6 @@ export function analyzeCastTokenAndLoreBudget(
   ].sort(compareOrdinalCast);
 
   const totalDailyTokens = majorTokens + minorTokens + extraTokens;
-  const budgetUtilizationPct = round1Cast((totalDailyTokens / tokenCap) * 100);
-  const overBudgetTokens = Math.max(0, totalDailyTokens - tokenCap);
-  const isOverBudget = overBudgetTokens > 0;
   const fallbackCoveragePct =
     npcs.length > 0 ? round1Cast(((npcs.length - missingFallbackNpcIds.length) / npcs.length) * 100) : 100;
   const loreCoveragePct =
@@ -465,9 +452,6 @@ export function analyzeCastTokenAndLoreBudget(
       : 100;
 
   let penalty = 0;
-  if (isOverBudget) {
-    penalty += Math.min(30, Math.max(10, roundAwayFromZeroCast((overBudgetTokens / tokenCap) * 40)));
-  }
   penalty += Math.min(20, missingFallbackNpcIds.length * 6);
   penalty += Math.min(20, orphanPoolTags.length * 8);
   penalty += Math.min(15, danglingTagCount * 5);
@@ -486,14 +470,11 @@ export function analyzeCastTokenAndLoreBudget(
             : "F";
 
   return {
-    dailyTokenCap: tokenCap,
     majorTokens,
     minorTokens,
     extraTokens,
     totalDailyTokens,
-    budgetUtilizationPct,
-    overBudgetTokens,
-    isOverBudget,
+    serverDefaultNpcCount,
     missingFallbackNpcIds,
     fallbackCoveragePct,
     orphanPoolTags,
@@ -516,8 +497,7 @@ export function analyzeCastTokenAndLoreBudget(
 export type CastReleaseGatePillarId =
   | "placement_schema"
   | "profile_dialogue"
-  | "lore_interfaces"
-  | "token_ops";
+  | "lore_interfaces";
 
 export interface CastReleaseGatePillar {
   id: CastReleaseGatePillarId;
@@ -563,8 +543,6 @@ function pillarRankCast(id: CastReleaseGatePillarId): number {
       return 1;
     case "lore_interfaces":
       return 2;
-    case "token_ops":
-      return 3;
   }
 }
 
@@ -586,18 +564,16 @@ function buildSortedCastModels(doc: JsonValue | null): {
 }
 
 /**
- * Evaluate a Cast & NPC pack against all 4 unified release-gate pillars:
- * Placement & Schema (30%), Profile & Dialogue (25%), Lore & Interfaces (25%),
- * and LLM Token Budget Ops (20%).
+ * Evaluate a Cast & NPC pack against the 3 release-gate pillars:
+ * Placement & Schema, Profile & Dialogue and Lore & Interfaces, weighted 30, 25 and 25.
  */
 export function analyzeCastPackReleaseGate(
   doc: JsonValue | null,
   catalog: CatalogData | null = null,
-  dailyTokenCap = DEFAULT_CAST_DAILY_TOKEN_CAP,
 ): CastReleaseGateReport {
   const { npcs, lorePools } = buildSortedCastModels(doc);
   const audit = auditCastPack(npcs, lorePools, catalog);
-  const budget = analyzeCastTokenAndLoreBudget(npcs, lorePools, catalog, dailyTokenCap);
+  const budget = analyzeCastTokenAndLoreBudget(npcs, lorePools, catalog);
 
   const findings: CastReleaseGateFinding[] = [];
 
@@ -765,17 +741,6 @@ export function analyzeCastPackReleaseGate(
     }
   }
 
-  // Pillar 4: LLM Token Budget Ops
-  if (budget.isOverBudget) {
-    findings.push({
-      severity: "warning",
-      code: "OVER_DAILY_TOKEN_BUDGET",
-      pillar: "token_ops",
-      entryId: "pack",
-      message: `Daily token budget (${budget.totalDailyTokens}/${budget.dailyTokenCap}) exceeds cap by ${budget.overBudgetTokens} tokens.`,
-    });
-  }
-
   findings.sort(
     (a, b) =>
       (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) ||
@@ -799,21 +764,10 @@ export function analyzeCastPackReleaseGate(
   const c1 = countFor("placement_schema");
   const c2 = countFor("profile_dialogue");
   const c3 = countFor("lore_interfaces");
-  const c4 = countFor("token_ops");
 
   const p1Score = Math.max(0, 100 - c1.e * 25 - c1.w * 10);
   const p2Score = Math.max(0, 100 - c2.e * 20 - c2.w * 8);
   const p3Score = Math.max(0, 100 - c3.e * 25 - c3.w * 7);
-  const p4Score = budget.isOverBudget
-    ? Math.max(
-        0,
-        100 -
-          Math.min(
-            60,
-            Math.max(15, roundAwayFromZeroCast((budget.overBudgetTokens / budget.dailyTokenCap) * 80)),
-          ),
-      )
-    : 100;
 
   const pillars: CastReleaseGatePillar[] = [
     {
@@ -852,22 +806,13 @@ export function analyzeCastPackReleaseGate(
           ? `Lore ${budget.loreCoveragePct}% · commands synced`
           : `${c3.e} command err · ${c3.w} lore/cmd warn`,
     },
-    {
-      id: "token_ops",
-      label: "LLM Token Ops",
-      weight: 20,
-      score: p4Score,
-      errorCount: c4.e,
-      warningCount: c4.w,
-      summary: `${budget.totalDailyTokens}/${budget.dailyTokenCap} tok/day (${budget.budgetUtilizationPct}%)`,
-    },
   ];
 
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warningCount = findings.filter((f) => f.severity === "warning").length;
 
   const rawWeighted = roundAwayFromZeroCast(
-    (p1Score * 30 + p2Score * 25 + p3Score * 25 + p4Score * 20) / 100,
+    (p1Score * 30 + p2Score * 25 + p3Score * 25) / 80,
   );
   const readinessScore = errorCount > 0 ? Math.min(rawWeighted, 74) : rawWeighted;
   const grade = gradeForCastScore(readinessScore);

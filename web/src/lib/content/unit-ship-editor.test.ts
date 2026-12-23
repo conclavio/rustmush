@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
+import { auditShipLogisticsRail } from "./ship-logistics-rail-audit";
 import {
   addShipInteriorRoom,
   addUnitComponent,
@@ -117,8 +118,10 @@ describe("Ship & Combat Unit Designer model", () => {
     expect(perf.wetMassT).toBeCloseTo(421, 1);
     expect(perf.loadedDeltaVKms).toBeGreaterThan(5000);
     expect(perf.ceresStickneyDays).not.toBeNull();
-    expect(perf.ceresStickneyDays!).toBeGreaterThan(4);
-    expect(perf.ceresStickneyDays!).toBeLessThan(6);
+    // B-394: the chip and the rail audit's table give one time for the leg.
+    const leg = auditShipLogisticsRail(sampleDrayDoc()).crossings.find((c) => c.legId === "ceres_phobos")!;
+    expect(Number(perf.ceresStickneyDays!.toFixed(1))).toBe(leg.durationDays);
+    expect(leg.durationDays).toBe(3.3);
   });
 
   it("mutates armor, internals, hardpoints, mobility, logistics, stowage, and interior compartments", () => {

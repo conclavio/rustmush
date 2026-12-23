@@ -413,6 +413,8 @@ export interface PortTradeSnapshot {
   hullUnit?: string | null;
   hullDocked: boolean;
   hullPort: string | null;
+  /** The venue words this port clears a ship for, from the sky chart. None while the chart is of another port. */
+  clearedVenues?: readonly string[] | null;
   voyage: PortVoyageSnapshot | null;
   berth: BerthGallerySnapshot | null;
   marketBulletins?: MarketBulletinSnapshot | null;
@@ -467,6 +469,24 @@ export const CORRIDOR_DESTINATIONS: ReadonlyArray<{ id: string; label: string; b
   // Doc 50 cut OP.1: the Isidis Concession, a ground port of the lane.
   { id: "isidis", label: "Isidis Concession", body: "Mars · port" },
 ];
+
+/**
+ * The port or site that `raw` names in full: by its venue word (`luna`), its name (`Aitken Highport`), its place
+ * in the pack (`aitken_highport`) or its port entry (`luna_port`). Two sites are called Commons and two names hold
+ * "Freeport", so a part of a name is no match (53a B-082).
+ */
+export function venueNamed(raw: string | null | undefined): (typeof CORRIDOR_DESTINATIONS)[number] | null {
+  const snake = (name: string): string => name.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const key = snake(raw ?? "").replace(/_port$/, "");
+  return CORRIDOR_DESTINATIONS.find((venue) => venue.id === key || snake(venue.label) === key) ?? null;
+}
+
+/** The port or site whose whole name stands last in `text`: where a job from the board goes, or where its work is. */
+export function lastVenueIn(text: string | null | undefined): (typeof CORRIDOR_DESTINATIONS)[number] | null {
+  const low = (text ?? "").toLowerCase();
+  const at = (venue: (typeof CORRIDOR_DESTINATIONS)[number]): number => low.lastIndexOf(venue.label.toLowerCase());
+  return CORRIDOR_DESTINATIONS.filter((venue) => at(venue) >= 0).sort((a, b) => at(b) - at(a))[0] ?? null;
+}
 
 function asObj(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v)
@@ -534,6 +554,25 @@ export function parseGoodsJson(rawJson: string): Map<string, GoodItemDef> {
     });
   }
   return out.size > 0 ? out : buildFallbackGoodsTable();
+}
+
+/**
+ * The code of the good that the server prints as `name`, or null when no good is known by it. The server prints a
+ * good's name from the goods table ("metal concentrate"), and no shipped name is its code (53a B-083).
+ */
+export function goodCodeNamed(
+  name: string | null | undefined,
+  goodsById: ReadonlyMap<string, GoodItemDef> | null | undefined,
+): string | null {
+  const key = (name ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+  if (!key) return null;
+  for (const good of goodsById?.values() ?? []) {
+    const code = good.id.replace(/^tacsim:/i, "");
+    if (code.toLowerCase() === key || good.label.trim().toLowerCase() === key) return code;
+  }
+  // Until the pack with the whole table arrives, the bulk goods are known by the names above.
+  const bulk = canonicalCargoGoodSlug(name);
+  return bulk !== key.replace(/,.*$/, "").replace(/[\s-]+/g, "_") ? bulk : null;
 }
 
 export function emptyStowageSnapshot(): StowageSnapshot {
@@ -5928,22 +5967,7 @@ const ORDER_DEPART_PORT_RE =
  * bulletin venue id (`"stickney"`, `"luna"`, `"ceres"`, `"deimos"`, `"isidis"`, `"titan"`, etc.).
  */
 export function resolveCanonicalVenuePortId(raw: string | null | undefined): string {
-  const low = (raw ?? "").trim().toLowerCase();
-  if (!low) return "";
-  if (low === "stickney" || low.includes("stickney") || low === "phobos") return "stickney";
-  if (low === "ceres" || low.includes("ceres") || (low.includes("freeport") && !low.includes("commons"))) return "ceres";
-  if (low === "luna" || low.includes("aitken") || low.includes("luna_port")) return "luna";
-  if (low === "deimos" || low.includes("voltaire") || low.includes("deimos_port")) return "deimos";
-  if (low === "isidis" || low.includes("isidis")) return "isidis";
-  if (low === "titan" || low.includes("ligeia") || low.includes("titan_port")) return "titan";
-  if (low === "commons" || low.includes("commons")) return "commons";
-  if (low === "kerwan" || low.includes("kerwan")) return "kerwan";
-  if (low === "ahuna" || low.includes("ahuna")) return "ahuna";
-  if (low === "juling" || low.includes("juling")) return "juling";
-  if (low === "occator" || low.includes("occator")) return "occator";
-  if (low === "rheasilvia" || low.includes("rheasilvia")) return "rheasilvia";
-  if (low === "urvara" || low.includes("urvara")) return "urvara";
-  return low;
+  return venueNamed(raw)?.id ?? (raw ?? "").trim().toLowerCase();
 }
 
 /** A price, and the units that trade at it. */

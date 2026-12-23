@@ -1,0 +1,54 @@
+{
+  "aboard_docked_port_name": null,
+  "enabled": true,
+  "now_ic": 291972,
+  "now_utc": 453,
+  "port": null,
+  "port_name": null,
+  "salvage": {
+    "custody": {
+      "record_unreadable": false,
+      "rows": [
+        {
+          "carrier_id": "#411",
+          "carrier_name": "Salt Moth",
+          "claim_contest_count": 0,
+          "claim_contract_id": 12,
+          "claim_status": "filed",
+          "claim_window_ends_utc": 1605,
+          "claim_window_paused": false,
+          "hull_id": "#896",
+          "hull_name": "Belt Raider",
+          "in_space": true,
+          "left_ic": 291972,
+          "port_name": null,
+          "recovered_by_id": "#411",
+          "recovered_ic": 291972,
+          "roles": [
+            "custodian"
+          ],
+          "site": null
+        }
+      ],
+      "total": 1,
+      "truncated": false
+    },
+    "known_salvage": {
+      "record_unreadable": false,
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    },
+    "promoted_sites": {
+      "record_unreadable": false,
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    }
+  },
+  "schema": {
+    "id": "port.operations",
+    "version": 1
+  },
+  "venue": null
+}
