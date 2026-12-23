@@ -302,7 +302,7 @@ pub use contract_live::{
 pub use contract_live::{
     JOB_BOND_ABOVE_MINOR, JOB_BOND_PERMILLE, JobShape, JoinTerms, MAX_LIVE_JOBS_PER_PRINCIPAL,
     RetrievalSpec, accept_retrieval, cancel_retrieval, job_acceptor, job_bond, job_shape, join_job,
-    post_retrieval, retrieval_acceptor, retrieval_contract_hull,
+    may_join_job, post_retrieval, retrieval_acceptor, retrieval_contract_hull,
 };
 // Doc 48 cut EX.6: a job with no object (a haul, an escort).
 pub use contract_live::{JobSpec, cancel_job, lapse_job, post_job};
