@@ -8,9 +8,7 @@ use serde_json::{Value, json};
 use crate::port::bay_work::{self, BayHull, BayHullState, BayJob, BayQuote, OrderStatus, Right};
 use crate::port::board::money;
 use crate::port::coop::name_of;
-use crate::port::ship::{
-    Berth, berth_of, hull_view, may_view_stowage, resolve_actor_hull, standing_for_hull,
-};
+use crate::port::ship::{Berth, Sails, berth_of, hull_view};
 use crate::port_feed_wire::{Reader, Share, capped, merged, port_of_entry};
 use crate::store::TacsimStore;
 
@@ -243,11 +241,12 @@ fn build_bay_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     store: &TacsimStore,
-    actor: ObjId,
+    sails: &Sails,
     hull: ObjId,
     standing: Option<&'static str>,
     port_id: Option<&CanonicalId>,
 ) -> Value {
+    let actor = sails.actor;
     let now_ic = w.world_ic_now().at;
     let view = hull_view(w, hull);
     let rig_mark = || {
@@ -256,13 +255,13 @@ fn build_bay_json(
             .or_else(|| crate::port::yard::rig_lease(w, hull).map(|lease| lease.mark))
     };
     let right = ctx.and_then(|hook| bay_work::right_in(hook, actor, hull));
-    let crew = view.is_some() && may_view_stowage(w, actor, hull);
+    let crew = view.is_some() && sails.may_view_stowage(w, hull);
     // Same P2-TSW-45 authorization gate as `port.trade`: never expose bay/repair internals
     // to passengers, visitors, stowaways, or captives.
     let free = crate::field::crew::held(w, actor).is_none();
     let full = crew || crate::commands::is_staff(w, actor) || (right == Some(Right::Title) && free);
     let standing = match standing {
-        None if crew => json!(standing_for_hull(w, actor, hull).standing_word),
+        None if crew => json!(sails.standing(hull).standing_word),
         None => json!(right),
         Some(word) => json!(word),
     };
@@ -354,8 +353,11 @@ pub(super) fn build_bay_section(
 ) -> Value {
     let actor = reader.actor;
     let actor_room = w.get(actor).and_then(|o| o.location);
-    let ship = resolve_actor_hull(w, actor, actor_room, venue)
-        .filter(|ship| may_view_stowage(w, actor, ship.hull));
+    // Once for the whole section (B-555).
+    let sails = Sails::of(w, actor);
+    let ship = sails
+        .active(w, actor_room, venue)
+        .filter(|ship| sails.may_view_stowage(w, ship.hull));
     let hulls = bay_hulls(
         ctx,
         w,
@@ -369,7 +371,7 @@ pub(super) fn build_bay_section(
         let standing = ship
             .filter(|ship| ship.hull == hull)
             .map(|ship| ship.standing_word);
-        build_bay_json(ctx, w, store, actor, hull, standing, entry)
+        build_bay_json(ctx, w, store, &sails, hull, standing, entry)
     })
 }
 

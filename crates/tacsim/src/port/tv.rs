@@ -1561,14 +1561,9 @@ pub(crate) fn live_on_hull(w: &World, hull: ObjId) -> Vec<TvLease> {
         .module_state::<TacsimStore>()
         .map_or_else(Vec::new, |store| {
             store
-                .tv_leases
-                .values()
-                .filter_map(|state| match state {
-                    TvLeaseState::Present(record) if record.hull == hull && record.live() => {
-                        Some(record.clone())
-                    }
-                    TvLeaseState::Present(_) | TvLeaseState::Unreadable { .. } => None,
-                })
+                .tv_leases_live()
+                .filter(|record| record.hull == hull)
+                .cloned()
                 .collect::<Vec<_>>()
         });
     if let Some(dispatcher) = crate::port::yard::yard_of_hull(w, hull)
@@ -4864,8 +4859,7 @@ pub fn wrecked(w: &World, tv: ObjId) -> bool {
 pub fn written_off(w: &World, tv: ObjId) -> bool {
     w.module_state::<TacsimStore>().is_some_and(|store| {
         store
-            .tv_leases_on(tv)
-            .max_by_key(|record| record.lease)
+            .tv_lease_last_on(tv)
             .is_some_and(|record| record.written_off)
     })
 }
@@ -5058,14 +5052,9 @@ pub(crate) fn write_off_left_out(ctx: &mut Ctx<'_>) {
         .module_state::<TacsimStore>()
         .map(|store| {
             store
-                .tv_leases
-                .values()
-                .filter_map(|state| match state {
-                    TvLeaseState::Present(record) if record.live() && !record.is_house() => {
-                        Some(record.clone())
-                    }
-                    _ => None,
-                })
+                .tv_leases_live()
+                .filter(|record| !record.is_house())
+                .cloned()
                 .collect()
         })
         .unwrap_or_default();

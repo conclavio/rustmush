@@ -334,27 +334,31 @@ fn bay_carriers(w: &World) -> Vec<ObjId> {
         .collect()
 }
 
-/// **The carrier whose vehicle bay is `room`**: every hull [`bay_carriers`] names, asked for
-/// its bay rooms.
+/// **The carrier whose vehicle bay is `room`**: the hull the room is in, asked for its bay rooms.
 fn carrier_of_bay(w: &World, room: ObjId) -> Option<ObjId> {
-    bay_carriers(w).into_iter().find(|hull| {
-        crate::port::ship::hull_view(w, *hull)
-            .is_some_and(|view| crate::port::vehicle::bay_rooms(w, &view).contains(&room))
-    })
+    let (view, _) = crate::port::ship::hull_of_room(w, room)?;
+    crate::port::vehicle::bay_rooms(w, &view)
+        .contains(&room)
+        .then(|| view.hull())
 }
 
 /// **Every rig that stands where [`facility_of`] has a rig worked on**: in a port's workshop, or in
 /// a carrier's bay. A right over a hull comes from many records, so a list of what somebody may have
-/// worked on starts here and asks [`own_right_in`] of each (B-489).
+/// worked on starts here and asks [`own_right_in`] of each (B-489). It goes over the places with
+/// something in them, because the ships there ever were are many more (doc 53c §3.2).
 pub(crate) fn rigs_in_bays(w: &World) -> BTreeSet<ObjId> {
+    use crate::port::vehicle::stowed_in;
     let berthed = workshops(w)
         .into_iter()
         .flat_map(|(.., room)| w.contents_of(room).iter().copied());
-    let stowed = bay_carriers(w)
+    let stowed = w
+        .module_state::<SpatialState>()
         .into_iter()
-        .filter_map(|carrier| crate::port::ship::hull_view(w, carrier))
-        .flat_map(|view| crate::port::vehicle::rigs_in_bay(w, &view))
-        .map(|rig| rig.tv);
+        .flat_map(SpatialState::occupied)
+        .filter(|room| {
+            stowed_in(w, *room).any(|obj| is_rig(w, obj)) && carrier_of_bay(w, *room).is_some()
+        })
+        .flat_map(|bay| stowed_in(w, bay));
     berthed
         .chain(stowed)
         .filter(|hull| is_rig(w, *hull))
@@ -363,9 +367,9 @@ pub(crate) fn rigs_in_bays(w: &World) -> BTreeSet<ObjId> {
 
 /// Whether `hull` is a rig: a unit that is no ship, and is not broken up.
 pub(crate) fn is_rig(w: &World, hull: ObjId) -> bool {
-    crate::port::ship::hull_view(w, hull).is_none()
-        && mush_tactics::module::unit_of(w, hull).is_some()
+    mush_tactics::module::unit_of(w, hull).is_some()
         && !scrapped(w, hull)
+        && crate::port::ship::hull_view(w, hull).is_none()
 }
 
 /// **The site `carrier` stands on** (doc 41 cut RS.2): the site port she is docked at, else the
@@ -665,7 +669,7 @@ fn leases(w: &World, actor: ObjId, hull: ObjId) -> bool {
         l.pilot == actor && l.status == crate::port::tv::TvLeaseStatus::Active
     };
     w.module_state::<TacsimStore>()
-        .is_some_and(|s| s.tv_leases_on(hull).any(active))
+        .is_some_and(|s| s.tv_lease_on(hull).is_some_and(active))
         || (crate::port::yard::is_yard_rig(w, hull)
             && crate::port::yard::rig_lease(w, hull).is_some_and(|l| active(&l)))
 }
@@ -715,8 +719,11 @@ fn right_by(
     if unit_grant(ctx, hull, UnitCapability::MaintainRefit) {
         return Some(Right::Grant);
     }
+    // Only a ship has a helm. Of a rig it is not asked, because to find the helm of staff takes a
+    // walk of the whole register, and the bay list asks about every rig in a bay (B-555).
     if leases(w, actor, hull)
-        || crate::port::coop::helm_of(w, actor).is_some_and(|h| h.hull == hull)
+        || (crate::port::ship::hull_view(w, hull).is_some()
+            && crate::port::coop::helm_of(w, actor).is_some_and(|h| h.hull == hull))
     {
         return Some(Right::Lessee);
     }

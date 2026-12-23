@@ -187,7 +187,8 @@ fn build_port_industry_frame(
     // An order whose own contract does not read has no row. It counts as an open one until it says
     // that it closed, and as the reader's own until it says who booked it.
     let dark: Vec<&DarkContract> = store
-        .works_dark()
+        .works
+        .dark()
         .map(|(_, body)| body)
         .filter(|body| {
             share_in_order(w, reader, body.requester, body.beneficiary.as_ref()).is_some()

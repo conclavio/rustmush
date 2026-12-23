@@ -244,8 +244,8 @@ fn charter_on(ground: &Ground) {
         let queued = crate::driving_rig::drain(&mut rig.tw);
         crate::driving_rig::land_quietly(&mut rig, &queued);
         if store(&rig.tw)
-            .tv_leases_on(prospect)
-            .any(|r| r.lease == lease.lease && r.status == TvLeaseStatus::Returned)
+            .tv_lease_last_on(prospect)
+            .is_some_and(|r| r.lease == lease.lease && r.status == TvLeaseStatus::Returned)
         {
             break;
         }
@@ -254,8 +254,8 @@ fn charter_on(ground: &Ground) {
         crate::driving_rig::land_quietly(&mut rig, &queued);
     }
     let ended = store(&rig.tw)
-        .tv_leases_on(prospect)
-        .find(|r| r.lease == lease.lease)
+        .tv_lease_last_on(prospect)
+        .filter(|r| r.lease == lease.lease)
         .cloned()
         .expect("the record");
     assert_eq!(
