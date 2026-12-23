@@ -420,6 +420,20 @@ typed rows, 32 at most.
 **Test:** `domain_world/passengers.rs`; `crew_custody.rs`, `crew_treatment.rs` and `mw13_ship_mind.rs` in
 `domain_field/`.
 
+**As built, without the `hulls` row, which waits for CL.21.** The checks behind that row are split out already:
+`mind_state`, `seal_open`, `claim_open` and `unseal_open` in `T/port/ship_mind.rs`. The rules for a client are in
+[the feed page](../interface/08-panel-feeds.md#a-ship-and-her-crew). They differ from the table above in this:
+
+- **The fields of `passengers` were there before this unit.** `payment_settled` is called `paid`, and it is false for a
+  passage that was canceled, whose contract settles too.
+- **A person is `person_id` and `person_name`,** flat as the other names in `port.fleet`.
+- **`captives` is null for anybody whom `+ship` refuses,** so also for somebody who waits for a pickup.
+- **A crew record that cannot be read marks `captives` for everybody,** because nobody can tell whose captive that
+  person is. `+sortie/condition` and `+sortie/extract` say it to the person now. They said "fit" and "not stranded".
+- **The hint of `captives` goes out only when a row of the list is another one.** That a captive has asked for
+  extraction is written in the same record, and nobody tells the captor of it.
+- **The hint of `passengers` has two sources:** the booking's own record, and the contract that holds and pays the fare.
+
 ### 3.9 CL.26 — `port.operations`, and the quarry's frames
 
 Four parts, each with its own section file after CL.17.
