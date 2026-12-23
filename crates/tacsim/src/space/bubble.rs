@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::arena::party::{Mark, PartyId, Relation};
+use crate::space::cockpit_frame::{CockpitFrame, FlightMode};
 use crate::space::weapons::{
     DEFAULT_TORPEDO_MAX_FLIGHT_MS, InFlightSlug, InFlightTorpedo, LaserMode, LaserMount, PdcMount,
     RailgunMount, TorpedoTube, compute_railgun_lead, isqrt_i128,
@@ -3564,19 +3565,14 @@ impl LocalSpaceBubble {
         })
     }
 
-    /// Build a `space.cockpit` feed JSON keyframe from `observer_ship_id`'s bridge canopy,
-    /// ready for `mush_pixel::space_cockpit::SpaceCockpitPicture`.
+    /// Build a `space.cockpit` frame from `observer_ship_id`'s bridge canopy, ready for
+    /// `mush_pixel::space_cockpit::SpaceCockpitPicture`. `None` for a ship that is not here.
     ///
-    /// `crits` holds the faults `+helm/repair` takes, so outside a bubble it is empty.
-    /// `damaged_subsystems` holds every crit she carries, in a bubble or out of one, and
-    /// `bubble_active` says whether `+helm/repair`, `+helm/coolant` and `+tac/decoy` work at
-    /// all (review 53a B-215, B-220). `free_flight` says whether `+helm/guidance` takes a mode,
-    /// and in a bubble it takes none (B-007).
+    /// The bubble holds no world, so `space_panel_pair_for_hull` adds what only the world knows:
+    /// the picket, the tow line and the collar, and each reader's bridge.
     #[must_use]
-    pub fn cockpit_feed(&self, observer_ship_id: &str) -> Value {
-        let Some(obs) = self.ships.get(observer_ship_id) else {
-            return json!({ "refused": true });
-        };
+    pub fn cockpit_feed(&self, observer_ship_id: &str) -> Option<CockpitFrame> {
+        let obs = self.ships.get(observer_ship_id)?;
         let (yaw_deg, pitch_deg, roll_deg) = obs.attitude_deg;
         let (prograde_b, prograde_p) = vector_to_bearing_pitch(obs.vel_mmps);
         let mut contacts = Vec::new();
@@ -3637,7 +3633,7 @@ impl LocalSpaceBubble {
             }));
         }
 
-        let bodies_json: Vec<Value> = if self.bodies.is_empty() {
+        let bodies: Vec<Value> = if self.bodies.is_empty() {
             default_canopy_bodies_for_site(&self.site_id)
                 .iter()
                 .map(CanopyBodyProjection::to_feed_json)
@@ -3649,8 +3645,7 @@ impl LocalSpaceBubble {
                 .collect()
         };
 
-        let crits_json: Vec<&'static str> = obs.crits.iter().map(|c| c.slug()).collect();
-        let patches_json: Vec<Value> = obs
+        let patches: Vec<Value> = obs
             .patches
             .iter()
             .filter(|patch| !patch.struck)
@@ -3659,31 +3654,40 @@ impl LocalSpaceBubble {
             })
             .collect();
 
-        json!({
-            "callsign": obs.callsign,
-            "yaw_deg": yaw_deg,
-            "pitch_deg": pitch_deg,
-            "roll_deg": roll_deg,
-            "speed_mps": obs.speed_mps(),
-            "prograde_bearing_deg": prograde_b,
-            "prograde_pitch_deg": prograde_p,
-            "delta_v_mps": obs.delta_v_mps,
-            "propellant_kg": obs.propellant_kg,
-            "heat_permille": obs.heat_permille,
-            "hull_pct": obs.hull_integrity_pct(),
-            "disabled": obs.status.is_disabled(),
-            "hull_status": obs.status.feed_word(),
-            "pdc_mode": if obs.pdc_auto { "AUTO" } else { "MAN" },
-            "emcon": obs.emcon.code_str(),
-            "bubble_active": true,
-            "free_flight": false,
-            "crits": crits_json,
-            "damaged_subsystems": obs.damaged_subsystems(),
-            "patches": patches_json,
-            "decoys_remaining": obs.decoys_remaining,
-            "active_decoy_ms": obs.active_decoy_ms,
-            "bodies": bodies_json,
-            "contacts": contacts,
+        Some(CockpitFrame {
+            callsign: obs.callsign.clone(),
+            site_id: None,
+            mode: FlightMode::Bubble,
+            bubble_active: true,
+            bridge: None,
+            tow: None,
+            clamp: None,
+            yaw_deg,
+            pitch_deg,
+            roll_deg,
+            speed_mps: obs.speed_mps(),
+            prograde_bearing_deg: prograde_b,
+            prograde_pitch_deg: prograde_p,
+            delta_v_mps: obs.delta_v_mps,
+            propellant_kg: obs.propellant_kg,
+            heat_permille: obs.heat_permille,
+            thrust_permille: super::commands::ship_thrust_permille(obs),
+            hull_pct: obs.hull_integrity_pct(),
+            disabled: obs.status.is_disabled(),
+            hull_status: obs.status.feed_word(),
+            pdc_mode: if obs.pdc_auto { "AUTO" } else { "MAN" },
+            emcon: obs.emcon.code_str(),
+            picket: Value::Null,
+            crits: obs.crits.iter().map(|c| c.slug()).collect(),
+            damaged_subsystems: obs.damaged_subsystems(),
+            patches,
+            decoys_remaining: obs.decoys_remaining,
+            active_decoy_ms: obs.active_decoy_ms,
+            bodies,
+            contacts,
+            fire: super::view::fire_picture(self, observer_ship_id)
+                .map(|picture| super::view::fire_feed(&picture)),
+            cluster: None,
         })
     }
 
@@ -4276,7 +4280,7 @@ mod cc6_tests {
         );
         let op_feed = {
             bubble.insert_ship(ship.clone());
-            bubble.cockpit_feed("ship.blue")
+            json!(bubble.cockpit_feed("ship.blue"))
         };
         assert_eq!(op_feed["disabled"].as_bool(), Some(false));
         assert_eq!(op_feed["hull_status"].as_str(), Some("operational"));
@@ -4287,7 +4291,7 @@ mod cc6_tests {
             life_support_remaining_s: DERELICT_LIFE_SUPPORT_S,
         };
         bubble.insert_ship(ship);
-        let dis_feed = bubble.cockpit_feed("ship.blue");
+        let dis_feed = json!(bubble.cockpit_feed("ship.blue"));
         assert!(
             dis_feed["hull_pct"].as_u64().unwrap_or(0) > 0,
             "disabled hull still has positive hull_pct"
@@ -4372,7 +4376,7 @@ mod cc6_tests {
         assert_eq!(t101_h["relation"].as_str(), Some("friend"));
         assert_eq!(t102_h["relation"].as_str(), Some("hostile"));
 
-        let cock = bubble.cockpit_feed("ship.obs");
+        let cock = json!(bubble.cockpit_feed("ship.obs"));
         let cock_contacts = cock["contacts"].as_array().expect("cockpit contacts");
         let t101_c = cock_contacts
             .iter()

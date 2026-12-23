@@ -1494,6 +1494,7 @@ pub fn assign_station(
         persist_control_gen(ctx.out, host, control_generation);
     }
     refresh_actor_links(ctx.w, actor);
+    journey::crew_changed(ctx, host);
     info(
         ctx,
         format!(
@@ -1540,6 +1541,7 @@ fn spatial_unassign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         asg.actor
     };
     refresh_actor_links(ctx.w, former);
+    journey::crew_changed(ctx, host);
     info(
         ctx,
         format!(

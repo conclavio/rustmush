@@ -870,6 +870,22 @@ impl FreeFlightGuidanceMode {
         }
     }
 
+    /// The word that `+helm/guidance` takes for this mode.
+    #[must_use]
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::Manual => "manual",
+            Self::Prograde => "prograde",
+            Self::Retrograde => "retrograde",
+            Self::RadialIn => "radial_in",
+            Self::RadialOut => "radial_out",
+            Self::Normal => "normal",
+            Self::AntiNormal => "anti_normal",
+            Self::Intercept => "intercept",
+            Self::MatchVelocity => "match",
+        }
+    }
+
     /// Canonical code string for status display.
     #[must_use]
     pub const fn code_str(self) -> &'static str {
@@ -3925,6 +3941,7 @@ fn step_delivered_tows_at_port(ctx: &mut Ctx<'_>, now: &ClockStamp) {
         .unwrap_or_default();
     for tug_hull in docked_tugs {
         deliver_active_tow_at_port(ctx, tug_hull, now);
+        super::commands::push_space_panels(ctx, tug_hull);
     }
 }
 

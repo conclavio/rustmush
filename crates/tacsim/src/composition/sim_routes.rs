@@ -93,6 +93,14 @@ impl CarrierHooks for TacsimCarrierHooks {
         crate::field::crew::refusal(w, actor, crate::field::crew::Gate::Operate)
     }
 
+    /// Doc 53 unit CL.8: each reader's `space.cockpit` names their own station, and a captain
+    /// who holds none has the command only while nobody else does.
+    fn crew_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
+        if crate::port::ship::hull_view(ctx.w, host).is_some() {
+            crate::space::commands::push_space_panels(ctx, host);
+        }
+    }
+
     fn boundary(&self, ctx: &mut Ctx<'_>, journey: &CarrierJourney, reached: u32) -> bool {
         let hull = journey.root();
         if crate::port::ship::hull_view(ctx.w, hull).is_none() {
@@ -221,6 +229,8 @@ impl CarrierHooks for TacsimCarrierHooks {
                 None => crate::surface::want_site_ground(ctx.w, &entry),
             }
         }
+        // Doc 53 unit CL.8: her crew's last `space.cockpit` frame is one of the passage.
+        crate::space::commands::push_space_panels(ctx, hull);
         REPLACE_GENERIC_ABOARD_LINES
     }
 }

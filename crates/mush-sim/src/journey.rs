@@ -679,6 +679,11 @@ pub trait CarrierHooks: Send + Sync {
         None
     }
 
+    /// A station of `host` has another holder, or none. Called once for each change, after it.
+    fn crew_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
+        let _ = (ctx, host);
+    }
+
     /// Asked by player-facing `egress` / `disembark` before leaving an interior
     /// `space`: `Some(why)` refuses the egress with `why`. World-only, like the rest.
     fn refuse_egress(&self, w: &World, actor: ObjId, space: ObjId) -> Option<String> {
@@ -691,6 +696,14 @@ pub trait CarrierHooks: Send + Sync {
 /// ([`CarrierHooks::restrains_operator`]); `None` when unwired.
 pub(crate) fn operator_restraint(w: &World, actor: ObjId) -> Option<String> {
     carrier_hooks(w).and_then(|hooks| hooks.restrains_operator(w, actor))
+}
+
+/// Tell the installed carrier hooks that a station of `host` changed hands
+/// ([`CarrierHooks::crew_changed`]). Every writer of a seat calls this.
+pub(crate) fn crew_changed(ctx: &mut Ctx<'_>, host: ObjId) {
+    if let Some(hooks) = carrier_hooks(ctx.w) {
+        hooks.crew_changed(ctx, host);
+    }
 }
 
 /// A newtype over `Option<Arc<dyn CarrierHooks>>` carrying the

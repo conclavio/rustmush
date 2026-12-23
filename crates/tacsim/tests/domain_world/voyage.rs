@@ -4403,7 +4403,7 @@ fn sfr3_authoritative_helm_and_tac_enforce_aboard_seats_write_standing_orders_an
             "only own ship ('you': true) appears in holotank feed when target is undetected: {contacts:?}"
         );
         let cockpit = active.bubble.cockpit_feed(&active.carrier_ship_id);
-        let cockpit_contacts = cockpit["contacts"].as_array().expect("cockpit contacts");
+        let cockpit_contacts = cockpit.expect("her cockpit").contacts;
         assert!(
             cockpit_contacts.is_empty(),
             "cockpit feed must not include undetected contact: {cockpit_contacts:?}"
@@ -4501,11 +4501,6 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
 
     // 1. Decouple from the corridor leg into 3D heliocentric free flight (`+helm/decouple`).
-    let free_flight = |rig: &mut Rig| {
-        let feed = tacsim::space::SPACE_COCKPIT_FEED;
-        query_space_panel(&mut rig.tw, pilot_actor, feed)["free_flight"].clone()
-    };
-    assert_eq!(free_flight(&mut rig), serde_json::json!(false));
     let dec_events = rig.tw.run(pilot_actor, "+helm/decouple");
     let dec_out = said(&rig.tw, &dec_events, pilot_actor);
     assert!(
@@ -4515,7 +4510,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
     // Review 53a B-007: the crew's cockpits hear at once that a guidance mode is taken now.
     let frame = last_cockpit_frame(&dec_events, pilot_actor).expect("a frame as she decouples");
-    assert_eq!(frame["free_flight"], serde_json::json!(true), "{frame}");
+    assert_eq!(frame["mode"], serde_json::json!("free_flight"), "{frame}");
     {
         let jbook = rig
             .tw
@@ -4611,7 +4606,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
     // Review 53a B-007: and at once that none is taken on the passage.
     let frame = last_cockpit_frame(&auto_events, pilot_actor).expect("a frame as she recouples");
-    assert_eq!(frame["free_flight"], serde_json::json!(false), "{frame}");
+    assert_eq!(frame["mode"], serde_json::json!("passage"), "{frame}");
     for s in drain(&mut rig.tw) {
         land(&mut rig, &s).expect("autopilot passage burn lands on hull vault");
     }
@@ -4658,6 +4653,100 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         matter_after["balance"], matter_before["balance"],
         "the matter census holds across the burns: before {matter_before:?}, after {matter_after:?}"
     );
+}
+
+/// **Doc 53 unit CL.8a: `space.cockpit` carries the bridge, and every change of it sends a frame
+/// to everybody aboard.**
+///
+/// The captain, a mate and a guest stand in one airlock. The mode is told to all three. The
+/// station is each reader's own, and only a person with one is told of the guidance mode and of
+/// the autopilot, as `+helm/status` tells only them. No step here asks for a frame but the first.
+#[test]
+fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
+    use serde_json::{Value, json};
+    let mut rig = stocked_with(Roster::default());
+    let (captain, row) = chartered(&mut rig, "Captain", 1);
+    let hull = ObjId(row.hull);
+    let vault = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, vault, "propellant", 54, LotId(903));
+    seed_pool(&mut rig, vault, "provisions", 60, LotId(904));
+    set_rate(&mut rig.tw, 3_600);
+    board(&mut rig, captain);
+    let airlock = tacsim::port::ship::hull_view(rig.tw.world(), hull)
+        .and_then(|view| view.airlock())
+        .expect("her airlock");
+    let mate = rig.tw.spawn_player("Mate");
+    let guest = rig.tw.spawn_player("Guest");
+    teleport(&mut rig.tw, mate, airlock);
+    teleport(&mut rig.tw, guest, airlock);
+    let bridge = |seat: &str, assigned: bool, guidance: Option<&str>, autopilot: Option<&str>| {
+        json!({
+            "seat": seat, "assigned": assigned, "guidance": guidance, "autopilot": autopilot
+        })
+    };
+    let told = |events: &[(Audience, OutputEvent)], who: ObjId, mode: &str, bridge: &Value| {
+        let frame = last_cockpit_frame(events, who).expect("a frame without asking");
+        assert_eq!((&frame["mode"], &frame["bridge"]), (&json!(mode), bridge));
+    };
+
+    // At the berth a captain with no station has the command, and nothing to vacate.
+    let by_right = bridge("command", false, None, None);
+    for (who, seat) in [(captain, &by_right), (mate, &Value::Null)] {
+        let frame = query_space_panel(&mut rig.tw, who, tacsim::space::SPACE_COCKPIT_FEED);
+        assert_eq!(frame["mode"], json!("docked"));
+        assert_eq!(frame["bridge"], *seat);
+        assert_eq!(
+            (&frame["tow"], &frame["clamp"]),
+            (&Value::Null, &Value::Null)
+        );
+    }
+
+    // Each reader hears of their own station and of nobody else's.
+    let events = rig.tw.run(captain, "+helm/station helm=Mate");
+    told(&events, mate, "docked", &bridge("helm", true, None, None));
+    told(&events, captain, "docked", &by_right);
+    told(&events, guest, "docked", &Value::Null);
+    // A captain has the command only while nobody else holds it. Staff's own order tells them too.
+    let events = rig.tw.run(captain, "+helm/station command=Guest");
+    told(
+        &events,
+        guest,
+        "docked",
+        &bridge("command", true, None, None),
+    );
+    told(&events, captain, "docked", &Value::Null);
+    let unassign = format!("@spatial/unassign #{}=command", hull.0);
+    let events = rig.tw.run(GOD, &unassign);
+    told(&events, guest, "docked", &Value::Null);
+    told(&events, captain, "docked", &by_right);
+    let events = rig.tw.run(mate, "+helm/station off");
+    told(&events, mate, "docked", &Value::Null);
+
+    // The launch, the decouple, a guidance mode, the autopilot and the docking.
+    let pending = undock_and_burn(&mut rig, captain, hull);
+    let events = fire_quietly(&mut rig);
+    let bound = bridge("command", false, None, Some("Stickney Yards"));
+    told(&events, captain, "passage", &bound);
+    told(&events, guest, "passage", &Value::Null);
+    let _ = to_ic(&mut rig, pending.plan.depart_ic + 21_600);
+    let events = rig.tw.run(captain, "+helm/decouple");
+    let adrift = bridge("command", false, Some("manual"), None);
+    told(&events, captain, "free_flight", &adrift);
+    let events = rig.tw.run(captain, "+helm/guidance match_velocity");
+    let matching = bridge("command", false, Some("match"), None);
+    told(&events, captain, "free_flight", &matching);
+    told(&events, guest, "free_flight", &Value::Null);
+    let events = rig.tw.run(captain, "+helm/autopilot stickney");
+    told(&events, captain, "passage", &bound);
+    for submit in drain(&mut rig.tw) {
+        land(&mut rig, &submit).expect("the passage's burn lands");
+    }
+    let arrival = journey(&rig.tw, hull)
+        .and_then(|journey| journey.arrival_at())
+        .expect("an arrival");
+    let events = to_ic(&mut rig, arrival);
+    told(&events, captain, "docked", &by_right);
+    told(&events, guest, "docked", &Value::Null);
 }
 
 /// The matter census line's terms, by name (doc 48 cut EX.0).
@@ -5848,18 +5937,31 @@ fn sfr7_docking_session_pauses_ship_replays_valid_tape_into_berth_docked_rejects
         (s.challenge.session_id.clone(), s.challenge.clone())
     };
     let valid_derelict_rle = client_solve_docking_rle(&challenge_2);
-    let clamp_derelict_out = run(
-        &mut rig.tw,
+    let clamp_events = rig.tw.run(
         pilot,
         &format!("+helm/dock tape {session_id_2} {valid_derelict_rle}"),
     );
+    let clamp_derelict_out = said(&rig.tw, &clamp_events, pilot);
     assert!(
         clamp_derelict_out
             .contains("[DOCKING] Hard dock and magnetic collar seal confirmed on derelict"),
         "expected hard dock on derelict: {clamp_derelict_out}"
     );
+    // Doc 53 unit CL.8a: the frame names the derelict in the collar, then on the line.
+    let hulk = serde_json::json!({
+        "hull_id": interdictor_hull.to_string(),
+        "name": mush_core::output::display_name(rig.tw.world(), interdictor_hull),
+    });
+    let frame = last_cockpit_frame(&clamp_events, pilot).expect("a frame at the clamp");
+    assert_eq!(
+        (&frame["clamp"], &frame["tow"]),
+        (&hulk, &serde_json::Value::Null)
+    );
 
-    let tow_out = run(&mut rig.tw, pilot, "+helm/tow");
+    let tow_events = rig.tw.run(pilot, "+helm/tow");
+    let frame = last_cockpit_frame(&tow_events, pilot).expect("a frame at the tow");
+    assert_eq!((&frame["clamp"], &frame["tow"]), (&hulk, &hulk));
+    let tow_out = said(&rig.tw, &tow_events, pilot);
     assert!(
         tow_out.contains("[SALVAGE] Tow line locked to disabled derelict")
             && tow_out.contains("You file a salvage claim on the"),
@@ -9873,12 +9975,12 @@ fn credit_of(tw: &TestWorld, who: ObjId) -> i64 {
 /// the resumed departure, then two IC days at a time until she docks (a long bubble pauses the
 /// leg's timer: at the 3,600 rate ten wall minutes in a bubble are twenty-five IC days), sixty
 /// days at most.
-fn fly_on_to_stickney(rig: &mut Rig, hull: ObjId, total_secs: i64) {
+fn fly_on_to_stickney(rig: &mut Rig, hull: ObjId, total_secs: i64) -> Vec<(Audience, OutputEvent)> {
     let next_real = rig.tw.world().now() + 1;
     rig.tw.set_now(next_real);
     let _ = rig.tw.fire_due(next_real * 1_000);
     let resumed = journey(&rig.tw, hull).expect("the resumed journey");
-    let _ = to_ic(rig, resumed.departed().at + total_secs);
+    let mut events = to_ic(rig, resumed.departed().at + total_secs);
     for _ in 0..30 {
         if matches!(
             tacsim::port::ship::berth_of(rig.tw.world(), hull),
@@ -9886,9 +9988,13 @@ fn fly_on_to_stickney(rig: &mut Rig, hull: ObjId, total_secs: i64) {
         ) {
             break;
         }
-        let _ = to_ic(rig, ic_now(&rig.tw) + 2 * 86_400);
+        let later = ic_now(&rig.tw) + 2 * 86_400;
+        events.extend(to_ic(rig, later));
     }
-    sweep(&mut rig.tw, 60);
+    let swept = rig.tw.world().now() + 60;
+    rig.tw.set_now(swept);
+    events.extend(rig.tw.fire_due(swept * 1_000));
+    events
 }
 
 /// What `port.operations` tells `who` of salvage.
@@ -10123,7 +10229,12 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
     }
 
     // 4. Docked at Stickney Yards: delivered, black box closed, no bounty.
-    fly_on_to_stickney(&mut rig, hull_a, total_secs);
+    let events = fly_on_to_stickney(&mut rig, hull_a, total_secs);
+    // Doc 53 unit CL.8a: the delivery takes the line off, and the tug's crew see it go.
+    let frame = last_cockpit_frame(&events, pilot_a).expect("a frame at the docking");
+    let none = serde_json::Value::Null;
+    assert_eq!(frame["mode"], serde_json::json!("docked"));
+    assert_eq!((&frame["tow"], &frame["clamp"]), (&none, &none));
     assert_eq!(
         credit_of(&rig.tw, pilot_a),
         credit_before
@@ -13517,6 +13628,7 @@ fn last_space_frame(
 fn assert_frame_of_a_wreck(frame: Option<serde_json::Value>) {
     let frame = frame.expect("a cockpit frame as she is settled out of the bubble");
     assert_eq!(frame["bubble_active"], serde_json::json!(false), "{frame}");
+    assert_eq!(frame["mode"], serde_json::json!("adrift"), "{frame}");
     assert_eq!(frame["disabled"], serde_json::json!(true), "{frame}");
     assert_eq!(
         frame["picket"]["hailed"],
@@ -14745,8 +14857,19 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
         decoupled.contains("Decoupled from corridor leg"),
         "{decoupled}"
     );
-    let back = run(&mut rig.tw, pilot, "+helm/autopilot ceres_halo");
+    let back_events = rig.tw.run(pilot, "+helm/autopilot ceres_halo");
+    let back = said(&rig.tw, &back_events, pilot);
     assert!(back.contains("Autopilot engaged for"), "{back}");
+    // Doc 53 unit CL.8a: she flies free to the cluster, and the computer has the helm.
+    let frame = last_cockpit_frame(&back_events, pilot).expect("a frame as she turns back");
+    assert_eq!(frame["mode"], serde_json::json!("free_flight"));
+    assert_eq!(
+        (&frame["bridge"]["guidance"], &frame["bridge"]["autopilot"]),
+        (
+            &serde_json::json!("intercept"),
+            &serde_json::json!("Ceres Halo (ceres_halo)")
+        )
+    );
     let back_burn = drain_space_and_industry(&mut rig.tw);
     land_quietly(&mut rig, &back_burn);
     arrive_at_cluster(&mut rig, hull);
@@ -19151,6 +19274,7 @@ fn review_t1_space_feeds_match_the_clients_shared_fixtures() {
         serde_json::json!("operational")
     );
     assert_eq!(combat_cockpit["pdc_mode"], serde_json::json!("MAN"));
+    assert_eq!(combat_cockpit["mode"], serde_json::json!("bubble"));
     assert!(
         combat_cockpit["fire"]["mounts"]
             .as_array()
@@ -19210,6 +19334,7 @@ fn review_t1_space_feeds_match_the_clients_shared_fixtures() {
     );
     assert_eq!(cluster_cockpit["emcon"], serde_json::json!("STD"));
     assert_eq!(cluster_cockpit["pdc_mode"], serde_json::json!("AUTO"));
+    assert_eq!(cluster_cockpit["mode"], serde_json::json!("cluster"));
     assert!(
         cluster_holo.get("rocks").is_none(),
         "server space.holotank puts rocks inside contacts[], never top-level rocks[]"

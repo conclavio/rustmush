@@ -46,8 +46,9 @@ Rust structs, so a set of types would be a second copy that nothing compares wit
 sample files are the contract.
 
 The feeds that clients already read are older than this page and do not follow all of it.
-[The last section](#porttrade) says where `port.trade`, the nearest of them, differs. The others are
-not covered here.
+[A section below](#porttrade) says where `port.trade`, the nearest of them, differs, and
+[the last one](#the-bridge-in-spacecockpit) describes the bridge in `space.cockpit`. The others are not
+covered here.
 
 ## Asking
 
@@ -458,3 +459,28 @@ A frame that is too large even with every list empty is refused with one line, s
 | `eta_real_seconds` | `remaining_utc_secs` | Whole seconds |
 | `eta_ic_days` | `eta_ic_days_text` | Text |
 | `eta_utc` | `eta_text` | Text such as `14:05 UTC today`, not a moment |
+
+## The bridge in space.cockpit
+
+`space.cockpit` goes to everybody aboard a ship: at once when one of these keys changes, once a second
+while she is in a bubble, in free flight or at a cluster, and as the answer to a `PanelSubscribe`. It
+is always a whole keyframe, so a client forgets what the frame before it said. A reader who is aboard
+no ship gets `{ "active": false }`. No line of text is needed for any of these keys, and none should set
+them.
+
+| Key | Meaning |
+| --- | --- |
+| `mode` | What the ship is doing: `docked` (also on a pad), `passage` (to a port), `free_flight`, `cluster`, `bubble`, or `adrift` for a wreck whose passage failed |
+| `bridge` | The reader's own bridge, or null for a person who holds no station |
+| `bridge.seat` | Their station, by the word that `+helm/station` takes |
+| `bridge.assigned` | `false` for a captain who has the command only because nobody else holds it. `+helm/station off` then has nothing to vacate |
+| `bridge.guidance` | The guidance mode, by the word that `+helm/guidance` takes. Null out of free flight, where no mode is taken |
+| `bridge.autopilot` | The name of the place where the ship flies by herself: the port of a passage, or the cluster or body of a free flight. Null when only the crew flies her |
+| `tow` | The derelict on the tow line: `{ "hull_id": "#42", "name": "Drifter" }`, or null |
+| `clamp` | The derelict in the collar, in the same form. `+helm/tow` takes no other, and it stays while she is on the line |
+
+A person with no station is told what the ship does and what she tows, as the room tells them. The guidance mode
+and the autopilot are the crew's, as in `+helm/status`.
+
+Samples of whole frames are in `web/src/lib/fixtures/space/`: `space_cockpit.json` in a bubble, and
+`space_cluster_cockpit.json` at a cluster.
