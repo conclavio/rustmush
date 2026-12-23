@@ -14549,13 +14549,8 @@ export function buildSupplyChainBottleneckAdvisor(
       coverageLabel = `${localFillQty > 0 ? `${localFillQty}t Local, ` : ""}${isRawOre ? "Mine Ore" : "Check Depth"}`;
       shortfallMaterialCount += 1;
       totalLocalProcurementMinor += localFillMinor;
-      if (isRawOre) {
-        actionLabel = "Scan Deposits";
-        actionCommand = "@deposit/list";
-      } else {
-        actionLabel = "Market Depth";
-        actionCommand = `+market/depth tacsim:${slug}`;
-      }
+      actionLabel = "Market Depth";
+      actionCommand = `+market/depth tacsim:${slug}`;
     }
 
     materials.push({
@@ -16478,8 +16473,6 @@ export interface RelayManufacturingPlan {
   status: "ready_to_craft" | "buy_inputs" | "negative_spread";
   statusLabel: string;
   advisoryNote: string;
-  listFacilitiesCommand: string;
-  listWorkOrdersCommand: string;
   relayBlankDepthCommand: string;
 }
 
@@ -16561,8 +16554,6 @@ export function buildRelayManufacturingAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    listFacilitiesCommand: "@facility/list",
-    listWorkOrdersCommand: "@wo/list",
     relayBlankDepthCommand: "+market/depth tacsim:relay_blank",
   };
 }
@@ -18650,8 +18641,6 @@ export interface FacilityUpkeepOwnershipPlan {
   status: "reserve_funded" | "build_reserve";
   statusLabel: string;
   advisoryNote: string;
-  listFacilitiesCommand: string;
-  listWorkOrdersCommand: string;
   listAccountsCommand: string;
 }
 
@@ -18717,8 +18706,6 @@ export function buildFacilityUpkeepOwnershipAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    listFacilitiesCommand: "@facility/list",
-    listWorkOrdersCommand: "@wo/list",
     listAccountsCommand: "@account/list",
   };
 }
@@ -19787,7 +19774,6 @@ export interface SortieCrewAndSupportPlan {
   statusLabel: string;
   advisoryNote: string;
   checkCrewCommand: string;
-  checkPlansCommand: string;
   checkTvCommand: string;
 }
 
@@ -19865,7 +19851,6 @@ export function buildSortieCrewAndSupportAdvisor(
     statusLabel,
     advisoryNote,
     checkCrewCommand: "+sortie/crew",
-    checkPlansCommand: "+sortie/plans",
     checkTvCommand: "+tv",
   };
 }
@@ -23577,7 +23562,6 @@ export interface SlackLineCrewDirectoryPlan {
   statusLabel: string;
   advisoryNote: string;
   checkSortieCrewCommand: string;
-  checkSortiePlansCommand: string;
   checkTvCommand: string;
 }
 
@@ -23642,7 +23626,6 @@ export function buildSlackLineCrewDirectory(
       ? "Walk to the Slack Line (c10) and run +sortie/crew to hire persistent crew at 0cr upfront wage: Ilya Mendes (mining/recovery operator), Sana Okonkwo (mining/recovery detachment commander), and Rook Adeyemi (combat escort gunner ONLY — refuses mining). Board hired crew with +sortie/board before launch."
       : "Three persistent crew await at Ceres Freeport Slack Line (c10, 0cr upfront wage): Ilya Mendes (mining/recovery operator), Sana Okonkwo (mining/recovery detachment commander), and Rook Adeyemi (combat escort gunner for tv_escort). Persistent contracts survive reboots.",
     checkSortieCrewCommand: "+sortie/crew",
-    checkSortiePlansCommand: "+sortie/plans",
     checkTvCommand: "+tv",
   };
 }

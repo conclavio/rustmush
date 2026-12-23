@@ -146,6 +146,8 @@ describe("TacsimPortModals desk buttons and lists", () => {
     expect(vi.mocked(app.tacsim.logAsk).mock.calls).toEqual([["@mind/doctrine"]]);
     expect(onCmd.mock.calls).toEqual([["@mind/doctrine"]]);
 
+    // Nor does a card of the advisor point at one of them.
+    await press("Smelt & Route Advisor");
     for (const name of ["Facilities", "Work Orders", "Ore Deposits", /Sortie Plans/, /Loaners/]) expect(screen.queryByRole("button", { name })).toBeNull();
     // Declared operations and the sale of one object to a vendor work for any player today.
     expect(screen.getByRole("button", { name: "Forces & Ops" })).toBeTruthy();

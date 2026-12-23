@@ -3991,7 +3991,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
           { goodSlug: "volatiles", requiredQty: 5, isPart: false }, // covered in locker (6t) -> @inv/move 501/volatiles:5=201
           { goodSlug: "structural_alloys", requiredQty: 3, isPart: false }, // +1 from bay damage = 4t, buy locally @ 400cr = 1,600cr > 1,000cr cash!
           { goodSlug: "carbon_feedstock", requiredQty: 3, isPart: false }, // no local ask, source @ kirkwood
-          { goodSlug: "strategic_ore", requiredQty: 8, isPart: false }, // raw ore, no bulletin -> @deposit/list
+          { goodSlug: "strategic_ore", requiredQty: 8, isPart: false }, // raw ore, no bulletin -> its depth here
         ],
         icDaysText: "1.0 IC days",
         workUnits: 2,
@@ -4027,7 +4027,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Ceres clears no ship for Deimos, so the card names the source and offers no plan.
     expect(bySlug.get("carbon_feedstock")?.actionCommand).toBeNull();
     expect(bySlug.get("strategic_ore")?.coverageStatus).toBe("mine_or_craft");
-    expect(bySlug.get("strategic_ore")?.actionCommand).toBe("@deposit/list");
+    expect(bySlug.get("strategic_ore")?.actionCommand).toBe("+market/depth tacsim:strategic_ore");
   });
 
   it("Wave PI: plans mining claim work-floor trips/renewal reserves and compiles multi-leg autopilot sailing order sequences", () => {
@@ -4376,7 +4376,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rel.craftableBlanksNow).toBe(2); // min(floor(4/2), 2) = 2
     expect(rel.craftablePairsNow).toBe(1); // min(1 blank, floor(2/2) boards) = 1
     expect(rel.status).toBe("ready_to_craft");
-    expect(rel.listFacilitiesCommand).toBe("@facility/list");
     expect(rel.relayBlankDepthCommand).toBe("+market/depth tacsim:relay_blank");
   });
 
@@ -4716,8 +4715,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(upkeep.lowestUpkeepFacility?.idleDailyCostMinor).toBe(12_287);
     expect(upkeep.lowestUpkeepFacility?.reopenReserve7dMinor).toBe(86_009);
     expect(upkeep.cashCoversReopenCount).toBe(3); // workshop (86,009) + refinery (93,681) + works (118,517) <= 120,000; yard & recovery > 120,000
-    expect(upkeep.listFacilitiesCommand).toBe("@facility/list");
-    expect(upkeep.listWorkOrdersCommand).toBe("@wo/list");
     expect(upkeep.listAccountsCommand).toBe("@account/list");
   });
 
@@ -4909,7 +4906,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ceresReady.tenderServiceReachMeters).toBe(15);
     expect(ceresReady.status).toBe("ceres_full_support_ready");
     expect(ceresReady.checkCrewCommand).toBe("+sortie/crew");
-    expect(ceresReady.checkPlansCommand).toBe("+sortie/plans");
     expect(ceresReady.checkTvCommand).toBe("+tv");
 
     // Low cash at Ceres -> crew still 0cr, flags deposit gap to Tender
@@ -5527,7 +5523,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rook.canMine).toBe(false);
     expect(rook.canEscortCombat).toBe(true);
     expect(atCeres.checkSortieCrewCommand).toBe("+sortie/crew");
-    expect(atCeres.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(atCeres.checkTvCommand).toBe("+tv");
   });
 

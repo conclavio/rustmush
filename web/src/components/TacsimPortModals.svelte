@@ -11059,12 +11059,6 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Relay Entanglement Manufacturing Chain</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayManufacturing.listFacilitiesCommand)}>
-                      Facilities
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayManufacturing.listWorkOrdersCommand)}>
-                      Work Orders
-                    </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayManufacturing.relayBlankDepthCommand)}>
                       Blank Depth
                     </button>
@@ -11346,12 +11340,6 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Facility Ownership Upkeep &amp; Mothball Reserve</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityUpkeepOwnership.listFacilitiesCommand)}>
-                      Facilities
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityUpkeepOwnership.listWorkOrdersCommand)}>
-                      Work Orders
-                    </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveFacilityUpkeepOwnership.listAccountsCommand)}>
                       Accounts
                     </button>
@@ -11547,9 +11535,6 @@
                   <div class="act-row">
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSortieCrewSupport.checkCrewCommand)}>
                       Crew Terms
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSortieCrewSupport.checkPlansCommand)}>
-                      Sortie Plans
                     </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveSortieCrewSupport.checkTvCommand)}>
                       Rig Status
@@ -12161,9 +12146,6 @@
                   <div class="act-row">
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveSlackLineCrew.checkSortieCrewCommand)}>
                       Crew Offers
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSlackLineCrew.checkSortiePlansCommand)}>
-                      Sortie Plans
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSlackLineCrew.checkTvCommand)}>
                       Rig Fleet
