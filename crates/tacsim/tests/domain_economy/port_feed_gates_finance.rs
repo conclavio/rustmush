@@ -1035,6 +1035,39 @@ async fn a_signer_of_a_persons_account_follows_it_while_a_payment_waits() {
     assert!(news.iter().all(|(who, _)| *who == ward), "{news:?}");
 }
 
+/// **A debt is written in the currency of the account it is taken from**, as `@obligation/list` does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_debt_in_another_currency_reads_in_it() {
+    let mut rig = stocked();
+    let [debtor, creditor] =
+        [("Debtor", 74), ("Creditor", 75)].map(|(name, seed)| with_account(&mut rig, name, seed));
+    let mut lines = vec!["@instrument/register test.scrip=0 display=sc:suffix".to_owned()];
+    lines.extend([debtor, creditor].map(|who| format!("@account/open #{}=test.scrip", who.0)));
+    for line in lines {
+        let out = run(&mut rig.tw, GOD, &line);
+        assert!(!out.contains("Usage"), "{line}: {out}");
+    }
+    let account = |who| {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let mut accounts = economy.expect("the economy").snapshot().accounts();
+        let own = accounts.find(|a| {
+            a.owner == mush_org::PrincipalId::Object(who) && a.instrument.as_str() == "test.scrip"
+        });
+        own.expect("the account").id
+    };
+    let (from, to) = (account(debtor), account(creditor));
+    let owe = format!("@obligation/create {from}={to} 1234 every=ic:86400 start=86400");
+    let out = run(&mut rig.tw, GOD, &owe);
+    let shown = finance(&mut rig, debtor, &["obligations"]);
+    let row = rows(&shown, "obligations")
+        .iter()
+        .find(|row| row["amount_minor"] == 1_234)
+        .unwrap_or_else(|| panic!("{out}: {shown}"));
+    assert_eq!(row["amount_text"], "1234sc");
+    let listed = run(&mut rig.tw, debtor, "@obligation/list");
+    assert!(listed.contains("1234sc"), "{listed}");
+}
+
 /// Every lot and every hold on one, by family and key.
 type Lots = BTreeMap<(&'static str, String), Value>;
 
