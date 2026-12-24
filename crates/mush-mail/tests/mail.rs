@@ -1558,3 +1558,6 @@ fn p2_mod_74_mail_dbref_scoping_and_post_notice_no_orphan_msg() {
         "failed post_notice must not persist any KV writes"
     );
 }
+
+#[path = "mail/sample.rs"]
+mod sample;
