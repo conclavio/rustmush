@@ -115,6 +115,8 @@ namespace TacSim.UI
                 Add(row["until_utc"], "utc");
                 Add(row["expires_ic"], "ic");
                 Add(row["lapses_ic"], "ic");
+                Add(row["opens_ic"], "ic");
+                Add(row["closes_ic"], "ic");
                 foreach (string key in new[] { "due", "expires", "deadline" }) Add(row[key]["at"], row[key].Str("clock"));
             }
             return left.Count > 0 ? left.Min() : (double?)null;

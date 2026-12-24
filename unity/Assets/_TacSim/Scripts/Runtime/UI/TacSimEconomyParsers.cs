@@ -6895,6 +6895,9 @@ namespace TacSim.UI
             "defender", "defenders", "visibility", "notice", "window"
         };
 
+        /// <summary>The longest objective that the server takes.</summary>
+        private const int OperationWordsMax = 240;
+
         private static string NormalizeOperationId(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
@@ -6904,21 +6907,9 @@ namespace TacSim.UI
             return Regex.IsMatch(s, @"^[1-9]\d*$") ? $"op{s}" : string.Empty;
         }
 
-        public static string FormatOpListCommand() => "@op/list";
-
-        public static string FormatOpShowCommand(string opId, string verbosity = "full")
-        {
-            string op = NormalizeOperationId(opId);
-            if (string.IsNullOrEmpty(op)) return string.Empty;
-            string v = (verbosity ?? "full").Trim().ToLowerInvariant();
-            if (v == "brief") return $"@op/brief {op}";
-            if (v == "normal") return $"@op/show {op}";
-            return $"@op/full {op}";
-        }
-
         public static string FormatOpDeclareCommand(string objectiveSummary)
         {
-            string obj = CleanSingleLineToken(objectiveSummary, 160);
+            string obj = CleanSingleLineToken(objectiveSummary, OperationWordsMax);
             if (string.IsNullOrEmpty(obj) || obj.IndexOf('=') >= 0) return string.Empty;
             return $"@op/declare {obj}";
         }
@@ -6927,7 +6918,7 @@ namespace TacSim.UI
         {
             string op = NormalizeOperationId(opId);
             string f = (field ?? string.Empty).Trim().ToLowerInvariant();
-            string val = CleanSingleLineToken(value, 160);
+            string val = CleanSingleLineToken(value, OperationWordsMax);
             if (string.IsNullOrEmpty(op) || string.IsNullOrEmpty(val)) return string.Empty;
             if (Array.IndexOf(OperationTermFields, f) < 0) return string.Empty;
             return $"@op/terms {op}/{f}={val}";
@@ -6961,137 +6952,11 @@ namespace TacSim.UI
             return string.IsNullOrEmpty(op) ? string.Empty : $"@op/resolve {op}=failure";
         }
 
-        private static readonly Regex RxOpHeadRow = new Regex(
-            @"^Operation\s+(op\d+)(?:\s+declared by\s+(\S+))?:\s+window\s+(-?\d+)-(-?\d+),\s+notice\s+(-?\d+)\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOpDeclaredReceipt = new Regex(
-            @"^Operation\s+(op\d+)\s+declared\.\s+Set its terms with\s+`@op/terms\s+op\d+/<field>=<value>`\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOpStateRow = new Regex(@"^State:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOpObjectiveRow = new Regex(@"^Objective:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOpParticipantsRow = new Regex(@"^Participants:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOpLegalTargetsRow = new Regex(@"^Legal targets:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOpStakesRow = new Regex(@"^Stakes:\s+(\d+)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOpBondRow = new Regex(@"^Bond:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOpResolvingRow = new Regex(@"^Resolving:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxCampaignForcesOpsNotice = new Regex(
-            @"^(?:No operations are declared\.|No such operation\.|Operation op\d+:\s+.+\.|Operation op\d+ activated;|Operation op\d+ is resolving as |Notice runs from now:|Those terms froze when the operation was activated|That operation is already activated\.|That operation is already resolved\.|That operation has not been activated yet|That operation is no longer taking units\.|That account cannot fund the bond|That unit is not committed to it\.|#\d+ is already committed|Permission denied\.)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        public static ParsedCampaignForcesAndOpsDesk ParseCampaignForcesAndOpsLines(IEnumerable<string> lines)
+        /// <summary>To call one off. Its declarer can until it is activated.</summary>
+        public static string FormatOpDropCommand(string opId)
         {
-            var desk = new ParsedCampaignForcesAndOpsDesk();
-            if (lines == null) return desk;
-
-            var opMap = new Dictionary<string, ParsedCampaignOperationRow>(StringComparer.OrdinalIgnoreCase);
-            var opOrder = new List<string>();
-            ParsedCampaignOperationRow activeOp = null;
-
-            foreach (string rawLine in lines)
-            {
-                if (string.IsNullOrWhiteSpace(rawLine)) continue;
-                string stripped = TacSimEconomyPanels.StripRichTags(rawLine);
-                string[] sublines = stripped.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int si = 0; si < sublines.Length; si++)
-                {
-                    string s = sublines[si].Trim();
-                    if (string.IsNullOrEmpty(s)) continue;
-
-                    if (string.Equals(s, "No operations are declared.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        opMap.Clear();
-                        opOrder.Clear();
-                        desk.OperationsEmpty = true;
-                        activeOp = null;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    var mOpHead = RxOpHeadRow.Match(s);
-                    if (mOpHead.Success)
-                    {
-                        desk.OperationsEmpty = false;
-                        string id = mOpHead.Groups[1].Value.ToLowerInvariant();
-                        opMap.TryGetValue(id, out var existing);
-                        if (existing == null) opOrder.Add(id);
-                        string st = existing != null ? existing.State : string.Empty;
-                        var row = new ParsedCampaignOperationRow
-                        {
-                            Id = id,
-                            DeclaredBy = mOpHead.Groups[2].Success ? mOpHead.Groups[2].Value : (existing != null ? existing.DeclaredBy : string.Empty),
-                            WindowOpen = mOpHead.Groups[3].Value,
-                            WindowClose = mOpHead.Groups[4].Value,
-                            NoticeAt = mOpHead.Groups[5].Value,
-                            NoticeOnly = false,
-                            State = st,
-                            Objective = existing != null ? existing.Objective : string.Empty,
-                            ParticipantsText = existing != null ? existing.ParticipantsText : string.Empty,
-                            LegalTargetsText = existing != null ? existing.LegalTargetsText : string.Empty,
-                            StakesCount = existing != null ? existing.StakesCount : null,
-                            BondText = existing != null ? existing.BondText : string.Empty,
-                            ResolvingText = existing != null ? existing.ResolvingText : string.Empty,
-                            ShowFullCommand = $"@op/full {id}",
-                            ActivateCommand = !string.IsNullOrEmpty(st) && Regex.IsMatch(st, @"^declared\b", RegexOptions.IgnoreCase) ? $"@op/activate {id}" : string.Empty,
-                            ConcedeCommand = !string.IsNullOrEmpty(st) && Regex.IsMatch(st, @"^(?:activated|running)\b", RegexOptions.IgnoreCase) ? $"@op/resolve {id}=failure" : string.Empty
-                        };
-                        opMap[id] = row;
-                        activeOp = row;
-                        continue;
-                    }
-
-                    var mOpDecl = RxOpDeclaredReceipt.Match(s);
-                    if (mOpDecl.Success)
-                    {
-                        desk.LatestDeclaredOpId = mOpDecl.Groups[1].Value.ToLowerInvariant();
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    if (string.Equals(s, "You are entitled to defend within that window. No further detail is disclosed.", StringComparison.OrdinalIgnoreCase) && activeOp != null)
-                    {
-                        activeOp.NoticeOnly = true;
-                        continue;
-                    }
-
-                    var mOpState = RxOpStateRow.Match(s);
-                    if (mOpState.Success && activeOp != null)
-                    {
-                        string st = mOpState.Groups[1].Value.Trim();
-                        activeOp.State = st;
-                        activeOp.ActivateCommand = Regex.IsMatch(st, @"^declared\b", RegexOptions.IgnoreCase) ? $"@op/activate {activeOp.Id}" : string.Empty;
-                        activeOp.ConcedeCommand = Regex.IsMatch(st, @"^(?:activated|running)\b", RegexOptions.IgnoreCase) ? $"@op/resolve {activeOp.Id}=failure" : string.Empty;
-                        continue;
-                    }
-
-                    var mOpObj = RxOpObjectiveRow.Match(s);
-                    if (mOpObj.Success && activeOp != null) { activeOp.Objective = mOpObj.Groups[1].Value.Trim(); continue; }
-                    var mOpPart = RxOpParticipantsRow.Match(s);
-                    if (mOpPart.Success && activeOp != null) { activeOp.ParticipantsText = mOpPart.Groups[1].Value.Trim(); continue; }
-                    var mOpTgt = RxOpLegalTargetsRow.Match(s);
-                    if (mOpTgt.Success && activeOp != null) { activeOp.LegalTargetsText = mOpTgt.Groups[1].Value.Trim(); continue; }
-                    var mOpStakes = RxOpStakesRow.Match(s);
-                    if (mOpStakes.Success && activeOp != null && int.TryParse(mOpStakes.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int stCnt))
-                    {
-                        activeOp.StakesCount = stCnt;
-                        continue;
-                    }
-                    var mOpBond = RxOpBondRow.Match(s);
-                    if (mOpBond.Success && activeOp != null) { activeOp.BondText = mOpBond.Groups[1].Value.Trim(); continue; }
-                    var mOpRes = RxOpResolvingRow.Match(s);
-                    if (mOpRes.Success && activeOp != null) { activeOp.ResolvingText = mOpRes.Groups[1].Value.Trim(); continue; }
-
-                    if (RxCampaignForcesOpsNotice.IsMatch(s))
-                        desk.LatestNotice = s;
-                }
-            }
-
-            for (int i = 0; i < opOrder.Count; i++) desk.Operations.Add(opMap[opOrder[i]]);
-
-            desk.HasData = desk.Operations.Count > 0 ||
-                           desk.OperationsEmpty ||
-                           !string.IsNullOrEmpty(desk.LatestDeclaredOpId) ||
-                           !string.IsNullOrEmpty(desk.LatestNotice);
-            return desk;
+            string op = NormalizeOperationId(opId);
+            return string.IsNullOrEmpty(op) ? string.Empty : $"@op/resolve {op}=abort";
         }
 
         // -------------------------------------------------------------------
@@ -19357,35 +19222,6 @@ namespace TacSim.UI
         public List<ParsedCarrierJourneyRow> Journeys { get; } = new List<ParsedCarrierJourneyRow>();
         public List<string> DraftNames { get; } = new List<string>();
         public List<ParsedMindCheckReport> CheckReports { get; } = new List<ParsedMindCheckReport>();
-    }
-
-    public sealed class ParsedCampaignOperationRow
-    {
-        public string Id = string.Empty;
-        public string DeclaredBy = string.Empty;
-        public string WindowOpen = string.Empty;
-        public string WindowClose = string.Empty;
-        public string NoticeAt = string.Empty;
-        public bool NoticeOnly;
-        public string State = string.Empty;
-        public string Objective = string.Empty;
-        public string ParticipantsText = string.Empty;
-        public string LegalTargetsText = string.Empty;
-        public int? StakesCount;
-        public string BondText = string.Empty;
-        public string ResolvingText = string.Empty;
-        public string ShowFullCommand = string.Empty;
-        public string ActivateCommand = string.Empty;
-        public string ConcedeCommand = string.Empty;
-    }
-
-    public sealed class ParsedCampaignForcesAndOpsDesk
-    {
-        public bool HasData;
-        public bool OperationsEmpty;
-        public string LatestDeclaredOpId = string.Empty;
-        public string LatestNotice = string.Empty;
-        public List<ParsedCampaignOperationRow> Operations { get; } = new List<ParsedCampaignOperationRow>();
     }
 
     public sealed class RefiningChainDef

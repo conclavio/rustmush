@@ -73,10 +73,6 @@ namespace TacSim.UI
                 case "@mind/list":
                 case "@mind/info":
                 case "@mind/check":
-                case "@op/list":
-                case "@op/show":
-                case "@op/brief":
-                case "@op/full":
                     return true;
                 case "+haul":
                 case "+escort":

@@ -49,11 +49,13 @@ namespace TacSim.UI
         }
 
         /// <summary>A button in this row that opens a list over the tab.</summary>
-        private TacSimChoiceList NewChoiceList(Transform row, string name, Action chosen)
+        private TacSimChoiceList NewChoiceList(Transform row, string name, Action chosen) => NewChoiceList(row, name, HistoryTabBody, chosen);
+
+        private TacSimChoiceList NewChoiceList(Transform row, string name, GameObject tab, Action chosen)
         {
             TacSimChoiceList list = null;
             var button = CreateButton(row, string.Empty, new Color(0.10f, 0.22f, 0.32f), () => list.Toggle());
-            var panel = CreatePanel(HistoryTabBody.transform, name, Vector2.zero, Vector2.one, new Vector2(0f, 4f), new Vector2(0f, -162f), new Color(0.03f, 0.08f, 0.14f, 1f));
+            var panel = CreatePanel(tab.transform, name, Vector2.zero, Vector2.one, new Vector2(0f, 4f), new Vector2(0f, -162f), new Color(0.03f, 0.08f, 0.14f, 1f));
             list = new TacSimChoiceList(button, panel, NewDeskRows(NewDeskScroll(panel.transform, "Choices", 0f), _ => { }, () => PortSectionView.Loading), chosen);
             return list;
         }

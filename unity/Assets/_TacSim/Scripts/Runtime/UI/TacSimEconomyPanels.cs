@@ -435,28 +435,6 @@ namespace TacSim.UI
         public int ParsedMindProvingRunCount => ProvingRuns.Count;
         public bool HasPendingReserveFile => LatestJourneyWorkshop != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.PendingReserveFileCommand);
         public bool HasPlannedJourneyCommit => LatestJourneyWorkshop?.JourneyDetail != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.JourneyDetail.CommitDepartCommand);
-        // Wave OP: Declared Operations (@op/*)
-        private GameObject _campaignForcesOpsPanel;
-        private InputField _opObjectiveInput;
-        private InputField _opIdInput;
-        private InputField _opTermValueInput;
-        private InputField _opJoinTargetInput;
-        private InputField _opWithdrawUnitInput;
-        private int _opTermFieldIndex = 13; // visibility
-        private Text _opTermFieldBtnLbl;
-        private Button _opListBtn;
-        private Button _opDeclareBtn;
-        private Button _opSetTermBtn;
-        private Button _opActivateBtn;
-        private Button _opJoinBtn;
-        private Button _opWithdrawBtn;
-        private Button _opConcedeBtn;
-        private readonly Dictionary<string, Button> _opCardActivateBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, Button> _opCardConcedeBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        public ParsedCampaignForcesAndOpsDesk LatestCampaignForcesOps { get; private set; } = new ParsedCampaignForcesAndOpsDesk();
-        public string CampaignForcesOpsSummarySnapshot { get; private set; } = string.Empty;
-        public bool IsCampaignForcesOpsOpen => _campaignForcesOpsPanel != null && _campaignForcesOpsPanel.activeSelf;
-        public int ParsedCampaignOperationCount => LatestCampaignForcesOps != null ? LatestCampaignForcesOps.Operations.Count : 0;
         // Wave OQ: Live Refining Profit Analyzer, Corridor Hazard Trade Advisor & Bay Triage Presets
         private bool _profitAdvisorOpen;
         private Button _bayTriageAllBtn;
@@ -1821,62 +1799,6 @@ namespace TacSim.UI
             else ShowConfirmText("Nothing was sent. Name the draft and its saved revision, and for an update the filed number. The draft's info gives its revision.");
         }
 
-        public void SetCampaignForcesOpsOpen(bool open)
-        {
-            if (_campaignForcesOpsPanel == null) return;
-            _campaignForcesOpsPanel.SetActive(open);
-            UpdateIndustryVerticalLayout();
-        }
-
-        public void SetCampaignForcesOpsInputsForTests(
-            string opObjective = "",
-            string opId = "",
-            int opTermFieldIndex = 13,
-            string opTermValue = "public",
-            string opJoinTarget = "",
-            string opWithdrawUnit = "")
-        {
-            if (_opObjectiveInput != null) _opObjectiveInput.text = opObjective ?? string.Empty;
-            if (_opIdInput != null) _opIdInput.text = opId ?? string.Empty;
-            _opTermFieldIndex = Mathf.Clamp(opTermFieldIndex, 0, TacSimEconomyParsers.OperationTermFields.Length - 1);
-            if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = TacSimEconomyParsers.OperationTermFields[_opTermFieldIndex];
-            if (_opTermValueInput != null) _opTermValueInput.text = opTermValue ?? string.Empty;
-            if (_opJoinTargetInput != null) _opJoinTargetInput.text = opJoinTarget ?? string.Empty;
-            if (_opWithdrawUnitInput != null) _opWithdrawUnitInput.text = opWithdrawUnit ?? string.Empty;
-        }
-
-        public bool TriggerCampaignForcesOpsActionForTests(string action, string subjectId = "")
-        {
-            string key = (action ?? string.Empty).Trim().ToLowerInvariant();
-            Button btn = key switch
-            {
-                "op_list" => _opListBtn,
-                "op_declare" => _opDeclareBtn,
-                "op_set_term" => _opSetTermBtn,
-                "op_activate" => _opActivateBtn,
-                "op_join" => _opJoinBtn,
-                "op_withdraw" => _opWithdrawBtn,
-                "op_concede" => _opConcedeBtn,
-                "op_card_activate" => _opCardActivateBtns.TryGetValue(subjectId ?? string.Empty, out var ab) ? ab : null,
-                "op_card_concede" => _opCardConcedeBtns.TryGetValue(subjectId ?? string.Empty, out var cb) ? cb : null,
-                _ => null
-            };
-            if (btn == null || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        private string ResolveEffectiveOpId()
-        {
-            if (_opIdInput != null && !string.IsNullOrWhiteSpace(_opIdInput.text))
-                return _opIdInput.text.Trim();
-            if (LatestCampaignForcesOps != null && !string.IsNullOrEmpty(LatestCampaignForcesOps.LatestDeclaredOpId))
-                return LatestCampaignForcesOps.LatestDeclaredOpId;
-            if (LatestCampaignForcesOps != null && LatestCampaignForcesOps.Operations.Count > 0)
-                return LatestCampaignForcesOps.Operations[0].Id;
-            return string.Empty;
-        }
-
         public void SetProfitAdvisorOpen(bool open)
         {
             _profitAdvisorOpen = open;
@@ -3024,8 +2946,7 @@ namespace TacSim.UI
             _stationDrivingCancelBtn = null;
             if (_journeyMindPanel != null) _journeyMindPanel.SetActive(false);
             LatestJourneyWorkshop = new ParsedJourneyAndMindWorkshopDesk();
-            if (_campaignForcesOpsPanel != null) _campaignForcesOpsPanel.SetActive(false);
-            LatestCampaignForcesOps = new ParsedCampaignForcesAndOpsDesk();
+            ForgetOperations();
             _profitAdvisorOpen = false;
             LatestRefiningMargins.Clear();
             LatestCorridorTradeOpps.Clear();
@@ -3411,16 +3332,6 @@ namespace TacSim.UI
             _spaceRcsMarketBtn = null;
             _lastParsedDebts = null;
             _lastIndustryEchoLines.Clear();
-            CampaignForcesOpsSummarySnapshot = string.Empty;
-            _opTermFieldIndex = 13;
-            if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = "visibility";
-            if (_opObjectiveInput != null) _opObjectiveInput.text = string.Empty;
-            if (_opIdInput != null) _opIdInput.text = string.Empty;
-            if (_opTermValueInput != null) _opTermValueInput.text = "public";
-            if (_opJoinTargetInput != null) _opJoinTargetInput.text = string.Empty;
-            if (_opWithdrawUnitInput != null) _opWithdrawUnitInput.text = string.Empty;
-            _opCardActivateBtns.Clear();
-            _opCardConcedeBtns.Clear();
             JourneyWorkshopSummarySnapshot = string.Empty;
             _mindProveScenarioIndex = 1;
             _mindProveGames = 30;
@@ -3980,11 +3891,10 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 104f), new Vector2(0f, y));
                 y -= 108f;
             }
-            if (_campaignForcesOpsPanel != null && _campaignForcesOpsPanel.activeSelf)
+            if (IsOperationsOpen)
             {
-                var rt = _campaignForcesOpsPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
-                y -= 76f;
+                SetRect(_operationsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 368f), new Vector2(0f, y));
+                y -= 372f;
             }
             // The advisor has hundreds of cards, so it takes all the height that is left, over a strip for the server's words.
             bool advisorFills = _profitAdvisorOpen && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
@@ -4837,12 +4747,7 @@ namespace TacSim.UI
                     _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindListCommand());
                 }
             });
-            CreateButton(topRow, "Operations", new Color(0.26f, 0.30f, 0.48f), () =>
-            {
-                bool open = !IsCampaignForcesOpsOpen;
-                SetCampaignForcesOpsOpen(open);
-                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatOpListCommand());
-            });
+            CreateButton(topRow, "Operations", new Color(0.26f, 0.30f, 0.48f), () => SetOperationsOpen(!IsOperationsOpen));
             CreateButton(topRow, "Smelt/Routes", new Color(0.16f, 0.42f, 0.36f), () =>
             {
                 SetProfitAdvisorOpen(!_profitAdvisorOpen);
@@ -5279,62 +5184,7 @@ namespace TacSim.UI
             });
             _journeyMindPanel.SetActive(false);
 
-            // Wave OP: Declared Operations (@op/*)
-            _campaignForcesOpsPanel = CreatePanel(IndustryTabBody.transform, "CampaignForcesAndOpsPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.24f, 0.96f));
-            var opRow1 = CreateRow(_campaignForcesOpsPanel.transform, "OpDeclareRow", -32f, -4f);
-            _opListBtn = CreateButton(opRow1, "Ops", new Color(0.20f, 0.34f, 0.50f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatOpListCommand()));
-            _opObjectiveInput = CreateMiniInput(opRow1, "Objective", string.Empty);
-            _opDeclareBtn = CreateConfirmButton(
-                opRow1,
-                "Declare",
-                "CONFIRM OP",
-                new Color(0.16f, 0.46f, 0.36f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpDeclareCommand(_opObjectiveInput != null ? _opObjectiveInput.text : string.Empty)),
-                sends: () => TacSimEconomyParsers.FormatOpDeclareCommand(_opObjectiveInput != null ? _opObjectiveInput.text : string.Empty));
-            _opIdInput = CreateMiniInput(opRow1, "op1", string.Empty);
-            _opActivateBtn = CreateConfirmButton(
-                opRow1,
-                "Activate",
-                "CONFIRM ACT",
-                new Color(0.18f, 0.46f, 0.34f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpActivateCommand(ResolveEffectiveOpId())),
-                sends: () => TacSimEconomyParsers.FormatOpActivateCommand(ResolveEffectiveOpId()));
-            _opConcedeBtn = CreateConfirmButton(
-                opRow1,
-                "Concede",
-                "CONFIRM FAIL",
-                new Color(0.54f, 0.20f, 0.22f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpConcedeFailureCommand(ResolveEffectiveOpId())),
-                sends: () => TacSimEconomyParsers.FormatOpConcedeFailureCommand(ResolveEffectiveOpId()));
-
-            var opRow2 = CreateRow(_campaignForcesOpsPanel.transform, "OpTermsRosterRow", -66f, -36f);
-            var termBtn = CreateButton(opRow2, "visibility", new Color(0.24f, 0.32f, 0.48f), () =>
-            {
-                _opTermFieldIndex = (_opTermFieldIndex + 1) % TacSimEconomyParsers.OperationTermFields.Length;
-                if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = TacSimEconomyParsers.OperationTermFields[_opTermFieldIndex];
-            });
-            _opTermFieldBtnLbl = termBtn.GetComponentInChildren<Text>();
-            _opTermValueInput = CreateMiniInput(opRow2, "Value", "public");
-            _opSetTermBtn = CreateButton(opRow2, "Set Term", new Color(0.18f, 0.40f, 0.48f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatOpTermsCommand(ResolveEffectiveOpId(), TacSimEconomyParsers.OperationTermFields[_opTermFieldIndex], _opTermValueInput != null ? _opTermValueInput.text : string.Empty);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _opJoinTargetInput = CreateMiniInput(opRow2, "#unit", string.Empty);
-            _opJoinBtn = CreateButton(opRow2, "Join", new Color(0.16f, 0.46f, 0.38f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatOpJoinCommand(ResolveEffectiveOpId(), _opJoinTargetInput != null ? _opJoinTargetInput.text : string.Empty);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _opWithdrawUnitInput = CreateMiniInput(opRow2, "Wd #unit", string.Empty);
-            _opWithdrawBtn = CreateConfirmButton(
-                opRow2,
-                "Withdraw",
-                "CONFIRM WD",
-                new Color(0.52f, 0.22f, 0.20f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpWithdrawCommand(ResolveEffectiveOpId(), _opWithdrawUnitInput != null ? _opWithdrawUnitInput.text : string.Empty)),
-                sends: () => TacSimEconomyParsers.FormatOpWithdrawCommand(ResolveEffectiveOpId(), _opWithdrawUnitInput != null ? _opWithdrawUnitInput.text : string.Empty));
-            _campaignForcesOpsPanel.SetActive(false);
+            BuildOperations();
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
@@ -5758,6 +5608,7 @@ namespace TacSim.UI
             FollowTreasury(feeds, tab == TradeTerminalTab.History, tab == TradeTerminalTab.Industry && _profitAdvisorOpen);
             FollowVaults(feeds, tab == TradeTerminalTab.History);
             FollowAssets(feeds, tab == TradeTerminalTab.History);
+            FollowOperations(feeds, tab == TradeTerminalTab.Industry);
             foreach (string section in new[] { "obligations", "my_orders" })
             {
                 if (!books || !_askBooksAt.TryGetValue(section, out var next) || Time.unscaledTime < next.At) continue;
@@ -5797,6 +5648,7 @@ namespace TacSim.UI
             if (lots | Fresh(_vaultsFeed, "vaults", "vaults") | titles) DrawVaults();
             if (titles) DrawAssets();
             if (Fresh(_grantsFeed, "unit_grants", "unit_grants") | Fresh(_hullsFeed, "hulls", "hulls")) DrawGrants();
+            if (Fresh(_operationsFeed, "operations", "operations") | Fresh(_operationHullsFeed, "hulls", "operations/hulls")) DrawOperations();
             var charter = _resolveTradeState?.Invoke()?.Charter;
             bool papers = _profitAdvisorOpen && charter != null && (FreshView(charter.Coop, "coop") | FreshView(charter.License, "license"));
             bool bench = Fresh(_provingFeed, PortFeedStore.WholeFrame, "proving") | Fresh(_reportFeed, PortFeedStore.WholeFrame, "report");
@@ -6684,7 +6536,6 @@ namespace TacSim.UI
             var mindMktDesk = TacSimEconomyParsers.ParseMindMarketLines(echoLines);
             var stationDesk = TacSimEconomyParsers.ParseStationLines(echoLines);
             var journeyMindDesk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(echoLines);
-            var campaignDesk = TacSimEconomyParsers.ParseCampaignForcesAndOpsLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             foreach (var order in orders) _orderIsAtYard[order.OrderId] = order.IsYard;
             // The command clears the list that it answers, so the line the player sent says where the order stands.
@@ -6695,7 +6546,7 @@ namespace TacSim.UI
             }
             ulong data = TacSimDrawnData.Digest(
                 orders, slotsSummary, bay, core, latestQuote, commissioned, privateAsk, wrkDesk, autoDesk,
-                mindMktDesk, stationDesk, journeyMindDesk, campaignDesk, _orderIsAtYard,
+                mindMktDesk, stationDesk, journeyMindDesk, _orderIsAtYard,
                 _resolveTradeState != null ? _resolveTradeState() : null,
                 // What the advisor takes from the other tabs, and what the player chose.
                 IsJourneyWorkshopOpen ? DrawnFrom(_provingFeed) : null, IsJourneyWorkshopOpen && _reportOf != null ? DrawnFrom(_reportFeed) : null,
@@ -6731,10 +6582,6 @@ namespace TacSim.UI
             _mindProvingReportNextBtn = null;
             _mindProvingCancelBtns.Clear();
             _mindProvingForgetBtns.Clear();
-            LatestCampaignForcesOps = campaignDesk;
-            CampaignForcesOpsSummarySnapshot = string.Empty;
-            _opCardActivateBtns.Clear();
-            _opCardConcedeBtns.Clear();
             _stationDrivingReleaseBtn = null;
             _stationDrivingCancelBtn = null;
             _mindDetailPayBtn = null;
@@ -7082,7 +6929,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !wrkDesk.HasData && !autoDesk.HasData && !mindMktDesk.HasData && !stationDesk.HasData && !journeyMindDesk.HasData && !campaignDesk.HasData && !_profitAdvisorOpen && !IsJourneyWorkshopOpen)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !wrkDesk.HasData && !autoDesk.HasData && !mindMktDesk.HasData && !stationDesk.HasData && !journeyMindDesk.HasData && !_profitAdvisorOpen && !IsJourneyWorkshopOpen)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -8059,47 +7906,6 @@ namespace TacSim.UI
                 }
             }
             if (IsJourneyWorkshopOpen) DrawProvingBench();
-
-            // Wave OP: Declared Operations cards
-            if (campaignDesk.HasData)
-            {
-                CampaignForcesOpsSummarySnapshot = campaignDesk.Operations.Count > 0 ? $"Ops: {campaignDesk.Operations.Count}" : string.Empty;
-
-                for (int oi = 0; oi < campaignDesk.Operations.Count; oi++)
-                {
-                    var op = campaignDesk.Operations[oi];
-                    string oid = op.Id;
-                    string stTag = !string.IsNullOrEmpty(op.State) ? op.State.ToUpperInvariant() : (op.NoticeOnly ? "DEFENDER NOTICE" : "DECLARED");
-                    string objPart = !string.IsNullOrEmpty(op.Objective) ? $" · {op.Objective}" : string.Empty;
-                    var oc = CreateCardRow(_industryOrderCardsRoot, $"CampaignOpCard_{oid}", new Color(0.14f, 0.18f, 0.30f, 0.95f), 40f);
-                    var ol = CreateText(oc.transform, $"[{oid.ToUpperInvariant()} {stTag}] win {op.WindowOpen}-{op.WindowClose}{objPart}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(ol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-212f, -2f));
-                    var fullBtn = CreateButton(oc.transform, "PLAN", new Color(0.18f, 0.38f, 0.50f), () =>
-                    {
-                        if (_opIdInput != null) _opIdInput.text = oid;
-                        _emitCommand?.Invoke(op.ShowFullCommand);
-                    });
-                    SetRect(fullBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-206f, 4f), new Vector2(-120f, -4f));
-                    if (!string.IsNullOrEmpty(op.ActivateCommand))
-                    {
-                        string actCmd = op.ActivateCommand;
-                        var actBtn = CreateConfirmButton(oc.transform, "ACTIVATE", "CONFIRM", new Color(0.16f, 0.48f, 0.36f),
-                            () => NotifyIndustryConfirm(actCmd),
-                            () => actCmd);
-                        SetRect(actBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
-                        _opCardActivateBtns[oid] = actBtn;
-                    }
-                    else if (!string.IsNullOrEmpty(op.ConcedeCommand))
-                    {
-                        string conCmd = op.ConcedeCommand;
-                        var conBtn = CreateConfirmButton(oc.transform, "CONCEDE", "CONFIRM", new Color(0.54f, 0.20f, 0.22f),
-                            () => NotifyIndustryConfirm(conCmd),
-                            () => conCmd);
-                        SetRect(conBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
-                        _opCardConcedeBtns[oid] = conBtn;
-                    }
-                }
-            }
 
             // Wave OQ: Live Refining Profit Analyzer ("Smelt vs Sell Raw") & Corridor Hazard Trade Matrix cards
             if (_profitAdvisorOpen && tradeForIndustry != null)
