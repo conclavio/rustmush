@@ -448,15 +448,10 @@ fn read_cmd(ctx: &mut Ctx<'_>, arg: &str) -> Result<(), CmdError> {
     let (n, msg_id) = resolve_msg(ctx, arg)?;
     let me = ctx.actor;
     let (msg, folder, was_urgent) = {
-        let st = state(ctx);
-        let m = st
-            .message(msg_id)
-            .ok_or_else(|| CmdError::msg("MAIL: That message no longer exists."))?
-            .clone();
-        let e = st
-            .entry(me, msg_id)
+        let (m, e) = state(ctx)
+            .letter(me, msg_id)
             .ok_or_else(|| CmdError::msg("MAIL: That message no longer exists."))?;
-        (m, e.folder.clone(), e.status == MailStatus::Urgent)
+        (m.clone(), e.folder.clone(), e.status == MailStatus::Urgent)
     };
     let from_name = display_name(ctx.w, msg.from);
     let to_names = name_list(ctx.w, &msg.to);
