@@ -538,7 +538,7 @@ fn csi_key(params: &str, fin: u8) -> Option<Key> {
 /// lock keys still work; a printable key's repeat and release are
 /// [`Key::CharRepeat`] and [`Key::CharRelease`], any other key's release is
 /// nothing, and a modifier key on its own (flag 8 reports them, in the
-/// private-use range with the keypad and media keys) is nothing. Nor is the
+/// private-use range with the keypad and media keys) is nothing. So is the
 /// repeat of Enter, which pays and orders.
 fn csi_u_key(params: &str) -> Option<Key> {
     let mut fields = params.split(';');
