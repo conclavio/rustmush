@@ -676,9 +676,7 @@ this:
   is refused.
 - **`obligations` is marked by `ObligationChanged`,** which the economy emits when the kind of the status changes. A
   charge that is taken again, one that is missed again, the arrears that grow with it, and a new rate change no kind,
-  so nobody is told. **Part c must tell of each write of an obligation** that changes its amount, its `missed_total`
-  or its `next_due`, with an ear in `put_obligation` beside the event, or the inbox and the canon would have a line
-  for each payment. Until then the feed page says when a client asks again.
+  so nobody was told. Part c tells of each write.
 - **A side's latest price is that of a house's listing on the board,** and not that of the last week: a house in
   arrears records none though its bid stands, one that is sold out records its weeks, and `weekly_step` records a bid
   with the premium of the week though it leaves one at a steady factor as it was posted. `+market/history` prints that
@@ -695,8 +693,31 @@ this:
 - **The web and Unity history tabs ask for the port here alone.** The venue that a player picks beside them is of the
   public depth, which shows another port's bulletin.
 - **Of part b,** `in_force` is in (B-532). **Of part c,** the contracts have their parties, who has accepted, the
-  reader's money, the extended deadline and a party's own staff-only contract (B-533, B-536, B-537). `conditions[]` and
-  all the gates of contracts and obligations are still to do.
+  reader's money, the extended deadline and a party's own staff-only contract (B-533, B-536, B-537).
+
+**Part c as built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#the-treasury).
+It differs from the table above in this:
+
+- **The gates are in the economy,** in `crates/mush-economy/src/gates.rs`: each asks the check that its command asks,
+  as somebody who has a world and no `Ctx` (`Asks`). `can_accept` also asks the engine whether it would post the
+  escrow, so it counts the money, the grant's limit and the room for a request. An account that needs signatures is no
+  reason against it.
+- **`can_decide` is two gates,** `can_approve` and `can_deny`: one who has signed can still deny.
+- **A request keeps what each account pays and whom the plan names** (`debits` and `payees` of `ApprovalRequest`). One
+  that is stored without them reads as one that does not say. The payee of a payment is the number that the payer typed.
+  Its owner is named only to a reader who may look at that account, or a payment to any number would tell whose it is.
+- **`needed_count` is of each account** and not of the request, because a payment can need signatures on two.
+- **`holds` has only what still stands,** so it has no `state`. Two indexes find it by account and by the two sides.
+- **`may_spend`** asks for the smallest sum. It has no text: `@econ/pay` hides what it refuses.
+- **Whoever shows a record hears of each write of it** (`on_written` of `EconomyObserver`), beside the events, which tell
+  of a change of state and go to the inbox and the canon. It gets no `Ctx`, so it can post nothing. An approval has no
+  event of its own. The money of a purchase of a mind's license is written by another path, and is not told.
+- **A port's fine has the namespace `tacsim.debt.fine`** and the cause `port_fine`. One that was levied before stays a
+  `charge`.
+- **A fact that only some may read** is "a restricted external fact" in `conditions[]` to everybody. Whether the reader is
+  one of them can be asked only by a command.
+- **Every signature that counts, and every gate, is asked again at each pull.** A pull reads no hold, request or debt that
+  is over.
 
 ### 3.12 CL.29 — `port.network`, the ticket and the scene
 
