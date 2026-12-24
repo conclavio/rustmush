@@ -5,12 +5,13 @@
 //! compile. The keys are described for a client author in `docs/interface/08-panel-feeds.md`.
 
 use mush_core::output::display_name;
-use mush_core::{ObjId, World};
+use mush_core::{Ctx, ObjId, World};
 use serde::Serialize;
 use serde_json::Value;
 
 use super::combat_rows::CombatRow;
 use super::commands::{assigned_role, guidance_gate, seat_role_for_actor};
+use super::orders::{OrderList, orders_for};
 use super::tick::{FreeFlightGuidanceMode, SpaceBubbleBook};
 use crate::port::voyage::{Passage, passage_of, venue_name};
 
@@ -175,6 +176,9 @@ pub struct CockpitFrame {
     pub bubble_active: bool,
     /// The reader's own bridge. `None` for a person with no station.
     pub bridge: Option<BridgeFeed>,
+    /// What the reader may order now (Q-53-1).
+    #[serde(flatten)]
+    pub orders: OrderList,
     /// The derelict on her tow line.
     pub tow: Option<HullRef>,
     /// The derelict in her collar, which `+helm/tow` puts on the line.
@@ -233,4 +237,18 @@ pub struct CockpitFrame {
     /// Her mining. Only at a cluster.
     #[serde(flatten)]
     pub cluster: Option<ClusterFeed>,
+}
+
+impl CockpitFrame {
+    /// Add what only `reader`, who is aboard `hull`, is told: their bridge, and their orders.
+    pub(crate) fn make_readers_own(
+        &mut self,
+        w: &World,
+        hull: ObjId,
+        reader: ObjId,
+        ctx: Option<&Ctx<'_>>,
+    ) {
+        self.bridge = bridge_feed(w, hull, reader, self.mode);
+        self.orders = orders_for(w, hull, reader, self, ctx);
+    }
 }

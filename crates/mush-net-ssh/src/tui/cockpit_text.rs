@@ -349,7 +349,7 @@ pub fn draw_space_panel_full(
                 .is_some_and(|s| !s.is_empty());
     let contacts = st::extract_orbital_contacts(space, holotank);
     let torp = st::summarize_torpedo_threat(&snap, space, holotank, docking_active);
-    let alerts = st::evaluate_space_alerts(&snap, docking_active);
+    let alerts = st::evaluate_space_alerts(&snap);
 
     // Top 1-row Space Tactical Strip when height permits.
     let area = if area.height >= 5 && (space.is_some() || docking_session.is_some()) {

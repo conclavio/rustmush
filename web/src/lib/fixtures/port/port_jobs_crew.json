@@ -177,7 +177,7 @@
           "mining",
           "recovery"
         ],
-        "hired_ic": 372,
+        "hired_ic": 516,
         "hired_in": {
           "port": "ceres_port",
           "port_name": "Ceres Freeport",
@@ -254,8 +254,8 @@
     "truncated": false
   },
   "enabled": true,
-  "now_ic": 1908,
-  "now_utc": 436,
+  "now_ic": 2052,
+  "now_utc": 442,
   "params": {
     "sections": [
       "board",

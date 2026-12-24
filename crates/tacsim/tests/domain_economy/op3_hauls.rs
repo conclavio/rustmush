@@ -159,6 +159,7 @@ async fn op3_an_org_haul_and_its_escort_run_ceres_to_isidis_vault_to_vault() {
         &format!("+escort/post haul={haul_contract} fee=300 as=#{occator} go"),
     );
     assert!(posted.contains("posted"), "{posted}");
+    let mut said = vec![posted];
     let escort_contract = escort::escorts(rig.tw.world())
         .into_iter()
         .find(|j| j.haul == Some(haul_contract))
@@ -171,12 +172,21 @@ async fn op3_an_org_haul_and_its_escort_run_ceres_to_isidis_vault_to_vault() {
     let (guard, guard_row) = prospector(&mut rig, "Guard", 82, "Sentry");
     let (hauler, hauler_row) = prospector(&mut rig, "Hauler", 83, "Tallow");
     let (guard_hull, hull) = (ObjId(guard_row.hull), ObjId(hauler_row.hull));
-    let took = run(
-        &mut rig.tw,
-        guard,
-        &format!("+escort/accept {escort_contract} with=#{} go", guard_hull.0),
+    let accept = format!("+escort/accept {escort_contract} with=#{}", guard_hull.0);
+    let posts = escort::services(
+        rig.tw.world(),
+        &mush_market::MarketId::new("ceres").expect("venue"),
     );
+    said.extend(posts.iter().map(|row| row.subject.to_string()));
+    said.push(run(&mut rig.tw, guard, &accept));
+    let took = run(&mut rig.tw, guard, &format!("{accept} go"));
     assert!(took.contains("You take escort"), "{took}");
+    said.push(took);
+    // Nobody knows yet which ship it is, and none of these lines names another.
+    assert_eq!(said.len(), 4, "{said:?}");
+    for line in &said {
+        assert!(line.contains("whoever takes the haul"), "{line}");
+    }
     let took = run(
         &mut rig.tw,
         hauler,

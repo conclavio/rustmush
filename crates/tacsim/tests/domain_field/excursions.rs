@@ -311,6 +311,8 @@ pub(crate) struct Rig {
     /// Doc 17h cut M8g G1: how the next reboot prepares the launch, if the world is the
     /// combined M8 world.
     pub(crate) launch: Option<LaunchFactory>,
+    /// Whether what lands is announced, as the world task does it.
+    pub(crate) announces: bool,
 }
 
 pub(crate) fn no_refused_writes(tw: &TestWorld) {
@@ -363,6 +365,7 @@ fn stocked_with(fitted: bool) -> Rig {
         commerce: None,
         fitted,
         launch: None,
+        announces: false,
     };
     sweep(&mut rig.tw, 120);
     stock(&mut rig);
@@ -380,6 +383,7 @@ fn reboot(rig: Rig) -> Rig {
         commerce,
         fitted,
         launch,
+        announces,
     } = rig;
     fold_module_ops_into(&mut store, tw.take_module_ops());
     let roster = Roster {
@@ -446,6 +450,7 @@ fn reboot(rig: Rig) -> Rig {
         commerce,
         fitted,
         launch,
+        announces,
     }
 }
 
@@ -920,14 +925,13 @@ fn land_keyed(
         .and_then(|projected| projected.map(|result| result.summary().to_owned()));
     let outcome = output.outcome().data().clone();
     let (writes, install) = prepared.into_parts();
-    let engine = tw.engine_mut();
-    if announce {
-        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
-        engine.install_composed_action_announcing(install, &mut out, &mut fx)
+    if announce || rig.announces {
+        let _ = tw.install_composed_action_announcing(install);
     } else {
-        engine.install_composed_action(install)
+        tw.engine_mut()
+            .install_composed_action(install)
+            .map_err(|error| format!("{error:?}"))?;
     }
-    .map_err(|error| format!("{error:?}"))?;
     keep_composed(rig, writes);
     Ok((receipt, outcome, CommitToken::from_bytes(token)))
 }
@@ -2478,6 +2482,7 @@ fn stocked_keyed() -> Rig {
         commerce: None,
         fitted: false,
         launch: None,
+        announces: false,
     };
     sweep(&mut rig.tw, 120);
     stock(&mut rig);

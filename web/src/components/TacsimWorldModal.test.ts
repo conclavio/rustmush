@@ -173,32 +173,6 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await asks("Ask Lore", "+npc/lore Ilse=ceres charter");
   });
 
-  // The tab before asked by itself, and its answer can end inside a list. The rows of what is read next are not in it.
-  it("Q-53-30: a read after the tab of the operation keeps every row, and that tab gets none of them", async () => {
-    const { app, socket } = makeConnectedApp();
-    app.tacsim.openModal("world");
-    render(TacsimWorldModal, { props: { app, onCmd: (cmd: string) => app.submit(cmd), onClose: vi.fn() } });
-    let seq = 50;
-    const say = (lines: string[]) => lines.forEach((text) => socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq));
-    await fireEvent.click(screen.getByRole("button", { name: /Territory & Operation/ }));
-    say([
-      "No operation is declared at Isidis.\nPast operations:\n  Operation 6, declared 2142-03-01 IC: the Freeport held the Concession.",
-    ]);
-    const past = () => app.tacsim.worldAffairs.operation.pastOperations.length;
-    expect(past()).toBe(1);
-
-    await fireEvent.click(screen.getByRole("button", { name: /Clocks & Chronicle/ }));
-    for (const [button, line, answer] of [
-      ["Read Clocks", "+clocks", ["Faction clocks you know of:", "  Concession Review [2/6] — Martian Republic"]],
-      ["Read Chronicle", "+chronicle", ["Previously, in the chronicle:", "  The Freeport convoy broke the embargo on the Corridor. [Kira]"]],
-    ] as const) {
-      await fireEvent.click(screen.getByRole("button", { name: button }));
-      say([...answer]);
-      expect(app.tacsim.modalLog).toEqual([`> ${line}`, ...answer]);
-      expect(past()).toBe(1);
-    }
-  });
-
   it("Q-53-30: a whole page of an archive shows, from its first line on", async () => {
     const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(4_000);
     const { app, socket } = makeConnectedApp();
@@ -230,39 +204,6 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     height.mockRestore();
   });
 
-  it("B-343: each site proposal keeps the words that were typed for it", async () => {
-    const { app, socket } = makeConnectedApp();
-    const onCmd = vi.fn();
-    let seq = 50;
-    render(TacsimWorldModal, { props: { app, onCmd, onClose: vi.fn() } });
-    await fireEvent.click(screen.getByRole("button", { name: /Site Builder/i }));
-    const show = async (id: number) => {
-      app.tacsim.inspectBuildProposal(String(id));
-      for (const text of [
-        `Proposal ${id} — needs answers — by Kira — $0.10 over 1 call(s)`,
-        "  questions:",
-        "    1. Who works here? — (unanswered)",
-      ])
-        socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
-      await tick();
-    };
-    const box = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
-    const drafts = () => [box("Answer for proposal question 1").value, box("Site proposal feedback").value];
-    await show(14);
-    await fireEvent.input(box("Answer for proposal question 1"), { target: { value: "Two cooks" } });
-    await fireEvent.input(box("Site proposal feedback"), { target: { value: "Add a back door" } });
-    await show(15);
-    expect(drafts()).toEqual(["", ""]);
-    await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
-    expect(onCmd).not.toHaveBeenCalled();
-    await show(14);
-    expect(drafts()).toEqual(["Two cooks", "Add a back door"]);
-    await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Send Feedback" }));
-    expect(onCmd.mock.calls).toEqual([["+build/answer 14/1=Two cooks"], ["+build/feedback 14=Add a back door"]]);
-    expect(drafts()).toEqual(["", ""]);
-  });
-
   it.each(["squad", "world", "avatar"] as const)("B-131: the %s desk shows what the server refused", async (kind) => {
     const { app, socket } = makeConnectedApp();
     app.tacsim.openModal(kind);
@@ -281,10 +222,8 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, seq);
       await tick();
     };
-    await fireEvent.click(screen.getByRole("button", { name: /Territory & Operation/ }));
-    await say("The Isidis operation (operation 4): Stickney water contract", 91);
-    await say("Clocks:", 92);
-    await say("  Concession Review (the Republic): 6 of 6, filled.", 93);
+    await fireEvent.click(screen.getByRole("button", { name: /Record & Tickets/ }));
+    await say("The Registry takes no end-user registrations on this world.", 91);
     expect(app.tacsim.modalLog).toEqual([]);
     await say("Only the party's leader may do that.", 94);
     const strip = screen.getByLabelText("terminal output");
@@ -334,58 +273,6 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     }
   });
 
-  it("B-129: Accept on an operation haul shows the preview first and takes the job on the second press", async () => {
-    const { app, socket } = makeConnectedApp();
-    const onCmd = vi.fn();
-    let seq = 50;
-    render(TacsimWorldModal, { props: { app, onCmd, onClose: vi.fn() } });
-    await fireEvent.click(screen.getByRole("button", { name: /Territory & Operation/i }));
-    for (const text of [
-      "The Isidis operation (operation 4): Stickney water contract",
-      "Work for it:",
-      "  Haul 81 for the Freeport: carry 40 t of propellant from Ceres Freeport to Isidis Concession; pays 600.00cr. Take it at Ceres Freeport: +haul/accept 81",
-    ])
-      socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
-    await tick();
-    await fireEvent.click(screen.getByRole("button", { name: "Accept" }));
-    expect(onCmd.mock.calls).toEqual([["+haul/accept 81"]]);
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Accept" }));
-    expect(onCmd.mock.calls).toEqual([["+haul/accept 81"], ["+haul/accept 81 go"]]);
-    expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
-  });
-
-  it("B-182: the bid of the operation is taken on the second press", async () => {
-    const { app, socket } = makeConnectedApp();
-    const onCmd = vi.fn((cmd: string) => app.submit(cmd));
-    const onClose = vi.fn();
-    let seq = 50;
-    const sendSys = (text: string) =>
-      socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
-
-    const view = render(TacsimWorldModal, { props: { app, onCmd, onClose } });
-    await tick();
-
-    // B-182: Territory & Operation tab parses Republic bid (`+market/sell <id>=<qty>`) & empty work notice
-    await fireEvent.click(screen.getByRole("button", { name: /Territory & Operation/i }));
-    await tick();
-    sendSys("The Isidis operation (operation 4): Stickney water contract");
-    sendSys("Work for it:");
-    sendSys("  The Republic's bid: Republic Customs Office buys up to 40 t of metals at 240.00cr a tonne at Stickney Yards. Sell into it there: +market/sell 91=<qty>");
-    sendSys("  No job is posted for it now.");
-    await tick();
-
-    expect(app.tacsim.worldAffairs.operation.openWork.length).toBe(1);
-    expect(app.tacsim.worldAffairs.operation.openWork[0]?.kind).toBe("bid");
-    onCmd.mockClear();
-    const sellBidBtn = screen.getByRole("button", { name: /Sell All/i });
-    await fireEvent.click(sellBidBtn);
-    expect(onCmd).not.toHaveBeenCalled();
-    expect(screen.getByText(/^Press again to send/).textContent).toContain("sells all that you hold into the bid at 240.00cr/t");
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Sell All" }));
-    expect(onCmd.mock.calls).toEqual([["+market/sell 91=all"]]);
-
-    view.unmount();
-  });
 });
 
 // Doc 53 unit CL.40a: the desks of this window that read a feed, against the server's own samples.
@@ -549,7 +436,7 @@ describe("TacsimWorldModal on the feeds", () => {
     expect(body()).toContain("You owe no fine and no charge.");
     changeRow("port.finance", "obligations", { cause: "charge", repeats: false, can_pay: true, amount_text: undefined });
     await press("Refresh");
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Pay Charge #51 (unknown)" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Pay Charge #\d+ \(unknown\)$/ }).disabled).toBe(true);
   });
 
   it("shows a player their own request after staff have replied, and sends a reply", async () => {

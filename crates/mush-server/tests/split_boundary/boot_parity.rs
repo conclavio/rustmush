@@ -343,6 +343,9 @@ fn expected_panels() -> Vec<&'static str> {
     panels.push("port.fleet");
     panels.push("port.operations");
     panels.push("port.network");
+    // Doc 53c CL.7: a voyage before it is filed, and the pushed answer to a plan filed whole.
+    panels.push("port.passage");
+    panels.push("port.plan");
     panels.push("port.jobs");
     // 16b cut T.2: the arena's cockpit frame feed, registered by the TacSim LAYER
     // (module `tacsim`) rather than by the sheet (module `pilot`) — hence after

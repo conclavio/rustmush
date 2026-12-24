@@ -47,8 +47,8 @@ use tacsim::port::site::{
 };
 use tacsim::port::voyage::{
     LANDING_REFUSED, LIFT_SEALS, LIFT_USAGE, SETTLED_NOTICE, SITE_CLOSED, SITE_HOME,
-    SITE_STORES_SHORT, SITE_TANK_SHORT, THROTTLE_LATER_SITE, THROTTLE_NONE_SITE, Voyage,
-    VoyageState,
+    SITE_STORES_SHORT, SITE_TANK_SHORT, THROTTLE_LATER_SITE, THROTTLE_NONE_ABOARD,
+    THROTTLE_NONE_SITE, Voyage, VoyageState,
 };
 use tacsim::port::{
     BLOCK_LETTERS, Binding, HullDrive, HullRow, LineState, PortDef, PortHandles, PortMap,
@@ -2144,34 +2144,60 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
 {plan}"
     );
     assert!(!plan.contains("cannot be planned"), "{plan}");
+    // B-575: a second line says what is missing at the throttle that comes nearest, the floor
+    // when the tank is short and full thrust when only the locker is.
+    let missing = |payload: u64, throttle: Option<u32>, missing: &str| {
+        let floor = floor_of("ceres_ahuna", payload);
+        THROTTLE_NONE_ABOARD
+            .replace("{min}", &floor.to_string())
+            .replace("{what}", "the passage and the leg home")
+            .replace("{throttle}", &throttle.unwrap_or(floor).to_string())
+            .replace("{missing}", missing)
+    };
     let (out, queued) = command(&mut rig, pilot, "+ship/undock ahuna");
     assert!(queued.is_empty());
+    let short = SITE_TANK_SHORT
+        .replace("{port}", "Ahuna Flank")
+        .replace("{burn}", "2")
+        .replace("{tank}", "0");
     assert_eq!(
         out,
-        SITE_TANK_SHORT
-            .replace("{port}", "Ahuna Flank")
-            .replace("{burn}", "2")
-            .replace("{tank}", "0")
+        format!(
+            "{short}\n{}",
+            missing(100, None, "2 t of reaction mass and 1 crew-days of stores")
+        )
     );
     seed_pool(&mut rig, vault, "propellant", 1, LotId(9_200));
     let (out, queued) = command(&mut rig, pilot, "+ship/undock ahuna");
     assert!(queued.is_empty());
+    let short = SITE_TANK_SHORT
+        .replace("{port}", "Ahuna Flank")
+        .replace("{burn}", "2")
+        .replace("{tank}", "1");
     assert_eq!(
         out,
-        SITE_TANK_SHORT
-            .replace("{port}", "Ahuna Flank")
-            .replace("{burn}", "2")
-            .replace("{tank}", "1")
+        format!(
+            "{short}\n{}",
+            missing(
+                1_100,
+                None,
+                "1 t of reaction mass and 1 crew-days of stores"
+            )
+        )
     );
     seed_pool(&mut rig, vault, "propellant", 1, LotId(9_201));
     let (out, queued) = command(&mut rig, pilot, "+ship/undock ahuna");
     assert!(queued.is_empty());
+    let short = SITE_STORES_SHORT
+        .replace("{port}", "Ahuna Flank")
+        .replace("{days}", "2")
+        .replace("{have}", "1");
     assert_eq!(
         out,
-        SITE_STORES_SHORT
-            .replace("{port}", "Ahuna Flank")
-            .replace("{days}", "2")
-            .replace("{have}", "1")
+        format!(
+            "{short}\n{}",
+            missing(2_100, Some(1_000), "1 crew-days of stores")
+        )
     );
     seed_pool(&mut rig, vault, "provisions", 1, LotId(9_202));
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
@@ -2343,7 +2369,7 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
         .strip_prefix("Throttle: with the tank and locker as they stand, throttle=")
         .and_then(|rest| rest.split_whitespace().next())
         .and_then(|word| word.parse().ok())
-        .unwrap_or_else(|| panic!("THROTTLE_FITS_PAD: {hint}"));
+        .unwrap_or_else(|| panic!("THROTTLE_FITS_ABOARD: {hint}"));
     let payload = tank * 1_000 + locker * 4 + 100;
     let floor = floor_of("rheasilvia_ceres", payload);
     assert!(

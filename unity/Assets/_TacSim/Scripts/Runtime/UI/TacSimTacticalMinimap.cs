@@ -495,16 +495,11 @@ namespace TacSim.UI
             }
             else if (ActiveStage == TacSimActiveStage.ShipHelmSeated)
             {
-                bool spaceWrecked = _space != null && _space.IsHullWrecked;
-                if (spaceWrecked || (_space != null && _space.IsDockingActive))
-                    return false;
-                bool spaceDryDv = _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
                 string bestId = null;
                 bool bestRock = false;
                 float bestSq = 0.085f * 0.085f;
                 for (int i = 0; i < _orbitalBlipHits.Count; i++)
                 {
-                    if (spaceDryDv && _orbitalBlipHits[i].isRock) continue;
                     float dx = _orbitalBlipHits[i].uv.x - uv.x;
                     float dy = _orbitalBlipHits[i].uv.y - uv.y;
                     float sq = dx * dx + dy * dy;

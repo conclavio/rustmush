@@ -80,6 +80,8 @@ pub const MAX_JOURNEYS_WORKED_PER_FIRE: usize = 16;
 /// The cap on a journey's recorded anomaly diagnosis (a bound, like every other
 /// stored string in the crate).
 pub const MAX_JOURNEY_ANOMALY_BYTES: usize = 240;
+/// What stands in an anomaly between why the journey stopped and what to do about it.
+const RECOMMENDED: &str = ". Recommended: ";
 /// How many carrier journeys one world may hold at once — the census §7 never
 /// declared (E7 cut 6 fold, B8), in the `MAX_STATION_FALLBACKS` shape: the
 /// `cjourney:` key space and the tick's per-fire walk are both bounded by it,
@@ -497,6 +499,16 @@ impl CarrierJourney {
         self.anomaly.as_deref()
     }
 
+    /// Why the journey stopped, for whoever reads of the ship: the start of its [`Self::anomaly`]. The
+    /// commands of staff that follow it there are left out, and so is an error in brackets, which names
+    /// objects and commands of its own.
+    #[must_use]
+    pub fn stopped_reason(&self) -> Option<&str> {
+        let anomaly = self.anomaly()?;
+        let (why, _) = anomaly.split_once(RECOMMENDED).unwrap_or((anomaly, ""));
+        Some(why.split_once(" (").map_or(why, |(why, _)| why))
+    }
+
     /// The root placement revision this record's arrival was applied at.
     ///
     /// **The repair claim's scope** (E7 cut 6 fold, D3). `step` re-applies an
@@ -687,6 +699,17 @@ pub trait CarrierHooks: Send + Sync {
         let _ = (ctx, host);
     }
 
+    /// The passage of `host` is about to stop or to go on again outside a boundary and an arrival:
+    /// the clock stops it, staff divert it, or staff place her or take her away. Asked before the
+    /// change, because where she lay and who read of her cannot be told after it. What it gives back
+    /// runs after the change, or never when the change is refused. Never at boot (R9).
+    /// [`crate::fail_carrier_journey`] and [`crate::resume_carrier_journey`] leave it to their
+    /// caller, who has more to write.
+    fn passage_changes(&self, w: &World, host: ObjId) -> AfterChange {
+        let _ = (w, host);
+        Box::new(|_| {})
+    }
+
     /// Asked by player-facing `egress` / `disembark` before leaving an interior
     /// `space`: `Some(why)` refuses the egress with `why`. World-only, like the rest.
     fn refuse_egress(&self, w: &World, actor: ObjId, space: ObjId) -> Option<String> {
@@ -707,6 +730,22 @@ pub(crate) fn helm_changed(ctx: &mut Ctx<'_>, host: ObjId) {
     if let Some(hooks) = carrier_hooks(ctx.w) {
         hooks.helm_changed(ctx, host);
     }
+}
+
+/// What runs once a change is made ([`CarrierHooks::passage_changes`]).
+pub type AfterChange = Box<dyn FnOnce(&mut Ctx<'_>)>;
+
+/// Ask the installed carrier hooks before the passage of `host` stops or goes on
+/// ([`CarrierHooks::passage_changes`]). What it gives back tells them after the change, and that
+/// what steers her changed with it.
+pub(crate) fn passage_changes(w: &World, host: ObjId) -> AfterChange {
+    let after = carrier_hooks(w).map(|hooks| hooks.passage_changes(w, host));
+    Box::new(move |ctx| {
+        helm_changed(ctx, host);
+        if let Some(after) = after {
+            after(ctx);
+        }
+    })
 }
 
 /// A newtype over `Option<Arc<dyn CarrierHooks>>` carrying the
@@ -1760,7 +1799,7 @@ fn fail(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str) -> Step {
     // so it goes first, and the two staff commands stay for the **hull**, which is
     // still theirs to place.
     stopped.anomaly = Some(bounded_anomaly(format!(
-        "{why}. Recommended: its custodian recovers the cargo with @salvage/status then \
+        "{why}{RECOMMENDED}its custodian recovers the cargo with @salvage/status then \
          @salvage/recover; staff place the hull with @journey/divert #{} =<route id> <place>… \
          (or @spatial/place/domain #{} =<domain>).",
         root.0, root.0
@@ -1806,10 +1845,10 @@ fn fail(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str) -> Step {
 
 /// [`fail`] as the clock finds it, so nobody else tells her crew.
 fn fail_and_tell(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str, source: Source) -> Step {
-    let root = journey.root;
+    let changed = (source == Source::Tick).then(|| passage_changes(ctx.w, journey.root));
     let step = fail(ctx, journey, why);
-    if source == Source::Tick {
-        helm_changed(ctx, root);
+    if let Some(changed) = changed {
+        changed(ctx);
     }
     step
 }
@@ -2161,6 +2200,36 @@ mod tests {
             None,
         )
         .expect("a coherent journey")
+    }
+
+    #[test]
+    fn a_stopped_journey_says_why_without_the_commands_of_staff() {
+        let stopped = |anomaly: Option<String>| CarrierJourney {
+            anomaly,
+            ..journey(1, JourneyState::Failed)
+        };
+        let advice = "its custodian recovers the cargo; staff place the hull with @journey/divert";
+        for (why, reason) in [
+            ("the hull is adrift", "the hull is adrift"),
+            (
+                "the carrier could not be placed (#7 is en route; @route/abort it)",
+                "the carrier could not be placed",
+            ),
+        ] {
+            let journey = stopped(Some(format!("{why}{RECOMMENDED}{advice}")));
+            assert_eq!(journey.stopped_reason(), Some(reason));
+        }
+        // An error can fill the note, so that its end is cut off.
+        let long = format!(
+            "the carrier could not be placed (@route/abort {}",
+            "x".repeat(300)
+        );
+        let journey = stopped(Some(bounded_anomaly(long)));
+        assert_eq!(
+            journey.stopped_reason(),
+            Some("the carrier could not be placed")
+        );
+        assert_eq!(stopped(None).stopped_reason(), None);
     }
 
     /// The leg cursor IS the idempotency key: boundaries are absolute WorldIc

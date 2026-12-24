@@ -8027,7 +8027,7 @@ fn feed_reads(
     has_none: &[&str],
     finished: bool,
 ) -> BTreeMap<&'static str, u64> {
-    let feeds: [(&'static str, &[&str], &[&str]); 7] = [
+    let feeds: [(&'static str, &[&str], &[&str]); 8] = [
         (
             tacsim::client_sync::PORT_TRADE_FEED,
             &[
@@ -8119,10 +8119,15 @@ fn feed_reads(
             ],
             &["include_closed_accounts", "include_terminal_contracts"],
         ),
+        // A voyage that the captain could file, which plans the passage.
+        (tacsim::port_passage_feed::PORT_PASSAGE_FEED, &[], &[]),
     ];
     let mut reads = BTreeMap::new();
     for (feed, sections, flags) in feeds {
-        let mut args = json!({ "sections": sections });
+        let mut args = match feed {
+            tacsim::port_passage_feed::PORT_PASSAGE_FEED => json!({ "to": "stickney" }),
+            _ => json!({ "sections": sections }),
+        };
         for flag in flags {
             args[*flag] = json!(finished);
         }
@@ -8134,6 +8139,7 @@ fn feed_reads(
             let named = NOT_HERE.contains(name) || has_none.contains(name);
             assert_eq!(null, named, "{feed} {name} for #{}: {frame}", who.0);
         }
+        assert!(frame["ask_again_utc"].is_null(), "asked too often: {frame}");
         println!(
             "cost_lane: {feed} finished={finished} reads {read} records for #{}",
             who.0
@@ -8359,6 +8365,10 @@ fn a_pull_does_not_read_finished_business() {
         feed_reads(&mut rig, stranger, STRANGER_HAS_NONE, true),
     ];
     let industry = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    let asked = json!({ "to": "stickney" });
+    let passage = tacsim::port_passage_feed::PORT_PASSAGE_FEED;
+    let voyage = support::pull_feed(&mut rig.tw, captain, passage, asked);
+    assert!(voyage["passage"]["burn_t"].is_u64(), "it plans: {voyage}");
     let fresh_staff = feed_reads(&mut rig, GOD, STAFF_HAVE_NONE, false)[industry];
     for (feed, read) in &fresh[0] {
         assert!(*read > 0, "{feed}: {read}");

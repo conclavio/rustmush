@@ -533,11 +533,13 @@ fn the_debts_stand_under_the_credit_line_and_are_paid_from_their_gate() {
     frame["obligations"]["rows"][0]["can_pay"] = json!(true);
     let sum = |name: &str| frame["credit"][name].as_str().unwrap().to_owned();
     let (free, held, all) = (sum("available_text"), sum("held_text"), sum("posted_text"));
+    let account = frame["credit"]["id"].clone();
+    let pay = format!("+debts/pay {}", frame["obligations"]["rows"][0]["id"]);
     desk(&mut server, b"5");
     shows(
         &mut server,
         &[
-            &format!("Captain (#41): {free} to spend, {held} held, {all} in all — active"),
+            &format!("Captain (#{account}): {free} to spend, {held} held, {all} in all — active"),
             "to Stickney Yards",
         ],
     );
@@ -545,10 +547,10 @@ fn the_debts_stand_under_the_credit_line_and_are_paid_from_their_gate() {
     server.press(b"\r");
     shows(
         &mut server,
-        &["Press Enter again to pay 5.00cr (+debts/pay 51)"],
+        &[&format!("Press Enter again to pay 5.00cr ({pay})")],
     );
     server.press(b"\r");
-    assert_eq!(server.commands, ["+debts/pay 51"]);
+    assert_eq!(server.commands, [pay]);
 
     let credit = finance(&mut server)["credit"].as_object_mut().unwrap();
     credit.remove("held_text");

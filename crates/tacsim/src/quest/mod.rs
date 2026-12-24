@@ -91,7 +91,7 @@ impl QuestReads for Ctx<'_> {
 
 impl QuestReads for HookReadContext<'_> {
     fn bookings(&self) -> Result<Vec<passengers::Booking>, String> {
-        passengers::list_in(self)
+        passengers::list(self)
     }
 
     fn commissions(&self) -> Result<Vec<SurveyRecord>, String> {

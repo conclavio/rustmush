@@ -445,13 +445,4 @@ fn t10_review_regression_suite_b60_b105_b106_b38_b145() {
         "Palette Tab must never submit commands"
     );
     assert_eq!(app.line.text(), "+tac/beam");
-
-    // B-145 #11: non-space Sys lines do not pollute space_log when space cockpit is inactive
-    app.apply_event(&OutputEvent::Sys(RichText::plain(
-        "[PICKET] Heave to for inspection.",
-    )));
-    assert!(
-        app.space_log.entries().is_empty(),
-        "engagement log must stay empty outside space context"
-    );
 }

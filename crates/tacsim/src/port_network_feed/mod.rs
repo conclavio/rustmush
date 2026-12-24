@@ -261,6 +261,7 @@ mod tests {
             Box::new(FactionModule::new()),
             Box::new(mush_sim::SimulationModule::new()),
             Box::new(PropagationModule::new()),
+            Box::new(mush_npc::NpcModule::new()),
             Box::new(crate::TacsimRuleset::with_config(cfg)),
         ])
     }
@@ -610,6 +611,25 @@ mod tests {
             reads,
             [json!(["House 01", false]), json!(["House 02", true])]
         );
+        // `+intel` prints what the second has on file, and not that the first has anything.
+        let host = tw.world_mut().module_state_mut::<mush_npc::NpcHostState>();
+        let intel = &mut host.ok_or("the npc module is composed")?.intel;
+        for id in 1..=2 {
+            intel.file(mush_npc::IntelRecord {
+                informant: ObjId(1),
+                principal: mush_faction::Principal::faction(FactionId(id)),
+                subject: ObjId(1),
+                subject_name: "A trader".to_owned(),
+                kind: mush_npc::IntelKind::Arrived,
+                detail: format!("seen by House {id:02}"),
+                room_name: String::new(),
+                provenance: "seen".to_owned(),
+                ts: 0,
+            })?;
+        }
+        let said = format!("{:?}", tw.run(alice, "+intel"));
+        check!(said.contains("seen by House 02"), "{said}");
+        check!(!said.contains("House 01"), "{said}");
         Ok(())
     }
 
