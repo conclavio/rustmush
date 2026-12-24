@@ -534,7 +534,7 @@ fn the_debts_stand_under_the_credit_line_and_are_paid_from_their_gate() {
     shows(
         &mut server,
         &[
-            "Captain (#41): 23643.00cr to spend, 847.00cr held, 24490.00cr in all — active",
+            "Captain (#43): 23643.00cr to spend, 847.00cr held, 24490.00cr in all — active",
             "to Stickney Yards",
         ],
     );
@@ -542,10 +542,10 @@ fn the_debts_stand_under_the_credit_line_and_are_paid_from_their_gate() {
     server.press(b"\r");
     shows(
         &mut server,
-        &["Press Enter again to pay 5.00cr (+debts/pay 51)"],
+        &["Press Enter again to pay 5.00cr (+debts/pay 52)"],
     );
     server.press(b"\r");
-    assert_eq!(server.commands, ["+debts/pay 51"]);
+    assert_eq!(server.commands, ["+debts/pay 52"]);
 
     let credit = finance(&mut server)["credit"].as_object_mut().unwrap();
     credit.remove("held_text");
