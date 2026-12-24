@@ -1174,6 +1174,10 @@ fn a_debt_for_her_berth_is_told_to_her_owner() {
     });
     assert_eq!(paid, hers);
     assert_eq!(owed(&mut rig, owner)["total_minor"], 0);
+    // The next day is paid from her account, and the charge that repeats is in good order again. It is
+    // in no row of the ship's.
+    let charged = told(&mut rig, &people, &hulls, day);
+    assert_eq!(charged, []);
 }
 
 /// **The header of an answer carries the numbers of the next `panel.changed` frame** for the sections
