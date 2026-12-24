@@ -65,6 +65,27 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ThePassage_CountsDown_AndLeavesALimitThatIsBeingTyped()
+        {
+            Sails(100);
+            OpenTrade(TradeTerminalTab.Sailing);
+            var draft = _coord.Hud.PlanDraft;
+            draft.Start("Metals", new[] { "+ship/order buy metals 20 max=210 short=hold" });
+            Time.unscaledTime += TacSimPlanDraft.AnswerSecs;
+            Follow();
+            var box = PlanRows.Boxes.Single();
+            box.ActivateInputField();
+            box.text = "12";
+            Time.unscaledTime += 50f;
+            Follow();
+            StringAssert.Contains("arrives in 00:50", PlanRows.Shown);
+            Assert.AreEqual("12", box.text);
+            box.DeactivateInputField();
+            box.onEndEdit.Invoke("12");
+            Assert.AreEqual(("12", "12"), (draft.Orders[0].Limit, PlanRows.Boxes.Single().text));
+        }
+
+        [Test]
         public void ThePassage_CountsDown_AndIsReadOnceMoreWhenItsTimeHasPassed()
         {
             Sails(100);

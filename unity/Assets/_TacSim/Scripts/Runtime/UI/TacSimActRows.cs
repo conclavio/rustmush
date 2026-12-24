@@ -157,7 +157,8 @@ namespace TacSim.UI
             }
             row.Box.gameObject.SetActive(true);
             if (row.Box.placeholder is Text label) label.text = row.Holds.Label;
-            if (row.Box.text != row.Holds.Text) row.Box.text = row.Holds.Text;
+            // The list is drawn anew while the player types.
+            if (!row.Box.isFocused && row.Box.text != row.Holds.Text) row.Box.text = row.Holds.Text;
         }
 
         private void Press(Slot slot)
