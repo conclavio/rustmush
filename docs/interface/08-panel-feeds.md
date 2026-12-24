@@ -24,8 +24,8 @@ the places that take sites, and [its own section](#the-site-builder) has the res
 **A sample of each feed** is in `web/src/lib/fixtures/port/`: `port_industry.json`,
 `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json`. Each is the
 engine's answer to a request for every section, by a captain with real business: a work order, a
-passenger, a claimed block, a leased rig, accounts, a debt, a lot for sale and two purchases, a relay
-grant, an order in flight and one to obey. A test holds the keys and the kinds of value in each file
+passenger, a claimed block, a leased rig, accounts, a payment to sign, money set aside, a debt, a contract
+on offer, a lot for sale and two purchases, a relay grant, an order in flight and one to obey. A test holds the keys and the kinds of value in each file
 to the frame that the server sends today, so write a decoder against them. It is
 `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
@@ -152,7 +152,7 @@ here.
 | Feed | Sections |
 | --- | --- |
 | `port.industry` | `facilities`, `recipes`, `orders`, `bay`, `core_shop` |
-| `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
+| `port.finance` | `credit`, `accounts`, `approvals`, `holds`, `lots`, `coop`, `coop_offer`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `captives`, `crew_status`, `unit_grants` |
 | `port.operations` | `license`, `end_user`, `rigs`, `stations`, `claims`, `salvage`, `used_hulls`, `open_fields`, `active_fields`, `tickets`, `notes` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `law_receipts`, `relay_foundry`, `relay_fleet`, `isidis_operation` |
@@ -175,7 +175,7 @@ Every other parameter changes only the sections named here. The other sections s
 | `port.finance` | `good` | `market_history`, `order_depth` | Only this good, by its code (`metals`) or as the commands take it (`tacsim:metals`). A word that names no good gets the fixed line |
 | | `include_closed_accounts` | `accounts` | Adds closed accounts |
 | | `include_terminal_contracts` | `contracts` | Adds finished contracts |
-| | `include_every_organization` | `accounts`, `obligations`, `contracts`, `my_listings` | Adds the business of every organization. Staff only |
+| | `include_every_organization` | `accounts`, `approvals`, `holds`, `lots`, `obligations`, `contracts`, `my_listings` | Adds the business of every organization. Staff only |
 | `port.fleet` | `hull_id` | `hulls`, `passengers` | Only this hull, if the player may see it, and only the passengers booked on her |
 | | `include_completed_orders` | `hulls` | Adds the finished steps of each sailing plan |
 | | `include_completed_passengers` | `passengers` | Adds finished bookings |
@@ -219,18 +219,24 @@ with the data. These sections have a number:
 
 | Section | Its number goes up when |
 | --- | --- |
-| `port.trade/balance` | A payment into or out of the player's own credit account is posted, or a sum in it is held or released. The header of every answer of `port.trade` holds the balance |
+| `port.trade/balance` | A payment into or out of the player's own credit account is posted, or a sum in it is held or released. Also when the account is opened, closed or frozen. The header of every answer of `port.trade` holds the balance |
 | `port.trade/open_quotes` | The contract of a purchase of the player's begins, settles or falls through |
 | `port.trade/ship` | The voyage of the ship changes: she is cleared, leaves, passes a waypoint, stops or docks, in tow too. For those who may read her hold, also when goods come aboard, leave or are set aside |
 | `port.trade/locker` | The player opens the locker of the port where they stand, or goods come into it, leave or are set aside |
 | `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand in any port's gallery, also when an organization's ship is cleared by another officer and so is no longer theirs to take out, or is theirs again, wherever she is |
 | `port.finance/my_listings` | A listing or a bid that is the player's, or that of an organization they act for, was posted, sold from or taken down |
 | `port.finance/my_orders` | The player has asked a price, paid, or had the goods come, or a sale fell through. Also when nothing can come of an open order any more, because the listing changed or is gone |
-| `port.finance/obligations` | A debt that the player or an organization they act for owes or is owed was made, paid or ended, or its `status` changed. See below for what is not told |
+| `port.finance/credit` | As `port.trade/balance` |
+| `port.finance/accounts` | The same of an account in the list, and when one is opened, closed or frozen or gets another rule. Also when a payment begins or ends to wait for the player's signature |
+| `port.finance/approvals` | A payment that waits for the player's signature was asked for, signed by somebody, denied or made |
+| `port.finance/holds` | Money was set aside on an account of theirs, by them or for them, or it was taken or given back |
+| `port.finance/lots` | A lot came into a vault of theirs, or one that they may look into, or left it. Also when one was split, merged or dissolved there, or began or ceased to be held, as for a listing |
+| `port.finance/contracts` | Anything in a contract of theirs, or of an organization they act for, was written: its terms, somebody's acceptance, a condition that is met, its state |
+| `port.finance/obligations` | A debt that the player or an organization they act for owes or is owed was made, paid or ended. Of a charge that repeats, also each time that it is taken or missed, and when its rate changes |
+| `port.finance/coop` | The Co-op's books of the player were written: they signed, sold something under the charter, filed or finished a buyout, or the charter ended. Also when another character of their account signs in their place, and when the ship's lease changes its state, which `in_force` goes by |
 | `port.industry/orders` | An order that the player reads was booked or written: its draft has landed, a delivery or a collection was sent off or has landed, the output has come, it is closed, the hull that it made is ready. Within some seconds it is told too when the work begins or ends, and when bought goods come into the escrow. The progress of work that goes on is not told, nor a change of what somebody sells or of the fee |
 | `port.industry/core_shop` | The counter has taken an order of the player's, reached another stage of it or ended it, and an offer that names them was made, replaced, withdrawn or taken. A core that changes hands in another way is not told, nor what stands in the way of an act |
 | `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
-| `port.finance/credit` | As `port.trade/balance` |
 | `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, for everybody who may see her. When another officer of an organization is cleared to take its ship out, she goes from the player's list, and that counts too |
 | `port.fleet/passengers` | A booking of the player's as captain is made, boarded, delivered or canceled, and when its fare is held, paid or given back. That the ship or the captain moved is not told, though `can_board` and `can_cancel` depend on it: ask when `hulls` changes too |
 | `port.fleet/captives` | Somebody is taken captive by the player or held aboard the ship that they command, is hurt or healed there, or is let go, handed over or lifted out. Also when the player is taken captive themselves, or is free again, and when the last crew record that could not be read is replaced. That a captive has asked for extraction is not told. Neither is that the ship docked, which can change `released_to`, nor that the player commands another ship now, or none, which changes who is in the list: ask when `hulls` changes too, and when `commanded_hull_id` is not the one that you hold |
@@ -269,11 +275,18 @@ damage or the berth debts of a ship, what goods cost, or everything that depends
 stands when they walk on. A charge, a deadline and a hopper that fills run on between two answers. Ask
 after the player's own act, and when a time on the screen has passed.
 
-**Of a charge that repeats, three things change without a hint:** that it was taken once more, that it was
-missed once more after the first time, which also makes the debt in `+debts` larger that holds what was
-missed, and that its rate changed, as a locker's rent does with the goods in it. So ask for `obligations`
-again one real minute after the `due` of each charge, because the server takes what is due every half minute,
-and when the player opens the desk. `can_pay` moves with the money in the account too, which is not told here.
+In `port.finance` a gate is told only with its own row. `can_pay` and `can_accept` move with the money in
+the account, and what a player may do for an organization with the rights that they are given or lose: ask
+for the section when the player opens the desk. A request for a signature lapses without a hint, at its
+`expires_utc`. An offer to renew a mind's license is told to `contracts` when it is paid, and not when the
+game makes or closes it. A vault that is opened, closed, frozen or handed to somebody else, as the hold of a
+ship that is sold, changes `lots` without a hint: ask for it when the player opens the desk.
+
+`can_buy_out` and `can_release` of `coop` move with where the ship and the player are, and with her hold.
+`can_buy_out` and `buyout_gap_minor` move with the money too. None of that is told: ask when `credit` changes, and
+when the player opens the desk. That a player sold the ship that they had bought out is not told either, though
+`title_is_own` goes by it. Of `coop_offer` no change is told, because the terms seldom move and the free ships
+are everybody's.
 
 ### Sections with no number
 
@@ -284,7 +297,7 @@ for them when a window opens, and give the player a Refresh button.
 | --- | --- |
 | `port.trade` | `listings`, `market_bulletins`, `simulator`, `simulator_history` |
 | `port.industry` | `facilities`, `recipes` |
-| `port.finance` | `accounts`, `coop`, `contracts`, `market_history`, `order_depth` |
+| `port.finance` | `coop_offer`, `market_history`, `order_depth` |
 | `port.fleet` | `unit_grants` |
 | `port.operations` | `end_user`, `stations`, `used_hulls`, `tickets`, `notes` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `relay_fleet`, `isidis_operation` |
@@ -486,7 +499,8 @@ Every line with `go` can be sent without it first. It then says what the act wou
 - **`+tv/<slot>` numbers the slots of one ship.** A player with rigs in two ships can have two rigs with
   the same number. Where the number would name the other one, the text says which. `is_reached_by_tv`
   says whether the number reaches this rig for its work: a launch, a drive, a scan and the rest. While
-  the player flies a rig on a sortie, that is the only one it reaches.
+  the player flies a rig on a sortie, that is the only one it reaches. `+tv/<slot> plan clear` reaches one
+  more: without a rig to work, a lessee aboard the ship clears their own plan.
 
 **A rig:**
 
@@ -499,7 +513,10 @@ Every line with `go` can be sent without it first. It then says what the act wou
 - **`lease_ended` is the end of the lease itself**, which staff can bring about while `status` still says
   `"active"`. No days are left then and nothing is owed. Hand the rig back.
 - **`terms_due` and `owed_minor`** are what the lessee owes for terms begun after `term_ends_ic`. It is
-  taken at the counter, with the next lease or return.
+  settled at the counter, before the next lease or return of any rig, for every row with `past_term`. The
+  price in `lease_offers` and `return_terms` do not have it, so name it beside them before the player
+  agrees. Do not add it to the price. It is taken only when the account can pay all that is owed for that rig.
+  Otherwise nothing is taken from the account for it, and Occator keeps its deposit.
 - **`return_terms`** is what a return would come to now, and null while it is refused:
   `restoration_minor` is what Occator charges for the damage, `deposit_released_minor` what of the
   deposit comes back, and `debt_minor` what is owed beyond it. `restoration_minor` is null for a rig past
@@ -1118,8 +1135,9 @@ that.
 Three places need a rule of their own:
 
 - **A list can carry the flag**: `orders` and the `offers` of `core_shop` in `port.industry`, `hulls`, `passengers`,
-  `captives`, `unit_grants`, `rigs`, `claims`, `known_salvage`, `custody`, `open_fields`, `active_fields`, the `pairs` of
-  `relay_foundry`, the `work` of `isidis_operation` and the four of `port.jobs`. When it is true, `total` is null
+  `captives`, `unit_grants`, `rigs`, `claims`, `known_salvage`, `custody`, `open_fields`, `active_fields`, `lots`, the
+  `pairs` of `relay_foundry`, the `work` of `isidis_operation` and the four of `port.jobs`. When it is true, `total`
+  is null
   and rows may be missing, so do not say how many there are. The rows that were sent are good. With
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
   be booked by somebody else.
@@ -1202,6 +1220,10 @@ as a second act while the first is being recorded. Where the table names no feed
 | `bid` of `isidis_operation` in `port.network` | `can_sell` | `sell_blocked_text` | `+market/sell <listing_id>=all`. The flags of its `work` are those of [`board`](#jobs-and-crew) |
 
 ## The works and the yard
+
+[The treasury](#the-treasury) has the flags of contracts, accounts, signatures, held money and what a
+creditor can do, [the vaults](#the-goods-in-the-vaults) those of a lot, and [the Co-op](#the-co-op) those of its
+desk.
 
 `recipes` is what the `works` and the `yard` of `facilities` make, under the same two keys. It is long
 and almost never changes, so ask for it once at each port. A recipe's `max_order_qty` is the most that
@@ -1372,7 +1394,7 @@ side. It is null where no command names the other side to the player.
 
 | Key | Meaning |
 | --- | --- |
-| `cause` | What it is for: `"berth"`, `"locker"`, `"wage"`, `"relay"` (a relay service), `"release_fee"`, `"fine"` (an inspection's), `"charge"` (a rig lease's, a transit duty or a port's fine), `"contract"` or `"other"` |
+| `cause` | What it is for: `"berth"`, `"locker"`, `"wage"`, `"relay"` (a relay service), `"release_fee"`, `"fine"` (an inspection's), `"port_fine"` (what port security levies), `"charge"` (a rig lease's or a transit duty. A port's fine from before it had its own word is one too), `"contract"` or `"other"` |
 | `due` | The deadline of the next payment, or null when none will be taken: the debt is delinquent or suspended, or its date passed while it was suspended. The last is still owed |
 | `repeats` | Whether the amount falls due again and again. `repeat_ic_secs` or `repeat_utc_secs` is the period, by the clock it is on |
 | `missed_total` | How many payments were ever missed. A debt that does not repeat, is `"active"` and has one missed is overdue: it was put back for one more try |
@@ -1392,15 +1414,127 @@ placeholder rent that never falls due. It is no debt, and not in the list.
 | `you_pay_minor` | What that party puts in when they accept |
 | `outcomes` | Each way in which the contract can end well, with what it pays that party. A contract with one such end has one row without a `name` |
 | `deadline` | When it closes. Time that the server was away is added to one in real time |
+| `conditions` | What has to be true before it pays, in the words of `@contract/show`. `is_met` is true once it was attested, or once the server saw that it holds, which it looks for every half minute. `number` counts from 0 and is what `@contract/attest` takes. `can_attest` is null for a condition that nobody attests, such as a time |
 
 `you_pay_minor` and `you_get_minor` are null while the terms of a draft do not add up.
 
+## The Co-op
+
+`coop` in `port.finance` is the player's own charter, and null for somebody who has none on the books.
+`coop_offer` is what the Co-op offers, the same as `+coop` tells anybody anywhere. It is null in a world
+without the program.
+
 `status` in `coop` is what the Co-op's books say, and `in_force` is whether the ship's lease stands. Only
 while it does can the pilot fly her under the charter: a disputed lease has `"active"` beside `false`.
+`title_is_own` is whether the ship is the player's now. A captain who bought her out may have sold her since,
+and then `"graduated"` stands beside `false`.
 
 `buyout_gap_minor` in `coop` is what the pilot still has to save, and zero when they have enough. It is
 null when there is nothing to save for, because the buyout is filed or done or the charter is not in
 force, and when the account that would pay cannot be read.
+
+`release_forfeits` in `coop` is what stays aboard when the pilot hands her back now: `reaction_mass_t` and
+`crew_days`. One that cannot be read is null. The whole is null when there is no charter in force to hand back.
+The stake stays the pilot's.
+
+| Key of `coop_offer` | Meaning |
+| --- | --- |
+| `stake_minor` | The working cash that the Co-op pays a new captain |
+| `pays_stake` | Whether it would pay it to this player. It stakes an account once, so it is false after the first charter of any of its characters. Null when the books of the account cannot be read |
+| `share_permille`, `share_words` | The Co-op's share of the trading margin, for one who signs now |
+| `buyout_minor` | The price of the ship, for one who signs now |
+| `dormancy_utc_secs` | A charter ends after this long without a departure, and the Co-op takes the ship back. It counts from the signing or from the last departure. Tell the player before they sign |
+| `free_ship_count`, `ship_count` | How many ships are free, and how many the program has |
+| `ship_class`, `cargo_limit_kg` | The class and the cargo hold of the ship that is next. Null when none is free |
+| `office_name`, and the keys of the port | Where one signs |
+
+A captain's own terms were frozen when they signed. Take them from `coop`, and never from `coop_offer`.
+
+| Object | Flag | Reason | The command |
+| --- | --- | --- | --- |
+| `coop` | `can_buy_out` | `buy_out_blocked_text` | `+coop/buyout` |
+| | `can_release` | `release_blocked_text` | `+coop/release`. She is gone with what `release_forfeits` names, so let the player confirm it |
+| `coop_offer` | `can_enroll` | `enroll_blocked_text` | `+coop/enroll <a name for the ship>`. The name is checked when it is typed |
+
+## The treasury
+
+`organization_name` in a row of `accounts`, `approvals` or `holds` is null when `is_personal` is false and
+the organization is hidden from the player: somebody can be asked to sign for an account without being
+told whose it is.
+
+**`approvals`** has the payments that wait for the player's signature, as `@econ/approvals` lists them. The
+one who asked for the payment does not find it there, unless they may sign too.
+
+| Key | Meaning |
+| --- | --- |
+| `requested_by` | Who asked. When `requested_by_you` is true the player can sign, and it does not count |
+| `accounts` | Each account that is to pay, with how much, `approved_count` signatures that count for it now, and the `needed_count` that its rule asks for. A signature stops counting when its writer loses the right to give it. Show the signatures of each account, because one payment can need them on two |
+| `payees` | Who or what is paid. `kind` is `"account"`, `"object"`, `"organization"`, `"system"` or `"contract"`. An account has a `name` only when the player may look at it, and its `id` also when the payer typed the number. When a debt falls due, a player who may not look at the account of its creditor reads neither. A contract that the player may not read has neither `id` nor `name` |
+| `requested_utc`, `expires_utc` | When it was asked for, and when it lapses. After that the one who asked has to ask again |
+| `approved_by_you` | Whether the player has signed. They can still deny it |
+
+A request from before the server kept them has null amounts and no `payees`. When the last signature is in,
+nothing is paid yet: the one who asked gives the command again.
+
+**`holds`** has the money that is set aside and still stands. One that was taken or given back is not in it.
+
+| Key | Meaning |
+| --- | --- |
+| `role` | `"payer"` when it lies on an account of the player's or their organization's, `"payee"` when it is for them, `"placer"` when they only set it aside. `is_personal` and `organization_name` say which of the two it is |
+| `account_id` | Null when the player may not look at the account |
+| `purpose` | `"contract"` for the escrow of `contract_id`, `"reservation"` for what a part of the game keeps, `"manual"` for one by `@hold/place`. All four keys about it are null when the contract is not the player's to read |
+| `reason`, `beneficiary` | What it is for, in words, and who is to have it. Null for a contract, which says both itself |
+| `expires` | The deadline after which it is given back by itself, or null |
+
+**The flags.** Each is the answer of the command, as [above](#what-the-player-may-do):
+
+| Object | Flag | Reason | The command |
+| --- | --- | --- | --- |
+| A row of `contracts` | `can_accept` | `accept_blocked_text` | `@contract/accept <id>`. It counts the money that this puts in. When the account needs signatures first it is true, and the command asks for them |
+| | `can_dispute` | `dispute_blocked_text` | `@contract/dispute <id>` |
+| | `can_agree` | `agree_blocked_text` | `@contract/agree <id>=settle` or `=refund` |
+| | `can_cancel` | `cancel_blocked_text` | `@contract/cancel <id>` |
+| A row of its `conditions` | `can_attest` | `attest_blocked_text` | `@contract/attest <id>=<number>` |
+| A row of `obligations` | `can_advance` | `advance_blocked_text` | `@obligation/advance <id>`, for the creditor of a debt on a manual clock |
+| | `can_reinstate` | `reinstate_blocked_text` | `@obligation/reinstate <id>`, for the creditor of one that is delinquent |
+| | `can_cancel` | `cancel_blocked_text` | `@obligation/cancel <id>`, for the creditor |
+| A row of `approvals` | `can_approve` | `approve_blocked_text` | `@econ/approve <id>` |
+| | `can_deny` | `deny_blocked_text` | `@econ/deny <id>` |
+| A row of `holds` | `can_release` | `release_blocked_text` | `@hold/release <id>` |
+| | `can_capture` | `capture_blocked_text` | `@hold/capture <id>=<account> <amount>`, into an account of the player's. Only the one it is for can |
+| `credit`, and a row of `accounts` | `may_spend` | none | `@econ/pay <id>=<account> <amount>`. It says that the player may pay from it at all. How much the account has, signatures and the limit of a grant are for the payment itself |
+
+The three acts on a debt are the creditor's. A debtor's row has them too, always false: do not offer them
+there.
+
+## The goods in the vaults
+
+Most goods lie in a vault as a mere quantity: the `stowage` and `locker` of `port.trade` have those. Some
+lie there as a **lot** of its own, with a grade: a part, or what was bought or set apart as one.
+**`lots`** in `port.finance` has a row for each of them, in every vault of the player's that is not closed (a
+ship's hold, a locker, the escrow of an order), wherever they stand, and in those of an organization that
+lets them look into its vaults.
+
+| Key | Meaning |
+| --- | --- |
+| `lot` | The word that the commands take, as [below](#ids) |
+| `good`, `good_label`, `quantity`, `grade` | What it is, how much of it, and how good |
+| `vault_id`, `vault_name` | Where it lies. `@inv/lots <vault_id>` prints the same rows |
+| `is_listed` | Whether it is held for a listing that sells it. Nothing else can be done with it until the listing is taken down. Null when that cannot be read |
+| `is_personal`, `organization_id`, `organization_name` | Whose vault it is, as in a row of `contracts` |
+
+| Flag | Reason | The command |
+| --- | --- | --- |
+| `can_split` | `split_blocked_text` | `@inv/split <lot>=<n>`. It is asked for one unit, so a lot of one cannot be split |
+| `can_merge` | `merge_blocked_text` | `@inv/merge <lot>,<lot>`, with 16 lots at most |
+| `can_dissolve` | `dissolve_blocked_text` | `@inv/dissolve <lot>`. It is a mere quantity after that |
+
+Two lots can be merged when both say `can_merge` and they agree in `vault_id`, `good` and `grade`. The flag is
+null when no other row could be merged with this one, so offer no button there.
+
+One who may look into a vault and take nothing out of it reads `There is no such lot.` beside each flag, as
+the command answers them. A command can still be refused when it is carried out: when the vault can take no more
+lots, or when a hold is over its limit already and a lot is to be dissolved in it.
 
 ## The player's own listings and orders
 
@@ -1575,6 +1709,10 @@ cap is cut only when the frame is too large.
 | `offers` of `core_shop` | none | By the core's number |
 | `fits` of a job in the bay | 32 | By lot |
 | `port.finance` `accounts` | 32 | Open before closed, own, lowest number |
+| `approvals` | 32 | Not signed by the player before signed, own, then the one that lapses first |
+| `holds` | 48 | Own, then newest |
+| `lots` | 192 | Own, then by vault, good and grade, so that two that can be merged stand together |
+| `conditions` of a contract | none | By number |
 | `obligations` | 48 | Own, then in grace or delinquent, then newest |
 | `contracts` | 48 | Live before finished, own, newest |
 | `my_listings` | 64 | Open before closed, own, newest |

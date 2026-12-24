@@ -807,7 +807,8 @@ namespace TacSim.Tests
                 _coord.Hud.CharacterSheet.RefreshContents();
                 return _coord.Hud.CharacterSheet.PilotSummarySnapshot.Split('\n').Single(l => l.Contains("CREDIT LINE:"));
             }
-            StringAssert.EndsWith("Posted 24490.00cr · Held 847.00cr · Available <b>23643.00cr</b>", Line());
+            string Sum(string name) => Section("port.finance", "credit").Str(name);
+            StringAssert.EndsWith($"Posted {Sum("posted_text")} · Held {Sum("held_text")} · Available <b>{Sum("available_text")}</b>", Line());
             Section("port.finance", "credit").RemoveKey("held_text");
             _server.Change("port.finance/credit");
             Follow();

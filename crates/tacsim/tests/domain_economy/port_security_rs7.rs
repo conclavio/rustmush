@@ -237,7 +237,7 @@ fn debts(rig: &Rig, who: ObjId) -> Vec<mush_economy::Obligation> {
     mush_economy::debts_of(
         rig.tw.world(),
         &PrincipalId::Object(who),
-        &[tacsim::surface::retrieval::DEBT_NAMESPACE],
+        tacsim::surface::retrieval::DEBT_NAMESPACES,
     )
 }
 
@@ -543,6 +543,20 @@ fn story(venue: &str, entry: &str, side: u16) {
         "5,000 cr"
     );
     assert_eq!(available(&rig, o), before, "nothing was taken short");
+    let frame = crate::support::pull_feed(
+        &mut rig.tw,
+        o,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        serde_json::json!({ "sections": ["obligations"] }),
+    );
+    let rows = frame["obligations"]["rows"].as_array().expect("the debts");
+    let row = rows.iter().find(|row| row["id"] == fine.id.0);
+    let row = row.expect("the fine");
+    assert_eq!(
+        (&row["cause"], &row["in_debts"]),
+        (&serde_json::json!("port_fine"), &serde_json::json!(true)),
+        "a player is told that it is a fine: {row}"
+    );
     let fined = freeport_record(&rig, o).expect("O's record");
     assert_eq!(fined.rows[0].debt, Some(fine.id.0), "the receipt");
 

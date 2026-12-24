@@ -103,7 +103,7 @@ fn debts(rig: &Rig, org: mush_org::OrgId) -> Vec<mush_economy::Obligation> {
     mush_economy::debts_of(
         rig.tw.world(),
         &PrincipalId::Organization(org),
-        &[tacsim::surface::retrieval::DEBT_NAMESPACE],
+        tacsim::surface::retrieval::DEBT_NAMESPACES,
     )
 }
 

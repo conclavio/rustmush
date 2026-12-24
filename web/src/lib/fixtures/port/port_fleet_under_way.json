@@ -36,8 +36,8 @@
           "recent_log": {
             "rows": [
               {
-                "at_ic": 292751,
-                "at_utc": 292751,
+                "at_ic": 293015,
+                "at_utc": 293015,
                 "step_id": 1,
                 "text": "Clearance granted. 41 t reaction mass and 8 crew-days committed; the Passenger Moth is under way for Ceres Freeport, arrival in 3.2 IC days."
               }
@@ -59,7 +59,7 @@
         "port": null,
         "port_name": null,
         "standing": "charter",
-        "status_line": "Passenger Moth (Dray): under way for Ceres Freeport, leg 1 of 1; arrives in 3.2 IC days, about 14:27 UTC on 1970-01-07.",
+        "status_line": "Passenger Moth (Dray): under way for Ceres Freeport, leg 1 of 1; arrives in 3.2 IC days, about 15:21 UTC on 1970-01-07.",
         "undock_blocked_text": "The Passenger Moth is already under way.",
         "unit": "tacsim.unit.dray",
         "venue": null,
@@ -67,7 +67,7 @@
           "departed": {
             "burn_t": 41,
             "crew_days": 8,
-            "depart_ic": 292739,
+            "depart_ic": 293003,
             "from": {
               "port": "stickney_port",
               "port_name": "Stickney Yards",
@@ -85,14 +85,14 @@
           "passage": {
             "astern": null,
             "eta_ic_days_text": "3.2",
-            "eta_text": "14:27 UTC on 1970-01-07",
+            "eta_text": "15:21 UTC on 1970-01-07",
             "from_port_name": "Stickney Yards",
             "leg": 1,
             "legs": 1,
             "progress_permille": 0,
-            "remaining_utc_secs": 277702,
+            "remaining_utc_secs": 280690,
             "status": "under_way",
-            "summary": "→ Ceres Freeport (leg 1/1) · ETA 3.2d (~14:27 UTC on 1970-01-07)",
+            "summary": "→ Ceres Freeport (leg 1/1) · ETA 3.2d (~15:21 UTC on 1970-01-07)",
             "to_port_name": "Ceres Freeport"
           },
           "pending": null,
@@ -103,8 +103,8 @@
     "total": 1,
     "truncated": false
   },
-  "now_ic": 292751,
-  "now_utc": 292751,
+  "now_ic": 293015,
+  "now_utc": 293015,
   "params": {
     "sections": [
       "hulls"

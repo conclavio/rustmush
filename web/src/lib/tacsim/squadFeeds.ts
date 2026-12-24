@@ -366,6 +366,32 @@ function leaseOf(row: Row): Pick<RigCard, "lease" | "tone"> {
   return known ? { lease: `leased for ${fmtDuration(left)} more (IC)`, tone: "good" } : { lease: `lease: ${UNKNOWN}`, tone: "" };
 }
 
+/** Why a lease or a return is off while `settles` is null. */
+const UNSETTLED = "It is not known what Occator takes first for rigs past their term.";
+
+/** The name of a rig in a sentence. */
+function rigName(row: Row): string {
+  const slot = numberIn(row["slot"]);
+  return slot === null ? said(row["mark"]) : `rig ${slot} (${said(row["mark"])})`;
+}
+
+/**
+ * What a lease and a return settle before anything else, in words: what the player owes for each of their rigs past its
+ * term. Null when the list does not tell all of it. No sum: for a rig that the account cannot pay for, Occator takes the
+ * deposit and nothing from the account.
+ */
+function settles(rigs: unknown): string | null {
+  const rows = listOf(rigs);
+  if (rows === null || asRow(rigs)["truncated"] === true || unreadLine(rigs)) return null;
+  // Null is the word for a rig that is held by title.
+  const late = rows.filter((row) => row["past_term"] !== false && row["past_term"] !== null);
+  if (late.some((row) => row["past_term"] !== true || typeof row["owed_text"] !== "string")) return null;
+  const each = late.map((row) => `${said(row["owed_text"])} for ${rigName(row)}`).join(", ");
+  return late.length === 0
+    ? ""
+    : ` First Occator takes what you owe for rigs past their term: ${each}. It keeps the deposit of each that your account cannot pay for.`;
+}
+
 /** What a return comes to, or null when the server did not say all of it. */
 function returnNames(rig: string, value: unknown): string | null {
   const terms = asRow(value);
@@ -380,38 +406,50 @@ function returnNames(rig: string, value: unknown): string | null {
   return `${act}${damage} ${terms["deposit_released_text"]} of the deposit comes back.${owes}`;
 }
 
+/** Whether `+tv/<slot>` can name another rig than `row`'s. */
+function sharesNumber(rigs: unknown, row: Row): boolean {
+  const isOther = (it: Row): boolean => it["slot"] === row["slot"] && it["tv_id"] !== row["tv_id"];
+  const slots = listOf(asRow(asRow(rigs)["bay"])["slots"]) ?? [];
+  // A lease that is over has no number any more.
+  const rows = (listOf(rigs) ?? []).filter((it) => it["is_reached_by_tv"] !== null);
+  return rows.some(isOther) || slots.some((it) => it["holder"] !== "empty" && isOther(it));
+}
+
 export function rigCards(rigs: unknown): RigCard[] {
+  const first = settles(rigs);
   return (listOf(rigs) ?? []).map((row) => {
     const slot = numberIn(row["slot"]);
     const mark = said(row["mark"]);
-    const rig = slot === null ? mark : `rig ${slot} (${mark})`;
+    const rig = rigName(row);
     const numbered = (command: (slot: number) => string | null): string | null => (slot === null ? null : command(slot));
     const cab = row["cab"] === null ? null : asRow(row["cab"]);
     const inside = cab?.["is_inside"];
     const board = cab && actOf("Board Cab", gateButton(cab, "can_board"), numbered((n) => buildTvBoardCommand(n, true)));
     const leave = cab && actOf("Leave Cab", gateButton(cab, "can_leave"), numbered((n) => buildTvBoardCommand(n, false)));
-    // The number of a rig can name one in another ship.
     const reached = row["is_reached_by_tv"];
-    const works = (label: string, command: (slot: number) => string | null): Act[] => {
+    const away = `The command +tv/${said(row["slot"])} does not reach this rig now, only the rig that you fly or those of the ship that you command.`;
+    const works = (label: string, command: (slot: number) => string | null, whyNot: string | null = away): Act[] => {
       if (reached === null) return [];
       if (reached === undefined) return [offAct(label, "The server did not say whether you can.")];
-      if (reached === false) return [offAct(label, `Another rig has its number (${said(row["slot"])}) now.`)];
+      if (reached === false && whyNot !== null) return [offAct(label, whyNot)];
       return [freeAct(label, numbered(command))];
     };
+    // A lessee aboard clears their own plan without the helm, so the server answers it unless the number is another rig's.
+    const taken = sharesNumber(rigs, row) ? `Another rig has its number (${said(row["slot"])}) now.` : null;
     const acts = [
       ...(board && inside !== true ? [board] : []),
       ...(leave && inside !== false ? [leave] : []),
       ...works("Posture: Return", (n) => buildTvPostureCommand(n, "return")),
       ...works("Posture: Guard", (n) => buildTvPostureCommand(n, "guard")),
       ...works("Posture: Hold", (n) => buildTvPostureCommand(n, "hold")),
-      ...works("Clear Plan", buildTvPlanClearCommand),
+      ...works("Clear Plan", buildTvPlanClearCommand, taken),
     ];
     const names = returnNames(rig, row["return_terms"]);
     const gate = gateButton(row, "can_return");
     // Nobody gives up what they were not told of (Q-53-7).
     const handBack =
-      !gate.disabled && names === null
-        ? offAct("Hand Back", "The server did not say what the return costs.")
+      !gate.disabled && (names === null || first === null)
+        ? offAct("Hand Back", names === null ? "The server did not say what the return costs." : UNSETTLED)
         : actOf("Hand Back", gate, numbered(buildTvReturnCommand));
     const [load, room] = [row["hopper_kg"], row["hopper_capacity_kg"]].map(numberIn);
     const detail = [
@@ -429,7 +467,7 @@ export function rigCards(rigs: unknown): RigCard[] {
       detail: detail.filter((part) => part !== "").join(" · "),
       acts: acts.filter((act) => act.offered),
       handBack,
-      handBackNames: names ?? "",
+      handBackNames: names === null ? "" : names + (first ?? ""),
       reasons: whyOff([...acts, handBack]),
     };
   });
@@ -467,6 +505,7 @@ export interface LeaseOffer {
 }
 
 export function leaseOffers(rigs: unknown): LeaseOffer[] | null {
+  const first = settles(rigs);
   return (
     listOf(asRow(rigs)["lease_offers"])?.map((row) => {
       const [fee, deposit, days] = [row["fee_minor"], row["deposit_minor"], row["term_ic_days"]].map(numberIn);
@@ -479,10 +518,10 @@ export function leaseOffers(rigs: unknown): LeaseOffer[] | null {
         price,
         // Nobody pays what they were not told (Q-53-7).
         lease:
-          !gate.disabled && !told
-            ? offAct("Lease", "The server did not say how much it is.")
+          !gate.disabled && (!told || first === null)
+            ? offAct("Lease", told ? UNSETTLED : "The server did not say how much it is.")
             : actOf("Lease", gate, buildTvLeaseCommand(typeof word === "string" ? word : null)),
-        names: told ? `takes ${formatMinorCredits(fee + deposit)}: ${price}` : "",
+        names: told && first !== null ? `takes ${formatMinorCredits(fee + deposit)}: ${price}.${first}` : "",
       };
     }) ?? null
   );

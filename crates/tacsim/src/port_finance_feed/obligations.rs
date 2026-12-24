@@ -5,14 +5,16 @@ use std::cmp::Reverse;
 use mush_core::{ObjId, World};
 use mush_economy::{
     AccountId, EconomicClock, EconomicDeadline, EconomySnapshot, EconomyStore, InstrumentId,
-    Obligation, ObligationCause, ObligationStatus,
+    Obligation, ObligationAct, ObligationCause, ObligationStatus,
 };
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
 use super::whose_json;
 use crate::economy::CREDIT;
-use crate::port_feed_wire::{Reader, Share, capped, deadline_json, merged, principal_json};
+use crate::port_feed_wire::{
+    Reader, Share, capped, deadline_json, gate_json, merged, principal_json,
+};
 use crate::port_trade_feed::format_price;
 use crate::surface::retrieval::{owed, payable};
 
@@ -143,6 +145,7 @@ fn cause_word(cause: &ObligationCause) -> &'static str {
             (crate::port::berth::LOCKER_NS_PREFIX, "locker"),
             (crate::detachment::crew::wages::WAGE_NS_PREFIX, "wage"),
             (crate::relay_billing::OWNER, "relay"),
+            (crate::surface::retrieval::FINE_NAMESPACE, "port_fine"),
             (crate::surface::retrieval::DEBT_NAMESPACE, "charge"),
         ]
         .into_iter()
@@ -195,7 +198,15 @@ pub(super) fn build_obligations_json(w: &World, reader: Reader) -> Value {
             "can_pay": blocked.is_none(),
             "pay_blocked_text": blocked,
         });
-        merged(debt, whose_json(w, row.party))
+        let may = |act| Some(mush_economy::may_act_on_obligation(w, actor, o.id, act));
+        [
+            gate_json("advance", may(ObligationAct::Advance)),
+            gate_json("reinstate", may(ObligationAct::Reinstate)),
+            gate_json("cancel", may(ObligationAct::Cancel)),
+            whose_json(w, row.party),
+        ]
+        .into_iter()
+        .fold(debt, merged)
     })
 }
 
@@ -374,6 +385,19 @@ pub(super) mod tests {
                 contract(1_001),
                 daily(EconomicClock::WorldIc, 9_000, day),
             ),
+            // A port's fine, and one from before it had a name of its own.
+            (
+                11,
+                other.clone(),
+                ruleset(crate::surface::retrieval::FINE_NAMESPACE),
+                daily(EconomicClock::WorldIc, 9_000, None),
+            ),
+            (
+                12,
+                other.clone(),
+                ruleset("tacsim.debt"),
+                daily(EconomicClock::WorldIc, 9_000, None),
+            ),
         ]
         .into_iter()
         .map(|(id, creditor, cause, schedule)| Obligation {
@@ -473,6 +497,14 @@ pub(super) mod tests {
                 10,
                 json!([bobs, "contract", null, true, 86_400, null, 0, stopped(10)]),
             ),
+            (
+                11,
+                json!([bobs, "port_fine", due("ic"), false, null, null, 0, short]),
+            ),
+            (
+                12,
+                json!([bobs, "charge", due("ic"), false, null, null, 0, short]),
+            ),
         ] {
             let row = hers.get(&id).ok_or(format!("debt {id}"))?;
             let said: Vec<&Value> = [
@@ -489,12 +521,15 @@ pub(super) mod tests {
             .map(|key| &row[key])
             .collect();
             check_eq!((id, json!(said)), (id, told));
-            check_eq!((id, &row["in_debts"]), (id, &json!(id == 5)));
+            check_eq!(
+                (id, &row["in_debts"]),
+                (id, &json!([5, 11, 12].contains(&id)))
+            );
             check_eq!((id, &row["role"]), (id, &json!("debtor")));
             check_eq!((id, &row["is_personal"]), (id, &json!(true)));
             check_eq!((id, &row["organization_id"]), (id, &Value::Null));
         }
-        check_eq!(hers.len(), 9);
+        check_eq!(hers.len(), 11);
 
         // The one who is owed reads who owes it where a contract between them says so.
         let his = debts(bob)?;

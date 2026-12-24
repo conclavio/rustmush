@@ -93,8 +93,8 @@ use crate::port::families::PortHandles;
 use crate::port::readiness::report_ports;
 use crate::port::tv::TvLease;
 use crate::port_feed_wire::{
-    NO_CAP, Sections, capped, decode_closed_params, disabled_frame, enabled_store, marked,
-    open_port_frame, panel_reply,
+    NO_CAP, Sections, capped, decode_closed_params, disabled_frame, enabled_store, gate_json,
+    marked, open_port_frame, panel_reply,
 };
 use crate::store::TacsimStore;
 use crate::surface::claims::BlockKey;
@@ -264,15 +264,6 @@ impl WorldObserver for TenureChanged {
             .collect();
         Counted::mark(ctx.w, |counted| &counted.claims, readers);
     }
-}
-
-/// `can_<act>` and `<act>_blocked_text`, from the answer of the act's own check. Both are null for an
-/// act that is not the reader's to do on this row.
-fn gate_json(act: &str, answer: Option<Result<(), String>>) -> Value {
-    json!({
-        format!("can_{act}"): answer.as_ref().map(Result::is_ok),
-        format!("{act}_blocked_text"): answer.and_then(Result::err),
-    })
 }
 
 /// `<what>_minor`, and `<what>_text` for people.
