@@ -360,9 +360,10 @@ pub use custody::{
 };
 pub use gates::{
     Asks, AssetAct, ContractAct, HoldAct, ObligationAct, approval_counts, condition_text,
-    hides_why_it_is_held, may_act_on_asset, may_act_on_contract, may_act_on_hold,
-    may_act_on_obligation, may_close_vault, may_decide, may_decide_by_right, may_deposit,
-    may_know_org, may_put_in, may_spend_from, may_view_hold_by_right, may_withdraw, vault_contents,
+    contract_party_of, contract_party_word, hides_why_it_is_held, may_act_on_asset,
+    may_act_on_contract, may_act_on_hold, may_act_on_obligation, may_close_vault, may_decide,
+    may_decide_by_right, may_deposit, may_know_org, may_put_in, may_spend_from,
+    may_view_hold_by_right, may_withdraw, vault_contents,
 };
 pub use module::{
     CHECKPOINT_REVIEW_ENTRIES, CHECKPOINT_REVIEW_SECS, EconomyModule, EconomyScopeUse,

@@ -85,8 +85,8 @@ fn check_thawed(ctx: &impl Asks) -> Result<(), String> {
 /// What the parties to a contract, and those who attest it, can do with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContractAct {
-    /// `@contract/accept`, with the money that it escrows. An account that needs an approval first
-    /// does not stand in the way: the command then asks for one.
+    /// `@contract/accept` for the party of [`contract_party_of`], with the money that it escrows. An
+    /// account that needs an approval first does not stand in the way: the command then asks for one.
     Accept,
     /// `@contract/dispute`.
     Dispute,
@@ -116,10 +116,24 @@ pub fn may_act_on_contract(
     match act {
         ContractAct::Accept => contract_live::would_accept(ctx, &c).map_err(|why| why.line),
         ContractAct::Dispute => contract_live::check_dispute(ctx, &c),
-        ContractAct::Agree => contract_live::check_agree(ctx, &c).map(drop),
+        ContractAct::Agree => contract_live::check_agree(ctx, &c),
         ContractAct::Cancel => contract_live::check_cancel(ctx, &c),
         ContractAct::Attest(n) => contract_live::would_attest(ctx, &c, n),
     }
+}
+
+/// **The party of `c` for whom `who` would accept next**, for a list that says whose money that takes.
+/// It is the one for whom `@contract/accept` acts when they name none, or once that one has accepted
+/// another that they speak for: the command then asks for [`contract_party_word`].
+#[must_use]
+pub fn contract_party_of(w: &World, who: ObjId, c: &EconomicContract) -> Option<PrincipalId> {
+    contract_live::next_to_accept(&Asker { w, who }, c)
+}
+
+/// What `as=` of `@contract/accept` and `@contract/agree` takes for `party`.
+#[must_use]
+pub fn contract_party_word(party: &PrincipalId) -> String {
+    contract_live::party_word(party)
 }
 
 /// **Condition `n` of `c` as `@contract/show` words it** for `who`. A fact that only some may read is

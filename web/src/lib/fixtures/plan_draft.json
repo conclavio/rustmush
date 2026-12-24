@@ -1,0 +1,33 @@
+{
+  "about": [
+    "A sailing plan that is filed whole, in the same words on the web and in Unity (doc 53 unit CL.34).",
+    "`orders` are commands of a client and what they are on the desk: the order, the word of its limit, and the limit.",
+    "Each case is a sample file of fixtures/port/, with the values of `set` put into it.",
+    "`may_be_filed` stands before the summary when no answer to the last `file` was seen and the plan is another one now."
+  ],
+  "orders": [
+    ["+ship/order buy metals 20 max=210 short=hold","buy metals 20 short=hold","max","210"],
+    ["+ship/order buy propellant fill short=partial","buy propellant fill short=partial","max",""],
+    ["+ship/order sell metals all min=250","sell metals all","min","250"],
+    ["+ship/order depart ceres at=+2h via=kirkwood","depart ceres at=+2h via=kirkwood","",""]
+  ],
+  "may_be_filed": "The sailing plan has changed since orders were last sent to be filed, so those may be filed already. Look at the plan before you file these.",
+  "limits": {"good":["","1","450"],"bad":["0","-5","12.5","ten"]},
+  "cases": [
+    {"name":"a check with a buy","sample":"port_plan","set":{"/orders":[{"forecast":{"cut_by_text":null,"unit_price_minor":45000,"unit_price_text":"450.00cr","units":2,"vendor_name":"Kasei Metals"},"id":null,"most_minor":100000,"most_text":"1000.00cr","number":1,"refused_text":null,"summary":"buy structural alloy stock, 2 t, not over 500.00cr/t","typed_text":"buy structural_alloys 2 max=500","what":{"good":"structural_alloys","good_label":"structural alloy stock","kind":"buy","max_unit_price_minor":50000,"on_short":"partial","qty":2}},{"forecast":{"cut_by_text":"it would be passed over: no house here buys instrument boards, crated.","unit_price_minor":null,"unit_price_text":null,"units":0,"vendor_name":null},"id":null,"most_minor":null,"most_text":null,"number":2,"refused_text":null,"summary":"sell instrument boards, crated, all","typed_text":"sell instrument_boards all","what":{"good":"instrument_boards","good_label":"instrument boards, crated","kind":"sell","min_unit_price_minor":null,"on_short":"partial","qty":"all"}},{"forecast":null,"id":null,"most_minor":null,"most_text":null,"number":3,"refused_text":null,"summary":"depart for Ceres Freeport at 11:18 UTC today, via Kirkwood Depot","typed_text":"depart ceres at=+2h via=kirkwood","what":{"crew_ids":[],"daily_utc_secs":null,"daily_utc_text":null,"kind":"depart","not_before_utc":299933,"on_fail":"hold","throttle_permille":null,"to":{"port":"ceres_port","port_name":"Ceres Freeport","venue":"ceres"},"via":"kirkwood_depot","via_label":"Kirkwood Depot","when":"at","window_utc_secs":null}}]},
+      "says":{"good":true,"spends":true,"filed":false,"rev":0,"from":"stickney","summary":"The buys spend 1000.00cr at most.","rows":[
+        ["1. buy structural alloy stock, 2 t, not over 500.00cr/t","As things stand, it would buy 2 at 450.00cr each from Kasei Metals."],
+        ["2. sell instrument boards, crated, all","As things stand, it would be passed over: no house here buys instrument boards, crated."],
+        ["3. depart for Ceres Freeport at 11:18 UTC today, via Kirkwood Depot",""]]}},
+    {"name":"some buys have no limit","sample":"port_plan","set":{"/unlimited_buy_count":2},
+      "says":{"good":true,"spends":true,"filed":false,"rev":0,"from":"stickney","summary":"The buys with a price limit spend 1000.00cr at most. 2 without one pay what the board asks.","rows":null}},
+    {"name":"none has a limit","sample":"port_plan","set":{"/unlimited_buy_count":1,"/most_minor":null,"/most_text":null},
+      "says":{"good":true,"spends":true,"filed":false,"rev":0,"from":"stickney","summary":"The buys have no price limit, so they pay what the board asks.","rows":null}},
+    {"name":"two orders are refused","sample":"port_plan_refused",
+      "says":{"good":false,"spends":false,"filed":false,"rev":0,"from":null,"summary":"2 of 3 orders are refused, so none is filed.","rows":null}},
+    {"name":"the plan as a whole is refused","sample":"port_plan","set":{"/refused_text":"The sailing plan has room for 2 more orders, and this is 3; strike some first."},
+      "says":{"good":false,"spends":true,"filed":false,"rev":0,"from":"stickney","summary":"The sailing plan has room for 2 more orders, and this is 3; strike some first.","rows":null}},
+    {"name":"it is filed","sample":"port_plan","set":{"/act":"file","/filed":true,"/rev":4},
+      "says":{"good":true,"spends":true,"filed":true,"rev":4,"from":"stickney","summary":"Filed on the sailing plan.","rows":null}}
+  ]
+}

@@ -31,17 +31,18 @@
     type ChartRoute,
   } from "$lib/chart";
   import { expandRows } from "$lib/stores/map.svelte";
-  import { LICENSE_FEE, LICENSE_TERM } from "$lib/tacsim/reference";
+  import { LICENSE_FEE, LICENSE_TERM, portRef } from "$lib/tacsim/reference";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     GUIDED_TOUR_KEYS,
-    evaluateSailingPreflightReadiness,
-    preflightTag,
+    departureCheck,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
+  import { passageFor, showPassages } from "$lib/tacsim/passage";
+  import PassageCheck from "./PassageCheck.svelte";
   import { parseAccountStandingLines } from "$lib/tacsim/economyLines";
   import {
     computeDockedTurnaroundPlan,
@@ -57,14 +58,6 @@
   } from "$lib/tacsim/trade";
 
   let { app }: { app: GameApp } = $props();
-
-  const PORT_LABELS: Record<string, string> = {
-    ceres: "Ceres Freeport",
-    stickney: "Stickney Yards",
-    luna: "Aitken Highport",
-    deimos: "Voltaire Anchorage",
-    titan: "Ligeia Terminal",
-  };
 
   const frame = $derived(app.chart.frame);
   const chart = $derived(frame?.chart ?? null);
@@ -82,7 +75,7 @@
       return {
         questTitle: questMining.questTitle,
         portId: inferred,
-        portLabel: PORT_LABELS[inferred] ?? "Ceres Freeport",
+        portLabel: portRef(inferred)?.name ?? "Ceres Freeport",
       };
     }
     return resolveNextGuidedOfferDestination(
@@ -229,28 +222,21 @@
     const plbl = questDest.portLabel.toLowerCase();
     return rawPort === pid || rawPort === plbl || rawPort.includes(pid) || rawPort.includes(plbl);
   });
-  const chartPreflight = $derived.by(() => {
+  const chartDest = $derived.by(() => {
     if (arrivedAtDest || needsRigRecovery) return null;
-    if (questDest) {
-      return evaluateSailingPreflightReadiness(
-        questDest,
-        app.quests?.activeTradeNeed ?? null,
-        liveStowage,
-      );
-    }
-    if (questMining && !questMining.mineDone && !app.tacsim?.ambient?.settledPad && liveStowage) {
-      return evaluateSailingPreflightReadiness(
-        {
-          questTitle: questMining.questTitle,
-          portId: "commons",
-          portLabel: "Freeport Commons",
-        },
-        null,
-        liveStowage,
-      );
+    if (questDest) return questDest;
+    if (questMining && !questMining.mineDone && !app.tacsim?.ambient?.settledPad) {
+      return { questTitle: questMining.questTitle, portId: "commons", portLabel: portRef("commons")!.name };
     }
     return null;
   });
+  // The passage of a ship that has left is no news, so nobody asks for it.
+  const atBerth = $derived(!app.tacsim?.trade?.voyage && Boolean(liveStowage));
+  const chartDestPort = $derived((atBerth && chartDest?.portId) || null);
+  const chartPassage = $derived(passageFor(app.portFeeds, chartDestPort ? { to: chartDestPort } : null));
+  const chartPreflight = $derived(
+    chartDest && departureCheck(chartDest, questDest ? (app.quests?.activeTradeNeed ?? null) : null, liveStowage, chartPassage),
+  );
   const chartCurrentPort = $derived(
     chart?.vantage.port ||
       chart?.vantage.body ||
@@ -269,6 +255,7 @@
           liveStowage,
           chartCurrentPort,
           app.quests.nextGuidedOffer,
+          chartPreflight.passage,
         )
       : null,
   );
@@ -312,8 +299,6 @@
 
   const orderedRouteItems = $derived.by(() => {
     if (!chart) return [];
-    const haveFuelT = liveStowage ? Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000) : null;
-    const haveStoresD = liveStowage ? Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0)) : null;
     const canScanOutbound =
       !chartHullWrecked &&
       !chartDockingActive &&
@@ -324,22 +309,8 @@
       const r = chart.routes[i];
       const passage = r?.loaded ?? r?.empty ?? null;
       const realEta = passage && passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
-      let supply: { ready: boolean; text: string } | null = null;
-      if (passage && haveFuelT !== null && haveStoresD !== null && (passage.burn_t > 0 || passage.crew_days > 0)) {
-        const needFuelT = Math.ceil(passage.burn_t);
-        const needStoresD = Math.ceil(passage.crew_days);
-        const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
-        const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
-        if (!lowFuel && !lowStores) {
-          // The chart plans an empty hull, so its figures clear nothing (B-027).
-          supply = { ready: true, text: `${preflightTag(true)} empty hull ${needFuelT}t` };
-        } else {
-          const parts: string[] = [];
-          if (lowFuel) parts.push(`Fuel ${haveFuelT}/${needFuelT}t (+${needFuelT - haveFuelT}t)`);
-          if (lowStores) parts.push(`Stores ${haveStoresD}/${needStoresD}d (+${needStoresD - haveStoresD}d)`);
-          supply = { ready: false, text: parts.join(" · ") };
-        }
-      }
+      // The chart plans an empty hull (53a B-574). What her own ship takes is in the drawer, from the server.
+      const emptyHull = passage && passage.burn_t > 0 ? `empty hull ${Math.ceil(passage.burn_t)} t` : "";
       const cargoNetPnl =
         r && liveStowage
           ? estimateDestinationCargoNetPnl(
@@ -378,7 +349,7 @@
         isQuest: isQuestRoute(r),
         isBestSell: false,
         realEta,
-        supply,
+        emptyHull,
         cargoPayout,
         cargoNetPnl,
         outboundArb,
@@ -518,17 +489,18 @@
       (pickedRouteItem ? null : { label: "Pick a Route First", reason: "Pick a route on the chart or in the list" }),
   );
 
+  const drawerPort = $derived((atBerth && activeDrawerItem?.route?.venue) || null);
+  $effect(() => showPassages(app.portFeeds, [chartDestPort, drawerPort]));
   const activeDrawerPreflight = $derived.by(() => {
     const item = activeDrawerItem;
     const r = item?.route;
     if (!r) return null;
-    const passage = r.loaded ?? r.empty ?? null;
-    const needFuelT = passage && passage.burn_t > 0 ? Math.ceil(passage.burn_t) : 0;
-    const needStoresD = passage && passage.crew_days > 0 ? Math.ceil(passage.crew_days) : 0;
-    const haveFuelT = liveStowage ? Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000) : null;
-    const haveStoresD = liveStowage ? Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0)) : null;
-    const fuelOk = haveFuelT === null || needFuelT <= 0 || haveFuelT >= needFuelT;
-    const storesOk = haveStoresD === null || needStoresD <= 0 || haveStoresD >= needStoresD;
+    const portId = r.venue || r.to;
+    const destName = portRef(portId.toLowerCase())?.name ?? r.to;
+    const passage = passageFor(app.portFeeds, drawerPort ? { to: drawerPort } : null);
+    const check = drawerPort ? departureCheck({ questTitle: "", portId, portLabel: destName }, null, liveStowage, passage) : null;
+    const fuelOk = (passage.tankShortT ?? 0) === 0;
+    const storesOk = (passage.storesShortDays ?? 0) === 0;
     const turnaround =
       liveStowage &&
       !chartHullWrecked &&
@@ -542,17 +514,16 @@
             goodsById: app.tacsim.goodsById ?? new Map(),
             stowage: liveStowage,
             creditsMinor: app.tacsim.trade.creditsMinor ?? 0,
-            targetFuelTonnes: fuelOk ? null : needFuelT,
-            targetStoresDays: storesOk ? null : needStoresD,
+            targetFuelTonnes: fuelOk ? null : passage.tankNeededT,
+            targetStoresDays: storesOk ? null : passage.storesNeededDays,
           })
         : null;
     return {
-      portId: r.venue || r.to,
-      destName: PORT_LABELS[(r.venue || r.to).toLowerCase()] ?? r.to,
-      needFuelT,
-      needStoresD,
-      haveFuelT,
-      haveStoresD,
+      portId,
+      destName,
+      check,
+      /** Why the server would not let her go. */
+      refused: check?.passage.canDepart === false ? check.passage.reason : null,
       fuelOk,
       storesOk,
       turnaround,
@@ -629,8 +600,7 @@
         {/if}
         {#if chartPreflight}
           <span class="qpreflight" aria-label="chart sailing preflight">
-            {preflightTag(chartPreflight.stocked)}
-            Fuel {chartPreflight.propellantTonnes}t · Stores {chartPreflight.provisionsDays}d{#if chartPreflight.cargoRequired} · {#if chartPreflight.cargoOk}✓{:else}✗{/if} {chartPreflight.cargoLabel} {chartPreflight.cargoQty}/{chartPreflight.cargoTarget}{/if}
+            <PassageCheck check={chartPreflight} dest={chartDest?.portLabel ?? ""} />
           </span>
         {/if}
         <span class="qactions">
@@ -847,38 +817,24 @@
                 <button
                   type="button"
                   class="drawer-btn depart"
-                  disabled={drawerDepartBlock !== null}
-                  title={drawerDepartBlock?.reason ?? `+ship/undock ${pf.portId}`}
+                  disabled={drawerDepartBlock !== null || pf.refused !== null}
+                  title={drawerDepartBlock?.reason ?? pf.refused ?? `+ship/undock ${pf.portId}`}
                   onclick={() => {
-                    if (!drawerDepartBlock) dispatchMapCommand(`+ship/undock ${pf.portId}`);
+                    if (!drawerDepartBlock && pf.refused === null) dispatchMapCommand(`+ship/undock ${pf.portId}`);
                   }}
                 >
                   {drawerDepartBlock
                     ? drawerDepartBlock.label
-                    : `${pf.fuelOk ? (pf.storesOk ? "" : "Low Stores — ") : "Low Fuel — "}Undock & Depart`}
+                    : "Undock & Depart"}
                 </button>
               </div>
             </div>
 
             <div class="drawer-checklist" aria-label="route preflight checklist">
-              {#if pf.haveFuelT !== null && pf.fuelOk && pf.storesOk}
-                <span class="pf-pill">{preflightTag(true)}</span>
+              {#if pf.check}
+                <span class="pf-pill" class:warn={!pf.check.stocked}><PassageCheck check={pf.check} dest={pf.destName} /></span>
               {/if}
-              <span class="pf-pill">Empty hull:</span>
-              <span class="pf-pill" class:warn={!pf.fuelOk}>
-                {#if pf.haveFuelT !== null && pf.needFuelT > 0}
-                  {pf.fuelOk ? "" : "✗ "}Fuel {pf.haveFuelT}/{pf.needFuelT}t{#if !pf.fuelOk}{" "}(+{pf.needFuelT - pf.haveFuelT}t){/if}
-                {:else}
-                  Fuel {pf.needFuelT > 0 ? `${pf.needFuelT}t req` : "—"}
-                {/if}
-              </span>
-              <span class="pf-pill" class:warn={!pf.storesOk}>
-                {#if pf.haveStoresD !== null && pf.needStoresD > 0}
-                  {pf.storesOk ? "" : "✗ "}Stores {pf.haveStoresD}/{pf.needStoresD}d{#if !pf.storesOk}{" "}(+{pf.needStoresD - pf.haveStoresD}d){/if}
-                {:else}
-                  Stores {pf.needStoresD > 0 ? `${pf.needStoresD}d req` : "—"}
-                {/if}
-              </span>
+              {#if pf.item.emptyHull}<span class="pf-pill info">The chart's figure is for an {pf.item.emptyHull}</span>{/if}
               {#if pf.item.cargoPayout}
                 {@const net = pf.item.cargoNetPnl}
                 <span class="pf-pill gold">
@@ -937,7 +893,7 @@
                       : undefined}
                   onclick={() => prefillRoutePlan(routePort)}
                 >
-                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{#if item.isBestSell}<span class="passage-best">[BEST SELL]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl}{" "}({formatCargoNetPnl(item.cargoNetPnl)}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
+                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{#if item.isBestSell}<span class="passage-best">[BEST SELL]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.emptyHull}{" "}<span class="passage-supply">{item.emptyHull}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl}{" "}({formatCargoNetPnl(item.cargoNetPnl)}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
                 </button>
               </li>
             {/each}

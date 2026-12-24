@@ -273,12 +273,13 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    @contract/roster <id>=lock|open            issuer or staff: freeze/re-open the parties\n\
                    Lifecycle:\n\
                    @contract/offer <id>                       ISSUER or staff: Draft → Offered; freezes the hash\n\
-                   @contract/accept <id>                      a PARTY; places their escrow in the same step\n\
+                   @contract/accept <id> [as=<principal>]     a PARTY; places their escrow in the same step\n\
                    @contract/amend <id>                       ISSUER or staff: Offered → Draft; voids and refunds every\n\
                    \x20  acceptance but the AUTHOR's own (the party you act for, else the issuer), whose escrow stands\n\
                    @contract/attest <id>=<n>                  an ATTESTOR; may settle in the same step (once per condition)\n\
                    @contract/dispute <id>                     a PARTY (or staff); freezes the escrow\n\
-                   @contract/agree <id>=settle|refund         a PARTY; unanimity ends a dispute\n\
+                   @contract/agree <id>=settle|refund [as=<principal>]   a PARTY; unanimity ends a dispute\n\
+                   \x20  as= says for which party, such as org:Name, when you act for more than one\n\
                    @contract/cancel <id>                      the ISSUER (Draft/Offered) or staff\n\
                    @contract/resolve <id>=settle|refund [reason]   staff; /settle attests
 \
@@ -330,8 +331,14 @@ fn cmd_contract(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return contract_list(ctx);
     }
     refuse_if_frozen(ctx)?;
+    // `EqPair` cuts at the first `=`, which can be that of `as=`.
+    let id = if sw.has("accept") {
+        split_as(ctx.args.raw()).0
+    } else {
+        ctx.args.lhs()
+    };
     if !sw.has("draft")
-        && let Some(id) = parse_contract_id(ctx.args.lhs())
+        && let Some(id) = parse_contract_id(id)
     {
         check_open_to_edits(ctx, id).map_err(CmdError::msg)?;
     }
@@ -398,7 +405,19 @@ fn holds_contract_capability(ctx: &impl Asks, scope: Option<OrgScopeId>, capabil
     api::holds_capability(ctx.world(), ctx.asker(), capability, scope)
 }
 
-/// Which party this actor speaks for on this contract, if any.
+/// Which party this actor speaks for on this contract, if any, unless they name another
+/// ([`named_party`]): the first of [`acting_parties`].
+pub(crate) fn acting_party(
+    ctx: &impl Asks,
+    c: &EconomicContract,
+    capability: &str,
+) -> Option<PrincipalId> {
+    let speaks_for = acting_parties(ctx, c, capability, api::WorldAuth::acts_for);
+    speaks_for.into_iter().next()
+}
+
+/// Every party this actor speaks for on this contract, where `acts_for` says whether they do for an
+/// organization: with what staff may do for being staff, or without it.
 ///
 /// Three routes, tried in a fixed order so "which party did I accept for" is never
 /// iteration-dependent: the actor **is** a party; the actor holds `capability` on the
@@ -412,10 +431,16 @@ fn holds_contract_capability(ctx: &impl Asks, scope: Option<OrgScopeId>, capabil
 /// the same predicate that decides who may spend an organization's money and who may
 /// see its holds (E4b1's A2), so seeing a contract, funding it and acting on it stay
 /// one question.
-fn acting_party(ctx: &impl Asks, c: &EconomicContract, capability: &str) -> Option<PrincipalId> {
+fn acting_parties<'w, A: Asks>(
+    ctx: &'w A,
+    c: &EconomicContract,
+    capability: &str,
+    acts_for: impl Fn(&api::WorldAuth<'w>, &PrincipalId, &PrincipalId) -> bool,
+) -> Vec<PrincipalId> {
     let me = PrincipalId::Object(ctx.asker());
+    let mut found: Vec<PrincipalId> = Vec::new();
     if c.consent.parties.contains(&me) {
-        return Some(me);
+        found.push(me.clone());
     }
     // Canonical order, so a contract naming two principals one actor speaks for
     // resolves to the same party every time.
@@ -427,19 +452,78 @@ fn acting_party(ctx: &impl Asks, c: &EconomicContract, capability: &str) -> Opti
         && let Some(org) = store.state().scope(scope).map(|s| s.org)
     {
         let wanted = PrincipalId::Organization(org);
-        if let Some(p) = parties.iter().find(|p| ***p == wanted) {
-            return Some((*p).clone());
+        if parties.contains(&&wanted) {
+            found.push(wanted);
         }
     }
     let auth = api::WorldAuth { w: ctx.world() };
-    parties
-        .into_iter()
+    for p in parties {
         // Only for a principal that cannot act for itself. A **person** party is
         // still an identity match: staff and MUSH controllers get no silent power to
         // accept, dispute or agree in somebody else's name (staff already have
         // `@contract/cancel` and `@contract/resolve`, which say whose act it was).
-        .find(|p| matches!(p, PrincipalId::Organization(_)) && auth.acts_for(&me, p))
-        .cloned()
+        if matches!(p, PrincipalId::Organization(_))
+            && !found.contains(p)
+            && acts_for(&auth, &me, p)
+        {
+            found.push(p.clone());
+        }
+    }
+    found
+}
+
+/// The party that `as=` names, or without one that of [`acting_party`], where agreeing or accepting is
+/// the act. An unknown one, a hidden one and one that the actor does not speak for get one answer.
+fn named_party(
+    ctx: &Ctx<'_>,
+    c: &EconomicContract,
+    named: Option<&str>,
+) -> Result<PrincipalId, String> {
+    let speaks_for = acting_parties(ctx, c, "contract.accept", api::WorldAuth::acts_for);
+    let Some(first) = speaks_for.first() else {
+        return Err(NO_SUCH.to_owned());
+    };
+    let Some(named) = named else {
+        return Ok(first.clone());
+    };
+    parse_principal(ctx, named)
+        .filter(|party| speaks_for.contains(party))
+        .ok_or_else(|| format!("You do not act for that party of contract #{}.", c.id))
+}
+
+/// `<words> as=<principal>`, cut in two. The principal is all that follows, since the name of an
+/// organization can have spaces in it.
+fn split_as(text: &str) -> (&str, Option<&str>) {
+    let at = text.to_ascii_lowercase().find(" as=");
+    at.map_or((text.trim(), None), |at| {
+        let (words, named) = text.split_at(at);
+        (words.trim(), Some(named[" as=".len()..].trim()))
+    })
+}
+
+/// What `as=` takes for `party`.
+pub(crate) fn party_word(party: &PrincipalId) -> String {
+    match party {
+        PrincipalId::Object(id) => format!("#{}", id.0),
+        PrincipalId::Organization(id) => format!("org:#{id}"),
+        PrincipalId::System(id) => format!("sys:{id}"),
+    }
+}
+
+/// **The party for whom the actor would accept `c` next**: that of [`acting_party`], or once it has
+/// accepted an offer the next one that they speak for and that has not. Staff may accept for every
+/// organization, and are not pointed to one that is no business of theirs.
+pub(crate) fn next_to_accept(ctx: &impl Asks, c: &EconomicContract) -> Option<PrincipalId> {
+    let first = acting_party(ctx, c, "contract.accept")?;
+    if c.state != ContractState::Offered || !c.accepted_by(&first) {
+        return Some(first);
+    }
+    let by_right = |auth: &api::WorldAuth<'_>, _: &PrincipalId, p: &PrincipalId| {
+        auth.acts_for_by_right(ctx.asker(), p)
+    };
+    let theirs = acting_parties(ctx, c, "contract.accept", by_right);
+    let next = theirs.into_iter().find(|p| !c.accepted_by(p));
+    Some(next.unwrap_or(first))
 }
 
 /// Whether the actor is the contract's issuer (or acts for it), or staff.
@@ -2281,9 +2365,8 @@ fn contract_refused(ctx: &impl Asks, c: &EconomicContract, e: &ContractError) ->
 
 // ---- @contract/accept -----------------------------------------------------
 
-/// **What `@contract/accept` checks before the acceptance itself**, and the party that the one who
-/// asks speaks for.
-fn check_accept(ctx: &impl Asks, c: &EconomicContract) -> Result<PrincipalId, String> {
+/// **What `@contract/accept` checks before it asks for whom.**
+fn check_accept(c: &EconomicContract) -> Result<(), String> {
     if c.state != ContractState::Offered || c.pending.is_some() {
         return Err(format!("Contract #{} is not open for acceptance.", c.id));
     }
@@ -2293,13 +2376,14 @@ fn check_accept(ctx: &impl Asks, c: &EconomicContract) -> Result<PrincipalId, St
             c.id
         ));
     }
-    acting_party(ctx, c, "contract.accept").ok_or_else(|| NO_SUCH.to_owned())
+    Ok(())
 }
 
-/// **Whether `@contract/accept` would accept `c`**, the money that it escrows and all. An account
-/// that needs an approval first is no refusal: the command then asks for one.
+/// **Whether `@contract/accept` would accept `c`** for the party of [`next_to_accept`], the money that
+/// it escrows and all. An account that needs an approval first is no refusal: the command then asks for one.
 pub(crate) fn would_accept(ctx: &impl Asks, c: &EconomicContract) -> Result<(), Refusal> {
-    let party = check_accept(ctx, c)?;
+    check_accept(c)?;
+    let party = next_to_accept(ctx, c).ok_or(NO_SUCH)?;
     let actor = PrincipalId::Object(ctx.asker());
     let asked = check_acceptance(ctx, c, &party, &actor).and_then(|()| {
         let ops = escrow_ops(c.id, &considerations_of(c, &party));
@@ -2310,19 +2394,32 @@ pub(crate) fn would_accept(ctx: &impl Asks, c: &EconomicContract) -> Result<(), 
         let plan = escrow_plan(ctx.world(), c.id, visibility, actor, 0, ops);
         api::would_post(ctx, &plan).map_err(ContractError::Refused)
     });
-    asked.map_err(|e| accept_refusal(ctx, c, &e))
+    asked.map_err(|e| accept_refusal(ctx, c, &party, &e))
 }
 
-/// Why `@contract/accept` refused, once [`check_accept`] has passed.
-fn accept_refusal(ctx: &impl Asks, c: &EconomicContract, e: &ContractError) -> Refusal {
+/// Why `@contract/accept` refused for `party`, once [`check_accept`] has passed.
+fn accept_refusal(
+    ctx: &impl Asks,
+    c: &EconomicContract,
+    party: &PrincipalId,
+    e: &ContractError,
+) -> Refusal {
     let id = c.id;
     match e {
         ContractError::AlreadyAccepted => {
-            format!("Contract #{id} is already accepted on your behalf.").into()
+            let said = format!("Contract #{id} is already accepted on your behalf.");
+            let next = next_to_accept(ctx, c).filter(|next| !c.accepted_by(next));
+            next.map_or(said.clone(), |next| {
+                format!(
+                    "{said} To accept for {}: @contract/accept {id} as={}",
+                    render_principal(ctx, &next),
+                    party_word(&next)
+                )
+            })
+            .into()
         }
         ContractError::Refused(e) => {
-            let who = acting_party_or_self(ctx, c);
-            let who_key = principal_key(&who);
+            let who_key = principal_key(party);
             let mut also: Vec<NamedResource> = c
                 .consent
                 .terms
@@ -2356,7 +2453,8 @@ fn accept_refusal(ctx: &impl Asks, c: &EconomicContract, e: &ContractError) -> R
     }
 }
 
-/// `@contract/accept <id>` — a party, under **their own live authority**.
+/// `@contract/accept <id> [as=<principal>]` — a party, under **their own live authority**.
+/// Without `as=` it is always the same party, so that typing it twice never commits another.
 ///
 /// The step does two independent things, and D-E4-4 requires them to be independent:
 /// it records an acceptance bound to the exact consent hash, and it places that
@@ -2365,10 +2463,18 @@ fn accept_refusal(ctx: &impl Asks, c: &EconomicContract, e: &ContractError) -> R
 /// including its [`crate::ApprovalRule`], which returns `NeedsApproval` and records
 /// **no acceptance at all** (D-E4-11).
 fn contract_accept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let c = contract_of(ctx, ctx.args.lhs())?;
-    let party = check_accept(ctx, &c).map_err(CmdError::msg)?;
+    let raw = ctx.args.raw().to_owned();
+    let (id, named) = split_as(&raw);
+    if id.contains('=') {
+        return Err(CmdError::msg(
+            "Usage: @contract/accept <id> [as=<principal>]",
+        ));
+    }
+    let c = contract_of(ctx, id)?;
+    check_accept(&c).map_err(CmdError::msg)?;
+    let party = named_party(ctx, &c, named).map_err(CmdError::msg)?;
     let id = c.id;
-    match accept_core(ctx, c.clone(), party) {
+    match accept_core(ctx, c.clone(), party.clone()) {
         Ok(AcceptOutcome::Accepted { escrow, .. }) => {
             let escrowed: Vec<String> = escrow.iter().map(|h| format!("#{h}")).collect();
             if escrowed.is_empty() {
@@ -2393,23 +2499,18 @@ fn contract_accept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         // D-E4-11: no acceptance is recorded, the contract stays `Offered`, and the
         // party re-runs accept once the approval is collected.
         Ok(AcceptOutcome::NeedsApproval(request)) => {
+            let word = named.map_or_else(String::new, |_| format!(" as={}", party_word(&party)));
             info(
                 ctx,
                 format!(
                     "Approval required before you can escrow that: request #{request}. Nothing \
-                     was accepted — run @contract/accept #{id} again once it is approved."
+                     was accepted — run @contract/accept #{id}{word} again once it is approved."
                 ),
             );
             Ok(())
         }
-        Err(e) => Err(accept_refusal(ctx, &c, &e).told(ctx)),
+        Err(e) => Err(accept_refusal(ctx, &c, &party, &e).told(ctx)),
     }
-}
-
-/// The party the actor speaks for on `c`, or the actor themself when nobody — the
-/// refusal renderer's `also` list needs *some* account to hide behind.
-fn acting_party_or_self(ctx: &impl Asks, c: &EconomicContract) -> PrincipalId {
-    acting_party(ctx, c, "contract.accept").unwrap_or(PrincipalId::Object(ctx.asker()))
 }
 
 /// What one acceptance did (E6a step 1's seam, and the command behind it).
@@ -3699,8 +3800,8 @@ fn contract_dispute(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-/// **What `@contract/agree` checks**, and the party whose agreement it is.
-pub(crate) fn check_agree(ctx: &impl Asks, c: &EconomicContract) -> Result<PrincipalId, String> {
+/// **What `@contract/agree` checks**, whichever party the actor agrees for.
+pub(crate) fn check_agree(ctx: &impl Asks, c: &EconomicContract) -> Result<(), String> {
     if c.state != ContractState::Disputed {
         return Err(format!("Contract #{} is not disputed.", c.id));
     }
@@ -3710,22 +3811,19 @@ pub(crate) fn check_agree(ctx: &impl Asks, c: &EconomicContract) -> Result<Princ
     // disposes of the money: a unanimous `settle` pays the whole escrow out, a
     // unanimous `refund` unwinds an agreement the org is bound to. Consenting the org
     // to a disposition is exactly what `contract.accept` is.
-    acting_party(ctx, c, "contract.accept").ok_or_else(|| NO_SUCH.to_owned())
+    let speaks = acting_party(ctx, c, "contract.accept").is_some();
+    speaks.then_some(()).ok_or_else(|| NO_SUCH.to_owned())
 }
 
 fn contract_agree(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    const USAGE: &str = "Usage: @contract/agree <id>=settle|refund";
+    const USAGE: &str = "Usage: @contract/agree <id>=settle|refund [as=<principal>]";
     let c = contract_of(ctx, ctx.args.lhs())?;
-    let party = check_agree(ctx, &c).map_err(CmdError::msg)?;
-    let resolution = match ctx
-        .args
-        .rhs()
-        .map(str::trim)
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("settle") => Resolution::Settle,
-        Some("refund") => Resolution::Refund,
+    check_agree(ctx, &c).map_err(CmdError::msg)?;
+    let (word, named) = split_as(ctx.args.rhs().unwrap_or_default());
+    let party = named_party(ctx, &c, named).map_err(CmdError::msg)?;
+    let resolution = match word.to_ascii_lowercase().as_str() {
+        "settle" => Resolution::Settle,
+        "refund" => Resolution::Refund,
         _ => return Err(CmdError::msg(USAGE)),
     };
     let now = ctx.w.now();

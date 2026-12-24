@@ -85,12 +85,10 @@ import {
   isSpaceHullDisabled,
   nextSpaceEmconPosture,
 } from "./tacsim/space-fire";
-import {
-  CORRIDOR_DESTINATIONS,
-  estimateDestinationCargoPayout,
-  formatRealTransitDuration,
-  formatVoyageRealCountdown,
-} from "./tacsim/trade";
+import { destinationsOf, type Passage, passageFor, passageShown, nextPort, showPassages } from "./tacsim/passage";
+import { portRef } from "./tacsim/reference";
+import { estimateDestinationCargoPayout } from "./tacsim/trade";
+import { isAwayOrCleared, passageOf, voyageLine } from "./tacsim/voyageStrip";
 import { storageDel, storageGet, storageGetJson, storageSet, storageSetJson } from "./storage";
 import { ChannelsStore } from "./stores/channels.svelte";
 import { CockpitStore, MAP_ASK_MS } from "./stores/cockpit.svelte";
@@ -102,7 +100,8 @@ import { RequestStore } from "./stores/requests.svelte";
 import { NotificationStore } from "./stores/notifications.svelte";
 import { LlmDashboardStore } from "./stores/llm.svelte";
 import { MailStore } from "./stores/mail.svelte";
-import { PANEL_CHANGED_FEED, PortFeedStore } from "./stores/portFeeds.svelte";
+import { PLAN_FEED, PlanDraftStore } from "./stores/planDraft.svelte";
+import { PANEL_CHANGED_FEED, PASSAGE_FEED, PortFeedStore, WHOLE } from "./stores/portFeeds.svelte";
 import { PresenceStore } from "./stores/presence.svelte";
 import { RollsStore } from "./stores/rolls.svelte";
 import {
@@ -151,8 +150,7 @@ import {
   QUESTS_FEED,
   QuestsStore,
   type QuestMilestone,
-  evaluateSailingPreflightReadiness,
-  preflightTag,
+  departureCheck,
   extractActiveDestinationPort,
   extractActiveSurfaceMiningStatus,
   extractActiveTradeNeed,
@@ -421,6 +419,8 @@ export class GameApp {
   portFeeds = new PortFeedStore((ask, feed, params) => {
     this.#req({ kind: "port.feed", ask }, { t: "panel_subscribe", d: { feed, params: params as never } });
   });
+  /** The run of sailing orders that the player is about to file whole (unit CL.34). */
+  planDraft = new PlanDraftStore((command) => this.submit(command));
   /** The void that the server offers after friendly fire, until the next command. */
   voidOffer = new VoidOffer(this.portFeeds);
   /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`, `tacsim.marks`). */
@@ -432,6 +432,9 @@ export class GameApp {
   /** The palette's current rows and highlight. */
   paletteEntries = $state<PaletteEntry[]>([]);
   paletteSelected = $state(0);
+  /** The ports whose passages the rows name. */
+  palettePorts = $state("");
+  #paletteText = "";
   /** The shell's composer; `null` on the channel screen, which has its own
    * box (16b cut B.1), and before the shell mounts. */
   composer: ComposerHandle | null = null;
@@ -704,6 +707,7 @@ export class GameApp {
     this.session.clear();
     this.tacsim.clear();
     this.portFeeds.clear();
+    this.planDraft.forget();
     this.voidOffer.clear();
     this.quests.reset();
     this.paletteEntries = [];
@@ -854,6 +858,7 @@ export class GameApp {
       if (charChanged) {
         this.#clearMinds();
         this.portFeeds.clear();
+        this.planDraft.forget();
         this.voidOffer.clear();
       }
       this.session.character = env.d.character;
@@ -1038,6 +1043,8 @@ export class GameApp {
     this.quests.observeRoom(view);
     this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));
     if (prevRoomId && prevRoomId !== view.id) {
+      // Whether the ship can leave goes by where her captain stands, and no hint tells of that.
+      this.portFeeds.refresh(PASSAGE_FEED, [WHOLE]);
       const amb =
         typeof view.ambient === "object" && view.ambient !== null && !Array.isArray(view.ambient)
           ? (view.ambient as Record<string, unknown>)
@@ -1458,6 +1465,8 @@ export class GameApp {
       this.presence.applyThinking(d.data, Date.now());
     } else if (d.feed === PANEL_CHANGED_FEED) {
       this.portFeeds.changed(d.data);
+    } else if (d.feed === PLAN_FEED) {
+      this.planDraft.observe(d.data);
     } else if (d.feed === PORT_TRADE_FEED) {
       if (d.kind === "keyframe") {
         this.tacsim.observePortTrade(d.data);
@@ -2335,6 +2344,7 @@ export class GameApp {
 
   /** Refilter the palette on the box's text (the part after the slash). */
   paletteQuery(text: string): void {
+    this.#paletteText = text;
     const q = text.startsWith("/") ? text.slice(1) : text;
     const questItems: PaletteQuestAction[] = [];
     const tracked = this.quests.trackedQuest;
@@ -2359,6 +2369,14 @@ export class GameApp {
       null;
     const paletteSettledPad = Boolean(this.tacsim.ambient?.settledPad);
 
+    // The palette asks for the voyages that its rows name, and draws them again when the answers come.
+    const ports = new Set<string>();
+    const atBerth = Boolean(liveStowage) && !this.tacsim.trade?.voyage;
+    const askPassage = (dest: { portId: string } | null): Passage => {
+      if (atBerth && dest) ports.add(dest.portId);
+      return passageFor(this.portFeeds, atBerth && dest ? { to: dest.portId } : null);
+    };
+
     const questReadinessTag = (aq: typeof tracked): string => {
       if (!aq || !liveStowage) return "";
       const hold = formatQuestHoldReadinessSummary(aq, liveStowage);
@@ -2371,12 +2389,9 @@ export class GameApp {
       }
       const dest = resolveQuestPreflightDestination(aq, paletteCurrentPort, paletteSettledPad);
       if (dest) {
-        const pf = evaluateSailingPreflightReadiness(
-          dest,
-          extractActiveTradeNeed([aq], aq.key),
-          liveStowage,
-        );
-        if (pf) return preflightTag(pf.stocked);
+        const pf = departureCheck(dest, extractActiveTradeNeed([aq], aq.key), liveStowage, askPassage(dest));
+        // Before the answer has come there is nothing to say of her.
+        if (pf) return pf.tag === "[UNKNOWN]" ? "" : pf.tag;
       }
       return hold ? hold.tag : "";
     };
@@ -2386,7 +2401,7 @@ export class GameApp {
       ready?: boolean,
     ): "quest" | "ready" | "warn" | "recover" => {
       if (tag === "[RECOVER RIG FIRST]") return "recover";
-      if (tag === "[CHECK BEFORE UNDOCK]" || tag === "[REFIT CHECK]" || tag === "[CLEAR HOLD FIRST]") {
+      if (/(SHORT|MISSING|NOT READY|NO PASSAGE)\]$/.test(tag) || tag === "[REFIT CHECK]" || tag === "[CLEAR HOLD FIRST]") {
         return "warn";
       }
       if (ready || tag === "[ORE HOLD READY]" || tag === "[READY]" || tag === "[HOLD READY]") {
@@ -2697,11 +2712,11 @@ export class GameApp {
       const nextDest = resolveNextGuidedOfferDestination(nextGuided, curPort);
       const nextPreflight =
         nextDest && liveStowage && !settledPad
-          ? evaluateSailingPreflightReadiness(nextDest, null, liveStowage)
+          ? departureCheck(nextDest, null, liveStowage, askPassage(nextDest))
           : null;
       const nextRestock =
         nextPreflight && !nextPreflight.stocked && !paletteAshoreBlocked
-          ? resolveOriginPortRestockNeed([], null, liveStowage, curPort, nextGuided)
+          ? resolveOriginPortRestockNeed([], null, liveStowage, curPort, nextGuided, nextPreflight.passage)
           : null;
       if (this.tacsim.isAboardShip) {
         if (!this.tacsim.seatedAtBridgeHelm && !paletteSpaceHullWrecked && !paletteDockingActive) {
@@ -2750,15 +2765,13 @@ export class GameApp {
         });
       }
       if (nextDest && !palettePlanBlocked) {
-        const pfPrefix = nextPreflight
-          ? nextPreflight.stocked
-            ? `${preflightTag(true)} `
-            : nextRestock
-              ? this.tacsim.isAboardShip && !settledPad
-                ? `[CHECK BEFORE UNDOCK — Step ashore (+ship/leave) → ${nextRestock.roomName}] `
-                : `[CHECK BEFORE UNDOCK — Restock ${nextRestock.commoditySlug} at ${nextRestock.roomName}] `
-              : "[CHECK BEFORE UNDOCK] "
+        const restock = nextRestock
+          ? this.tacsim.isAboardShip && !settledPad
+            ? ` Step ashore (+ship/leave) → ${nextRestock.roomName} ·`
+            : ` Restock ${nextRestock.commoditySlug} at ${nextRestock.roomName} ·`
           : "";
+        const known = nextPreflight && nextPreflight.tag !== "[UNKNOWN]" ? nextPreflight.tag : "";
+        const pfPrefix = `${known}${restock}`.trimStart() + (known || restock ? " " : "");
         questItems.push({
           kind: "step",
           key: nextGuided.key,
@@ -2836,38 +2849,23 @@ export class GameApp {
     if (liveStowage && hasShipHull) {
       const hasQuestCmd = (c: string): boolean =>
         questItems.some((item) => item.command?.trim().toLowerCase() === c.toLowerCase());
-      const activeVoy = this.tacsim.trade?.voyage;
       // Without a bulletin the payouts below are at reference prices, and no bid was read.
       const bulletins = this.tacsim.trade?.marketBulletins;
       const bidsRead = Object.keys(bulletins?.byGood ?? {}).length > 0;
-      if (activeVoy && (activeVoy.status === "under_way" || activeVoy.status === "departing")) {
-        const isDeparting = activeVoy.status === "departing";
-        const pct = Math.round(Math.max(0, Math.min(1000, activeVoy.progressPermille ?? 0)) / 10);
-        const etaSec = activeVoy.etaRealSeconds ?? 0;
-        const etaTxt =
-          etaSec > 0
-            ? formatVoyageRealCountdown(Math.max(0, etaSec))
-            : activeVoy.etaIcDays
-              ? `~${activeVoy.etaIcDays}d`
-              : "";
-        const etaPart = etaTxt ? ` · ${etaTxt}` : "";
-        const haulPay = estimateDestinationCargoPayout(activeVoy.destination, liveStowage, bulletins);
+      if (isAwayOrCleared(this.tacsim.trade)) {
+        const bound = passageOf(this.tacsim.trade)?.destination ?? "";
+        const haulPay = bound ? estimateDestinationCargoPayout(bound, liveStowage, bulletins) : null;
         const haulPart = haulPay
-          ? ` · Hauling ${haulPay.itemSummary} (~${Math.round(haulPay.estGrossMinor / 100)}cr)`
+          ? `Hauling ${haulPay.itemSummary} (~${Math.round(haulPay.estGrossMinor / 100)}cr) · `
           : "";
-        const destName = activeVoy.destination || "Corridor";
         questItems.push({
           kind: "step",
           key: "corridor.voyage",
           command: "+ship/orders",
-          title: isDeparting
-            ? `Voyage → ${destName} (Departing)`
-            : `Voyage → ${destName} (${pct}%${etaPart})`,
-          detail: isDeparting
-            ? `Departing${haulPart} · +ship/orders`
-            : `Leg ${activeVoy.leg}/${activeVoy.legs}${haulPart} · +ship/orders`,
+          title: voyageLine(this.tacsim.trade, Date.now()),
+          detail: `${haulPart}+ship/orders`,
           tone: "quest",
-          keywords: `voyage transit eta orders cargo ${destName}`,
+          keywords: `voyage transit eta orders cargo ${bound}`,
         });
       } else if (!paletteSettledPad) {
         const curPortRaw = (
@@ -2922,83 +2920,50 @@ export class GameApp {
           }
         }
 
-        const routes = this.chart?.frame?.chart?.routes ?? [];
-        if (routes.length > 0) {
-          let destCode = (this.tacsim.selectedDestination || "stickney").trim().toLowerCase();
-          if (curPort && destCode === curPort) {
-            destCode = curPort === "stickney" ? "ceres" : "stickney";
-          }
-          const matchedRoute = routes.find((r) => {
-            const v = (r.venue || "").toLowerCase();
-            const b = (r.body || "").toLowerCase();
-            const t = (r.to || "").toLowerCase();
-            return v === destCode || b === destCode || t.includes(destCode);
-          });
-          if (matchedRoute) {
-            const loaded = liveStowage.cargoKg > 0;
-            const pass = (loaded ? matchedRoute.loaded : matchedRoute.empty) ?? matchedRoute.loaded ?? matchedRoute.empty;
-            if (pass) {
-            const needFuelT = pass.burn_t > 0 ? Math.ceil(pass.burn_t) : 0;
-            const needStoresD = pass.crew_days > 0 ? Math.ceil(pass.crew_days) : 0;
-            const haveFuelT = Math.floor(Math.max(0, liveStowage.propellantKg) / 1000);
-            const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays));
-            const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
-            const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
-            const destLabel =
-              matchedRoute.to ||
-              CORRIDOR_DESTINATIONS.find((d) => d.id === destCode)?.label ||
-              destCode;
-            const etaReal = pass.total_s > 0 ? formatRealTransitDuration(pass.total_s) : "";
-            const etaDays = pass.total_s > 0 ? (pass.total_s / 86400).toFixed(1) : "";
-            const etaSummary = etaReal || (etaDays ? `~${etaDays}d` : "");
-
-            if (lowFuel || lowStores) {
-              const defs: string[] = [];
-              if (lowFuel) defs.push(`+${needFuelT - haveFuelT}t fuel`);
-              if (lowStores) defs.push(`+${needStoresD - haveStoresD}d stores`);
-              const defText = defs.join(", ");
-              if (this.tacsim.isAboardShip) {
-                if (!paletteAshoreBlocked && !hasQuestCmd("+ship/leave")) {
-                  questItems.push({
-                    kind: "step",
-                    key: "corridor.resupply_ashore",
-                    command: "+ship/leave",
-                    title: `Step Ashore — Resupply (${defText})`,
-                    detail: `Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d for ${destLabel}${etaSummary ? ` (${etaSummary})` : ""} · +ship/leave`,
-                    tone: "warn",
-                    keywords: `fuel refuel stores provisions resupply supply exchange ashore ${destLabel}`,
-                  });
-                }
-              } else {
-                questItems.push({
-                  kind: "step",
-                  key: "corridor.resupply_exchange",
-                  modal: "trade",
-                  title: `Top Up Supplies (${defText}) at Exchange`,
-                  detail: `Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d for ${destLabel}${etaSummary ? ` (${etaSummary})` : ""}`,
-                  tone: "warn",
-                  keywords: `fuel refuel stores provisions resupply supply exchange market ${destLabel}`,
-                });
-              }
-            } else if (!palettePlanBlocked) {
-              const planCmd = `+ship/plan ${destCode}`;
-              if (!hasQuestCmd(planCmd)) {
-                const destPay = estimateDestinationCargoPayout(destCode, liveStowage, bulletins);
-                const payPart = destPay
-                  ? ` · Cargo ~${Math.round(destPay.estGrossMinor / 100)}cr (${destPay.itemSummary})`
-                  : "";
-                questItems.push({
-                  kind: "step",
-                  key: `corridor.sail.${destCode}`,
-                  command: planCmd,
-                  title: `Sail → ${destLabel}${etaSummary ? ` (${etaSummary})` : ""}`,
-                  // The chart plans an empty hull: only the plan can clear her (B-027).
-                  detail: `Empty hull: Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d${payPart} · ${planCmd}`,
-                  keywords: `sail plan depart corridor route eta ${destCode} ${destLabel}`,
-                });
-              }
+        const destCode = nextPort(destinationsOf(this.portFeeds), this.tacsim.selectedDestination);
+        if (destCode) {
+          const passage = askPassage({ portId: destCode });
+          const destLabel = passage.toName || portRef(destCode)?.name || destCode;
+          const eta = passage.time ? ` (${passage.time})` : "";
+          const short = [
+            ...(passage.tankShortT ? [`+${passage.tankShortT} t fuel`] : []),
+            ...(passage.storesShortDays ? [`+${passage.storesShortDays} days of provisions`] : []),
+          ].join(", ");
+          if (short) {
+            const detail = `${passage.supplies} for ${destLabel}${eta}`;
+            const keywords = `fuel refuel stores provisions resupply supply exchange market ashore ${destLabel}`;
+            if (!this.tacsim.isAboardShip) {
+              questItems.push({
+                kind: "step",
+                key: "corridor.resupply_exchange",
+                modal: "trade",
+                title: `Top Up Supplies (${short}) at Exchange`,
+                detail,
+                tone: "warn",
+                keywords,
+              });
+            } else if (!paletteAshoreBlocked && !hasQuestCmd("+ship/leave")) {
+              questItems.push({
+                kind: "step",
+                key: "corridor.resupply_ashore",
+                command: "+ship/leave",
+                title: `Step Ashore — Resupply (${short})`,
+                detail: `${detail} · +ship/leave`,
+                tone: "warn",
+                keywords,
+              });
             }
-            }
+          } else if (!palettePlanBlocked && !hasQuestCmd(`+ship/plan ${destCode}`)) {
+            const destPay = estimateDestinationCargoPayout(destCode, liveStowage, bulletins);
+            const payPart = destPay ? ` · Cargo ~${Math.round(destPay.estGrossMinor / 100)}cr (${destPay.itemSummary})` : "";
+            questItems.push({
+              kind: "step",
+              key: `corridor.sail.${destCode}`,
+              command: `+ship/plan ${destCode}`,
+              title: `Sail → ${destLabel}${eta}`,
+              detail: [passage.tag, passage.supplies].filter(Boolean).join(" ") + `${payPart} · +ship/plan ${destCode}`,
+              keywords: `sail plan depart corridor route eta ${destCode} ${destLabel}`,
+            });
           }
         }
       }
@@ -3448,6 +3413,20 @@ export class GameApp {
       replay: replayItems,
     });
     this.paletteSelected = 0;
+    this.palettePorts = [...ports].sort().join(" ");
+  }
+
+  /** What the open palette asks for: the ports that she can clear for, and the voyages that its rows name. */
+  showPalettePassages(): () => void {
+    const closes = [this.portFeeds.show(...passageShown()), showPassages(this.portFeeds, this.palettePorts.split(" "))];
+    return () => closes.forEach((close) => close());
+  }
+
+  /** The same text again, with the answers that have come since. The highlight stays where it is. */
+  refreshPalette(): void {
+    const selected = this.paletteSelected;
+    this.paletteQuery(this.#paletteText);
+    this.paletteSelected = Math.min(selected, Math.max(0, this.paletteEntries.length - 1));
   }
 
   paletteMove(delta: number): void {

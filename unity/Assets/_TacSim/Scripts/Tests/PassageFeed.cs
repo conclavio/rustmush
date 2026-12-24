@@ -1,0 +1,87 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.World;
+using Ref = TacSim.World.TacSimReference;
+
+[assembly: TacSim.Tests.HasPassages]
+
+namespace TacSim.Tests
+{
+    /// <summary>
+    /// `port.passage` for tests of a window without a server (doc 53 unit CL.34). It answers for the hold that the ship has,
+    /// as the server does, and what a voyage takes is what the test says. The twin is `web/src/lib/fixtures/passages.ts`.
+    /// </summary>
+    internal static class PassageFeed
+    {
+        /// <summary>What each voyage takes. Any other is a short hop: only an empty tank or an empty locker is too little for it.</summary>
+        private static readonly Dictionary<string, (int Burn, int Days, long Secs)> Needs = new Dictionary<string, (int, int, long)>();
+        private static readonly Dictionary<string, string> Refused = new Dictionary<string, string>();
+        private static Func<string, bool> _clears = _ => true;
+
+        public static void Reset()
+        {
+            Needs.Clear();
+            Refused.Clear();
+            _clears = _ => true;
+            TacSimPassages.AnswersForTests = Answer;
+        }
+
+        public static void Need(string port, int burn, int days, long secs = 86_400) => Needs[port] = (burn, days, secs);
+        /// <summary>There is no such passage, in the server's words.</summary>
+        public static void Refuse(string port, string line) => Refused[port] = line;
+        public static void ClearsOnlyFor(params string[] ports) => _clears = ports.Contains;
+
+        /// <summary>The orders of the last plan that was sent to be checked, as the commands of single orders.</summary>
+        public static List<string> Checked(IEnumerable<string> sent)
+        {
+            const string Check = "+ship/order check ";
+            string last = sent.LastOrDefault(line => line.StartsWith(Check));
+            return last == null ? new List<string>() : last.Substring(Check.Length).Split(new[] { "; " }, StringSplitOptions.None).Select(order => "+ship/order " + order).ToList();
+        }
+
+        private static JsonNode Answer(TacSimTradeAndShipState trade, string to)
+        {
+            string at = (new[] { trade.AboardDockedPortHint, trade.ShipDockedPort, trade.ActiveVenue }.FirstOrDefault(name => !string.IsNullOrEmpty(name)) ?? "elsewhere").ToLowerInvariant();
+            string from = TacSimTradeAndShipState.ResolveCanonicalVenuePortId(at);
+            if (string.IsNullOrEmpty(from)) from = at;
+            var ports = JsonNode.NewArray();
+            foreach (string id in Ref.PortIds.Where(id => id != from && _clears(id) && !trade.HasActiveVoyage))
+            {
+                string via = string.Join(",", new[] { from, id }.OrderBy(name => name)) == "ceres,stickney" ? @"{ ""via"": ""kirkwood_depot"", ""via_label"": ""Kirkwood Depot"" }" : string.Empty;
+                ports.Add(JsonNode.Parse($@"{{ ""venue"": ""{id}"", ""port_name"": ""{Ref.PortName(id)}"", ""is_site"": false, ""via_options"": [{via}] }}"));
+            }
+            var frame = JsonNode.Parse($@"{{ ""from"": {{ ""venue"": ""{from}"" }}, ""refused_text"": null, ""ask_again_utc"": null, ""passage"": null }}");
+            frame["destinations"] = ports;
+            if (to == null) return frame;
+            if (to == from || Refused.ContainsKey(to))
+            {
+                frame["refused_text"] = JsonNode.FromString(to == from ? "She lies there already." : Refused[to]);
+                return frame;
+            }
+            var (burn, days, secs) = Needs.TryGetValue(to, out var need) ? need : (1, 1, 86_400);
+            int tank = trade.TankTonnes, stores = trade.StoresCrewDays;
+            int fuelShort = Math.Max(0, burn - tank), storesShort = Math.Max(0, days - stores);
+            string blocked = fuelShort > 0 ? @"""The tank is short.""" : storesShort > 0 ? @"""The locker is short.""" : "null";
+            frame["passage"] = JsonNode.Parse($@"{{
+                ""to"": {{ ""venue"": ""{to}"", ""port_name"": ""{(Ref.HasPort(to) ? Ref.PortName(to) : to)}"" }},
+                ""burn_t"": {burn}, ""crew_days"": {days}, ""total_ic_secs"": {secs},
+                ""tank_t"": {tank}, ""tank_needed_t"": {burn}, ""tank_short_t"": {fuelShort},
+                ""stores_crew_days"": {stores}, ""stores_needed_crew_days"": {days}, ""stores_short_crew_days"": {storesShort},
+                ""throttle_that_fits"": null, ""duty_estimate_text"": null, ""plan_blocked_text"": null,
+                ""can_depart"": {(blocked == "null" ? "true" : "false")}, ""depart_blocked_text"": {blocked} }}");
+            return frame;
+        }
+    }
+
+    /// <summary>Every test of a window has passages, and none has what another test said of them.</summary>
+    [AttributeUsage(AttributeTargets.Assembly)]
+    internal sealed class HasPassagesAttribute : Attribute, ITestAction
+    {
+        public ActionTargets Targets => ActionTargets.Test;
+        public void BeforeTest(NUnit.Framework.Interfaces.ITest test) => PassageFeed.Reset();
+        public void AfterTest(NUnit.Framework.Interfaces.ITest test) => TacSimPassages.AnswersForTests = null;
+    }
+}
