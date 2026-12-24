@@ -9920,44 +9920,10 @@ impl TuiApp {
                     let _ = self.trigger_context_action_slot(slot, r);
                     return;
                 }
-                // 4. Click inside active Kitty pixel viewport -> tactical click-to-lock
-                if self.pixel.is_active() && !self.has_modal_overlay() {
-                    let (_col, pic_row, _cols, pic_rows) =
-                        super::pixel::picture_area(self.caps.width, self.caps.height);
-                    let in_pic =
-                        ev.row + 1 >= pic_row && ev.row + 1 < pic_row.saturating_add(pic_rows);
-                    if in_pic && self.pixel.kind() == PictureKind::Cockpit {
-                        if let Some(cockpit) = self.panels.get(COCKPIT_FEED)
-                            && !super::ground_tactics::is_ground_wrecked(cockpit)
-                            && let Some(best) =
-                                super::ground_tactics::pick_best_hostile_designator(cockpit)
-                        {
-                            r.push_submit(format!("LOCK {best}"));
-                            return;
-                        }
-                    } else if in_pic
-                        && matches!(
-                            self.pixel.kind(),
-                            PictureKind::SpaceCockpit | PictureKind::Holotank
-                        )
-                        && !self.pixel.docking_active()
-                    {
-                        let space = self
-                            .panels
-                            .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED);
-                        let holo = self.panels.get(mush_pixel::holotank::SPACE_HOLOTANK_FEED);
-                        let snap = space
-                            .map(super::space_tactics::SpaceFireSnapshot::decode)
-                            .unwrap_or_default();
-                        if !snap.is_wrecked() {
-                            let contacts =
-                                super::space_tactics::extract_orbital_contacts(space, holo);
-                            if let Some(foe) = contacts.iter().find(|c| c.is_hostile_ship()) {
-                                r.push_submit(format!("+tac/lock {}", foe.id));
-                                return;
-                            }
-                        }
-                    }
+                // 4. A contact in the picture: the one drawn under the click (B-357)
+                if let Some(order) = self.pixel.lock_under(ev.col, ev.row) {
+                    r.push_submit(order);
+                    return;
                 }
                 r.redraw = false;
             }
@@ -11180,6 +11146,7 @@ fn pane_feed(content: PaneContent) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     mod bars_and_desks;
+    mod picture_clicks;
 
     use std::sync::atomic::{AtomicI64, Ordering};
 
