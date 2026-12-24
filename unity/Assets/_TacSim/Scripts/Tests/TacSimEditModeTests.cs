@@ -45962,25 +45962,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(trade.TryComputeAskResaleProfit("ceres", trade.Listings[0], 10, out _, out _),
                     "B-44: Must not fabricate hard-coded 28000cr resale profit without live bulletins");
 
-                // 3. B-46 (3): Build answer button does not fall back to question 1 when all questions are answered
-                var sceneModal = rootGo.AddComponent<TacSim.UI.TacSimSceneAndIntelModal>();
-                var buildCmds = new List<string>();
-                sceneModal.OnCommandRequested += c => buildCmds.Add(c);
-                sceneModal.BuildUi(rootGo.transform, null);
-                sceneModal.SetOpen(true);
-                sceneModal.SelectTab(TacSim.UI.SceneIntelTab.SiteBuilder);
-                sceneModal.IngestServerOutput(
-                    "Proposal 14 — ready — by Nick — $0.12 over 2 call(s) (gemini)\n" +
-                    "  request 7: a cantina — Dim dockside noodle bar\n" +
-                    "  questions:\n" +
-                    "    1. What is the house special? — Spicy miso\n" +
-                    "    2. Is smoking allowed? — No\n" +
-                    "  next: +build/go 14");
-                sceneModal.SetBuildAnswerInputForTests("Accidental overwrite");
-                buildCmds.Clear();
-                sceneModal.BuildAnswerButtonForTests.onClick.Invoke();
-                Assert.AreEqual(0, buildCmds.Count, "B-46: Answering a build with zero unanswered questions must not overwrite question 1");
-
                 // 4. B-46 (4): Control-char command drop notifies via OnCommandRejected while preserving drop
                 var ws = new MushWsClient();
                 string rejectedMsg = null;

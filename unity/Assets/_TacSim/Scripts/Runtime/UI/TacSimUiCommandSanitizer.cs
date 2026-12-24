@@ -67,8 +67,6 @@ namespace TacSim.UI
                 case "+seat/list":
                 case "+crewcall/list":
                 case "+muster":
-                case "+build/status":
-                case "+build/show":
                 case "@account/list":
                 case "@account/show":
                 case "@econ/approvals":
@@ -114,7 +112,6 @@ namespace TacSim.UI
                 case "+stakeout":
                 case "+relaypair":
                 case "+relayfleet":
-                case "+build":
                 case "+ship/mind":
                 case "+ship/posture":
                 case "+tv/permissions":

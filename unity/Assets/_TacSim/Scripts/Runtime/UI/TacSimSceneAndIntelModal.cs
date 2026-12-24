@@ -48,9 +48,9 @@ namespace TacSim.UI
 
     /// <summary>
     /// The live scene banner, and the World window `[L]`. A scene, the contacts, the factions, the regions, the
-    /// Isidis operation, the fines, the tickets, the intel, the field and the rigs are rows of the server's feeds: a tab asks
-    /// for its sections when it opens, the server says when they changed, and no line of text is read for them. The end-user
-    /// register (`+enduser`) and the site builder still read what their commands print, until their own units.
+    /// Isidis operation, the fines, the tickets, the intel, the field, the rigs and the site builder are rows of the server's
+    /// feeds: a tab asks for its sections when it opens, the server says when they changed, and no line of text is read for
+    /// them. The end-user register (`+enduser`) still reads what its command prints, until its own unit.
     /// The clocks, the chronicle, a recap, the legal record, a relationship and an NPC's lore are only read: a press asks
     /// for each, and its pane shows the server's words.
     /// </summary>
@@ -235,16 +235,24 @@ namespace TacSim.UI
         private const float AutoRefreshCooldownSeconds = 2.5f;
         private readonly float[] _lastAutoRefreshAt = { -100f, -100f, -100f, -100f, -100f, -100f, -100f, -100f };
 
-        // Tab 7: Wave W Worldgen Site Builder (+build/*)
-        private readonly TacSimWorldgenBuilderState _siteBuilder = new TacSimWorldgenBuilderState();
+        // Tab 7: the site builder
+        private readonly PortFeedPane _sitesFeed = new PortFeedPane(TacSimSiteBuilder.Feed, "proposals", "standing", "places");
+        private readonly PortFeedPane _proposalFeed = new PortFeedPane(TacSimSiteBuilder.Feed, "proposals");
+        private TacSimActRows _siteRows;
+        private TacSimActRows _proposalRows;
         private InputField _buildKindInput;
         private InputField _buildProseInput;
-        private Text _buildListText;
-        private Text _buildDetailText;
+        private Text _buildProseNote;
+        private Button _proposeBtn;
         private InputField _buildAnswerInput;
-        private string _buildAnswerFor = string.Empty;
-        private Button _buildGoBtn;
-        private Button _buildWithdrawBtn;
+        private Text _buildAnswerNote;
+        private Button _buildFeedbackBtn;
+        /// <summary>The neighborhood that the next request goes to. Empty for the first of the list.</summary>
+        private string _buildPlace = string.Empty;
+        /// <summary>The proposal that is on the screen whole, or 0.</summary>
+        private long _selectedProposal;
+        private readonly TacSimSentWords _sentBrief = new TacSimSentWords(TacSimSiteBuilder.ProposalsWithBrief);
+        private readonly TacSimSentWords _sentToAgent = new TacSimSentWords(TacSimSiteBuilder.RepliesWith);
 
         private OocArenaController _arena;
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
@@ -261,16 +269,11 @@ namespace TacSim.UI
         public bool IsArenaSignalModeActive => _activeStage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsArenaActive;
         public SceneIntelTab ActiveTab { get; private set; } = SceneIntelTab.RpScene;
         public ActiveRpSceneState ActiveScene => _scene;
-        public WorldgenBuilderSnapshot SiteBuilderState => _siteBuilder.Snapshot;
-        public string BuildDetailSnapshot => _buildDetailText != null ? _buildDetailText.text : string.Empty;
-        public bool TriggerBuildGoForTests()
-        {
-            if (_siteBuilder.Snapshot.Selected == null) return false;
-            string cmd = TacSimWorldgenBuilderState.BuildGoCommand(_siteBuilder.Snapshot.Selected.Id);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
-            return true;
-        }
+        internal TacSimActRows SiteRowsForTests => _siteRows;
+        internal TacSimActRows ProposalRowsForTests => _proposalRows;
+        public InputField BuildKindInputForTests => _buildKindInput;
+        public InputField BuildProseInputForTests => _buildProseInput;
+        public InputField BuildAnswerInputForTests => _buildAnswerInput;
         internal TacSimActRows FieldRowsForTests => _fieldRows;
         internal TacSimActRows RigRowsForTests => _rigRows;
         public string AnswerSnapshot => _answerPane.Shown;
@@ -452,6 +455,7 @@ namespace TacSim.UI
             RefreshTicketsUi();
             RefreshNpcIntelUi();
             RefreshFieldRigsUi();
+            RefreshSiteBuilderUi();
         }
 
         /// <summary>
@@ -464,6 +468,8 @@ namespace TacSim.UI
             _roomId = roomId;
             _rigsFeed.Refresh();
             _operationFeed.Refresh();
+            // The place where the player stands comes first.
+            _ws?.PortFeeds.Refresh(TacSimSiteBuilder.Feed, "places");
         }
 
         /// <summary>
@@ -472,7 +478,7 @@ namespace TacSim.UI
         /// </summary>
         private void ShowFeeds()
         {
-            foreach (var feed in new[] { _factionsFeed, _dossierFeed, _regionsFeed, _operationFeed, _finesFeed, _ticketsFeed, _threadFeed, _intelFeed, _contactsFeed, _fieldsFeed, _rigsFeed })
+            foreach (var feed in new[] { _factionsFeed, _dossierFeed, _regionsFeed, _operationFeed, _finesFeed, _ticketsFeed, _threadFeed, _intelFeed, _contactsFeed, _fieldsFeed, _rigsFeed, _sitesFeed, _proposalFeed })
                 feed.Close();
             if (!IsOpen || _ws == null) return;
             var store = _ws.PortFeeds;
@@ -505,6 +511,10 @@ namespace TacSim.UI
                 case SceneIntelTab.FieldRigs:
                     _fieldsFeed.Show(store);
                     _rigsFeed.Show(store);
+                    break;
+                case SceneIntelTab.SiteBuilder:
+                    _sitesFeed.Show(store);
+                    ShowProposal();
                     break;
             }
         }
@@ -617,7 +627,7 @@ namespace TacSim.UI
             {
                 _tabBodies[i] = CreatePanel(_modalRoot.transform, bodyNames[i], new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 58f), new Vector2(-18f, -86f), Color.clear);
             }
-            _answerPane = CreateReadingPane(_modalRoot.transform, "AnswerPane", Vector2.zero, new Vector2(1f, 0f), new Vector2(18f, 10f), new Vector2(-18f, 52f), "When you act on a scene, a report, a fine, a ticket or your intel, the game's answer shows here.");
+            _answerPane = CreateReadingPane(_modalRoot.transform, "AnswerPane", Vector2.zero, new Vector2(1f, 0f), new Vector2(18f, 10f), new Vector2(-18f, 52f), "When you act on a scene, a report, a fine, a ticket, a site or your intel, the game's answer shows here.");
 
             BuildRpSceneTab(_tabBodies[0].transform);
             BuildSignalContactsTab(_tabBodies[1].transform);
@@ -1154,107 +1164,109 @@ namespace TacSim.UI
             var left = CreatePanel(body, "SiteProposalsPane", new Vector2(0f, 0f), new Vector2(0.47f, 1f), new Vector2(0f, 4f), new Vector2(-4f, 0f), new Color(0.03f, 0.06f, 0.11f, 0.94f));
             var lTitle = CreateText(left.transform, "SITE BUILDER PROPOSALS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.84f));
             SetRect(lTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(10f, -26f), new Vector2(-4f, -4f));
-            var bRefBtn = CreateButton(left.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestSiteBuilderRefresh);
+            var bRefBtn = CreateButton(left.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), _sitesFeed.Refresh);
             SetRect(bRefBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
 
-            _buildListText = CreateText(left.transform, "Click REFRESH to view your site build proposals, or submit a new brief below.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
-            _buildListText.supportRichText = true;
-            _buildListText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_buildListText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 82f), new Vector2(-10f, -30f));
+            _siteRows = CreateActRows(left.transform, "SiteRows", new Vector2(4f, 76f), new Vector2(-4f, -30f), ActOnSites, () => _sitesFeed.View("proposals"));
 
-            _buildKindInput = CreateInputField(left.transform, "Kind (shop/park)...", new Vector2(0f, 0f), new Vector2(0.36f, 0f), new Vector2(8f, 42f), new Vector2(-2f, 70f));
-            var showLatestBtn = CreateButton(left.transform, "INSPECT LATEST", new Color(0.18f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+build/show"));
-            SetRect(showLatestBtn.GetComponent<RectTransform>(), new Vector2(0.38f, 0f), new Vector2(1f, 0f), new Vector2(2f, 42f), new Vector2(-8f, 70f));
+            _buildKindInput = CreateInputField(left.transform, "Kind, one word (shop/park)...", new Vector2(0f, 0f), new Vector2(0.44f, 0f), new Vector2(8f, 42f), new Vector2(-2f, 70f));
+            _buildKindInput.text = "shop";
+            _buildProseNote = CreateText(left.transform, string.Empty, 10, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(1f, 0.80f, 0.40f));
+            _buildProseNote.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_buildProseNote.rectTransform, new Vector2(0.45f, 0f), new Vector2(1f, 0f), new Vector2(2f, 40f), new Vector2(-8f, 72f));
 
             _buildProseInput = CreateInputField(left.transform, "Describe the site to propose...", new Vector2(0f, 0f), new Vector2(0.74f, 0f), new Vector2(8f, 6f), new Vector2(-2f, 34f));
-            var propBtn = CreateButton(left.transform, "PROPOSE", new Color(0.14f, 0.48f, 0.38f), SubmitNewSiteProposal);
-            SetRect(propBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
+            _proposeBtn = CreateButton(left.transform, "PROPOSE", new Color(0.14f, 0.48f, 0.38f), SubmitNewSiteProposal);
+            SetRect(_proposeBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
 
             var right = CreatePanel(body, "SiteDetailPane", new Vector2(0.48f, 0f), new Vector2(1f, 1f), new Vector2(4f, 4f), Vector2.zero, new Color(0.03f, 0.06f, 0.11f, 0.94f));
             var rTitle = CreateText(right.transform, "PROPOSAL BLUEPRINT, Q&A & BUILD", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
-            SetRect(rTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.54f, 1f), new Vector2(10f, -26f), new Vector2(-4f, -4f));
-            _buildGoBtn = CreateButton(right.transform, "BUILD GO", new Color(0.14f, 0.50f, 0.36f), () =>
-            {
-                if (_siteBuilder.Snapshot.Selected == null) return;
-                string cmd = TacSimWorldgenBuilderState.BuildGoCommand(_siteBuilder.Snapshot.Selected.Id);
-                if (!string.IsNullOrEmpty(cmd)) { OnCommandRequested?.Invoke(cmd); RequestSiteBuilderRefresh(); }
-            });
-            SetRect(_buildGoBtn.GetComponent<RectTransform>(), new Vector2(0.55f, 1f), new Vector2(0.77f, 1f), new Vector2(2f, -26f), new Vector2(-2f, -4f));
-            _buildWithdrawBtn = CreateButton(right.transform, "WITHDRAW", new Color(0.50f, 0.18f, 0.20f), HandleBuildWithdrawClicked);
-            SetRect(_buildWithdrawBtn.GetComponent<RectTransform>(), new Vector2(0.78f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
+            SetRect(rTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -26f), new Vector2(-4f, -4f));
+            _proposalRows = CreateActRows(right.transform, "ProposalRows", new Vector2(4f, 54f), new Vector2(-4f, -30f), ActOnSites, () => _proposalFeed.View("proposals"));
 
-            _buildDetailText = CreateText(right.transform, "Click INSPECT LATEST to view proposal details, validator findings, and questions.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
-            _buildDetailText.supportRichText = true;
-            _buildDetailText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_buildDetailText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 42f), new Vector2(-10f, -30f));
+            _buildAnswerNote = CreateText(right.transform, string.Empty, 10, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(1f, 0.80f, 0.40f));
+            SetRect(_buildAnswerNote.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 36f), new Vector2(-8f, 52f));
+            _buildAnswerInput = CreateInputField(right.transform, "Write here, then press ANSWER or SEND FEEDBACK...", new Vector2(0f, 0f), new Vector2(0.72f, 0f), new Vector2(8f, 6f), new Vector2(-2f, 34f));
+            _buildFeedbackBtn = CreateButton(right.transform, "SEND FEEDBACK", new Color(0.24f, 0.34f, 0.48f), SubmitBuildFeedback);
+            SetRect(_buildFeedbackBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
 
-            _buildAnswerInput = CreateInputField(right.transform, "Answer next Q or send feedback...", new Vector2(0f, 0f), new Vector2(0.58f, 0f), new Vector2(8f, 6f), new Vector2(-2f, 34f));
-            _buildAnswerBtn = CreateButton(right.transform, "ANSWER", new Color(0.14f, 0.46f, 0.40f), SubmitBuildAnswerNext);
-            SetRect(_buildAnswerBtn.GetComponent<RectTransform>(), new Vector2(0.59f, 0f), new Vector2(0.78f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
-            var fbBtn = CreateButton(right.transform, "FEEDBACK", new Color(0.24f, 0.34f, 0.48f), SubmitBuildFeedback);
-            SetRect(fbBtn.GetComponent<RectTransform>(), new Vector2(0.79f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
+            foreach (var input in new[] { _buildKindInput, _buildProseInput, _buildAnswerInput })
+                input.onValueChanged.AddListener(_ => RefreshBuildBoxes());
         }
 
-        private void RequestSiteBuilderRefresh()
+        /// <summary>Sends an act of the site builder. Each changes the proposals, the standing and the places.</summary>
+        private void ActOnSites(string command)
         {
-            OnCommandRequested?.Invoke("+build/status");
+            Act(command);
+            _sitesFeed.Refresh();
         }
+
+        private JsonNode ChosenPlace => TacSimSiteBuilder.ChosenPlace(_sitesFeed.View("places"), _buildPlace);
 
         private void SubmitNewSiteProposal()
         {
-            if (_buildKindInput == null || _buildProseInput == null) return;
-            string kind = string.IsNullOrWhiteSpace(_buildKindInput.text) ? "shop" : _buildKindInput.text;
-            string cmd = TacSimWorldgenBuilderState.BuildPlaceCommand(kind, null, _buildProseInput.text);
-            if (string.IsNullOrEmpty(cmd)) return;
-            _buildProseInput.text = string.Empty;
-            OnCommandRequested?.Invoke(cmd);
-            RequestSiteBuilderRefresh();
-        }
-
-        private Button _buildAnswerBtn;
-        public Button BuildAnswerButtonForTests => _buildAnswerBtn;
-        public void SetBuildAnswerInputForTests(string text)
-        {
-            if (_buildAnswerInput != null) _buildAnswerInput.text = text ?? string.Empty;
-        }
-
-        private void SubmitBuildAnswerNext()
-        {
-            var sel = _siteBuilder.Snapshot.Selected;
-            if (sel == null || _buildAnswerInput == null) return;
-            // Review B-46: Never fall back to question 1 when no unanswered question remains.
-            int qNum = -1;
-            for (int i = 0; i < sel.Questions.Count; i++)
+            string brief = _buildProseInput.text;
+            string cmd = TacSimSiteBuilder.PlaceCommand(_buildKindInput.text, ChosenPlace, brief);
+            if (cmd == null) return;
+            ActOnSites(cmd);
+            _sentBrief.Send(TacSimSentWords.Of(cmd), _sitesFeed.View("proposals"), () =>
             {
-                if (sel.Questions[i].IsUnanswered) { qNum = sel.Questions[i].Number; break; }
-            }
-            if (qNum <= 0) return;
-            string cmd = TacSimWorldgenBuilderState.BuildAnswerCommand(sel.Id, qNum, _buildAnswerInput.text);
-            if (string.IsNullOrEmpty(cmd)) return;
-            _buildAnswerInput.text = string.Empty;
-            OnCommandRequested?.Invoke(cmd);
-            OnCommandRequested?.Invoke(TacSimWorldgenBuilderState.BuildShowCommand(sel.Id));
+                if (_buildProseInput.text == brief) _buildProseInput.text = string.Empty;
+            });
+            RefreshSiteBuilderUi();
+        }
+
+        /// <param name="words">What the feed has once the server took them.</param>
+        private void SendToAgent(string command, string words)
+        {
+            string typed = _buildAnswerInput.text;
+            ActOnSites(command);
+            _sentToAgent.Send(words, _proposalFeed.View("proposals"), () =>
+            {
+                if (_buildAnswerInput.text == typed) _buildAnswerInput.text = string.Empty;
+            });
+            RefreshSiteBuilderUi();
+        }
+
+        private string BuildAnswerTooLong => TacSimSiteBuilder.TooLong(_buildAnswerInput.text, _proposalFeed.View("proposals").Frame, "max_answer_bytes");
+
+        private void SubmitBuildAnswer(string number)
+        {
+            string cmd = TacSimSiteBuilder.AnswerCommand(_selectedProposal, number, _buildAnswerInput.text);
+            if (cmd != null && BuildAnswerTooLong == null) SendToAgent(cmd, $"{number}={TacSimSentWords.Of(cmd)}");
         }
 
         private void SubmitBuildFeedback()
         {
-            var sel = _siteBuilder.Snapshot.Selected;
-            if (sel == null || _buildAnswerInput == null) return;
-            string cmd = TacSimWorldgenBuilderState.BuildFeedbackCommand(sel.Id, _buildAnswerInput.text);
-            if (string.IsNullOrEmpty(cmd)) return;
-            _buildAnswerInput.text = string.Empty;
-            OnCommandRequested?.Invoke(cmd);
-            OnCommandRequested?.Invoke(TacSimWorldgenBuilderState.BuildShowCommand(sel.Id));
+            string cmd = TacSimSiteBuilder.FeedbackCommand(_selectedProposal, _buildAnswerInput.text);
+            if (cmd != null) SendToAgent(cmd, $"={TacSimSentWords.Of(cmd)}");
         }
 
-        private void HandleBuildWithdrawClicked()
+        private void SelectProposal(long id)
         {
-            var sel = _siteBuilder.Snapshot.Selected;
-            if (sel == null) return;
-            string cmd = TacSimWorldgenBuilderState.BuildWithdrawCommand(sel.Id);
-            if (!_twice.Press(cmd, string.Empty, _buildWithdrawBtn, "WITHDRAW", "CONFIRM")) return;
-            OnCommandRequested?.Invoke(cmd);
-            RequestSiteBuilderRefresh();
+            // One box serves every proposal: words for the last one must not go to this one.
+            if (id != _selectedProposal)
+            {
+                _buildAnswerInput.text = string.Empty;
+                _sentToAgent.Forget();
+                _proposalRows.Forget();
+            }
+            _selectedProposal = id;
+            ShowProposal();
+            RefreshSiteBuilderUi();
+        }
+
+        private void ShowProposal()
+        {
+            _proposalFeed.Close();
+            if (_selectedProposal != 0) _proposalFeed.Show(_ws?.PortFeeds, TacSimSiteBuilder.OneProposal(_selectedProposal));
+        }
+
+        /// <summary>The words of a reviewer are in the ticket.</summary>
+        private void ReadBuildTicket(long id)
+        {
+            SelectTab(SceneIntelTab.RecordTickets);
+            InspectTicket(id);
         }
 
         private void ReadRecord() => Read(_recordPane, "+record");
@@ -1459,7 +1471,6 @@ namespace TacSim.UI
         {
             if (!ConsumeAutoRefreshSlot(tab)) return;
             if (tab == SceneIntelTab.RecordTickets) OnCommandRequested?.Invoke("+enduser");
-            else if (tab == SceneIntelTab.SiteBuilder) RequestSiteBuilderRefresh();
         }
 
         public void SelectTab(SceneIntelTab tab)
@@ -1535,6 +1546,8 @@ namespace TacSim.UI
             _selectedContactId = string.Empty;
             _selectedFaction = string.Empty;
             _selectedTicket = 0;
+            _selectedProposal = 0;
+            _buildPlace = string.Empty;
             _lastTurnAlertKey = -1;
             _chroniclePage = -1;
             if (_chronicleNewerBtn != null) _chronicleNewerBtn.gameObject.SetActive(false);
@@ -1548,7 +1561,11 @@ namespace TacSim.UI
             _compliance.Reset();
             _fieldRows?.Forget();
             _rigRows?.Forget();
-            _siteBuilder.Reset();
+            _sentBrief.Forget();
+            _sentToAgent.Forget();
+            _siteRows?.Forget();
+            _proposalRows?.Forget();
+            if (_buildAnswerInput != null) _buildAnswerInput.text = string.Empty;
             if (_modalRoot != null) _modalRoot.SetActive(false);
             if (_sceneBannerRoot != null) _sceneBannerRoot.SetActive(false);
             ShowFeeds();
@@ -1676,13 +1693,12 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// The desks of this window that still read text. The families say which replies are awaited, and which of those the
-        /// window asked for by itself, so that a silent query of one hides no line of another (reviews B-165 and B-189).
+        /// The desk of this window that still reads text. The family says whether its reply is awaited, and whether the window
+        /// asked for it by itself, so that a silent query of one hides no line of another (reviews B-165 and B-189).
         /// </summary>
         public void IngestServerOutputScoped(
             string plainLine,
             bool allowCompliance, bool silentCompliance,
-            bool allowSiteBuilder, bool silentSiteBuilder,
             out bool consumedBySilent)
         {
             consumedBySilent = false;
@@ -1693,77 +1709,49 @@ namespace TacSim.UI
                 RefreshEndUserUi();
                 consumedBySilent |= silentCompliance;
             }
-            if (allowSiteBuilder && _siteBuilder.IngestOutput(plainLine))
-            {
-                RefreshSiteBuilderUi();
-                consumedBySilent |= silentSiteBuilder;
-            }
         }
 
         public void IngestServerOutput(string plainLine) =>
-            IngestServerOutputScoped(plainLine, true, false, true, false, out _);
+            IngestServerOutputScoped(plainLine, true, false, out _);
 
         private void RefreshSiteBuilderUi()
         {
-            var snap = _siteBuilder.Snapshot;
-            if (_buildListText != null)
-            {
-                if (snap.Proposals.Count == 0)
-                {
-                    _buildListText.text = !string.IsNullOrEmpty(snap.StatusNotice)
-                        ? MushProtocol.EscapeUnityRichText(snap.StatusNotice)
-                        : "No active site proposals yet. Enter a kind & brief below to start one.";
-                }
-                else
-                {
-                    var sb = new StringBuilder(256);
-                    int lim = Math.Min(snap.Proposals.Count, 8);
-                    for (int i = 0; i < lim; i++)
-                    {
-                        var p = snap.Proposals[i];
-                        sb.AppendLine($"• <b>#{MushProtocol.EscapeUnityRichText(p.Id)}</b> <color=#66EECC>[{MushProtocol.EscapeUnityRichText(p.Status)}]</color> — {MushProtocol.EscapeUnityRichText(p.Summary)}");
-                    }
-                    _buildListText.text = sb.ToString().TrimEnd();
-                }
-            }
+            if (_siteRows == null) return;
+            var proposals = _sitesFeed.View("proposals");
+            _sentBrief.Settle(proposals);
+            _siteRows.Draw(TacSimSiteBuilder.ListCards(
+                proposals, _sitesFeed.View("standing"), _sitesFeed.View("places"), ChosenPlace, _selectedProposal,
+                place => { _buildPlace = place; RefreshSiteBuilderUi(); }, SelectProposal, ReadBuildTicket), null);
 
-            var sel = snap.Selected;
-            if (sel != null && sel.Id != _buildAnswerFor)
+            if (_selectedProposal == 0)
             {
-                // One box serves every proposal: words for the last one must not go to this one.
-                if (_buildAnswerFor.Length > 0 && _buildAnswerInput != null) _buildAnswerInput.text = string.Empty;
-                _buildAnswerFor = sel.Id;
+                _proposalRows.Draw(new TacSimActCard[0], "Press READ IT on one of your proposals to read its plan, what the check found, and what the building agent asks.");
             }
-            if (_buildDetailText != null)
+            else
             {
-                if (sel == null)
-                {
-                    _buildDetailText.text = "Click INSPECT LATEST to view proposal details, validator findings, and agent questions.";
-                }
-                else
-                {
-                    var sb = new StringBuilder(384);
-                    sb.AppendLine($"<b>Proposal #{MushProtocol.EscapeUnityRichText(sel.Id)}</b> <color=#FFE28A>[{MushProtocol.EscapeUnityRichText(sel.Status)}]</color> — {MushProtocol.EscapeUnityRichText(sel.Meta)}");
-                    if (!string.IsNullOrEmpty(sel.Brief)) sb.AppendLine(MushProtocol.EscapeUnityRichText(sel.Brief));
-                    if (!string.IsNullOrEmpty(sel.PackLine)) sb.AppendLine($"<color=#88DDFF>{MushProtocol.EscapeUnityRichText(sel.PackLine)}</color>");
-                    if (sel.Questions.Count > 0)
-                    {
-                        sb.AppendLine("<color=#66EEAA><b>QUESTIONS:</b></color>");
-                        for (int i = 0; i < sel.Questions.Count; i++)
-                        {
-                            var q = sel.Questions[i];
-                            sb.AppendLine($"  {q.Number}. {MushProtocol.EscapeUnityRichText(q.Text)} — {MushProtocol.EscapeUnityRichText(q.Answer)}");
-                        }
-                    }
-                    if (sel.Findings.Count > 0)
-                        sb.AppendLine($"<color=#FFAA66>Findings ({sel.BlockingFindings} blocking): {MushProtocol.EscapeUnityRichText(sel.Findings[0])}</color>");
-                    _buildDetailText.text = sb.ToString().TrimEnd();
-                }
+                var one = _proposalFeed.View("proposals");
+                _sentToAgent.Settle(one);
+                _proposalRows.Draw(TacSimSiteBuilder.ProposalCards(one, _selectedProposal, _sentToAgent.IsOut(one), SubmitBuildAnswer), null);
             }
-            if (_buildGoBtn != null)
-                _buildGoBtn.interactable = sel != null && string.Equals(sel.Status, "ready", StringComparison.OrdinalIgnoreCase);
-            if (_buildWithdrawBtn != null)
-                _buildWithdrawBtn.interactable = sel != null;
+            RefreshBuildBoxes();
+        }
+
+        /// <summary>The buttons beside the boxes, and why the words in a box cannot go out.</summary>
+        private void RefreshBuildBoxes()
+        {
+            var proposals = _sitesFeed.View("proposals");
+            var place = ChosenPlace;
+            string note = TacSimSiteBuilder.TooLong(_buildProseInput.text, _sitesFeed.View("places").Frame, "max_brief_bytes");
+            _buildProseNote.text = note ?? string.Empty;
+            _proposeBtn.interactable = place != null && PortGateButton.From(place, "can_place").Interactable && !_sentBrief.IsOut(proposals) && note == null &&
+                TacSimSiteBuilder.PlaceCommand(_buildKindInput.text, place, _buildProseInput.text) != null;
+
+            var one = _proposalFeed.View("proposals");
+            var row = _selectedProposal != 0 && one.Data != null ? one.Data["rows"][0] : JsonNode.Null;
+            note = BuildAnswerTooLong;
+            _buildAnswerNote.text = note ?? string.Empty;
+            _buildFeedbackBtn.interactable = row.IsObject && PortGateButton.From(row, "can_send_feedback").Interactable && !_sentToAgent.IsOut(one) && note == null &&
+                TacSimSiteBuilder.FeedbackCommand(_selectedProposal, _buildAnswerInput.text) != null;
         }
 
         private void RefreshFieldRigsUi()

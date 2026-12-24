@@ -538,10 +538,18 @@ namespace TacSim.Net
 
         /// <summary>
         /// The number that a section goes by when nothing counts it, or null. Which work of the operation the player may take
-        /// depends on where their ship is docked. An answer's header has only the numbers of its own feed, so it is not there.
+        /// depends on where their ship is docked. An answer's header has only the numbers of its own feed, so that one is
+        /// not there. Whether they may ask for a site depends on their standing.
         /// </summary>
-        private static string GoesBy(Slot slot) =>
-            slot.Feed == "port.network" && slot.Section == "isidis_operation" ? "port.trade/ship" : null;
+        private static string GoesBy(Slot slot)
+        {
+            switch ($"{slot.Feed}/{slot.Section}")
+            {
+                case "port.network/isidis_operation": return "port.trade/ship";
+                case "build/places": return "build/standing";
+                default: return null;
+            }
+        }
 
         private static string KeyOf(JsonNode queryParams) =>
             (queryParams != null && queryParams.IsObject ? queryParams : JsonNode.NewObject()).ToPrettyJson(0);
