@@ -1803,15 +1803,17 @@
     const q = Math.max(0, Math.trunc(Number(bidQtyDraft) || 0));
     return q * Math.max(0, Math.round((Number(bidPriceCrDraft) || 0) * 100));
   });
+  const personalBidFeeMinor = $derived(personalListingFeeMinor(personalBidEscrowMinor));
   const personalBidNames = $derived(
-    `holds ${formatMinorCredits(personalBidEscrowMinor)} for the bid, and pays a listing fee of ${formatMinorCredits(personalListingFeeMinor(personalBidEscrowMinor))}`,
+    `holds ${formatMinorCredits(personalBidEscrowMinor)} for the bid, and pays a listing fee of ${formatMinorCredits(personalBidFeeMinor)}`,
   );
   const bidding = sentWords(() => listingsView, () => []);
   function postBid(): void {
     if (personalBidAffordable) sendListing(bidding, personalBidPreviewCmd, personalBidNames);
   }
+  // The server takes the listing fee in the same post as the escrow (`post_bid` in `seller.rs`).
   const personalBidAffordable = $derived(
-    !hasKnownTradeBalance || personalBidEscrowMinor <= trade.creditsMinor,
+    !hasKnownTradeBalance || personalBidEscrowMinor + personalBidFeeMinor <= trade.creditsMinor,
   );
   const personalBidWordProblem = $derived(
     optionWordProblem(
@@ -4223,6 +4225,7 @@
                     <div class="ppa-row">
                       <span class="muted">
                         Escrow Hold: <strong class="cr">{formatMinorCredits(personalBidEscrowMinor)}</strong>
+                        · Listing Fee: <strong class="cr">{formatMinorCredits(personalBidFeeMinor)}</strong>
                         {#if hasKnownTradeBalance}
                           {" "}· Available: <strong>{formatMinorCredits(trade.creditsMinor)}</strong>
                         {/if}

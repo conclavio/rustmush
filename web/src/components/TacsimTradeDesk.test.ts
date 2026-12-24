@@ -366,6 +366,20 @@ it("posts a buy bid once, on the second press that names its total, and waits fo
   expect(button("Post Buy Bid").disabled).toBe(false);
 });
 
+it("counts the listing fee with the escrow when it says whether a bid can be paid", async () => {
+  Object.assign(locker(), { open: true, vault_id: 77 });
+  trade()["balance_minor"] = 80_999;
+  await open("trade");
+  await press("Post Bid");
+  await type("buy bid quantity", "10");
+  await type("buy bid unit price credits", "80");
+  // 800.00 for the bid and 10.00 to list it.
+  expect(text()).toContain("Listing Fee: 10.00 Cr");
+  expect(button("Insufficient Credits").disabled).toBe(true);
+  await type("buy bid unit price credits", "79.99");
+  expect(button("Post Buy Bid").disabled).toBe(false);
+});
+
 it("buys fuel and stores in the hold's window on the second press, and once, however long the run takes", async () => {
   await open("inventory");
   const bar = () => within(screen.getByLabelText("docked turnaround bar"));
