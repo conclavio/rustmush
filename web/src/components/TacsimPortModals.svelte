@@ -422,6 +422,7 @@
     getCommodityBadge,
     getOwnedQuantity,
     getSellableQuantity,
+    personalListingFeeMinor,
     sellableUnits,
     isLockerUnread,
     lockerAsStowage,
@@ -1783,9 +1784,20 @@
   );
   const personalBidEscrowMinor = $derived.by(() => {
     const q = Math.max(0, Math.trunc(Number(bidQtyDraft) || 0));
-    const p = Math.max(0, Number(bidPriceCrDraft) || 0);
-    return Math.round(q * p * 100);
+    return q * Math.max(0, Math.round((Number(bidPriceCrDraft) || 0) * 100));
   });
+  const personalBidNames = $derived(
+    `holds ${formatMinorCredits(personalBidEscrowMinor)} for the bid, and pays a listing fee of ${formatMinorCredits(personalListingFeeMinor(personalBidEscrowMinor))}`,
+  );
+  const bidding = sentWords(() => listingsView, () => []);
+  /** Posts the bid on the second press. It goes out once, and waits for the listings. */
+  function postBid(): void {
+    const cmd = personalBidPreviewCmd;
+    if (cmd === null || !personalBidAffordable || bidding.out || !twice.press(cmd, personalBidNames)) return;
+    onCmd(cmd);
+    app.tacsim.requestPortTrade();
+    bidding.send(cmd, () => {});
+  }
   const personalBidAffordable = $derived(
     !hasKnownTradeBalance || personalBidEscrowMinor <= trade.creditsMinor,
   );
@@ -4178,16 +4190,18 @@
                     <button
                       type="button"
                       class="buybtn sm"
-                      disabled={personalBidPreviewCmd === null || !personalBidAffordable}
+                      class:armed={twice.armed(personalBidPreviewCmd, personalBidNames)}
+                      disabled={personalBidPreviewCmd === null || !personalBidAffordable || bidding.out}
                       title={personalBidPreviewCmd ?? personalBidWordProblem ?? "Requires valid commodity, qty, price, and an open port locker"}
-                      onclick={() => {
-                        if (personalBidPreviewCmd && personalBidAffordable) {
-                          onCmd(personalBidPreviewCmd);
-                          app.tacsim.requestPortTrade();
-                        }
-                      }}
+                      onclick={postBid}
                     >
-                      {!personalBidAffordable ? "Insufficient Credits" : "Post Buy Bid"}
+                      {bidding.out
+                        ? SENT
+                        : !personalBidAffordable
+                          ? "Insufficient Credits"
+                          : twice.armed(personalBidPreviewCmd, personalBidNames)
+                            ? `Confirm Buy Bid (${formatMinorCredits(personalBidEscrowMinor)})`
+                            : "Post Buy Bid"}
                     </button>
                   </div>
                   {#if personalBidWordProblem}

@@ -52,6 +52,7 @@
     findBestOutboundArbitrageForPort,
     formatRealTransitDuration,
     formatCargoNetPnl,
+    formatMinorCredits,
     PORT_TRADE_FEED,
   } from "$lib/tacsim/trade";
 
@@ -889,7 +890,7 @@
                   Outbound Trade: Buy <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → Sell {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
                 </span>
                 {#if arb.buyCommand && arb.loadableQty > 0}
-                  {@const cost = `${Math.floor(arb.totalCostMinor / 100)}cr`}
+                  {@const cost = formatMinorCredits(arb.totalCostMinor)}
                   {@render buyButton(arb.buyCommand, cost, "arb", `Load ${arb.loadableQty}t ${arb.itemLabel}`, `Buy ${arb.loadableQty}t (${cost})`)}
                 {/if}
               </div>

@@ -1286,7 +1286,7 @@ describe("ChartScreen quest destination guidance", () => {
     const loadBtn = screen.getByRole("button", { name: "Load 5t Metal Concentrate" });
     await fireEvent.click(loadBtn);
     expect(ok.submit).not.toHaveBeenCalled();
-    const confirmLoadBtn = screen.getByRole("button", { name: "Confirm Buy 5t (1000cr)" });
+    const confirmLoadBtn = screen.getByRole("button", { name: "Confirm Buy 5t (1,000.00 Cr)" });
     await fireEvent.click(confirmLoadBtn);
     expect(ok.submit).toHaveBeenCalledWith("+market/buy #701=5 go max=100000");
 
@@ -1318,9 +1318,20 @@ describe("ChartScreen quest destination guidance", () => {
     const capBtn = screen.getByRole("button", { name: "Load 12t Metal Concentrate" });
     await fireEvent.click(capBtn);
     expect(capped.submit).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Buy 12t (2400cr)" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Buy 12t (2,400.00 Cr)" }));
     expect(capped.submit).toHaveBeenCalledWith("+market/buy #701=12 go max=240000");
     rCap.unmount();
+
+    // 5. A price with cents: the button names all that is taken, and does not cut it to whole credits
+    const cents = makeApp({ emptyHold: true });
+    Object.assign(cents.app.tacsim!.trade.asks[0]!, { quantity: 3, unitPriceMinor: 24_060, unitPriceText: "240.60cr" });
+    const rCents = render(ChartScreen, { props: { app: cents.app } });
+    await fireEvent.click(screen.getByRole("button", { name: "Load 3t Metal Concentrate" }));
+    const centsBtn = screen.getByRole("button", { name: "Confirm Buy 3t (721.80 Cr)" });
+    expect(centsBtn.title).toContain("Confirm spending 721.80 Cr");
+    await fireEvent.click(centsBtn);
+    expect(cents.submit).toHaveBeenCalledWith("+market/buy #701=3 go max=72180");
+    rCents.unmount();
   });
 
   it("Wave MR: Solar Chart renders Orbital Asteroid Mining Clusters ranked by live ore bids with guarded +helm/autopilot launch", async () => {

@@ -2,7 +2,7 @@
 // The exchange, the history tab and the credit line of the trade window (doc 53 unit CL.31), against
 // the recorded server: what they show comes from its frames, a hint renews it, and no command reads it.
 
-import { cleanup, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { readFileSync } from "node:fs";
 import { tick } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -298,6 +298,33 @@ it("reads the board again with the listings after a withdrawal", async () => {
   await pass();
   expect(sectionsAsked("port.trade")).toContain("listings");
   expect(sectionsAsked("port.finance")).toContain("my_listings");
+});
+
+it("posts a buy bid once, on the second press that names its total, and waits for the listings", async () => {
+  finance()["my_listings"] = { ...list(), open_listing_count: 0, max_listings: 32 };
+  Object.assign(locker(), { open: true, vault_id: 77 });
+  await open("trade");
+  await press("Post Bid");
+  const type = async (label: string, value: string) => {
+    await fireEvent.input(screen.getByLabelText(label), { target: { value } });
+  };
+  await type("buy bid quantity", "10");
+  await type("buy bid unit price credits", "240.6");
+  await press("Post Buy Bid");
+  expect(server.commands).toEqual([]);
+  expect(text()).toContain("Press again to send: holds 2,406.00 Cr for the bid, and pays a listing fee of 24.06 Cr");
+  // Another price is another bid, and it asks again.
+  await type("buy bid unit price credits", "80");
+  await press("Post Buy Bid");
+  expect(server.commands).toEqual([]);
+  await press("Confirm Buy Bid (800.00 Cr)");
+  await press("Sent — waiting for the game");
+  expect(button("Sent — waiting for the game").disabled).toBe(true);
+  expect(server.commands).toHaveLength(1);
+  expect(server.commands[0]).toMatch(/^\+market\/bid tacsim:\w+ qty=10 price=8000 into=77\b/);
+  await pass();
+  expect(sectionsAsked("port.finance")).toContain("my_listings");
+  expect(button("Post Buy Bid").disabled).toBe(false);
 });
 
 it("buys fuel and stores in the hold's window on the second press, and once, however long the run takes", async () => {

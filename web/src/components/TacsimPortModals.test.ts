@@ -8307,6 +8307,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     onCmd.mockClear();
     vi.mocked(app.tacsim.requestPortTrade).mockClear();
     await fireEvent.click(within(bidBox).getByRole("button", { name: "Post Buy Bid" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(within(bidBox).getByRole("button", { name: "Confirm Buy Bid (800.00 Cr)" }));
     expect(app.tacsim.requestPortTrade).toHaveBeenCalledTimes(1);
     expect(onCmd).toHaveBeenCalledWith(
       "+market/bid tacsim:metal_ore qty=10 price=8000 into=202 days=5 to=Sera market=ceres",
