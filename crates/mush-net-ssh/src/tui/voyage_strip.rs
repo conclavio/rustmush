@@ -38,6 +38,8 @@ impl BerthState {
 /// The place and the voyage of one ship, and when the answer with them came.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShipPlace {
+    /// The ship that the answer is of, as `#42`. `None` when a room said it.
+    pub hull_id: Option<String>,
     pub berth: BerthState,
     pub port_name: Option<String>,
     /// Off the lanes the feed still names the passage that she left: see [`Self::passage`].
@@ -52,12 +54,15 @@ pub struct ShipPlace {
 impl ShipPlace {
     #[must_use]
     pub fn read(ship: &Value, now: Instant) -> Self {
+        let name = |key: &str| {
+            let text = ship[key].as_str()?;
+            let clean = super::backend::sanitize_control_sequences(text);
+            (!clean.is_empty()).then_some(clean)
+        };
         Self {
+            hull_id: name("hull_id"),
             berth: BerthState::read(ship["berth_state"].as_str()),
-            port_name: ship["port_name"]
-                .as_str()
-                .map(super::backend::sanitize_control_sequences)
-                .filter(|name| !name.is_empty()),
+            port_name: name("port_name"),
             voyage: VoyageTransitState::decode(&ship["voyage"]),
             read_at: Some(now),
             ..Self::default()

@@ -78,25 +78,26 @@ impl PortWalkState {
         let word = |key: &str| room.and_then(|it| it.get(key)).and_then(Value::as_str);
         self.aboard_hull_id = word("hull_id").map(sanitize).filter(|id| !id.is_empty());
         let at_berth = self.docked || self.settled_pad;
-        let known = !self.is_of_other_ship() && self.place.berth != BerthState::Unknown;
+        let other = self.is_of_other_ship(&self.place);
+        let known = !other && self.place.berth != BerthState::Unknown;
         if known && at_berth == self.place.at_berth() {
             return;
         }
         let voyage = self.place.voyage.take();
         self.place = self.place_in_room(word("port").or_else(|| word("port_entry")));
-        if !self.is_of_other_ship() {
+        if !other {
             self.place.voyage = voyage.filter(|it| !(at_berth && it.is_under_way()));
+            self.note_arrival(was_docked);
         }
-        self.note_arrival(was_docked);
     }
 
     /// `ship` of an answer. One that was asked for ashore is of the ship that the player commands.
     pub(super) fn follow_feed(&mut self, ship: &Value, now: Instant) {
-        if self.is_of_other_ship() {
-            self.place.voyage = None;
+        let told = ShipPlace::read(ship, now);
+        if self.is_of_other_ship(&told) {
             return;
         }
-        self.place = ShipPlace::read(ship, now);
+        self.place = told;
         if !self.aboard_ship || self.place.berth == BerthState::Unknown {
             return;
         }
@@ -108,8 +109,8 @@ impl PortWalkState {
         self.note_arrival(Some(was_docked));
     }
 
-    fn is_of_other_ship(&self) -> bool {
-        let ids = self.aboard_hull_id.as_ref().zip(self.own_hull_id.as_ref());
+    fn is_of_other_ship(&self, place: &ShipPlace) -> bool {
+        let ids = self.aboard_hull_id.as_ref().zip(place.hull_id.as_ref());
         self.aboard_ship && ids.is_some_and(|(aboard, told)| aboard != told)
     }
 

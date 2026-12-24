@@ -105,6 +105,19 @@ fn the_strip_is_of_the_ship_that_the_player_is_aboard() {
     assert_eq!(walk.drain_trade_deltas(), [""; 0]);
     says(&mut walk, &recorded("on the first leg"));
     assert_eq!(place(&walk), "Under way for Stickney Yards · leg 1 of 2");
+
+    // From there they step over to a third one, which lies at another port than their own.
+    let mut walk = PortWalkState::new();
+    walk.observe_room(&aboard("#99", true, Some("stickney_port")), None);
+    says(&mut walk, &own);
+    walk.observe_room(&aboard("#411", true, Some("ceres_port")), None);
+    assert_eq!(place(&walk), "Docked at Ceres Freeport");
+    // Out of a ship in flight that is no arrival either.
+    walk.observe_room(&aboard("#411", false, None), None);
+    says(&mut walk, &recorded("on the first leg"));
+    walk.observe_room(&aboard("#99", true, Some("stickney_port")), None);
+    assert_eq!(place(&walk), "Docked at Stickney Yards");
+    assert_eq!(walk.drain_trade_deltas(), [""; 0]);
 }
 
 #[test]
