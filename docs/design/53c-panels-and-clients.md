@@ -1194,6 +1194,32 @@ from the table above in this:
 - **The command knows the first 32 lost ships of the world,** and no journey of a lost ship ends before staff or a tow
   bring her in. The owner of the 33rd is refused, and the feed says so as the command does.
 
+**Part b as built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#the-assets). It differs
+from the table above in this:
+
+- **One index serves two of the three sources:** `assets_with` in `snapshot.rs` has what a person holds title to or has
+  assigned, the written-off last. The feed leaves those out, as `vaults` leaves out the closed, so `lifecycle` is
+  `active` or `abandoned` there. The organizations are those in the reader's reach, and `views_asset_by_right`, which
+  `may_view_asset` asks too, says of each of their titles whether the reader may see it.
+- **A pilot of the Co-op has no row for the ship under their charter.** She is not assigned to them, and `@asset/show`
+  knows no such asset for them. `coop` and `hulls` have her.
+- **Who reads the claims** is `may_view_claims`: staff, and who acts for the owner, for an organization by the right to
+  spend for it. An officer who may only assign its things reads how many claims there are.
+- **`stolen` is the report itself** or null, and a claim has the `reason` of a dispute beside the fields of the table. The
+  commands print both. `object` is `object_id` and `object_name`, and `is_personal` says whether the title is the reader's.
+- **`can_unassign` is null for a thing that nobody has.** The command takes it all the same, and clears nothing.
+- **`until_utc` ends nothing.** No rule reads the end of an assignment, and the page says so.
+- **The event is `Written::Asset`,** beside that of the vaults. A closed action, such as the sale of a ship with a core,
+  writes its titles itself, so the place where a post changes an asset notes how it was (`Delta::apply_to`). The feed
+  makes the row of each player who is on before and after, and tells those to whom the two differ.
+- **A custody provider says before a deposit whether it would make it** (`check_move_into`), as it does before a
+  withdrawal since part a. That the simulation takes the thing is found out by the move alone.
+- **Where a thing goes to is not told by a hint of `assets`.** It moves with the player, the thing, the vaults and the
+  contracts, and the page says when to ask.
+- **`deposit_into` has the escrow of an order too,** because the command takes it.
+- **Whether `@asset/transfer` and `@asset/abandon` of a ship should refuse while cargo lies in her hold** is open with the
+  owner. Nothing about it changed.
+
 **Part c is built, with these differences:**
 - **`can_lend` is a list with `rows`, `total` and `truncated`,** so that a frame that is too large can be cut there. It
   is the one `can_` that is no flag. The table of gates has it all the same, because the command must take each of its rows.
@@ -1344,7 +1370,7 @@ changed for this reader.
 | `atlas.travel/journey`, `/watch` | `persist:947`, `abort:1997`, `retire:2089` and `on_moved:2916` in `crates/mush-atlas/src/travel.rs`. A watch, a hold and an order to wait are written in about ten places there and in `travel_cmd.rs`: they first get two functions that write and mark | the traveler, or the players aboard; the one who watches, holds or waits, and nobody else. **When a journey ends** (`abort`, `retire`), those who wait for its traveler get none: their order stays (§3.15) |
 | `campaign/operations`, `/seats` | `put_operation:982`, `put_seat_offer:1046`, `put_seat_grant:1066`, `put_muster:1103` in `crates/mush-campaign/src/store.rs` | each connected player whose own row reads differently after the write (`connected:1097` in `crates/mush-core/src/world.rs`). The public gets none for a public operation |
 | `build/proposals`, `/standing` | `persist:742`, `del_proposal_keys:785` in `crates/mush-worldgen/src/proposal.rs`; `request:724`, `update_request:988`, `add_strike:547`, `set_cap:521` in `crates/mush-atlas/src/hydrate.rs` | the author. Planning ends minutes after the press, and today no client learns of it |
-| `port.finance/assets` | `AssetTitleChanged`, which `emit_post_events:4202` in `crates/mush-economy/src/api.rs` sends for every change of an asset, a theft report too. It says neither which change nor to whom the thing was assigned before, so it gets both. `set_asset_frozen:1154` there sends nothing today, and needs it too | those who act for the owner, whoever it is or was assigned to, and the officers who may see it, each only when their own row reads differently after the write. A covert theft report changes nothing that the assignee reads, neither when it is filed nor when it is lifted, so they get no hint |
+| `port.finance/assets` | `Written::Asset` in `crates/mush-economy/src/observer.rs`, from each writer of an asset, with how it was before: every post, that of a closed sale or a seizure too, `set_asset_frozen` in `api.rs`, and the end of somebody whom the record names | those who act for the owner, whoever it is or was assigned to, and the officers who may see it, each only when their own row reads differently after the write. A covert theft report changes nothing that the assignee reads, neither when it is filed nor when it is lifted, so they get no hint |
 | `port.finance/vaults`, and `/lots` with it | `Written::Vault` in `crates/mush-economy/src/observer.rs`, from each writer of a vault; `changed_places` in `crates/mush-inventory/src/places.rs` for the goods (`vaults` alone) | who may view the vault, now or before it changed hands |
 | `port.network/relay_foundry` | `save` in `T/relay_foundry.rs`; `ActionStateChanged` for its book | each player whose own pair reads differently after the write. For the book, the officials who stand there, and the owner of the pair that was claimed. Somebody who only stands at a mount gets none |
 | `port.fleet/hulls`, for a voyage that stops | the two calls in `T/space/tick.rs:4452` and `:4580` | whoever may see the hull. Who may view her hold gets one for `port.finance/vaults` and `/lots` too, and again when she is towed in |
