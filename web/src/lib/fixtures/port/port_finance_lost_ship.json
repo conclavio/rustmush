@@ -66,8 +66,8 @@
     "total": 2,
     "truncated": false
   },
-  "now_ic": 409,
-  "now_utc": 409,
+  "now_ic": 427,
+  "now_utc": 427,
   "params": {
     "sections": [
       "vaults",
@@ -84,7 +84,7 @@
     "id": "port.finance",
     "version": 1
   },
-  "started_utc": 372,
+  "started_utc": 390,
   "vaults": {
     "record_unreadable": false,
     "rows": [

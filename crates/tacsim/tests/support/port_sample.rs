@@ -4,11 +4,21 @@
 
 use serde_json::{Value, json};
 
+/// The fields whose word is one of a closed set, which a client compares: a new word there is a change of the
+/// feed.
+const WORDS: [&str; 6] = ["berth_state", "kind", "phase", "side", "state", "status"];
+
 /// The kinds of the values in a frame: every key, and of a list each kind of row once, so that the
-/// numbers, the names and how many rows there are do not count.
+/// numbers, the names and how many rows there are do not count. The words of [`WORDS`] do.
 fn shape(v: &Value) -> Value {
     match v {
-        Value::Object(fields) => fields.iter().map(|(k, v)| (k.clone(), shape(v))).collect(),
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(k, v)| match v {
+                Value::String(_) if WORDS.contains(&k.as_str()) => (k.clone(), v.clone()),
+                _ => (k.clone(), shape(v)),
+            })
+            .collect(),
         Value::Array(items) => {
             let mut kinds: Vec<Value> = items.iter().map(shape).collect();
             kinds.sort_by_key(Value::to_string);
@@ -17,7 +27,9 @@ fn shape(v: &Value) -> Value {
         }
         Value::Null => json!("null"),
         Value::Bool(_) => json!("bool"),
-        Value::Number(_) => json!("number"),
+        // A client that reads a whole number refuses `1.5`.
+        Value::Number(n) if n.is_f64() => json!("decimal"),
+        Value::Number(_) => json!("integer"),
         Value::String(_) => json!("string"),
     }
 }

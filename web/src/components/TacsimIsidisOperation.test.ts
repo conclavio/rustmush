@@ -26,6 +26,7 @@ afterEach(() => vi.useRealTimers());
 
 const section = () => server.frames["port.network"]!["isidis_operation"] as Row;
 const operation = () => section()["operation"] as Row;
+const bidId = () => (section()["bid"] as Row)["listing_id"];
 const jobs = () => (section()["work"] as { rows: Row[] }).rows;
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 const body = () => screen.getByRole("dialog", { name: "World Affairs Desk" }).textContent!.replace(/\s+/g, " ");
@@ -57,7 +58,7 @@ it("shows the operation, its work, the bid and the past ones", async () => {
     "The Concession Review (the Republic) 6 / 6",
     "Haul #7 600.00cr",
     "Take it at Ceres Freeport. Accept: The goods wait at Ceres Freeport, and your hull is not docked there.",
-    "The Republic's bid #87 56.00cr a tonne",
+    `The Republic's bid #${bidId()} 56.00cr a tonne`,
     "Isidis now: the Freeport administers the Concession",
     "Operation #7, declared 1d ago (IC): it ended with no change at Isidis.",
   ]) {
@@ -107,7 +108,7 @@ it("asks anew when the terms on the screen have changed", async () => {
   expect(server.commands).toEqual([]);
   expect(screen.getByText(/^Press again to send/).textContent).toContain("200 t at most, for 41.00cr a tonne");
   await press("Confirm Sell All");
-  expect(server.commands).toEqual(["+market/sell 87=all"]);
+  expect(server.commands).toEqual([`+market/sell ${bidId()}=all`]);
 });
 
 it("asks once when the window has opened, and when the player comes to another place", async () => {

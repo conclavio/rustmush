@@ -46,6 +46,8 @@
 //!   of its house's storefront pool and may land in one, moving the pool and never the listing.
 //!   Before the drift check the clerk lowers or raises the ask by the landed leg, one act a
 //!   fire, and marks the haul's record in the same outbox.
+//! - **Rounds that a workshop sold out of the stores** (`follow_bay`): the bay moves the asks itself
+//!   as its draw lands, ahead of this arm, and back when a canceled order returns them.
 //! - **The lapsed-hold release arm** (`release_verify`, `release_agent`,
 //!   `release_step`): a player's hold-backed lot listing that lapsed is released
 //!   by the tick acting **as the vault's owner** through
@@ -659,6 +661,61 @@ pub(crate) fn ask_reading(store: &MarketStore, vault: u64, good: &CanonicalId) -
         listing,
         undrawn,
         in_flight,
+    }
+}
+
+/// **Move the standing asks of the storefront `vault` by what a bay order moved in its pools**
+/// (doc 49 unit CC.7 part 2): lowered by the rounds that a landed draw took (`took`), or raised by
+/// those that a canceled order gave back. The bay's settle calls it once a landed act, in the
+/// outbox that lets the act go, and it runs ahead of the stock arm, so the drift check never reads
+/// the gap. An ask whose every unit was taken is withdrawn. With no ask standing there is nothing
+/// to move: the list step lists the pool as it stands. A refusal is warned, and the drift check
+/// pages what is left.
+pub(crate) fn follow_bay(
+    ctx: &mut Ctx<'_>,
+    vault: u64,
+    goods: &[crate::port::bay_work::act::GoodUnits],
+    took: bool,
+) {
+    let clerk = crate::port::market::ports(ctx.w)
+        .into_iter()
+        .filter_map(|(_, _, map)| map)
+        .find(|map| map.vendors.values().any(|row| row.vault == vault))
+        .and_then(|map| map.clerk.as_ref())
+        .map(|clerk| ObjId(clerk.thing));
+    let Some(clerk) = clerk else {
+        return;
+    };
+    let now = ctx.w.now();
+    for row in goods.iter().filter(|row| row.units > 0) {
+        let standing = ctx.w.module_state::<MarketStore>().and_then(|market| {
+            let id = market.lot_listing_of(EndpointRef(VaultId(vault)), &row.good)?;
+            let listing = market.listing(id)?;
+            (!mush_market::listing_lapsed(listing, now)).then_some((id, listing.quantity))
+        });
+        let Some((listing, listed)) = standing else {
+            continue;
+        };
+        let spec = mush_market::RestockSpec {
+            listing,
+            good: row.good.clone(),
+            units: row.units,
+        };
+        let saved = std::mem::replace(&mut ctx.actor, clerk);
+        let moved = if !took {
+            mush_market::restock_ask(ctx, spec).map(|_| ())
+        } else if row.units < listed {
+            mush_market::shrink_ask(ctx, spec).map(|_| ())
+        } else {
+            mush_market::withdraw_listing(ctx, listing)
+        };
+        ctx.actor = saved;
+        if let Err(error) = moved {
+            tracing::warn!(
+                vault, good = %row.good, listing = listing.0, units = row.units, took, ?error,
+                "tacsim: an ask could not follow the rounds that a bay order moved"
+            );
+        }
     }
 }
 

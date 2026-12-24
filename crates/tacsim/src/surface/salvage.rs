@@ -565,7 +565,7 @@ pub(crate) fn pickup_cmd(
         figures,
     };
     let actor = ctx.actor;
-    if !crate::surface::tow::submit(
+    crate::surface::tow::submit(
         ctx,
         actor,
         rig.tv,
@@ -573,9 +573,8 @@ pub(crate) fn pickup_cmd(
             facts: Box::new(facts),
         },
         0,
-    ) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    )
+    .map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(
         actor,
         "tacsim.tow",

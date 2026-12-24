@@ -107,6 +107,15 @@ export interface HeldPackVersion {
 }
 
 /**
+ * Pin `version`. The digest that a pin may hold is that of the version it named before, and the game
+ * refuses a pin whose digest is not that of the pack.
+ */
+export function setPinVersion(pin: { version?: unknown; digest?: unknown }, version: number): void {
+  pin.version = version;
+  delete pin.digest;
+}
+
+/**
  * Whether a pin is out of date. The catalog lists what the server was built with, and the base branch
  * may have a newer version of a pack that is not staged, so a newer pin on it is left to the author.
  */
@@ -408,7 +417,7 @@ export function syncStagedRequiresVersions(
       seenIds.add(reqId);
       const held = versionMap.get(reqId);
       if (held !== undefined && isStalePin(asNumber(req.version, 0), held)) {
-        req.version = held.version;
+        setPinVersion(req, held.version);
         touched = true;
         syncedPins += 1;
       }

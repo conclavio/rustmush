@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
+import { syncStagedRequiresVersions } from "./pack-dependency-dag";
+import { prepareWorkspaceForPr } from "./pr-readiness";
+import type { PackSummary } from "./store";
 import {
   ContentWorkspace,
   CONTENT_PR_PROGRAM,
@@ -455,6 +458,40 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(manifestIn(ws, "edited").requires).toEqual([{ id: "root", version: 2 }]);
     expect(ws.get("edited")!.checked).toBe(false);
     expect((ws.get("edited")!.currentDoc as { entries: { note: string } }).entries.note).toBe("author's text");
+  });
+
+  it("R1-09-07: takes the digest out of each pin whose version it writes", () => {
+    const old = "a".repeat(64);
+    const withDigests = (id: string, version: number, requires: Array<[string, number]>): JsonValue => {
+      const doc = packDoc(id, version, requires) as { manifest: { requires: object[] } };
+      doc.manifest.requires = doc.manifest.requires.map((pin) => ({ ...pin, digest: old }));
+      return doc as unknown as JsonValue;
+    };
+    const ws = new ContentWorkspace();
+    ws.stageEdit("root", "atlas/root.json", packDoc("root", 1, []), packDoc("root", 2, []));
+    ws.stageEdit("mid", "cast/mid.json", withDigests("mid", 1, [["root", 1], ["other", 1]]), withDigests("mid", 2, [["root", 1], ["other", 1]]));
+    ws.stageEdit("top", "cast/top.json", withDigests("top", 1, [["mid", 1]]), withDigests("top", 2, [["mid", 1]]));
+    // The answer raises `mid`, and `top` must follow it.
+    ws.markChecked("root", "atlas/root.json", packDoc("root", 2, []), "r", [], [
+      cascadeEntry(packDoc("mid", 2, [["root", 2], ["other", 1]]), withDigests("mid", 1, [["root", 1], ["other", 1]]), "m"),
+    ]);
+    // A pin that stays keeps its digest.
+    expect(manifestIn(ws, "mid").requires).toEqual([{ id: "root", version: 2 }, { id: "other", version: 1, digest: old }]);
+    expect(manifestIn(ws, "top").requires).toEqual([{ id: "mid", version: 2 }]);
+
+    ws.stageEdit("mid", "cast/mid.json", packDoc("mid", 1, []), withDigests("mid", 2, [["root", 2]]));
+    ws.revert("root");
+    expect(manifestIn(ws, "mid").requires).toEqual([{ id: "root", version: 1 }]);
+
+    ws.stageEdit("mid", "cast/mid.json", packDoc("mid", 1, []), withDigests("mid", 2, [["root", 1]]));
+    const held = [{ id: "root", repo_path: "atlas/root.json", version: 3 }];
+    const prepared = prepareWorkspaceForPr([ws.get("mid")!], held as unknown as PackSummary[]);
+    const synced = syncStagedRequiresVersions([ws.get("mid")!], held);
+    for (const { nextDoc } of [...prepared.updatedDocs, ...synced.updates]) {
+      expect((nextDoc as { manifest: object }).manifest).toMatchObject({ requires: [{ id: "root", version: 3 }] });
+      expect(JSON.stringify(nextDoc)).not.toContain(old);
+    }
+    expect([prepared.updatedDocs.length, synced.updates.length]).toEqual([1, 1]);
   });
 
   it("B-044: names a kept copy after the text in it, and raises above the live version", () => {

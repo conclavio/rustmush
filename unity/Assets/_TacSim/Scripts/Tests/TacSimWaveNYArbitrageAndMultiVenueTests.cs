@@ -89,7 +89,7 @@ namespace TacSim.Tests
         public void Panels_Expose19GoodsSeries_MultiVenueHistoryJobs_AndRemoteQuoteDispatch()
         {
             var panels = _hud.EconomyPanels;
-            Assert.AreEqual(19, panels.HistoryGoodsCountForTests);
+            Assert.AreEqual(20, panels.HistoryGoodsCountForTests);
 
             // Raw ore and munitions have a series too, and a good that is chosen asks the feed and not the game.
             _dispatched.Clear();

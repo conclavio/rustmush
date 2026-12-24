@@ -615,6 +615,17 @@
       "unit": "t",
       "volume_l": 1200
     },
+    "decoy_canister": {
+      "class": "trade",
+      "consumable": false,
+      "label": "decoy canister, crated",
+      "mass_kg": 350,
+      "reference_minor": 300000,
+      "rounds_per_unit": 1,
+      "stowage": "stow.bulk",
+      "unit": "canister",
+      "volume_l": 500
+    },
     "ice_ore": {
       "class": "trade",
       "consumable": false,
@@ -1811,6 +1822,7 @@
         "ammo_ball_762": 2500,
         "ammo_he_105": 15000,
         "ammo_missile": 150000,
+        "decoy_canister": 300000,
         "industrial_parts": 52000,
         "instrument_boards": 100000,
         "pd_box": 25000,
@@ -2112,6 +2124,17 @@
           "makes": "pd_box",
           "org": "stickney_yards",
           "out_qty": 24,
+          "per_ic_day": 1,
+          "takes": "structural_alloys",
+          "with": "carbon_ore",
+          "with_qty": 1
+        },
+        {
+          "batch_t": 1,
+          "in_qty": 1,
+          "makes": "decoy_canister",
+          "org": "stickney_yards",
+          "out_qty": 2,
           "per_ic_day": 1,
           "takes": "structural_alloys",
           "with": "carbon_ore",
@@ -2420,6 +2443,27 @@
       "output_qty": 4,
       "shop": "works",
       "work_units": 4
+    },
+    "decoy_canister": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 1
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        },
+        {
+          "good": "volatiles",
+          "qty": 1
+        }
+      ],
+      "label": "Decoy canisters",
+      "output": "decoy_canister",
+      "output_qty": 2,
+      "shop": "works",
+      "work_units": 122
     },
     "dray": {
       "inputs": [

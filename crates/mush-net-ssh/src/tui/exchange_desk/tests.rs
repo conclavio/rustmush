@@ -14,7 +14,7 @@ const TRADE: &[u8] = b"\x14\x1b[Z";
 /// The server at the time of its sample, when nothing has run out.
 fn at_the_sample() -> RecordedServer {
     let mut server = RecordedServer::new();
-    server.app.set_clock(|| 292_589);
+    server.app.set_clock(|| 292_607);
     server
 }
 
@@ -193,7 +193,7 @@ fn the_latest_price_is_the_one_on_the_board() {
     metals["latest_ask_minor"] = json!(24_000);
     metals["latest_bid_minor"] = Value::Null;
     desk(&mut server, b"1");
-    for _ in 0..7 {
+    for _ in 0..8 {
         server.press(b"j");
     }
     shows(
@@ -307,7 +307,7 @@ fn the_order_book_shows_each_side_what_is_sold_whole_and_what_the_seller_gets() 
 fn a_listing_is_withdrawn_from_its_gate_on_the_second_press() {
     let mut server = at_the_sample();
     finance(&mut server)["my_listings"]["rows"][0]["port_name"] = json!("Ceres Freeport");
-    server.app.set_clock(|| 1_502_177 - 7_200);
+    server.app.set_clock(|| 1_502_195 - 7_200);
     desk(&mut server, b"3");
     shows(
         &mut server,
@@ -322,11 +322,11 @@ fn a_listing_is_withdrawn_from_its_gate_on_the_second_press() {
     assert_eq!(server.commands, [""; 0]);
     shows(
         &mut server,
-        &["Press Enter again to withdraw (+market/withdraw 87)"],
+        &["Press Enter again to withdraw (+market/withdraw 88)"],
     );
     server.press(b"\r");
-    assert_eq!(server.commands, ["+market/withdraw 87"]);
-    let answer = "Listing #87 is withdrawn.";
+    assert_eq!(server.commands, ["+market/withdraw 88"]);
+    let answer = "Listing #88 is withdrawn.";
     server.deliver(&OutputEvent::Sys(RichText::plain(answer)));
     shows(&mut server, &[answer]);
     server.pass(ANSWERED);
@@ -378,7 +378,7 @@ fn a_listing_with_a_shut_gate_says_why_and_whose_it_is() {
 #[test]
 fn an_open_order_is_taken_up_and_stays_until_its_goods_are_in() {
     let mut server = at_the_sample();
-    server.app.set_clock(|| 296_141 - 60);
+    server.app.set_clock(|| 296_159 - 60);
     desk(&mut server, b"4");
     shows(
         &mut server,
@@ -416,13 +416,13 @@ fn an_open_order_is_taken_up_and_stays_until_its_goods_are_in() {
 #[test]
 fn an_order_that_runs_out_on_the_screen_is_asked_for_once_and_not_taken_up() {
     let mut server = at_the_sample();
-    server.app.set_clock(|| 296_140);
+    server.app.set_clock(|| 296_158);
     desk(&mut server, b"4");
     server.pass(ANSWERED);
     assert_eq!(asked(&mut server), [Value::Null; 0], "a second is left");
     shows(&mut server, &["open, ends in 1s", "Accept for 450.00cr"]);
 
-    server.app.set_clock(|| 296_141);
+    server.app.set_clock(|| 296_159);
     server.silent = true;
     server.pass(ANSWERED);
     assert_eq!(asked(&mut server), [json!(["my_orders"])]);
@@ -445,10 +445,10 @@ fn an_order_that_runs_out_on_the_screen_is_asked_for_once_and_not_taken_up() {
 #[test]
 fn a_listing_that_runs_out_on_the_screen_is_closed_and_asked_for_once() {
     let mut server = at_the_sample();
-    server.app.set_clock(|| 1_502_176);
+    server.app.set_clock(|| 1_502_194);
     desk(&mut server, b"3");
     shows(&mut server, &["ends in 1s"]);
-    server.app.set_clock(|| 1_502_177);
+    server.app.set_clock(|| 1_502_195);
     shows(&mut server, &["closed"]);
     for _ in 0..20 {
         server.pass(ANSWERED);

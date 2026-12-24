@@ -12,7 +12,7 @@
         },
         "berth_blocked_text": "That hull is already berthed.",
         "berthed": {
-          "at_ic": 372,
+          "at_ic": 390,
           "bay_room_id": "#429",
           "carrier_id": "#411",
           "workshop_id": "#111",
@@ -384,8 +384,8 @@
   },
   "enabled": true,
   "max_open_contracts": 16,
-  "now_ic": 372,
-  "now_utc": 372,
+  "now_ic": 390,
+  "now_utc": 390,
   "open_contract_count": 0,
   "params": {
     "hull_id": "#588",
@@ -402,7 +402,7 @@
     "id": "port.industry",
     "version": 1
   },
-  "started_utc": 372,
+  "started_utc": 390,
   "storage_grace_ic_days": 28,
   "venue": "ceres"
 }

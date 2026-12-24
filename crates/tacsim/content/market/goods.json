@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "measures": [
     { "id": "si.mass_kg", "unit": "kg", "word": "mass" },
     { "id": "si.volume_l", "unit": "L", "word": "packed volume" }
@@ -687,6 +687,20 @@
       "reference_major": 250,
       "munitions": { "ammunition": "tacsim.ammunition.pd_rotary", "rounds_per_unit": 500 },
       "note": "Doc 48 unit PL.3 (doc 49 Q-49-12, Q-49-10): 500 linked rotary rounds, about 80 kg boxed (provisional; a batch of 24 boxes weighs 1,920 kg, under the two tonnes the Yards' house process takes). 250 cr a box makes the rotaries' 3,000-round load six boxes, 1,500 cr; a works batch makes 24 boxes. CC.7's berth rearm draws it."
+    },
+    {
+      "id": "decoy_canister",
+      "label": "decoy canister, crated",
+      "family": "munitions",
+      "class": "trade",
+      "ledger_unit": "canister",
+      "quote_unit": "canister",
+      "measures": { "si.mass_kg": 350, "si.volume_l": 500 },
+      "stowage": "stow.bulk",
+      "consumable": null,
+      "reference_major": 3000,
+      "munitions": { "ammunition": "tacsim.ammunition.decoy", "rounds_per_unit": 1 },
+      "note": "Doc 53 unit CL.13b (Q-53-13): the canister that a ship's decoy rack launches, about 350 kg and 500 L (provisional: a little under a torpedo). 3,000 cr a canister (provisional: under a torpedo's 4,000), so a Dray's rack of four is 12,000 cr; a works batch makes two (recipes v6). The berth rearm draws it as it draws a torpedo."
     },
     {
       "id": "relay_blank",

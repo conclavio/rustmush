@@ -237,6 +237,7 @@ export const HISTORY_GOODS: readonly EconomyGoodOption[] = [
   { code: "pd_box", label: "PD Boxes" },
   { code: "spinal_round", label: "Spinal Rounds" },
   { code: "torpedo", label: "Space Torpedoes" },
+  { code: "decoy_canister", label: "Decoy Canisters" },
 ];
 
 export const JOB_BOARD_FILTERS: readonly { id: string; label: string }[] = [
@@ -5355,9 +5356,9 @@ export interface ShippedMunitionDef {
   worksOutputUnits: number;
 }
 
-/** The seven munitions goods. */
+/** The munitions goods. */
 export const SHIPPED_MUNITIONS: readonly ShippedMunitionDef[] = (
-  ["ap_30", "ball_762", "he_105", "missile", "pd_box", "spinal_round", "torpedo"] as const
+  ["ap_30", "ball_762", "he_105", "missile", "pd_box", "spinal_round", "torpedo", "decoy_canister"] as const
 ).map((worksRecipeId) => {
   const { label, output, output_qty } = RECIPES[worksRecipeId];
   const good = GOODS[output as GoodId];
@@ -10918,7 +10919,7 @@ const WAVE_PQ_SPACE_FIT_SPECS: Readonly<Record<string, SpaceFitOrdnanceSpec>> = 
   }),
 );
 
-type SpaceOrdnanceGood = "pd_box" | "spinal_round" | "torpedo";
+type SpaceOrdnanceGood = "pd_box" | "spinal_round" | "torpedo" | "decoy_canister";
 
 const ordnanceBatch = (id: SpaceOrdnanceGood, label: string) => ({
   batchUnits: RECIPES[id].output_qty,
@@ -10929,6 +10930,7 @@ const SPACE_ORDNANCE_BATCHES: Readonly<Record<SpaceOrdnanceGood, { batchUnits: n
   pd_box: ordnanceBatch("pd_box", `PD Rotary Boxes (${GOODS.pd_box.rounds_per_unit} rds)`),
   spinal_round: ordnanceBatch("spinal_round", "Spinal Gun Rounds"),
   torpedo: ordnanceBatch("torpedo", "Strike Torpedoes"),
+  decoy_canister: ordnanceBatch("decoy_canister", "Decoy Canisters"),
 };
 
 export interface SpaceOrdnanceLineRow {
@@ -10981,13 +10983,14 @@ export function buildSpaceOrdnanceReadinessAdvisor(
     if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
   }
 
-  // The three recipes take the same goods.
+  // The four recipes take the same goods.
   const sharedBatchInputMinor = batchInputCost(trade, "pd_box");
 
   const reqEntries: { slug: SpaceOrdnanceGood; fullUnits: number }[] = [
     { slug: "pd_box", fullUnits: fit.fullPdBoxes },
     { slug: "spinal_round", fullUnits: fit.fullSpinalRounds },
     { slug: "torpedo", fullUnits: fit.fullTorpedoes },
+    { slug: "decoy_canister", fullUnits: fit.decoysCap },
   ];
 
   const lines: SpaceOrdnanceLineRow[] = [];
@@ -14979,6 +14982,7 @@ const WAVE_QG_SPACE_ORDNANCE: readonly SpaceOrdnanceWorksDef[] = (
     ["pd_box", "Point-Defense Rotary Boxes", "Batch", `${GOODS.pd_box.rounds_per_unit} linked rotary rds/box`, "pd_boxes"],
     ["spinal_round", "Spinal Gun Rounds", "Batch", `${SPACE_MOUNTS.spinal.round_damage}-dmg slug that point defense does not stop`, "spinal_rounds"],
     ["torpedo", "Guided Space Torpedoes", "Salvo", `${SPACE_MOUNTS.tubes.warhead_damage}-dmg guided strike torpedo`, "torpedoes"],
+    ["decoy_canister", "Decoy Canisters", "Batch", "Draws incoming torpedoes off the ship", "decoys"],
   ] as const
 ).map(([recipeId, label, batch, use, magazine]) => {
   const { output_qty, work_units } = RECIPES[recipeId];
@@ -15042,7 +15046,7 @@ export function buildSpaceOrdnanceWorksEstimator(
   const alloysAskMinor = costOfNeed(trade, "structural_alloys", 1);
   const carbonOreAskMinor = costOfNeed(trade, "carbon_ore", 1);
   const volatilesAskMinor = costOfNeed(trade, "volatiles", 1);
-  // The three recipes take the same goods.
+  // The four recipes take the same goods.
   const sharedBatchBomMinor = batchInputCost(trade, "pd_box");
 
   const rows: SpaceOrdnanceWorksRow[] = WAVE_QG_SPACE_ORDNANCE.map((o) => {
@@ -15069,16 +15073,19 @@ export function buildSpaceOrdnanceWorksEstimator(
   const pdRow = rows[0]!;
   const spinalRow = rows[1]!;
   const torpRow = rows[2]!;
+  const decoyRow = rows[3]!;
   const drayFullPdVendorMinor = pdRow.drayReloadUnits * pdRow.referenceUnitMinor;
   const drayFullPdCraftedMinor = Math.round((pdRow.drayReloadUnits * sharedBatchBomMinor) / pdRow.outputQty);
   const corvetteFullReloadVendorMinor =
     pdRow.corvetteReloadUnits * pdRow.referenceUnitMinor +
     spinalRow.corvetteReloadUnits * spinalRow.referenceUnitMinor +
-    torpRow.corvetteReloadUnits * torpRow.referenceUnitMinor;
+    torpRow.corvetteReloadUnits * torpRow.referenceUnitMinor +
+    decoyRow.corvetteReloadUnits * decoyRow.referenceUnitMinor;
   const corvetteFullReloadCraftedMinor =
     Math.round((pdRow.corvetteReloadUnits * sharedBatchBomMinor) / pdRow.outputQty) +
     Math.round((spinalRow.corvetteReloadUnits * sharedBatchBomMinor) / spinalRow.outputQty) +
-    Math.round((torpRow.corvetteReloadUnits * sharedBatchBomMinor) / torpRow.outputQty);
+    Math.round((torpRow.corvetteReloadUnits * sharedBatchBomMinor) / torpRow.outputQty) +
+    Math.round((decoyRow.corvetteReloadUnits * sharedBatchBomMinor) / decoyRow.outputQty);
 
   return {
     alloysAskMinor,
@@ -15092,7 +15099,7 @@ export function buildSpaceOrdnanceWorksEstimator(
     rows,
     status: "works_ordnance_ready",
     statusLabel: `Batch Inputs ${formatMinorCreditsCompact(sharedBatchBomMinor)}, ${BEFORE_WORKS_FEE}`,
-    advisoryNote: `All 3 space ordnance batches share a ${formatMinorCreditsCompact(sharedBatchBomMinor)} BOM (1 alloy + 1 carbon_ore + 1 volatile) ${BEFORE_WORKS_FEE}: pd_box makes ${pdRow.outputQty} boxes (${formatMinorCreditsCompact(pdRow.batchRefValueMinor)} ref, ${Math.floor(pdRow.outputQty / pdRow.drayReloadUnits)} full Dray reloads), spinal_round makes ${spinalRow.outputQty} (${formatMinorCreditsCompact(spinalRow.batchRefValueMinor)} ref), torpedo makes ${torpRow.outputQty} (${formatMinorCreditsCompact(torpRow.batchRefValueMinor)} ref). Dray full PD rearm: ${formatMinorCreditsCompact(drayFullPdVendorMinor)} vendor vs ${formatMinorCreditsCompact(drayFullPdCraftedMinor)} of inputs. The quote has the fee.`,
+    advisoryNote: `All 4 space ordnance batches share a ${formatMinorCreditsCompact(sharedBatchBomMinor)} BOM (1 alloy + 1 carbon_ore + 1 volatile) ${BEFORE_WORKS_FEE}: pd_box makes ${pdRow.outputQty} boxes (${formatMinorCreditsCompact(pdRow.batchRefValueMinor)} ref, ${Math.floor(pdRow.outputQty / pdRow.drayReloadUnits)} full Dray reloads), spinal_round makes ${spinalRow.outputQty} (${formatMinorCreditsCompact(spinalRow.batchRefValueMinor)} ref), torpedo makes ${torpRow.outputQty} (${formatMinorCreditsCompact(torpRow.batchRefValueMinor)} ref), decoy_canister makes ${decoyRow.outputQty} (${formatMinorCreditsCompact(decoyRow.batchRefValueMinor)} ref). Dray full PD rearm: ${formatMinorCreditsCompact(drayFullPdVendorMinor)} vendor vs ${formatMinorCreditsCompact(drayFullPdCraftedMinor)} of inputs. The quote has the fee.`,
     quotePdBoxCommand: "+works/quote pd_box",
     quoteTorpedoCommand: "+works/quote torpedo",
   };

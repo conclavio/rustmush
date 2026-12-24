@@ -6235,6 +6235,21 @@ fn cohort_quiet(
     if day != horizon.div_euclid(DAY) {
         return Err(("a day boundary", format!("day {day}")));
     }
+    // The next port tick counts in what came into a hold and cuts what left one (Q-53-11).
+    let costs = store(&rig.tw).cost_basis().to_json_value().expect("rows");
+    for row in costs["entries"].as_array().expect("the entries") {
+        let (vault, good) = (&row["vault"], row["good"].as_str().expect("a good"));
+        let held = pool(&mut rig.tw, VaultId(vault.as_u64().expect("a vault")), good);
+        if row["qty"].as_u64() > Some(held) {
+            return Err(("a cost to cut", format!("vault {vault}")));
+        }
+    }
+    if costs["arrivals"]
+        .as_array()
+        .is_none_or(|rows| !rows.is_empty())
+    {
+        return Err(("a cost to count in", "the port tick".to_owned()));
+    }
     // The hulls: a passage arriving, or a queue whose next step is ready.
     for p in &cohort.pilots {
         let hull = ObjId(p.row.hull);
@@ -8371,6 +8386,14 @@ fn a_pull_does_not_read_finished_business() {
     let passage = tacsim::port_passage_feed::PORT_PASSAGE_FEED;
     let voyage = support::pull_feed(&mut rig.tw, captain, passage, asked);
     assert!(voyage["passage"]["burn_t"].is_u64(), "it plans: {voyage}");
+    let asked = json!({ "sections": ["hulls"] });
+    let hulls = support::pull_feed(&mut rig.tw, captain, fleet, asked);
+    let refit = &hulls["hulls"]["rows"][0]["refit"];
+    assert_eq!(
+        refit.as_array().map(Vec::len),
+        Some(2),
+        "it asks the yard: {hulls}"
+    );
     let fresh_staff = feed_reads(&mut rig, GOD, STAFF_HAVE_NONE, false)[industry];
     for (feed, read) in &fresh[0] {
         assert!(*read > 0, "{feed}: {read}");

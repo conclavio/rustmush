@@ -537,6 +537,7 @@ mod tests {
                 "  space torpedoes, canistered: 0 t · 0.0 m³",
                 "  spinal gun rounds: 0 t · 0.0 m³",
                 "  point-defense rounds, boxed: 0 t · 0.0 m³",
+                "  decoy canister, crated: 0 t · 0.0 m³",
                 "  TOTAL: 100 t · 120.0 m³",
                 "  LIMIT: 100 t · 120 m³",
                 "  FULL: mass and packed volume",
@@ -560,6 +561,7 @@ mod tests {
                 "  space torpedoes, canistered: 0 t · 0.0 m³",
                 "  spinal gun rounds: 0 t · 0.0 m³",
                 "  point-defense rounds, boxed: 0 t · 0.0 m³",
+                "  decoy canister, crated: 0 t · 0.0 m³",
                 "  TOTAL: 85 t · 119.0 m³",
                 "  LIMIT: 100 t · 120 m³",
             ]
@@ -746,6 +748,7 @@ mod tests {
                 "    space torpedoes, canistered: 0 t · 0.0 m³",
                 "    spinal gun rounds: 0 t · 0.0 m³",
                 "    point-defense rounds, boxed: 0 t · 0.0 m³",
+                "    decoy canister, crated: 0 t · 0.0 m³",
                 "    TOTAL: 100 t · 120.0 m³",
                 "    LIMIT: 100 t · 120 m³",
                 "    FULL: mass and packed volume",

@@ -157,7 +157,8 @@ namespace TacSim.UI
             ("ammo_missile", "AT Msl"),
             ("pd_box", "PD Box"),
             ("spinal_round", "Spinal"),
-            ("torpedo", "Torpedo")
+            ("torpedo", "Torpedo"),
+            ("decoy_canister", "Decoy")
         };
 
         // Review B-158 / B-175: Only strip actual Unity rich-text tags — never delete server command placeholders like `<hull>` or `<qty>`.

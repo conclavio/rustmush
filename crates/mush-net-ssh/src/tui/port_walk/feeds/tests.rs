@@ -119,10 +119,10 @@ fn a_price_is_taken_up_when_it_comes_also_behind_another_tab() {
         let mut server = RecordedServer::new();
         trade_tab(&mut server);
         server.press(b"bb");
-        assert_eq!(server.commands, ["+market/quote 73=5"]);
+        assert_eq!(server.commands, ["+market/quote 72=5"]);
         server.press(leave);
         frame(&mut server)["open_quotes"] = json!([{
-            "quote_id": 9, "listing_id": 73, "quantity": 5, "unit_price_minor": 80_000,
+            "quote_id": 9, "listing_id": 72, "quantity": 5, "unit_price_minor": 80_000,
             "total_minor": 400_000
         }]);
         server.pass(ANSWERED);
@@ -381,7 +381,7 @@ fn a_number_that_is_missing_reads_as_unknown() {
     assert!(!screen.contains("Short"), "{screen}");
     server.press(b"b");
     assert_eq!(server.commands, [""; 0]);
-    shows(&mut server, &["did not say the price or the stock of #73"]);
+    shows(&mut server, &["did not say the price or the stock of #72"]);
 }
 
 /// The next character of a connection reads nothing of the last one.

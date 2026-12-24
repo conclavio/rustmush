@@ -13,7 +13,7 @@
 //! the lines that they change move.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,9 @@ const LOCAL_GIT_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Timeout for network-bound subprocesses (`git fetch`, `git push`, `gh pr create`).
 const REMOTE_CMD_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long a fetch waits for another run that writes the same branches.
+const FETCH_AGAIN_AFTER: Duration = Duration::from_secs(1);
 
 /// Maximum UTF-8 bytes per staged content file (1 MiB — comfortably covers
 /// `crates/tacsim/content/lane/ceres_phobos.json` and arena terrain drafts).
@@ -219,7 +222,9 @@ fn verify_staged_pack(norm_path: &str, content: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Normalize and strictly validate a repository-relative content file path.
+/// The repository path of a content file, which is taken in its one plain spelling only. The path is
+/// the key of the file's pin and is compared as text, so a second spelling of a name would pass the rules
+/// that hold for the first.
 fn normalize_allowlisted_path(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
@@ -258,30 +263,45 @@ fn normalize_allowlisted_path(raw: &str) -> Result<String, String> {
         ));
     }
 
-    if normalized == SHIPPED_PATH {
+    if normalized.eq_ignore_ascii_case(SHIPPED_PATH) {
         return Err(format!(
             "`{normalized}` is written when a set is applied, so leave it out"
         ));
     }
 
-    let rel = Path::new(&normalized);
-    for comp in rel.components() {
-        match comp {
-            Component::Normal(seg) => {
-                let Some(seg_str) = seg.to_str() else {
-                    return Err(format!("non-UTF-8 path segment in `{normalized}`"));
-                };
-                if seg_str.is_empty() || seg_str.starts_with('.') {
-                    return Err(format!("hidden or empty segment in `{normalized}`"));
-                }
-            }
-            _ => {
-                return Err(format!("path traversal is not allowed in `{normalized}`"));
-            }
-        }
+    // Windows drops the dot at the end of a folder's name.
+    let plain = |name: &str| {
+        !name.is_empty()
+            && !name.starts_with('.')
+            && !name.ends_with('.')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+    };
+    if !normalized.split('/').all(plain) {
+        return Err(format!(
+            "`{normalized}` is not a plain path: each name in it is of letters, digits, `_`, `-` and `.`, with no dot at its start or end"
+        ));
     }
 
     Ok(normalized)
+}
+
+/// Why `path` cannot stand beside the paths in `there`: it writes the name of a file or a folder in other
+/// capitals. For Windows and macOS the two are one file.
+pub(crate) fn other_case<'a>(
+    path: &str,
+    there: impl IntoIterator<Item = &'a String>,
+) -> Option<String> {
+    there.into_iter().find_map(|held| {
+        let (name, held) = path
+            .split('/')
+            .zip(held.split('/'))
+            .find(|(name, held)| name != held)?;
+        name.eq_ignore_ascii_case(held).then(|| {
+            format!("it writes `{name}` where `{held}` is there. Write the name as it is there.")
+        })
+    })
 }
 
 /// The repository path of each file, once all of them may be written as they are.
@@ -301,6 +321,11 @@ pub(crate) fn validated_paths(files: &[BaselinedPrFile]) -> Result<Vec<String>, 
         }
         validate_staged_file_content(&norm_path, &file.content)?;
         paths.push(norm_path);
+    }
+    for path in &paths {
+        if let Some(fault) = other_case(path, &paths) {
+            return Err(format!("`{path}`: {fault}"));
+        }
     }
     Ok(paths)
 }
@@ -474,7 +499,18 @@ async fn fetch_base_sha(
             base_branch,
             STUDIO_BRANCHES_REFSPEC,
         ];
-        if let Err(err) = run_git_with_timeout(repo_dir, &fetch, REMOTE_CMD_TIMEOUT).await {
+        let mut fetched = run_git_with_timeout(repo_dir, &fetch, REMOTE_CMD_TIMEOUT).await;
+        // Another run may fetch into the same checkout at this moment, and is done with it soon. The words
+        // depend on the version of git.
+        if fetched.as_ref().is_err_and(|err| {
+            ["cannot lock ref", "fetching ref "]
+                .iter()
+                .any(|words| err.contains(words))
+        }) {
+            tokio::time::sleep(FETCH_AGAIN_AFTER).await;
+            fetched = run_git_with_timeout(repo_dir, &fetch, REMOTE_CMD_TIMEOUT).await;
+        }
+        if let Err(err) = fetched {
             stale = Some(format!(
                 "`{base_branch}` could not be fetched from origin, so its commit may be old: {err}"
             ));
@@ -698,6 +734,12 @@ async fn files_to_commit(
     repo_dir: &Path,
 ) -> Result<(Vec<(String, String)>, Vec<String>), Refusal> {
     let files = &bundle.files;
+    let there = content_paths_at(repo_dir, &base.sha).await?;
+    for path in &paths {
+        if let Some(fault) = other_case(path, &there) {
+            return Err(format!("`{path}`: {fault}").into());
+        }
+    }
     let base_texts = read_base_texts(repo_dir, &base.sha, files).await;
     // A file takes every value that its author sent, so an author who started from an older copy
     // would take back whatever changed there since. A dry run is held to the same rule: it must
@@ -708,9 +750,12 @@ async fn files_to_commit(
     }
     let (texts, mut notes) = texts_to_write(files, &paths, &base_texts);
     let mut written: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
-    let faults = pins_in_no_file(
+    let held = read_git_blob_at(repo_dir, &base.sha, SHIPPED_PATH).await?;
+    let held = held.as_deref().map(Shipped::parse).transpose()?;
+    let faults = faults_of_packs(
         repo_dir,
         &base.sha,
+        held.as_ref(),
         written
             .iter()
             .map(|(path, text)| (path.as_str(), text.as_str())),
@@ -723,8 +768,8 @@ async fn files_to_commit(
             .collect();
         return Err(format!("Refused: {}", lines.join(" ")).into());
     }
-    if let Some(held) = read_git_blob_at(repo_dir, &base.sha, SHIPPED_PATH).await? {
-        let pinned = pin_files(&held, &written, &base_texts)?;
+    if let Some(held) = held {
+        let pinned = pin_files(held, &written, &base_texts)?;
         if let Some((path, reason)) = pinned.refused.first() {
             return Err(format!("`{path}`: {reason}").into());
         }
@@ -744,14 +789,13 @@ pub(crate) struct Pinned {
     pub(crate) notes: Vec<String>,
 }
 
-/// Pin the content files among `written` in the data file, whose text is `held`. `base_texts` says of each
+/// Pin the content files among `written` in the data file, which holds `before`. `base_texts` says of each
 /// what was there before.
 pub(crate) fn pin_files(
-    held: &str,
+    before: Shipped,
     written: &[(String, String)],
     base_texts: &[BaseText],
 ) -> Result<Pinned, String> {
-    let before = Shipped::parse(held)?;
     let mut after = before.clone();
     let mut pinned = Pinned {
         text: None,
@@ -770,7 +814,7 @@ pub(crate) fn pin_files(
                 "`{path}` is a new pack, and it joins the list `{list}` of `{SHIPPED_PATH}`, so the next build loads it."
             )),
             Ok(Recorded::Unlisted) => pinned.notes.push(format!(
-                "`{path}` is a new pack in a folder that no list of `{SHIPPED_PATH}` covers. The game loads it only once a developer names it in the code."
+                "`{path}` is a new pack that no list of `{SHIPPED_PATH}` takes. The game loads it only once a developer names it in the code."
             )),
             Ok(Recorded::NoPack) if matches!(base, Ok(None)) => pinned.notes.push(format!(
                 "`{path}` is a new file and no pack, so `{SHIPPED_PATH}` does not list it. The game loads it only once a developer names it in the code."
@@ -1031,6 +1075,14 @@ async fn read_base_texts(
         });
     }
     texts
+}
+
+/// The path of each file at `rev` that a set may change.
+async fn content_paths_at(repo_dir: &Path, rev: &str) -> Result<Vec<String>, String> {
+    let mut args = vec!["ls-tree", "-r", "--name-only", rev, "--"];
+    args.extend(ALLOWED_PREFIXES);
+    let listed = run_git(repo_dir, &args).await?;
+    Ok(listed.lines().map(str::to_owned).collect())
 }
 
 /// What a browser reads in a JSON text.
@@ -1634,86 +1686,123 @@ fn pack_pins(doc: &serde_json::Value) -> Option<PackPins> {
     Some(PackPins { id, version, pins })
 }
 
-/// The version of each content pack at `rev`. An older version that is kept beside it does not count.
-async fn pack_versions_at(repo_dir: &Path, rev: &str) -> Result<BTreeMap<String, u64>, String> {
+/// A pack and the path of its file.
+type PlacedPack = (String, PackPins);
+
+/// Each content pack at `rev`.
+async fn packs_at(repo_dir: &Path, rev: &str) -> Result<Vec<PlacedPack>, String> {
     let listed = run_git(
         repo_dir,
         &["ls-tree", "-r", "--name-only", rev, "--", "crates"],
     )
     .await?;
-    let blobs: Vec<String> = listed
+    let paths: Vec<&str> = listed
         .lines()
         .filter(|path| path.contains("/content/") && path.ends_with(".json"))
-        .map(|path| format!("{rev}:{path}"))
         .collect();
-    let mut versions = BTreeMap::new();
+    let mut packs = Vec::new();
     // One `git show` prints many files, one after the other. Windows limits the length of a command.
-    for blobs in blobs.chunks(100) {
+    for paths in paths.chunks(100) {
+        let blobs: Vec<String> = paths.iter().map(|path| format!("{rev}:{path}")).collect();
         let mut args = vec!["show"];
         args.extend(blobs.iter().map(String::as_str));
         let texts = run_git(repo_dir, &args).await?;
-        for doc in serde_json::Deserializer::from_str(&texts).into_iter::<serde_json::Value>() {
-            let doc = doc.map_err(|err| format!("a content file there is not JSON: {err}"))?;
-            if let Some(pack) = pack_pins(&doc) {
-                let held = versions.entry(pack.id).or_insert(pack.version);
-                *held = pack.version.max(*held);
-            }
+        let docs: Vec<serde_json::Value> = serde_json::Deserializer::from_str(&texts)
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .map_err(|err| format!("a content file there is not JSON: {err}"))?;
+        if docs.len() != paths.len() {
+            return Err("a content file there does not hold one JSON document".to_owned());
         }
+        packs.extend(
+            paths
+                .iter()
+                .zip(&docs)
+                .filter_map(|(path, doc)| Some(((*path).to_owned(), pack_pins(doc)?))),
+        );
     }
-    Ok(versions)
+    Ok(packs)
 }
 
-/// For each submitted path, the pins that name a version which would be in no file. A pack loads only
-/// with the exact versions that it pins. A client cannot judge this: it knows the versions that the
-/// game server was built with or holds as a trial, and the base branch may have others.
-async fn pins_in_no_file(
+/// The newest file of each pack, by its id. An older version that is kept beside it does not count.
+fn newest_of(packs: &[PlacedPack]) -> BTreeMap<&str, &PlacedPack> {
+    let mut newest: BTreeMap<&str, &PlacedPack> = BTreeMap::new();
+    for placed in packs {
+        let held = newest.entry(&placed.1.id).or_insert(placed);
+        if placed.1.version > held.1.version {
+            *held = placed;
+        }
+    }
+    newest
+}
+
+/// For each submitted path, why the game would not load with it: a pin on a version that would be in no
+/// file, a pack of the base branch that pins the version before it, or an id that another file has. A
+/// client cannot judge this: it knows the packs that the game server was built with or holds as a trial, and
+/// the base branch may have others. `held` has the pins of the base branch.
+async fn faults_of_packs(
     repo_dir: &Path,
     base_sha: &str,
+    held: Option<&Shipped>,
     files: impl Iterator<Item = (&str, &str)>,
 ) -> Result<BTreeMap<String, String>, String> {
-    let mut submitted: BTreeMap<String, (&str, PackPins)> = BTreeMap::new();
+    let mut sent: Vec<PlacedPack> = Vec::new();
+    let mut kept = BTreeSet::new();
     for (path, content) in files {
         let doc = serde_json::from_str(content).ok();
         let Some(pack) = doc.as_ref().and_then(pack_pins) else {
             continue;
         };
-        // An older version that is kept beside the new one keeps its old pins.
-        if submitted
-            .get(&pack.id)
-            .is_none_or(|(_, newest)| pack.version > newest.version)
-        {
-            submitted.insert(pack.id.clone(), (path, pack));
+        let is_kept = path
+            .strip_prefix(CONTENT_FOLDER)
+            .zip(held)
+            .is_some_and(|(name, held)| held.is_kept(name, content));
+        if is_kept {
+            kept.insert(path.to_owned());
         }
+        sent.push((path.to_owned(), pack));
     }
-    let in_submission = |(id, version): &(String, u64)| {
-        submitted
-            .get(id)
-            .is_some_and(|(_, pack)| pack.version == *version)
-    };
-    if submitted
-        .values()
-        .all(|(_, pack)| pack.pins.iter().all(in_submission))
-    {
+    if sent.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let base = pack_versions_at(repo_dir, base_sha)
+    let there = packs_at(repo_dir, base_sha)
         .await
-        .map_err(|err| format!("Cannot compare the pins with the base branch: {err}."))?;
-    let mut faults = BTreeMap::new();
+        .map_err(|err| format!("Cannot compare the packs with the base branch: {err}."))?;
+    let (submitted, base) = (newest_of(&sent), newest_of(&there));
+    let mut faults: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (path, pack) in &sent {
+        let same_id = |(_, other): &&PlacedPack| other.id == pack.id;
+        if kept.contains(path) || there.iter().filter(same_id).any(|(at, _)| at == path) {
+            continue;
+        }
+        // A copy that is kept is no second pack, on either side.
+        let other = there
+            .iter()
+            .chain(&sent)
+            .filter(same_id)
+            .find(|(at, _)| at != path && !kept.contains(at));
+        if let Some((other, _)) = other {
+            faults.entry(path.clone()).or_default().push(format!(
+                "Has the id {}, which `{other}` has too, and the game does not load two packs of one id. Edit that file, or give this pack an id of its own. An old version is kept only of a text that the base branch ships or shipped.",
+                pack.id
+            ));
+        }
+    }
     for (path, pack) in submitted.values() {
-        if base
-            .get(&pack.id)
-            .is_some_and(|newest| *newest > pack.version)
-        {
+        let before = base.get(pack.id.as_str()).map(|(_, held)| held.version);
+        if before.is_some_and(|newest| newest > pack.version) {
             continue;
         }
         let wrong: Vec<String> = pack
             .pins
             .iter()
             .filter_map(|(pin, wanted)| {
-                let (held, place) = match submitted.get(pin) {
+                let (held, place) = match submitted.get(pin.as_str()) {
                     Some((_, pack)) => (Some(&pack.version), "this pull request"),
-                    None => (base.get(pin), "the base branch"),
+                    None => (
+                        base.get(pin.as_str()).map(|(_, pack)| &pack.version),
+                        "the base branch",
+                    ),
                 };
                 match held {
                     Some(held) if held == wanted => None,
@@ -1723,16 +1812,38 @@ async fn pins_in_no_file(
             })
             .collect();
         if !wrong.is_empty() {
-            faults.insert(
-                (*path).to_owned(),
-                format!(
-                    "Pins {}. Pin the version that is there, or add the pinned pack to this pull request.",
-                    wrong.join("; ")
-                ),
-            );
+            faults.entry(path.clone()).or_default().push(format!(
+                "Pins {}. Pin the version that is there, or add the pinned pack to this pull request.",
+                wrong.join("; ")
+            ));
+        }
+        // A pin that was wrong before is not this set's doing.
+        if before.is_none_or(|version| version == pack.version) {
+            continue;
+        }
+        let left: Vec<String> = base
+            .values()
+            .filter(|(_, other)| {
+                submitted
+                    .get(other.id.as_str())
+                    .is_none_or(|(_, sent)| sent.version < other.version)
+            })
+            .flat_map(|(at, other)| other.pins.iter().map(move |pin| (at, pin)))
+            .filter(|(_, (pin, wanted))| *pin == pack.id && *wanted != pack.version)
+            .map(|(at, (pin, wanted))| format!("`{at}` pins {pin}@{wanted}"))
+            .collect();
+        if !left.is_empty() {
+            faults.entry(path.clone()).or_default().push(format!(
+                "Has version {}, and on the base branch {}. Add each of them to this pull request with the new pin.",
+                pack.version,
+                left.join("; ")
+            ));
         }
     }
-    Ok(faults)
+    Ok(faults
+        .into_iter()
+        .map(|(path, reasons)| (path, reasons.join(" ")))
+        .collect())
 }
 
 /// Compare the files of `bundle` with the base branch, without a worktree and without a commit.
@@ -1767,14 +1878,19 @@ async fn preflight(
         has_errors |= invalid;
         reports.push(rep);
     }
+    // The author hears of the change on the base branch first. What else is wrong may come from it.
+    let mut after_drift = BTreeSet::new();
     for (idx, (file, base)) in files.iter().zip(&base_texts).enumerate() {
         let drifted = |at: usize| {
             reports
                 .get(at)
                 .is_some_and(|rep| rep.status == "upstream_drift")
         };
-        let refused = reports.get(idx).is_none_or(|rep| rep.status == "invalid");
-        if refused || drifted(idx) || kept_from(file, files).is_some_and(drifted) {
+        if drifted(idx) || kept_from(file, files).is_some_and(drifted) {
+            after_drift.insert(idx);
+            continue;
+        }
+        if reports.get(idx).is_none_or(|rep| rep.status == "invalid") {
             continue;
         }
         if let Some(rep) = reports.get_mut(idx)
@@ -1790,18 +1906,28 @@ async fn preflight(
         .iter()
         .zip(files)
         .map(|(report, file)| (report.path.as_str(), file.content.as_str()));
-    let mut faults = pins_in_no_file(repo_dir, &base_sha, submitted).await?;
-    if let Some(held) = read_git_blob_at(repo_dir, &base_sha, SHIPPED_PATH).await? {
+    let held = read_git_blob_at(repo_dir, &base_sha, SHIPPED_PATH).await?;
+    let held = held.as_deref().map(Shipped::parse).transpose()?;
+    let mut faults = faults_of_packs(repo_dir, &base_sha, held.as_ref(), submitted).await?;
+    let mut there = content_paths_at(repo_dir, &base_sha).await?;
+    there.extend(reports.iter().map(|report| report.path.clone()));
+    for report in &reports {
+        if let Some(fault) = other_case(&report.path, &there) {
+            faults.insert(report.path.clone(), fault);
+        }
+    }
+    if let Some(held) = held {
         let paths: Vec<String> = reports.iter().map(|report| report.path.clone()).collect();
         let (texts, _) = texts_to_write(files, &paths, &base_texts);
         let written: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
-        for (path, reason) in pin_files(&held, &written, &base_texts)?.refused {
+        for (path, reason) in pin_files(held, &written, &base_texts)?.refused {
             faults.entry(path).or_insert(reason);
         }
     }
-    for report in &mut reports {
+    for (idx, report) in reports.iter_mut().enumerate() {
         if let Some(detail) = faults.get(&report.path)
-            && !matches!(report.status.as_str(), "invalid" | "upstream_drift")
+            && report.status != "invalid"
+            && !after_drift.contains(&idx)
         {
             has_errors = true;
             report.status = "invalid".to_owned();

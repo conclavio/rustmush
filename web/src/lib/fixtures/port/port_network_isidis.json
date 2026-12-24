@@ -11,7 +11,7 @@
       "can_sell": true,
       "good": "propellant",
       "good_label": "reaction mass",
-      "listing_id": 87,
+      "listing_id": 88,
       "port": "stickney_port",
       "port_name": "Stickney Yards",
       "remaining": 200,
@@ -41,8 +41,8 @@
       "terms_text": "Cargo sold at Isidis pays no import duty."
     },
     "operation": {
-      "closes_ic": 5092683,
-      "declared_ic": 254283,
+      "closes_ic": 5092701,
+      "declared_ic": 254301,
       "declarer": {
         "id": 25,
         "kind": "organization",
@@ -61,7 +61,7 @@
         }
       ],
       "id": 11,
-      "opens_ic": 2673483,
+      "opens_ic": 2673501,
       "outcome": null,
       "phase": "notice"
     },
@@ -191,8 +191,8 @@
       "truncated": false
     }
   },
-  "now_ic": 254314,
-  "now_utc": 254314,
+  "now_ic": 254332,
+  "now_utc": 254332,
   "params": {
     "sections": [
       "isidis_operation"
@@ -207,6 +207,6 @@
     "id": "port.network",
     "version": 1
   },
-  "started_utc": 372,
+  "started_utc": 390,
   "venue": "stickney"
 }

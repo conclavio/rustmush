@@ -2,8 +2,8 @@
   "aboard_docked_port_name": null,
   "enabled": true,
   "max_open_contracts": 16,
-  "now_ic": 612,
-  "now_utc": 612,
+  "now_ic": 630,
+  "now_utc": 630,
   "open_contract_count": 0,
   "params": {
     "quantity": 1,
@@ -115,7 +115,7 @@
     "id": "port.industry",
     "version": 1
   },
-  "started_utc": 612,
+  "started_utc": 630,
   "storage_grace_ic_days": 28,
   "venue": "stickney"
 }

@@ -868,6 +868,26 @@ async fn content_pr_refuses_a_pin_on_a_version_that_is_in_no_file() {
         pretty(&doc)
     };
     commit_file(&repo, "cast/old.json", &newer);
+    let pins = json!({ "lists": {}, "pins": { "cast/old.json": {
+        "version": 3,
+        "digest": serde_json::from_str::<Value>(&newer).expect("json")["manifest"]["digest"],
+    } } });
+    commit_file(&repo, "shipped.json", &pins.to_string());
+    let lane_on_main = make_signed_pack_json("lane.up", 3);
+    let lane = |path: &str| {
+        json!({
+            "path": path,
+            "content": make_signed_pack_json("lane.up", 4),
+            "baseline_content": (path == "lane/up.json").then_some(&lane_on_main),
+        })
+    };
+    let old = |version: u32, pins: &[(&str, u32)]| {
+        json!({
+            "path": "cast/old.json",
+            "content": make_signed_pack_with_pins("cast.old", version, pins),
+            "baseline_content": newer,
+        })
+    };
     for (case, files, fault) in [
         (
             "the base branch's version",
@@ -908,9 +928,33 @@ async fn content_pr_refuses_a_pin_on_a_version_that_is_in_no_file() {
         (
             "an old text that the submission keeps",
             json!([
+                old(4, &[("lane.up", 3)]),
+                { "path": "cast/old-v3.json", "content": newer },
+            ]),
+            None,
+        ),
+        // R1-09-04: neither of these three loads.
+        (
+            "an old text that never shipped",
+            json!([
                 { "path": "cast/dep.json", "content": dep(2, &[("lane.up", 3)]) },
                 { "path": "cast/dep-v1.json", "content": dep(1, &[("lane.up", 2)]) },
             ]),
+            Some("Has the id cast.dep, which `crates/tacsim/content/cast/dep-v1.json` has too"),
+        ),
+        (
+            "a new file with the id of another",
+            json!([lane("lane/up_again.json")]),
+            Some("Has the id lane.up, which `crates/tacsim/content/lane/up"),
+        ),
+        (
+            "a raised pack without the pack that pins it",
+            json!([lane("lane/up.json")]),
+            Some("on the base branch `crates/tacsim/content/cast/old.json` pins lane.up@3"),
+        ),
+        (
+            "a raised pack and the pack that pins it",
+            json!([lane("lane/up.json"), old(4, &[("lane.up", 4)])]),
             None,
         ),
         (
@@ -1429,6 +1473,38 @@ async fn content_pr_says_that_the_base_may_be_old_when_the_fetch_fails() {
     }
 }
 
+/// A path as a shell reads it, on Windows too.
+fn slashes(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// R1-09-03: two runs may fetch into one checkout at the same moment. The one that finds a branch locked asks
+/// again, and works on the new commit.
+#[tokio::test]
+async fn a_fetch_that_meets_another_run_is_tried_again() {
+    let repo = TempGitRepo::create();
+    add_origin(&repo);
+    let old = run_git(&repo.dir, &["rev-parse", "main"]);
+    commit_file(&repo, "units/newer.json", "{}\n");
+    let new = run_git(&repo.dir, &["rev-parse", "main"]);
+    run_git(&repo.dir, &["push", "origin", "main"]);
+    run_git(&repo.dir, &["update-ref", "refs/remotes/origin/main", &old]);
+    std::fs::write(repo.dir.join(".git/refs/remotes/origin/main.lock"), "").expect("a lock");
+    // The other run is done when origin is asked for the second time.
+    let script = "if [ -e asked ]; then rm -f refs/remotes/origin/main.lock; fi\n: > asked\nexec git upload-pack \"$@\"\n";
+    let origin = repo.dir.join(".git/origin.sh");
+    std::fs::write(
+        &origin,
+        format!("cd '{}'\n{script}", slashes(&repo.dir.join(".git"))),
+    )
+    .expect("the script");
+    let ask = format!("sh '{}'", slashes(&origin));
+    run_git(&repo.dir, &["config", "remote.origin.uploadpack", &ask]);
+    let reply = clean_preflight(&repo).await;
+    assert_eq!(reply["base_stale"], Value::Null);
+    assert_eq!(reply["base_sha"], json!(new[..12]));
+}
+
 /// 53a, B-436: preflight names the commit of the base branch, whatever the checkout has checked out.
 #[tokio::test]
 async fn content_pr_preflight_names_the_commit_of_the_base_branch() {
@@ -1576,7 +1652,7 @@ fn an_offline_bundle_keeps_to_the_content_folders() {
     let unsigned = json!({ "manifest": { "id": "tacsim.pack.x", "version": 1 }, "entries": {} });
     for (path, content, reason) in [
         ("../Cargo.toml", "{}".to_owned(), "must end with one of"),
-        ("../evil.json", "{}".to_owned(), "path traversal"),
+        ("../evil.json", "{}".to_owned(), "not a plain path"),
         ("crates/tacsim/src/x.json", "{}".to_owned(), "allowlist"),
         ("link/x.json", "{}".to_owned(), "through the symlink"),
         ("units/x.json", "{ no".to_owned(), "not valid JSON"),
@@ -1599,6 +1675,52 @@ fn an_offline_bundle_keeps_to_the_content_folders() {
         applied.written,
         ["crates/tacsim/content/units/design_x.json"]
     );
+}
+
+/// R1-09-01: the path is the key of the pin, so a second spelling of a name would write a pinned pack, or
+/// the file of the pins, past the rules that hold for it.
+#[tokio::test]
+async fn a_path_is_taken_in_one_plain_spelling_only() {
+    let repo = TempGitRepo::create();
+    commit_file(
+        &repo,
+        "cast/crew.json",
+        &make_signed_pack_json("cast.crew", 1),
+    );
+    let other = make_signed_pack_json("cast.crew_two", 1);
+    let one = |path: &str| json!([{ "path": path, "content": other }]);
+    let two =
+        |a: &str, b: &str| json!([{ "path": a, "content": "{}" }, { "path": b, "content": "{}" }]);
+    for (files, reason) in [
+        (one("cast//crew.json"), "not a plain path"),
+        (one("cast/./crew.json"), "not a plain path"),
+        (one("./cast/crew.json"), "not a plain path"),
+        (one("cast./crew.json"), "not a plain path"),
+        (one("CAST~1/crew.json"), "not a plain path"),
+        (one(".//shipped.json"), "not a plain path"),
+        (one("Shipped.json"), "is written when a set is applied"),
+        (
+            one("cast/Crew.json"),
+            "`Crew.json` where `crew.json` is there",
+        ),
+        (one("Cast/new.json"), "`Cast` where `cast` is there"),
+        (two("quests/a.json", "quests/A.json"), "is there"),
+        (two("quests/a.json", "Quests/b.json"), "is there"),
+    ] {
+        let fields = json!({ "title": "paths", "files": files });
+        let (_, preflight) = step(&repo, Step::Preflight, &fields).await;
+        let row = &preflight["files"][0];
+        assert_eq!(row["status"], json!("invalid"), "{files}: {preflight}");
+        let detail = row["detail"].as_str().expect("detail");
+        assert!(detail.contains(reason), "{files}: {detail}");
+        let (ok, reply) = step(&repo, Step::DryRun, &fields).await;
+        assert!(!ok, "{files}: {reply}");
+        let error = reply["error"].as_str().expect("error");
+        assert!(error.contains(reason), "{files}: {error}");
+        let error = apply_bundle(&repo, &files).expect_err("refused");
+        assert!(error.contains(reason), "{files}: {error}");
+        assert_eq!(run_git(&repo.dir, &["status", "--porcelain"]), "");
+    }
 }
 
 /// The commands that a client copies go on only after the program succeeds.

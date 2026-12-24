@@ -28,11 +28,17 @@ fn half(at: usize) -> String {
     halves.nth(at).unwrap()["id"].as_str().unwrap().to_owned()
 }
 
+/// The clock of the server when the sample was taken.
+fn sample_now() -> i64 {
+    static NOW: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *NOW.get_or_init(|| sample("port_network.json")["now_utc"].as_i64().unwrap())
+}
+
 fn open(server: &mut RecordedServer) {
     let now = frame(server, NETWORK)["now_utc"].as_i64();
-    assert_eq!(now, Some(292_517));
+    assert_eq!(now, Some(sample_now()));
     desk(server, b"5");
-    server.app.set_clock(|| 292_517);
+    server.app.set_clock(sample_now);
 }
 
 fn list(server: &RecordedServer) -> String {
@@ -169,7 +175,7 @@ fn the_program_says_how_far_it_is_and_each_act_what_it_does() {
     let fleet = &mut frame(&mut server, NETWORK)["relay_fleet"];
     fleet["can_consent"] = json!(true);
     fleet["can_remove"] = json!(true);
-    fleet["payments"]["next_ic"] = json!(292_517 + 30 * 86_400);
+    fleet["payments"]["next_ic"] = json!(sample_now() + 30 * 86_400);
     open(&mut server);
     go_to(&mut server, "A Half Afloat: the relief cruiser Long Vigil");
     shows(
@@ -227,7 +233,7 @@ fn the_program_says_how_far_it_is_and_each_act_what_it_does() {
     fleet["is_relaying"] = Value::Null;
     fleet["consent_given"] = json!(true);
     fleet["repair_text"] = json!("Fleet front missing");
-    fleet["payments"]["next_ic"] = json!(292_517);
+    fleet["payments"]["next_ic"] = json!(sample_now());
     server.press(b"r");
     server.pass(ANSWERED);
     shows(&mut server, &["Fit this pair to the Long Vigil again"]);
