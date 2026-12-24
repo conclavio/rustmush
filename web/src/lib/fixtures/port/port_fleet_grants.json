@@ -1,0 +1,250 @@
+{
+  "aboard_docked_port_name": null,
+  "active_hull_id": "#411",
+  "commanded_hull_id": "#411",
+  "enabled": true,
+  "hull_refused_text": null,
+  "now_ic": 372,
+  "now_utc": 372,
+  "params": {
+    "sections": [
+      "unit_grants"
+    ]
+  },
+  "port": "ceres_port",
+  "port_name": "Ceres Freeport",
+  "revisions": {
+    "port.fleet/unit_grants": 0
+  },
+  "schema": {
+    "id": "port.fleet",
+    "version": 1
+  },
+  "started_utc": 372,
+  "unit_grants": {
+    "can_lend": {
+      "rows": [
+        {
+          "capabilities": [
+            "unit.operate_crew"
+          ],
+          "parent_id": 1,
+          "unit_id": "#564",
+          "unit_name": "OWP-TV-01"
+        },
+        {
+          "capabilities": [
+            "unit.command_assigned_ai"
+          ],
+          "parent_id": 3,
+          "unit_id": "#564",
+          "unit_name": "OWP-TV-01"
+        }
+      ],
+      "total": 2,
+      "truncated": false
+    },
+    "record_unreadable": false,
+    "rows": [
+      {
+        "can_revoke": true,
+        "capability": "unit.operate_crew",
+        "every_unit_of": null,
+        "except_units": null,
+        "given_by": {
+          "id": "#835",
+          "kind": "object",
+          "name": "Captain"
+        },
+        "given_to": {
+          "id": "#833",
+          "kind": "object",
+          "name": "Mate"
+        },
+        "grant_id": 7,
+        "is_delegable": false,
+        "is_expired": false,
+        "is_return_only": false,
+        "revoke_blocked_text": null,
+        "units": [
+          {
+            "unit_id": "#564",
+            "unit_name": "OWP-TV-01"
+          }
+        ],
+        "until_utc": 472
+      },
+      {
+        "can_revoke": true,
+        "capability": "unit.command_assigned_ai",
+        "every_unit_of": null,
+        "except_units": null,
+        "given_by": {
+          "id": "#835",
+          "kind": "object",
+          "name": "Captain"
+        },
+        "given_to": {
+          "id": "#834",
+          "kind": "object",
+          "name": "Ilya"
+        },
+        "grant_id": 6,
+        "is_delegable": false,
+        "is_expired": false,
+        "is_return_only": false,
+        "revoke_blocked_text": null,
+        "units": [
+          {
+            "unit_id": "#564",
+            "unit_name": "OWP-TV-01"
+          }
+        ],
+        "until_utc": 2592372
+      },
+      {
+        "can_revoke": true,
+        "capability": "unit.operate_crew",
+        "every_unit_of": null,
+        "except_units": null,
+        "given_by": {
+          "id": "#835",
+          "kind": "object",
+          "name": "Captain"
+        },
+        "given_to": {
+          "id": "#834",
+          "kind": "object",
+          "name": "Ilya"
+        },
+        "grant_id": 5,
+        "is_delegable": false,
+        "is_expired": false,
+        "is_return_only": false,
+        "revoke_blocked_text": null,
+        "units": [
+          {
+            "unit_id": "#564",
+            "unit_name": "OWP-TV-01"
+          }
+        ],
+        "until_utc": 2592372
+      },
+      {
+        "can_revoke": false,
+        "capability": "unit.recover_load",
+        "every_unit_of": null,
+        "except_units": null,
+        "given_by": {
+          "id": "#326",
+          "kind": "object",
+          "name": "Rosalind Qureshi-Mbeki"
+        },
+        "given_to": {
+          "id": "#835",
+          "kind": "object",
+          "name": "Captain"
+        },
+        "grant_id": 4,
+        "is_delegable": false,
+        "is_expired": false,
+        "is_return_only": false,
+        "revoke_blocked_text": "Unit-grant request refused or unavailable.",
+        "units": [
+          {
+            "unit_id": "#564",
+            "unit_name": "OWP-TV-01"
+          }
+        ],
+        "until_utc": 2592372
+      },
+      {
+        "can_revoke": false,
+        "capability": "unit.command_assigned_ai",
+        "every_unit_of": null,
+        "except_units": null,
+        "given_by": {
+          "id": "#326",
+          "kind": "object",
+          "name": "Rosalind Qureshi-Mbeki"
+        },
+        "given_to": {
+          "id": "#835",
+          "kind": "object",
+          "name": "Captain"
+        },
+        "grant_id": 3,
+        "is_delegable": true,
+        "is_expired": false,
+        "is_return_only": false,
+        "revoke_blocked_text": "Unit-grant request refused or unavailable.",
+        "units": [
+          {
+            "unit_id": "#564",
+            "unit_name": "OWP-TV-01"
+          }
+        ],
+        "until_utc": 2592372
+      },
+      {
+        "can_revoke": false,
+        "capability": "unit.deploy",
+        "every_unit_of": null,
+        "except_units": null,
+        "given_by": {
+          "id": "#326",
+          "kind": "object",
+          "name": "Rosalind Qureshi-Mbeki"
+        },
+        "given_to": {
+          "id": "#835",
+          "kind": "object",
+          "name": "Captain"
+        },
+        "grant_id": 2,
+        "is_delegable": false,
+        "is_expired": false,
+        "is_return_only": false,
+        "revoke_blocked_text": "Unit-grant request refused or unavailable.",
+        "units": [
+          {
+            "unit_id": "#564",
+            "unit_name": "OWP-TV-01"
+          }
+        ],
+        "until_utc": 2592372
+      },
+      {
+        "can_revoke": false,
+        "capability": "unit.operate_crew",
+        "every_unit_of": null,
+        "except_units": null,
+        "given_by": {
+          "id": "#326",
+          "kind": "object",
+          "name": "Rosalind Qureshi-Mbeki"
+        },
+        "given_to": {
+          "id": "#835",
+          "kind": "object",
+          "name": "Captain"
+        },
+        "grant_id": 1,
+        "is_delegable": true,
+        "is_expired": false,
+        "is_return_only": false,
+        "revoke_blocked_text": "Unit-grant request refused or unavailable.",
+        "units": [
+          {
+            "unit_id": "#564",
+            "unit_name": "OWP-TV-01"
+          }
+        ],
+        "until_utc": 2592372
+      }
+    ],
+    "total": 7,
+    "truncated": false
+  },
+  "venue": "ceres"
+}

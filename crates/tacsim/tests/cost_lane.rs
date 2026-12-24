@@ -8013,8 +8013,9 @@ fn block_distance(a: char, b: char) -> i64 {
 
 /// How much finished business the old world has, of each kind.
 const FINISHED: u64 = 5_000;
-/// The most records that one more craft of the reader's may cost a pull of the fleet feed.
-const MAX_READS_A_CRAFT: u64 = 10;
+/// The most records that one more craft of the reader's may cost a pull of the fleet feed: for her row,
+/// and for whether she can be lent.
+const MAX_READS_A_CRAFT: u64 = 15;
 
 /// **The records that a pull of each feed reads for `who`**, every section asked for, and what is
 /// over too when `finished`.
@@ -8035,7 +8036,13 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
         ),
         (
             tacsim::port_fleet_feed::PORT_FLEET_FEED,
-            &["hulls", "passengers", "captives", "crew_status"],
+            &[
+                "hulls",
+                "passengers",
+                "captives",
+                "crew_status",
+                "unit_grants",
+            ],
             &["include_completed_orders", "include_completed_passengers"],
         ),
         (

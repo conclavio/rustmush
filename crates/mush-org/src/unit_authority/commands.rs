@@ -31,8 +31,11 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     }, Arc::new(command))?;
     Ok(())
 }
+/// The one line with which `@unitgrant` refuses, whatever the reason.
+pub const REQUEST_REFUSED: &str = "Unit-grant request refused or unavailable.";
+
 fn fail() -> CmdError {
-    CmdError::msg("Unit-grant request refused or unavailable.")
+    CmdError::msg(REQUEST_REFUSED)
 }
 fn number(text: &str) -> Result<u64, CmdError> {
     let text = text.strip_prefix('#').unwrap_or(text);
