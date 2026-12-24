@@ -1656,6 +1656,9 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - **The departure view opens when she leaves her berth.** It opened at the clearance, and a clearance that is held stayed
   in it. The arrival card comes when she lies at a port again, and not whenever her voyage ends: a ship that stopped
   had one. It stays away on a pad. The terminal has a line for the arrival and no view.
+- **A ship that stops keeps the outside view, and her drive goes out.** The web and Unity show the burn of a passage while she
+  is on one, and else by her throttle. A departure is played to its end. On the web only a change of the voyage, or a new
+  look at the room, turns the view: an answer about her hold does not.
 - **An answer that was asked for ashore is of the ship that the player commands.** So the clients compare its `hull_id` with
   the one of the room. Until the right one comes, the room says whether she lies at a berth, and nothing else.
 - **Her time and her progress count on from the answer,** because hints are rare now. `port.trade` has no clock in its
