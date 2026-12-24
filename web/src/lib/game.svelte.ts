@@ -84,7 +84,6 @@ import {
   isSpaceDockingActive,
   isSpaceHullDisabled,
   nextSpaceEmconPosture,
-  normalizeSpaceHullToken,
   spaceSeatHasChannel,
   summarizeBeamReadiness,
   summarizeSpinalInventory,
@@ -415,7 +414,6 @@ export class GameApp {
     sendCommand: (line) => this.submit(line),
     sendSilentQuery: (line) => this.submitUiQuery(line),
     selfCharacterId: () => this.session.character?.id ?? null,
-    selfCharacterName: () => this.session.character?.name ?? null,
     notice: (text) => this.#localNotice(text),
   });
   /** The sections of the port feeds that the open windows show (doc 53 unit CL.20a). */
@@ -3283,14 +3281,14 @@ export class GameApp {
       const holo = extractOrbitalHolotankSummary(this.picture.spaceHolotankData);
       for (const ct of holo.contacts.slice(0, 10)) {
         if (ct.isRock) {
-          if (dryDv) continue;
+          if (dryDv || !canMoveSeat) continue;
           combatItems.push({
             command: `+helm/approach ${ct.id}`,
             label: `Approach ${ct.label}`,
             detail: ct.rangeKm !== null ? `${ct.rangeKm} km · asteroid` : "asteroid",
             keywords: `space rock mining approach ${ct.id} ${ct.label}`,
           });
-        } else {
+        } else if (canSensorsSeat) {
           const tag = ct.isDerelict
             ? "derelict"
             : ct.isHostile
@@ -3414,11 +3412,7 @@ export class GameApp {
             keywords: `space helm dock capture ${lockLabel}`,
           });
         }
-        const towClamped =
-          Boolean(this.tacsim.spaceClampedDerelict) &&
-          normalizeSpaceHullToken(this.tacsim.spaceClampedDerelict) ===
-            normalizeSpaceHullToken(lockId);
-        if (canMoveSeat && !lockedKnownNotDerelict && !this.tacsim.spaceTowTarget && towClamped) {
+        if (canMoveSeat && !this.tacsim.spaceTowTarget && this.tacsim.spaceClampedDerelict === lockId) {
           const towCmd = buildSalvageTowCommand(lockId, false);
           combatItems.push({
             command: towCmd,
@@ -3428,7 +3422,7 @@ export class GameApp {
           });
         }
       }
-      if (this.tacsim.spaceTowTarget) {
+      if (canMoveSeat && this.tacsim.spaceTowTarget) {
         const relCmd = buildSalvageTowCommand(null, true);
         combatItems.push({
           command: relCmd,
@@ -3438,7 +3432,7 @@ export class GameApp {
         });
       }
       const proCmd = buildProgradeSlewCommand(sf, false);
-      if (proCmd) {
+      if (canMoveSeat && proCmd) {
         combatItems.push({
           command: proCmd,
           label: "Align Prograde (O)",
@@ -3447,7 +3441,7 @@ export class GameApp {
         });
       }
       const retroCmd = buildProgradeSlewCommand(sf, true);
-      if (retroCmd) {
+      if (canMoveSeat && retroCmd) {
         combatItems.push({
           command: retroCmd,
           label: "Flip Retrograde (B)",
@@ -3455,21 +3449,25 @@ export class GameApp {
           keywords: "space helm retrograde flip brake attitude slew",
         });
       }
-      combatItems.push({
-        command: "+helm/decouple",
-        label: "Decouple Inertial Flight (U)",
-        detail: "+helm/decouple",
-        keywords: "space helm decouple newtonian drift",
-      });
-      combatItems.push({
-        command: "+tac/scan",
-        label: "Tactical Sensor Scan",
-        detail: "+tac/scan",
-        keywords: "space scan radar contacts",
-      });
+      if (canMoveSeat) {
+        combatItems.push({
+          command: "+helm/decouple",
+          label: "Decouple Inertial Flight (U)",
+          detail: "+helm/decouple",
+          keywords: "space helm decouple newtonian drift",
+        });
+      }
+      if (canSensorsSeat) {
+        combatItems.push({
+          command: "+tac/scan",
+          label: "Tactical Sensor Scan",
+          detail: "+tac/scan",
+          keywords: "space scan radar contacts",
+        });
+      }
       const hasLaserMount =
         sf.mounts.length === 0 || sf.mounts.some((m) => m.family === "laser");
-      if (hasLaserMount) {
+      if (canFireSeat && hasLaserMount) {
         combatItems.push({
           command: "+tac/pdc offense",
           label: "Laser Offense Mode",
@@ -3497,14 +3495,16 @@ export class GameApp {
           keywords: "space pdc point defense intercept",
         });
       }
-      const nextEmcon = nextSpaceEmconPosture(sf.emcon);
-      combatItems.push({
-        command: `+helm/emcon ${nextEmcon}`,
-        label: `Cycle Emcon (${nextEmcon})`,
-        detail: `+helm/emcon ${nextEmcon}`,
-        keywords: `space emcon stealth radar ${nextEmcon}`,
-      });
-      if (sf.thrustPermille !== null && sf.thrustPermille > 0) {
+      if (canSensorsSeat) {
+        const nextEmcon = nextSpaceEmconPosture(sf.emcon);
+        combatItems.push({
+          command: `+helm/emcon ${nextEmcon}`,
+          label: `Cycle Emcon (${nextEmcon})`,
+          detail: `+helm/emcon ${nextEmcon}`,
+          keywords: `space emcon stealth radar ${nextEmcon}`,
+        });
+      }
+      if (canMoveSeat && sf.thrustPermille !== null && sf.thrustPermille > 0) {
         combatItems.push({
           command: "+helm/thrust 0",
           label: "Cut Torch Thrust (0%)",
@@ -3530,7 +3530,7 @@ export class GameApp {
         });
       }
       }
-      if (curBridgeSeat.length > 0) {
+      if (this.tacsim.spaceSeatAssigned) {
         combatItems.push({
           command: "+helm/station off",
           label: "Vacate Bridge Station",

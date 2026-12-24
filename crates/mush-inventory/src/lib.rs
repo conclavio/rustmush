@@ -76,6 +76,7 @@ pub mod provider;
 pub mod record;
 pub mod salvage;
 pub mod store;
+pub mod vault_use;
 
 pub use facts::InventoryFactProvider;
 pub use guard::ReservationGuardValidator;
@@ -112,3 +113,4 @@ pub use salvage::{
     sites,
 };
 pub use store::{InventoryStore, Quarantine};
+pub use vault_use::{GoodsInVault, VAULT_GOODS_UNREAD, VAULT_HOLDS_GOODS};

@@ -2165,7 +2165,7 @@ impl PixelView {
                     self.orders.push("+helm/decouple".to_string());
                 }
                 Key::Char('o' | 'O' | 'b' | 'B')
-                    if !wrecked && !docking && self.space_snap.free_flight == Some(false) =>
+                    if !wrecked && !docking && self.space_snap.bridge.takes_no_guidance() =>
                 {
                     self.notices.push(
                         "Guidance modes work only in free flight. On a passage to a port, press u to decouple first."
@@ -5327,15 +5327,16 @@ mod tests {
         v.probe_sent(t0);
         v.graphics_reply(true);
         assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
-        for (free, sent) in [
+        for (mode, sent) in [
             (
-                true,
+                "free_flight",
                 vec!["+helm/guidance prograde", "+helm/guidance retrograde"],
             ),
-            (false, vec![]),
+            ("passage", vec![]),
+            ("bubble", vec![]),
         ] {
             let feed = serde_json::json!({
-                "hull_pct": 100, "delta_v_mps": 500.0, "free_flight": free, "contacts": []
+                "hull_pct": 100, "delta_v_mps": 500.0, "mode": mode, "contacts": []
             });
             v.observe_space(Some(&feed), None);
             let _ = v.key(Key::Char('o'), t0);

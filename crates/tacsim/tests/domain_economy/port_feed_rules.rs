@@ -516,7 +516,7 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 23] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 26] = [
     ("port.industry/facilities/works/may_order", WORKS, PRECHECKS),
     ("port.industry/facilities/yard/may_order", WORKS, PRECHECKS),
     (
@@ -553,6 +553,21 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 23] = [
         "port.network/envelopes/can_acknowledge",
         "tacsim/src/port_network_feed/envelopes.rs",
         "what_a_reader_can_acknowledge_is_what_the_command_takes",
+    ),
+    (
+        "port.network/law_receipts/can_report",
+        "tacsim/tests/domain_economy/port_feed_gates_law.rs",
+        "port_feed_gates_match_the_commands",
+    ),
+    (
+        "port.operations/notes/can_edit",
+        "mush-jobs/tests/jobs.rs",
+        "own_notes_are_those_of_the_character_and_say_what_the_note_command_would",
+    ),
+    (
+        "port.operations/notes/can_delete",
+        "mush-jobs/tests/jobs.rs",
+        "own_notes_are_those_of_the_character_and_say_what_the_note_command_would",
     ),
     (
         "port.network/my_memberships/can_read_intel",

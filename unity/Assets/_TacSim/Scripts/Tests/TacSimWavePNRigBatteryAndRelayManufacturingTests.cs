@@ -79,7 +79,6 @@ namespace TacSim.Tests
             Assert.AreEqual(2, rel.CraftableBlanksNow);
             Assert.AreEqual(1, rel.CraftablePairsNow);
             Assert.AreEqual("ready_to_craft", rel.Status);
-            Assert.AreEqual("@facility/list", rel.ListFacilitiesCommand);
             Assert.AreEqual("+market/depth tacsim:relay_blank", rel.RelayBlankDepthCommand);
         }
 
@@ -110,8 +109,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("rig_endurance_mine", string.Empty));
                 Assert.AreEqual("+tv/1 mine strategic 4", emitted[emitted.Count - 1]);
 
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_mfg_facilities", string.Empty));
-                Assert.AreEqual("@facility/list", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_mfg_depth", string.Empty));
                 Assert.AreEqual("+market/depth tacsim:relay_blank", emitted[emitted.Count - 1]);

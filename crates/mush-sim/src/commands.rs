@@ -849,6 +849,7 @@ fn spatial_place(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // Bump control generation FIRST, then republish crew links (P2-MOD-63).
     commit_control_bumps_and_refresh(ctx, obj, &bumps);
     invalidate_stale_foci_after_move(ctx, obj);
+    journey::helm_changed(ctx, obj);
     info(ctx, format!("Placed {} {desc}.", display_name(ctx.w, obj)));
     Ok(())
 }
@@ -879,6 +880,7 @@ fn spatial_unplace(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // Bump control generation FIRST, then retract crew links (P2-MOD-63).
     commit_control_bumps_and_refresh(ctx, obj, &bumps);
     invalidate_stale_foci_after_move(ctx, obj);
+    journey::helm_changed(ctx, obj);
     info(ctx, format!("Unplaced {}.", display_name(ctx.w, obj)));
     Ok(())
 }
@@ -1495,6 +1497,7 @@ pub fn assign_station(
         persist_control_gen(ctx.out, host, control_generation);
     }
     refresh_actor_links(ctx.w, actor);
+    journey::helm_changed(ctx, host);
     info(
         ctx,
         format!(
@@ -1541,6 +1544,7 @@ fn spatial_unassign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         asg.actor
     };
     refresh_actor_links(ctx.w, former);
+    journey::helm_changed(ctx, host);
     info(
         ctx,
         format!(
@@ -3373,6 +3377,7 @@ fn journey_divert(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Err(sim_err(error));
     }
     journey::refresh_carrier_links(ctx, carrier);
+    journey::helm_changed(ctx, carrier);
     info(
         ctx,
         format!(

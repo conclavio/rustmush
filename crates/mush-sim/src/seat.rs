@@ -730,6 +730,7 @@ fn seat_billet(
         record
     };
     crate::data::persist_assignments(ctx.out, &record);
+    crate::journey::helm_changed(ctx, unit);
 }
 
 /// Stage the seat's `control_handoff_request` **as the seated NPC**.

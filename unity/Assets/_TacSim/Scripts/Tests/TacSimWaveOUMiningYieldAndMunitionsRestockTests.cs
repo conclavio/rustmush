@@ -85,11 +85,10 @@ namespace TacSim.Tests
             }
 
             var trade = BuildTradeFixture();
-            var extDesk = TacSimEconomyParsers.ParseExtractionDeskLines(IndustryEchoLines);
             var claims = TacSimClaimsParsers.ParseClaimsAndRegistryLines(trade.MiningClaimLines);
             var bay = TacSimEconomyParsers.ParseBayLines(IndustryEchoLines);
 
-            var mining = TacSimEconomyParsers.BuildMiningYieldAdvisor(trade, extDesk, claims);
+            var mining = TacSimEconomyParsers.BuildMiningYieldAdvisor(trade, claims);
             Assert.AreEqual(4, mining.Ores.Count);
             Assert.AreEqual("strategic_ore", mining.BestOreGood);
             Assert.AreEqual(6000000L, mining.BestFullHoldRevenueMinor);
@@ -97,10 +96,6 @@ namespace TacSim.Tests
             Assert.IsNotNull(metalOre);
             Assert.AreEqual(880000L, metalOre.FullHoldRefinedValueMinor);
             Assert.AreEqual(20, metalOre.StowedTonnes);
-            Assert.AreEqual(1, metalOre.MatchingDepositCount);
-            Assert.AreEqual("rich", metalOre.TopDepositGradeBand);
-            Assert.AreEqual("@survey deposit#0123456789abcdef", metalOre.SurveyCommand);
-            Assert.AreEqual("@extract/cycle deposit#0123456789abcdef", metalOre.CycleCommand);
             Assert.AreEqual("+works/quote metals 2", metalOre.WorksQuoteCommand);
             Assert.AreEqual(2, mining.ClaimsUrgency.TotalClaims);
             Assert.AreEqual(1, mining.ClaimsUrgency.RenewalReadyCount);
@@ -130,7 +125,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EconomyPanels_DispatchesMiningDepositClaimAndMunitionsRestockActions()
+        public void EconomyPanels_DispatchesMiningClaimAndMunitionsRestockActions()
         {
             var root = new GameObject("WaveOURoot");
             try
@@ -155,12 +150,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_claim_renew", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_claim_renew", string.Empty));
                 Assert.IsTrue(emitted[emitted.Count - 1].Contains("kerwan"));
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_ore_survey", "metal_ore"));
-                Assert.AreEqual("@survey deposit#0123456789abcdef", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_ore_cycle", "metal_ore"));
-                Assert.AreEqual("@extract/cycle deposit#0123456789abcdef", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_ore_smelt", "metal_ore"));
                 Assert.AreEqual("+works/quote metals 2", emitted[emitted.Count - 1]);
