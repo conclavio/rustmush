@@ -11283,7 +11283,12 @@ namespace TacSim.UI
             }
 
             for (int i = _modalButtonsRoot.childCount - 1; i >= 0; i--)
-                DestroySafe(_modalButtonsRoot.GetChild(i).gameObject);
+            {
+                // The game destroys at the end of the frame. Nobody may find the old button before that.
+                var old = _modalButtonsRoot.GetChild(i);
+                old.SetParent(null, false);
+                DestroysModalButton(old.gameObject);
+            }
 
             if (!string.IsNullOrWhiteSpace(npcName) && QuestJournal != null && QuestJournal.LatestPanel != null)
             {
@@ -11535,12 +11540,15 @@ namespace TacSim.UI
 
         internal bool IsDetailModalOpenFor(string commandPrefix) => IsDetailModalOpen && _modalCommandPrefix == commandPrefix;
 
+        /// <summary>A test replaces it, to keep the old buttons until later as the running game does.</summary>
+        internal Action<UnityEngine.Object> DestroysModalButton = DestroySafe;
+
         internal Button DetailModalButton(string label)
         {
             for (int i = 0; i < _modalButtonsRoot.childCount; i++)
             {
                 var button = _modalButtonsRoot.GetChild(i).GetComponent<Button>();
-                if (button != null && button.GetComponentInChildren<Text>().text == label) return button;
+                if (button != null && button.GetComponentInChildren<Text>(true).text == label) return button;
             }
             return null;
         }

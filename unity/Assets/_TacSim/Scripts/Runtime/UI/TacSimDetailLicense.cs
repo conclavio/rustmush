@@ -35,6 +35,8 @@ namespace TacSim.UI
         /// <summary>The detail window has just been filled. It may have no such button.</summary>
         public void Open()
         {
+            // To drop the wait draws, and the window has other words by now.
+            _shown = null;
             _twice.Disarm();
             _shown = _hud.DetailModalButton(Buy);
             _above = _hud.DetailModalWords;

@@ -182,10 +182,7 @@ namespace TacSim.Tests
             var license = Section("port.operations", "license");
             OpenClient();
             Follow();
-            var bay = new GameObject("Bay").AddComponent<TacSim.World.WorldInteractable>();
-            bay.kind = TacSim.World.InteractableKind.VehicleBayRig;
-            _coord.TriggerWorldInteractableForTests(bay);
-            Object.DestroyImmediate(bay.gameObject);
+            OpenBay();
             var hud = _coord.Hud;
             StringAssert.Contains("License: not read yet", hud.DetailModalBodySnapshot);
             Follow();
@@ -210,6 +207,46 @@ namespace TacSim.Tests
             hud.ShowDetailModal("PLAQUE", "In memory of the first crew.");
             Hint("license", "port.operations");
             Assert.AreEqual("In memory of the first crew.", hud.DetailModalBodySnapshot);
+        }
+
+        private void OpenBay()
+        {
+            var bay = new GameObject("Bay").AddComponent<TacSim.World.WorldInteractable>();
+            bay.kind = TacSim.World.InteractableKind.VehicleBayRig;
+            _coord.TriggerWorldInteractableForTests(bay);
+            Object.DestroyImmediate(bay.gameObject);
+        }
+
+        [Test]
+        public void ADetailWindowThatOpensAgainFindsItsOwnButtons_WhileTheOldOnesAreStillThere()
+        {
+            OpenClient();
+            Follow();
+            var hud = _coord.Hud;
+            var old = new List<Object>();
+            hud.DestroysModalButton = old.Add;
+            // The first button is hidden, because nothing was read yet.
+            OpenBay();
+            var first = hud.DetailModalButton(TacSimDetailLicense.Buy);
+            Assert.IsFalse(first.gameObject.activeSelf);
+            OpenBay();
+            Assert.IsNotNull(hud.DetailModalButton(TacSimDetailLicense.Buy));
+            Assert.AreNotSame(first, hud.DetailModalButton(TacSimDetailLicense.Buy));
+            foreach (var button in old) Object.DestroyImmediate(button);
+            Follow();
+            _sent.Clear();
+            Assert.IsFalse(hud.DetailLicense.Press());
+            StringAssert.Contains("Press again to send: ", hud.DetailModalBodySnapshot);
+            // The press still waits when another window opens, whose words stay its own.
+            old.Clear();
+            hud.ShowDetailModal("PLAQUE", "In memory of the first crew.");
+            Assert.AreEqual("In memory of the first crew.", hud.DetailModalBodySnapshot);
+            Assert.IsFalse(hud.DetailLicense.IsOpen);
+            foreach (var button in old) Object.DestroyImmediate(button);
+            OpenBay();
+            Assert.IsFalse(hud.DetailLicense.Press(), "the first press was for the other window");
+            Assert.IsTrue(hud.DetailLicense.Press());
+            CollectionAssert.AreEqual(new[] { "+license/buy go" }, _sent);
         }
 
         [Test]
