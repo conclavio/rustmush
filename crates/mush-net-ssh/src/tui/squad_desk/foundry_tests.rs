@@ -258,7 +258,10 @@ fn another_room_asks_again_and_no_program_says_so() {
     assert!(list(&server).contains("There is no relief program."));
     server.deliver(&room("#51"));
     server.pass(ANSWERED);
-    assert_eq!(asked(&mut server), [(NETWORK, json!(ASKS))]);
+    // The strip asks for the ship there too.
+    let mut asked = asked(&mut server);
+    asked.retain(|(feed, _)| *feed == NETWORK);
+    assert_eq!(asked, [(NETWORK, json!(ASKS))]);
     assert_eq!(server.commands, [""; 0]);
 }
 

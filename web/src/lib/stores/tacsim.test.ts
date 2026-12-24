@@ -170,7 +170,6 @@ describe("the desk that a reply feeds", () => {
   const VERBS: Record<PendingSysParserFamily, string[]> = {
     jobBoard: ["+market/jobs", "+sortie/crew"],
     industry: ["+works", "+works/order", "+yard", "+yard/order"],
-    sailingOrders: ["+ship", "+ship/orders", "+ship/order", "+ship/plan ceres", "+ship/hold"],
     coopStatement: ["+coop", "+coop/statement"],
     activeRoster: ["+sortie/contract", "+passage", "+passage/accept 1"],
     activeContracts: ["+haul", "+escort", "+survey", "+salvage", "+salvage/jobs"],

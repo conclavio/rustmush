@@ -242,9 +242,9 @@ with the data. These sections have a number:
 | `port.finance/my_listings` | A listing or a bid that is the player's, or that of an organization they act for, was posted, sold from or taken down |
 | `port.finance/my_orders` | The player has asked a price, paid, or had the goods come, or a sale fell through. Also when nothing can come of an open order any more, because the listing changed or is gone |
 | `port.finance/credit` | As `port.trade/balance` |
-| `port.finance/accounts` | The same of an account in the list, and when one is opened, closed or frozen or gets another rule. Also when a payment begins or ends to wait for the player's signature |
-| `port.finance/approvals` | A payment that waits for the player's signature was asked for, signed by somebody, denied or made |
-| `port.finance/holds` | Money was set aside on an account of theirs, by them or for them, or it was taken or given back |
+| `port.finance/accounts` | The same of an account in the list, and when one is opened, closed or frozen or gets another rule. Also when a payment begins or ends to wait for the player's signature, and when staff change who signs while one waits: whoever signed before is told too |
+| `port.finance/approvals` | A payment that waits for the player's signature was asked for, signed by somebody, denied or made. Also when staff change who signs for its account: it goes from the list of one and comes into that of the other |
+| `port.finance/holds` | Money was set aside on an account of theirs, by them or for them, or it was taken or given back. Also with each change of `approvals`, because whoever is named to sign follows the account, and what is held on it, while a payment waits |
 | `port.finance/assets` | A row of theirs comes, goes or reads otherwise: a thing changed hands, was lent or taken back, somebody got a claim on it or lost it, it was reported stolen, stopped or let go again. Nobody is told of a change that their own row does not show |
 | `port.finance/vaults` | A vault of theirs, or one that they may look into, was opened, closed, frozen or thawed, or changed hands: both who had it and who has it now are told. Also when goods came into it or left it, when a thing was put in or taken out by command, and when the ship it is aboard was lost or brought in |
 | `port.finance/lots` | A lot came into a vault of theirs, or one that they may look into, or left it. Also when one was split, merged or dissolved there, or began or ceased to be held, as for a listing. And whatever is told of the vault itself, but for a mere quantity of goods |
@@ -263,7 +263,7 @@ with the data. These sections have a number:
 | `port.operations/claims` | A claim of theirs, or of an organization they are a member of, is staked, renewed, released, contested or lapsed, and when they lose one by a contest. When the Registry has taken the fee of a claim of theirs, which `can_renew` and `can_release` wait for. And with each change of a rig of theirs, because the stakes and the tonnes worked go by it |
 | `port.operations/salvage` | A row of `custody` that they have comes, goes or reads otherwise, and when what they know of a site's salvage does |
 | `port.operations/open_fields` | A field opens or settles at a site where they have a ship, a rig, a standing claim or a place in the field. Nobody else is told, though anybody may ask |
-| `port.operations/active_fields` | Their own row comes, goes or reads otherwise, and when a void is offered to them, also one that waited until they came back, or they take it |
+| `port.operations/active_fields` | Their own row comes, goes or reads otherwise, and when a void is offered to them or they take it. When they log in it is told again if an offer is still open, and so is one that waited until they came back |
 | `port.network/law_receipts` | A private sale of theirs settles, or one side's report of it lands. That the player moved, that the day for a report is over and that they lost the goods' store are not told, though `can_report` depends on them: ask when the player arrives at a port |
 | `port.network/relay_foundry` | A pair of the player's is claimed, collected, installed or removed. For an official who stands at the foundry, also when its book is written. That a half was loaded, unloaded, sold or lost is not told, nor that somebody discovered it, nor what stands in the player's room: ask after the player's own act and when they come into a room |
 | `port.jobs/work` | A job of the player's is posted, taken, loaded, handed over, paid, late, withdrawn or over, or a sounding counts for their survey. It is told to those who posted it and to those who took it. Also when the ship docks that carries the goods of a haul, to her pilot |
@@ -346,7 +346,8 @@ and staff can give them a seat or take it away. `used_hulls` is a public list.
 [`port.passage`](#a-voyage-before-it-is-filed) has no sections, so its `revisions` is always empty. The ports
 move, so a voyage is another one from minute to minute, and it goes by the hold, the tank and the money too.
 Ask again when the player changes the voyage, when the voyage of the ship or what is in her hold changes
-(`port.fleet/hulls` and `port.trade/ship`), and before they press the button.
+(`port.fleet/hulls` and `port.trade/ship`), and before they press the button. Ask again too when the player comes
+into another room: from ashore `can_depart` is always false, and no number tells that they came aboard.
 
 ### The rules for a client
 
@@ -1610,7 +1611,8 @@ placeholder rent that never falls due. It is no debt, and not in the list.
 | Key | Meaning |
 | --- | --- |
 | `parties` | Everybody who has to agree. `is_yours` marks the player and the organizations they act for. `has_accepted` is about the terms as they stand: one who agreed before they changed has not accepted. An organization that is hidden from the player has neither an `id` nor a `name` |
-| `accepted_by_you` | Whether the party of the row, which `is_personal` and `organization_id` name, has accepted |
+| `accepted_by_you` | Whether the party of the row, which `is_personal` and `organization_id` name, has accepted. It is the one for whom the player would accept next. Whoever speaks for more than one party sees the next one here when the first has accepted |
+| `accept_as` | That party as `as=` of the command takes it. Send it always, so that the money comes from the party on the screen. Without it the command acts for the same party each time, and is refused once that one has accepted |
 | `you_pay_minor` | What that party puts in when they accept |
 | `outcomes` | Each way in which the contract can end well, with what it pays that party. A contract with one such end has one row without a `name` |
 | `deadline` | When it closes. Time that the server was away is added to one in real time |
@@ -1690,9 +1692,9 @@ nothing is paid yet: the one who asked gives the command again.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
-| A row of `contracts` | `can_accept` | `accept_blocked_text` | `@contract/accept <id>`. It counts the money that this puts in. When the account needs signatures first it is true, and the command asks for them |
+| A row of `contracts` | `can_accept` | `accept_blocked_text` | `@contract/accept <id> as=<accept_as>`. It counts the money that this puts in. When the account needs signatures first it is true, and the command asks for them |
 | | `can_dispute` | `dispute_blocked_text` | `@contract/dispute <id>` |
-| | `can_agree` | `agree_blocked_text` | `@contract/agree <id>=settle` or `=refund` |
+| | `can_agree` | `agree_blocked_text` | `@contract/agree <id>=settle` or `=refund`. Whoever speaks for more than one party adds ` as=org:<name>` for the second |
 | | `can_cancel` | `cancel_blocked_text` | `@contract/cancel <id>` |
 | A row of its `conditions` | `can_attest` | `attest_blocked_text` | `@contract/attest <id>=<number>` |
 | A row of `obligations` | `can_advance` | `advance_blocked_text` | `@obligation/advance <id>`, for the creditor of a debt on a manual clock |

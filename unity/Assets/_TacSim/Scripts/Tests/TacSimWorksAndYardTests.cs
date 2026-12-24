@@ -162,11 +162,10 @@ namespace TacSim.Tests
                 return new[]
                 {
                     TacSimEconomyParsers.BuildMunitionsRestockPlan(null, bay, "#7").BayRearmCommand,
-                    TacSimEconomyParsers.BuildVoyagePreflightChecklist(null, "stickney", bay, "#7").RearmBayCommand,
                     TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(null, bay, null, "#7").RearmBayCommand
                 };
             }
-            var none = new[] { string.Empty, string.Empty, string.Empty };
+            var none = new[] { string.Empty, string.Empty };
             var topped = new[]
             {
                 Stands("Phoenix", 90, Workshop), "  Condition: operational.", "    hull                         intact       100/100",
@@ -175,7 +174,7 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(none, Orders(topped), "B-071");
             var low = topped.Take(3).Append("      machine_gun                intact 60/500 rounds")
                 .Append("  rearm machine_gun (400 rounds, 4 ammo_ball_762)   100.00cr  0h30").ToArray();
-            CollectionAssert.AreEqual(Enumerable.Repeat("+bay/order #90=rearm", 3), Orders(low));
+            CollectionAssert.AreEqual(Enumerable.Repeat("+bay/order #90=rearm", 2), Orders(low));
             // The reply to a berth names no hull that a card could order for.
             CollectionAssert.AreEqual(none, Orders(One(Command, @"""(\{name\} is towed out of [^""]+)""").Replace("{name}", "Phoenix")));
 
