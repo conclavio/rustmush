@@ -3,8 +3,8 @@
 //! Each reader gets a row for every order that makes sense in the ship's present mode, with the
 //! answer of the command's own check. The checks stand beside their commands in
 //! [`super::commands`], which ask them too, so a row and its command cannot disagree. A row judges
-//! what the reader has not typed yet. The command judges the rest. The rules for a client author are
-//! in `docs/interface/08-panel-feeds.md`.
+//! what the reader has not typed yet, and of what is around her only what her sensors hold. The
+//! command judges the rest. The rules for a client author are in `docs/interface/08-panel-feeds.md`.
 
 use std::cell::OnceCell;
 
@@ -316,12 +316,13 @@ fn bubble_orders(bridge: &Bridge<'_>, frame: &CockpitFrame, list: &mut OrderList
     if holds_derelict(frame) {
         let answer = bridge
             .may_steer()
-            .and_then(|()| cmd::validate_derelict_approach_gates(w, hull));
+            .and_then(|()| cmd::validate_derelict_approach_gates(w, hull, cmd::Judged::Held));
         list.row("+helm/approach derelict", answer);
         let answer = bridge.may_steer().and_then(|()| {
             cmd::refuse_second_docking(w, hull)?;
             let target = cmd::resolve_docking_target(w, hull, "derelict")?;
-            cmd::validate_docking_initiation_gates(w, hull, &target, w.world_ic_now().at)
+            let now = w.world_ic_now().at;
+            cmd::validate_docking_initiation_gates(w, hull, &target, now, cmd::Judged::Held)
         });
         list.row("+helm/dock derelict", answer);
     }

@@ -5591,6 +5591,36 @@ pub(crate) fn debit_hull_propellant_for_dv(
     Ok(burn_kg)
 }
 
+/// What in her bubble the check of an order at a derelict looks at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Judged {
+    /// Everything there: the check of the command itself.
+    All,
+    /// What her sensors hold: a row of `space.cockpit`. It goes out each second, so it must not
+    /// tell when a hidden ship comes or goes.
+    Held,
+}
+
+impl Judged {
+    fn ship(self, own: Option<&SpaceShipState>, ship: &SpaceShipState, at_ic: i64) -> bool {
+        self == Self::All || own.is_some_and(|own| is_bubble_ship_detected(own, ship, at_ic))
+    }
+
+    fn torpedo(
+        self,
+        own: Option<&SpaceShipState>,
+        torp: &super::InFlightTorpedo,
+        at_ic: i64,
+    ) -> bool {
+        self == Self::All || own.is_some_and(|own| is_bubble_torpedo_detected(own, torp, at_ic))
+    }
+
+    /// No sensor holds a railgun round, so a crew knows only of their own.
+    fn slug(self, own_ship_id: &str, slug: &super::InFlightSlug) -> bool {
+        self == Self::All || slug.shooter_id == own_ship_id
+    }
+}
+
 /// Gate `+helm/approach derelict` so a carrier cannot invoke derelict braking
 /// approach during active combat, while hostile ordnance is in flight, or while
 /// disabled / locked in docking / out of propellant (`M8`).
@@ -5598,7 +5628,11 @@ pub(crate) fn debit_hull_propellant_for_dv(
 /// Friendly post-kill ordnance still in flight (e.g. a Customs Corvette's final
 /// rounds after the raider goes down) does not refuse queuing the order, though
 /// `step_derelict_approach_in_bubble` holds closing until all ordnance clears.
-pub(super) fn validate_derelict_approach_gates(w: &World, hull: ObjId) -> Result<(), CmdError> {
+pub(super) fn validate_derelict_approach_gates(
+    w: &World,
+    hull: ObjId,
+    judged: Judged,
+) -> Result<(), CmdError> {
     let Some(book) = w.module_state::<SpaceBubbleBook>() else {
         return Err(CmdError::msg("No active space bubble."));
     };
@@ -5625,17 +5659,20 @@ pub(super) fn validate_derelict_approach_gates(w: &World, hull: ObjId) -> Result
             "Insufficient propellant to initiate derelict braking approach.",
         ));
     }
+    let at_ic = active.bubble.ic_timestamp_s;
+    let hostile = |shooter_id: &str, target_id: &str| {
+        target_id == own_ship_id
+            || active.bubble.ships.get(shooter_id).is_some_and(|s| {
+                active.bubble.party_relation(s.party, own_party) == Relation::Hostile
+            })
+    };
     let hostile_ordnance = active.bubble.torpedoes.iter().any(|torp| {
-        torp.target_id == own_ship_id
-            || active.bubble.ships.get(&torp.shooter_id).is_some_and(|s| {
-                active.bubble.party_relation(s.party, own_party) == Relation::Hostile
-            })
-    }) || active.bubble.railgun_slugs.iter().any(|slug| {
-        slug.target_id == own_ship_id
-            || active.bubble.ships.get(&slug.shooter_id).is_some_and(|s| {
-                active.bubble.party_relation(s.party, own_party) == Relation::Hostile
-            })
-    });
+        judged.torpedo(Some(own_ship), torp, at_ic) && hostile(&torp.shooter_id, &torp.target_id)
+    }) || active
+        .bubble
+        .railgun_slugs
+        .iter()
+        .any(|slug| judged.slug(own_ship_id, slug) && hostile(&slug.shooter_id, &slug.target_id));
     if hostile_ordnance {
         return Err(CmdError::msg(
             "Cannot initiate derelict approach while hostile ordnance is in flight in the tactical bubble.",
@@ -5721,7 +5758,7 @@ fn helm_approach(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 contact_hull.0
             )));
         }
-        validate_derelict_approach_gates(ctx.w, hull)?;
+        validate_derelict_approach_gates(ctx.w, hull, Judged::All)?;
         let burned_kg = debit_hull_propellant_for_dv(ctx, hull, 12, true)?;
         let hold_until_wall_s = ctx
             .w
@@ -6453,18 +6490,24 @@ pub(super) fn validate_docking_initiation_gates(
     hull: ObjId,
     target: &super::docking::DockingTargetKind,
     now_ic: i64,
+    judged: Judged,
 ) -> Result<(), CmdError> {
     // 1. Refuse `+helm/dock` while any hostile contact is operational or ordnance is in flight in the hull's bubble (`SF.R9`).
     if let Some(book) = w.module_state::<SpaceBubbleBook>()
         && let Some(active) = book.active_for_hull(hull)
     {
-        if !active.bubble.torpedoes.is_empty() || !active.bubble.railgun_slugs.is_empty() {
+        let own_ship_id = active.carrier_ship_id_for(hull);
+        let own_ship = active.bubble.ships.get(own_ship_id);
+        let at_ic = active.bubble.ic_timestamp_s;
+        let mut torpedoes = active.bubble.torpedoes.iter();
+        let mut slugs = active.bubble.railgun_slugs.iter();
+        if torpedoes.any(|torp| judged.torpedo(own_ship, torp, at_ic))
+            || slugs.any(|slug| judged.slug(own_ship_id, slug))
+        {
             return Err(CmdError::msg(
                 "Cannot initiate collar docking while ordnance is in flight in the tactical bubble.",
             ));
         }
-        let own_ship_id = active.carrier_ship_id_for(hull);
-        let own_ship = active.bubble.ships.get(own_ship_id);
         let own_party = active.carrier_party_for(hull);
         // `SF.R25` (doc 35d §2): an operational hostile refuses the dock whether or not the hull
         // has detected it; only a detected one is named.
@@ -6473,12 +6516,11 @@ pub(super) fn validate_docking_initiation_gates(
             if ship_id == own_ship_id
                 || ship.status != HullStatus::Operational
                 || active.bubble.party_relation(ship.party, own_party) != Relation::Hostile
+                || !judged.ship(own_ship, ship, at_ic)
             {
                 continue;
             }
-            if own_ship
-                .is_some_and(|o| !is_bubble_ship_detected(o, ship, active.bubble.ic_timestamp_s))
-            {
+            if own_ship.is_some_and(|o| !is_bubble_ship_detected(o, ship, at_ic)) {
                 unseen_hostile = true;
                 continue;
             }
@@ -7159,7 +7201,7 @@ fn helm_dock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     refuse_second_docking(ctx.w, hull)?;
     let target_token = raw.strip_prefix("start ").unwrap_or(raw.as_str()).trim();
     let target = resolve_docking_target(ctx.w, hull, target_token)?;
-    validate_docking_initiation_gates(ctx.w, hull, &target, now.at)?;
+    validate_docking_initiation_gates(ctx.w, hull, &target, now.at, Judged::All)?;
 
     let (session_id, session_seed) = ctx
         .w
@@ -8318,6 +8360,25 @@ pub(super) fn refuse_full_hold(ctx: &Ctx<'_>, hull: ObjId) -> Result<u64, CmdErr
     Ok(hold_cap_t - used_t)
 }
 
+/// The tonnes of `family` left in the deposit of the rock `spec`, or the refusal of a rock that
+/// is worked out.
+pub(super) fn refuse_empty_deposit(
+    ctx: &Ctx<'_>,
+    rock_vault: mush_economy::VaultId,
+    spec: &super::mining::ClusterRockSpec,
+    family: crate::surface::OreFamily,
+) -> Result<u64, CmdError> {
+    let avail_t = super::mining::rock_uncommitted_pool_tonnes(ctx, rock_vault, family);
+    if avail_t == 0 {
+        return Err(CmdError::msg(format!(
+            "Block {} `{}` deposit is exhausted (0 t remaining).",
+            spec.letter,
+            crate::surface::opening::ore_good(family)
+        )));
+    }
+    Ok(avail_t)
+}
+
 fn mine_laser(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, &["flight_ops", "fire"])?;
     // Enforce the Freeport Registry prospecting licence (`D-35-13`).
@@ -8359,25 +8420,6 @@ fn mine_laser(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     require_match(&session, spec, BEFORE_LASER)?;
 
     refuse_second_laser(&session)?;
-
-/// The tonnes of `family` left in the deposit of the rock `spec`, or the refusal of a rock that
-/// is worked out.
-pub(super) fn refuse_empty_deposit(
-    ctx: &Ctx<'_>,
-    rock_vault: mush_economy::VaultId,
-    spec: &super::mining::ClusterRockSpec,
-    family: crate::surface::OreFamily,
-) -> Result<u64, CmdError> {
-    let avail_t = super::mining::rock_uncommitted_pool_tonnes(ctx, rock_vault, family);
-    if avail_t == 0 {
-        return Err(CmdError::msg(format!(
-            "Block {} `{}` deposit is exhausted (0 t remaining).",
-            spec.letter,
-            crate::surface::opening::ore_good(family)
-        )));
-    }
-    Ok(avail_t)
-}
 
     let family = match parts.get(1) {
         Some(tok) => {
@@ -9372,6 +9414,113 @@ mod space_engineering_tests {
                 }
             }
             check_eq!(asked, Some(can_give), "{name}: {order}");
+        }
+        Ok(())
+    }
+
+    /// Doc 53 unit CL.8d (Q-53-1): the rows about a derelict do not tell of what her sensors do not
+    /// hold. The command still refuses for it.
+    #[test]
+    fn cl8d_the_rows_of_a_derelict_do_not_tell_of_what_is_hidden() -> TestResult {
+        const ROWS: [&str; 2] = ["+helm/approach derelict", "+helm/dock derelict"];
+        let (mut tw, hull, crew) = setup_active_bubble_world("command")?;
+        let (blue, red) = (
+            crate::space::tick::CARRIER_PARTY,
+            crate::space::BELT_RAIDER_PARTY,
+        );
+        let mut base = LocalSpaceBubble::new("bubble.eng.test", "domain.77", "Test", 1_000);
+        base.set_party_relation(blue, red, Some(crate::arena::party::Mark::Hostile));
+        let at =
+            |id: &str, party, x_m| SpaceShipState::new_corvette(id, id, party, [x_m, 0, 0], [0; 3]);
+        base.insert_ship(at("hull.dray", blue, 0));
+        let mut wreck = at("raider", red, 100);
+        wreck.status = HullStatus::DisabledDerelict {
+            epoch_open: true,
+            life_support_remaining_s: 1,
+        };
+        base.insert_ship(wreck);
+        let mut hidden = base.clone();
+        let mut ghost = at("hull.998", red, 240_000);
+        ghost.emcon = EmconPosture::Ghost;
+        ghost.heat_permille = 0;
+        hidden.insert_ship(ghost);
+        let torpedo = |pos_x_m, remaining_dv_mmps| crate::space::InFlightTorpedo {
+            id: 1,
+            shooter_id: "hull.998".to_owned(),
+            target_id: "hull.dray".to_owned(),
+            pos_m: [pos_x_m, 0, 0],
+            pos_rem_um: [0; 3],
+            vel_mmps: [0; 3],
+            accel_mps2: 120,
+            remaining_dv_mmps,
+            warhead_damage: 180,
+            integrity: 100,
+            tti_s: 120,
+            flight_elapsed_ms: 0,
+            max_flight_ms: 45_000,
+            dv_exhausted_emitted: false,
+        };
+        let slug = |shooter: &str, target: &str| crate::space::InFlightSlug {
+            id: 1,
+            shooter_id: shooter.to_owned(),
+            target_id: target.to_owned(),
+            pos_m: [200_000, 0, 0],
+            pos_rem_um: [0; 3],
+            vel_mmps: [0; 3],
+            aimed_lead_pos_m: [0; 3],
+            remaining_flight_ms: 10_000,
+            hit_radius_m: 1,
+            slug_damage: 1,
+        };
+        let mut far = hidden.clone();
+        far.torpedoes.push(torpedo(200_000, 0));
+        let mut round = hidden.clone();
+        round.railgun_slugs.push(slug("hull.998", "hull.dray"));
+        let mut near = hidden.clone();
+        near.torpedoes.push(torpedo(5_000, 1_000_000));
+        let mut hers = hidden.clone();
+        hers.railgun_slugs.push(slug("hull.dray", "hull.998"));
+        let mut lit = hidden.clone();
+        if let Some(ghost) = lit.ships.get_mut("hull.998") {
+            ghost.emcon = EmconPosture::ActiveCombat;
+            ghost.heat_permille = 900;
+            ghost.pos_m = [20_000, 0, 0];
+        }
+        // For each scene, the rows that say no, and then the commands that refuse.
+        let scenes = [
+            ("alone", base, [false, false], [false, false]),
+            ("a hidden ship", hidden, [false, false], [false, true]),
+            ("a cold torpedo", far, [false, false], [true, true]),
+            ("a round", round, [false, false], [true, true]),
+            ("a burning torpedo", near, [true, true], [true, true]),
+            ("a round of hers", hers, [false, true], [false, true]),
+            ("a ship in sight", lit, [true, true], [true, true]),
+        ];
+        for (name, bubble, told, refused) in scenes {
+            let put = |tw: &mut mush_testkit::TestWorld| {
+                let Some(book) = tw.world_mut().module_state_mut::<SpaceBubbleBook>() else {
+                    return;
+                };
+                // The dock of the scene before may have opened one.
+                book.docking_sessions.clear();
+                if let Some(active) = book.active_for_hull_mut(hull) {
+                    active.bubble = bubble.clone();
+                }
+            };
+            put(&mut tw);
+            let pair = space_panel_pair_for_hull(tw.world(), hull, Some(crew), None);
+            let (_, mut frame) = pair.ok_or("no frame")?;
+            frame.make_readers_own(tw.world(), hull, crew, None);
+            for (place, order) in ROWS.into_iter().enumerate() {
+                let mut rows = frame.orders.orders.iter();
+                let row = rows.find(|row| row.order == order).ok_or("no row")?;
+                check_eq!(row.can_give, Some(!told[place]), "{name}: {order}");
+                put(&mut tw);
+                let heard = tw.run(crew, order);
+                // This bare world has no hull to burn from. The line of the check tells it apart.
+                let held = sys_contains(&heard, "Cannot initiate");
+                check_eq!(held, refused[place], "{name}: {order}: {heard:?}");
+            }
         }
         Ok(())
     }
