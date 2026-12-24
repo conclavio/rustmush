@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
+import { WORKS_RECIPES } from "$lib/tacsim/economy";
 
 type Frame = Record<string, unknown>;
 const HULLS = { feed: "port.fleet", params: { sections: ["hulls"] } };
@@ -81,4 +82,12 @@ it("asks for her again when her hold, the bay or her rigs have changed, for no h
   await pass();
   expect(asked().length).toBeGreaterThan(0);
   expect(refits().map((button) => button.disabled)).toEqual([true, false]);
+});
+
+it("counts the works recipes of a kind, so a new one is in the number", async () => {
+  await open();
+  for (const [label, kind] of [["Refining", "refining"], ["Munitions", "munitions"], ["Parts", "parts"], ["Modules", "modules"]]) {
+    const count = WORKS_RECIPES.filter(({ category }) => category === kind).length;
+    expect(screen.getByRole("button", { name: `${label} (${count})` })).toBeTruthy();
+  }
 });
