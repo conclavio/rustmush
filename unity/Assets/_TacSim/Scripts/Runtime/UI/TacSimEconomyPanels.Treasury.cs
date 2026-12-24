@@ -34,6 +34,8 @@ namespace TacSim.UI
             _lotPartInput = CreateMiniInput(_lotInspectorPanel.transform.Find("LotInspectorBarRow"), "Split Off", string.Empty);
             _lotPartInput.onValueChanged.AddListener(_ => DrawLots());
             _lotRows = NewDeskRows(NewDeskScroll(_lotInspectorPanel.transform, "LotRowsScroll", -34f), SendLotAct, () => _lotsFeed.View("lots"));
+            // A part is split off once for each press, and not again before the list says what is left.
+            _lotRows.OnePressWaits = () => _lotsFeed.Awaits("lots");
 
             var rows = NewDeskScroll(_treasuryDeskPanel.transform, "TreasuryRowsScroll", -36f);
             _composerRows = NewDeskRows(NewDeskSection(rows, "TreasuryPay", null), SendTreasuryAct, () => _treasuryFeed.View("accounts"));
@@ -96,8 +98,6 @@ namespace TacSim.UI
 
         private void SendLotAct(string command)
         {
-            // A part is split off once for each press, and not again before the list says what is left.
-            if (_lotsFeed.Awaits("lots")) return;
             SendInTurn(command);
             _lotsFeed.Refresh();
         }

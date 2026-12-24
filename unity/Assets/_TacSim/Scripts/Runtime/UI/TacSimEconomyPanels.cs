@@ -4498,7 +4498,8 @@ namespace TacSim.UI
                 int qty = _crystallizeQtyInput != null && int.TryParse(_crystallizeQtyInput.text.Trim(), out int cq) ? cq : 0;
                 int grade = _crystallizeGradeInput != null && int.TryParse(_crystallizeGradeInput.text.Trim(), out int cg) ? cg : 0;
                 string cmd = TacSimEconomyParsers.FormatInvCrystallizeCommand(vid, gSlug, qty, grade);
-                if (!string.IsNullOrEmpty(cmd)) SendLotAct(cmd);
+                // One press is one lot: the next waits until the list has been read again.
+                if (!string.IsNullOrEmpty(cmd) && !_lotsFeed.Awaits("lots")) SendLotAct(cmd);
             });
             _lotInspectorPanel.SetActive(false);
 

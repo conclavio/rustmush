@@ -547,6 +547,36 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ALotThatIsDissolvedOnTheSecondPressGoesOut_AlsoWhileTheListIsReadAgain()
+        {
+            string one = Section(Finance, "lots")["rows"][0].Str("lot");
+            OpenTrade(TradeTerminalTab.History);
+            Press("Lots");
+            Follow();
+            Desk.LotButtons("DISSOLVE")[0].onClick.Invoke();
+            _server.Change($"{Finance}/lots");
+            Desk.LotButtons("MERGE WITH 1 ALIKE")[0].onClick.Invoke();
+            CollectionAssert.IsEmpty(_sent, "an act of one press waits for the list");
+            Desk.LotButtons("CONFIRM DISSOLVE")[0].onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { $"@inv/dissolve {one}" }, _sent);
+            Assert.IsNotEmpty(Desk.LotButtons("SENT"));
+        }
+
+        [Test]
+        public void ADoublePressOnCrystallizeMakesOneLot()
+        {
+            OpenTrade(TradeTerminalTab.History);
+            Press("Lots");
+            Follow();
+            Desk.TriggerCrystallizeForTests("metals", 6);
+            Desk.TriggerCrystallizeForTests("metals", 6);
+            Assert.AreEqual(1, _sent.Count(command => command.StartsWith("@inv/crystallize")));
+            Follow();
+            Desk.TriggerCrystallizeForTests("metals", 6);
+            Assert.AreEqual(2, _sent.Count(command => command.StartsWith("@inv/crystallize")));
+        }
+
+        [Test]
         public void ALotThatAListingHoldsSaysWhyNothingCanBeDoneWithIt()
         {
             var held = RowWith("lots", "is_listed", true);
