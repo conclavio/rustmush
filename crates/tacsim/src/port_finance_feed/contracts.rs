@@ -41,15 +41,15 @@ fn visibility_label(vis: &EconomicVisibility) -> &'static str {
     }
 }
 
-/// Every contract the reader is a party to, with the party they are or act for: live before
-/// finished, then by [`Share`], the newest first. A party may always view their contract, one of
-/// staff's visibility too (B-533).
+/// Every contract the reader is a party to, with the party that they would accept it for, so that the
+/// row says whose money the command takes: live before finished, then by [`Share`], the newest first. A
+/// party may always view their contract, one of staff's visibility too (B-533).
 pub(super) fn contracts_in_view<'a>(
     w: &World,
     economy: &'a EconomySnapshot,
     reader: Reader,
     include_terminal: bool,
-) -> Vec<(&'a PrincipalId, &'a EconomicContract)> {
+) -> Vec<(PrincipalId, &'a EconomicContract)> {
     let contracts: Vec<&EconomicContract> = match reader.parties(w) {
         Some(parties) => parties
             .iter()
@@ -58,7 +58,7 @@ pub(super) fn contracts_in_view<'a>(
         None if include_terminal => economy.contracts().collect(),
         None => economy.live_contracts().collect(),
     };
-    let mut seen: Vec<(Share, &PrincipalId, &EconomicContract)> = contracts
+    let mut seen: Vec<(Share, PrincipalId, &EconomicContract)> = contracts
         .into_iter()
         .filter(|c| include_terminal || !c.state.is_terminal())
         .filter_map(|c| {
@@ -66,7 +66,8 @@ pub(super) fn contracts_in_view<'a>(
             let (share, party) = parties
                 .filter_map(|p| Some((reader.share(w, p)?, p)))
                 .min_by_key(|(share, _)| *share)?;
-            Some((share, party, c))
+            let acts_for = mush_economy::contract_party_of(w, reader.actor, c);
+            Some((share, acts_for.unwrap_or_else(|| party.clone()), c))
         })
         .collect();
     seen.sort_by_key(|(share, _, c)| (c.state.is_terminal(), *share, Reverse(c.id.0)));
@@ -176,7 +177,7 @@ pub(super) fn build_contracts_json(w: &World, reader: Reader, include_terminal: 
             "visibility": visibility_label(&c.consent.visibility),
             "accepted_count": accepted,
             "party_count": c.consent.parties.len(),
-            "accepted_by_you": c.accepted_by(party),
+            "accepted_by_you": c.accepted_by(&party),
             "parties": parties_json(w, reader, c),
             "conditions": conditions_json(w, reader, c),
             "conditions_total": c.consent.conditions.len(),
@@ -193,12 +194,12 @@ pub(super) fn build_contracts_json(w: &World, reader: Reader, include_terminal: 
             ))
         };
         [
-            stake_json(w, economy, party, c),
+            stake_json(w, economy, &party, c),
             gate_json("accept", may(ContractAct::Accept)),
             gate_json("dispute", may(ContractAct::Dispute)),
             gate_json("agree", may(ContractAct::Agree)),
             gate_json("cancel", may(ContractAct::Cancel)),
-            whose_json(w, party),
+            whose_json(w, &party),
         ]
         .into_iter()
         .fold(contract, merged)

@@ -1252,3 +1252,171 @@ async fn who_reads_the_lots_of_a_vault_is_who_the_command_lists_them_to() {
         "a person's stays theirs"
     );
 }
+
+/// An organization with an account of its own, which has 10,000.00cr.
+fn organization(rig: &mut Rig, name: &str) -> mush_economy::AccountId {
+    let treasury = crate::driving_rig::port_map(&rig.tw, "ceres_port").treasury;
+    let _ = rig.tw.exec_ok(GOD, &format!("@org/create {name}"));
+    let open = format!("@account/open org:{name}={}", tacsim::CREDIT);
+    let _ = rig.tw.exec_ok(GOD, &open);
+    let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+    let accounts = economy.expect("the economy").snapshot().accounts();
+    let of_orgs = accounts.filter(|a| matches!(a.owner, mush_org::PrincipalId::Organization(_)));
+    let account = of_orgs.map(|a| a.id).max().expect("its account");
+    let mint = format!(
+        "@econ/mint {}={} 1000000",
+        treasury.expect("one"),
+        account.0
+    );
+    let _ = rig.tw.exec_ok(GOD, &mint);
+    account
+}
+
+/// The right to `right` in `org`, for `who`.
+fn grant(rig: &mut Rig, who: ObjId, org: &str, right: &str) {
+    let line = format!("@org/grant #{}={org} {right}", who.0);
+    let _ = rig.tw.exec_ok(GOD, &line);
+}
+
+/// A contract that `issuer` offers to `parties`, into which `pays` are to be paid.
+fn offered(
+    rig: &mut Rig,
+    issuer: ObjId,
+    scope: &str,
+    parties: &[&str],
+    pays: &[(mush_economy::AccountId, i64)],
+) -> u64 {
+    let out = run(
+        &mut rig.tw,
+        issuer,
+        &format!("@contract/draft Joint{scope}"),
+    );
+    let id = out.split_once('#').map(|(_, rest)| rest);
+    let id = id.and_then(|rest| {
+        rest.split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse()
+            .ok()
+    });
+    let id: u64 = id.unwrap_or_else(|| panic!("the contract: {out}"));
+    let mut lines: Vec<String> = parties
+        .iter()
+        .map(|party| format!("@contract/party {id}={party}"))
+        .collect();
+    lines.extend(
+        pays.iter()
+            .map(|(from, minor)| format!("@contract/pay {id}={} {minor}", from.0)),
+    );
+    lines.push(format!("@contract/remainder {id}={}", pays[0].0.0));
+    lines.push(format!("@contract/condition {id}=attest staff"));
+    lines.push(format!("@contract/offer {id}"));
+    for line in lines {
+        let _ = rig.tw.exec_ok(issuer, &line);
+    }
+    id
+}
+
+/// The row of contract `id` as `who` reads it.
+fn contract_row(rig: &mut Rig, who: ObjId, id: u64) -> Value {
+    let seen = finance(rig, who, &["contracts"]);
+    let row = rows(&seen, "contracts").iter().find(|row| row["id"] == id);
+    row.unwrap_or_else(|| panic!("no contract {id}: {seen}"))
+        .clone()
+}
+
+fn held_on(rig: &Rig, account: mush_economy::AccountId) -> i64 {
+    let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+    let economy = economy.expect("the economy").snapshot();
+    economy
+        .account(account)
+        .expect("the account")
+        .held_amount
+        .minor()
+}
+
+/// **The money that a row of `contracts` names is what the command takes, from the one that it names**,
+/// for a reader who could accept for more than one party: whichever came first into the contract, in the
+/// compartment of one of them, for a person beside their organization, and for staff, who may act for
+/// every organization and are an officer of the second only.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_contract_is_accepted_for_the_party_in_its_row() {
+    let mut rig = stocked();
+    let purser = with_account(&mut rig, "Purser", 81);
+    let officer = with_account(&mut rig, "Officer", 82);
+    let own = tacsim::port::credit::own_account(rig.tw.world(), officer);
+    let own = own.expect("an account").id;
+    let a = organization(&mut rig, "Albatross");
+    let b = organization(&mut rig, "Bluebird");
+    for org in ["Albatross", "Bluebird"] {
+        for who in [purser, officer] {
+            grant(&mut rig, who, org, "economy.account.post");
+        }
+        grant(&mut rig, purser, org, "economy.account.view");
+    }
+    grant(&mut rig, purser, "Bluebird", "contract.draft");
+    grant(&mut rig, officer, "Bluebird", "contract.accept");
+    grant(&mut rig, GOD, "Bluebird", "economy.account.post");
+    let of_bluebird = {
+        let orgs = rig.tw.world().module_state::<mush_org::OrgStore>();
+        let mut orgs = orgs.expect("the organizations").state().orgs();
+        let bluebird = orgs.find(|org| org.name == "Bluebird");
+        format!(" scope=#{}", bluebird.expect("Bluebird").root_scope.0)
+    };
+    let (alba, blue) = ("org:Albatross", "org:Bluebird");
+    let person = format!("#{}", officer.0);
+    for (case, who, scope, parties, named) in [
+        (
+            "Bluebird first",
+            officer,
+            "",
+            vec![blue, alba],
+            Some("Albatross"),
+        ),
+        (
+            "Albatross first",
+            officer,
+            "",
+            vec![alba, blue],
+            Some("Albatross"),
+        ),
+        (
+            "scoped",
+            officer,
+            &*of_bluebird,
+            vec![alba],
+            Some("Bluebird"),
+        ),
+        ("a person too", officer, "", vec![alba, &person, blue], None),
+        ("staff", GOD, "", vec![blue, alba], Some("Albatross")),
+    ] {
+        let id = offered(&mut rig, purser, scope, &parties, &[(a, 40_000), (b, 100)]);
+        let row = contract_row(&mut rig, who, id);
+        assert_eq!(row["organization_name"].as_str(), named, "{case}: {row}");
+        assert_eq!(row["is_personal"], named.is_none(), "{case}: {row}");
+        assert_eq!(row["accepted_by_you"], false, "{case}: {row}");
+        let stake = match named {
+            Some("Albatross") => [40_000, 0, 0],
+            Some(_) => [0, 100, 0],
+            None => [0, 0, 0],
+        };
+        assert_eq!(
+            row["you_pay_minor"],
+            stake.iter().sum::<i64>(),
+            "{case}: {row}"
+        );
+        let held = |rig: &Rig| [a, b, own].map(|account| held_on(rig, account));
+        let before = held(&rig);
+        let out = press(&mut rig, who, &row, "accept");
+        assert!(out.contains("accepted"), "{case}: {out}");
+        let after = held(&rig);
+        let taken = [0, 1, 2].map(|n| after[n] - before[n]);
+        assert_eq!(taken, stake, "{case}: {out}");
+        let row = contract_row(&mut rig, who, id);
+        assert_eq!(row["organization_name"].as_str(), named, "{case}: {row}");
+        assert_eq!(
+            (&row["accepted_by_you"], &row["can_accept"]),
+            (&json!(true), &json!(false)),
+            "{case}: {row}"
+        );
+    }
+}

@@ -412,7 +412,11 @@ fn holds_contract_capability(ctx: &impl Asks, scope: Option<OrgScopeId>, capabil
 /// the same predicate that decides who may spend an organization's money and who may
 /// see its holds (E4b1's A2), so seeing a contract, funding it and acting on it stay
 /// one question.
-fn acting_party(ctx: &impl Asks, c: &EconomicContract, capability: &str) -> Option<PrincipalId> {
+pub(crate) fn acting_party(
+    ctx: &impl Asks,
+    c: &EconomicContract,
+    capability: &str,
+) -> Option<PrincipalId> {
     let me = PrincipalId::Object(ctx.asker());
     if c.consent.parties.contains(&me) {
         return Some(me);

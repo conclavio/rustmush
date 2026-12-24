@@ -358,7 +358,7 @@ pub use custody::{
     endpoint_state, may_take_from_vault,
 };
 pub use gates::{
-    Asks, ContractAct, HoldAct, ObligationAct, approval_counts, condition_text,
+    Asks, ContractAct, HoldAct, ObligationAct, approval_counts, condition_text, contract_party_of,
     hides_why_it_is_held, may_act_on_contract, may_act_on_hold, may_act_on_obligation, may_decide,
     may_decide_by_right, may_know_org, may_spend_from, may_view_hold_by_right,
 };

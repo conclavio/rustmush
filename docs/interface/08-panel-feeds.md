@@ -1593,7 +1593,7 @@ placeholder rent that never falls due. It is no debt, and not in the list.
 | Key | Meaning |
 | --- | --- |
 | `parties` | Everybody who has to agree. `is_yours` marks the player and the organizations they act for. `has_accepted` is about the terms as they stand: one who agreed before they changed has not accepted. An organization that is hidden from the player has neither an `id` nor a `name` |
-| `accepted_by_you` | Whether the party of the row, which `is_personal` and `organization_id` name, has accepted |
+| `accepted_by_you` | Whether the party of the row, which `is_personal` and `organization_id` name, has accepted. It is the one for whom `@contract/accept` acts when the player types it. Whoever speaks for more than one party finds the others in `parties` |
 | `you_pay_minor` | What that party puts in when they accept |
 | `outcomes` | Each way in which the contract can end well, with what it pays that party. A contract with one such end has one row without a `name` |
 | `deadline` | When it closes. Time that the server was away is added to one in real time |

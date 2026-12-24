@@ -120,6 +120,13 @@ pub fn may_act_on_contract(
     }
 }
 
+/// **The party of `c` for whom `who` acts** when they accept it, or agree to an end of a dispute: the
+/// command's own answer, for a list that says whose money that takes.
+#[must_use]
+pub fn contract_party_of(w: &World, who: ObjId, c: &EconomicContract) -> Option<PrincipalId> {
+    contract_live::acting_party(&Asker { w, who }, c, "contract.accept")
+}
+
 /// **Condition `n` of `c` as `@contract/show` words it** for `who`. A fact that only some may read is
 /// said to be one, and no more, to all: whether `who` is one of them takes a command to find out.
 #[must_use]
