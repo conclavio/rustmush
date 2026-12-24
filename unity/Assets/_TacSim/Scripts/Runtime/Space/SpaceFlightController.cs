@@ -262,11 +262,15 @@ namespace TacSim.Space
         public bool HasOrderFrame => _orderFrame != null;
         /// <summary>The control of an order of the bridge: on, off with the server's reason, or not there (Q-53-1).</summary>
         public PortGateButton OrderGate(string line) => TacSimSpaceOrders.Gate(_orderFrame, line);
-        /// <summary>One control that gives several orders: the first of them that is off, or on.</summary>
+        /// <summary>One control that gives several orders: the first of them that is not there, else the first that is off, or on.</summary>
         public PortGateButton OrderGate(IReadOnlyList<string> lines)
         {
             var gate = OrderGate(lines[0]);
-            for (int i = 1; i < lines.Count && gate.Interactable; i++) gate = OrderGate(lines[i]);
+            for (int i = 1; i < lines.Count && gate.Offered; i++)
+            {
+                var next = OrderGate(lines[i]);
+                if (!next.Offered || gate.Interactable) gate = next;
+            }
             return gate;
         }
         /// <summary>Whether the server takes this order now. When it does not, the player is told why.</summary>

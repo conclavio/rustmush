@@ -245,6 +245,24 @@ namespace TacSim.Tests
             return space;
         }
 
+        [Test]
+        public void AButtonOfSeveralOrdersIsNotThere_WhenOneOfThemIsNot()
+        {
+            var battle = TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("combat_ready");
+            var space = _root.AddComponent<SpaceFlightController>();
+            space.BuildSpaceStage(null);
+            PortGateButton Gate(params (string, string)[] refused)
+            {
+                space.ApplyBridgeState(JsonNode.NewObject().WithOrders(refused));
+                return space.OrderGate(battle);
+            }
+            Assert.IsTrue(Gate().Interactable);
+            var off = Gate(("+helm/emcon", "No sensors."), ("+tac/scan", "No scan."));
+            Assert.AreEqual((true, false, "No sensors."), (off.Offered, off.Interactable, off.Reason));
+            // A station without sensors on a docked ship: the server has no row for the defense guns there.
+            Assert.IsFalse(Gate(("+helm/emcon", "No sensors."), ("+tac/pdc", null)).Offered);
+        }
+
         /// <summary>The web client's cockpitTwins.test.ts reads the same table.</summary>
         [Test]
         public void B006_ThePushButtonsSendTheOrdersOfTheTableThatTheWebReads()
