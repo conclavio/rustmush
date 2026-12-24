@@ -12,6 +12,12 @@ import { asRow, cutLine, listOf, numberIn, said, UNKNOWN, type Row } from "./wor
 export const EVERY_ORDER: FeedParams = { include_closed: true };
 /** The one recipe with what so many runs of it take. */
 export const ofRecipe = (recipe: string, quantity: number): FeedParams => ({ recipe, quantity });
+/** The recipe and the runs of a `+works/quote` that a card of the profit advisor has, or null for another command. */
+export function quotedIn(command: string): { recipe: string; quantity: number } | null {
+  const asks = /^\+(?:works|yard)\/quote (\S+)(?: (\d+))?$/.exec(command);
+  return asks ? { recipe: asks[1]!, quantity: Number(asks[2] ?? 1) } : null;
+}
+
 export const FINISHED = "Finished orders";
 const YOURS = "Your orders";
 /** The most finished orders that the desk shows. */

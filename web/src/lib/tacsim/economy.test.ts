@@ -2047,7 +2047,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(metalsRow?.verdict).toBe("ask_fee"); // 4 * 150cr = 600cr vs 10 * 30cr = 300cr -> +300cr/batch before the fee
     expect(metalsRow?.smeltVsRawDeltaMinor).toBe(30_000);
     expect(metalsRow?.quoteCommand).toBe("+works/quote metals 3");
-    expect(metalsRow?.orderCommand).toBe("+works/order metals 3");
 
     const opps = rankCorridorTradeOpportunities(trade, 6);
     expect(opps.length).toBeGreaterThanOrEqual(1);
@@ -2117,7 +2116,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(metalPipe?.bestStage).toBe("stage2"); // 16*420cr=6720cr vs 20*210cr=4200cr vs 50*70cr=3500cr
     expect(metalPipe?.stage2DeltaVsRawMinor).toBe(322_000);
     expect(metalPipe?.stage1QuoteCommand).toBe("+works/quote metals 5");
-    expect(metalPipe?.stage1OrderCommand).toBe("+works/order metals 5");
     expect(metalPipe?.stage2QuoteCommand).toBe("+works/quote structural_alloys 4");
 
     // Verify fittings chain accurately accounts for carbon_ore aux input and bulky crated volume expansion
@@ -2140,7 +2138,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(prospectorPlan?.estimatedShortfallCostMinor).toBe(159_000);
     expect(prospectorPlan?.affordable).toBe(true);
     expect(prospectorPlan?.quoteRecipeCommand).toBe("+yard/quote tv_prospector");
-    expect(prospectorPlan?.orderRecipeCommand).toBe("+yard/order tv_prospector");
     const alloysIng = prospectorPlan?.ingredients.find((i) => i.goodId === "structural_alloys");
     expect(alloysIng?.shortfallQty).toBe(3);
     expect(alloysIng?.marketQuoteCommand).toBe("+market/quote 501=3");
@@ -2155,7 +2152,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(laserPlan?.affordable).toBe(false);
     expect(laserPlan?.creditShortfallMinor).toBe(41_000);
     expect(laserPlan?.quoteRecipeCommand).toBe("+works/quote mount_laser 2");
-    expect(laserPlan?.orderRecipeCommand).toBe("+works/order mount_laser 2");
 
     // Ranked procurement list surfaces fully stowed builds (mount_mg needs 1 industrial_parts -> 100% stowed!) first
     const ranked = rankProcurementReadyRecipes(trade, "all", 5);

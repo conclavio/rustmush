@@ -4729,14 +4729,6 @@ export function formatRulesPackShowCommand(
 }
 
 // ---------------------------------------------------------------------------
-// Wave OL: Mind License Marketplace, Renewals, Peer Resale, Charter Trading
-// & Counter Publishing (`+minds`, `+minds/next`, `+minds/holdings`,
-// `+minds/buy[/pay|/complete|/refund]`, `+minds/renew[/pay|/decline]`,
-// `+minds/resell[/accept]`, `+minds/charter[/accept]`, `@mind/publish`,
-// `@mind/attest`, `@mind/fork`).
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // Wave OM: Station Billet & Lease Control (`+stations`, `@station/show|release|cancel`).
 // ---------------------------------------------------------------------------
 
@@ -5377,7 +5369,6 @@ export interface RefiningMarginRow {
   verdict: RefiningVerdict;
   recommendedBatches: number;
   quoteCommand: string;
-  orderCommand: string;
 }
 
 function normalizeGoodSlug(raw: string | null | undefined): string {
@@ -5636,7 +5627,6 @@ export function analyzeRefiningMargins(
       verdict,
       recommendedBatches,
       quoteCommand: `+works/quote ${chain.id} ${recommendedBatches}`,
-      orderCommand: `+works/order ${chain.id} ${recommendedBatches}`,
     });
   }
 
@@ -5860,7 +5850,6 @@ export interface OreHaulPipelineRow {
   stage1MassSavedTonnes: number;
   stage1VolumeSavedLiters: number;
   stage1QuoteCommand: string;
-  stage1OrderCommand: string;
   stage2RecipeId: string | null;
   stage2Label: string | null;
   stage2Batches: number;
@@ -6081,7 +6070,6 @@ export function buildOreHaulPipelinePlan(
       stage1MassSavedTonnes,
       stage1VolumeSavedLiters,
       stage1QuoteCommand: `+works/quote ${spec.stage1.recipeId} ${s1Batches}`,
-      stage1OrderCommand: `+works/order ${spec.stage1.recipeId} ${s1Batches}`,
       stage2RecipeId,
       stage2Label,
       stage2Batches,
@@ -6171,7 +6159,6 @@ export interface RecipeProcurementPlan {
   affordable: boolean;
   creditShortfallMinor: number;
   quoteRecipeCommand: string;
-  orderRecipeCommand: string;
 }
 
 function findRecipeById(recipeId: string): { recipe: IndustryRecipeOption; isYard: boolean } | null {
@@ -6266,11 +6253,6 @@ export function buildRecipeProcurementPlan(
     : safeBatches > 1
       ? `+works/quote ${recipe.id} ${safeBatches}`
       : `+works/quote ${recipe.id}`;
-  const orderRecipeCommand = isYard
-    ? `+yard/order ${recipe.id}`
-    : safeBatches > 1
-      ? `+works/order ${recipe.id} ${safeBatches}`
-      : `+works/order ${recipe.id}`;
 
   return {
     recipeId: recipe.id,
@@ -6294,7 +6276,6 @@ export function buildRecipeProcurementPlan(
     affordable,
     creditShortfallMinor,
     quoteRecipeCommand,
-    orderRecipeCommand,
   };
 }
 
@@ -13352,7 +13333,6 @@ export interface RefitPlantAndCoreBudgetPlan {
   status: "inputs_ready" | "buy_inputs";
   statusLabel: string;
   advisoryNote: string;
-  coreShopCommand: string;
   topPlantQuoteCommand: string;
 }
 
@@ -13432,7 +13412,6 @@ export function buildRefitPlantAndCoreBudgetAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    coreShopCommand: "+core",
     topPlantQuoteCommand: topPlantCraftRow ? topPlantCraftRow.worksQuoteCommand : "+works/quote plant_light",
   };
 }
@@ -15936,9 +15915,7 @@ export interface GovernedCoreDieChainPlan {
   status: "class_iii_funded" | "class_ii_funded" | "class_i_funded" | "build_core_capital";
   statusLabel: string;
   advisoryNote: string;
-  checkCoreCommand: string;
   quoteModuleCommand: string;
-  checkMindsCommand: string;
 }
 
 export function buildGovernedCoreDieChainAdvisor(
@@ -16019,9 +15996,7 @@ export function buildGovernedCoreDieChainAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    checkCoreCommand: "+core",
     quoteModuleCommand: `+works/quote ${quoteRecipe}`,
-    checkMindsCommand: "+minds",
   };
 }
 

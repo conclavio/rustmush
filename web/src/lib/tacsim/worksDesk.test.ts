@@ -11,7 +11,7 @@ import { sample } from "../fixtures/recordedServer";
 import { type BayGroup } from "./bayDesk";
 import { coreDesk, registerDesk } from "./coreDesk";
 import { asRow, type Row } from "./worldFeeds";
-import { frontsDesk, orderFacts, ordersDesk, quoteDesk, quotedRow } from "./worksDesk";
+import { frontsDesk, orderFacts, ordersDesk, quoteDesk, quotedIn, quotedRow } from "./worksDesk";
 
 interface Case {
   name: string;
@@ -55,6 +55,12 @@ describe("the works, the yard, the fitting shop and the register", () => {
 
   it("cover every desk", () => {
     expect(new Set(cases.map(({ desk }) => desk)).size).toBe(5);
+  });
+
+  it("take the recipe of a card's own command, and of no other", () => {
+    expect(quotedIn("+works/quote metals 5")).toEqual({ recipe: "metals", quantity: 5 });
+    expect(quotedIn("+yard/quote dray")).toEqual({ recipe: "dray", quantity: 1 });
+    expect(quotedIn("+works/order metals 5")).toBeNull();
   });
 
   it("tell the supply card what the open orders here lack, and nothing while they were not read", () => {

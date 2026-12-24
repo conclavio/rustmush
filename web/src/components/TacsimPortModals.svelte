@@ -430,7 +430,7 @@
     orderPicked,
     repairBudget,
   } from "$lib/tacsim/bayDesk";
-  import { EVERY_ORDER, ofRecipe, orderFacts, quoteFacts } from "$lib/tacsim/worksDesk";
+  import { EVERY_ORDER, ofRecipe, orderFacts, quotedIn, quoteFacts } from "$lib/tacsim/worksDesk";
   import CoreDesk from "./CoreDesk.svelte";
   import WorksDesk from "./WorksDesk.svelte";
 
@@ -450,6 +450,9 @@
    */
   function runQuery(cmd: string): void {
     twice.disarm();
+    // What an order takes is on the works desk, where the player books it too.
+    const recipe = quotedIn(cmd);
+    if (recipe) return askQuote(recipe.recipe, recipe.quantity);
     app.tacsim.logAsk(cmd);
     (onSilentCmd ?? sendCmd)(cmd);
   }
@@ -1230,8 +1233,13 @@
   let worksDeskCard = $state<HTMLElement | null>(null);
   /** Shows what an order of it takes, for the tables below the desk. */
   function askQuote(recipe: string, quantity: number): void {
+    if (!onIndustry) openTrade("industry");
     quoted = { recipe, quantity };
     worksDeskCard?.scrollIntoView?.({ block: "start" });
+  }
+  function showCoreShop(): void {
+    coreShopOpen = true;
+    worksDeskCard?.scrollIntoView?.({ block: "end" });
   }
   /** What the supply card reads: what the open orders lack, and what the order that the player asks about takes. */
   const openOrders = $derived(readSection(app.portFeeds.view(INDUSTRY_FEED, "orders", EVERY_ORDER), orderFacts) ?? null);
@@ -8070,15 +8078,6 @@
                         <button type="button" class="ghost sm" onclick={() => runQuery(rm.quoteCommand)}>
                           Quote ×{rm.recommendedBatches}
                         </button>
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() => sendTwice(rm.orderCommand)}
-                        >
-                          {twice.armed(rm.orderCommand)
-                            ? `Confirm Order ×${rm.recommendedBatches}`
-                            : `Order ×${rm.recommendedBatches}`}
-                        </button>
                       </div>
                       <div class="muted">
                         {#if rm.smeltVsRawDeltaMinor !== null}
@@ -8166,15 +8165,6 @@
                         </span>
                         <button type="button" class="ghost sm" onclick={() => runQuery(pipe.stage1QuoteCommand)}>
                           Quote Stage 1 ×{pipe.stage1Batches}
-                        </button>
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() => sendTwice(pipe.stage1OrderCommand)}
-                        >
-                          {twice.armed(pipe.stage1OrderCommand)
-                            ? `Confirm Stage 1 ×${pipe.stage1Batches}`
-                            : `Order Stage 1 ×${pipe.stage1Batches}`}
                         </button>
                         {#if pipe.stage2QuoteCommand && pipe.stage2Batches > 0}
                           <button type="button" class="ghost sm" onclick={() => runQuery(pipe.stage2QuoteCommand!)}>
@@ -8276,15 +8266,6 @@
                       </span>
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveBomProcurementPlan.quoteRecipeCommand)}>
                         Quote Build
-                      </button>
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() => sendTwice(liveBomProcurementPlan.orderRecipeCommand)}
-                      >
-                        {twice.armed(liveBomProcurementPlan.orderRecipeCommand)
-                          ? "Confirm Build Order"
-                          : "Order Build"}
                       </button>
                     </div>
                     <div class="order-cards" style="margin-top: 0.35rem;">
@@ -10166,7 +10147,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Refit Power-Plant &amp; Mind Core Budget Matrix</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitPlantAndCore.coreShopCommand)}>
+                    <button type="button" class="ghost sm" onclick={showCoreShop}>
                       Core Shop
                     </button>
                     <button type="button" class="ghost sm" onclick={showShipBay}>
@@ -10607,13 +10588,13 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Governed Core Integration &amp; Monthly Die Quota</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGovernedCoreDieChain.checkCoreCommand)}>
+                    <button type="button" class="ghost sm" onclick={showCoreShop}>
                       Core Shop
                     </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveGovernedCoreDieChain.quoteModuleCommand)}>
                       Quote Module
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGovernedCoreDieChain.checkMindsCommand)}>
+                    <button type="button" class="ghost sm" onclick={openMindMarket}>
                       Mind Market
                     </button>
                   </div>

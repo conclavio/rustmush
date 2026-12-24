@@ -142,6 +142,19 @@ describe("the fitting shop and the register", () => {
     expect(server.commands).toEqual(["+core/buy II go"]);
   });
 
+  it("open from the cards of the profit advisor, whose quotes show on the works desk", async () => {
+    const desk = await openTab();
+    await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
+    await fireEvent.click(screen.getAllByRole("button", { name: "Core Shop" }).at(-1)!);
+    expect(screen.getByLabelText("governed core shop")).toBeTruthy();
+    server.asked.length = 0;
+    await fireEvent.click(screen.getByRole("button", { name: "Quote Module" }));
+    await pass();
+    expect(asked("port.industry")).toContainEqual({ sections: ["recipes"], recipe: expect.stringMatching(/^module_/), quantity: 1 });
+    expect(within(desk).getByRole("group", { name: /^What an order takes/ })).toBeTruthy();
+    expect(server.commands).toEqual([]);
+  });
+
   it("offer a core to one player, and never without a price", async () => {
     await openTab();
     await fireEvent.click(screen.getByRole("button", { name: "Core Shop" }));
