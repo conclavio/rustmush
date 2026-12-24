@@ -1748,7 +1748,8 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   and the Sailing tab offer every port of `reference.json`. The server checks the route when the leg is filed. Before that
   they offer `destinations` alone.
 - **When the answer to a plan that was filed is lost,** the client keeps the revision that it was filed for. If the next check
-  finds another one, it says that the orders may be filed already, and files nothing until the player presses. An answer
+  finds another one, it says that the orders may be filed already, and files nothing until the player presses. That holds
+  too when the player drops the run or presses the button of a run again, also before the answer came. An answer
   that comes late is still taken.
 - **A plan is filed with the two verbs of §3.4,** `+ship/order check` and then `+ship/order file`. The typed answer is the
   pushed frame `port.plan`. A plan that spends waits for a second press, with a box for each price limit. One that buys

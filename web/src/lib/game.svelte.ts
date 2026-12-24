@@ -711,7 +711,7 @@ export class GameApp {
     this.session.clear();
     this.tacsim.clear();
     this.portFeeds.clear();
-    this.planDraft.close();
+    this.planDraft.forget();
     this.voidOffer.clear();
     this.quests.reset();
     this.paletteEntries = [];
@@ -862,7 +862,7 @@ export class GameApp {
       if (charChanged) {
         this.#clearMinds();
         this.portFeeds.clear();
-        this.planDraft.close();
+        this.planDraft.forget();
         this.voidOffer.clear();
       }
       this.session.character = env.d.character;

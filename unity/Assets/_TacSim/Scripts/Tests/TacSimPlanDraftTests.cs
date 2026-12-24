@@ -157,6 +157,45 @@ namespace TacSim.Tests
             Assert.AreEqual("Filed on the sailing plan.", _draft.Words);
         }
 
+        [TestCase("the answer was lost")]
+        [TestCase("no answer came yet")]
+        [TestCase("the run was dropped")]
+        public void WarnsWhenARunIsPutThereAgain(string when)
+        {
+            const string spends = "The buys spend 1000.00cr at most.";
+            void Again(long rev, string actKind = "spending")
+            {
+                if (when != "no answer came yet") _now += TacSimPlanDraft.AnswerSecs;
+                _draft.Tick();
+                if (when == "the run was dropped") _draft.Close();
+                _draft.Start("Again", Run);
+                _draft.Observe(AnswerTo(_sent.Last(), actKind, rev: rev));
+            }
+            _draft.Start("Metals", Run);
+            _draft.Observe(AnswerTo(_sent.Last()));
+            _draft.File();
+            Again(5);
+            Assert.AreEqual((true, File.Str("may_be_filed") + " " + spends), (_draft.CanFile, _draft.Words));
+            // One that buys nothing is not filed by itself then.
+            Again(5, "plain");
+            Assert.AreEqual(1, _sent.Count(line => line.Contains(" file ")));
+            // The plan is still the one that it was filed for, so nothing was filed.
+            Again(4);
+            Assert.AreEqual(spends, _draft.Words);
+        }
+
+        [Test]
+        public void HoldsNoLostAnswerAgainstAnotherCharacter()
+        {
+            _draft.Start("Metals", Run);
+            _draft.Observe(AnswerTo(_sent.Last()));
+            _draft.File();
+            _draft.Forget();
+            _draft.Start("Metals", Run);
+            _draft.Observe(AnswerTo(_sent.Last(), rev: 5));
+            Assert.AreEqual("The buys spend 1000.00cr at most.", _draft.Words);
+        }
+
         [Test]
         public void FilesItAfterAll_WhenThePlanIsStillTheOneThatItWasMadeFor()
         {

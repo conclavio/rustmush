@@ -99,8 +99,8 @@ namespace TacSim.UI
     public sealed class TacSimPlanDraft
     {
         public const string Feed = "port.plan";
-        /// <summary>No answer came to a plan that was sent to be filed, and the sailing plan is another one now.</summary>
-        public const string MayBeFiled = "The sailing plan has changed since these orders were sent, so they may be filed already. Look at the plan before you file them again.";
+        /// <summary>No answer to the last orders that were sent to be filed was seen, and the sailing plan is another one now.</summary>
+        public const string MayBeFiled = "The sailing plan has changed since orders were last sent to be filed, so those may be filed already. Look at the plan before you file these.";
         /// <summary>How long it waits for the frame.</summary>
         public const float AnswerSecs = 5f;
 
@@ -111,7 +111,7 @@ namespace TacSim.UI
         private readonly Action _changed;
         private List<string> _sent = new List<string>();
         private float _givesUpAt;
-        /// <summary>The orders were filed for <see cref="_lostRev"/> and no answer came. It holds until the server says what became of them.</summary>
+        /// <summary>Orders were filed for <see cref="_lostRev"/>, and no answer to them was seen yet. It outlives the run itself, since the same button makes the same run again. It holds until the server says what became of them.</summary>
         private bool _lost;
         private long? _lostRev;
 
@@ -155,7 +155,6 @@ namespace TacSim.UI
         {
             if (commands.Count == 0) return;
             Label = label;
-            _lost = false;
             Orders = commands.Select(TacSimDraftOrder.Of).ToList();
             State = Stage.Draft;
             Check();
@@ -181,14 +180,20 @@ namespace TacSim.UI
         public void File()
         {
             if (!CanFile) return;
-            _lost = false;
+            (_lost, _lostRev) = (true, Answer.Rev);
             Transmit(Stage.Filing, $"file{(Answer.Rev.HasValue ? $" rev={Answer.Rev}" : string.Empty)}{(string.IsNullOrEmpty(Answer.From) ? string.Empty : $" from={Answer.From}")}");
+        }
+
+        /// <summary>Another character can come: nothing that was filed counts for them.</summary>
+        public void Forget()
+        {
+            _lost = false;
+            Close();
         }
 
         public void Close()
         {
             Orders = new List<TacSimDraftOrder>();
-            _lost = false;
             Answer = null;
             Label = string.Empty;
             State = Stage.Draft;
@@ -199,7 +204,6 @@ namespace TacSim.UI
         public void Tick()
         {
             if (!IsBusy || _now() < _givesUpAt) return;
-            if (State == Stage.Filing) (_lost, _lostRev) = (true, Answer?.Rev);
             State = Stage.NoAnswer;
             _changed();
         }

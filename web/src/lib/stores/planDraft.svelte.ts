@@ -9,9 +9,9 @@ import { forecastWords } from "../tacsim/forecast";
 import { asRow, listOf, numberIn, said, type Row } from "../tacsim/worldFeeds";
 
 export const PLAN_FEED = "port.plan";
-/** No answer came to a plan that was sent to be filed, and the sailing plan is another one now. */
+/** No answer to the last orders that were sent to be filed was seen, and the sailing plan is another one now. */
 export const MAY_BE_FILED =
-  "The sailing plan has changed since these orders were sent, so they may be filed already. Look at the plan before you file them again.";
+  "The sailing plan has changed since orders were last sent to be filed, so those may be filed already. Look at the plan before you file these.";
 /** How long the store waits for the frame. */
 export const PLAN_ANSWER_MS = 5_000;
 
@@ -97,7 +97,8 @@ export class PlanDraftStore {
   answer = $state<PlanAnswer | null>(null);
   state = $state<State>("draft");
   #sent: string[] = [];
-  /** The orders were filed for this revision and no answer came. It holds until the server says what became of them. */
+  /** Orders were filed for this revision, and no answer to them was seen yet. It outlives the run itself, since the same
+   *  button makes the same run again. It holds until the server says what became of them. */
   #lost = $state<{ rev: number | null } | null>(null);
   #timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -161,13 +162,18 @@ export class PlanDraftStore {
   file(): void {
     if (!this.canFile || !this.answer) return;
     const { rev, from } = this.answer;
-    this.#lost = null;
+    this.#lost = { rev };
     this.#transmit("filing", `file${rev === null ? "" : ` rev=${rev}`}${from === null ? "" : ` from=${from}`}`);
+  }
+
+  /** Another character can come: nothing that was filed counts for them. */
+  forget(): void {
+    this.close();
+    this.#lost = null;
   }
 
   close(): void {
     this.#stop();
-    this.#lost = null;
     this.orders = [];
     this.answer = null;
     this.state = "draft";
@@ -196,7 +202,6 @@ export class PlanDraftStore {
     this.state = state;
     this.#sent = this.orders.map(orderText);
     this.#timer = setTimeout(() => {
-      if (this.state === "filing") this.#lost = { rev: this.answer?.rev ?? null };
       this.state = "no_answer";
     }, PLAN_ANSWER_MS);
     this.send(`+ship/order ${act} ${this.#sent.join("; ")}`);

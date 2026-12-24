@@ -3351,6 +3351,7 @@ namespace TacSim.Core
             _currentHullBadge = "NO CHARTER";
             _lastAutoTradeRefreshAt = -10f;
             ClearAllBatchQueues();
+            Hud?.PlanDraft.Forget();
 
             TacSimContentLoader.ClearDynamicPacks();
             TradeState?.ResetSessionState();

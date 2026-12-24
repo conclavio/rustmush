@@ -123,6 +123,36 @@ describe("filing it", () => {
     expect([sent.at(-1), draft.words]).toEqual(["+ship/order file rev=5 from=stickney depart ceres", "Filed on the sailing plan."]);
   });
 
+  it.each(["the answer was lost", "no answer came yet", "the run was dropped"])("warns when a run is put there again after %s", (when) => {
+    const again = (over: Row): void => {
+      if (when !== "no answer came yet") vi.advanceTimersByTime(PLAN_ANSWER_MS);
+      if (when === "the run was dropped") draft.close();
+      draft.start("Again", RUN);
+      answer(over);
+    };
+    draft.start("Metals", RUN);
+    answer();
+    draft.file();
+    again({ rev: 5 });
+    expect([draft.canFile, draft.words]).toEqual([true, `${words.may_be_filed} The buys spend 1000.00cr at most.`]);
+    // One that buys nothing is not filed by itself then.
+    again({ rev: 5, act_kind: "plain", most_minor: null });
+    expect(sent.filter((line) => line.includes(" file "))).toHaveLength(1);
+    // The plan is still the one that it was filed for, so nothing was filed.
+    again({});
+    expect(draft.words).toBe("The buys spend 1000.00cr at most.");
+  });
+
+  it("holds no lost answer against another character", () => {
+    draft.start("Metals", RUN);
+    answer();
+    draft.file();
+    draft.forget();
+    draft.start("Metals", RUN);
+    answer({ rev: 5 });
+    expect(draft.words).toBe("The buys spend 1000.00cr at most.");
+  });
+
   it("files it after all when the plan is still the one that it was made for", () => {
     draft.start("Loop", ["+ship/order depart ceres"]);
     answer({ act_kind: "plain" });
