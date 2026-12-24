@@ -172,6 +172,7 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
             help: "+guest                                  who you have let into your home\n\
                    +guest add <who>                        let somebody in (they may enter and carry)\n\
                    +guest remove <who>                     stop letting them in\n\
+                   \x20  <who> is their full name, wherever they are, or their #number.\n\
                    \x20  home=<tenancy> names which home, and is required when you have more\n\
                    \x20  than one.\n\
                    Guests are the TENANT's to manage, at any status: a delinquent tenant still\n\
@@ -2228,8 +2229,14 @@ fn cmd_guest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         emit_list(ctx, g, "You have let nobody in.");
         return Ok(());
     }
-    let who =
-        match_object(ctx.w, me, target.trim()).map_err(|_| CmdError::msg("No such player."))?;
+    // A full name finds them wherever they are, as `page` does, and before a part of another's name in
+    // the room does: this hands out a key.
+    let target = target.trim();
+    let who = ctx
+        .w
+        .resolve_player(target)
+        .or_else(|| match_object(ctx.w, me, target).ok())
+        .ok_or_else(|| CmdError::msg("No such player."))?;
     match verb.as_str() {
         "add" => {
             // E5a fold, handoff 2.

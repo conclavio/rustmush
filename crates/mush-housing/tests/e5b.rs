@@ -673,6 +673,38 @@ fn a_guest_may_enter_and_a_removed_guest_may_not() {
     err(&mut tw, r.rex, "in");
 }
 
+/// **CL.43**: a tenant lets somebody in, and sends them away, by name from another room. A full name
+/// is that player's, and not that of whoever stands here with a longer one.
+#[test]
+fn a_guest_is_found_by_name_wherever_they_are() {
+    let mut tw = boot();
+    let r = rig(&mut tw);
+    let id = tenant(&mut tw, &r, r.pat, 3);
+    ok(
+        &mut tw,
+        GOD,
+        &format!("@teleport #{}=#{}", r.pat.0, r.anchor.0),
+    );
+    ok(&mut tw, r.pat, "+guest add rex");
+    assert!(tenancy(&tw, id).is_guest(r.rex));
+    ok(&mut tw, r.pat, "+guest remove Rex");
+    assert!(!tenancy(&tw, id).is_guest(r.rex));
+
+    let rexford = tw.spawn_player("Rexford");
+    ok(&mut tw, r.pat, "+guest add Rexford");
+    ok(&mut tw, rexford, "in");
+    ok(&mut tw, r.pat, "+guest remove Rexford");
+    ok(&mut tw, r.pat, "+guest add Rex");
+    assert!(tenancy(&tw, id).is_guest(r.rex));
+    assert!(!tenancy(&tw, id).is_guest(rexford));
+    // What the room knows still counts: a part of a name, and a number.
+    ok(&mut tw, r.pat, "+guest add Rexf");
+    ok(&mut tw, r.pat, &format!("+guest add #{}", r.quinn.0));
+    assert_eq!(tenancy(&tw, id).guests, [r.rex, rexford, r.quinn].into());
+    let seen = err(&mut tw, r.pat, "+guest add Quin");
+    assert!(seen.contains("No such player."), "{seen}");
+}
+
 #[test]
 fn add_guest_refuses_a_non_character() {
     let mut tw = boot();
