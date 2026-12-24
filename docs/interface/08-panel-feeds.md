@@ -551,3 +551,39 @@ A frame that is too large even with every list empty is refused with one line, s
 | `eta_real_seconds` | `remaining_utc_secs` | Whole seconds |
 | `eta_ic_days` | `eta_ic_days_text` | Text |
 | `eta_utc` | `eta_text` | Text such as `14:05 UTC today`, not a moment |
+
+## tacsim.marks
+
+`tacsim.marks` is no port feed. It says **who has something for the player, now, in the room where they
+stand**. The server pushes it when it changes, and a client asks for it once, when it connects. It has
+no sections and no parameters. A sample is `web/src/lib/fixtures/port/tacsim_marks.json`.
+
+```json
+{
+  "schema": { "id": "tacsim.marks", "version": 1, "retain": "latest" },
+  "room_id": "#42",
+  "marks": [
+    {
+      "npc_id": "#31",
+      "npc_name": "Leila",
+      "marker": "passenger",
+      "title": "Seeking paid passage to Ceres Freeport",
+      "command": "+passage/offer #31",
+      "count": 1
+    }
+  ]
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `room_id` | The room that the marks are about. The frame can come before the view of that room or after it, so draw the marks only while the player is there. |
+| `marks` | One row for each person who has something. A person without a row has nothing. The whole list comes each time. |
+| `marker` | What they have, the first of these that fits: `turn_in`, `available`, `in_progress` (quests), `passenger` (work), `crew_hire` (a person for hire). |
+| `title` | The quest's title, or a line about the service. |
+| `command` | What the mark leads to. The server makes the mark from the check of this command, so it is not refused at that moment. A `passenger` mark is the exception for now: it does not ask whether the player has a ship alongside, and `+passage/offer` does. |
+| `count` | How many quests of this kind they have. 1 for a service. |
+| `quest_key`, `category` | Of the first quest. Missing for a service. |
+
+`in_progress` means that the next step of the quest can be recorded with this person now. A quest under
+way with nothing to do here has no mark, and is in the player's journal (`tacsim.quests`).
