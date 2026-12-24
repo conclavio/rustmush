@@ -9,12 +9,14 @@ use mush_core::{
 use serde_json::{Value, json};
 
 use super::{
-    available, close, definitions, detail,
+    QuestReads, available, close, definitions, detail,
     model::{
         self, CheckEvidence, ClosureKind, Objective, Prerequisite, QuestDef, QuestKey, QuestRecord,
         Stamp,
     },
-    paid, store,
+    paid,
+    panel::{category_label, guided_first, suppressed_for_new_player_focus},
+    store,
 };
 use crate::port::passenger::store as passengers;
 
@@ -103,40 +105,44 @@ enum Read {
     Conversation,
 }
 
-fn rows(ctx: &Ctx<'_>, read: Read) -> Result<Vec<QuestRecord>, String> {
-    match read {
-        Read::Current => store::list(ctx),
-        Read::Conversation if store::projection_ready_for(ctx.w, ctx.actor) => {
-            Ok(store::list_world(ctx.w))
+fn rows(ctx: &impl QuestReads, actor: ObjId, read: Read) -> Result<Vec<QuestRecord>, String> {
+    let w = ctx.world();
+    let mut rows = match read {
+        Read::Current => store::list_for(ctx, actor)?,
+        Read::Conversation if store::projection_ready_for(w, actor) => store::list_world(w),
+        Read::Conversation => {
+            return Err("My journal is still loading. Please ask again shortly.".into());
         }
-        Read::Conversation => Err("My journal is still loading. Please ask again shortly.".into()),
-    }
+    };
+    rows.retain(|row| row.actor == actor);
+    Ok(rows)
+}
+
+fn with_npc(row: &QuestRecord, npc: ObjId) -> bool {
+    row.npc == npc || row.turn_in_npc() == npc
 }
 
 fn own_rows(ctx: &Ctx<'_>, npc: ObjId, read: Read) -> Result<Vec<QuestRecord>, String> {
-    Ok(rows(ctx, read)?
-        .into_iter()
-        .filter(|r| (r.npc == npc || r.turn_in_npc() == npc) && r.actor == ctx.actor)
-        .collect())
+    let mut own = rows(ctx, ctx.actor, read)?;
+    own.retain(|row| with_npc(row, npc));
+    Ok(own)
 }
 
-fn selected(
-    ctx: &Ctx<'_>,
+/// The one quest of `own` that a command about `npc` means.
+fn pick<'r>(
+    own: &'r [QuestRecord],
     npc: ObjId,
     selector: Option<&str>,
     switch: &str,
-) -> Result<QuestRecord, String> {
-    let own = own_rows(ctx, npc, Read::Current)?;
-    let candidates: Vec<_> = if let Some(key) = selector {
-        own.into_iter()
-            .filter(|r| r.definition.key == key)
-            .collect()
-    } else {
-        let active: Vec<_> = own.iter().filter(|r| r.is_active()).cloned().collect();
-        if active.is_empty() { own } else { active }
-    };
+) -> Result<&'r QuestRecord, String> {
+    let mut candidates: Vec<&QuestRecord> = own.iter().filter(|row| with_npc(row, npc)).collect();
+    if let Some(key) = selector {
+        candidates.retain(|row| row.definition.key == key);
+    } else if candidates.iter().any(|row| row.is_active()) {
+        candidates.retain(|row| row.is_active());
+    }
     match candidates.as_slice() {
-        [row] => Ok(row.clone()),
+        [row] => Ok(row),
         [] => Err(
             "Accept this favor before recording progress. Use +quest to read your journal.".into(),
         ),
@@ -154,18 +160,27 @@ fn selected(
     }
 }
 
-struct Basis {
-    definition: QuestDef,
-    passage: Option<passengers::Booking>,
-    prerequisite_receipt: Option<QuestKey>,
+fn selected(
+    ctx: &Ctx<'_>,
+    npc: ObjId,
+    selector: Option<&str>,
+    switch: &str,
+) -> Result<QuestRecord, String> {
+    pick(&own_rows(ctx, npc, Read::Current)?, npc, selector, switch).cloned()
 }
 
-fn passage_rows(ctx: &Ctx<'_>, read: Read) -> Result<Vec<passengers::Booking>, String> {
+/// One quest that a person offers now, with what an acceptance binds.
+pub(super) struct Basis {
+    pub(super) definition: QuestDef,
+    pub(super) passage: Option<passengers::Booking>,
+    pub(super) prerequisite_receipt: Option<QuestKey>,
+}
+
+fn passage_rows(ctx: &impl QuestReads, read: Read) -> Result<Vec<passengers::Booking>, String> {
+    let w = ctx.world();
     match read {
-        Read::Current => passengers::list(ctx),
-        Read::Conversation if passengers::projection_ready(ctx.w) => {
-            Ok(passengers::list_world(ctx.w))
-        }
+        Read::Current => ctx.bookings(),
+        Read::Conversation if passengers::projection_ready(w) => Ok(passengers::list_world(w)),
         Read::Conversation => {
             Err("My passage record is still loading. Please ask again shortly.".into())
         }
@@ -173,14 +188,15 @@ fn passage_rows(ctx: &Ctx<'_>, read: Read) -> Result<Vec<passengers::Booking>, S
 }
 
 fn basis_for(
-    ctx: &Ctx<'_>,
+    ctx: &impl QuestReads,
+    actor: ObjId,
     npc: ObjId,
     def: QuestDef,
     own: &[QuestRecord],
     read: Read,
 ) -> Result<Basis, String> {
-    if !crate::port::passenger::at_station(ctx.w, npc, &def.destination) || !available(ctx.w, &def)
-    {
+    let w = ctx.world();
+    if !crate::port::passenger::at_station(w, npc, &def.destination) || !available(w, &def) {
         return Err(UNAVAILABLE.into());
     }
     if def
@@ -192,8 +208,8 @@ fn basis_for(
         for checkpoint in &def.checkpoints {
             if let Objective::PaidPassage { npc, .. } = &checkpoint.objective
                 && !super::evidence::paid_passage_available(
-                    ctx.w,
-                    ctx.actor,
+                    w,
+                    actor,
                     &checkpoint.objective,
                     bookings.iter().find(|booking| booking.npc == *npc),
                 )
@@ -208,12 +224,12 @@ fn basis_for(
         .any(|checkpoint| checkpoint.objective == Objective::SurveyCommission)
     {
         let rows = match read {
-            Read::Current => crate::port::survey::records(ctx)?,
-            Read::Conversation => store::commission_rows_world(ctx.w)
+            Read::Current => ctx.commissions()?,
+            Read::Conversation => store::commission_rows_world(w)
                 .ok_or("The survey board is still loading. Please ask again shortly.")?
                 .to_vec(),
         };
-        if !crate::port::survey::quest_available(ctx.w, ctx.actor, &rows) {
+        if !crate::port::survey::quest_available(w, actor, &rows) {
             return Err(UNAVAILABLE.into());
         }
     }
@@ -222,7 +238,7 @@ fn basis_for(
         Some(
             bookings
                 .into_iter()
-                .find(|b| paid(ctx.w, b, ctx.actor, npc, &def))
+                .find(|b| paid(w, b, actor, npc, &def))
                 .ok_or(UNAVAILABLE)?,
         )
     } else {
@@ -232,7 +248,7 @@ fn basis_for(
         r.key.source == def.key
             && match &passage {
                 Some(booking) => r.key.booking == Some(booking.id),
-                None => r.key.actor == Some(ctx.actor),
+                None => r.key.actor == Some(actor),
             }
             && !r.is_restartable_abandoned()
     }) {
@@ -273,36 +289,143 @@ fn basis_for(
     })
 }
 
-fn bases(
-    ctx: &Ctx<'_>,
+/// **What `+quest/offer` shows `actor` of `npc` now**, every quest or the one that `selector` names.
+/// `own` is the actor's journal.
+fn bases_among(
+    ctx: &impl QuestReads,
+    actor: ObjId,
     npc: ObjId,
     selector: Option<&str>,
+    own: &[QuestRecord],
     read: Read,
 ) -> Result<Vec<Basis>, String> {
-    if !close(ctx, npc) {
+    if !close(ctx, actor, npc) {
         return Err(UNAVAILABLE.into());
     }
-    let own: Vec<_> = rows(ctx, read)?
-        .into_iter()
-        .filter(|row| row.actor == ctx.actor)
-        .collect();
-    let defs = definitions(ctx.w, npc);
+    let defs = definitions(ctx.world(), npc);
     if let Some(key) = selector {
         let def = defs
             .into_iter()
             .find(|def| def.key == key)
             .ok_or(UNAVAILABLE)?;
-        return basis_for(ctx, npc, def, &own, read).map(|basis| vec![basis]);
+        return basis_for(ctx, actor, npc, def, own, read).map(|basis| vec![basis]);
     }
     let eligible: Vec<_> = defs
         .into_iter()
-        .filter_map(|def| basis_for(ctx, npc, def, &own, read).ok())
+        .filter_map(|def| basis_for(ctx, actor, npc, def, own, read).ok())
         .collect();
     if eligible.is_empty() {
         Err(UNAVAILABLE.into())
     } else {
         Ok(eligible)
     }
+}
+
+fn bases(
+    ctx: &Ctx<'_>,
+    npc: ObjId,
+    selector: Option<&str>,
+    read: Read,
+) -> Result<Vec<Basis>, String> {
+    let own = rows(ctx, ctx.actor, read)?;
+    bases_among(ctx, ctx.actor, npc, selector, &own, read)
+}
+
+/// The offers of `npc` that the clients list: what `+quest/offer` shows `reader`, without the side
+/// quests that wait for the first steps of a new pilot. The guided series comes first.
+pub(super) fn offers_listed(
+    ctx: &impl QuestReads,
+    reader: ObjId,
+    npc: ObjId,
+    own: &[QuestRecord],
+) -> Vec<Basis> {
+    let mut offers = bases_among(ctx, reader, npc, None, own, Read::Current).unwrap_or_default();
+    offers.retain(|basis| !suppressed_for_new_player_focus(&basis.definition, own));
+    offers.sort_by(|a, b| guided_first(&a.definition, &b.definition));
+    offers
+}
+
+/// `reader`'s own journal.
+///
+/// # Errors
+///
+/// It does not read, and `+quest` refuses too.
+pub(crate) fn journal_of(ctx: &impl QuestReads, reader: ObjId) -> Result<Vec<QuestRecord>, String> {
+    rows(ctx, reader, Read::Current)
+}
+
+/// What a person has for one player now, by the check of the command it leads to.
+pub(crate) struct QuestMark {
+    pub kind: &'static str,
+    pub key: String,
+    pub title: String,
+    pub category: String,
+    /// How many quests of this kind they have.
+    pub count: usize,
+    pub command: String,
+}
+
+/// **The quest mark over `npc` for `reader`**, whose journal is `own`: a quest to hand in, else one to
+/// take, else a step to record with them. A quest under way with nothing to do here has none.
+pub(crate) fn mark_over(
+    ctx: &impl QuestReads,
+    reader: ObjId,
+    npc: ObjId,
+    own: &[QuestRecord],
+) -> Option<QuestMark> {
+    let mark = |kind, def: &QuestDef, count, switch: &str| QuestMark {
+        kind,
+        key: def.key.clone(),
+        title: def.title.clone(),
+        category: category_label(def).to_owned(),
+        count,
+        command: format!("+quest/{switch} #{}={}", npc.0, def.key),
+    };
+    let mut active: Vec<_> = own
+        .iter()
+        .filter(|row| row.is_active() && with_npc(row, npc))
+        .filter_map(|row| pick(own, npc, Some(&row.definition.key), "check").ok())
+        .collect();
+    active.sort_by(|a, b| guided_first(&a.definition, &b.definition));
+    let (mut hand_in, mut steps) = (Vec::new(), Vec::new());
+    for row in active {
+        if finish_gate(ctx, reader, npc, row) == Ok(true) {
+            hand_in.push((row, "finish"));
+        } else if check_gate(ctx, row).is_ok() {
+            let list = if only_checks_left(ctx, npc, row) {
+                &mut hand_in
+            } else {
+                &mut steps
+            };
+            list.push((row, "check"));
+        }
+    }
+    if let Some((row, switch)) = hand_in.first() {
+        return Some(mark("turn_in", &row.definition, hand_in.len(), switch));
+    }
+    let offers = offers_listed(ctx, reader, npc, own);
+    if let Some(basis) = offers.first() {
+        return Some(mark("available", &basis.definition, offers.len(), "offer"));
+    }
+    steps
+        .first()
+        .map(|(row, switch)| mark("in_progress", &row.definition, steps.len(), switch))
+}
+
+/// Whether a guided quest can be recorded to its end and handed in to `npc` without a step away.
+fn only_checks_left(ctx: &impl QuestReads, npc: ObjId, row: &QuestRecord) -> bool {
+    row.definition.is_guided()
+        && row.turn_in_npc() == npc
+        && row
+            .definition
+            .checkpoints
+            .get(row.checks.len()..)
+            .is_some_and(|left| {
+                left.iter().all(|checkpoint| {
+                    !bound_to_its_room(&checkpoint.objective)
+                        && super::evidence::capture(ctx, row, checkpoint).is_ok()
+                })
+            })
 }
 
 pub(crate) fn compute_offer_token(
@@ -593,8 +716,21 @@ fn accept(
     ))
 }
 
-fn check(ctx: &mut Ctx<'_>, npc: ObjId, selector: Option<&str>) -> Result<String, String> {
-    let row = selected(ctx, npc, selector, "check")?;
+/// A step that is done by being in its room, so no giver elsewhere can record it.
+fn bound_to_its_room(objective: &Objective) -> bool {
+    matches!(
+        objective,
+        Objective::Observation | Objective::Passenger { .. } | Objective::Contact { .. }
+    )
+}
+
+/// **What `+quest/check` records of `row` now.**
+///
+/// # Errors
+///
+/// The line that the command answers.
+fn check_gate(ctx: &impl QuestReads, row: &QuestRecord) -> Result<CheckEvidence, String> {
+    let w = ctx.world();
     if !row.is_active() {
         return Err(
             "This favor is already complete or closed. Use +quest to read your journal.".into(),
@@ -603,56 +739,75 @@ fn check(ctx: &mut Ctx<'_>, npc: ObjId, selector: Option<&str>) -> Result<String
     let checkpoint = row.definition.checkpoints.get(row.checks.len()).ok_or(
         "Your objectives are already recorded. Speak with the quest contact and use +quest/finish.",
     )?;
-    let at_checkpoint = ctx.w.get(ctx.actor).and_then(|p| p.location) == Some(checkpoint.room)
-        && ctx.can_perceive(ctx.actor, checkpoint.room);
+    let at_checkpoint = w.get(row.actor).and_then(|p| p.location) == Some(checkpoint.room)
+        && ctx.perceives(row.actor, checkpoint.room);
     let guided_remote_ok = row.definition.is_guided()
-        && !matches!(
-            checkpoint.objective,
-            Objective::Observation | Objective::Passenger { .. } | Objective::Contact { .. }
-        )
-        && (close(ctx, row.turn_in_npc()) || close(ctx, row.npc));
+        && !bound_to_its_room(&checkpoint.objective)
+        && (close(ctx, row.actor, row.turn_in_npc()) || close(ctx, row.actor, row.npc));
     if !at_checkpoint && !guided_remote_ok {
         return Err(format!(
             "Go to {} first. {}",
             checkpoint.title, checkpoint.instructions
         ));
     }
-    if !matches!(checkpoint.objective, Objective::Observation) {
-        let evidence = super::evidence::capture(ctx, &row, checkpoint)?;
-        let text = evidence.detail_text.clone();
-        store::stage_check(ctx, &row, evidence)?;
-        return Ok(format!(
-            "Verified: {text}\nObjective submitted; use +quest for the next step."
-        ));
+    if checkpoint.objective != Objective::Observation {
+        return super::evidence::capture(ctx, row, checkpoint);
     }
-    let text = detail(ctx.w, checkpoint)
+    let text = detail(w, checkpoint)
         .ok_or("The reference detail is unavailable; no observation was recorded.")?;
-    let evidence = CheckEvidence {
+    Ok(CheckEvidence {
         checkpoint: checkpoint.id.clone(),
         room: checkpoint.room,
         detail_hash: model::detail_hash(&text)?,
-        detail_text: text.clone(),
-        at: Stamp::now(ctx.w),
+        detail_text: text,
+        at: Stamp::now(w),
         proof: None,
-    };
-    store::stage_check(ctx, &row, evidence)?;
-    Ok(format!(
-        "You check the {}: {text}\nObservation submitted; use +quest for the next step.",
-        checkpoint.detail
-    ))
+    })
 }
 
-fn finish(ctx: &mut Ctx<'_>, npc: ObjId, selector: Option<&str>) -> Result<String, String> {
-    let row = selected(ctx, npc, selector, "finish")?;
+fn check(ctx: &mut Ctx<'_>, npc: ObjId, selector: Option<&str>) -> Result<String, String> {
+    let row = selected(ctx, npc, selector, "check")?;
+    let evidence = check_gate(ctx, &row)?;
+    let text = evidence.detail_text.clone();
+    let observed = row
+        .definition
+        .checkpoints
+        .get(row.checks.len())
+        .filter(|checkpoint| checkpoint.objective == Objective::Observation);
+    let said = match observed {
+        Some(checkpoint) => format!(
+            "You check the {}: {text}\nObservation submitted; use +quest for the next step.",
+            checkpoint.detail
+        ),
+        None => {
+            format!("Verified: {text}\nObjective submitted; use +quest for the next step.")
+        }
+    };
+    store::stage_check(ctx, &row, evidence)?;
+    Ok(said)
+}
+
+/// **Whether `+quest/finish` hands `row` in to `npc` now**: `false` when it was done before.
+///
+/// # Errors
+///
+/// The line that the command answers.
+fn finish_gate(
+    ctx: &impl QuestReads,
+    actor: ObjId,
+    npc: ObjId,
+    row: &QuestRecord,
+) -> Result<bool, String> {
+    let w = ctx.world();
     let turn_in = row.turn_in_npc();
-    if npc != turn_in || !close(ctx, turn_in) {
-        let turn_in_name = crate::port::coop::name_of(ctx.w, turn_in);
+    if npc != turn_in || !close(ctx, actor, turn_in) {
+        let turn_in_name = crate::port::coop::name_of(w, turn_in);
         return Err(format!(
             "Speak with {turn_in_name} in person to turn in this quest."
         ));
     }
     if row.completed.is_some() {
-        return Ok("You already completed this favor together.".into());
+        return Ok(false);
     }
     if row.closed.is_some() {
         return Err("This favor is closed and cannot be finished.".into());
@@ -662,8 +817,16 @@ fn finish(ctx: &mut Ctx<'_>, npc: ObjId, selector: Option<&str>) -> Result<Strin
             "There are still objectives to complete. Use +quest for the next objective.".into(),
         );
     }
-    if !super::evidence::completion_ready(ctx.w, &row) {
+    if !super::evidence::completion_ready(w, row) {
         return Err("The original payments are unavailable or were reversed. Ask again after the receipts finish loading.".into());
+    }
+    Ok(true)
+}
+
+fn finish(ctx: &mut Ctx<'_>, npc: ObjId, selector: Option<&str>) -> Result<String, String> {
+    let row = selected(ctx, npc, selector, "finish")?;
+    if !finish_gate(ctx, ctx.actor, npc, &row)? {
+        return Ok("You already completed this favor together.".into());
     }
     store::stage_finish(ctx, &row)?;
     Ok(format!(
@@ -697,7 +860,7 @@ fn resolve(ctx: &Ctx<'_>, name: &str) -> Result<ObjId, String> {
     }
     if let Ok(npc) = mush_core::match_object(ctx.w, ctx.actor, name)
         && !definitions(ctx.w, npc).is_empty()
-        && close(ctx, npc)
+        && close(ctx, ctx.actor, npc)
     {
         return Ok(npc);
     }
@@ -876,7 +1039,7 @@ impl InterfaceAbilityProvider for QuestInterface {
             return Err(InterfaceError::Unknown(name.into()));
         }
         if ctx.actor != call.asker
-            || !close(ctx, call.npc)
+            || !close(ctx, ctx.actor, call.npc)
             || definitions(ctx.w, call.npc).is_empty()
         {
             return Err(InterfaceError::Refused(UNAVAILABLE.into()));

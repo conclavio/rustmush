@@ -302,8 +302,10 @@ fn expected_panels() -> Vec<&'static str> {
     // and no `.vitals` feed — doc 16 §3.3 leaves M32's `TacticalUnit` cells the
     // one damage authority, so the sheet declares no health track to publish.
     panels.push("tacsim.sheet");
-    // Structured quest markers, dialog offers, tracker, and completed history.
+    // Structured dialog offers, tracker, and completed history.
     panels.push("tacsim.quests");
+    // Doc 53 unit CL.14b: the pushed marks over people, registered right after the quests.
+    panels.push("tacsim.marks");
     // Doc 19 cut A.3b: the sky chart's feed, registered by the tacsim layer with
     // its port verbs — before `arena_bridge::register` and so before the arena's.
     panels.push("sky.chart");

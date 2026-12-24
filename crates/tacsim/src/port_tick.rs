@@ -2216,6 +2216,7 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     // Doc 50 cut OP.4: the tank farm's reading and the Freeport arm's posts.
     crate::stockpile::tick(ctx);
     crate::quest::tick(ctx);
+    crate::marks::push_changed(ctx);
     let Some(slot) = ctx.w.module_state_mut::<PortTickState>() else {
         return;
     };
@@ -2711,6 +2712,8 @@ pub trait Reads {
         handle: &mush_core::read_service::OwnerReadHandle<S>,
         request: S::Request,
     ) -> Result<S::Output, mush_core::read_service::OwnerReadError>;
+    /// Whether `observer` may perceive `subject`.
+    fn perceives(&self, observer: ObjId, subject: ObjId) -> bool;
 }
 
 impl Reads for Ctx<'_> {
@@ -2758,6 +2761,10 @@ impl Reads for Ctx<'_> {
     ) -> Result<S::Output, mush_core::read_service::OwnerReadError> {
         self.read_owner(handle, request)
     }
+
+    fn perceives(&self, observer: ObjId, subject: ObjId) -> bool {
+        self.can_perceive(observer, subject)
+    }
 }
 
 impl Reads for mush_core::HookReadContext<'_> {
@@ -2804,6 +2811,10 @@ impl Reads for mush_core::HookReadContext<'_> {
         request: S::Request,
     ) -> Result<S::Output, mush_core::read_service::OwnerReadError> {
         self.read_owner(handle, request)
+    }
+
+    fn perceives(&self, observer: ObjId, subject: ObjId) -> bool {
+        self.can_perceive(observer, subject)
     }
 }
 

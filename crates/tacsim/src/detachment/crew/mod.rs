@@ -13,11 +13,11 @@ use mush_core::{
     CanonicalHash, CanonicalId, ClockRef, ClockStamp, Flags, GOD, ObjId, ObjKind, World,
 };
 pub use mush_tactics::field_ops::NpcMissionScope;
-pub(crate) use runtime::submit_captured;
 pub use runtime::{
     CAPTURED_ACTION, CapturedHandles, CrewHandles, action_descriptor, captured_action_descriptor,
     captured_outcome_descriptor, outcome_descriptor, register, register_captured,
 };
+pub(crate) use runtime::{FAMILY, submit_captured};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -196,19 +196,20 @@ fn offers(
 }
 
 /// **Who is for hire where `viewer` stands**, each with the line their `#` mark carries.
-/// `contract` reads an NPC's crew contract; an NPC whose contract cannot be read has no mark.
-pub(crate) fn for_hire<'c>(
-    world: &World,
+/// It is the list that `+sortie/crew` prints, so where the command refuses there is nobody.
+pub(crate) fn for_hire(
+    ctx: &impl crate::port_tick::Reads,
     viewer: ObjId,
-    contract: impl Fn(&CrewHandles, ObjId) -> Result<Option<&'c CrewContract>, String>,
 ) -> BTreeMap<ObjId, String> {
+    let world = ctx.world();
     let Some(handles) = world.module_state::<CrewHandles>() else {
         return BTreeMap::new();
     };
     offers(world, viewer, |npc| {
-        Ok(contract(handles, npc).map_or(true, |held| {
-            runtime::check_contract(npc, held).unwrap_or(true)
-        }))
+        let contract = ctx
+            .record(&handles.contracts, &npc)
+            .map_err(|error| error.to_string())?;
+        runtime::check_contract(npc, contract)
     })
     .unwrap_or_default()
     .into_iter()

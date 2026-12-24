@@ -311,26 +311,31 @@ fn passenger_negotiation_requires_exact_unexpired_captain_acceptance() {
     no_refused_writes(&rig.tw);
 }
 
-/// **B-424**: right after a restart, before the bookings are read again, a traveler who is booked is
-/// not marked as one who seeks passage.
+/// **The `$` is `+passage/offer`'s own answer** (doc 53 unit CL.14b): it goes for everybody when one
+/// captain has booked the traveler, and it stays away right after a restart, before the bookings are
+/// read again (B-424).
 #[test]
-fn a_booked_traveler_has_no_passage_mark_after_a_restart() {
+fn a_booked_traveler_has_no_mark_for_anybody_also_after_a_restart() {
     let (mut rig, captain, _, npc) = at_stickney();
-    let mark = |rig: &mut Rig| {
-        let seen = rig.tw.run(captain, "look");
-        let marks = seen.iter().find_map(|(_, event)| match event {
-            OutputEvent::Room(room) => room.ambient.get("quest_markers").cloned(),
-            _ => None,
-        })?;
-        let id = format!("#{}", npc.0);
-        let one = marks.as_array()?.iter().find(|one| one["npc_id"] == id)?;
-        Some(one["symbol"].clone())
-    };
-    assert_eq!(mark(&mut rig), Some(json!("$")));
+    let mark = support::mark_over(&mut rig.tw, captain, npc).expect("she wants passage");
+    assert_eq!(mark["marker"], "passenger", "{mark}");
+    let (quote, _) = command(&mut rig, captain, mark["command"].as_str().unwrap());
+    assert!(quote.contains("I can pay"), "{quote}");
+
     let _ = book(&mut rig, captain, npc, "350.00");
-    assert_eq!(mark(&mut rig), None);
-    rig = reboot(rig, &[captain]);
-    assert_eq!(mark(&mut rig), None);
+    let other = pilot(&mut rig, "OtherCaptain", 202);
+    let bar = rig.tw.world().get(npc).unwrap().location.unwrap();
+    teleport(&mut rig.tw, other, bar);
+    for restarted in [false, true] {
+        if restarted {
+            rig = reboot(rig, &[captain, other]);
+        }
+        for reader in [captain, other] {
+            assert_eq!(support::mark_over(&mut rig.tw, reader, npc), None);
+            let (said, _) = command(&mut rig, reader, &format!("+passage/offer #{}", npc.0));
+            assert!(!said.contains("I can pay"), "{said}");
+        }
+    }
 }
 
 #[test]

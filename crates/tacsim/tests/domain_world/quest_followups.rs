@@ -877,39 +877,21 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
         "Maren Halvorsen must stand in Port Watch Arrivals where new players spawn"
     );
 
-    // 1. Entering Port Watch Arrivals emits live `ambient.quest_markers` (`!` available on Maren)
+    // 1. In Port Watch Arrivals Maren has the `!`, and its command prints her offer.
     teleport(&mut rig.tw, actor, arrivals);
     pump(&mut rig);
-    let look_events = rig.tw.run(actor, "look");
-    let room_markers = look_events
-        .iter()
-        .find_map(|(_, ev)| match ev {
-            mush_proto::OutputEvent::Room(rv) => rv.ambient.get("quest_markers").cloned(),
-            _ => None,
-        })
-        .expect("RoomView in Port Watch Arrivals must include ambient.quest_markers");
-    assert_eq!(room_markers[0]["npc_name"], "Maren Halvorsen");
-    assert_eq!(room_markers[0]["marker"], "available");
-    assert_eq!(room_markers[0]["symbol"], "!");
-    assert_eq!(room_markers[0]["quest_key"], STEP1);
+    let mark = support::mark_over(&mut rig.tw, actor, maren).expect("Maren has an offer");
+    assert_eq!(mark["npc_name"], "Maren Halvorsen");
+    assert_eq!(mark["marker"], "available");
+    assert_eq!(mark["quest_key"], STEP1);
+    let (said, _) = command(&mut rig, actor, mark["command"].as_str().unwrap());
+    assert!(said.contains("+quest/accept "), "{said}");
 
     // 2. Querying `tacsim.quests` returns the signed `accept_cmd` for Maren's guided quest
-    let query_quests = |rig: &Rig| -> Value {
-        let (_, handler) = rig
-            .tw
-            .engine()
-            .registry
-            .query_handler("tacsim.quests")
-            .expect("tacsim.quests query handler registered");
-        match handler
-            .query(rig.tw.world(), actor, &json!({}))
-            .expect("tacsim.quests query succeeds")
-        {
-            mush_proto::OutputEvent::Panel { data, .. } => data,
-            other => panic!("expected Panel event, got {other:?}"),
-        }
+    let query_quests = |rig: &mut Rig| -> Value {
+        support::pull_feed(&mut rig.tw, actor, "tacsim.quests", json!({}))
     };
-    let snap1 = query_quests(&rig);
+    let snap1 = query_quests(&mut rig);
     let accept_cmd = snap1["available"]
         .as_array()
         .unwrap()
@@ -928,10 +910,9 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
     land_all(&mut rig, &queued);
     pump(&mut rig);
 
-    // 3. Maren's marker flips to `in_progress` (`?`), and abandoning a guided quest lets the player restart it!
-    let snap_active = query_quests(&rig);
-    assert_eq!(snap_active["room_markers"][0]["marker"], "in_progress");
-    assert_eq!(snap_active["room_markers"][0]["symbol"], "?");
+    // 3. Maren has nothing for the pilot while her quest is under way, and abandoning a guided quest lets the player restart it!
+    assert_eq!(support::mark_over(&mut rig.tw, actor, maren), None);
+    let snap_active = query_quests(&mut rig);
     assert_eq!(snap_active["active"].as_array().unwrap().len(), 1);
     let abandon_cmd = snap_active["active"][0]["abandon_cmd"]
         .as_str()
@@ -942,8 +923,9 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
     land_all(&mut rig, &queued);
     pump(&mut rig);
 
-    let snap_reoffer = query_quests(&rig);
-    assert_eq!(snap_reoffer["room_markers"][0]["marker"], "available");
+    let snap_reoffer = query_quests(&mut rig);
+    let mark = support::mark_over(&mut rig.tw, actor, maren).expect("the offer is back");
+    assert_eq!(mark["marker"], "available");
     assert_eq!(snap_reoffer["active"].as_array().unwrap().len(), 0);
     let restart_cmd = snap_reoffer["available"]
         .as_array()
@@ -969,21 +951,19 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
     assert!(enroll_out.contains("now the Guide Runner"), "{enroll_out}");
     pump(&mut rig);
 
-    let snap_ready = query_quests(&rig);
-    let ilse_marker = snap_ready["room_markers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["npc_name"] == "Ilse Oduya-Brandt")
-        .expect("Ilse must show turn_in marker once enrolled");
-    assert_eq!(ilse_marker["marker"], "turn_in");
-    assert_eq!(ilse_marker["symbol"], "?");
-
-    step(&mut rig, actor, ilse, STEP1, "check");
-    step(&mut rig, actor, ilse, STEP1, "finish");
+    // The mark leads to the check, then to the finish, and each does what the mark says.
+    for switch in ["check", "finish"] {
+        let mark = support::mark_over(&mut rig.tw, actor, ilse).expect("a quest to hand in");
+        assert_eq!(mark["marker"], "turn_in", "{mark}");
+        assert_eq!(
+            mark["command"],
+            format!("+quest/{switch} #{}={STEP1}", ilse.0)
+        );
+        step(&mut rig, actor, ilse, STEP1, switch);
+    }
     pump(&mut rig);
 
-    let snap_done = query_quests(&rig);
+    let snap_done = query_quests(&mut rig);
     assert!(
         snap_done["completed"]
             .as_array()

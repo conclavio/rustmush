@@ -1,5 +1,5 @@
-//! Live WoW-style NPC quest markers (`RoomView.ambient.quest_markers`) and the
-//! structured `"tacsim.quests"` panel feed for Unity, Web, and SSH TUI clients.
+//! The structured `"tacsim.quests"` panel feed for Unity, Web, and SSH TUI clients. The marks over
+//! people are the feed [`crate::marks`].
 //!
 //! All data is computed directly from authoritative typed quest state
 //! (`tacsim.quest`, `tacsim.quest_index`, `tacsim.quest_survey_evidence`,
@@ -12,8 +12,8 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use mush_core::module::{
-    EventHook, HookPoint, HookReadContext, ModError, PanelFeedHandle, QueryHandler, Registrar,
-    WorldEvent, WorldEventKind, WorldObserver,
+    HookReadContext, ModError, PanelFeedHandle, QueryHandler, Registrar, WorldEvent,
+    WorldEventKind, WorldObserver,
 };
 use mush_core::{Audience, CanonicalId, Ctx, Flags, ObjId, ObjKind, World};
 use mush_proto::{OutputEvent, PanelFrameKind, RichText};
@@ -21,20 +21,15 @@ use serde_json::{Value, json};
 use smol_str::SmolStr;
 
 use super::evidence::{SurveyEvidenceBook, checkpoint_live_ready};
-use super::model::{
-    ClosureKind, Objective, Prerequisite, QuestDef, QuestIndexKey, QuestKey, QuestRecord,
-};
-use super::{available, close_world, commands, definitions, evidence, paid, store};
+use super::model::{Objective, QuestDef, QuestIndexKey, QuestRecord};
+use super::{QuestReads, close_world, commands, evidence, store};
 use crate::port::families::PortHandles;
 use crate::port::passenger::store::{Booking, BookingKey};
 use crate::surface::survey::{SurveyKey, SurveyRecord};
 
 /// Structured panel feed carrying per-player active quests, available offers at
-/// the current room, completed quest history, and live room NPC quest markers.
+/// the current room, and completed quest history.
 pub const QUESTS_FEED: &str = "tacsim.quests";
-
-/// Ambient key merged into `RoomView.ambient` for rooms containing quest NPCs.
-pub const ROOM_MARKERS_AMBIENT_KEY: &str = "quest_markers";
 
 const MAX_FINGERPRINT_ACTORS: usize = 8_192;
 
@@ -44,8 +39,7 @@ struct QuestPanelState {
     fingerprints: BTreeMap<ObjId, u64>,
 }
 
-/// Register the `"tacsim.quests"` panel feed, query handler, `RoomAmbient`
-/// marker hook, and live push observers (`Moved`, `ActionStateChanged`).
+/// Register the `"tacsim.quests"` panel feed, query handler, and live push observers (`Moved`, `ActionStateChanged`).
 pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     let feed = reg.panel_feed(QUESTS_FEED)?;
     reg.state(QuestPanelState {
@@ -53,7 +47,6 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         fingerprints: BTreeMap::new(),
     });
     reg.query_handler(QUESTS_FEED, Arc::new(QuestsQuery))?;
-    reg.hook(HookPoint::RoomAmbient, Arc::new(QuestAmbientHook));
     reg.subscribe(
         WorldEventKind::ActionStateChanged,
         Arc::new(QuestPushObserver),
@@ -70,9 +63,6 @@ struct QuestSnapshot {
     survey_book: Option<SurveyEvidenceBook>,
     bookings: Vec<Booking>,
     commissions: Vec<SurveyRecord>,
-    /// The people for hire in the reader's room, by the check `+sortie/crew` makes. Empty where
-    /// the crew contracts cannot be read, so no mark promises a hire that is refused.
-    for_hire: BTreeMap<ObjId, String>,
 }
 
 fn read_snapshot_from_hook(ctx: &HookReadContext<'_>, actor: ObjId) -> QuestSnapshot {
@@ -132,10 +122,6 @@ fn read_snapshot_from_hook(ctx: &HookReadContext<'_>, actor: ObjId) -> QuestSnap
         survey_book,
         bookings,
         commissions,
-        for_hire: crate::detachment::crew::for_hire(w, actor, |handles, npc| {
-            ctx.action_state(&handles.contracts, &npc)
-                .map_err(|e| e.to_string())
-        }),
     }
 }
 
@@ -166,10 +152,6 @@ fn read_snapshot_from_ctx(ctx: &Ctx<'_>, actor: ObjId) -> QuestSnapshot {
         survey_book,
         bookings,
         commissions,
-        for_hire: crate::detachment::crew::for_hire(w, actor, |handles, npc| {
-            ctx.action_state(&handles.contracts, &npc)
-                .map_err(|e| e.to_string())
-        }),
     }
 }
 
@@ -187,157 +169,18 @@ fn fallback_snapshot(w: &World, actor: ObjId) -> QuestSnapshot {
         survey_book: None,
         bookings,
         commissions,
-        for_hire: BTreeMap::new(),
     }
 }
 
-struct EligibleOffer {
-    npc: ObjId,
-    definition: QuestDef,
-    passage: Option<Booking>,
-    prerequisite_receipt: Option<QuestKey>,
-}
-
-fn check_offer_eligible(
-    w: &World,
-    actor: ObjId,
-    npc: ObjId,
-    def: QuestDef,
-    snap: &QuestSnapshot,
-    at_station_fn: &impl Fn(&World, ObjId, &str) -> bool,
-) -> Option<EligibleOffer> {
-    if !at_station_fn(w, npc, &def.destination) || !available(w, &def) {
-        return None;
-    }
-    for checkpoint in &def.checkpoints {
-        if let Objective::PaidPassage {
-            npc: traveller_npc, ..
-        } = &checkpoint.objective
-            && !evidence::paid_passage_available(
-                w,
-                actor,
-                &checkpoint.objective,
-                snap.bookings.iter().find(|b| b.npc == *traveller_npc),
-            )
-        {
-            return None;
-        }
-    }
-    if def
-        .checkpoints
-        .iter()
-        .any(|c| c.objective == Objective::SurveyCommission)
-        && !crate::port::survey::quest_available(w, actor, &snap.commissions)
-    {
-        return None;
-    }
-    let passage = if def.prerequisite == Prerequisite::PaidPassage {
-        Some(
-            snap.bookings
-                .iter()
-                .find(|b| paid(w, b, actor, npc, &def))?
-                .clone(),
-        )
-    } else {
-        None
-    };
-    if snap.own_rows.iter().any(|r| {
-        r.key.source == def.key
-            && match &passage {
-                Some(booking) => r.key.booking == Some(booking.id),
-                None => r.key.actor == Some(actor),
-            }
-            && !r.is_restartable_abandoned()
-    }) {
-        return None;
-    }
-    if let Some(choice) = &def.choice
-        && snap.own_rows.iter().any(|r| {
-            !r.closed
-                .as_ref()
-                .is_some_and(|closed| closed.kind == ClosureKind::Declined)
-                && r.definition
-                    .choice
-                    .as_ref()
-                    .is_some_and(|taken| taken.group == choice.group && taken.path != choice.path)
-        })
-    {
-        return None;
-    }
-    let prerequisite_receipt = match &def.prerequisite {
-        Prerequisite::Completed { quest } => Some(
-            snap.own_rows
-                .iter()
-                .find(|row| {
-                    row.key.source == *quest && row.completed.is_some() && row.closed.is_none()
-                })?
-                .key
-                .clone(),
-        ),
-        _ => None,
-    };
-    Some(EligibleOffer {
-        npc,
-        definition: def,
-        passage,
-        prerequisite_receipt,
-    })
-}
-
-fn npc_visible_in_room(w: &World, room: ObjId, npc: ObjId) -> bool {
-    let Some(object) = w.get(npc) else {
-        return false;
-    };
-    let enabled = object
-        .attrs
-        .get(mush_npc::PROFILE_ATTR)
-        .and_then(|a| a.as_json())
-        .and_then(|v| serde_json::from_value::<mush_npc::AgentProfile>(v.clone()).ok())
-        .is_some_and(|p| p.enabled && p.validate().is_ok());
-    enabled
-        && object.kind == ObjKind::Npc
-        && object.location == Some(room)
-        && !object.flags.intersects(Flags::GOING | Flags::DARK)
-        && !mush_sim::deployed::is_custodied(w, npc)
-}
-
-fn row_ready_at_turn_in(w: &World, row: &QuestRecord, snap: &QuestSnapshot) -> bool {
-    if !row.is_active() {
-        return false;
-    }
-    if row.checks.len() == row.definition.checkpoints.len() {
-        return evidence::completion_ready(w, row);
-    }
-    // For guided quests, if every remaining objective is already satisfied live
-    // and can be verified right at the turn-in NPC, treat the turn-in NPC as ready!
-    if row.definition.is_guided() {
-        let remaining = row
-            .definition
-            .checkpoints
-            .get(row.checks.len()..)
-            .unwrap_or(&[]);
-        return !remaining.is_empty()
-            && remaining.iter().all(|cp| {
-                !matches!(
-                    cp.objective,
-                    Objective::Observation
-                        | Objective::Passenger { .. }
-                        | Objective::Contact { .. }
-                ) && checkpoint_live_ready(
-                    w,
-                    row,
-                    cp,
-                    snap.survey_book.as_ref(),
-                    &snap.bookings,
-                    &snap.commissions,
-                )
-            });
-    }
-    false
-}
-
-fn category_label(def: &QuestDef) -> &str {
+pub(super) fn category_label(def: &QuestDef) -> &str {
     def.category.as_deref().unwrap_or("optional")
+}
+
+/// The guided series before the side quests, and then by key.
+pub(super) fn guided_first(a: &QuestDef, b: &QuestDef) -> std::cmp::Ordering {
+    b.is_guided()
+        .cmp(&a.is_guided())
+        .then_with(|| a.key.cmp(&b.key))
 }
 
 /// Guided Step 1 and Step 3 canonical keys used to focus Ceres quest markers
@@ -348,21 +191,21 @@ const GUIDED_STEP1_ENROLL: &str = "tacsim.quests.guided_onboarding/quest.guide_0
 const GUIDED_STEP3_METALS: &str = "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery";
 
 /// Returns `true` when an optional Ceres side quest should stay hidden from
-/// `!` room markers and the graphical `available` offer list until a pilot has
+/// the `!` marks and the graphical `available` offer list until a pilot has
 /// finished their first Ceres -> Stickney freight run (`GUIDED_STEP3_METALS`).
 /// Direct CLI `+quest/offer` commands remain available for experienced pilots
 /// and integration suites.
-fn suppressed_for_new_player_focus(def: &QuestDef, snap: &QuestSnapshot) -> bool {
+pub(super) fn suppressed_for_new_player_focus(def: &QuestDef, own: &[QuestRecord]) -> bool {
     if def.is_guided() {
         return false;
     }
-    let completed_step3 = snap.own_rows.iter().any(|r| {
+    let completed_step3 = own.iter().any(|r| {
         r.key.source == GUIDED_STEP3_METALS && r.completed.is_some() && r.closed.is_none()
     });
     if completed_step3 {
         return false;
     }
-    let completed_step1 = snap.own_rows.iter().any(|r| {
+    let completed_step1 = own.iter().any(|r| {
         r.key.source == GUIDED_STEP1_ENROLL && r.completed.is_some() && r.closed.is_none()
     });
     match def.key.as_str() {
@@ -381,121 +224,20 @@ fn suppressed_for_new_player_focus(def: &QuestDef, snap: &QuestSnapshot) -> bool
     }
 }
 
-fn room_markers_for(
-    w: &World,
-    actor: ObjId,
-    room: ObjId,
-    snap: &QuestSnapshot,
-    can_perceive_fn: impl Fn(ObjId) -> bool,
-    at_station_fn: &impl Fn(&World, ObjId, &str) -> bool,
-) -> (Vec<Value>, Vec<EligibleOffer>) {
-    let mut markers = Vec::new();
-    let mut all_offers = Vec::new();
-    let npcs: Vec<ObjId> = w
-        .contents_of(room)
-        .iter()
-        .copied()
-        .filter(|&id| npc_visible_in_room(w, room, id) && can_perceive_fn(id))
-        .collect();
-    for npc in npcs {
-        let mut turn_in_quests: Vec<&QuestRecord> = snap
-            .own_rows
-            .iter()
-            .filter(|r| r.is_active() && r.turn_in_npc() == npc && row_ready_at_turn_in(w, r, snap))
-            .collect();
-        turn_in_quests.sort_by(|a, b| {
-            b.definition
-                .is_guided()
-                .cmp(&a.definition.is_guided())
-                .then_with(|| a.definition.key.cmp(&b.definition.key))
-        });
-
-        let mut offers: Vec<EligibleOffer> = definitions(w, npc)
-            .into_iter()
-            .filter(|def| !suppressed_for_new_player_focus(def, snap))
-            .filter_map(|def| check_offer_eligible(w, actor, npc, def, snap, at_station_fn))
-            .collect();
-        offers.sort_by(|a, b| {
-            b.definition
-                .is_guided()
-                .cmp(&a.definition.is_guided())
-                .then_with(|| a.definition.key.cmp(&b.definition.key))
-        });
-
-        let mut in_progress: Vec<&QuestRecord> = snap
-            .own_rows
-            .iter()
-            .filter(|r| r.is_active() && (r.npc == npc || r.turn_in_npc() == npc))
-            .collect();
-        in_progress.sort_by(|a, b| {
-            b.definition
-                .is_guided()
-                .cmp(&a.definition.is_guided())
-                .then_with(|| a.definition.key.cmp(&b.definition.key))
-        });
-
-        let npc_name = crate::port::coop::name_of(w, npc);
-        if let Some(first) = turn_in_quests.first() {
-            markers.push(json!({
-                "npc_id": format!("#{}", npc.0),
-                "npc_name": npc_name,
-                "marker": "turn_in",
-                "symbol": "?",
-                "quest_key": first.definition.key,
-                "quest_title": first.definition.title,
-                "category": category_label(&first.definition),
-                "quest_count": turn_in_quests.len(),
-            }));
-        } else if let Some(first) = offers.first() {
-            markers.push(json!({
-                "npc_id": format!("#{}", npc.0),
-                "npc_name": npc_name,
-                "marker": "available",
-                "symbol": "!",
-                "quest_key": first.definition.key,
-                "quest_title": first.definition.title,
-                "category": category_label(&first.definition),
-                "quest_count": offers.len(),
-            }));
-        } else if let Some(first) = in_progress.first() {
-            markers.push(json!({
-                "npc_id": format!("#{}", npc.0),
-                "npc_name": npc_name,
-                "marker": "in_progress",
-                "symbol": "?",
-                "quest_key": first.definition.key,
-                "quest_title": first.definition.title,
-                "category": category_label(&first.definition),
-                "quest_count": in_progress.len(),
-            }));
-        } else if let Some(summary) =
-            crate::port::passenger::board::awaiting_passage_summary(w, npc)
-        {
-            markers.push(json!({
-                "npc_id": format!("#{}", npc.0),
-                "npc_name": npc_name,
-                "marker": "passenger",
-                "symbol": "$",
-                "quest_key": "",
-                "quest_title": summary,
-                "category": "service",
-                "quest_count": 1,
-            }));
-        } else if let Some(summary) = snap.for_hire.get(&npc) {
-            markers.push(json!({
-                "npc_id": format!("#{}", npc.0),
-                "npc_name": npc_name,
-                "marker": "crew_hire",
-                "symbol": "#",
-                "quest_key": "",
-                "quest_title": summary,
-                "category": "service",
-                "quest_count": 1,
-            }));
-        }
-        all_offers.extend(offers);
-    }
-    (markers, all_offers)
+/// The quests that the people around `reader` offer them now, each with who offers it.
+fn offers_here(
+    ctx: &impl QuestReads,
+    reader: ObjId,
+    own: &[QuestRecord],
+) -> Vec<(ObjId, commands::Basis)> {
+    crate::marks::people_here(ctx, reader)
+        .into_iter()
+        .flat_map(|npc| {
+            commands::offers_listed(ctx, reader, npc, own)
+                .into_iter()
+                .map(move |basis| (npc, basis))
+        })
+        .collect()
 }
 
 fn reward_summary_for(w: &World, def: &QuestDef, turn_in: ObjId) -> String {
@@ -510,54 +252,17 @@ fn build_quests_payload(
     w: &World,
     actor: ObjId,
     snap: &QuestSnapshot,
-    can_perceive_fn: impl Fn(ObjId) -> bool,
-) -> (Value, u64) {
-    build_quests_payload_with(
-        w,
-        actor,
-        snap,
-        can_perceive_fn,
-        &crate::port::passenger::at_station,
-    )
-}
-
-fn build_quests_payload_with(
-    w: &World,
-    actor: ObjId,
-    snap: &QuestSnapshot,
-    can_perceive_fn: impl Fn(ObjId) -> bool,
-    at_station_fn: &impl Fn(&World, ObjId, &str) -> bool,
+    offers: Vec<(ObjId, commands::Basis)>,
 ) -> (Value, u64) {
     let room = w.get(actor).and_then(|o| o.location);
-    let (room_id_str, room_name_str, room_markers, offers) = match room {
-        Some(room_id) => {
-            let (markers, offers) =
-                room_markers_for(w, actor, room_id, snap, can_perceive_fn, at_station_fn);
-            (
-                format!("#{}", room_id.0),
-                crate::port::coop::name_of(w, room_id),
-                markers,
-                offers,
-            )
-        }
-        None => (String::new(), String::new(), Vec::new(), Vec::new()),
-    };
 
     let mut active_rows: Vec<&QuestRecord> =
         snap.own_rows.iter().filter(|r| r.is_active()).collect();
-    active_rows.sort_by(|a, b| {
-        b.definition
-            .is_guided()
-            .cmp(&a.definition.is_guided())
-            .then_with(|| a.definition.key.cmp(&b.definition.key))
-    });
+    active_rows.sort_by(|a, b| guided_first(&a.definition, &b.definition));
 
     let mut active_json = Vec::with_capacity(active_rows.len());
     let mut fp_hasher = std::collections::hash_map::DefaultHasher::new();
     room.hash(&mut fp_hasher);
-    Value::Array(room_markers.clone())
-        .to_string()
-        .hash(&mut fp_hasher);
 
     for row in active_rows {
         let giver_id = row.npc;
@@ -695,9 +400,8 @@ fn build_quests_payload_with(
             .hash(&mut fp_hasher);
     }
     let mut available_json = Vec::with_capacity(offers.len());
-    for offer in offers {
+    for (giver_id, offer) in offers {
         let def = &offer.definition;
-        let giver_id = offer.npc;
         let giver_name = crate::port::coop::name_of(w, giver_id);
         let turn_in_id = def.turn_in_npc.unwrap_or(giver_id);
         let turn_in_name = crate::port::coop::name_of(w, turn_in_id);
@@ -772,9 +476,8 @@ fn build_quests_payload_with(
 
     let payload = json!({
         "schema": 1,
-        "room_id": room_id_str,
-        "room_name": room_name_str,
-        "room_markers": room_markers,
+        "room_id": room.map(|room| format!("#{}", room.0)).unwrap_or_default(),
+        "room_name": room.map(|room| crate::port::coop::name_of(w, room)).unwrap_or_default(),
         "active": active_json,
         "available": available_json,
         "completed": completed_json,
@@ -812,7 +515,7 @@ struct QuestsQuery;
 impl QueryHandler for QuestsQuery {
     fn query(&self, w: &World, actor: ObjId, _params: &Value) -> Result<OutputEvent, RichText> {
         let snap = fallback_snapshot(w, actor);
-        let (data, _) = build_quests_payload(w, actor, &snap, |_| true);
+        let (data, _) = build_quests_payload(w, actor, &snap, Vec::new());
         Ok(OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -827,49 +530,13 @@ impl QueryHandler for QuestsQuery {
         _params: &Value,
     ) -> Result<OutputEvent, RichText> {
         let snap = read_snapshot_from_hook(context, actor);
-        let (data, _) = build_quests_payload(context.world(), actor, &snap, |npc| {
-            context.can_perceive(actor, npc)
-        });
+        let offers = offers_here(context, actor, &snap.own_rows);
+        let (data, _) = build_quests_payload(context.world(), actor, &snap, offers);
         Ok(OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data,
         })
-    }
-}
-
-struct QuestAmbientHook;
-
-impl EventHook for QuestAmbientHook {
-    fn room_ambient(
-        &self,
-        ctx: &HookReadContext<'_>,
-        looker: ObjId,
-        room: ObjId,
-    ) -> Vec<(SmolStr, Value)> {
-        let w = ctx.world();
-        if !w
-            .get(looker)
-            .is_some_and(|o| o.kind == ObjKind::Player && !o.flags.contains(Flags::GOING))
-        {
-            return Vec::new();
-        }
-        let snap = read_snapshot_from_hook(ctx, looker);
-        let (markers, _) = room_markers_for(
-            w,
-            looker,
-            room,
-            &snap,
-            |npc| ctx.can_perceive(looker, npc),
-            &crate::port::passenger::at_station,
-        );
-        if markers.is_empty() {
-            return Vec::new();
-        }
-        vec![(
-            SmolStr::new_static(ROOM_MARKERS_AMBIENT_KEY),
-            Value::Array(markers),
-        )]
     }
 }
 
@@ -897,7 +564,8 @@ fn push_actor(ctx: &mut Ctx<'_>, actor: ObjId, force: bool, require_active: bool
     if !force && !has_any && !had_fp {
         return;
     }
-    let (data, fp) = build_quests_payload(ctx.w, actor, &snap, |npc| ctx.can_perceive(actor, npc));
+    let offers = offers_here(ctx, actor, &snap.own_rows);
+    let (data, fp) = build_quests_payload(ctx.w, actor, &snap, offers);
     let Some(state) = ctx.w.module_state_mut::<QuestPanelState>() else {
         return;
     };
@@ -1185,117 +853,6 @@ mod tests {
     }
 
     #[test]
-    fn quest_markers_prioritize_turn_in_over_available_over_in_progress() {
-        let mut w = World::new_minimal();
-        let room = w
-            .create(ObjKind::Room, "Port Watch Arrivals", GOD, None)
-            .unwrap();
-        let player = w
-            .create(ObjKind::Player, "Captain", GOD, Some(room))
-            .unwrap();
-        let npc = w
-            .create(ObjKind::Npc, "Maren Halvorsen", GOD, Some(room))
-            .unwrap();
-        w.set_connected(player, true);
-        w.set_attr(
-            npc,
-            mush_npc::PROFILE_ATTR,
-            Attr::json(json!(mush_npc::AgentProfile::default()), GOD),
-        )
-        .unwrap();
-
-        let def = make_guided_def(Some(npc), room);
-        w.set_attr(
-            npc,
-            crate::quest::DEFINITION_ATTR,
-            Attr::json(serde_json::to_value(&def).unwrap(), GOD),
-        )
-        .unwrap();
-
-        // 1. No active quest: marker is "available" ("!") with signed accept_cmd!
-        let empty_snap = QuestSnapshot {
-            own_rows: Vec::new(),
-            survey_book: None,
-            bookings: Vec::new(),
-            commissions: Vec::new(),
-            for_hire: BTreeMap::new(),
-        };
-        let (payload, _) =
-            build_quests_payload_with(&w, player, &empty_snap, |_| true, &|_, _, _| true);
-        assert_eq!(payload["room_markers"][0]["marker"], "available");
-        assert_eq!(payload["room_markers"][0]["symbol"], "!");
-        assert!(
-            payload["available"][0]["accept_cmd"]
-                .as_str()
-                .unwrap()
-                .starts_with(&format!("+quest/accept #{}=", npc.0))
-        );
-
-        // 2. Active quest not yet checked: marker is "in_progress" ("?").
-        let active_row = QuestRecord {
-            schema: 1,
-            key: QuestKey {
-                source: def.key.clone(),
-                booking: None,
-                actor: Some(player),
-            },
-            revision: 1,
-            actor: player,
-            npc,
-            passage: None,
-            prerequisite_receipt: None,
-            definition: def.clone(),
-            accepted: Stamp {
-                at_ic: 10,
-                at_utc: 10,
-            },
-            checks: Vec::new(),
-            completed: None,
-            closed: None,
-            restart_count: 0,
-        };
-        let in_prog_snap = QuestSnapshot {
-            own_rows: vec![active_row.clone()],
-            survey_book: None,
-            bookings: Vec::new(),
-            commissions: Vec::new(),
-            for_hire: BTreeMap::new(),
-        };
-        let (payload, _) =
-            build_quests_payload_with(&w, player, &in_prog_snap, |_| true, &|_, _, _| true);
-        assert_eq!(payload["room_markers"][0]["marker"], "in_progress");
-        assert_eq!(payload["room_markers"][0]["symbol"], "?");
-        assert_eq!(payload["active"].as_array().unwrap().len(), 1);
-
-        // 3. All checkpoints verified: marker upgrades to "turn_in" ("?")!
-        let mut ready_row = active_row;
-        ready_row.revision = 2;
-        ready_row.checks.push(CheckEvidence {
-            checkpoint: "buy_fuel".into(),
-            room,
-            detail_hash: detail_hash("Verified.").unwrap(),
-            detail_text: "Verified.".into(),
-            at: Stamp {
-                at_ic: 20,
-                at_utc: 20,
-            },
-            proof: None,
-        });
-        let turn_in_snap = QuestSnapshot {
-            own_rows: vec![ready_row],
-            survey_book: None,
-            bookings: Vec::new(),
-            commissions: Vec::new(),
-            for_hire: BTreeMap::new(),
-        };
-        let (payload, _) =
-            build_quests_payload_with(&w, player, &turn_in_snap, |_| true, &|_, _, _| true);
-        assert_eq!(payload["room_markers"][0]["marker"], "turn_in");
-        assert_eq!(payload["room_markers"][0]["symbol"], "?");
-        assert_eq!(payload["active"][0]["can_finish_now"], true);
-    }
-
-    #[test]
     fn new_player_focus_hides_distracting_ceres_side_quests_until_step3_completed() {
         let make_def = |key: &str, category: Option<&str>| QuestDef {
             schema: 1,
@@ -1318,7 +875,6 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
-            for_hire: BTreeMap::new(),
         };
         let guided = make_def(GUIDED_STEP1_ENROLL, Some("guided"));
         let dov = make_def("tacsim.quests.first_steps/quest.dov_fittings", None);
@@ -1330,12 +886,12 @@ mod tests {
         let ma_local = make_def("tacsim.quests.first_steps/quest.ma_connections", None);
         let ma_pass = make_def("tacsim.quests.safe_passage/quest.ma_safe_passage", None);
 
-        assert!(!suppressed_for_new_player_focus(&guided, &empty));
-        assert!(suppressed_for_new_player_focus(&dov, &empty));
-        assert!(suppressed_for_new_player_focus(&qureshi, &empty));
-        assert!(suppressed_for_new_player_focus(&oduya_dup, &empty));
-        assert!(suppressed_for_new_player_focus(&ma_pass, &empty));
-        assert!(!suppressed_for_new_player_focus(&ma_local, &empty));
+        assert!(!suppressed_for_new_player_focus(&guided, &empty.own_rows));
+        assert!(suppressed_for_new_player_focus(&dov, &empty.own_rows));
+        assert!(suppressed_for_new_player_focus(&qureshi, &empty.own_rows));
+        assert!(suppressed_for_new_player_focus(&oduya_dup, &empty.own_rows));
+        assert!(suppressed_for_new_player_focus(&ma_pass, &empty.own_rows));
+        assert!(!suppressed_for_new_player_focus(&ma_local, &empty.own_rows));
 
         // Once Step 3 (Metals Down the Corridor) is complete, all optional side quests appear.
         let step3_done = QuestSnapshot {
@@ -1367,12 +923,20 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
-            for_hire: BTreeMap::new(),
         };
-        assert!(!suppressed_for_new_player_focus(&dov, &step3_done));
-        assert!(!suppressed_for_new_player_focus(&qureshi, &step3_done));
-        assert!(!suppressed_for_new_player_focus(&oduya_dup, &step3_done));
-        assert!(!suppressed_for_new_player_focus(&ma_pass, &step3_done));
+        assert!(!suppressed_for_new_player_focus(&dov, &step3_done.own_rows));
+        assert!(!suppressed_for_new_player_focus(
+            &qureshi,
+            &step3_done.own_rows
+        ));
+        assert!(!suppressed_for_new_player_focus(
+            &oduya_dup,
+            &step3_done.own_rows
+        ));
+        assert!(!suppressed_for_new_player_focus(
+            &ma_pass,
+            &step3_done.own_rows
+        ));
     }
 
     #[test]
@@ -1469,10 +1033,8 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
-            for_hire: BTreeMap::new(),
         };
-        let (payload, _) =
-            build_quests_payload_with(&w, player, &snap_before, |_| true, &|_, _, _| true);
+        let (payload, _) = build_quests_payload(&w, player, &snap_before, Vec::new());
         let cps = payload["active"][0]["checkpoints"].as_array().unwrap();
         assert_eq!(cps[0]["live_ready"], false);
         assert_eq!(cps[1]["live_ready"], false);
@@ -1494,10 +1056,8 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
-            for_hire: BTreeMap::new(),
         };
-        let (payload, _) =
-            build_quests_payload_with(&w, player, &snap_after, |_| true, &|_, _, _| true);
+        let (payload, _) = build_quests_payload(&w, player, &snap_after, Vec::new());
         let cps = payload["active"][0]["checkpoints"].as_array().unwrap();
         assert_eq!(cps[0]["checked"], true);
         assert_eq!(cps[1]["live_ready"], true);

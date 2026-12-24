@@ -1409,6 +1409,22 @@ pub fn pull_feed(
     query(tw, actor, name, args).unwrap_or_else(|| panic!("{name} answers with a panel"))
 }
 
+/// The mark that `reader` sees over `npc` where they stand, or `None` (doc 53 unit CL.14b).
+pub fn mark_over(
+    tw: &mut TestWorld,
+    reader: mush_core::ObjId,
+    npc: mush_core::ObjId,
+) -> Option<serde_json::Value> {
+    let frame = pull_feed(tw, reader, "tacsim.marks", serde_json::json!({}));
+    let marks = frame["marks"].as_array().expect("the marks of the room");
+    let mut over = marks
+        .iter()
+        .filter(|mark| mark["npc_id"] == npc.to_string());
+    let mark = over.next().cloned();
+    assert!(over.next().is_none(), "one person has one mark: {frame}");
+    mark
+}
+
 /// `hull`'s block in the bay section of `actor`'s `port.industry` (B-489), `args` naming the hull
 /// or whose business is asked for.
 pub fn bay_block(

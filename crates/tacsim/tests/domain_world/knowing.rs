@@ -55,6 +55,9 @@ mod quest_passages;
 #[path = "quest_commissions.rs"]
 mod quest_commissions;
 
+#[path = "marks.rs"]
+mod marks;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
