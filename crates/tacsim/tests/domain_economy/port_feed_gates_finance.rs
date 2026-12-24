@@ -1882,7 +1882,10 @@ async fn an_officer_reads_the_assets_of_their_organization() {
     let owner = format!("org:Lark scope={}", scope.0);
     let lamp = titled(&mut rig, "lamp", officer, &owner);
     assert_eq!(heard.all(&mut rig), told(&[(officer, "assets")]));
-    let line = format!("@asset/lien {lamp}=#{} 100 tacsim.credit", member.0);
+    let thing = mush_core::ObjKind::Thing;
+    let lender = rig.tw.world_mut().create(thing, "Lender", GOD, None);
+    let lender = lender.expect("a lender");
+    let line = format!("@asset/lien {lamp}={lender} 100 tacsim.credit");
     let _ = done(&mut rig, GOD, &line, "Lien recorded");
 
     let seen = agree(&mut rig, officer);
@@ -1914,6 +1917,18 @@ async fn an_officer_reads_the_assets_of_their_organization() {
     if all["assets"]["truncated"] == false {
         assert!(asset_row(&all, lamp).is_some(), "{all}");
     }
+
+    // One who is owed on it is no more, so it is stopped, and its officer hears of that.
+    let _ = heard.all(&mut rig);
+    rig.tw.world_mut().destroy(lender).expect("gone");
+    let gone = mush_core::WorldEvent::ObjDestroyed { obj: lender };
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    rig.tw
+        .engine_mut()
+        .emit_world_event(&gone, &mut out, &mut fx);
+    assert_eq!(heard.all(&mut rig), told(&[(officer, "assets")]));
+    let seen = agree(&mut rig, officer);
+    assert_eq!(only(&seen, "assets")["is_frozen"], true);
 }
 
 /// **A thing that a contract asks for goes into the vault of the other party** (doc 53c §3.19, part b),
