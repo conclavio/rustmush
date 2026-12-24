@@ -129,10 +129,10 @@ mod tests {
     use mush_core::{ObjKind, Powers};
     use mush_faction::{FactionId, FactionMembership, StandingEffect, Visibility};
 
-    use crate::port_feed_wire::MAX_FEED_FRAME_BYTES;
     use crate::port_feed_wire::test_rig::{name_faults, pull, rows as rows_of, with_ctx};
     use crate::port_network_feed::PORT_NETWORK_FEED;
     use crate::port_network_feed::tests::{TestResult, enabled_world};
+    use mush_core::panel_wire::MAX_FEED_FRAME_BYTES;
 
     /// **B-554, B-553**: charters at full length used to refuse the whole frame. Each is a preview now.
     /// When the rows are still too many bytes the last factions go, the frame says so, and the other

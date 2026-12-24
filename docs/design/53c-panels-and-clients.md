@@ -636,10 +636,9 @@ would tell them. New sample file `party.json`.
   feeds.
 - Somebody invited is told only when their own row comes, goes or reads differently, and not of every write. Else the
   hint would say that somebody else was invited or joined.
-- The rules for a request, the header, the list and the size of a frame are written a second time in `panel.rs`,
-  because neither crate can use the other's. Two tests in `mush-server` hold them together,
-  `the_party_feed_answers_by_the_rules_of_the_port_feeds` and
-  `the_party_feed_cuts_its_lists_by_the_rules_of_the_port_feeds`.
+- The rules for a request, the header, the list and the size of a frame were written a second time in `panel.rs`,
+  because neither crate could use the other's, and two tests in `mush-server` held them together. CL.42 (§3.13) ended
+  that.
 
 ### 3.11 CL.28 — `port.finance`
 
@@ -782,6 +781,13 @@ frame changes.
 
 **Test:** the unit tests of `port_feed_wire.rs` move along. Every sample file stays as it is. The two tests of CL.27
 that hold the copy to the original go.
+
+**Built, with these differences:**
+- The frame of a feed that is switched off and the mark of a list whose record does not read (`disabled_frame`,
+  `marked`) moved too. Neither knows of ports, and a new feed needs both.
+- The shared header has `started_utc`, so the four new feeds send it. The answers of `party` never had it, and
+  `panel.rs` takes it out again, because this unit changes no frame.
+- The head of `panel_wire.rs` shows the authors of the four new feeds how to use it.
 
 **For the four new feeds:** rule 3 above holds in the crate of each. Its table test stands beside its own tests, and
 its sample file is new: `home.json`, `atlas_travel.json`, `campaign.json`, `build.json`. A client keeps them in the
@@ -995,6 +1001,26 @@ that one file. c is a section of `port.fleet`. Functions are in `crates/mush-eco
   rarely asked.
 - The pool ledger and the reservations of a vault get no field. They are only read, and `movable_qty` of `port.trade`
   already says how much is free.
+
+**Part c is built, with these differences:**
+- **`can_lend` is a list with `rows`, `total` and `truncated`,** so that a frame that is too large can be cut there. It
+  is the one `can_` that is no flag. The table of gates has it all the same, because the command must take each of its rows.
+- One read answers the whole section, `UnitAuthorityRequest::Desk` in `reader.rs`. The six questions for each unit
+  would each have checked and copied the record of all grants. The rules are the command's: what an issue proposes
+  (`proposed`), what allows it (`prove_unit_grant` in `resolve.rs`) and what a revocation leaves (`revoked`) came out
+  of `evaluate` without a change. A craft that is titled to the reader costs a pull about five more reads of the titles, so
+  the limit for one craft in `cost_lane.rs` is 15 and no longer 10. `loans` in `equipment.rs` is not asked: Occator's loans are grants like the others.
+- `can_lend` leaves out the right to transfer or abandon a title, the titles that are no ship and no rig, the units
+  of an organization, which only `@unitgrant/json` can lend, and a grant over whatever an organization controls, which
+  names no unit. The page says so.
+- A grant can also be for whatever an organization controls, or for the leader of a mission. So `units` can be null,
+  with `every_unit_of` and `except_units` beside it, and `given_to` can be of the kind `mission_leader`.
+- A grant that was taken back is left out, though `@unitgrant/list` still prints it for a while. One that has ended
+  stays, as `is_expired`. A grant whose title or parent is gone stays too, as the command has it, and the page sends the
+  player to Check Access for that.
+- The gates are held in `domain_economy/port_feed_gates_grants.rs`, in a world with a real lease.
+  `dt_unit_authority.rs` has no rigs. The story of the hired person is that of `dt_preparation_plans.rs` beside it, whose crew
+  is now lent the rig with the `parent_id` of the feed.
 
 **Test:** `crates/mush-economy/tests/e3b2.rs` for the fault, with a locker full of goods. `port_feed_rules.rs` for a and
 b, with a pilot of the Co-op, an owner, an assignee who owns nothing, and an officer. The assignee reads the count of

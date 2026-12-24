@@ -26,7 +26,7 @@ use mush_core::{
     ParsedArgs, SwitchSet, WorldEvent,
 };
 use mush_party::{
-    ContractRef, DisbandCause, Invitation, MAX_PARTIES_PER_LEADER, MAX_PARTY_INVITES,
+    ContractRef, DisbandCause, Invitation, LIST_CAP, MAX_PARTIES_PER_LEADER, MAX_PARTY_INVITES,
     MAX_PARTY_SIZE, NO_SUCH_PARTY, NS, PARTY_IDLE_TTL, Party, PartyError, PartyId, PartyModule,
     PartyStatus, PartyStore,
 };
@@ -1798,7 +1798,8 @@ fn somebody_invited_is_told_when_they_can_no_longer_accept() {
     assert_eq!(count(&mut tw), 3);
 }
 
-/// What a client may ask for. `boot_parity.rs` of `mush-server` puts the same to a port feed.
+/// What a client may ask for. The rules for a request are `mush_core::panel_wire`'s, and have their
+/// test there.
 #[test]
 fn a_client_asks_for_sections_by_name() {
     let mut tw = boot();
@@ -1835,7 +1836,7 @@ fn a_client_asks_for_sections_by_name() {
 }
 
 /// Sixteen full parties of people with the longest names do not fit a frame. The parties at the
-/// end go and the total stays, and the invitations are whole.
+/// end go and the total stays. Of the invitations there is one more than a list holds.
 #[test]
 fn a_frame_that_is_too_large_loses_the_end_of_its_longest_list() {
     let mut tw = boot();
@@ -1867,7 +1868,8 @@ fn a_frame_that_is_too_large_loses_the_end_of_its_longest_list() {
         *members.last_mut().expect("a member") = ann;
         kv.push(party(id, &members, guests));
     }
-    kv.extend((joined..joined + 3).map(|id| party(id, crew, &[ann])));
+    let inviting = LIST_CAP as u64 + 1;
+    kv.extend((joined..joined + inviting).map(|id| party(id, crew, &[ann])));
     reboot(&mut tw, kv);
 
     let frame = feed(&mut tw, ann);
@@ -1880,6 +1882,7 @@ fn a_frame_that_is_too_large_loses_the_end_of_its_longest_list() {
     );
     assert_eq!(frame["parties"]["truncated"], true);
     assert_eq!(frame["parties"]["total"], joined);
-    assert_eq!(rows(&frame, "invitations").len(), 3);
-    assert_eq!(frame["invitations"]["truncated"], false);
+    assert_eq!(rows(&frame, "invitations").len(), LIST_CAP);
+    assert_eq!(frame["invitations"]["total"], inviting);
+    assert_eq!(frame["invitations"]["truncated"], true);
 }
