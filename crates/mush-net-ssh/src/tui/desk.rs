@@ -1,6 +1,7 @@
-//! **What the World Affairs desk and the Squad desk share** (doc 53 unit CL.40a): a window with tabs.
-//! A tab lists rows from the game's feeds first, then rows that send or prepare a typed command. Below
-//! the list stand the details of the row under the cursor and the game's answers.
+//! **What the World Affairs desk, the Squad desk and the Exchange desk share** (doc 53 units CL.40a and
+//! CL.31): a window with tabs. A tab lists rows from the game's feeds first, then rows that send or
+//! prepare a typed command. Below the list stand the details of the row under the cursor and the game's
+//! answers.
 //!
 //! A tab says which sections it shows ([`DeskTab::shows`]), and the [`PortFeedStore`] asks for them. An
 //! act of a row is offered from the gate that the server sent, and its command is made of the row's
@@ -163,6 +164,13 @@ impl<T: DeskTab> DeskState<T> {
     pub fn open_on(&mut self, tab: T) -> DeskOutcome {
         self.open = true;
         self.enter_tab(tab)
+    }
+
+    /// Open on `tab` with the cursor on the row with this key, once the list has it.
+    pub fn open_on_row(&mut self, tab: T, key: Option<String>) -> DeskOutcome {
+        let out = self.open_on(tab);
+        self.at = key;
+        out
     }
 
     pub fn close(&mut self) {

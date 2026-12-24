@@ -3,11 +3,13 @@
 //!
 //! Pure, deterministic decoders and calculators over `port.trade` v2 keyframes
 //! (`market_bulletins`, `locker`, enriched `ship.stowage` with acquisition cost
-//! basis and `supplies`, `ship.voyage`), `+market/history` price tables,
-//! `+ship/orders` sailing queues, and `site.map` / `body.ground` quarry telemetry.
+//! basis and `supplies`, `ship.voyage`), `+ship/orders` sailing queues, and
+//! `site.map` / `body.ground` quarry telemetry.
 
 use std::collections::HashMap;
 
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 use serde_json::Value;
 
 use super::backend::sanitize_control_sequences as sanitize;
@@ -113,7 +115,7 @@ pub struct StowageItemDetail {
     pub movable_qty: i64,
     pub unit_mass_kg: i64,
     pub unit_volume_l: i64,
-    pub total_mass_kg: i64,
+    pub total_mass_kg: Option<i64>,
     pub total_volume_l: i64,
     pub reference_minor: i64,
     pub note: String,
@@ -188,10 +190,7 @@ impl StowageItemDetail {
                 .get("unit_volume_l")
                 .and_then(Value::as_i64)
                 .unwrap_or(0),
-            total_mass_kg: obj
-                .get("total_mass_kg")
-                .and_then(Value::as_i64)
-                .unwrap_or(0),
+            total_mass_kg: obj.get("total_mass_kg").and_then(Value::as_i64),
             total_volume_l: obj
                 .get("total_volume_l")
                 .and_then(Value::as_i64)
@@ -230,13 +229,11 @@ pub struct LockerState {
     pub open: bool,
     pub venue: String,
     pub vault_id: Option<u64>,
-    pub mass_kg: i64,
-    pub mass_limit_kg: i64,
-    pub volume_l: i64,
-    pub volume_limit_l: i64,
-    pub rate_minor: i64,
+    pub mass_kg: Option<i64>,
+    pub mass_limit_kg: Option<i64>,
+
     pub rate_text: String,
-    pub arrears_minor: i64,
+    pub arrears_minor: Option<i64>,
     pub arrears_text: String,
     pub items: Vec<StowageItemDetail>,
 }
@@ -256,38 +253,25 @@ impl LockerState {
             })
             .unwrap_or_default();
         Some(Self {
-            open: obj.get("open").and_then(Value::as_bool).unwrap_or(false),
+            open: obj.get("open").and_then(Value::as_bool)?,
             venue: obj
                 .get("venue")
                 .and_then(Value::as_str)
                 .map(sanitize)
                 .unwrap_or_default(),
             vault_id: obj.get("vault_id").and_then(Value::as_u64),
-            mass_kg: obj.get("mass_kg").and_then(Value::as_i64).unwrap_or(0),
-            mass_limit_kg: obj
-                .get("mass_limit_kg")
-                .and_then(Value::as_i64)
-                .unwrap_or(20_000),
-            volume_l: obj.get("volume_l").and_then(Value::as_i64).unwrap_or(0),
-            volume_limit_l: obj
-                .get("volume_limit_l")
-                .and_then(Value::as_i64)
-                .unwrap_or(40_000),
-            rate_minor: obj.get("rate_minor").and_then(Value::as_i64).unwrap_or(0),
+            mass_kg: obj.get("mass_kg").and_then(Value::as_i64),
+            mass_limit_kg: obj.get("mass_limit_kg").and_then(Value::as_i64),
+
             rate_text: obj
                 .get("rate_text")
                 .and_then(Value::as_str)
-                .map(sanitize)
-                .unwrap_or_default(),
-            arrears_minor: obj
-                .get("arrears_minor")
-                .and_then(Value::as_i64)
-                .unwrap_or(0),
+                .map_or_else(|| "--".to_owned(), sanitize),
+            arrears_minor: obj.get("arrears_minor").and_then(Value::as_i64),
             arrears_text: obj
                 .get("arrears_text")
                 .and_then(Value::as_str)
-                .map(sanitize)
-                .unwrap_or_default(),
+                .map_or_else(|| "--".to_owned(), sanitize),
             items,
         })
     }
@@ -314,7 +298,7 @@ pub struct BulletinQuoteRow {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MarketBulletinState {
     pub published_ic_day: i64,
-    pub age_ic_hours: i64,
+    pub age_ic_hours: Option<i64>,
     pub by_good: HashMap<String, Vec<BulletinQuoteRow>>,
 }
 
@@ -381,7 +365,7 @@ impl MarketBulletinState {
                 .get("published_ic_day")
                 .and_then(Value::as_i64)
                 .unwrap_or(0),
-            age_ic_hours: obj.get("age_ic_hours").and_then(Value::as_i64).unwrap_or(0),
+            age_ic_hours: obj.get("age_ic_hours").and_then(Value::as_i64),
             by_good,
         })
     }
@@ -895,163 +879,31 @@ pub fn build_arbitrage_sailing_loop(
     cmds
 }
 
-/// Parsed 24-week `+market/history` price trend with Unicode sparklines (Wave B).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PriceHistorySummary {
-    pub good_label: String,
-    pub ask_sparkline: String,
-    pub bid_sparkline: String,
-    pub latest_ask: String,
-    pub latest_bid: String,
-    pub sample_count: usize,
-}
+/// The steps of a sparkline, and those of a terminal without UTF-8.
+const SPARKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+const ASCII_SPARKS: [char; 8] = ['.', '_', '-', '=', '+', '*', '#', '@'];
 
-/// Render a numeric series into a compact Unicode (`▁▂▃▄▅▆▇█`) or ASCII sparkline.
+/// A row of numbers as a line of small bars, the lowest number as the shortest bar.
 #[must_use]
-pub fn render_sparkline(values: &[i64], utf8: bool) -> String {
-    if values.is_empty() {
-        return String::new();
-    }
-    let min_v = values.iter().copied().min().unwrap_or(0);
-    let max_v = values.iter().copied().max().unwrap_or(0);
-    let span = (max_v - min_v).max(1);
-    const UNICODE: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    const ASCII: [char; 8] = ['.', '_', '-', '=', '+', '*', '#', '@'];
-    let glyphs = if utf8 { &UNICODE } else { &ASCII };
-    values
-        .iter()
-        .map(|&v| {
-            let idx = if max_v == min_v {
-                3usize
-            } else {
-                usize::try_from(((v - min_v) * 7) / span)
-                    .unwrap_or(0)
-                    .min(7)
-            };
-            glyphs[idx]
-        })
-        .collect()
-}
-
-fn parse_cr_token_minor(raw: &str) -> Option<i64> {
-    let trimmed = raw
-        .trim()
-        .trim_end_matches([',', ';', '.'])
-        .trim_end_matches("cr")
-        .trim_end_matches("CR")
-        .replace(',', "");
-    if trimmed.is_empty()
-        || trimmed == "-"
-        || trimmed == "--"
-        || trimmed.eq_ignore_ascii_case("none")
-    {
-        return None;
-    }
-    if let Some((w, frac)) = trimmed.split_once('.') {
-        let whole = w.parse::<i64>().ok()?;
-        let mut cents_str = frac.chars().take(2).collect::<String>();
-        while cents_str.len() < 2 {
-            cents_str.push('0');
-        }
-        let cents = cents_str.parse::<i64>().ok()?;
-        Some(whole.saturating_mul(100).saturating_add(cents))
-    } else {
-        Some(trimmed.parse::<i64>().ok()?.saturating_mul(100))
-    }
-}
-
-/// Extract the good label from a `+market/history` heading line:
-/// - Real server (`mush-market/src/history.rs:268`): `"House prices of {good} here, by IC week, newest first ({n}):"`
-/// - Legacy fixture: `"History for {good}:"`
-fn parse_price_history_heading(line: &str) -> Option<String> {
-    let trimmed = line.trim();
-    if let Some(rest) = trimmed.strip_prefix("House prices of ") {
-        let good = rest
-            .split(" here")
-            .next()
-            .unwrap_or(rest)
-            .trim_end_matches(':')
-            .trim();
-        if !good.is_empty() {
-            return Some(good.to_string());
-        }
-    }
-    if let Some(rest) = trimmed.strip_prefix("History for ") {
-        let good = rest.trim_end_matches(':').trim();
-        if !good.is_empty() {
-            return Some(good.to_string());
-        }
-    }
-    None
-}
-
-/// Parse ONLY the latest `+market/history <good>` block from the drawer log into a
-/// sparkline summary so two goods' histories never merge (Wave B + B-107).
-#[must_use]
-pub fn parse_price_history_lines(lines: &[String], utf8: bool) -> Option<PriceHistorySummary> {
-    let last_heading = lines
-        .iter()
-        .enumerate()
-        .rev()
-        .find_map(|(idx, raw)| parse_price_history_heading(raw).map(|label| (idx, label)));
-
-    let (start_idx, mut good_label, has_heading) = match last_heading {
-        Some((idx, label)) => (idx + 1, label, true),
-        None => (0, String::new(), false),
+pub fn render_sparkline(values: &[i64]) -> String {
+    let min = values.iter().copied().min().unwrap_or(0);
+    let max = values.iter().copied().max().unwrap_or(0);
+    let step = |value: i64| match max.saturating_sub(min) {
+        0 => 3,
+        span => usize::try_from((value - min).saturating_mul(7) / span).unwrap_or(0),
     };
+    values.iter().map(|&v| SPARKS[step(v).min(7)]).collect()
+}
 
-    let mut asks = Vec::new();
-    let mut bids = Vec::new();
-    let mut latest: Option<[String; 2]> = None;
-
-    for raw in lines.iter().skip(start_idx) {
-        let line = raw.trim();
-        if line.is_empty() {
-            if has_heading && (!asks.is_empty() || !bids.is_empty()) {
-                break;
-            }
-            continue;
-        }
-        // Typical server line: `  IC-W14: ask 182.50, bid 164.00` or `2026-W14  ask 182.50cr  bid 164.00cr`
-        let lower = line.to_ascii_lowercase();
-        if !lower.contains("ask ") && !lower.contains("bid ") {
-            if has_heading {
-                break;
-            }
-            continue;
-        }
-        let price = |side: &str| {
-            let after = line[lower.find(side)? + side.len()..].trim_start_matches([':', ' ']);
-            parse_cr_token_minor(after.split_whitespace().next()?)
-        };
-        let row = [price("ask "), price("bid ")];
-        // The newest row alone is the latest: an older price is not today's.
-        if latest.is_none() && (has_heading || row != [None, None]) {
-            latest = Some(row.map(|p| p.map_or_else(|| "none".to_string(), format_minor_credits)));
-        }
-        asks.extend(row[0]);
-        bids.extend(row[1]);
-        if row != [None, None] && good_label.is_empty() {
-            good_label = "Market Trend".to_string();
+/// The sparklines in `area` for a terminal without UTF-8.
+pub fn sparklines_to_ascii(buf: &mut Buffer, area: Rect) {
+    for at in area.positions() {
+        let cell = &mut buf[at];
+        let step = SPARKS.iter().position(|c| cell.symbol().starts_with(*c));
+        if let Some(step) = step {
+            cell.set_char(ASCII_SPARKS[step]);
         }
     }
-
-    let sample_count = asks.len().max(bids.len());
-    if sample_count < 2 {
-        return None;
-    }
-    // Server prints newest-first; reverse so sparklines flow left-to-right chronologically.
-    asks.reverse();
-    bids.reverse();
-    let [latest_ask, latest_bid] = latest.unwrap_or_default();
-    Some(PriceHistorySummary {
-        good_label,
-        ask_sparkline: render_sparkline(&asks, utf8),
-        bid_sparkline: render_sparkline(&bids, utf8),
-        latest_ask,
-        latest_bid,
-        sample_count,
-    })
 }
 
 /// Snapshot of key `port.trade` metrics used to generate arrival/trade delta toasts (Wave D).
@@ -1521,18 +1373,7 @@ mod tests {
     }
 
     #[test]
-    fn price_history_sparkline_and_trade_deltas_and_quarry_pipeline() {
-        let lines = vec![
-            "History for Refined Metals:".to_string(),
-            "2026-W16  ask 240.00cr  bid 210.00cr".to_string(),
-            "2026-W15  ask 200.00cr  bid 180.00cr".to_string(),
-            "2026-W14  ask 180.00cr  bid 160.00cr".to_string(),
-        ];
-        let hist = parse_price_history_lines(&lines, true).expect("sparkline");
-        assert_eq!(hist.sample_count, 3);
-        assert_eq!(hist.ask_sparkline.chars().count(), 3);
-        assert_eq!(hist.latest_ask, "240cr");
-
+    fn trade_deltas_and_quarry_pipeline() {
         let deltas = diff_trade_deltas(
             TradeDeltaSnapshot {
                 credits_minor: 10_000,
@@ -1569,7 +1410,7 @@ mod tests {
     }
 
     #[test]
-    fn b64_b80_b107_b145_server_shaped_history_orders_ore_and_bid_caps() {
+    fn b64_b80_b107_b145_server_shaped_orders_ore_and_bid_caps() {
         // B-145: core parts never match as ore; metal_ore does
         assert!(!is_ore_good("core", "stow.cargo"));
         assert!(!is_ore_good("reactor_core", ""));
@@ -1618,20 +1459,6 @@ mod tests {
         );
         let best = best_ore_payout_port(&hold, &bulletins).expect("best ore");
         assert_eq!(best.2, 50_000);
-
-        // B-107: parse_price_history_lines uses ONLY the last real server heading
-        let hist_lines = vec![
-            "House prices of Water here, by IC week, newest first (2):".to_string(),
-            "  2026-W15: ask 90.00, bid 80.00".to_string(),
-            "  2026-W14: ask 85.00, bid 75.00".to_string(),
-            "House prices of Metals here, by IC week, newest first (2):".to_string(),
-            "  2026-W15: ask 210.00, bid 195.00".to_string(),
-            "  2026-W14: ask 190.00, bid none".to_string(),
-        ];
-        let h = parse_price_history_lines(&hist_lines, true).expect("metals history");
-        assert_eq!(h.good_label, "Metals");
-        assert_eq!(h.sample_count, 2);
-        assert_eq!(h.latest_ask, "210cr");
 
         // B-107: parse_sailing_orders resets on header/clear and clears paused on resume
         let order_lines = vec![
@@ -1691,24 +1518,6 @@ mod tests {
         );
         assert_eq!(indexes(&lines), [3, 4], "a fresh listing replaces the old");
         assert!(parse_sailing_orders(&lines).iter().all(|o| o.paused));
-    }
-
-    /// B-372: the latest prices are the newest row's, and `none` where it has none.
-    #[test]
-    fn the_latest_price_is_the_newest_rows_own() {
-        let lines = [
-            "House prices of metal concentrate here, by IC week, newest first (3):",
-            "  this IC week: ask 240.00, bid none",
-            "  2026-W14: ask 210.00, bid 195.00",
-            "  2026-W13: ask 190.00, bid 180.00",
-        ]
-        .map(str::to_string);
-        let h = parse_price_history_lines(&lines, false).expect("the history");
-        assert_eq!(
-            (h.latest_ask.as_str(), h.latest_bid.as_str()),
-            ("240cr", "none")
-        );
-        assert_eq!(h.sample_count, 3);
     }
 
     /// B-369: with only fair readings the hint names the nearest, which comes first.

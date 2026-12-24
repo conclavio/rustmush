@@ -336,7 +336,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 # ---- The terminal -------------------------------------------------------------------------------
 
 [readers."crates/mush-net-ssh/src/tui/trade_desk.rs"]
-"price history" = { functions = ["parse_price_history_heading", "parse_price_history_lines"], units = ["CL.31"] }
 "the sailing plan" = { functions = ["parse_sailing_orders"], units = ["CL.33"] }
 "the words of the quarry's frames" = { functions = ["classify_sounding_yield_grade"], units = ["CL.38b"] }
 
@@ -358,7 +357,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "which lines the log always shows" = { functions = ["should_always_show_sys_in_scrollback"], units = ["CL.41"] }
 
 [hidden."crates/mush-net-ssh/src/tui/chat_offers.rs"]
-"CL.31" = ["+credit", "+debts", "+locker", "+market/depth", "+market/history", "+market/list", "+market/mine", "+market/orders"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
 "CL.35" = ["+bay"]
 "CL.36" = ["+core", "+core/offers", "+enduser", "+enduser/show", "+works", "+yard"]
