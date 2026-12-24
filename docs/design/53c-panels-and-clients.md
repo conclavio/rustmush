@@ -598,6 +598,40 @@ would tell them. New sample file `party.json`.
 **Test:** `port_feed_rules.rs` for a and d; `domain_economy/coop.rs` for b; `crates/mush-economy/tests/e4b2.rs` for c,
 with a treasury that needs two approvals.
 
+**Part a as built.** The rules for a client are in
+[the feed page](../interface/08-panel-feeds.md#the-players-own-listings-and-orders). It differs from the table above in
+this:
+
+- **The market tells of its own records.** `my_listings` and `my_orders` are marked by the one writer of a listing and of
+  a quote, through a new ear that the composition installs (`MarketWatch` in `crates/mush-market/src/module.rs`), and
+  not by `ContractChanged` as §4 has it. A post, a withdrawal and a listing that runs out change no contract, and a
+  purchase that is called off leaves the buyer's orders some seconds after its contract ended. `open_quotes` of
+  `port.trade` can use the same ear. A sale into a person's bid is told to them when it is in force, and never when it
+  is refused.
+- **`obligations` is marked by `ObligationChanged`,** which the economy emits when the kind of the status changes. A
+  charge that is taken again, one that is missed again, the arrears that grow with it, and a new rate change no kind,
+  so nobody is told. **Part c must tell of each write of an obligation** that changes its amount, its `missed_total`
+  or its `next_due`, with an ear in `put_obligation` beside the event, or the inbox and the canon would have a line
+  for each payment. Until then the feed page says when a client asks again.
+- **A side's latest price is that of a house's listing on the board,** and not that of the last week: a house in
+  arrears records none though its bid stands, one that is sold out records its weeks, and `weekly_step` records a bid
+  with the premium of the week though it leaves one at a steady factor as it was posted. `+market/history` prints that
+  week too. The factor and the trend are there when the last week has the listing's price. What an authority seized and
+  sells is no house's ask.
+- **`net_unit_minor`** has the import duty taken off too, which some goods pay in any sale at some ports. The clients
+  hold that rate as a constant as well.
+- **`my_orders`** has the orders that are not settled first and then the newest, as the other lists of business have
+  it. A quote whose terms no longer stand is not in it.
+- **`my_listings`** has `is_open`, the hull of a listing, and how many of their places the player has filled. A buyer
+  whom an offer is made to is named to everybody who acts for the seller.
+- **The sentence for a charge that repeats** is the command's too: `+debts/pay` says it. One that was missed too often
+  and one that is stopped have their own.
+- **The web and Unity history tabs ask for the port here alone.** The venue that a player picks beside them is of the
+  public depth, which shows another port's bulletin.
+- **Of part b,** `in_force` is in (B-532). **Of part c,** the contracts have their parties, who has accepted, the
+  reader's money, the extended deadline and a party's own staff-only contract (B-533, B-536, B-537). `conditions[]` and
+  all the gates of contracts and obligations are still to do.
+
 ### 3.12 CL.29 — `port.network`, the ticket and the scene
 
 | Section | Field | Who knows it | Note |
@@ -915,6 +949,14 @@ It is a section of its own, because the web asks for `simulator` again on any li
 
 **Test:** `domain_arena/replay.rs`: a hold match, one that a restart ended, one without a replay, and a ship's own bay.
 
+**Built, with these differences:**
+- The section has two arrays, `matches` in the center and `runs` in a ship's bay. The other one is null.
+- `replay_blocked_text` stands beside `can_replay`, by rule 1 of §3. `replay_gate` in `replay.rs` decides both, and
+  `SIM REPLAY` asks it first.
+- Only a request that names the section gets it. An older client names none, and a new section must not make
+  its requests dearer.
+- The test of the matches is in `domain_arena/cockpit.rs`, where the rig is that plays one.
+
 ### 3.21 CL.50 — the legs of a voyage (`port.fleet`, `hulls`)
 
 | Field | Who knows it |
@@ -941,6 +983,14 @@ The query `mail.list` takes a `message_id` and then sends `message` {`id`, `from
 box is sent. Asking does not mark it as read. The client still sends `@mail id:<n>` for that.
 
 **Test:** `crates/mush-mail/tests/mail.rs`: a letter of somebody else, and one that stays unread.
+
+**Built, with these differences:**
+- One file more: `web_bridge.rs` in `crates/mush-gateway/src/`. Neither request of a web or Unity client could carry the
+  `message_id`. `MailList` has only a folder, and a subscribe to `mail` dropped its `params`. It passes them on now, as
+  for every other feed, so CL.62 asks with a subscribe. The terminal could send any parameter already.
+- `message` is null for a letter that is not in the reader's box, and absent when none was asked for.
+- `from` and each of `to` are `id` and `name`, as `from` is in `entries`.
+- `letter` in `data.rs` decides who may read a letter, for the query and for `@mail <n>`.
 
 ## 4. How a client learns of a change
 

@@ -20,7 +20,7 @@ const CERES: &str = "ceres_port";
 const SIGHT: &str = "tacsim.part.sensor.visual_mk1";
 
 /// A player with a credit account (staff open it, as onboarding would).
-fn with_account(rig: &mut crate::driving_rig::Rig, who: &str, seed: i64) -> ObjId {
+pub(crate) fn with_account(rig: &mut crate::driving_rig::Rig, who: &str, seed: i64) -> ObjId {
     let player = pilot(rig, who, seed);
     let _ = run(
         &mut rig.tw,
@@ -42,7 +42,7 @@ fn lot_vault(rig: &mut crate::driving_rig::Rig, lot: LotId) -> Option<VaultId> {
 }
 
 /// The player's locker at Ceres, once open.
-fn locker_vault(rig: &crate::driving_rig::Rig, player: ObjId) -> Option<VaultId> {
+pub(crate) fn locker_vault(rig: &crate::driving_rig::Rig, player: ObjId) -> Option<VaultId> {
     let venue = mush_market::MarketId::new("ceres")?;
     tacsim::port::locker::locker_of(rig.tw.world(), player, &venue).map(|l| VaultId(l.vault))
 }
