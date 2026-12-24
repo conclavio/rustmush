@@ -125,6 +125,7 @@ Space engagements combine three offensive mount classes with distinct flight pro
 - `+tac/pdc <laser>=<point|offense>` switches one laser by its id, so one can stand in point defense while another fires.
 - `+tac/decoy` launches a decoy that draws incoming torpedoes for 15 seconds. It works only in a fight, and you carry a few: the reply says how many are left.
 - A salvo or a round the ship refuses (cycling, an empty magazine, too hot, a lock past reach) says so and why; nothing left the mount.
+- A line that starts with the word COMBAT in brackets tells everybody aboard what your ship and her sensors made of a shot: a launch, a hit, a torpedo that was stopped, a ship that is disabled. You read which section of your own ship was hit. Of another ship you read only that she was hit, and only while your sensors hold her. A ship that runs dark is not named, and nobody sees a railgun round come.
 
 When fire disables a hull's drive or structure, the vessel remains in place as an open-epoch derelict with its flight recorder and cargo intact for salvage and towing.
 

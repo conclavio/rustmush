@@ -151,7 +151,7 @@ describe("Track 8: .mupk v5 3D visual-hull carver & procedural WebAudio", () => 
     expect(audio.playForGroundCombatNotice("struck")).toBe("armor_impact_thud");
     expect(audio.playForGroundCombatNotice("destroyed")).toBe("red_alert_klaxon");
     expect(audio.playForSpaceCombatEvent("lock")).toBe("target_lock_tone");
-    expect(audio.playForSpaceCombatEvent("impact")).toBe("kill_confirm_chord");
+    expect(audio.playForSpaceCombatEvent("impact")).toBe("hit_confirm_tick");
     expect(audio.playForSpaceCombatEvent("warning")).toBe("red_alert_klaxon");
     // Review B-56: Ammo/order refusals must play a soft UI chime instead of the red-alert klaxon
     expect(audio.playForSpaceCombatEvent("warning", "No torpedo left in tube.")).toBe("ui_chime");
@@ -605,7 +605,8 @@ describe("Track 8: .mupk v5 3D visual-hull carver & procedural WebAudio", () => 
     expect(audio.playForSpaceCombatEvent("pdc", "PDC auto-intercept destroyed incoming warhead.")).toBe("hit_confirm_tick");
     expect(audio.playForSpaceCombatEvent("lock", "Target lock cleared.")).toBe("ui_chime");
     expect(audio.playForSpaceCombatEvent("lock", "Target lock acquired on raider_1.")).toBe("target_lock_tone");
-    expect(audio.playForSpaceCombatEvent("impact", "Torpedo impact registered on raider_1.")).toBe("hit_confirm_tick");
-    expect(audio.playForSpaceCombatEvent("impact", "Hull disabled — target derelict.")).toBe("kill_confirm_chord");
+    // A ship's name is no result: only the row says that the target is out of the fight.
+    expect(audio.playForSpaceCombatEvent("impact", "A torpedo from your ship hit Derelict King.")).toBe("hit_confirm_tick");
+    expect(audio.playForSpaceCombatEvent("impact", "Raider is disabled.", true)).toBe("kill_confirm_chord");
   });
 });

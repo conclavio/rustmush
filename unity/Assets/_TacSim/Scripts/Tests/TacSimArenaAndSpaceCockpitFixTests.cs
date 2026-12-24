@@ -597,7 +597,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B117_TheTallyCountsOnlyWhatTheCrewFired()
+        public void B117_NoLineOfAnOrderCountsAsAResult()
         {
             var coord = _root.AddComponent<TacSimGameCoordinator>();
             coord.EnsureSubsystems();
@@ -606,14 +606,72 @@ namespace TacSim.Tests
                 "PDC auto-intercept disabled.",
                 "PDC auto-intercept enabled.",
                 "Braking approach ordered toward disabled derelict `hulk_7`.",
-                "Laser battery fired on `raider` (1 combat event(s)).",
+                "[COMBAT] A laser shot from your ship hit Raider.",
                 "    point-defense rounds, boxed: 0 t"
             })
                 coord.SimulateServerSystemLineForTests(line);
-            StringAssert.EndsWith(" 1 FIRED", coord.Hud.Overlays.SpaceCombatTallySnapshot);
-            Assert.AreEqual("LASER BATTERY FIRED", coord.Hud.FloatingCallouts.LastShownText, "The gauges page is no intercept");
-            Assert.IsTrue(coord.Hud.Overlays.ClickCopySpaceLogForTests());
-            StringAssert.StartsWith("Naval Engagement · 1 Fired | ", coord.Hud.Overlays.LastCopiedSpaceEngagementLog);
+            Assert.AreEqual(string.Empty, coord.Hud.Overlays.SpaceCombatTallySnapshot);
+            Assert.AreEqual("PDC AUTO-INTERCEPT ON", coord.Hud.FloatingCallouts.LastShownText, "The gauges page is no intercept");
+        }
+
+        private static string CombatRow(int seq, string kind, string arm, bool own, string target, string stoppedBy = "", int count = 1)
+        {
+            string Ship(string id) => $@"{{ ""id"": ""{id}"", ""name"": ""{id}"", ""you"": {(id == "self" ? "true" : "false")} }}";
+            string by = stoppedBy.Length > 0 ? $@"""{stoppedBy}""" : "null";
+            return $@"{{ ""seq"": {seq}, ""kind"": ""{kind}"", ""arm"": ""{arm}"", ""count"": {count}, ""shooter"": {Ship(own ? "self" : "raider")}, ""target"": {Ship(target)}, ""section"": null, ""stopped_by"": {by}, ""text"": ""row {seq}"" }}";
+        }
+
+        private static JsonNode CombatFrame(string ship, params string[] rows) =>
+            JsonNode.Parse($@"{{ ""callsign"": ""{ship}"", ""mode"": ""bubble"", ""combat"": [ {string.Join(", ", rows)} ] }}");
+
+        [Test]
+        public void CL8c_EachCombatRowIsCountedOnceAndAHitShowsTheMark()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var overlays = coord.Hud.Overlays;
+            var brackets = coord.Hud.TacticalBrackets;
+            var onPanel = typeof(TacSimGameCoordinator).GetMethod("HandleServerPanelUpdated", BindingFlags.Instance | BindingFlags.NonPublic);
+            void Send(JsonNode frame) => onPanel.Invoke(coord, new object[] { "space.cockpit", frame });
+            string[] rows =
+            {
+                CombatRow(10, "launch", "torpedo", true, "raider", count: 2),
+                CombatRow(11, "launch", "railgun", true, "raider"),
+                CombatRow(12, "launch", "torpedo", false, "self"),
+                CombatRow(13, "intercept", "torpedo", false, "self", "laser"),
+                CombatRow(14, "intercept", "torpedo", true, "raider"),
+                CombatRow(15, "hit", "torpedo", false, "self"),
+                CombatRow(16, "hit", "laser", true, "raider", count: 2),
+                CombatRow(17, "hit", "railgun", true, "raider"),
+                CombatRow(18, "disabled", "railgun", true, "raider")
+            };
+
+            Send(CombatFrame("Lark"));
+            Send(CombatFrame("Lark", rows.Take(6).ToArray()));
+            Assert.IsFalse(brackets.IsHitmarkerVisible, "A hit on the player's own ship is no hit mark");
+            Assert.AreEqual("red_alert_klaxon", coord.Audio.LastPlayedSfxKindForTests);
+            // Lost frames leave no gap, and a row that comes again is not counted again.
+            Send(CombatFrame("Lark", rows.Skip(3).Take(5).ToArray()));
+            Assert.AreEqual(ArenaHitmarkerKind.Hit, brackets.ActiveHitmarkerKind);
+            Send(CombatFrame("Lark", rows.Skip(3).ToArray()));
+            Send(CombatFrame("Lark", rows.Skip(3).ToArray()));
+            Assert.AreEqual(ArenaHitmarkerKind.Kill, brackets.ActiveHitmarkerKind);
+            StringAssert.EndsWith(" 3 FIRED · 1 SALVO · 3 HITS · 1 STOPPED · 1 DISABLED · 1 TAKEN", overlays.SpaceCombatTallySnapshot);
+            Assert.IsTrue(overlays.ClickCopySpaceLogForTests());
+            StringAssert.StartsWith("Naval Engagement · 3 Fired · 1 Salvo · 3 Hits · ", overlays.LastCopiedSpaceEngagementLog);
+            StringAssert.Contains("[DISABLED] row 18", overlays.LastCopiedSpaceEngagementLog);
+        }
+
+        [Test]
+        public void CL8c_TheRowsOfTheFirstFrameAreCountedAndMakeNoFlash()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            // The server's own frame: a laser hit, a salvo of torpedoes, and a railgun hit on the player's ship.
+            var frame = JsonNode.Parse(WebFixture("space", "space_cockpit.json"));
+            Assert.AreEqual(0, coord.Hud.Overlays.TakeSpaceCombatRows(frame).Count);
+            StringAssert.EndsWith(" 2 TAKEN", coord.Hud.Overlays.SpaceCombatTallySnapshot);
+            StringAssert.Contains(frame["combat"][2].Str("text"), coord.Hud.Overlays.SpaceCombatLogSnapshot);
         }
 
         private static void AssertGuidance(TacSimHudController hud, bool live, string reason, bool? againstTheLock = null)

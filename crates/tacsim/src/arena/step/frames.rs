@@ -195,6 +195,9 @@ pub struct Frame {
     /// the pilot's **own** tank, which is physical knowledge and outside the
     /// observer rule entirely.
     pub sections: Vec<FrameSection>,
+    /// **What the server has counted of this platform's own fire** (doc 53 unit CL.16;
+    /// `crate::arena::score`): no more than its shooter's notices have said.
+    pub score: crate::arena::score::Score,
     /// **What the platform is carrying, and what it may** (16b cut X.1; doc 16 §9
     /// item 1), or `None` for a platform whose content declares no heat — which is
     /// every stock tank, so nothing about a stock cockpit changes.
@@ -713,6 +716,8 @@ impl Frame {
             // — and a status block that lagged a pulse behind the tank would be
             // the same lie the heat gauge would be.
             && self.sections == other.sections
+            // Doc 53 unit CL.16: a client prints it and counts nothing itself.
+            && self.score == other.score
             && self.rules == other.rules
             && self.weapons.len() == other.weapons.len()
             && self
@@ -941,6 +946,7 @@ impl Arena {
             // cells the impact writes. 16c T-110a: off the unit in hand,
             // not a second search for it.
             sections: Self::frame_sections_of(&unit.unit),
+            score: unit.score,
             // 16b cut X.1: two integers off the unit's own cells, and
             // `None` for a platform that carries no heat at all.
             heat: match (unit.heat_now(), unit.heat_max()) {

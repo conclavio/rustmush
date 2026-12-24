@@ -495,126 +495,42 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// Waves AB / CW / CS / HR: compute team accuracy, alive tally, team lead,
-    /// and Top Gun unit for the Replay Theater scorecard & AAR export.
-    #[must_use]
-    pub fn scorecard(&self) -> ReplayScorecard {
-        let roster = self.roster();
-        let destroyed = self.destroyed();
-        let shots = self.shots();
-        let mut red_total = 0usize;
-        let mut blue_total = 0usize;
-        let mut red_dead = 0usize;
-        let mut blue_dead = 0usize;
-        let mut unit_hits = vec![0usize; roster.len()];
-        let mut unit_kills = vec![0usize; roster.len()];
-
-        for (i, unit) in roster.iter().enumerate() {
-            if unit.blue {
-                blue_total += 1;
-            } else {
-                red_total += 1;
-            }
-            if destroyed.iter().any(|(_, u)| *u == i) {
-                if unit.blue {
-                    blue_dead += 1;
-                } else {
-                    red_dead += 1;
-                }
-            }
-        }
-
-        // Whether `by` may be credited for what it did to `victim`: another unit, on the
-        // other team. A friendly-fire hit or wreck is credited to nobody.
-        let creditable = |by: usize, victim: usize| {
-            by != victim
-                && matches!((roster.get(by), roster.get(victim)), (Some(a), Some(b)) if a.blue != b.blue)
-        };
-        let mut total_shots = 0usize;
-        let mut total_hits = 0usize;
-        for (_, shooter, target, outcome) in &shots {
-            // A shot still in the air at the end has no outcome to count.
-            if outcome.eq_ignore_ascii_case("flying") || roster.get(*shooter).is_none() {
-                continue;
-            }
-            total_shots += 1;
-            if outcome.eq_ignore_ascii_case("hit") && creditable(*shooter, *target) {
-                total_hits += 1;
-                unit_hits[*shooter] += 1;
-            }
-        }
-        for (victim, by) in self.wreck_credits(&shots) {
-            if let Some(by) = by.filter(|by| creditable(*by, victim)) {
-                unit_kills[by] += 1;
-            }
-        }
-        let red_alive = red_total.saturating_sub(red_dead);
-        let blue_alive = blue_total.saturating_sub(blue_dead);
-        let team_lead = if red_alive > blue_alive {
-            format!("Red +{}", red_alive - blue_alive)
-        } else if blue_alive > red_alive {
-            format!("Blue +{}", blue_alive - red_alive)
-        } else {
-            "Tied".to_string()
-        };
-        let accuracy_pct = (total_hits * 100 + total_shots / 2)
-            .checked_div(total_shots)
-            .unwrap_or(0);
-        let top_gun = roster
-            .iter()
-            .enumerate()
-            .map(|(i, unit)| {
-                let score = unit_kills[i] * 3 + unit_hits[i];
-                (i, unit.callsign.clone(), unit_hits[i], unit_kills[i], score)
-            })
-            .filter(|(_, _, _, _, score)| *score > 0)
-            .max_by(|a, b| a.4.cmp(&b.4).then_with(|| a.3.cmp(&b.3)))
-            .map(|(i, cs, hits, kills, _)| (i, cs, hits, kills));
-
-        ReplayScorecard {
-            red_total,
-            red_alive,
-            blue_total,
-            blue_alive,
-            total_shots,
-            total_hits,
-            accuracy_pct,
-            wrecks_count: destroyed.len(),
-            team_lead,
-            top_gun,
-        }
+    /// **The server's words for the score** (doc 53 unit CL.16): `red`, `blue`, `best` or
+    /// `report`. Nothing here counts.
+    fn score_text(&self, key: &str) -> Option<String> {
+        self.doc
+            .pointer("/score_text")?
+            .get(key)?
+            .as_str()
+            .map(clean)
     }
 
-    /// Each wreck's victim and the one unit that destroyed it, in tape order. The document
-    /// names the killer (`[t_ms, victim, killer | null]`), and `null` stays nobody's. A row
-    /// from before it did goes to the last hostile hit on the victim, unless shots were cut
-    /// from the tape and that hit may be missing.
-    fn wreck_credits(&self, shots: &[(i64, usize, usize, &str)]) -> Vec<(usize, Option<usize>)> {
-        let roster = self.roster();
-        let shots_cut = self.cuts().contains(&"shots");
-        self.list("destroyed")
-            .iter()
-            .filter_map(|row| {
-                let t = row.get(0)?.as_i64()?;
-                let victim = usize::try_from(row.get(1)?.as_u64()?).ok()?;
-                let by = match row.get(2) {
-                    Some(named) => named.as_u64().and_then(|by| usize::try_from(by).ok()),
-                    None if shots_cut => None,
-                    None => shots
-                        .iter()
-                        .filter(|(at, shooter, target, outcome)| {
-                            *at <= t
-                                && *target == victim
-                                && outcome.eq_ignore_ascii_case("hit")
-                                && roster.get(*shooter).map(|u| u.blue)
-                                    != roster.get(victim).map(|u| u.blue)
-                        })
-                        .max_by_key(|(at, ..)| *at)
-                        .map(|(_, shooter, ..)| *shooter),
-                };
-                Some((victim, by))
-            })
+    /// The score of one roster unit, in the server's words.
+    #[must_use]
+    pub fn unit_score(&self, unit: usize) -> Option<String> {
+        let words = self.doc.pointer("/score_text/units")?.get(unit)?;
+        words.as_str().map(clean)
+    }
+
+    /// The score of each side and the best unit's, a line each.
+    #[must_use]
+    pub fn score_lines(&self) -> Vec<String> {
+        ["red", "blue", "best"]
+            .into_iter()
+            .filter_map(|key| self.score_text(key))
             .collect()
+    }
+
+    /// The roster index of the unit with the best score.
+    #[must_use]
+    pub fn best_unit(&self) -> Option<u16> {
+        u16::try_from(self.doc.get("best_unit")?.as_u64()?).ok()
+    }
+
+    /// The server's report of the match, which `C` copies.
+    #[must_use]
+    pub fn report(&self) -> Option<String> {
+        self.score_text("report")
     }
 
     /// Find the next (`dir >= 0`) or previous (`dir < 0`) combat highlight timestamp
@@ -642,55 +558,6 @@ impl<'a> Document<'a> {
             times.into_iter().rev().find(|&t| t < current_ms)
         }
     }
-
-    /// Match outcome label (`outcome` field, or `"finished"` if absent).
-    #[must_use]
-    pub fn outcome(&self) -> String {
-        self.doc
-            .get("outcome")
-            .and_then(Value::as_str)
-            .map_or_else(|| "finished".to_string(), |s| truncate_chars(&clean(s), 24))
-    }
-
-    /// Format a clipboard-ready After-Action Report (AAR) summary (Wave CF / FP).
-    #[must_use]
-    pub fn format_after_action_report(&self) -> String {
-        let sc = self.scorecard();
-        let top = match &sc.top_gun {
-            Some((_, cs, h, k)) => format!(" · Top Gun: {cs} ({h} hits, {k} kills)"),
-            None => String::new(),
-        };
-        format!(
-            "Match #{} ({}) · Red {}/{} vs Blue {}/{} ({}) · Shots {}/{} ({}% acc) · Wrecks {}{top}",
-            self.match_id(),
-            self.outcome(),
-            sc.red_alive,
-            sc.red_total,
-            sc.blue_alive,
-            sc.blue_total,
-            sc.team_lead,
-            sc.total_hits,
-            sc.total_shots,
-            sc.accuracy_pct,
-            sc.wrecks_count,
-        )
-    }
-}
-
-/// Aggregated replay scorecard for Replay Theater HUD & AAR export.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReplayScorecard {
-    pub red_total: usize,
-    pub red_alive: usize,
-    pub blue_total: usize,
-    pub blue_alive: usize,
-    pub total_shots: usize,
-    pub total_hits: usize,
-    pub accuracy_pct: usize,
-    pub wrecks_count: usize,
-    pub team_lead: String,
-    /// `(roster_idx, callsign, hits, kills)`
-    pub top_gun: Option<(usize, String, usize, usize)>,
 }
 
 /// **One unit of a live picture** (16b cut I.4): a positional row of the
@@ -1143,12 +1010,15 @@ fn compose_map(
 /// Match 12  red won (blue elim.)
 /// Keyframe 19/55  1:30 of 4:32
 /// Focus RA  (u next)
+/// Cut: first 61:20 kept.
+/// 5/9 shots hit (55%), 1 kill
 /// Arena positions, every 5 s.
 /// Both sides shown: match over.
-/// Cut: first 61:20 kept.
 /// ```
 ///
-/// The last is one line per `cut` word, only when the replay was cut: `Cut:
+/// The fifth is the focus unit's score for the whole match, in the server's words (doc 53 unit
+/// CL.16). The fourth is one line per `cut` word, only when the replay was cut, and it stands
+/// above what the short pane under a picture may lose: `Cut:
 /// first 61:20 kept.` (the keyframes, or a `truncated` document naming no
 /// cause), `Cut: shots to 12:34 kept.`, `Cut: a page of tape lost.` and `Cut:
 /// first 24 units kept.`. `None` when no picture is open or its document is not
@@ -1180,8 +1050,6 @@ pub fn status_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
             "Focus {}  (u next)",
             callsign_of(&roster, usize::from(picture.focus))
         ),
-        format!("Arena positions, every {}.", every_words(doc.summary_ms())),
-        "Both sides shown: match over.".to_string(),
     ];
     let cuts = doc.cuts();
     if doc.truncated() && cuts.is_empty() {
@@ -1199,6 +1067,13 @@ pub fn status_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
             _ => continue,
         });
     }
+    // A server from before CL.16 sends no score.
+    lines.extend(doc.unit_score(usize::from(picture.focus)));
+    lines.push(format!(
+        "Arena positions, every {}.",
+        every_words(doc.summary_ms())
+    ));
+    lines.push("Both sides shown: match over.".to_string());
     let mut rows: Vec<PaneRow> = lines
         .into_iter()
         .map(|line| PaneRow::plain(Line::from(Span::raw(line))))
@@ -1286,11 +1161,9 @@ pub fn damage_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
     })
 }
 
-/// **The weapons pane of a replay** (16b cut I.2): the shots fired after the
-/// previous keyframe's time and at or before this keyframe's horizon, NEWEST
-/// first, as `1:27  RA at BA: hit` (`in flight` for one still flying when the
-/// tape ended); `Nothing yet.` when none. `None` when no picture's document is
-/// held.
+/// **The weapons pane of a replay** (16b cut I.2): the score of the whole match in the server's
+/// words ([`Document::score_lines`], doc 53 unit CL.16), then the keyframe's shots
+/// (`shot_lines`). `None` when no picture's document is held.
 #[must_use]
 pub fn weapons_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
     // 16b cut I.4: nor any shot but the count in flight.
@@ -1298,7 +1171,41 @@ pub fn weapons_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
         return held_live(ctx).map(|_| PaneRows::one(NOTHING_YET));
     }
     let (picture, doc) = held(ctx)?;
-    let at = at_of(picture, &doc);
+    Some(plain_rows(
+        doc.score_lines()
+            .into_iter()
+            .chain(shot_lines(picture, &doc)),
+    ))
+}
+
+/// **The shots pane under a replay's picture** (doc 21 cut G.8): the rows of [`weapons_rows`] with
+/// the shots first, since that pane is short and narrow and the score would push them out.
+#[must_use]
+pub fn picture_shots_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
+    if is_live(ctx) {
+        return weapons_rows(ctx);
+    }
+    let (picture, doc) = held(ctx)?;
+    Some(plain_rows(
+        shot_lines(picture, &doc)
+            .into_iter()
+            .chain(doc.score_lines()),
+    ))
+}
+
+fn plain_rows(lines: impl Iterator<Item = String>) -> PaneRows {
+    PaneRows {
+        rows: lines
+            .map(|line| PaneRow::plain(Line::from(Span::raw(line))))
+            .collect(),
+    }
+}
+
+/// The shots fired after the previous keyframe's time and at or before this keyframe's horizon,
+/// NEWEST first, as `1:27  RA at BA: hit` (`in flight` for one still flying when the tape
+/// ended); `Nothing yet.` when none.
+fn shot_lines(picture: &Picture, doc: &Document<'_>) -> Vec<String> {
+    let at = at_of(picture, doc);
     let horizon = doc.horizon(at);
     let since = at.checked_sub(1).map(|before| doc.keyframe_t(before));
     let roster = doc.roster();
@@ -1308,23 +1215,21 @@ pub fn weapons_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
         .filter(|(t, ..)| since.is_none_or(|since| *t > since) && *t <= horizon)
         .collect();
     if shots.is_empty() {
-        return Some(PaneRows::one(NOTHING_YET));
+        return vec![NOTHING_YET.to_string()];
     }
     shots.reverse();
-    Some(PaneRows {
-        rows: shots
-            .iter()
-            .map(|(t, shooter, target, word)| {
-                PaneRow::plain(Line::from(Span::raw(format!(
-                    "{}  {} at {}: {}",
-                    clock_text(*t),
-                    callsign_of(&roster, *shooter),
-                    callsign_of(&roster, *target),
-                    shot_words(word)
-                ))))
-            })
-            .collect(),
-    })
+    shots
+        .iter()
+        .map(|(t, shooter, target, word)| {
+            format!(
+                "{}  {} at {}: {}",
+                clock_text(*t),
+                callsign_of(&roster, *shooter),
+                callsign_of(&roster, *target),
+                shot_words(word)
+            )
+        })
+        .collect()
 }
 
 /// **The contacts pane of a replay** (16b cut I.2): every roster unit at the
@@ -1710,51 +1615,40 @@ mod tests {
         );
     }
 
-    /// B-144: one wreck credits one unit, and the document says which. The rows are the web
-    /// client's own vectors (`web/src/lib/replay.test.ts`).
+    /// Doc 53 unit CL.16: the terminal prints the server's score of the recorded match that all
+    /// three clients are held to. Its rows do not add up to it.
     #[test]
-    fn b144_a_wreck_credits_the_killer_the_document_names() {
-        let raw = serde_json::json!({
-            "schema": { "id": "arena.replay", "version": 1, "shape": "replay" },
-            "match": 202, "end_ms": 40_000,
-            "roster": [
-                { "callsign": "RA", "team": "red" }, { "callsign": "RB", "team": "red" },
-                { "callsign": "BA", "team": "blue" }, { "callsign": "BB", "team": "blue" }
-            ],
-            "keyframes": [],
-            "shots": [
-                [10_000, 0, 2, "hit"], [12_000, 1, 2, "hit"],
-                [15_000, 0, 1, "hit"], [16_000, 2, 0, "flying"]
-            ],
-            "destroyed": [[13_000, 2, 0], [20_000, 3, null], [21_000, 1, 0]],
-            "cut": []
-        });
-        let sc = Document::of(&raw).expect("replay document").scorecard();
-        assert_eq!(sc.top_gun, Some((0, "RA".to_string(), 1, 1)));
-        assert_eq!((sc.total_shots, sc.total_hits), (3, 2));
-        assert_eq!(sc.wrecks_count, 3);
-
-        // A row that names nobody goes to the last hostile hit, and to one unit only.
-        let old = |cut: Value| {
-            serde_json::json!({
-                "schema": { "id": "arena.replay", "version": 1, "shape": "replay" },
-                "match": 203, "end_ms": 50_000,
-                "roster": [
-                    { "callsign": "RA", "team": "red" }, { "callsign": "RB", "team": "red" },
-                    { "callsign": "BA", "team": "blue" }
-                ],
-                "keyframes": [],
-                "shots": [[5_000, 1, 2, "hit"], [5_500, 0, 2, "hit"], [5_800, 1, 2, "miss"]],
-                "destroyed": [[6_000, 2]],
-                "cut": cut
-            })
-        };
-        let kills = |raw: &Value| {
-            let doc = Document::of(raw).expect("replay document");
-            doc.wreck_credits(&doc.shots())
-        };
-        assert_eq!(kills(&old(serde_json::json!([]))), [(2, Some(0))]);
-        assert_eq!(kills(&old(serde_json::json!(["shots"]))), [(2, None)]);
+    fn cl16_the_score_is_the_servers() {
+        let mut raw: Value = serde_json::from_str(include_str!(
+            "../../../../web/src/lib/fixtures/replay/replay_score.json"
+        ))
+        .expect("the recorded match");
+        raw["schema"] =
+            serde_json::json!({ "id": "arena.replay", "version": 1, "shape": "replay" });
+        let doc = Document::of(&raw).expect("replay document");
+        assert_eq!(doc.best_unit(), Some(0));
+        assert_eq!(
+            doc.unit_score(0).as_deref(),
+            Some("5/9 shots hit (55%), 1 kill")
+        );
+        assert_eq!(doc.unit_score(3).as_deref(), Some("no shots"));
+        assert_eq!(doc.unit_score(4), None);
+        assert_eq!(
+            doc.score_lines(),
+            [
+                "Red: 6/11 shots hit (54%), 2 kills",
+                "Blue: 1/4 shots hit (25%), 0 kills",
+                "Top Gun: RA, 5/9 shots hit (55%), 1 kill",
+            ]
+        );
+        assert_eq!(
+            doc.report().as_deref(),
+            Some(
+                "Match 7 [hold]: red won (blue eliminated). Red, 2 of 2 left: 6/11 shots hit \
+                 (54%), 2 kills. Blue, 1 of 2 left: 1/4 shots hit (25%), 0 kills. Top Gun: \
+                 RA, 5/9 shots hit (55%), 1 kill."
+            )
+        );
     }
 
     #[test]

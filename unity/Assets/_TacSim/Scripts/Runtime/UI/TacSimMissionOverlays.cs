@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using TacSim.Arena;
+using TacSim.Core;
 using TacSim.Net;
 using TacSim.Space;
 using TacSim.Surface;
@@ -716,8 +717,9 @@ namespace TacSim.UI
         private Button _spacePicketStopBtn;
         private Button _spacePicketRunBtn;
         private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(12);
-        private int _spaceTallyFired;
-        private int _spaceTallySalvos;
+        private SpaceCombatTally _spaceTally;
+        // The number of the last combat row counted, by ship.
+        private readonly Dictionary<string, long> _lastCombatRow = new Dictionary<string, long>(StringComparer.Ordinal);
         private int _spaceTorpedoSalvoCount = 1;
         private static readonly int[] SpaceTorpedoSalvoPresets = { 1, 2, 4 };
 
@@ -1369,8 +1371,7 @@ namespace TacSim.UI
                 return k == "pdc";
             return k != "beam" && k != "railgun" && k != "torpedo" && k != "impact" && k != "pdc";
         }
-        public string SpaceCombatTallySnapshot => TacSimSpaceCombatTactics.FormatSpaceCombatTallyRich(
-            _spaceTallyFired, _spaceTallySalvos);
+        public string SpaceCombatTallySnapshot => TacSimSpaceCombatTactics.FormatSpaceCombatTallyRich(_spaceTally);
         public string LastCopiedSpaceEngagementLog { get; private set; } = string.Empty;
         public bool ClickCopySpaceLogForTests() => HandleCopySpaceLogClick();
         public void ClearSpaceCombatLogForTests()
@@ -1381,12 +1382,11 @@ namespace TacSim.UI
 
         private bool HandleCopySpaceLogClick()
         {
-            if (_spaceCombatLog.Count == 0 && _spaceTallyFired == 0 && _spaceTallySalvos == 0)
+            if (_spaceCombatLog.Count == 0 && _spaceTally.ToString().Length == 0)
                 return false;
             string report = TacSimSpaceCombatTactics.FormatSpaceEngagementReport(
                 _space != null ? _space.BubbleTitle : string.Empty,
-                _spaceTallyFired,
-                _spaceTallySalvos,
+                _spaceTally,
                 _spaceCombatLog);
             if (string.IsNullOrEmpty(report)) return false;
             LastCopiedSpaceEngagementLog = report;
@@ -1405,10 +1405,30 @@ namespace TacSim.UI
                 _spaceCombatLog.Add(ev);
             while (_spaceCombatLog.Count > 12)
                 _spaceCombatLog.RemoveAt(0);
-            string kind = (ev.Kind ?? string.Empty).Trim().ToLowerInvariant();
-            if (kind == "beam" || kind == "railgun") _spaceTallyFired++;
-            else if (kind == "torpedo") _spaceTallySalvos++;
             RefreshSpaceCombatLogDisplay();
+        }
+
+        /// <summary>
+        /// Counts and logs each combat row of a `space.cockpit` frame once, whatever frames were lost. Gives the events
+        /// to show and sound: none for the rows of a ship's first frame, because they may be old.
+        /// </summary>
+        public List<SpaceCombatEventItem> TakeSpaceCombatRows(JsonNode frame)
+        {
+            var fresh = new List<SpaceCombatEventItem>();
+            if (frame == null || !frame.IsObject) return fresh;
+            string ship = frame.Str("callsign", string.Empty);
+            bool known = _lastCombatRow.TryGetValue(ship, out long last);
+            foreach (var row in SpaceCombatRow.Read(frame))
+            {
+                if (row.Seq <= last) continue;
+                last = row.Seq;
+                _spaceTally.Add(row);
+                var ev = row.ToEvent();
+                AppendSpaceCombatEvent(ev);
+                if (known) fresh.Add(ev);
+            }
+            _lastCombatRow[ship] = last;
+            return fresh;
         }
 
         private void RefreshSpaceLogLockVisual()
@@ -2477,8 +2497,8 @@ namespace TacSim.UI
                 if (_combatFeedFilterBtns[rfi] != null)
                     _combatFeedFilterBtns[rfi].interactable = true;
             }
-            _spaceTallyFired = 0;
-            _spaceTallySalvos = 0;
+            _spaceTally = default;
+            _lastCombatRow.Clear();
             LastCopiedSpaceEngagementLog = string.Empty;
             RefreshSpaceCombatLogDisplay();
             if (_spacePicketAlertBar != null) _spacePicketAlertBar.SetActive(false);
@@ -8861,9 +8881,8 @@ namespace TacSim.UI
                 ? $"  |  MATCH #{s.MatchId} [HOLD]{clockTag}"
                 : $"  |  MATCH #{s.MatchId}{clockTag}";
 
-            int totalShots = s.MatchHits + s.MatchMisses;
-            string tallyTag = (s.MatchKills > 0 || totalShots > 0)
-                ? $"  |  <color=#FFE066>{s.MatchKills}K · {s.MatchHits}/{totalShots}{(totalShots > 0 ? $" ({Mathf.RoundToInt((s.MatchHits * 100f) / totalShots)}%)" : "")}</color>"
+            string tallyTag = !string.IsNullOrEmpty(s.ScoreText)
+                ? $"  |  <color=#FFE066>{s.ScoreText}</color>"
                 : string.Empty;
 
             string objTag = string.Empty;
@@ -9685,15 +9704,13 @@ namespace TacSim.UI
                 _arenaDebriefCard.SetActive(shouldShow);
             if (!shouldShow || _arenaDebriefText == null) return;
 
-            int shots = s.MatchHits + s.MatchMisses;
-            int accPct = shots > 0 ? Mathf.RoundToInt((s.MatchHits * 100f) / shots) : 0;
-            string accStr = shots > 0 ? $"{s.MatchHits}/{shots} ({accPct}%)" : "0/0";
+            string scoreTag = string.IsNullOrEmpty(s.ScoreText) ? "no shots" : s.ScoreText;
             string timeTag = s.ArenaClockMs > 0
                 ? $"   |   TIME: <b>{TacSimArenaReplayModel.FormatClockText(s.ArenaClockMs)}</b>"
                 : string.Empty;
             _arenaDebriefText.text =
                 $"<color=#FF6655><b>VEHICLE DESTROYED — MATCH #{s.MatchId} DEBRIEF</b></color>\n" +
-                $"KILLS: <b>{s.MatchKills}</b>   |   HITS: <b>{accStr}</b>{timeTag}   |   MODE: <b>{MushProtocol.EscapeUnityRichText((s.Mode ?? "skirmish").ToUpperInvariant())}</b>\n" +
+                $"SCORE: <b>{scoreTag}</b>{timeTag}   |   MODE: <b>{MushProtocol.EscapeUnityRichText((s.Mode ?? "skirmish").ToUpperInvariant())}</b>\n" +
                 $"<color=#FF7766>RED ALIVE: {s.RedAliveCount}</color>   vs   <color=#66BBFF>BLUE ALIVE: {s.BlueAliveCount}</color>   |   HEAT: {s.Heat}/{s.HeatMax}";
 
             if (_debriefReplayBtn != null)

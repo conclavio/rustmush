@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using TacSim.Core;
 using TacSim.Net;
 using TacSim.World;
 using UnityEngine;
@@ -26,11 +27,129 @@ namespace TacSim.Space
 
     public struct SpaceCombatEventItem
     {
-        public string Kind;     // "beam" | "railgun" | "torpedo" | "pdc" | "impact" | "lock" | "picket" | "warning" | "helm"
+        public string Kind;     // "beam" | "railgun" | "torpedo" | "pdc" | "impact" | "report" | "lock" | "picket" | "warning" | "helm"
         public string ToneHex;  // Unity rich text hex color
         public string Tag;      // Short badge text
         public string Summary;  // Concise engagement line
-        public string TargetId; // Optional target id extracted from backticks
+        public string TargetId; // The contact that the row can lock
+        public bool IsKill;     // On an "impact": the shot put the target out of the fight
+    }
+
+    /// <summary>A row of `space.cockpit.combat`: what the crew was told of one shot (Q-53-16).</summary>
+    public struct SpaceCombatRow
+    {
+        public long Seq;
+        public string Kind;      // "launch" | "hit" | "intercept" | "disabled"
+        public string Arm;       // "torpedo" | "laser" | "railgun", or empty
+        public int Count;
+        public string ShooterId; // Empty when the crew cannot know it
+        public bool ByOwnShip;
+        public string TargetId;
+        public bool AtOwnShip;
+        public string StoppedBy; // What of the player's own ship stopped the torpedo, or empty
+        public string Text;
+
+        public static List<SpaceCombatRow> Read(JsonNode frame)
+        {
+            var rows = new List<SpaceCombatRow>();
+            JsonNode list = frame != null ? frame["combat"] : JsonNode.Null;
+            for (int i = 0; list.IsArray && i < list.Count; i++)
+            {
+                JsonNode row = list[i], shooter = row["shooter"], target = row["target"];
+                if (!row["seq"].IsNumber || string.IsNullOrEmpty(row.Str("text", string.Empty))) continue;
+                rows.Add(new SpaceCombatRow
+                {
+                    Seq = row.Long("seq"),
+                    Kind = row.Str("kind", string.Empty),
+                    Arm = row.Str("arm", string.Empty),
+                    Count = Math.Max(1, row.Int("count", 1)),
+                    ShooterId = shooter.Str("id", string.Empty),
+                    ByOwnShip = shooter.Bool("you"),
+                    TargetId = target.Str("id", string.Empty),
+                    AtOwnShip = target.Bool("you"),
+                    StoppedBy = row.Str("stopped_by", string.Empty),
+                    Text = row.Str("text", string.Empty)
+                });
+            }
+            return rows;
+        }
+
+        /// <summary>
+        /// The log's event of the row. "beam" (a laser shot that landed), "railgun", "torpedo", "impact" and "pdc"
+        /// are what the player's own ship did, "warning" is what was done to it, and "report" is what the crew saw
+        /// besides. The web's `combatRowEvent` holds the same rule.
+        /// </summary>
+        public SpaceCombatEventItem ToEvent()
+        {
+            var (kind, tag, tone) = Kind switch
+            {
+                "launch" when !ByOwnShip => ("report", AtOwnShip ? "INCOMING" : "LAUNCH", "#FFCC55"),
+                "launch" when Arm == "railgun" => ("railgun", "RAIL", "#66DDFF"),
+                "launch" => ("torpedo", "TORP", "#FF9944"),
+                "intercept" when !string.IsNullOrEmpty(StoppedBy) => ("pdc", "PDC", "#55EEFF"),
+                "intercept" => ("report", "STOPPED", "#88CCEE"),
+                "hit" when AtOwnShip => ("warning", "HIT TAKEN", "#FF6677"),
+                "hit" when !ByOwnShip => ("report", "HIT", "#88CCEE"),
+                "hit" when Arm == "laser" => ("beam", "LASER HIT", "#FF6677"),
+                "hit" => ("impact", "HIT", "#FFEE66"),
+                "disabled" when AtOwnShip => ("warning", "DISABLED", "#FF6677"),
+                "disabled" when ByOwnShip => ("impact", "DISABLED", "#66EEAA"),
+                "disabled" => ("report", "DISABLED", "#88CCEE"),
+                _ => ("report", "TAC", "#88CCEE")
+            };
+            return new SpaceCombatEventItem
+            {
+                Kind = kind,
+                Tag = tag,
+                ToneHex = tone,
+                Summary = Text,
+                TargetId = AtOwnShip ? ShooterId : TargetId,
+                IsKill = kind == "impact" && Kind == "disabled"
+            };
+        }
+    }
+
+    /// <summary>The count of the player's own fight, from the combat rows and from nothing else.</summary>
+    public struct SpaceCombatTally
+    {
+        public int Fired;    // Laser shots and railgun rounds
+        public int Salvos;   // Torpedo salvos
+        public int Hits;
+        public int Stopped;  // Torpedoes that the ship stopped
+        public int Disabled; // Ships that a shot of the player's own ship put out of the fight
+        public int Taken;    // Hits on the player's own ship
+
+        /// <summary>A laser shot lands at once, so its hit row is also the row of its launch.</summary>
+        public void Add(SpaceCombatRow row)
+        {
+            if (row.Kind == "intercept" && !string.IsNullOrEmpty(row.StoppedBy)) Stopped += row.Count;
+            else if (row.Kind == "hit" && row.AtOwnShip) Taken += row.Count;
+            else if (row.Kind == "hit" && row.ByOwnShip)
+            {
+                Hits += row.Count;
+                if (row.Arm == "laser") Fired += row.Count;
+            }
+            else if (row.Kind == "launch" && row.ByOwnShip)
+            {
+                if (row.Arm == "torpedo") Salvos++;
+                else Fired += row.Count;
+            }
+            else if (row.Kind == "disabled" && row.ByOwnShip && !row.AtOwnShip) Disabled++;
+        }
+
+        /// <summary>`3 Fired · 1 Salvo · 2 Hits`, or empty.</summary>
+        public override string ToString()
+        {
+            var parts = new List<string>(6);
+            void Part(int n, string word) { if (n > 0) parts.Add($"{n} {word}"); }
+            Part(Fired, "Fired");
+            Part(Salvos, Salvos == 1 ? "Salvo" : "Salvos");
+            Part(Hits, Hits == 1 ? "Hit" : "Hits");
+            Part(Stopped, "Stopped");
+            Part(Disabled, "Disabled");
+            Part(Taken, "Taken");
+            return string.Join(" · ", parts);
+        }
     }
 
     /// <summary>
@@ -353,6 +472,10 @@ namespace TacSim.Space
             _ => "PICKET: Heave to under 10 m/s and submit"
         };
 
+        /// <summary>
+        /// Makes the log's event of a line that answers an order: a refused shot, a lock, a point defense mode, a
+        /// guidance mode. No line says what a shot did. The rows of the frame do (<see cref="SpaceCombatRow"/>).
+        /// </summary>
         public static bool TryParseSpaceCombatEvent(string plainLine, out SpaceCombatEventItem ev)
         {
             ev = default;
@@ -361,42 +484,6 @@ namespace TacSim.Space
             string low = line.ToLowerInvariant();
             string target = ExtractBacktickToken(line);
 
-            if (low.Contains("laser battery fired"))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "beam",
-                    ToneHex = "#FF6677",
-                    Tag = "BEAM",
-                    Summary = !string.IsNullOrEmpty(target) ? $"Laser fired on {target}" : Truncate(line, 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            if (low.Contains("railgun salvo fired"))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "railgun",
-                    ToneHex = "#66DDFF",
-                    Tag = "RAIL",
-                    Summary = !string.IsNullOrEmpty(target) ? $"Railgun fired at {target}" : Truncate(line, 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            if (low.Contains("launched torpedo salvo") || low.Contains("torpedo launched"))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "torpedo",
-                    ToneHex = "#FF9944",
-                    Tag = "TORP",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target
-                };
-                return true;
-            }
             if (low.Contains("pdc auto-intercept"))
             {
                 ev = new SpaceCombatEventItem
@@ -409,7 +496,8 @@ namespace TacSim.Space
                 };
                 return true;
             }
-            if (low.Contains("no torpedo left") || low.Contains("no round left"))
+            if (low.StartsWith("no torpedo left", StringComparison.Ordinal) || low.StartsWith("no round left", StringComparison.Ordinal) ||
+                low.StartsWith("no laser fired", StringComparison.Ordinal))
             {
                 ev = new SpaceCombatEventItem
                 {
@@ -1333,17 +1421,10 @@ namespace TacSim.Space
             return new SpaceTacticalAdvisoryAction { ButtonLabel = string.Empty, Command = string.Empty };
         }
 
-        /// <summary>
-        /// What the crew fired. What landed and what point defense stopped are not counted, because the server
-        /// does not say (B-117): typed rows will (Q-53-16). For the same reason no line makes an "impact" event.
-        /// </summary>
-        public static string FormatSpaceCombatTallyRich(int fired, int salvos)
+        public static string FormatSpaceCombatTallyRich(SpaceCombatTally tally)
         {
-            var parts = new List<string>(2);
-            if (fired > 0) parts.Add($"{fired} FIRED");
-            if (salvos > 0) parts.Add(salvos == 1 ? "1 SALVO" : $"{salvos} SALVOS");
-            if (parts.Count == 0) return string.Empty;
-            return $"<color=#88CCEE><b>TALLY:</b></color> {string.Join(" · ", parts)}";
+            string counts = tally.ToString().ToUpperInvariant();
+            return counts.Length == 0 ? string.Empty : $"<color=#88CCEE><b>TALLY:</b></color> {counts}";
         }
 
         public static bool TryBuildLockSlewCommand(
@@ -1404,17 +1485,13 @@ namespace TacSim.Space
 
         public static string FormatSpaceEngagementReport(
             string bubbleTitle,
-            int fired,
-            int salvos,
+            SpaceCombatTally tally,
             IReadOnlyList<SpaceCombatEventItem> recentEvents)
         {
-            var stats = new List<string>(2);
-            if (fired > 0) stats.Add($"{fired} Fired");
-            if (salvos > 0) stats.Add(salvos == 1 ? "1 Salvo" : $"{salvos} Salvos");
-
+            string stats = tally.ToString();
             string sector = !string.IsNullOrWhiteSpace(bubbleTitle) ? $" ({bubbleTitle.Trim()})" : string.Empty;
-            string head = stats.Count > 0
-                ? $"Naval Engagement{sector} · {string.Join(" · ", stats)}"
+            string head = stats.Length > 0
+                ? $"Naval Engagement{sector} · {stats}"
                 : $"Naval Engagement{sector}";
 
             if (recentEvents == null || recentEvents.Count == 0)

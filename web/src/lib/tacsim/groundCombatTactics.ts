@@ -2450,9 +2450,8 @@ export function computeOwnHullIntegrityPct(
 export interface GroundWreckDebriefInput {
   matchId: number | null;
   mode?: string | null;
-  kills: number;
-  hits: number;
-  misses: number;
+  /** The server's words for the pilot's score, or `null` before their first round has come down. */
+  score: string | null;
   elapsedSec: number | null;
   heat?: { heat: number; max: number } | null;
 }
@@ -2461,10 +2460,8 @@ export interface GroundWreckDebriefInput {
 export function formatGroundWreckDebriefSummary(input: GroundWreckDebriefInput): string {
   const matchTag = input.matchId !== null && input.matchId > 0 ? `Match ${input.matchId}` : "Arena";
   const modeTag = input.mode && input.mode.trim() ? ` (${input.mode.trim()})` : "";
-  const shots = Math.max(0, input.hits) + Math.max(0, input.misses);
-  const accPart =
-    shots > 0 ? `${input.hits}/${shots} (${Math.round((input.hits * 100) / shots)}%)` : "0/0";
-  const parts = [`${matchTag} Debrief${modeTag}`, `Kills ${input.kills}`, `Hits ${accPart}`];
+  const parts = [`${matchTag} Debrief${modeTag}`];
+  if (input.score) parts.push(input.score);
   if (input.elapsedSec !== null && Number.isFinite(input.elapsedSec) && input.elapsedSec >= 0) {
     const s = Math.floor(input.elapsedSec);
     const m = Math.floor(s / 60);
