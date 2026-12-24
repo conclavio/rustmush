@@ -715,8 +715,15 @@ namespace UnityEngine
         public Vector3 right { get => Vector3.right; set { } }
         public Vector3 up { get => Vector3.up; set { } }
         public int childCount => _children.Count;
-        public void SetAsFirstSibling() { }
-        public void SetAsLastSibling() { }
+        public void SetAsFirstSibling() => MoveAmongSiblings(first: true);
+        public void SetAsLastSibling() => MoveAmongSiblings(first: false);
+        public int GetSiblingIndex() => parent == null ? 0 : parent._children.IndexOf(this);
+        private void MoveAmongSiblings(bool first)
+        {
+            if (parent == null) return;
+            parent._children.Remove(this);
+            parent._children.Insert(first ? 0 : parent._children.Count, this);
+        }
 
         public void SetParent(Transform p, bool worldPositionStays = true)
         {

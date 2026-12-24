@@ -326,7 +326,7 @@ namespace TacSim.Tests
                 var npcInput = typeof(TacSimHudController).GetField("_npcSayInput", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud) as InputField;
                 Assert.IsTrue(npcInput.gameObject.activeSelf, "Text request must enable modal input field");
                 npcInput.text = "Manifest verified";
-                FindButton(rootGo.transform, "SUBMIT").onClick.Invoke();
+                FindButton(npcInput.transform.parent, "SUBMIT").onClick.Invoke();
                 Assert.AreEqual(1, choices.Count);
                 Assert.AreEqual((10UL, "Manifest verified"), choices[0]);
 
