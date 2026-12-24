@@ -169,10 +169,13 @@ namespace TacSim.UI
             if (row.ContainsKey("forecast") && it.IsNull) return string.Empty;
             if (!it.ContainsKey("units")) return $"As things stand: {Unknown}";
             string cut = Said(it, "cut_by_text");
-            if (it.ContainsKey("unit_price_text") && it["unit_price_text"].IsNull) return $"As things stand, {(cut.Length > 0 ? cut : "it would trade nothing.")}";
+            // Why the step is not carried out. Otherwise it names what runs short.
+            if (cut.StartsWith("it would ", StringComparison.Ordinal)) return $"As things stand, {cut}";
             bool sells = row["what"].Str("kind") == "sell";
-            string traded = $"{(sells ? "sell" : "buy")} {Said(it, "units")} at {Said(it, "unit_price_text")} each {(sells ? "to" : "from")} {Said(it, "vendor_name", Unknown)}";
-            return $"As things stand, it would {traded}{(cut.Length > 0 ? $", cut by {cut}" : string.Empty)}.";
+            string traded = it.ContainsKey("unit_price_text") && it["unit_price_text"].IsNull
+                ? "nothing"
+                : $"{Said(it, "units")} at {Said(it, "unit_price_text")} each {(sells ? "to" : "from")} {Said(it, "vendor_name", Unknown)}";
+            return $"As things stand, it would {(sells ? "sell" : "buy")} {traded}{(cut.Length > 0 ? $", cut by {cut}" : string.Empty)}.";
         }
 
         /// <summary>Why <paramref name="count"/> more steps cannot be filed now, or null when they can. Plain text.</summary>

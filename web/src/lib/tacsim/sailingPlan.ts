@@ -193,11 +193,15 @@ function forecastWords(row: Row): string {
   const it = asRow(row["forecast"]);
   if (it["units"] === undefined) return `As things stand: ${UNKNOWN}`;
   const cut = said(it["cut_by_text"]);
-  if (it["unit_price_text"] === null) return `As things stand, ${cut || "it would trade nothing."}`;
+  // Why the step is not carried out. Otherwise it names what runs short.
+  if (cut.startsWith("it would ")) return `As things stand, ${cut}`;
   const verb = asRow(row["what"])["kind"] === "sell" ? "sell" : "buy";
   const side = verb === "sell" ? "to" : "from";
-  const traded = `${verb} ${said(it["units"])} at ${said(it["unit_price_text"])} each ${side} ${said(it["vendor_name"], UNKNOWN)}`;
-  return `As things stand, it would ${traded}${cut ? `, cut by ${cut}` : ""}.`;
+  const traded =
+    it["unit_price_text"] === null
+      ? "nothing"
+      : `${said(it["units"])} at ${said(it["unit_price_text"])} each ${side} ${said(it["vendor_name"], UNKNOWN)}`;
+  return `As things stand, it would ${verb} ${traded}${cut ? `, cut by ${cut}` : ""}.`;
 }
 
 /** Why `count` more steps cannot be filed now, or null when they can. */

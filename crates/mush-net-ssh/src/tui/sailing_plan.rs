@@ -319,12 +319,8 @@ fn forecast(row: &Value) -> String {
         return format!("As things stand: {UNKNOWN}");
     }
     let cut = said(it, "cut_by_text", "");
-    if it.get("unit_price_text").is_some_and(Value::is_null) {
-        let cut = if cut.is_empty() {
-            "it would trade nothing."
-        } else {
-            &cut
-        };
+    // Why the step is not carried out. Otherwise it names what runs short.
+    if cut.starts_with("it would ") {
         return format!("As things stand, {cut}");
     }
     let (verb, side) = match row["what"]["kind"].as_str() {
@@ -336,12 +332,17 @@ fn forecast(row: &Value) -> String {
     } else {
         format!(", cut by {cut}")
     };
-    format!(
-        "As things stand, it would {verb} {} at {} each {side} {}{cut}.",
-        said(it, "units", UNKNOWN),
-        said(it, "unit_price_text", UNKNOWN),
-        said(it, "vendor_name", UNKNOWN),
-    )
+    let traded = if it.get("unit_price_text").is_some_and(Value::is_null) {
+        "nothing".to_owned()
+    } else {
+        format!(
+            "{} at {} each {side} {}",
+            said(it, "units", UNKNOWN),
+            said(it, "unit_price_text", UNKNOWN),
+            said(it, "vendor_name", UNKNOWN),
+        )
+    };
+    format!("As things stand, it would {verb} {traded}{cut}.")
 }
 
 /// A value in words: `none` for null and for an empty text, and [`UNKNOWN`] for a field that is not

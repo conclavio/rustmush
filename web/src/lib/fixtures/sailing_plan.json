@@ -87,6 +87,12 @@
         ["2. sell instrument boards, crated, all","pending","at Stickney Yards","waits for order 1","As things stand, it would sell 7 at 520.00cr each to Kasei Metals.","Up: +ship/order move 2=1","Down: +ship/order move 2=3","Skip: +ship/order skip 2","Strike: +ship/order del 2"],
         ["3. depart for Ceres Freeport at 11:18 UTC today, via Kirkwood Depot","pending","at Stickney Yards","waits for order 2","","Up: +ship/order move 3=2","Skip: +ship/order skip 3","Strike: +ship/order del 3"]
       ]}},
+    {"name":"nobody sells the good now, and a step has nothing left to buy","sample":"port_fleet_plan","set":{"/hulls/rows/0/orders_plan/steps/rows/0/forecast":{"cut_by_text":"stock","unit_price_minor":null,"unit_price_text":null,"units":0,"vendor_name":null},"/hulls/rows/0/orders_plan/steps/rows/1/what/kind":"buy","/hulls/rows/0/orders_plan/steps/rows/1/forecast":{"cut_by_text":null,"unit_price_minor":null,"unit_price_text":null,"units":0,"vendor_name":null}},
+      "says": {"title":"Sailing plan of the Passenger Moth, revision 3: running. 3 of 16 steps.","next_due":"Next due: order 1 on the next tick.","acts":["Pause: +ship/order pause","Clear: +ship/order clear"],"off":[],"not_filed":[null,"The sailing plan has room for 13 more, and this needs 14."],"steps": [
+        ["1. buy structural alloy stock, 2 t, not over 500.00cr/t","next","at Stickney Yards","runs on the next tick","As things stand, it would buy nothing, cut by stock.","Down: +ship/order move 1=2","Skip: +ship/order skip 1","Strike: +ship/order del 1"],
+        ["2. sell instrument boards, crated, all","pending","at Stickney Yards","waits for order 1","As things stand, it would buy nothing.","Up: +ship/order move 2=1","Down: +ship/order move 2=3","Skip: +ship/order skip 2","Strike: +ship/order del 2"],
+        ["3. depart for Ceres Freeport at 11:18 UTC today, via Kirkwood Depot","pending","at Stickney Yards","waits for order 2","","Up: +ship/order move 3=2","Skip: +ship/order skip 3","Strike: +ship/order del 3"]
+      ]}},
     {"name":"a player without a ship","sample":"port_fleet_plan","set":{"/hulls/rows/0/is_commanded":false,"/no_ship_text":"You hold no charter."},
       "says": {"title":"You hold no charter.","next_due":"","acts":[],"off":[],"not_filed":["You hold no charter.","You hold no charter."],"steps": []}},
     {"name":"no plan, and none can be filed","sample":"port_fleet_stopped","set":{"/hulls/rows/0/can_order":false,"/hulls/rows/0/order_blocked_text":"You file it aboard her."},
