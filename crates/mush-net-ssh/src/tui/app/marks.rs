@@ -12,8 +12,7 @@ impl TuiApp {
     pub(super) fn apply_marks(&mut self, data: &Value) {
         let (room, marks) = parse_marks_frame(data);
         let arrived =
-            room != self.marks_room && self.room.as_ref().is_some_and(|shown| shown.id == room);
-        self.marks_room = room;
+            room != self.marks.0 && self.room.as_ref().is_some_and(|shown| shown.id == room);
         if arrived && !marks.is_empty() {
             let blocked = self.port_walk.quest_mining_ore_stowed() == Some(false);
             let people = marks
@@ -26,12 +25,21 @@ impl TuiApp {
                 .collect::<Vec<_>>();
             self.push_local_line(&format!("Here for you: {}", people.join(", ")));
         }
-        self.quests_snap.room_markers = marks;
-        self.port_walk
-            .observe_quest_markers(&self.quests_snap.room_markers);
+        self.marks = (room, marks);
+        self.show_marks();
         if self.pixel.kind() == PictureKind::StationWalk {
             self.pixel.invalidate_last_sent();
         }
+    }
+
+    /// Show the marks of the last frame while its room is the one shown, and none otherwise. The
+    /// server does not send them again after a look at another room.
+    pub(super) fn show_marks(&mut self) {
+        let (room, marks) = &self.marks;
+        let here = self.room.as_ref().is_none_or(|shown| shown.id == *room);
+        self.quests_snap.room_markers = if here { marks.clone() } else { Vec::new() };
+        self.port_walk
+            .observe_quest_markers(&self.quests_snap.room_markers);
     }
 }
 
@@ -105,10 +113,13 @@ mod tests {
         app.apply_event(&view(room));
         assert!(said(&app, before).contains("Nadia Okafor-Sato [$]"));
 
-        // Another room has none of them.
+        // Another room has none of them. Back here a look has them again, with no new frame.
         let before = app.scrollback.len();
         app.apply_event(&view("#7"));
         assert!(!said(&app, before).contains("[$]"));
         assert!(app.quests_snap.room_markers.is_empty());
+        let before = app.scrollback.len();
+        app.apply_event(&view(room));
+        assert!(said(&app, before).contains("Nadia Okafor-Sato [$]"));
     }
 }

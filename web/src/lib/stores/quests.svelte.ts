@@ -2075,7 +2075,6 @@ export class QuestsStore {
   loaded = $state(false);
   roomId = $state("");
   roomName = $state("");
-  roomMarkers = $state<NpcQuestMarker[]>([]);
   active = $state<ActiveQuestView[]>([]);
   available = $state<AvailableQuestView[]>([]);
   completed = $state<CompletedQuestView[]>([]);
@@ -2090,7 +2089,10 @@ export class QuestsStore {
   pendingAutoFinishKey = $state<string | null>(null);
   pendingAutoChainCommand = $state<string | null>(null);
 
-  #marksRoomId = "";
+  /** The room on screen, or null before the first view. */
+  #shownRoomId = $state<string | null>(null);
+  /** The last `tacsim.marks` frame. The server does not send it again after a look at another room. */
+  #marks = $state<{ roomId: string; marks: NpcQuestMarker[] }>({ roomId: "", marks: [] });
   #pendingAutoFinishSteps = 0;
   #pendingChainNpcId: string | null = null;
   #pendingChainCompletedKey: string | null = null;
@@ -2115,6 +2117,11 @@ export class QuestsStore {
 
   get badgeCount(): number {
     return this.active.length + this.available.length;
+  }
+
+  /** The marks over the people in the room on screen. */
+  get roomMarkers(): NpcQuestMarker[] {
+    return this.#shownRoomId === null || this.#shownRoomId === this.#marks.roomId ? this.#marks.marks : [];
   }
 
   get prioritizedRoomMarkers(): NpcQuestMarker[] {
@@ -2460,16 +2467,14 @@ export class QuestsStore {
   observeRoom(view: RoomView): void {
     this.roomId = view.id;
     this.roomName = view.name;
-    // The marks of a room can come before its view or after it, and never go with another room.
-    if (this.#marksRoomId !== view.id) this.roomMarkers = [];
+    this.#shownRoomId = view.id;
   }
 
   /** A `tacsim.marks` keyframe: everybody who has something for the player in one room. */
   applyMarks(data: unknown): void {
     const o = asObj(data);
     if (!o) return;
-    this.#marksRoomId = asStr(o["room_id"]);
-    this.roomMarkers = parseQuestMarkers(o["marks"]);
+    this.#marks = { roomId: asStr(o["room_id"]), marks: parseQuestMarkers(o["marks"]) };
   }
 
   track(key: string): void {
@@ -2557,8 +2562,8 @@ export class QuestsStore {
     this.loaded = false;
     this.roomId = "";
     this.roomName = "";
-    this.roomMarkers = [];
-    this.#marksRoomId = "";
+    this.#shownRoomId = null;
+    this.#marks = { roomId: "", marks: [] };
     this.active = [];
     this.#rigOut = false;
     this.available = [];

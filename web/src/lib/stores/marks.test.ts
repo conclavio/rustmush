@@ -49,8 +49,12 @@ describe("the marks over people (tacsim.marks, CL.14b)", () => {
     server.deliver("room", room("#7"));
     await tick();
     expect(document.querySelectorAll(".qmarker .qsym")).toHaveLength(0);
-    push();
+    // Back here they are drawn again, and the server sends no new frame.
     server.deliver("room", room(MARKS.room_id));
-    expect(app.quests.roomMarkers).toHaveLength(MARKS.marks.length);
+    await tick();
+    expect(document.querySelectorAll(".qmarker .qsym")).toHaveLength(MARKS.marks.length);
+    server.deliver("room", room("#7"));
+    push();
+    expect(app.quests.roomMarkers).toHaveLength(0);
   });
 });

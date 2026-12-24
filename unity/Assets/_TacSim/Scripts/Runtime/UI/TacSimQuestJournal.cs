@@ -610,6 +610,9 @@ namespace TacSim.UI
         /// <summary>From `tacsim.marks`: who has something for the player where they stand.</summary>
         public IReadOnlyList<MushNpcQuestMarker> RoomMarkers { get; private set; } = Array.Empty<MushNpcQuestMarker>();
         private string _marksRoomId = string.Empty;
+        private IReadOnlyList<MushNpcQuestMarker> _marks = Array.Empty<MushNpcQuestMarker>();
+        /// <summary>The room on screen, or null before the first view.</summary>
+        private string _shownRoomId;
         public string TrackedQuestKey { get; private set; } = string.Empty;
         public string DialogNpcId { get; private set; } = string.Empty;
         public string DialogQuestKey { get; private set; } = string.Empty;
@@ -1833,17 +1836,24 @@ namespace TacSim.UI
         public void ApplyMarks(string roomId, IReadOnlyList<MushNpcQuestMarker> marks)
         {
             _marksRoomId = roomId ?? string.Empty;
-            RoomMarkers = marks ?? Array.Empty<MushNpcQuestMarker>();
+            _marks = marks ?? Array.Empty<MushNpcQuestMarker>();
+            ShowMarks();
             SyncStructuredTrackerCard();
             OnQuestsPanelUpdated?.Invoke();
         }
 
-        /// <summary>The marks of a room can come before its view or after it, and never go with another room.</summary>
         public void ObserveRoom(string roomId)
         {
-            if (!string.Equals(_marksRoomId, roomId ?? string.Empty, StringComparison.Ordinal))
-                RoomMarkers = Array.Empty<MushNpcQuestMarker>();
+            _shownRoomId = roomId ?? string.Empty;
+            ShowMarks();
         }
+
+        /// <summary>
+        /// The marks of the last frame while its room is on screen, and none otherwise. The server does not send them
+        /// again after a look at another room.
+        /// </summary>
+        private void ShowMarks() =>
+            RoomMarkers = _shownRoomId == null || _shownRoomId == _marksRoomId ? _marks : Array.Empty<MushNpcQuestMarker>();
 
         public void ApplyQuestsPanel(MushQuestsPanel panel)
         {
@@ -3180,8 +3190,9 @@ namespace TacSim.UI
                 _tabPlainLines[i].Clear();
             }
             LatestPanel = null;
-            RoomMarkers = Array.Empty<MushNpcQuestMarker>();
+            RoomMarkers = _marks = Array.Empty<MushNpcQuestMarker>();
             _marksRoomId = string.Empty;
+            _shownRoomId = null;
             TrackedQuestKey = string.Empty;
             DialogNpcId = string.Empty;
             DialogQuestKey = string.Empty;

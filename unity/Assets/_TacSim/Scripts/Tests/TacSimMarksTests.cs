@@ -93,6 +93,9 @@ namespace TacSim.Tests
                 coord.SimulateServerRoomViewForTests(View("#7"));
                 Assert.AreEqual(0, coord.Hud.QuestJournal.RoomMarkers.Count);
                 Assert.AreEqual(0, coord.StationWorld.ActiveQuestMarkerCount);
+                // Back here they are drawn again, and the server sends no new frame.
+                coord.SimulateServerRoomViewForTests(View(roomId));
+                Assert.AreEqual(marks.Count, coord.StationWorld.ActiveQuestMarkerCount);
             }
             finally
             {

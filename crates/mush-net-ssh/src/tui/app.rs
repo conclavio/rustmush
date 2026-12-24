@@ -63,10 +63,10 @@ use super::pixel::{KeyUse, PictureKind, PixelView};
 use super::port_feeds::{PANEL_CHANGED_FEED, PortFeedStore, PortRequest, is_port_ask};
 use super::port_walk::{PORT_TRADE_FEED, PortWalkState, TACSIM_CONTENT_FEED};
 use super::quests::{
-    MARKS_FEED, QUESTS_FEED, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction,
-    QuestOverlayState, QuestTab, QuestsSnapshot, guided_step_badge, is_guided_quest,
-    parse_frame as parse_quests_frame, render_quest_overlay_full, render_quest_sheet_lines_full,
-    render_quest_tracker_lines_full,
+    MARKS_FEED, QUESTS_FEED, QuestMarker, QuestMilestoneKind, QuestMilestoneTracker,
+    QuestOverlayAction, QuestOverlayState, QuestTab, QuestsSnapshot, guided_step_badge,
+    is_guided_quest, parse_frame as parse_quests_frame, render_quest_overlay_full,
+    render_quest_sheet_lines_full, render_quest_tracker_lines_full,
 };
 use super::render::{
     BODY_GROUND_FEED, CHART_FEED, ChartQuestContext, Entry, GUTTER_W, PaneRow, PaneRows,
@@ -682,8 +682,9 @@ pub struct TuiApp {
     workshop: MindWorkshop,
     quests_overlay: QuestOverlayState,
     quests_snap: QuestsSnapshot,
-    /// The room that `quests_snap.room_markers` is about.
-    marks_room: String,
+    /// The last `tacsim.marks` frame: its room and the marks there. `quests_snap.room_markers` has them
+    /// while that room is shown.
+    marks: (String, Vec<QuestMarker>),
     quest_milestones: QuestMilestoneTracker,
     /// **The market desk** (17g cut C3b): the market screen's forms and its
     /// one pending typed request, and the legal-actions panel's typed submit
@@ -1166,7 +1167,7 @@ impl TuiApp {
             workshop: MindWorkshop::default(),
             quests_overlay: QuestOverlayState::default(),
             quests_snap: QuestsSnapshot::default(),
-            marks_room: String::new(),
+            marks: Default::default(),
             quest_milestones: QuestMilestoneTracker::default(),
             market: MarketDesk::new(),
             requests: VecDeque::new(),
@@ -1231,7 +1232,7 @@ impl TuiApp {
             self.workshop.reset();
             self.market.reset();
             self.avatar_modal.reset();
-            self.marks_room.clear();
+            self.marks = Default::default();
             self.quests_snap.room_markers.clear();
             self.port_walk.observe_quest_markers(&[]);
             self.port_walk.observe_avatar_tints(None, HashMap::new());
@@ -2680,12 +2681,7 @@ impl TuiApp {
                 self.room = Some(view.clone());
                 self.exit_keys = exit_keys(&view.exits);
                 self.quests_snap.room_name = view.name.clone();
-                // The marks of a room can come before its view or after it, and never go with another.
-                if self.marks_room != view.id {
-                    self.quests_snap.room_markers.clear();
-                }
-                self.port_walk
-                    .observe_quest_markers(&self.quests_snap.room_markers);
+                self.show_marks();
                 self.port_walk
                     .observe_room(view, self.manifest.character.as_deref());
                 if prev_room_id
