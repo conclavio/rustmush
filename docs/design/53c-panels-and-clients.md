@@ -502,6 +502,9 @@ tests of `T/minds/market_commands/` for each new act, once as a person and once 
 - The list of `offers` in `mind.holdings` passes over licenses whose offers have all expired. `more_offers` is also
   true when the read had to end before the last license.
 - **The server and the gateway speak IPC 16**, because an older server cannot read the new requests.
+- The market's own read `mind_market_commands` is version 4, with two new kinds of question. The snapshot of what the
+  market registers (`ct0_registration.snap` in `T/composition/mind_commerce/`) was written again for it: seven lines, its
+  name in six places and its description in one.
 - **Still to do:** the terminal's market screen sends no `organization` yet.
 
 ### 3.7 CL.24 — `port.jobs`
