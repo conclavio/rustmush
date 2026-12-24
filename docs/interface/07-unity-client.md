@@ -203,11 +203,9 @@ What ties the client to the server:
   runtime scripts is one the server has. It checks the verb and its switches, not the arguments.
 
 What ties it to the web client: `crates/tacsim/tests/support/studio_twin_parity.json` and
-`web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. Both tests lay
-`studio_gun_parity.json`, `studio_unit_parity.json` and then `studio_healer_parity.json`, from the same
-folder, over the first file: their answers for the gun tools, the unit and hull tools, the audits and the
-healers replace the older ones. Of the studio's files Rust reads two sections, so in the rest both clients
-can be wrong together.
+`web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. A Rust test works each section
+of the two out by the server's rules. `studio_advice_parity.json`, in the same folder as the second, holds the
+advice of the studio that no rule of the server decides. There both clients can be wrong together.
 
 The trade planners take the server's own figures from `web/src/lib/tacsim/reference.json`, which the web reads
 too: goods, recipes, hulls, the ports' posted prices, routes and constants. `TacSimReference.cs` reads it, in the

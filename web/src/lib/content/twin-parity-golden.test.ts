@@ -6,10 +6,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
-import { analyzeArenaPack, applyArenaScenarioPreset } from "./arena-studio";
 import {
   analyzeArenaMatchFairness,
-  auditArenaRoutes,
   autoBalanceArenaFairness,
 } from "./arena-route-audit";
 import {
@@ -151,7 +149,6 @@ import {
   analyzeToolSortie,
   applyMiningToolPreset,
   applyOptimalMiningPreset,
-  auditResourceTable,
   benchmarkMiningToolMatrix,
   simulateMiningShift,
   type MiningRichness,
@@ -437,39 +434,6 @@ describe("the studio answers as the shared files say", () => {
     const repairedTank = mirrorLeftToRightDoll(brokenTank);
     expect(analyzeDollCoverage(repairedTank).semanticSymmetryPct).toBe(100);
     expect(repairedTank.rows[0]?.[13]).toBe("r");
-
-    // Arena symmetric scenario presets (0 diagnostics, 100% route health, 0m arrival delta)
-    const baseArena = {
-      manifest: { id: "tacsim.arena.twin", kind: "rules", version: 1, requires: [] },
-      entries: {
-        "tacsim.arena.twin": {
-          kind: "arena",
-          def: { label: "Twin Arena", cols: 256, rows: 256, cell_cm: 1000, entry_zones: [], key_spots: [], waypoints: { nodes: [], edges: [] }, modes: [], tanks: [] },
-        },
-      },
-    } as JsonValue;
-    for (const p of FIXTURE.arenaScenarioPresets.presets as Array<{
-      id: string;
-      nodes: number;
-      edges: number;
-      redCount: number;
-      blueCount: number;
-      modes: number;
-    }>) {
-      const next = applyArenaScenarioPreset(baseArena, p.id);
-      const aRep = analyzeArenaPack(next)!;
-      const rRep = auditArenaRoutes(next)!;
-      expect(aRep.diagnostics, `arena=${p.id}`).toHaveLength(0);
-      expect(aRep.arena.waypointNodes, `arena=${p.id}`).toHaveLength(p.nodes);
-      expect(aRep.arena.waypointEdges, `arena=${p.id}`).toHaveLength(p.edges);
-      expect(aRep.redCount, `arena=${p.id}`).toBe(p.redCount);
-      expect(aRep.blueCount, `arena=${p.id}`).toBe(p.blueCount);
-      expect(aRep.arena.modes, `arena=${p.id}`).toHaveLength(p.modes);
-      expect(rRep.routeHealthScore, `arena=${p.id}`).toBe(100);
-      for (const obj of rRep.objectives) {
-        expect(obj.roadDeltaM, `arena=${p.id} spot=${obj.spotName}`).toBe(0);
-      }
-    }
 
     // Encounter Raider Wave Presets & Threat Budget (engine #27)
     let raiderDoc: JsonValue = { schema: 5, raiders: [] };

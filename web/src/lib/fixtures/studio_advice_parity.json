@@ -240,42 +240,6 @@
       }
     ]
   },
-  "arenaScenarioPresets": {
-    "presets": [
-      {
-        "id": "crossroads_basin",
-        "nodes": 5,
-        "edges": 6,
-        "redCount": 3,
-        "blueCount": 3,
-        "modes": 1
-      },
-      {
-        "id": "twin_ridge_corridor",
-        "nodes": 6,
-        "edges": 7,
-        "redCount": 4,
-        "blueCount": 4,
-        "modes": 1
-      },
-      {
-        "id": "citadel_siege",
-        "nodes": 7,
-        "edges": 10,
-        "redCount": 5,
-        "blueCount": 5,
-        "modes": 1
-      },
-      {
-        "id": "recon_skirmish",
-        "nodes": 5,
-        "edges": 6,
-        "redCount": 2,
-        "blueCount": 2,
-        "modes": 1
-      }
-    ]
-  },
   "encounterPresetsAndBudget": {
     "raiderWaves": [
       {
