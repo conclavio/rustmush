@@ -144,28 +144,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheAdvisor_TakesAnEscortInThePlayersHull_AndFilesASalvageClaim_OnTheSecondPress()
-        {
-            var panels = Open(TradeTerminalTab.Jobs, Trade(),
-                "Escort: escort Slack Water to Stickney Yards. Pays 900.00cr.",
-                "  3 IC days; posted by Capt. Take it: +escort/accept 402 with=<hull>",
-                "#901 the Prospector Alpha — recovered at Kerwan, in the Phoenix's bay; unfiled; salvor.");
-            panels.SetProfitAdvisorOpen(true);
-            panels.SetPreflightTargetForTests("stickney");
-            string key = panels.LatestJobAndTradeStack.StackedJobs.Single().Key;
-            _sent.Clear();
-            Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("stacked_job_take", key));
-            CollectionAssert.IsEmpty(_sent);
-            Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("stacked_job_take", key));
-            CollectionAssert.AreEqual(new[] { "+escort/accept 402 with=#77 go" }, _sent, "B-261");
-
-            _sent.Clear();
-            Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("salvage_claim_file", "#901"));
-            Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("salvage_claim_file", "#901"));
-            CollectionAssert.AreEqual(new[] { "+salvage/claim #901", "+salvage/claim #901 go" }, _sent, "B-262");
-        }
-
-        [Test]
         public void TheQuestFilter_AsksTheChosenBoard()
         {
             var panels = Open(TradeTerminalTab.Jobs, Trade());
@@ -179,7 +157,8 @@ namespace TacSim.Tests
             Assert.IsTrue(panels.SetJobsVenueForTests("stickney"));
             _sent.Clear();
             Assert.IsTrue(panels.TriggerJobsQuestFilterForTests());
-            CollectionAssert.AreEqual(new[] { "+market/jobs haul market=stickney" }, _sent, "B-265");
+            Assert.AreEqual(@"{""venue"":""stickney"",""kind"":""haul""}", panels.BoardAskedForTests, "B-265");
+            CollectionAssert.IsEmpty(_sent);
         }
 
         [Test]
@@ -203,8 +182,7 @@ namespace TacSim.Tests
         /// <summary>B-267: the buttons on the cards that spend or end something (Q-53-7), as the source writes their labels.</summary>
         private static readonly string[] AskAgain =
         {
-            @"""DISCHARGE""", @"""REINSTATE""", @"""ATTEST""", @"$""RELEASE #{e}""", @"""FILE CLAIM""",
-            "cpLbl", "c.PrimaryLabel"
+            @"""REINSTATE""", @"""ATTEST""", @"$""RELEASE #{e}"""
         };
 
         [Test]
@@ -216,12 +194,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(Regex.IsMatch(source, $@"\bCreateConfirmButton\([\w.]+, {Regex.Escape(label)},"), $"no card has {label}");
                 Assert.IsFalse(Regex.IsMatch(source, $@"\bCreateButton\([\w.]+, {Regex.Escape(label)},"), $"{label} acts on one press");
             }
-            // The passenger's fare is given back, and only the cancel of a pending station change is plain.
-            Assert.IsFalse(Regex.IsMatch(source, @"\bCreateButton\([^;]*cancelCmd\)"));
-            foreach (string command in new[] { "+haul/accept 42 go", "+escort/withdraw 7 go", "+sortie/hire #802" })
-                Assert.IsTrue(TacSimEconomyParsers.BindsPlayer(command), command);
-            foreach (string command in new[] { "+passage/offer Leila", "+sortie/board #802", "page Mara=", "+haul/accept 42" })
-                Assert.IsFalse(TacSimEconomyParsers.BindsPlayer(command), command);
         }
 
         /// <summary>The same for the commands: whatever its label, no card of the bay and the works takes an order on one press.</summary>

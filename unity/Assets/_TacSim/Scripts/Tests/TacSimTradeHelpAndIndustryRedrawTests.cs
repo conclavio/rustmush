@@ -97,7 +97,7 @@ namespace TacSim.Tests
                     coord.Hud.SwitchTradeTerminalTab(tab, autoQuery: false);
                     Assert.IsFalse(FindPart(hud, "TradeHelpView").activeSelf, $"{tab}: another tab closes the page");
                     if (tab == TradeTerminalTab.Jobs)
-                        coord.SimulateServerSystemLineForTests("  #12  Salt Moth, restored by Tycho Recovery at Stickney: 9,000.00cr.");
+                        BookFeed.Give(panels, tab, ("board", BookFeed.List(JobRows.Haul("metals", 3_000, 1_200))));
                     if (tab == TradeTerminalTab.Industry)
                     {
                         foreach (string line in JourneyReport) coord.SimulateServerSystemLineForTests(line);
@@ -127,7 +127,7 @@ namespace TacSim.Tests
 
                     if (tab == TradeTerminalTab.Jobs)
                     {
-                        Assert.IsNotNull(FindPart(hud, "SalvageForSale_12"), "the job card stays");
+                        StringAssert.Contains("Haul 19", panels.JobsTextForTests, "the job card stays");
                         StringAssert.DoesNotContain(title, FindPart(hud, "JobsViewport").GetComponentInChildren<Text>().text);
                     }
                     if (tab == TradeTerminalTab.Industry)

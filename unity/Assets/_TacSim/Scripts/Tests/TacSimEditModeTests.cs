@@ -14133,7 +14133,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("Stickney Yards", hud.EconomyPanels.JobsQuestBannerTextForTests);
                 emitted.Clear();
                 Assert.IsTrue(hud.EconomyPanels.TriggerJobsQuestFilterForTests());
-                CollectionAssert.Contains(emitted, "+market/jobs haul");
+                StringAssert.Contains(@"""kind"":""haul""", hud.EconomyPanels.BoardAskedForTests);
+                CollectionAssert.IsEmpty(emitted);
 
                 // Step 6 surface prospecting -> Jobs tab switches to Survey Commissions cross-link
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -14152,7 +14153,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("Surface Survey", hud.EconomyPanels.JobsQuestBannerTextForTests);
                 emitted.Clear();
                 Assert.IsTrue(hud.EconomyPanels.TriggerJobsQuestFilterForTests());
-                CollectionAssert.Contains(emitted, "+market/jobs survey");
+                StringAssert.Contains(@"""kind"":""survey""", hud.EconomyPanels.BoardAskedForTests);
+                CollectionAssert.IsEmpty(emitted);
             }
             finally
             {
@@ -18321,7 +18323,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("[★ CORRIDOR CAPTAIN 7/7]", hud.EconomyPanels.JobsQuestBannerTextForTests);
                 Assert.AreEqual("Browse Haulage", hud.EconomyPanels.JobsQuestButtonLabelForTests);
                 Assert.IsTrue(hud.EconomyPanels.TriggerJobsQuestFilterForTests());
-                Assert.AreEqual("+market/jobs haul", sentCmd);
+                StringAssert.Contains(@"""kind"":""haul""", hud.EconomyPanels.BoardAskedForTests);
+                Assert.IsNull(sentCmd);
             }
             finally
             {
@@ -46081,7 +46084,7 @@ namespace TacSim.Tests
                     + CardCountUnder(hud.EconomyPanels.IndustryTabBody.transform, prefix);
                 void AssertNoButton(string surface)
                 {
-                    Assert.AreEqual(0, hud.EconomyPanels.VisibleJobCardCountSnapshot, $"{surface} made a job card");
+                    Assert.IsEmpty(hud.EconomyPanels.JobsTextForTests, $"{surface} made a job card");
                     Assert.AreEqual(0, hud.ActiveChatOfferCount, $"{surface} made an offer chip");
                     foreach (string card in cardNames)
                         Assert.AreEqual(0, CardCount(card), $"{surface} made a {card} card");
@@ -46164,7 +46167,7 @@ namespace TacSim.Tests
                     MushProtocol.FlattenRichText(take),
                     MushProtocol.RenderRichTextToUnityMarkup(take),
                     MushProtocol.ServerOffersIn(take));
-                Assert.AreEqual(1, hud.EconomyPanels.VisibleJobCardCountSnapshot);
+                Assert.IsEmpty(hud.EconomyPanels.JobsTextForTests, "the board comes from the feed alone");
                 Assert.AreEqual(0, hud.ActiveChatOfferCount);
 
                 void AssertChip(string line, string marked, string label, string command)
@@ -46210,10 +46213,6 @@ namespace TacSim.Tests
                     coord.SimulateServerSystemLineForTests("  For its terms, type: " + accept, null, new[] { accept });
                 }
                 CollectionAssert.AreEqual(new[] { passage, "+survey/accept d" }, hud.VisibleChatOfferCommandsForTests);
-
-                // Only a job board's own commands may stand on a job card, marked or not.
-                var cards = TacSim.UI.TacSimEconomyParsers.ParseJobBoardLines(new[] { forged[0], forged[1] });
-                Assert.AreEqual(0, cards.Count);
             }
             finally
             {

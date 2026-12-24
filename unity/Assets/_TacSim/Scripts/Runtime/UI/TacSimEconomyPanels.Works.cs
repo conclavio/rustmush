@@ -114,16 +114,16 @@ namespace TacSim.UI
                 Of(shop), Of(register), _sentOrder.IsOut(orders), _sentCore.IsOut(shop), _sentRegister.IsOut(register));
         }
 
-        private GameObject DeskHead(string title, Action refresh)
+        private GameObject DeskHead(string title, Action refresh, DeskSheet on = null)
         {
-            var head = BayRow(title, new Color(0.10f, 0.22f, 0.34f, 0.96f), 92f, FontStyle.Bold);
+            var head = BayRow(title, new Color(0.10f, 0.22f, 0.34f, 0.96f), 92f, FontStyle.Bold, on: on);
             PlaceBayButton(CreateButton(head.transform, "REFRESH", new Color(0.16f, 0.36f, 0.48f), refresh), -86f, -6f);
             return head;
         }
 
         private void DrawGroup(TacSimBayGroup group, ActDesk of)
         {
-            BayRow(group.Title, new Color(0.10f, 0.20f, 0.30f, 0.95f), style: FontStyle.Bold);
+            BayRow(group.Title, new Color(0.10f, 0.20f, 0.30f, 0.95f), style: FontStyle.Bold, on: of.On);
             foreach (var line in group.Lines) DrawBayLine(line, of);
         }
 

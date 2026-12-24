@@ -70,34 +70,10 @@ namespace TacSim.Tests
             $@"{{ ""id"": {id}, ""side"": ""{side}"", ""good"": ""{good}"", ""good_label"": ""{good}"", ""available_qty"": {qty},
                 ""unit_price_minor"": {price}, ""is_personal"": false, ""funded"": true }}";
 
-        /// <summary>One haul on the job board, in the server's own words, against a hold with this much free.</summary>
-        private static JobCardEconomics Haul(string label, int qty, long kg, long liters) =>
-            TacSimEconomyParsers.EvaluateAndRankJobCards(
-                TacSimEconomyParsers.ParseJobBoardLines(new[]
-                {
-                    $"Haul: carry {qty} {label} to Stickney Yards. Pays 100.00cr, bond 10.00cr.",
-                    "  due today; posted by Station. Take it: +haul/accept 7"
-                }),
-                string.Empty, string.Empty, 0, true, 100000L, out _, freeHoldKg: kg, freeHoldL: liters, freeTankKg: kg)[0].Economics;
-
         [Test]
-        public void AGoodHasItsShippedSizeWhileTheGoodsFeedIsNotRead()
+        public void AMunitionHasItsShippedSize()
         {
             var goods = Content("market/goods.json")["goods"].AsArray();
-            int sized = 0;
-            foreach (var good in goods)
-            {
-                string id = good.Str("id");
-                string label = good.Str("label");
-                long kg = good["measures"].Long("si.mass_kg");
-                long liters = good["measures"].Long("si.volume_l");
-                if (kg == 0L || id == "provisions" || id.EndsWith("_ore")) continue;
-                sized++;
-                Assert.IsTrue(Haul(label, 1, kg, liters).FitsHold, $"B-230: {label}");
-                Assert.IsFalse(Haul(label, 1, kg - 1L, liters).FitsHold, $"B-230: {label}, a kilogram short");
-                if (id != "propellant") Assert.IsFalse(Haul(label, 1, kg, liters - 1L).FitsHold, $"B-230: {label}, a liter short");
-            }
-            Assert.Greater(sized, 25);
             foreach (var munition in TacSimEconomyParsers.ShippedMunitions)
             {
                 var good = goods.Single(g => g.Str("id") == munition.GoodId);
@@ -105,10 +81,6 @@ namespace TacSim.Tests
                     (good["measures"].Long("si.mass_kg"), good["measures"].Long("si.volume_l"), good.Long("reference_major") * 100L),
                     ((long)munition.MassKg, (long)munition.VolumeL, munition.ReferenceMinor), $"B-230: {munition.GoodId}");
             }
-
-            // A hull kit has no size in the catalog, and none is made up.
-            var kit = Haul("Dray hull kit", 1, 5000L, 5000L);
-            Assert.AreEqual((false, 0, "Fit not known"), (kit.HasHoldCheck, kit.HaulTonnes, kit.HoldFitText), "B-230");
         }
 
         [Test]
@@ -248,7 +220,8 @@ namespace TacSim.Tests
 
         private static JobAndTradeStackPlan Stack(string goodId, int limitLiters, int qty = 20)
         {
-            string label = Content("market/goods.json")["goods"].AsArray().Single(g => g.Str("id") == goodId).Str("label");
+            var measures = Content("market/goods.json")["goods"].AsArray().Single(g => g.Str("id") == goodId)["measures"];
+            long? All(string measure) => measures.ContainsKey(measure) ? qty * measures.Long(measure) : (long?)null;
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{
                 ""enabled"": true, ""venue"": ""ceres"", ""port_name"": ""ceres"", ""balance_minor"": 10000000, ""balance_text"": ""1.00cr"", ""listings"": [],
@@ -256,11 +229,7 @@ namespace TacSim.Tests
                     ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": {limitLiters}, ""items"": [], ""supplies"": [] }} }}
             }}"));
             return TacSimEconomyParsers.BuildJobAndTradeStackPlan(
-                TacSimEconomyParsers.ParseJobBoardLines(new[]
-                {
-                    $"Haul: carry {qty} {label} to Stickney Yards (duty 40.00cr at Kirkwood). Pays 900.00cr, bond 10.00cr.",
-                    "  due today; posted by Station. Take it: +haul/accept 7"
-                }), trade, "stickney");
+                TacSimJobsDesk.FactsOfJobs(BookFeed.List(JobRows.Haul(goodId, All("si.mass_kg"), All("si.volume_l")))), trade, "stickney");
         }
 
         [Test]
@@ -399,11 +368,6 @@ namespace TacSim.Tests
             var relay = TacSimEconomyParsers.BuildTwoStageRelayChainPlanner(trade);
             Assert.AreEqual((Alloys(2) + boards, 2L * boards, Alloys(2) + 3L * boards),
                 (relay.Stage1BlankBomMinor, relay.Stage2AdditionalBomMinor, relay.TotalChainBomMinor), "B-041");
-            var sale = TacSimEconomyParsers.ParseSalvageDeskLines(new[]
-            {
-                "Hulls for sale by the recovery houses:", "#951 Escort Mk1, restored by Ceres Recovery at Ceres: 2,500.00cr."
-            });
-            Assert.AreEqual(Alloys(3) + parts, TacSimEconomyParsers.BuildSalvagePortfolioAdvisor(sale, trade).ForSaleDeals[0].EstNewBuildMaterialMinor, "B-041");
             var pods = TacSimEconomyParsers.BuildSensorEwRefitAdvisor(Trade(listings: Listing(1, "ask", "strategic_ore", 1, 100L)));
             Assert.AreEqual(100L + 2L * Reference("strategic_ore") + 2L * boards + 2L * parts, pods.Rows.Single(row => row.ShortId == "ecm_mk1").BatchBomMinor, "B-041");
         }
@@ -447,8 +411,8 @@ namespace TacSim.Tests
             Assert.AreEqual(100L + 4L * 1000L, TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(stores).LocalTraveler.ProvisionsCostMinor, "B-041");
             var fare = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(stores).LocalTraveler;
             Assert.AreEqual(100L + (fare.EstTripDays - 1) * 1000L, fare.ExtraProvisionsCostMinor, "B-041");
-            var crew = new[] { new ParsedActiveCrewCard(), new ParsedActiveCrewCard() };
-            Assert.AreEqual(100L + 2L * 1000L, TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(crew, null, stores).DailyProvisionsCostMinor, "B-041");
+            var roster = new TacSimRosterFacts { CrewCount = 2 };
+            Assert.AreEqual(100L + 2L * 1000L, TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(roster, stores).DailyProvisionsCostMinor, "B-041");
 
             // 25 t of metals make 20 t of alloys, and those take 4 t of carbon ore.
             var run = TacSimEconomyParsers.BuildOreHaulPipelinePlan(Trade(hold: Lot("metals", 25), listings: string.Join(",",

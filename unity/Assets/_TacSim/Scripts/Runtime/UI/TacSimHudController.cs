@@ -7282,8 +7282,6 @@ namespace TacSim.UI
             {
                 if (tab == TradeTerminalTab.History)
                     EconomyPanels?.SelectQuestHistoryCommodityIfAvailable();
-                else if (tab == TradeTerminalTab.Jobs)
-                    OnCommandSubmitted?.Invoke("+market/jobs");
                 else if (tab == TradeTerminalTab.Sailing)
                     OnCommandSubmitted?.Invoke("+ship/orders");
             }

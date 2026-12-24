@@ -90,7 +90,24 @@ namespace TacSim.UI
             public Action Refresh;
             /// <summary>An act that went out, until the section has been read again. No other goes out meanwhile.</summary>
             public TacSimSentWords Sent;
+            /// <summary>Where it is drawn, null for the Industry tab.</summary>
+            public DeskSheet On;
         }
+
+        /// <summary>The cards of a tab, with the lines and the buttons that the desks drew there.</summary>
+        private sealed class DeskSheet
+        {
+            public Func<Transform> Root;
+            public Action Redraw;
+            public List<Text> Texts = new List<Text>();
+            public Dictionary<string, Button> Acts = new Dictionary<string, Button>(StringComparer.Ordinal);
+        }
+
+        private DeskSheet _industrySheet;
+        private DeskSheet IndustrySheet => _industrySheet ??= new DeskSheet
+        {
+            Root = () => _industryOrderCardsRoot, Redraw = () => RebuildIndustryOrderCards(_lastIndustryEchoLines), Texts = _bayTexts, Acts = _bayActBtns,
+        };
 
         private ActDesk BayActs => new ActDesk { View = () => BayView, Refresh = RefreshBay, Sent = _sentBay };
 
@@ -168,7 +185,7 @@ namespace TacSim.UI
         private void DrawBayLine(TacSimBayLine line, ActDesk of)
         {
             float buttons = (line.Act != null ? 100f : 0f) + (line.Pick != null ? 60f : 0f);
-            var row = BayRow(line.Text, new Color(0.06f, 0.14f, 0.22f, 0.92f), buttons, warn: line.Warn);
+            var row = BayRow(line.Text, new Color(0.06f, 0.14f, 0.22f, 0.92f), buttons, warn: line.Warn, on: of.On);
             if (line.Act != null) DrawBayAct(row, line.Text, line.Act, -94f, -6f, of);
             if (line.Pick == null) return;
             bool picks = _bayPicks.Contains(line.Pick);
@@ -203,27 +220,33 @@ namespace TacSim.UI
             {
                 if (!act.Gate.Interactable || of.Sent.IsOut(of.View())) return;
                 if (act.Twice && !_twice.Press(act.Command, act.Names, Show)) return;
+                if (TacSimJobsDesk.IsPageTo(act.Command))
+                {
+                    FillInputLine?.Invoke(act.Command);
+                    return;
+                }
                 _emitCommand?.Invoke(act.Command);
                 of.Refresh();
                 of.Sent.Send(act.Command, of.View(), () => { });
                 _bayPicks.Clear();
-                RebuildIndustryOrderCards(_lastIndustryEchoLines);
+                (of.On ?? IndustrySheet).Redraw();
             });
             button.interactable = act.Gate.Interactable && !waits;
             PlaceBayButton(button, left, right);
             Show(false);
             if (act.Twice) _twice.Redrawn(act.Command, act.Names, Show);
-            _bayActBtns[act.Command] = button;
+            (of.On ?? IndustrySheet).Acts[act.Command] = button;
         }
 
-        private GameObject BayRow(string words, Color bg, float buttons = 0f, FontStyle style = FontStyle.Normal, bool warn = false)
+        private GameObject BayRow(string words, Color bg, float buttons = 0f, FontStyle style = FontStyle.Normal, bool warn = false, DeskSheet on = null)
         {
-            var row = CreateCardRow(_industryOrderCardsRoot, "BayRow", bg, 24f);
+            on ??= IndustrySheet;
+            var row = CreateCardRow(on.Root(), "BayRow", bg, 24f);
             var label = CreateText(row.transform, string.Empty, 10, style, TextAnchor.MiddleLeft, warn ? new Color(1f, 0.86f, 0.62f) : Color.white);
             label.supportRichText = true;
             SetRect(label.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f - buttons, -2f));
             SizeBayRow(row, label, MushProtocol.EscapeUnityRichText(words));
-            _bayTexts.Add(label);
+            on.Texts.Add(label);
             return row;
         }
 

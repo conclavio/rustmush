@@ -81,7 +81,7 @@ namespace TacSim.Tests
 
                 // Jobs tab has its own separate echo buffer — switching tabs must NOT show History text in Jobs (`U-M14`).
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: true);
-                CollectionAssert.Contains(emitted, "+market/jobs");
+                CollectionAssert.IsEmpty(emitted, "the Jobs tab asks its feeds too");
                 hud.AppendModalResponseLine("<color=#BBD8EE>Job #9: Haul 10t metals to stickney</color>");
                 var jobsOut = typeof(TacSimEconomyPanels).GetField("_jobsOutputText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud.EconomyPanels) as Text;
                 StringAssert.Contains("Job #9", jobsOut.text);
@@ -101,7 +101,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Track6_Doc48_EscortHullDbref_SurveyAcceptGo_DecoupledHaulGood_AndCanonicalPortsDock()
+        public void Track6_Doc48_EscortHullDbref_DecoupledHaulGood_AndCanonicalPortsDock()
         {
             using var ws = new MushWsClient();
             var rootGo = new GameObject("TestDoc48JobsAndPorts");
@@ -159,16 +159,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, emitted.Count);
                 Assert.AreEqual("+escort/post #42 to=luna fee=250 go", emitted[1]);
 
-                // 3. `Accept Survey` uses real survey ID (`ahuna-a`, NOT `"1"`) and emits preview then `go` (`48d H-42`, `U-M15`).
-                emitted.Clear();
-                var acceptSurveyBtn = FindButton(hud.EconomyPanels.JobsTabBody.transform, "Accept Survey");
-                Assert.IsNotNull(acceptSurveyBtn);
-                acceptSurveyBtn.onClick.Invoke();
-                Assert.AreEqual("+survey/accept ahuna-a", emitted[0]);
-                acceptSurveyBtn.onClick.Invoke();
-                Assert.AreEqual("+survey/accept ahuna-a go", emitted[1]);
-
-                // 4. `Post Haul` is decoupled from History tab's `SelectedHistoryGood` (`U-M15`).
+                // 3. `Post Haul` is decoupled from History tab's `SelectedHistoryGood` (`U-M15`).
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
                 var metalsHistoryBtn = FindButton(hud.EconomyPanels.HistoryTabBody.transform, "Metals");
                 metalsHistoryBtn.onClick.Invoke();
@@ -580,15 +571,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void G6_SurveyAcceptCommand_RefusesEmptyId_AndAppendsGoOnConfirm()
-        {
-            Assert.IsNull(TacSimEconomyPanels.BuildSurveyAcceptCommand(null, confirm: false));
-            Assert.IsNull(TacSimEconomyPanels.BuildSurveyAcceptCommand("   ", confirm: true));
-            Assert.AreEqual("+survey/accept 7", TacSimEconomyPanels.BuildSurveyAcceptCommand(" 7 ", confirm: false));
-            Assert.AreEqual("+survey/accept 7 go", TacSimEconomyPanels.BuildSurveyAcceptCommand("7", confirm: true));
-        }
-
-        [Test]
         public void SplitPaneVendorShop_DefaultsBuy1_StepsPerRow_AndUpdatesLiveHoldPane()
         {
             var rootGo = new GameObject("SplitPaneVendorShopTestRoot");
@@ -806,11 +788,11 @@ namespace TacSim.Tests
         {
             // Read-only UI hydration queries are silent; state mutations and chat are never silent.
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works"), "no window sends it by itself any more");
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/jobs haul"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/jobs haul"), "no window sends it by itself any more");
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/history tacsim:metals"), "no window sends it by itself any more");
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+ship/orders"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+debts"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+sortie/crew"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+sortie/crew"), "no window sends it by itself any more");
 
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works/buy 1"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+debts/pay 1"));
@@ -863,24 +845,6 @@ namespace TacSim.Tests
                 CollectionAssert.DoesNotContain(emitted, "+debts/pay 14");
                 FindButton(hud.EconomyPanels.HistoryTabBody.transform, "CONFIRM PAY").onClick.Invoke();
                 CollectionAssert.Contains(emitted, "+debts/pay 14");
-
-                // 2. Jobs Board interactive cards with 1-click ACCEPT HAUL & HIRE CREW
-                emitted.Clear();
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Jobs on this board (2):",
-                    "Haul: 10 t metals to Stickney Yards. Pays 600.00cr, bond 150.00cr.",
-                    "  5 IC days from acceptance; posted by Freeport Exchange. Take it: +haul/accept 42",
-                    "Tomas Lindholm (#802): unit operator; duties: scout; hiring port: ceres",
-                    "Accept: +sortie/hire #802"
-                });
-                Assert.AreEqual(2, hud.EconomyPanels.ParsedJobCardCount);
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "ACCEPT HAUL").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "HIRE CREW").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
-                CollectionAssert.Contains(emitted, "+haul/accept 42 go");
-                CollectionAssert.Contains(emitted, "+sortie/hire #802");
 
             }
             finally
@@ -1274,31 +1238,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, emitted.Count, "a press does not outlive the sheet");
                 Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
                 CollectionAssert.AreEqual(new[] { "+coop/release", "+coop/buyout" }, emitted);
-
-                // 3. Active Crew Contracts & Booked Passengers render interactive Roster Cards inside Jobs & Crew tab
-                emitted.Clear();
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Crew contract — NPC #802; employer #12; unit operator; duties: scout; hiring port: ceres.",
-                    "Wage: 120.00cr an IC day to Ceres Port Watch, from the employer's account; 0.00cr in arrears.",
-                    "Leila Mensah-Kovács: fare reserved; ready to board. Passage to stickney aboard Salt Moth; agreed fare 300.00cr."
-                });
-                Assert.AreEqual(1, hud.EconomyPanels.ParsedActiveCrewCount);
-                Assert.AreEqual(1, hud.EconomyPanels.ParsedPassengerCount);
-
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "BOARD").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "UNSEAT").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "DISCHARGE").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "BOARD PASSENGER").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CANCEL").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
-
-                CollectionAssert.Contains(emitted, "+sortie/board #802");
-                CollectionAssert.Contains(emitted, "+sortie/unseat #802");
-                CollectionAssert.Contains(emitted, "+sortie/discharge #802");
-                CollectionAssert.Contains(emitted, "+passage/board Leila Mensah-Kovács");
-                CollectionAssert.Contains(emitted, "+passage/cancel Leila Mensah-Kovács");
             }
             finally
             {
@@ -1316,34 +1255,6 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                // 1. Active Contracts Portfolio parses +haul, +escort, +survey, +salvage/jobs & dispatches 1-click CTAs
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Your hauls, posted and taken:",
-                    "  H-42  10 metals on hire from Ceres Freeport to Stickney Yards: aboard, held for the job",
-                    "Your escorts:",
-                    "  E-11  Salt Moth, escorted on Ceres to Stickney: posted, waiting for an escort",
-                    "Occator survey commissions — one payment per entry; one active commission per account.",
-                    "ahuna-a: Ahuna Flank, block A — 500.00cr, 28 IC days; yours: 64/256 pockets; reward escrowed; due IC 142.",
-                    "Open retrieval jobs:",
-                    "  R-7  Stray Rig — lies Occator Rim; to Ceres Freeport; fee 800.00cr; 14 IC days left"
-                });
-                Assert.AreEqual(4, hud.EconomyPanels.ParsedActiveContractCount);
-
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "DELIVER HAUL").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "WITHDRAW").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CANCEL SURVEY").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "ACCEPT RETRIEVAL").onClick.Invoke();
-                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
-
-                CollectionAssert.Contains(emitted, "+haul/deliver H-42 go");
-                CollectionAssert.Contains(emitted, "+escort/withdraw E-11 go");
-                CollectionAssert.Contains(emitted, "+survey/cancel ahuna-a go");
-                CollectionAssert.Contains(emitted, "+salvage/accept R-7 go");
 
                 // 2. The player's listings and orders, with a WITHDRAW and an ACCEPT QUOTE that ask twice
                 emitted.Clear();
@@ -2891,62 +2802,6 @@ namespace TacSim.Tests
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.2);
                 Assert.IsFalse(hud.Overlays.IsOrbitalOreReturnPlanInteractable);
                 Assert.AreEqual("HULL WRECKED", hud.Overlays.OrbitalOreReturnPlanLabelSnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveMG_JobsBoardRouteSynergyYieldPerTonneAndHoldFitRanking()
-        {
-            var rootGo = new GameObject("WaveMGJobsSynergyTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var trade = new TacSimTradeAndShipState();
-                trade.SelectedDestinationPort = "stickney";
-                hud.BindTradeState(trade);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"",
-                    ""ship"": {
-                        ""hull_id"": ""#950"", ""hull_name"": ""Corridor Freighter"", ""docked"": true,
-                        ""stowage"": {
-                            ""cargo_kg"": 80000, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 30, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good_id"": ""tacsim:metals"", ""label"": ""Metals"", ""quantity"": 80, ""unit"": ""t"", ""mass_kg"": 80000 }
-                            ]
-                        }
-                    }
-                }"));
-
-                // Ship has 20t free hold and is heading to Stickney Yards.
-                // 3 contracts:
-                //  - #101: 10t to Vesta (non-synergy, 300cr -> 30cr/t)
-                //  - #102: 30t to Stickney (synergy, OVER hold by +10t, 1200cr -> 40cr/t)
-                //  - #103: 15t to Stickney (synergy, FITS hold 15/20t free, 900cr -> 60cr/t) -> MUST sort first!
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Jobs on this board (3):",
-                    "Haul: 10 t volatiles to Vesta. Pays 300.00cr, bond 50.00cr.",
-                    "  4 IC days from acceptance; posted by Vesta Trade. Take it: +haul/accept 101",
-                    "Haul: 30 t metals to Stickney Yards. Pays 1200.00cr, bond 200.00cr.",
-                    "  5 IC days from acceptance; posted by Phobos Dock. Take it: +haul/accept 102",
-                    "Haul: 15 t structural alloy stock to Stickney Yards. Pays 900.00cr, bond 150.00cr.",
-                    "  5 IC days from acceptance; posted by Stickney Yard. Take it: +haul/accept 103"
-                });
-
-                StringAssert.Contains("[ROUTE SYNERGY] 2 contracts -> Stickney Yards (+2100cr stackable)", hud.EconomyPanels.JobsSynergySummarySnapshot);
-                StringAssert.Contains("[ROUTE SYNERGY]", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                StringAssert.Contains("15 t structural alloy stock to Stickney Yards", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                StringAssert.Contains("60cr/t", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                StringAssert.Contains("Fits hold (15/20t free)", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                StringAssert.Contains("Over hold (+10t short)", hud.EconomyPanels.JobsCardsSummarySnapshot);
             }
             finally
             {
@@ -6082,78 +5937,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveNS_JobBoardBondAffordabilityHoldGuardAndTakeableFilter()
-        {
-            var rootGo = new GameObject("WaveNSJobBoardBondGuardTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-
-                // Free hold 20t (80/100t used), balance 300cr (30000 minor), selected destination Stickney
-                trade.SelectedDestinationPort = "stickney";
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 30000,
-                    ""ship"": {
-                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": { ""cargo_kg"": 80000, ""cargo_limit_kg"": 100000, ""cargo_l"": 96000, ""cargo_limit_l"": 120000 }
-                    }
-                }"));
-
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Haul: 15 t structural alloy stock to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
-                    "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201",
-                    "Haul: 10 t metals to Stickney Yards. Pays 900.00cr, bond 500.00cr.",
-                    "  5 IC days from acceptance; posted by Yard B. Take it: +haul/accept 202",
-                    "Haul: 30 t volatiles to Stickney Yards. Pays 1200.00cr, bond 150.00cr.",
-                    "  5 IC days from acceptance; posted by Yard C. Take it: +haul/accept 203"
-                });
-
-                // 1. Only #201 is takeable (fits 15/20t AND 200cr bond <= 300cr -> 300% ROI); #202 is Short Bond (-200cr); #203 is Over hold (+10t short)
-                Assert.AreEqual(3, hud.EconomyPanels.ParsedJobCardCount);
-                Assert.AreEqual(1, hud.EconomyPanels.TakeableJobCountSnapshot);
-                Assert.AreEqual(3, hud.EconomyPanels.VisibleJobCardCountSnapshot);
-                StringAssert.Contains("Bond OK (300% ROI)", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.FirstJobPrimaryInteractableSnapshot);
-                StringAssert.Contains("Short Bond (-200.00cr)", hud.EconomyPanels.JobsCardsSummarySnapshot);
-                StringAssert.Contains("Over hold (+10t short)", hud.EconomyPanels.JobsCardsSummarySnapshot);
-
-                // 2. Enabling Takeable Only hides short-bond #202 and over-hold #203, keeping only #201
-                hud.EconomyPanels.SetJobsTakeableOnlyForTests(true);
-                Assert.IsTrue(hud.EconomyPanels.IsJobsTakeableOnly);
-                Assert.AreEqual(1, hud.EconomyPanels.VisibleJobCardCountSnapshot);
-                StringAssert.Contains("15 t structural alloy stock to Stickney Yards", hud.EconomyPanels.JobsCardsSummarySnapshot);
-                StringAssert.DoesNotContain("Short Bond", hud.EconomyPanels.JobsCardsSummarySnapshot);
-                StringAssert.DoesNotContain("Over hold", hud.EconomyPanels.JobsCardsSummarySnapshot);
-
-                // 3. With only 100cr balance, even #201 becomes Short Bond -> primary Accept button disables as SHORT BOND
-                hud.EconomyPanels.SetJobsTakeableOnlyForTests(false);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 10000,
-                    ""ship"": {
-                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": { ""cargo_kg"": 80000, ""cargo_limit_kg"": 100000, ""cargo_l"": 96000, ""cargo_limit_l"": 120000 }
-                    }
-                }"));
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Haul: 15 t structural alloy stock to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
-                    "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201"
-                });
-                Assert.AreEqual(0, hud.EconomyPanels.TakeableJobCountSnapshot);
-                Assert.IsFalse(hud.EconomyPanels.FirstJobPrimaryInteractableSnapshot);
-                Assert.AreEqual("SHORT BOND", hud.EconomyPanels.FirstJobPrimaryLabelSnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void WaveNT_SailingPlanReorderAwaitRigsCapAndClearGuard()
         {
             var rootGo = new GameObject("WaveNT_SailingPlanTestRoot");
@@ -6254,11 +6037,6 @@ namespace TacSim.Tests
         [Test]
         public void ReviewPR2_RealServerParserFormatsAndMarketDeskGuards()
         {
-            // B-14: Escort take command replaces `<hull>` and refuses unresolved `<...>` placeholders
-            Assert.AreEqual("+escort/accept 42 with=#99", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99"));
-            Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", string.Empty));
-            Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>"));
-
             // B-19: Real sailing plan resume & empty/clear wording
             var plan = TacSimEconomyParsers.ParseSailingPlanLines(new[]
             {
@@ -6400,44 +6178,6 @@ namespace TacSim.Tests
             Assert.AreEqual(340000L, planPnl.EstNetMarginMinor);
             Assert.AreEqual("ceres", TacSimTradeAndShipState.ResolveSailingPlanTerminalPortId(realOrderLegs, "ceres"));
 
-            // B-66: Real server haul subjects (`carry {qty} {label} to {venue_name}`) convert unit counts to mass tonnes and recognize all 6 real ports
-            var jobCards = TacSimEconomyParsers.ParseJobBoardLines(new[]
-            {
-                "Haul: carry 500 voyage provisions to Voltaire Anchorage (duty 5%). Pays 1,200.00cr, bond 400.00cr.",
-                "  3d left; posted by Station. Take it: +haul/accept 11",
-                "Haul: carry 10 yard fittings, crated to Aitken Highport [OP]. Pays 3,000.00cr, bond 900.00cr.",
-                "  5d left; posted by Guild. Take it: +haul/accept 12",
-                "Haul: carry 15 metal concentrate to Ligeia Terminal. Pays 4,500.00cr.",
-                "  8d left; posted by Factor. Take it: +haul/accept 13"
-            });
-            Assert.AreEqual(3, jobCards.Count);
-            var rankedJobs = TacSimEconomyParsers.EvaluateAndRankJobCards(
-                jobCards,
-                selectedDestPort: "deimos",
-                bestCargoDestPort: string.Empty,
-                freeHoldTonnes: 12,
-                hasHoldCapacity: true,
-                availCreditsMinor: 100000L,
-                out string synSummary);
-            Assert.AreEqual(3, rankedJobs.Count);
-            // Voltaire Anchorage (`deimos`) card ranks first via route synergy; 500 provisions * 4kg = 2000kg = 2t -> 600cr/t, fits 12t hold!
-            Assert.AreEqual("deimos", rankedJobs[0].Economics.DestinationPortId);
-            Assert.IsTrue(rankedJobs[0].Economics.IsRouteSynergy);
-            Assert.AreEqual(2, rankedJobs[0].Economics.HaulTonnes);
-            Assert.AreEqual(600, rankedJobs[0].Economics.PayPerTonneCr);
-            Assert.IsTrue(rankedJobs[0].Economics.FitsHold);
-            StringAssert.Contains("Voltaire Anchorage", synSummary);
-
-            // Aitken Highport (`luna`) = 10t -> fits 12t hold; Ligeia Terminal (`titan`) = 15t -> over 12t hold
-            var lunaCard = rankedJobs.Find(r => r.Economics.DestinationPortId == "luna");
-            var titanCard = rankedJobs.Find(r => r.Economics.DestinationPortId == "titan");
-            Assert.IsNotNull(lunaCard);
-            Assert.AreEqual(10, lunaCard.Economics.HaulTonnes);
-            Assert.IsTrue(lunaCard.Economics.FitsHold);
-            Assert.IsNotNull(titanCard);
-            Assert.AreEqual(15, titanCard.Economics.HaulTonnes);
-            Assert.IsFalse(titanCard.Economics.FitsHold);
-            Assert.AreEqual(3, titanCard.Economics.HoldDeficitTonnes);
         }
 
         [Test]
@@ -7147,56 +6887,8 @@ namespace TacSim.Tests
             Assert.IsFalse(trade.HasAuthoritativeStowage);
             Assert.AreEqual(0, trade.HoldMassLimitTonnes);
 
-            // 3. B-157, B-158, B-175, B-176: 0cr bond failure, Escort dbref-only (reject hull name), Need Hull excluded,
-            //    Haul checks volume, ore stowage, provisions locker, and sub-tonne mass
-            Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 4 with=<hull> go", "Slack Water"), "B-158: Hull name must be rejected");
-            Assert.AreEqual("+escort/accept 4 with=#402 go", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 4 with=#402 go", "#402"));
-
-            var jobCards = TacSimEconomyParsers.ParseJobBoardLines(new[]
-            {
-                "Haul: carry 40 30 mm AP rounds to Stickney Yards. Pays 200.00cr, bond 50.00cr.",
-                "  3 IC days; posted by Armorer. Take it: +haul/accept 301",
-                "Haul: carry 40 yard fittings, crated to Stickney Yards. Pays 4,000.00cr.",
-                "  5 IC days; posted by Yard. Take it: +haul/accept 302",
-                "Haul: carry 10 metal ore, run-of-mine to Ceres Freeport. Pays 900.00cr.",
-                "  5 IC days; posted by Miner. Take it: +haul/accept 303",
-                "Haul: carry 80 voyage provisions to Voltaire Anchorage. Pays 600.00cr.",
-                "  3 IC days; posted by Station. Take it: +haul/accept 304",
-                "Escort: escort Slack Water to Stickney Yards. Pays 1,500.00cr, bond 300.00cr.",
-                "  4 IC days; posted by Captain. Take it: +escort/accept 305 with=<hull>",
-            });
-            var ranked = TacSimEconomyParsers.EvaluateAndRankJobCards(
-                jobCards,
-                "stickney",
-                string.Empty,
-                50,
-                true,
-                0L,
-                out _,
-                null,
-                hasKnownBalance: true,
-                freeHoldKg: 50000L,
-                freeHoldL: 60000L,
-                freeStoresDays: 90,
-                hullClass: "Dray",
-                activeHullRef: string.Empty);
-            RankedJobBoardCard FindJob(string needle) => ranked.Find(r => r.Card.Subject.Contains(needle));
-            Assert.IsTrue(FindJob("40 30 mm AP rounds").Economics.FitsHold);
-            StringAssert.Contains("0.04/50t free", FindJob("40 30 mm AP rounds").Economics.HoldFitText);
-            Assert.IsFalse(FindJob("40 30 mm AP rounds").Economics.AffordsBond, "B-157: 0cr known balance must fail bond check");
-            Assert.IsFalse(FindJob("40 30 mm AP rounds").Economics.IsTakeable);
-            Assert.IsFalse(FindJob("40 yard fittings").Economics.FitsHold, "B-176: 40 industrial_parts = 92 m3 > 60 m3");
-            StringAssert.Contains("Over volume", FindJob("40 yard fittings").Economics.HoldFitText);
-            Assert.IsFalse(FindJob("10 metal ore").Economics.FitsHold, "B-176: Dray rejects stow.ore");
-            StringAssert.Contains("Ore hold required", FindJob("10 metal ore").Economics.HoldFitText);
-            Assert.IsTrue(FindJob("80 voyage provisions").Economics.FitsHold, "B-176: 80d <= 90d locker");
-            Assert.AreEqual("Fits locker (80/90d free)", FindJob("80 voyage provisions").Economics.HoldFitText);
-            Assert.IsTrue(FindJob("escort Slack Water").Economics.MissingHull, "B-175: Missing hull must flag MissingHull");
-            Assert.IsFalse(FindJob("escort Slack Water").Economics.IsTakeable, "B-175: Need Hull Escort must not be takeable");
-
             // 4. B-159, B-160, B-177, B-181, B-205: Mixed 16-order sailing queue, all 16 cards rendered,
-            //    Await Rigs cycle does not leak "10", Clear Queue disabled when empty & disarms on mutation,
-            //    and empty Job Board clears Wave NS snapshots
+            //    Await Rigs cycle does not leak "10", Clear Queue disabled when empty & disarms on mutation
             var rootGo = new GameObject("PR3_HudTest");
             try
             {
@@ -7237,17 +6929,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsSailingClearArmed);
                 hud.TriggerToggleSailingPlanPauseForTests();
                 Assert.IsFalse(hud.IsSailingClearArmed, "B-181: Plan mutation must disarm Clear Queue confirmation");
-
-                // B-205: Empty Job Board clears Wave NS takeable snapshots
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Haul: carry 5 metal concentrate to Stickney Yards. Pays 500.00cr.",
-                    "  3 IC days; posted by Yard. Take it: +haul/accept 901"
-                });
-                Assert.AreEqual(1, hud.EconomyPanels.TakeableJobCountSnapshot);
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[] { "No jobs on this board." });
-                Assert.AreEqual(0, hud.EconomyPanels.TakeableJobCountSnapshot, "B-205: Empty job board must reset TakeableJobCountSnapshot");
-                Assert.AreEqual(0, hud.EconomyPanels.VisibleJobCardCountSnapshot, "B-205: Empty job board must reset VisibleJobCardCountSnapshot");
             }
             finally
             {

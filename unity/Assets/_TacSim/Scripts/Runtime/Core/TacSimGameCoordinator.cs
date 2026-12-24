@@ -4778,6 +4778,7 @@ namespace TacSim.Core
             _simulatorFeed.Refresh();
             Hud?.Overlays?.AskSimHistoryAgain();
             Hud?.EconomyPanels?.RefreshIndustryDesks();
+            Hud?.EconomyPanels?.RefreshJobs();
         }
 
         /// <summary>The works, the yard and the ship's bay.</summary>

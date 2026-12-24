@@ -168,18 +168,11 @@ namespace TacSim.Tests
 
             var hud = Hud();
             hud.BindTradeState(rich);
-            hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-            {
-                "Hulls for sale by the recovery houses:",
-                "#950 Dray Freighter, restored by Ceres Recovery at Ceres: 150,000.00cr.",
-                "#951 Escort Mk1, restored by Ceres Recovery at Ceres: 2,500.00cr."
-            });
             hud.EconomyPanels.SetProfitAdvisorOpen(true);
             hud.EconomyPanels.SetBomProcurementSelectionForTests("tv_escort");
             string drawn = string.Join("\n", hud.EconomyPanels.IndustryTabBody.GetComponentsInChildren<Text>(true).Select(t => t.text));
             StringAssert.Contains("[QUOTE WORKS FEE]", drawn);
             StringAssert.Contains($"[BULK 100%] Escort hull x1 (48 WU) · Bulk materials stowed ({bulk})", drawn);
-            StringAssert.Contains($"#951 Escort Mk1 · 2,500.00cr · A new build takes 1,600cr of {bulk}", drawn);
             StringAssert.DoesNotMatch("smelt profit|craft cheaper|refine first|all materials stowed|value-add|premium price|bargain|pair funded", drawn.ToLowerInvariant());
         }
 

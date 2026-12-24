@@ -1352,23 +1352,6 @@ namespace TacSim.World
             return string.Empty;
         }
 
-        /// <summary>The port or site whose whole name stands last in `text`: where a job goes, or where its work is.</summary>
-        public static string LastVenueIn(string text, out string label)
-        {
-            string found = string.Empty;
-            label = string.Empty;
-            int last = -1;
-            foreach (var venue in Venues)
-            {
-                int at = (text ?? string.Empty).LastIndexOf(venue.Label, StringComparison.OrdinalIgnoreCase);
-                if (at <= last) continue;
-                last = at;
-                label = venue.Label;
-                found = venue.Id;
-            }
-            return found;
-        }
-
         private string _chartPort = string.Empty;
         private readonly List<string> _chartVenues = new List<string>();
         private readonly Dictionary<string, (double Seconds, int SoloDays)> _chartPassages = new Dictionary<string, (double Seconds, int SoloDays)>();

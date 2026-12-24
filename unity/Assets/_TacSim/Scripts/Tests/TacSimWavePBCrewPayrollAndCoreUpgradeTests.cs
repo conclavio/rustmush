@@ -38,20 +38,29 @@ namespace TacSim.Tests
             return trade;
         }
 
-        private static readonly string[] RosterEchoLines =
+        private static JsonNode Crew()
         {
-            "Crew contract — NPC #301; employer #10; gunner on Phoenix.",
-            "Wage: 200.00cr per IC day.",
-            "Leila Mensah: fare reserved; ready to board. Passage to stickney aboard Phoenix; agreed fare 300.00cr."
-        };
+            var hire = RecordedPortServer.Sample("port_jobs_crew.json")["crew"].Clone();
+            hire["rows"][0]["daily_wage_minor"] = JsonNode.FromLong(20_000);
+            return hire;
+        }
+
+        private static JsonNode Passengers()
+        {
+            var booked = RecordedPortServer.Sample("port_fleet.json")["passengers"].Clone();
+            var row = booked["rows"][0];
+            row["phase"] = JsonNode.FromString("booked");
+            row["can_board"] = JsonNode.FromBool(true);
+            row["fare_minor"] = JsonNode.FromLong(30_000);
+            return booked;
+        }
 
         [Test]
         public void BuildCrewPayrollBurnAdvisor_ComputesBurnCoverageGalleyRunwayAndTopUp()
         {
             var trade = BuildTradeFixture();
-            TacSimEconomyParsers.ParseActiveCrewAndPassages(RosterEchoLines, out var crew, out var pax);
 
-            var plan = TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(crew, pax, trade);
+            var plan = TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(TacSimJobsDesk.FactsOfRoster(Crew(), Passengers()), trade);
 
             Assert.AreEqual(1, plan.CrewCount);
             Assert.AreEqual(1, plan.ActivePassengerCount);
@@ -64,7 +73,8 @@ namespace TacSim.Tests
             Assert.AreEqual(6, plan.ProvisionsRunwayDays);
             Assert.AreEqual(24, plan.MissingProvisionsDays);
             Assert.AreEqual("+market/quote 1701=24", plan.TopUpProvisionsCommand);
-            Assert.IsFalse(string.IsNullOrEmpty(plan.BoardNextPassengerCommand));
+            Assert.AreEqual("+passage/board #801", plan.InviteNextPassenger.Command);
+            Assert.IsNull(TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(TacSimJobsDesk.FactsOfRoster(null, Passengers()), trade), "a crew that was not read is not no crew");
             Assert.AreEqual("active", plan.Status);
         }
 
@@ -82,14 +92,13 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.Jobs, RosterEchoLines);
+                panels.SetProfitAdvisorOpen(true);
+                Assert.IsNull(panels.LatestCrewPayrollBurn);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("crew", Crew()), ("passengers", Passengers()));
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestCrewPayrollBurn);
                 Assert.AreEqual(3, panels.LatestCrewPayrollBurn.TotalSoulsAboard);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("payroll_refresh_crew", string.Empty));
-                Assert.AreEqual("+sortie/contract", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("payroll_topup_stores", string.Empty));
                 Assert.AreEqual("+market/quote 1701=24", emitted[emitted.Count - 1]);

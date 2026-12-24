@@ -1781,6 +1781,10 @@ export class TacsimPortStore {
     ]);
     // What the bay, the works and the fitting shop can do depends on what is in the hold, and on where the player is.
     this.#hooks.refreshFeed?.("port.industry", ["bay", "facilities", "orders", "recipes", "core_shop"]);
+    // So does what they can take, and whom they can hire or bring aboard.
+    this.#hooks.refreshFeed?.("port.jobs", ["board", "work", "crew_for_hire", "crew"]);
+    this.#hooks.refreshFeed?.("port.fleet", ["passengers"]);
+    this.#hooks.refreshFeed?.("port.operations", ["salvage", "used_hulls"]);
   }
 
   /** Shows the next page of the board under the ones before it. */

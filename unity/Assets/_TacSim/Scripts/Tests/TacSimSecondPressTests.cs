@@ -340,9 +340,6 @@ namespace TacSim.Tests
                 Click(root, "Cryst: Hold");
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                hud.AppendModalResponseLine("No recovery house has a hull for sale.");
-                Click(root, "Ground: Auto");
-                Assert.IsTrue(Shows(root, "Ground: recovery"));
                 // The leg builder: a departure at the next preset hour and throttle, then a wait for the next rig.
                 Click(root, "Sched Depart");
                 Click(root, "At: Now");
@@ -381,12 +378,9 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.ExchangeOnlyInHold || hud.ExchangeOnlyProfitable || hud.ExchangeSpreadsFromHereOnly);
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                hud.AppendModalResponseLine("No recovery house has a hull for sale.");
-                Assert.IsTrue(Shows(root, "Ground: Auto"));
-                var sent = new List<string>();
-                hud.OnCommandSubmitted += sent.Add;
+                Assert.IsEmpty(hud.EconomyPanels.BoardAskedForTests);
                 hud.EconomyPanels.SetJobsVenueForTests("stickney");
-                StringAssert.DoesNotContain("haul", sent[0]);
+                StringAssert.DoesNotContain("haul", hud.EconomyPanels.BoardAskedForTests);
             }
             finally
             {

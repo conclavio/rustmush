@@ -82,9 +82,6 @@ namespace TacSim.Tests
         public void Formatters_SupportMultiVenueHistoryAndJobs_CrewFilter_AndRemoteQuote()
         {
             Assert.AreEqual("+market/history tacsim:torpedo", TacSimEconomyParsers.FormatMarketHistoryCommand("torpedo"));
-            Assert.AreEqual("+market/jobs crew market=luna", TacSimEconomyParsers.FormatMarketJobsCommand("crew", "luna"));
-            Assert.AreEqual("+market/jobs market=stickney", TacSimEconomyParsers.FormatMarketJobsCommand("all", "stickney"));
-            Assert.AreEqual("+market/jobs haul", TacSimEconomyParsers.FormatMarketJobsCommand("haul"));
             Assert.AreEqual("+market/quote 301=5 remote", TacSimEconomyParsers.FormatMarketQuoteCommand(301UL, 5, remote: true));
             Assert.AreEqual("+market/quote 301 remote", TacSimEconomyParsers.FormatMarketQuoteCommand(301UL, 0, remote: true));
         }
@@ -111,11 +108,12 @@ namespace TacSim.Tests
             // Multi-venue Jobs board + Crew filter
             _dispatched.Clear();
             Assert.IsTrue(panels.SetJobsVenueForTests("luna"));
-            Assert.AreEqual("+market/jobs market=luna", _dispatched[0]);
+            Assert.AreEqual(@"{""venue"":""luna""}", panels.BoardAskedForTests);
 
             _dispatched.Clear();
             Assert.IsTrue(panels.TriggerJobsCrewFilterForTests());
-            Assert.AreEqual("+market/jobs crew market=luna", _dispatched[0]);
+            Assert.AreEqual(@"{""venue"":""luna"",""kind"":""crew""}", panels.BoardAskedForTests);
+            CollectionAssert.IsEmpty(_dispatched);
         }
 
         [Test]

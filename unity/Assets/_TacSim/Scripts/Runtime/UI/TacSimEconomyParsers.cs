@@ -11,48 +11,6 @@ using Ref = TacSim.World.TacSimReference;
 
 namespace TacSim.UI
 {
-    public sealed class ParsedJobBoardCard
-    {
-        public string Kind = string.Empty;
-        public string Subject = string.Empty;
-        public string PayText = string.Empty;
-        public string BondText = string.Empty;
-        public string TermText = string.Empty;
-        public string Poster = string.Empty;
-        public string TakeCommand = string.Empty;
-        public string PrimaryLabel = "Accept";
-        public string PrimaryCommand = string.Empty;
-    }
-
-    public struct JobCardEconomics
-    {
-        public double PayMajor;
-        public long BondMinor;
-        public int BondRoiPct;
-        public int HaulTonnes;
-        public int PayPerTonneCr;
-        public string DestinationPortId;
-        public string DestinationPortLabel;
-        public bool IsRouteSynergy;
-        public string SynergyReason;
-        public bool HasHoldCheck;
-        public bool FitsHold;
-        public int HoldDeficitTonnes;
-        public string HoldFitText;
-        public bool HasBondCheck;
-        public bool AffordsBond;
-        public long BondDeficitMinor;
-        public string BondFitText;
-        public bool MissingHull;
-        public bool IsTakeable;
-    }
-
-    public sealed class RankedJobBoardCard
-    {
-        public ParsedJobBoardCard Card;
-        public JobCardEconomics Economics;
-        public int OriginalIndex;
-    }
 
     public sealed class ParsedDebtCard
     {
@@ -134,46 +92,6 @@ namespace TacSim.UI
         public int ProgressPct;
         public bool CanBuyout;
         public long ShortfallMinor;
-    }
-
-    public sealed class ParsedActiveCrewCard
-    {
-        public string NpcId = string.Empty;
-        public string EmployerId = string.Empty;
-        public string RoleSummary = string.Empty;
-        public string WageSummary = string.Empty;
-        public string BoardCommand = string.Empty;
-        public string UnseatCommand = string.Empty;
-        public string DischargeCommand = string.Empty;
-    }
-
-    public sealed class ParsedPassageCard
-    {
-        public string TravelerName = string.Empty;
-        public string TargetRef = string.Empty;
-        public string Destination = string.Empty;
-        public string HullName = string.Empty;
-        public string FareText = string.Empty;
-        public string Phase = "awaiting_funds"; // ready_to_board | awaiting_funds | aboard | delivered | canceled
-        public string StatusText = string.Empty;
-        public bool CanBoard;
-        public bool CanCancel;
-        public string BoardCommand = string.Empty;
-        public string CancelCommand = string.Empty;
-    }
-
-    public sealed class ParsedActiveContractCard
-    {
-        public string Kind = string.Empty; // Haul | Escort | Survey | Retrieval
-        public string ContractId = string.Empty;
-        public string Title = string.Empty;
-        public string Stage = string.Empty;
-        public string DestinationPort = string.Empty;
-        public string PrimaryLabel = string.Empty;
-        public string PrimaryCommand = string.Empty;
-        public string SecondaryLabel = string.Empty;
-        public string SecondaryCommand = string.Empty;
-        public bool IsUrgentOrActive;
     }
 
     public sealed class ParsedPersonalListingCard
@@ -452,18 +370,11 @@ namespace TacSim.UI
     /// </summary>
     public static partial class TacSimEconomyParsers
     {
-        private static readonly Regex RxJobLine = new Regex(
-            @"^\s*([A-Za-z][A-Za-z0-9 _-]{1,24}):\s*(.+?)\.\s*Pays\s+(.+?)(?:,\s*bond\s+(.+?))?\.?\s*$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         // A person who lists themselves for hire is taken on by a page to them: `Take it: page <name>` (`BOARD_TAKE`).
         private static readonly Regex RxJobTake = new Regex(
             @"^\s*(.+?);\s*posted by\s+(.+?)\.\s*Take it:\s*(\+\S+(?:\s+.*)?|page\s+\S.*)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxCrewHeader = new Regex(
-            @"^\s*([^:()\r\n]{2,60}?)\s+\(#(\d+)\):\s*(.+)$",
-            RegexOptions.Compiled);
 
         private static readonly Regex RxCrewAction = new Regex(
             @"^\s*(?:Accept|Board):\s*(\+sortie/(?:hire|board)\s+#\d+)\s*$",
@@ -504,27 +415,6 @@ namespace TacSim.UI
             @"^Charter:\s*(.+?)\.?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        // Wave F: `+sortie/contract` & `+passage` verbatim lines
-        private static readonly Regex RxCrewContractHead = new Regex(
-            @"^Crew\s+contract\s+[—-]\s+NPC\s+#(\d+);\s*employer\s+#(\d+);\s*(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxPassageRow = new Regex(
-            @"^([^:\r\n]{2,64}):\s*(fare\s+reserved;\s*ready\s+to\s+board|awaiting\s+fare\s+reservation|aboard|arrived\s+and\s+paid|arrived;\s*payment\s+settling|canceled[^.]*)\.\s*Passage\s+to\s+(.+?)\s+aboard\s+([^;]+);\s*agreed\s+fare\s+(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        // Wave G: `+haul`, `+escort`, `+survey`, `+salvage/jobs`
-        private static readonly Regex RxHaulRow = new Regex(
-            @"^([A-Za-z0-9_#-]+)\s+(\d+)\s+(.+?)\s+on\s+hire\s+from\s+(.+?)\s+to\s+([^:]+):\s*(.+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxEscortRow = new Regex(
-            @"^([A-Za-z0-9_#-]+)\s+([^,]+),\s*escorted\s+on\s+([^:]+):\s*(.+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxSurveyRow = new Regex(
-            @"^([a-z0-9][a-z0-9_-]{1,31}):\s+(.+?),\s+block\s+([A-Z])\s+[—-]\s+([^,]+),\s+(\d+)\s+IC\s+days;\s*(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxRetrievalRow = new Regex(
-            @"^([A-Za-z0-9_#-]+)\s+(.+?)\s+[—-]\s+lies\s+([^;]+);\s*to\s+([^;]+);\s*fee\s+([^;]+);\s*(\d+)\s+IC\s+days\s+left(.*)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxValidPersonalPostTarget = new Regex(
             @"^(?:(?:lot#)?[0-9a-f]{16}|#\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -578,578 +468,17 @@ namespace TacSim.UI
         private static string HereName(TacSimTradeAndShipState trade, string unknown = "Local") =>
             string.IsNullOrEmpty(trade?.PortHereName) ? unknown : trade.PortHereName;
 
-        /// <summary>Whether a job's command binds the player: it commits, or it hires. The others only ask or board.</summary>
-        public static bool BindsPlayer(string command) =>
-            Regex.IsMatch(command ?? string.Empty, @"\sgo$|^\+sortie/hire\s", RegexOptions.IgnoreCase);
-
         /// <summary>The last line of a job on a board. Its command belongs on the job's card, not in the chip bar.</summary>
         public static bool IsJobListingLine(string plainLine) => plainLine != null && RxJobTake.IsMatch(plainLine);
 
-        public static List<ParsedJobBoardCard> ParseJobBoardLines(IReadOnlyList<string> rawLines)
+        /// <summary>A good's size in the server's goods table, or in the figures of the build. Zero when neither has the good.</summary>
+        private static (double massKg, double volumeL) GoodSize(TacSimTradeAndShipState trade, string goodSlug)
         {
-            var result = new List<ParsedJobBoardCard>();
-            if (rawLines == null || rawLines.Count == 0) return result;
-
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            string pendingKind = null, pendingSubject = null, pendingPay = null, pendingBond = null;
-            string pendingCrewName = null, pendingCrewDesc = null;
-
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
-                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
-                for (int j = 0; j < lines.Length; j++)
-                {
-                    string line = lines[j].Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    var jm = RxJobLine.Match(line);
-                    if (jm.Success)
-                    {
-                        pendingKind = jm.Groups[1].Value.Trim();
-                        pendingSubject = jm.Groups[2].Value.Trim();
-                        pendingPay = jm.Groups[3].Value.Trim();
-                        pendingBond = jm.Groups[4].Success ? jm.Groups[4].Value.Trim() : string.Empty;
-                        pendingCrewName = null;
-                        continue;
-                    }
-
-                    var tm = RxJobTake.Match(line);
-                    if (tm.Success && !string.IsNullOrEmpty(pendingKind))
-                    {
-                        string takeCmd = tm.Groups[3].Value.Trim();
-                        if (ResolveJobPrimaryAction(takeCmd, out string label, out string cmd) && seen.Add(takeCmd))
-                        {
-                            result.Add(new ParsedJobBoardCard
-                            {
-                                Kind = pendingKind,
-                                Subject = pendingSubject ?? string.Empty,
-                                PayText = pendingPay ?? string.Empty,
-                                BondText = pendingBond ?? string.Empty,
-                                TermText = tm.Groups[1].Value.Trim(),
-                                Poster = tm.Groups[2].Value.Trim(),
-                                TakeCommand = takeCmd,
-                                PrimaryLabel = label,
-                                PrimaryCommand = cmd
-                            });
-                        }
-                        pendingKind = null;
-                        continue;
-                    }
-
-                    var ch = RxCrewHeader.Match(line);
-                    if (ch.Success)
-                    {
-                        pendingCrewName = ch.Groups[1].Value.Trim();
-                        pendingCrewDesc = ch.Groups[3].Value.Trim();
-                        pendingKind = null;
-                        continue;
-                    }
-
-                    var ca = RxCrewAction.Match(line);
-                    if (ca.Success)
-                    {
-                        string takeCmd = ca.Groups[1].Value.Trim();
-                        if (seen.Add(takeCmd))
-                        {
-                            bool isBoard = takeCmd.StartsWith("+sortie/board", StringComparison.OrdinalIgnoreCase);
-                            result.Add(new ParsedJobBoardCard
-                            {
-                                Kind = "Crew",
-                                Subject = !string.IsNullOrEmpty(pendingCrewName) ? $"{pendingCrewName} — {pendingCrewDesc}" : takeCmd,
-                                PayText = isBoard ? "Contract active" : "Daily wage",
-                                TermText = isBoard ? "Ready to board" : "Port hiring terms",
-                                Poster = pendingCrewName ?? "Port Roster",
-                                TakeCommand = takeCmd,
-                                PrimaryLabel = isBoard ? "BOARD CREW" : "HIRE CREW",
-                                PrimaryCommand = takeCmd
-                            });
-                        }
-                        pendingCrewName = null;
-                    }
-                }
-            }
-            return result;
-        }
-
-        private static readonly Regex RxJobPayNumber = new Regex(@"([\d,]+(?:\.\d+)?)", RegexOptions.Compiled);
-        // Review B-66: Real server haul subject (`crates/tacsim/src/services/haul.rs:1611-1615`):
-        // `carry {qty} {label} to {venue_name}[ (duty ...)][ [OP]]`
-        private static readonly Regex RxHaulCarrySubject = new Regex(@"\bcarry\s+(\d+)\s+(.+?)\s+to\s+([^([]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxHaulTonnesExplicit = new Regex(@"\b(\d+)\s*(?:t\b|tonnes?\b)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxHaulTonnesLeading = new Regex(@"^\s*(\d+)\s+[a-z]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        /// <summary>
-        /// Review B-66, B-176: the goods by id, by label, and by the label without its packing ("yard fittings" of "yard
-        /// fittings, crated"). It sizes a haul (`carry {qty} {label} to {port}`) while the server's own table is not there.
-        /// </summary>
-        private static readonly Dictionary<string, string> GoodIdByName = ListGoodNames();
-
-        private static Dictionary<string, string> ListGoodNames()
-        {
-            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var good in Ref.At("goods").AsObject())
-            {
-                string label = good.Value["label"].AsString();
-                names[label.Split(',')[0]] = good.Key;
-                names[label] = good.Key;
-            }
-            foreach (var good in Ref.At("goods").AsObject()) names[good.Key] = good.Key;
-            return names;
-        }
-
-        /// <summary>A good's size and stowage. The mass and the volume are 0 when neither the goods feed nor the table has the good.</summary>
-        private static (double massKg, double volumeL, string stowage) ResolveHaulGoodSpec(
-            string rawGoodText,
-            Func<string, double> resolveGoodMassKg,
-            Func<string, (double massKg, double volumeL, string stowage)> resolveGoodSpec = null)
-        {
-            string clean = (rawGoodText ?? string.Empty).Trim().ToLowerInvariant();
-            if (clean.StartsWith("tacsim:", StringComparison.Ordinal)) clean = clean.Substring(7);
-            if (string.IsNullOrEmpty(clean)) return (0.0, 0.0, "stow.bulk");
-            int commaIdx = clean.IndexOf(',');
-            string slugGuess = (commaIdx >= 0 ? clean.Substring(0, commaIdx) : clean).Trim().Replace('-', '_').Replace(' ', '_');
-            while (slugGuess.Contains("__")) slugGuess = slugGuess.Replace("__", "_");
-
-            double massKg = 0.0;
-            double volumeL = 0.0;
-            string stowage = string.Empty;
-
-            if (resolveGoodSpec != null)
-            {
-                var spec = resolveGoodSpec(clean);
-                if (spec.massKg <= 0.0 && spec.volumeL <= 0.0 && string.IsNullOrEmpty(spec.stowage))
-                    spec = resolveGoodSpec(slugGuess);
-                massKg = spec.massKg;
-                volumeL = spec.volumeL;
-                stowage = (spec.stowage ?? string.Empty).Trim().ToLowerInvariant();
-            }
-            if (massKg <= 0.0 && resolveGoodMassKg != null)
-            {
-                double m = resolveGoodMassKg(clean);
-                if (m <= 0.0) m = resolveGoodMassKg(slugGuess);
-                massKg = m;
-            }
-            bool shipped = GoodIdByName.TryGetValue(clean, out string good) || GoodIdByName.TryGetValue(slugGuess, out good);
-            if (massKg <= 0.0 && shipped) massKg = Ref.GoodMassKg(good);
-            if (volumeL <= 0.0 && shipped) volumeL = Ref.GoodVolumeL(good);
-            if (string.IsNullOrEmpty(stowage)) stowage = shipped ? Ref.Text("goods", good, "stowage") : "stow.bulk";
-            return (massKg, volumeL, stowage);
-        }
-
-        private static string FormatTonnesCompact(double tonnes)
-        {
-            if (tonnes <= 0.0 || double.IsNaN(tonnes) || double.IsInfinity(tonnes)) return "0";
-            if (tonnes < 1.0)
-            {
-                string s = tonnes.ToString("0.##", CultureInfo.InvariantCulture);
-                return string.IsNullOrEmpty(s) ? "0.01" : s;
-            }
-            double rounded = Math.Round(tonnes, 1, MidpointRounding.AwayFromZero);
-            return Math.Abs(rounded - Math.Truncate(rounded)) < 0.001
-                ? ((long)Math.Truncate(rounded)).ToString(CultureInfo.InvariantCulture)
-                : rounded.ToString("0.0", CultureInfo.InvariantCulture);
-        }
-
-        private static bool HullClassRejectsOreStowage(string hullClass, string hullUnit)
-        {
-            string cls = (hullClass ?? string.Empty).Trim().ToLowerInvariant();
-            string unit = (hullUnit ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(cls) && string.IsNullOrEmpty(unit)) return false;
-            if (cls.Contains("dray-p") || cls.Contains("prospector") || cls.Contains("lifter") ||
-                unit.Contains("dray_p") || unit.Contains("lifter"))
-                return false;
-            return true;
-        }
-
-        private static double ResolveHaulGoodUnitMassKg(string rawGoodText, Func<string, double> resolveGoodMassKg)
-        {
-            return ResolveHaulGoodSpec(rawGoodText, resolveGoodMassKg).massKg;
-        }
-
-        /// <summary>
-        /// Review B-66: Canonical venue table matching shipped server ports and surface sites
-        /// (`crates/tacsim/content/lane/ceres_phobos.json`).
-        /// </summary>
-        public static string NormalizeJobPortToken(string raw, out string displayLabel)
-        {
-            displayLabel = string.Empty;
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            return TacSimTradeAndShipState.VenueNamed(raw, out displayLabel);
-        }
-
-        /// <summary>
-        /// Wave MG / Review B-66: Evaluates job contract unit yield (<c>cr/t</c>), route synergy against the
-        /// captain's selected route or stowed cargo destination, and ship hold capacity fit,
-        /// ranking route-synergy contracts first and computing a stackable synergy payout summary.
-        /// </summary>
-        public static List<RankedJobBoardCard> EvaluateAndRankJobCards(
-            IReadOnlyList<ParsedJobBoardCard> cards,
-            string selectedDestPort,
-            string bestCargoDestPort,
-            int freeHoldTonnes,
-            bool hasHoldCapacity,
-            out string synergySummary)
-        {
-            return EvaluateAndRankJobCards(
-                cards,
-                selectedDestPort,
-                bestCargoDestPort,
-                freeHoldTonnes,
-                hasHoldCapacity,
-                0L,
-                out synergySummary,
-                null,
-                hasKnownBalance: false);
-        }
-
-        public static List<RankedJobBoardCard> EvaluateAndRankJobCards(
-            IReadOnlyList<ParsedJobBoardCard> cards,
-            string selectedDestPort,
-            string bestCargoDestPort,
-            int freeHoldTonnes,
-            bool hasHoldCapacity,
-            long availCreditsMinor,
-            out string synergySummary,
-            Func<string, double> resolveGoodMassKg = null,
-            bool? hasKnownBalance = null,
-            long? freeHoldKg = null,
-            long? freeHoldL = null,
-            long? freeTankKg = null,
-            int? freeStoresDays = null,
-            string hullClass = null,
-            string hullUnit = null,
-            string activeHullRef = null,
-            Func<string, (double massKg, double volumeL, string stowage)> resolveGoodSpec = null)
-        {
-            synergySummary = string.Empty;
-            var ranked = new List<RankedJobBoardCard>();
-            if (cards == null || cards.Count == 0) return ranked;
-
-            string selPort = NormalizeJobPortToken(selectedDestPort, out string selLabel);
-            string cargoPort = NormalizeJobPortToken(bestCargoDestPort, out string cargoLabel);
-            int safeFreeHold = Math.Max(0, freeHoldTonnes);
-            long safeFreeHoldKg = freeHoldKg.HasValue && freeHoldKg.Value >= 0L
-                ? freeHoldKg.Value
-                : (long)safeFreeHold * 1000L;
-            bool hasVolumeCheck = freeHoldL.HasValue && freeHoldL.Value >= 0L;
-            long safeFreeHoldL = hasVolumeCheck ? freeHoldL.Value : 0L;
-            bool hasTankCheck = freeTankKg.HasValue && freeTankKg.Value >= 0L;
-            long safeFreeTankKg = hasTankCheck ? freeTankKg.Value : 0L;
-            bool hasStoresCheck = freeStoresDays.HasValue && freeStoresDays.Value >= 0;
-            int safeFreeStoresDays = hasStoresCheck ? freeStoresDays.Value : 0;
-            bool rejectsOre = HullClassRejectsOreStowage(hullClass, hullUnit);
-            // Review B-157: When balance is explicitly known (even 0.00cr), enforce bond check against 0.
-            bool balanceKnown = hasKnownBalance.HasValue ? hasKnownBalance.Value : availCreditsMinor > 0L;
-            long safeAvailCredits = Math.Max(0L, availCreditsMinor);
-
-            int synergyCount = 0;
-            double synergyPayTotal = 0.0;
-            string synergyPortLabel = !string.IsNullOrEmpty(cargoLabel) ? cargoLabel : selLabel;
-
-            for (int i = 0; i < cards.Count; i++)
-            {
-                var card = cards[i];
-                if (card == null) continue;
-                var econ = new JobCardEconomics();
-
-                var pm = RxJobPayNumber.Match(card.PayText ?? string.Empty);
-                if (pm.Success && double.TryParse(pm.Groups[1].Value.Replace(",", string.Empty), NumberStyles.Float, CultureInfo.InvariantCulture, out double payVal) && payVal > 0.0)
-                    econ.PayMajor = payVal;
-
-                bool isHaul = !string.IsNullOrEmpty(card.Kind) &&
-                    card.Kind.IndexOf("haul", StringComparison.OrdinalIgnoreCase) >= 0;
-                double haulMassKgExact = 0.0;
-                double haulMassTonnesExact = 0.0;
-                double haulVolumeLExact = 0.0;
-                int haulQtyUnits = 0;
-                string haulStowage = "stow.bulk";
-                if (isHaul && !string.IsNullOrEmpty(card.Subject))
-                {
-                    var cm = RxHaulCarrySubject.Match(card.Subject);
-                    if (cm.Success &&
-                        int.TryParse(cm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int qtyUnits) &&
-                        qtyUnits > 0)
-                    {
-                        var spec = ResolveHaulGoodSpec(cm.Groups[2].Value, resolveGoodMassKg, resolveGoodSpec);
-                        if (spec.massKg > 0.0)
-                        {
-                            haulQtyUnits = qtyUnits;
-                            haulMassKgExact = qtyUnits * spec.massKg;
-                            haulMassTonnesExact = haulMassKgExact / 1000.0;
-                            haulVolumeLExact = qtyUnits * spec.volumeL;
-                            haulStowage = spec.stowage;
-                            econ.HaulTonnes = haulMassTonnesExact >= 1.0 ? (int)Math.Ceiling(haulMassTonnesExact) : 1;
-                        }
-                    }
-                    else
-                    {
-                        var tm = RxHaulTonnesExplicit.Match(card.Subject);
-                        if (!tm.Success) tm = RxHaulTonnesLeading.Match(card.Subject);
-                        if (tm.Success && int.TryParse(tm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int t) && t > 0)
-                        {
-                            econ.HaulTonnes = t;
-                            haulMassTonnesExact = t;
-                            haulMassKgExact = t * 1000.0;
-                            haulQtyUnits = t;
-                            string goodHint = Regex.Replace(card.Subject, @"^\s*\d+\s*(?:t\b|tonnes?\b)?\s*", string.Empty, RegexOptions.IgnoreCase);
-                            int toIdx = goodHint.IndexOf(" to ", StringComparison.OrdinalIgnoreCase);
-                            if (toIdx >= 0) goodHint = goodHint.Substring(0, toIdx);
-                            var spec = ResolveHaulGoodSpec(goodHint.Trim(), resolveGoodMassKg, resolveGoodSpec);
-                            haulVolumeLExact = t * spec.volumeL;
-                            haulStowage = spec.stowage;
-                        }
-                    }
-                }
-
-                if (econ.PayMajor > 0.0 && haulMassTonnesExact > 0.0)
-                    econ.PayPerTonneCr = Math.Max(1, (int)Math.Round(econ.PayMajor / haulMassTonnesExact, MidpointRounding.AwayFromZero));
-
-                string destId = TacSimTradeAndShipState.LastVenueIn(card.Subject, out string destLbl);
-                econ.DestinationPortId = destId;
-                econ.DestinationPortLabel = destLbl;
-
-                if (!string.IsNullOrEmpty(destId))
-                {
-                    bool matchesCargo = !string.IsNullOrEmpty(cargoPort) && string.Equals(destId, cargoPort, StringComparison.Ordinal);
-                    bool matchesSelected = !string.IsNullOrEmpty(selPort) && string.Equals(destId, selPort, StringComparison.Ordinal);
-                    if (matchesCargo || matchesSelected)
-                    {
-                        econ.IsRouteSynergy = true;
-                        econ.SynergyReason = matchesCargo
-                            ? $"Stacks with hold cargo -> {destLbl}"
-                            : $"Matches planned route -> {destLbl}";
-                        synergyCount++;
-                        synergyPayTotal += econ.PayMajor;
-                        if (string.IsNullOrEmpty(synergyPortLabel))
-                            synergyPortLabel = destLbl;
-                    }
-                }
-
-                // Review B-176: Mirror server `PortCapacity::plan_check` (compartment stowage, exact mass kg, packed volume L).
-                if (isHaul && haulVolumeLExact <= 0.0 && hasHoldCapacity)
-                {
-                    econ.FitsHold = true;
-                    econ.HoldFitText = "Fit not known";
-                }
-                else if (isHaul && haulMassKgExact > 0.0 && hasHoldCapacity)
-                {
-                    econ.HasHoldCheck = true;
-                    if (string.Equals(haulStowage, "stow.provisions", StringComparison.Ordinal))
-                    {
-                        if (hasStoresCheck)
-                        {
-                            if (haulQtyUnits <= safeFreeStoresDays)
-                            {
-                                econ.FitsHold = true;
-                                econ.HoldFitText = $"Fits locker ({haulQtyUnits}/{safeFreeStoresDays}d free)";
-                            }
-                            else
-                            {
-                                econ.FitsHold = false;
-                                econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling(((haulQtyUnits - safeFreeStoresDays) * 4.0) / 1000.0));
-                                econ.HoldFitText = $"Over locker (+{haulQtyUnits - safeFreeStoresDays}d short)";
-                            }
-                        }
-                        else if (haulMassKgExact <= safeFreeHoldKg)
-                        {
-                            econ.FitsHold = true;
-                            econ.HoldFitText = $"Fits hold ({FormatTonnesCompact(haulMassTonnesExact)}/{FormatTonnesCompact(safeFreeHoldKg / 1000.0)}t free)";
-                        }
-                        else
-                        {
-                            econ.FitsHold = false;
-                            econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling((haulMassKgExact - safeFreeHoldKg) / 1000.0));
-                            econ.HoldFitText = $"Over hold (+{econ.HoldDeficitTonnes}t short)";
-                        }
-                    }
-                    else if (string.Equals(haulStowage, "stow.propellant", StringComparison.Ordinal))
-                    {
-                        if (hasTankCheck)
-                        {
-                            if (haulMassKgExact <= safeFreeTankKg)
-                            {
-                                econ.FitsHold = true;
-                                econ.HoldFitText = $"Fits tank ({FormatTonnesCompact(haulMassTonnesExact)}/{FormatTonnesCompact(safeFreeTankKg / 1000.0)}t free)";
-                            }
-                            else
-                            {
-                                econ.FitsHold = false;
-                                econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling((haulMassKgExact - safeFreeTankKg) / 1000.0));
-                                econ.HoldFitText = $"Over tank (+{econ.HoldDeficitTonnes}t short)";
-                            }
-                        }
-                        else if (haulMassKgExact <= safeFreeHoldKg)
-                        {
-                            econ.FitsHold = true;
-                            econ.HoldFitText = $"Fits hold ({FormatTonnesCompact(haulMassTonnesExact)}/{FormatTonnesCompact(safeFreeHoldKg / 1000.0)}t free)";
-                        }
-                        else
-                        {
-                            econ.FitsHold = false;
-                            econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling((haulMassKgExact - safeFreeHoldKg) / 1000.0));
-                            econ.HoldFitText = $"Over hold (+{econ.HoldDeficitTonnes}t short)";
-                        }
-                    }
-                    else if (string.Equals(haulStowage, "stow.ore", StringComparison.Ordinal) && rejectsOre)
-                    {
-                        econ.FitsHold = false;
-                        econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling(haulMassTonnesExact));
-                        econ.HoldFitText = "Ore hold required (Dray-P)";
-                    }
-                    else
-                    {
-                        bool massFits = haulMassKgExact <= safeFreeHoldKg;
-                        bool volumeFits = !hasVolumeCheck || haulVolumeLExact <= safeFreeHoldL;
-                        if (massFits && volumeFits)
-                        {
-                            econ.FitsHold = true;
-                            econ.HoldFitText = $"Fits hold ({FormatTonnesCompact(haulMassTonnesExact)}/{FormatTonnesCompact(safeFreeHoldKg / 1000.0)}t free)";
-                        }
-                        else if (!massFits)
-                        {
-                            econ.FitsHold = false;
-                            econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling((haulMassKgExact - safeFreeHoldKg) / 1000.0));
-                            econ.HoldFitText = $"Over hold (+{econ.HoldDeficitTonnes}t short)";
-                        }
-                        else
-                        {
-                            econ.FitsHold = false;
-                            double volShortM3 = Math.Max(0.1, (haulVolumeLExact - safeFreeHoldL) / 1000.0);
-                            econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling(volShortM3));
-                            econ.HoldFitText = string.Format(CultureInfo.InvariantCulture, "Over volume (+{0:0.0} m³ short)", volShortM3);
-                        }
-                    }
-                }
-                else
-                {
-                    econ.FitsHold = true;
-                }
-
-                // Wave NS / Review B-157: Parse hauler bond, compute Bond ROI, and audit against known credits (including 0cr).
-                econ.AffordsBond = true;
-                if (!string.IsNullOrEmpty(card.BondText))
-                {
-                    var bm = RxJobPayNumber.Match(card.BondText);
-                    if (bm.Success &&
-                        double.TryParse(bm.Groups[1].Value.Replace(",", string.Empty), NumberStyles.Float, CultureInfo.InvariantCulture, out double bondVal) &&
-                        bondVal > 0.0)
-                    {
-                        econ.BondMinor = TacSimTradeAndShipState.RoundHalfUp(bondVal * 100.0);
-                        if (econ.PayMajor > 0.0)
-                            econ.BondRoiPct = TacSimTradeAndShipState.RoundHalfUpInt((econ.PayMajor * 100.0) / bondVal);
-                        if (balanceKnown)
-                        {
-                            econ.HasBondCheck = true;
-                            if (econ.BondMinor <= safeAvailCredits)
-                            {
-                                econ.AffordsBond = true;
-                                econ.BondFitText = econ.BondRoiPct > 0
-                                    ? $"Bond OK ({econ.BondRoiPct}% ROI)"
-                                    : "Bond OK";
-                            }
-                            else
-                            {
-                                econ.AffordsBond = false;
-                                econ.BondDeficitMinor = econ.BondMinor - safeAvailCredits;
-                                econ.BondFitText = string.Format(
-                                    CultureInfo.InvariantCulture,
-                                    "Short Bond (-{0:0.00}cr)",
-                                    econ.BondDeficitMinor / 100m);
-                            }
-                        }
-                    }
-                }
-                // Review B-175: Escort jobs missing a `#<u32>` hull are NOT takeable and excluded by Takeable Only.
-                bool requiresHull = !string.IsNullOrEmpty(card.PrimaryCommand) &&
-                    card.PrimaryCommand.IndexOf("<hull>", StringComparison.OrdinalIgnoreCase) >= 0;
-                econ.MissingHull = requiresHull && activeHullRef != null &&
-                    string.IsNullOrEmpty(ResolveJobCommandWithHull(card.PrimaryCommand, activeHullRef));
-                econ.IsTakeable = (!econ.HasHoldCheck || econ.FitsHold) && (!econ.HasBondCheck || econ.AffordsBond) && !econ.MissingHull;
-
-                ranked.Add(new RankedJobBoardCard
-                {
-                    Card = card,
-                    Economics = econ,
-                    OriginalIndex = i
-                });
-            }
-
-            ranked.Sort((a, b) =>
-            {
-                int aTier = a.Economics.IsRouteSynergy
-                    ? (a.Economics.IsTakeable ? 3 : 2)
-                    : (a.Economics.IsTakeable ? 1 : 0);
-                int bTier = b.Economics.IsRouteSynergy
-                    ? (b.Economics.IsTakeable ? 3 : 2)
-                    : (b.Economics.IsTakeable ? 1 : 0);
-                if (bTier != aTier) return bTier.CompareTo(aTier);
-                if (b.Economics.PayPerTonneCr != a.Economics.PayPerTonneCr)
-                    return b.Economics.PayPerTonneCr.CompareTo(a.Economics.PayPerTonneCr);
-                int payCmp = b.Economics.PayMajor.CompareTo(a.Economics.PayMajor);
-                if (payCmp != 0) return payCmp;
-                return a.OriginalIndex.CompareTo(b.OriginalIndex);
-            });
-
-            if (synergyCount > 0)
-            {
-                string noun = synergyCount == 1 ? "contract" : "contracts";
-                string portPart = !string.IsNullOrEmpty(synergyPortLabel) ? $" -> {synergyPortLabel}" : string.Empty;
-                string payPart = synergyPayTotal > 0.0
-                    ? string.Format(CultureInfo.InvariantCulture, " (+{0:0}cr stackable)", TacSimTradeAndShipState.RoundHalfUp(synergyPayTotal))
-                    : string.Empty;
-                synergySummary = $"[ROUTE SYNERGY] {synergyCount} {noun}{portPart}{payPart}";
-            }
-
-            return ranked;
-        }
-
-        private static readonly Regex RxValidHullDbref = new Regex(@"^#\d+$", RegexOptions.Compiled);
-
-        /// <summary>
-        /// Review B-14 / B-158: Substitutes the server's `&lt;hull&gt;` placeholder (`+escort/accept N with=&lt;hull&gt;`)
-        /// strictly with a valid `#&lt;u32&gt;` hull dbref (`crates/tacsim/src/services/escort.rs:1221-1227`) and refuses
-        /// any hull name or command that still contains `&lt;` or `&gt;`.
-        /// </summary>
-        public static string ResolveJobCommandWithHull(string rawCmd, string activeHullRef)
-        {
-            string cmd = (rawCmd ?? string.Empty).Trim().Replace('‹', '<').Replace('›', '>');
-            if (string.IsNullOrEmpty(cmd)) return string.Empty;
-            string resolved = cmd;
-            if (resolved.IndexOf("<hull>", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                string hull = (activeHullRef ?? string.Empty).Trim();
-                if (!RxValidHullDbref.IsMatch(hull))
-                    return string.Empty;
-                resolved = Regex.Replace(resolved, @"<hull>", hull, RegexOptions.IgnoreCase);
-            }
-            if (resolved.IndexOf('<') >= 0 || resolved.IndexOf('>') >= 0)
-                return string.Empty;
-            return resolved;
-        }
-
-        /// <summary>The button for a job's command, or false for a command no job board prints.</summary>
-        private static bool ResolveJobPrimaryAction(string takeCmd, out string label, out string cmd)
-        {
-            string trimmed = takeCmd.Trim();
-            string low = trimmed.ToLowerInvariant();
-            bool needsGo =
-                (low.StartsWith("+haul/accept ") ||
-                 low.StartsWith("+escort/accept ") ||
-                 low.StartsWith("+survey/accept ") ||
-                 low.StartsWith("+salvage/accept ")) &&
-                !low.EndsWith(" go");
-
-            cmd = needsGo ? trimmed + " go" : trimmed;
-            if (IsPageTo(trimmed)) { cmd = trimmed + "="; label = "PAGE"; }
-            else if (low.StartsWith("+haul/accept ")) label = "ACCEPT HAUL";
-            else if (low.StartsWith("+escort/accept ")) label = "ACCEPT ESCORT";
-            else if (low.StartsWith("+survey/accept ")) label = "ACCEPT SURVEY";
-            else if (low.StartsWith("+salvage/accept ")) label = "ACCEPT RETRIEVAL";
-            else if (low.StartsWith("+passage/offer ")) label = "ASK FOR QUOTE";
-            else label = null;
-            return label != null;
+            string id = goodSlug.Trim().ToLowerInvariant();
+            if (id.StartsWith("tacsim:", StringComparison.Ordinal)) id = id.Substring(7);
+            var served = trade?.FindGoodByNameOrCode(id);
+            double massKg = served?.MassKgPerUnit ?? 0.0, volumeL = served?.VolumeLPerUnit ?? 0.0;
+            return (massKg > 0.0 ? massKg : Ref.GoodMassKg(id), volumeL > 0.0 ? volumeL : Ref.GoodVolumeL(id));
         }
 
         public static readonly int MaxSailingPlanOrders = ParsedSailingPlan.MaxOrders;
@@ -1423,102 +752,6 @@ namespace TacSim.UI
             return st;
         }
 
-        public static void ParseActiveCrewAndPassages(
-            IReadOnlyList<string> rawLines,
-            out List<ParsedActiveCrewCard> crew,
-            out List<ParsedPassageCard> passengers)
-        {
-            crew = new List<ParsedActiveCrewCard>();
-            passengers = new List<ParsedPassageCard>();
-            if (rawLines == null || rawLines.Count == 0) return;
-
-            var crewById = new Dictionary<string, ParsedActiveCrewCard>(StringComparer.OrdinalIgnoreCase);
-            var passByName = new Dictionary<string, ParsedPassageCard>(StringComparer.OrdinalIgnoreCase);
-            ParsedActiveCrewCard lastCrew = null;
-
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
-                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
-                for (int j = 0; j < lines.Length; j++)
-                {
-                    string line = lines[j].Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    var cm = RxCrewContractHead.Match(line);
-                    if (cm.Success)
-                    {
-                        string npcId = "#" + cm.Groups[1].Value;
-                        var card = new ParsedActiveCrewCard
-                        {
-                            NpcId = npcId,
-                            EmployerId = "#" + cm.Groups[2].Value,
-                            RoleSummary = cm.Groups[3].Value.Trim(),
-                            BoardCommand = $"+sortie/board {npcId}",
-                            UnseatCommand = $"+sortie/unseat {npcId}",
-                            DischargeCommand = $"+sortie/discharge {npcId}"
-                        };
-                        if (!crewById.ContainsKey(npcId))
-                            crew.Add(card);
-                        else
-                        {
-                            int idx = crew.FindIndex(x => string.Equals(x.NpcId, npcId, StringComparison.OrdinalIgnoreCase));
-                            if (idx >= 0) crew[idx] = card;
-                        }
-                        crewById[npcId] = card;
-                        lastCrew = card;
-                        continue;
-                    }
-
-                    if (lastCrew != null &&
-                        (line.StartsWith("Wage:", StringComparison.OrdinalIgnoreCase) ||
-                         line.StartsWith("No wage is charged:", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        lastCrew.WageSummary = line;
-                        continue;
-                    }
-
-                    var pm = RxPassageRow.Match(line);
-                    if (pm.Success)
-                    {
-                        string traveler = pm.Groups[1].Value.Trim();
-                        string statusRaw = pm.Groups[2].Value.Trim();
-                        string low = statusRaw.ToLowerInvariant();
-                        string phase = "awaiting_funds";
-                        if (low.Contains("ready to board")) phase = "ready_to_board";
-                        else if (low == "aboard") phase = "aboard";
-                        else if (low.StartsWith("arrived")) phase = "delivered";
-                        else if (low.StartsWith("canceled")) phase = "canceled";
-
-                        var pCard = new ParsedPassageCard
-                        {
-                            TravelerName = traveler,
-                            TargetRef = traveler,
-                            StatusText = statusRaw,
-                            Destination = pm.Groups[3].Value.Trim(),
-                            HullName = pm.Groups[4].Value.Trim(),
-                            FareText = pm.Groups[5].Value.Trim(),
-                            Phase = phase,
-                            CanBoard = phase == "ready_to_board",
-                            CanCancel = phase == "ready_to_board" || phase == "awaiting_funds",
-                            BoardCommand = $"+passage/board {traveler}",
-                            CancelCommand = $"+passage/cancel {traveler}"
-                        };
-                        if (!passByName.ContainsKey(traveler))
-                            passengers.Add(pCard);
-                        else
-                        {
-                            int idx = passengers.FindIndex(x => string.Equals(x.TravelerName, traveler, StringComparison.OrdinalIgnoreCase));
-                            if (idx >= 0) passengers[idx] = pCard;
-                        }
-                        passByName[traveler] = pCard;
-                        lastCrew = null;
-                    }
-                }
-            }
-        }
-
         /// <summary>
         /// Review B-58: Server `+market/post` accepts only a 16-hex lot ID (with optional `lot#`)
         /// or a titled `#object` ref (`crates/mush-market/src/commands.rs:1255-1273`).
@@ -1690,18 +923,6 @@ namespace TacSim.UI
             if (cleanGood.StartsWith("tacsim:", StringComparison.Ordinal)) cleanGood = cleanGood.Substring("tacsim:".Length);
             if (string.IsNullOrEmpty(cleanGood)) cleanGood = "volatiles";
             return $"+market/history tacsim:{cleanGood}";
-        }
-
-        public static string FormatMarketJobsCommand(string kind = null, string venueId = null)
-        {
-            string k = (kind ?? string.Empty).Trim().ToLowerInvariant();
-            bool validKind = k == "haul" || k == "escort" || k == "survey" || k == "retrieval" || k == "passage" || k == "crew";
-            string ven = Regex.Replace((venueId ?? string.Empty).Trim().ToLowerInvariant(), @"[^a-z0-9_-]", string.Empty);
-            var sb = new System.Text.StringBuilder(48);
-            sb.Append("+market/jobs");
-            if (validKind) sb.Append(' ').Append(k);
-            if (!string.IsNullOrEmpty(ven)) sb.Append(" market=").Append(ven);
-            return sb.ToString();
         }
 
         public static string FormatMarketQuoteCommand(ulong listingId, int quantity = 0, bool remote = false)
@@ -2192,155 +1413,6 @@ namespace TacSim.UI
             string sellCmd = FormatSailingOrderLegCommand("sell", good, quantity, "all", minMajor, "partial");
             if (!string.IsNullOrEmpty(sellCmd)) cmds.Add(sellCmd);
             return cmds;
-        }
-
-        public static List<ParsedActiveContractCard> ParseActiveContractsLines(IReadOnlyList<string> rawLines)
-        {
-            var result = new List<ParsedActiveContractCard>();
-            if (rawLines == null || rawLines.Count == 0) return result;
-            var byKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-            void Upsert(string key, ParsedActiveContractCard card)
-            {
-                if (byKey.TryGetValue(key, out int idx))
-                    result[idx] = card;
-                else
-                {
-                    byKey[key] = result.Count;
-                    result.Add(card);
-                }
-            }
-
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
-                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
-                for (int j = 0; j < lines.Length; j++)
-                {
-                    string line = lines[j].Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    var hm = RxHaulRow.Match(line);
-                    if (hm.Success)
-                    {
-                        string id = hm.Groups[1].Value.Trim();
-                        string qty = hm.Groups[2].Value.Trim();
-                        string good = hm.Groups[3].Value.Trim();
-                        string origin = hm.Groups[4].Value.Trim();
-                        string dest = hm.Groups[5].Value.Trim();
-                        string stage = hm.Groups[6].Value.Trim();
-                        string stageLow = stage.ToLowerInvariant();
-                        var card = new ParsedActiveContractCard
-                        {
-                            Kind = "Haul",
-                            ContractId = id,
-                            Title = $"{qty} {good} ({origin} -> {dest})",
-                            Stage = stage,
-                            DestinationPort = dest,
-                            IsUrgentOrActive = stageLow.Contains("aboard") || stageLow.Contains("taken")
-                        };
-                        if (stageLow.Contains("aboard"))
-                        {
-                            card.PrimaryLabel = "DELIVER HAUL";
-                            card.PrimaryCommand = $"+haul/deliver {id} go";
-                        }
-                        else if (stageLow.StartsWith("posted"))
-                        {
-                            card.PrimaryLabel = "WITHDRAW";
-                            card.PrimaryCommand = $"+haul/withdraw {id} go";
-                        }
-                        Upsert("haul:" + id, card);
-                        continue;
-                    }
-
-                    var em = RxEscortRow.Match(line);
-                    if (em.Success)
-                    {
-                        string id = em.Groups[1].Value.Trim();
-                        string hull = em.Groups[2].Value.Trim();
-                        string journey = em.Groups[3].Value.Trim();
-                        string stage = em.Groups[4].Value.Trim();
-                        string stageLow = stage.ToLowerInvariant();
-                        var card = new ParsedActiveContractCard
-                        {
-                            Kind = "Escort",
-                            ContractId = id,
-                            Title = $"Escort {hull} ({journey})",
-                            Stage = stage,
-                            IsUrgentOrActive = stageLow.Contains("under way") || stageLow.Contains("taken")
-                        };
-                        if (stageLow.StartsWith("posted"))
-                        {
-                            card.PrimaryLabel = "WITHDRAW";
-                            card.PrimaryCommand = $"+escort/withdraw {id} go";
-                        }
-                        Upsert("escort:" + id, card);
-                        continue;
-                    }
-
-                    var sm = RxSurveyRow.Match(line);
-                    if (sm.Success)
-                    {
-                        string id = sm.Groups[1].Value.Trim();
-                        string site = sm.Groups[2].Value.Trim();
-                        string block = sm.Groups[3].Value.Trim();
-                        string reward = sm.Groups[4].Value.Trim();
-                        string days = sm.Groups[5].Value.Trim();
-                        string state = sm.Groups[6].Value.Trim();
-                        string stateLow = state.ToLowerInvariant();
-                        var card = new ParsedActiveContractCard
-                        {
-                            Kind = "Survey",
-                            ContractId = id,
-                            Title = $"{site} Block {block} ({reward} · {days}d)",
-                            Stage = state,
-                            IsUrgentOrActive = stateLow.StartsWith("yours:")
-                        };
-                        if (stateLow.StartsWith("yours:"))
-                        {
-                            card.PrimaryLabel = "CANCEL SURVEY";
-                            card.PrimaryCommand = $"+survey/cancel {id} go";
-                        }
-                        else if (stateLow == "open")
-                        {
-                            card.PrimaryLabel = "ACCEPT SURVEY";
-                            card.PrimaryCommand = $"+survey/accept {id} go";
-                        }
-                        Upsert("survey:" + id, card);
-                        continue;
-                    }
-
-                    var rm = RxRetrievalRow.Match(line);
-                    if (rm.Success)
-                    {
-                        string id = rm.Groups[1].Value.Trim();
-                        string hull = rm.Groups[2].Value.Trim();
-                        string lies = rm.Groups[3].Value.Trim();
-                        string port = rm.Groups[4].Value.Trim();
-                        string fee = rm.Groups[5].Value.Trim();
-                        string days = rm.Groups[6].Value.Trim();
-                        string tail = rm.Groups[7].Value.Trim();
-                        bool taken = tail.IndexOf("taken", StringComparison.OrdinalIgnoreCase) >= 0;
-                        var card = new ParsedActiveContractCard
-                        {
-                            Kind = "Retrieval",
-                            ContractId = id,
-                            Title = $"Retrieve {hull} ({lies} -> {port}) · {fee}",
-                            Stage = $"{days} IC days left{(string.IsNullOrEmpty(tail) ? string.Empty : " " + tail)}",
-                            DestinationPort = port,
-                            IsUrgentOrActive = !taken
-                        };
-                        if (!taken)
-                        {
-                            card.PrimaryLabel = "ACCEPT RETRIEVAL";
-                            card.PrimaryCommand = $"+salvage/accept {id} go";
-                        }
-                        Upsert("retrieval:" + id, card);
-                    }
-                }
-            }
-            return result;
         }
 
         // ── Wave J: Core Shop (`+core`), License (`+license`) ──
@@ -3341,46 +2413,6 @@ namespace TacSim.UI
 
         // ── Wave OA: Salvage Claims Desk, Legal Recovery Actions, Retrieval Posting & Restored Hull Dealership ──
 
-        private static readonly Regex RxSalvageNoClaims = new Regex(
-            @"^You\s+stand\s+in\s+no\s+salvage\s+claim\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxSalvageClaimRow = new Regex(
-            @"^#(\d+)\s+the\s+(.+?)\s+[—-]\s+recovered\s+at\s+(.+?),\s+in\s+the\s+(.+?)'s\s+bay;\s*(.+?);\s*([^;]+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxSalvageFiledStage = new Regex(
-            @"^filed\s+as\s+contract\s+#(\d+),\s*(.+?),\s*(\d+)\s+contest\(s\)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxSalvageForSaleHead = new Regex(
-            @"^Hulls\s+for\s+sale\s+by\s+the\s+recovery\s+houses:?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxSalvageNoneForSale = new Regex(
-            @"^No\s+recovery\s+house\s+has\s+a\s+hull\s+for\s+sale\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxSalvageForSaleRow = new Regex(
-            @"^#(\d+)\s+(.+?),\s+restored\s+by\s+(.+?)\s+at\s+(.+?):\s*(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxSalvageBuyPreview = new Regex(
-            @"^(.+?)\s+sells\s+the\s+(.+?),\s+berthed\s+in\s+its\s+workshop\s+at\s+(.+?),\s+for\s+(.+?)\.\s+Her\s+title\s+passes",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxSalvageBuyFiled = new Regex(
-            @"^The\s+Registry\s+writes\s+the\s+sale\s+of\s+the\s+(.+?):\s*(.+?)\s+is\s+held\s+against\s+it",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxSalvageInspected = new Regex(
-            @"^You\s+read\s+the\s+(.+?)'s\s+black\s+box:\s*(.+?)\.\s+What\s+you\s+read\s+is\s+your\s+evidence",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxSalvageNotice = new Regex(
-            @"^(?:You\s+(?:would\s+(?:file|contest|hand|authorize|ask|refuse)|file\s+(?:a\s+salvage|your\s+contest)|hand\s+your\s+evidence|authorize)|The\s+registry\s+(?:has\s+sent|records\s+your\s+refusal|awards|vacates)|Post\s+a\s+retrieval\s+of|Retrieval\s+job\s+\S+\s+posted)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
         private static string NormalizeSalvageHullRef(string raw)
         {
             string clean = (raw ?? string.Empty).Trim();
@@ -3391,13 +2423,6 @@ namespace TacSim.UI
                 if (!char.IsDigit(clean[i])) { allDigits = false; break; }
             }
             return allDigits ? $"#{clean}" : clean;
-        }
-
-        public static string FormatSalvageClaimCommand(string hullRef, bool confirm)
-        {
-            string r = NormalizeSalvageHullRef(hullRef);
-            if (string.IsNullOrEmpty(r)) return string.Empty;
-            return confirm ? $"+salvage/claim {r} go" : $"+salvage/claim {r}";
         }
 
         public static string FormatSalvageContestCommand(string hullRef, string ground, bool confirm)
@@ -3466,163 +2491,6 @@ namespace TacSim.UI
             string head = string.IsNullOrEmpty(p) ? r : $"{r}={p}";
             string feePart = feeCredits.HasValue && feeCredits.Value > 0 ? $" fee={feeCredits.Value}" : string.Empty;
             return confirm ? $"+salvage/retrieve {head}{feePart} go" : $"+salvage/retrieve {head}{feePart}";
-        }
-
-        public static string FormatSalvageBuyCommand(string hullRef, bool confirm)
-        {
-            string r = NormalizeSalvageHullRef(hullRef);
-            if (string.IsNullOrEmpty(r)) return string.Empty;
-            return confirm ? $"+salvage/buy {r} go" : $"+salvage/buy {r}";
-        }
-
-        public static ParsedSalvageDesk ParseSalvageDeskLines(IReadOnlyList<string> rawLines)
-        {
-            var desk = new ParsedSalvageDesk();
-            if (rawLines == null || rawLines.Count == 0) return desk;
-            var claimIdx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var hullIdx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
-                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int s = 0; s < sublines.Length; s++)
-                {
-                    string line = sublines[s].Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    if (RxSalvageNoClaims.IsMatch(line))
-                    {
-                        desk.HasData = true;
-                        desk.NoClaims = true;
-                        desk.Claims.Clear();
-                        claimIdx.Clear();
-                        continue;
-                    }
-
-                    if (RxSalvageForSaleHead.IsMatch(line))
-                    {
-                        desk.HasData = true;
-                        desk.NoForSale = false;
-                        desk.ForSaleHulls.Clear();
-                        hullIdx.Clear();
-                        continue;
-                    }
-
-                    if (RxSalvageNoneForSale.IsMatch(line))
-                    {
-                        desk.HasData = true;
-                        desk.NoForSale = true;
-                        desk.ForSaleHulls.Clear();
-                        hullIdx.Clear();
-                        continue;
-                    }
-
-                    var cm = RxSalvageClaimRow.Match(line);
-                    if (cm.Success)
-                    {
-                        desk.HasData = true;
-                        desk.NoClaims = false;
-                        string hid = cm.Groups[1].Value.Trim();
-                        string rawStage = cm.Groups[5].Value.Trim();
-                        var fm = RxSalvageFiledStage.Match(rawStage);
-                        int contests = 0;
-                        if (fm.Success) int.TryParse(fm.Groups[3].Value, out contests);
-                        var roles = new List<string>();
-                        string[] rParts = cm.Groups[6].Value.Split(',');
-                        bool isCust = false, ansTitle = false, isLand = false, holdsEv = false;
-                        for (int r = 0; r < rParts.Length; r++)
-                        {
-                            string tok = rParts[r].Trim();
-                            if (string.IsNullOrEmpty(tok)) continue;
-                            roles.Add(tok);
-                            string low = tok.ToLowerInvariant();
-                            if (low == "custodian") isCust = true;
-                            if (low.Contains("answers for the title")) ansTitle = true;
-                            if (low == "landholder") isLand = true;
-                            if (low.Contains("evidence")) holdsEv = true;
-                        }
-                        var row = new ParsedSalvageClaimRow
-                        {
-                            HullId = hid,
-                            HullRef = $"#{hid}",
-                            HullName = cm.Groups[2].Value.Trim(),
-                            Site = cm.Groups[3].Value.Trim(),
-                            Carrier = cm.Groups[4].Value.Trim(),
-                            IsFiled = fm.Success,
-                            ContractId = fm.Success ? fm.Groups[1].Value.Trim() : string.Empty,
-                            WindowText = fm.Success ? fm.Groups[2].Value.Trim() : rawStage,
-                            ContestCount = contests,
-                            RolesText = string.Join(", ", roles),
-                            IsCustodian = isCust,
-                            AnswersForTitle = ansTitle,
-                            IsLandholder = isLand,
-                            HoldsEvidence = holdsEv
-                        };
-                        if (claimIdx.TryGetValue(hid, out int cIdx)) desk.Claims[cIdx] = row;
-                        else { claimIdx[hid] = desk.Claims.Count; desk.Claims.Add(row); }
-                        continue;
-                    }
-
-                    var fsm = RxSalvageForSaleRow.Match(line);
-                    if (fsm.Success)
-                    {
-                        desk.HasData = true;
-                        desk.NoForSale = false;
-                        string hid = fsm.Groups[1].Value.Trim();
-                        var listing = new ParsedRestoredHullListing
-                        {
-                            HullId = hid,
-                            HullRef = $"#{hid}",
-                            HullName = fsm.Groups[2].Value.Trim(),
-                            House = fsm.Groups[3].Value.Trim(),
-                            Port = fsm.Groups[4].Value.Trim(),
-                            PriceText = fsm.Groups[5].Value.Trim(),
-                            PreviewCommand = $"+salvage/buy #{hid}",
-                            BuyCommand = $"+salvage/buy #{hid} go"
-                        };
-                        if (hullIdx.TryGetValue(hid, out int hIdx)) desk.ForSaleHulls[hIdx] = listing;
-                        else { hullIdx[hid] = desk.ForSaleHulls.Count; desk.ForSaleHulls.Add(listing); }
-                        continue;
-                    }
-
-                    var bpm = RxSalvageBuyPreview.Match(line);
-                    if (bpm.Success)
-                    {
-                        desk.HasData = true;
-                        desk.BuyPreviewSummary = $"{bpm.Groups[1].Value.Trim()} sells {bpm.Groups[2].Value.Trim()} ({bpm.Groups[3].Value.Trim()}) for {bpm.Groups[4].Value.Trim()}";
-                        desk.LatestNotice = line;
-                        continue;
-                    }
-
-                    if (RxSalvageBuyFiled.IsMatch(line))
-                    {
-                        desk.HasData = true;
-                        desk.BuyPreviewSummary = string.Empty;
-                        desk.LatestNotice = line;
-                        continue;
-                    }
-
-                    var im = RxSalvageInspected.Match(line);
-                    if (im.Success)
-                    {
-                        desk.HasData = true;
-                        desk.BlackBoxHullName = im.Groups[1].Value.Trim();
-                        desk.BlackBoxLines = im.Groups[2].Value.Trim();
-                        desk.LatestNotice = line;
-                        continue;
-                    }
-
-                    if (RxSalvageNotice.IsMatch(line))
-                    {
-                        desk.HasData = true;
-                        desk.LatestNotice = line;
-                    }
-                }
-            }
-
-            return desk;
         }
 
         // ── Wave OB: Surface Mining Depth, Stealth Sounding, Route Plan Builder, Mind-Sealed Launch, Field Recovery & Claim Contestation ──
@@ -7083,13 +5951,6 @@ namespace TacSim.UI
             return (maxKg, maxL, Math.Max(0L, maxKg - usedKg), Math.Max(0L, maxL - usedL));
         }
 
-        /// <summary>A good's own mass, volume and stowage from the goods table, or zeros when it is not there.</summary>
-        public static (double massKg, double volumeL, string stowage) GoodSpecIn(TacSimTradeAndShipState trade, string good)
-        {
-            var def = trade?.FindGoodByNameOrCode(good);
-            return def != null ? (def.MassKgPerUnit, def.VolumeLPerUnit, def.Stowage ?? string.Empty) : (0.0, 0.0, string.Empty);
-        }
-
         private static (int Qty, string Reason, int VolL) ClampCircuitLegQuantity(
             TacSimTradeAndShipState trade,
             string goodSlug,
@@ -7099,7 +5960,7 @@ namespace TacSim.UI
             long freeL,
             long? creditsMinor)
         {
-            var spec = ResolveHaulGoodSpec(goodSlug, null, good => GoodSpecIn(trade, good));
+            var spec = GoodSize(trade, goodSlug);
             if (spec.massKg <= 0.0 || spec.volumeL <= 0.0) return (0, "volume", 0);
             int byMass = (int)Math.Min(int.MaxValue, Math.Max(0L, freeKg) / spec.massKg);
             int byVol = (int)Math.Min(int.MaxValue, Math.Max(0L, freeL) / spec.volumeL);
@@ -8492,25 +7353,15 @@ namespace TacSim.UI
             return plan;
         }
 
-        /// <summary>What a haul takes of the hold, or null when the size of its good is not known (53a B-258).</summary>
-        private static (long MassKg, long VolumeL)? HaulHoldLoad(TacSimTradeAndShipState trade, string subject)
+        /// <summary>What the hold keeps for a job. Fuel goes to the tank and provisions to the stores.</summary>
+        private static (long MassKg, long VolumeL) HoldLoad(TacSimJobFacts job)
         {
-            var carried = RxHaulCarrySubject.Match(subject ?? string.Empty);
-            var spec = ResolveHaulGoodSpec(carried.Groups[2].Value, null, good => GoodSpecIn(trade, good));
-            if (!int.TryParse(carried.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int units)
-                || spec.massKg <= 0.0 || spec.volumeL <= 0.0) return null;
-            // Fuel goes to the tank and provisions to the stores.
-            if (spec.stowage == "stow.propellant" || spec.stowage == "stow.provisions") return (0L, 0L);
-            return ((long)(units * spec.massKg), (long)(units * spec.volumeL));
+            string stowage = job.Good != null ? Ref.Text("goods", job.Good, "stowage") : string.Empty;
+            return stowage == "stow.propellant" || stowage == "stow.provisions" ? (0L, 0L) : (job.MassKg, job.VolumeL);
         }
 
-        private static bool JobMatchesDestinationHub(string subject, string destHub)
-        {
-            return !string.IsNullOrEmpty(destHub) && TacSimTradeAndShipState.LastVenueIn(subject, out _) == destHub;
-        }
-
-        public static JobAndTradeStackPlan BuildJobAndTradeStackPlan(
-            IReadOnlyList<ParsedJobBoardCard> jobs,
+        internal static JobAndTradeStackPlan BuildJobAndTradeStackPlan(
+            IReadOnlyList<TacSimJobFacts> jobs,
             TacSimTradeAndShipState trade,
             string destPortId = null)
         {
@@ -8522,57 +7373,28 @@ namespace TacSim.UI
                 : (originHub == "ceres" ? "stickney" : "ceres");
             string destName = PortNameOr(destHub);
 
-            var matching = new List<StackedDestinationJob>();
-            if (jobs != null)
-            {
-                for (int i = 0; i < jobs.Count; i++)
-                {
-                    var j = jobs[i];
-                    if (j == null || !JobMatchesDestinationHub(j.Subject, destHub)) continue;
-                    long payMinor = CreditsTextMinor(j.PayText);
-                    long bondMinor = !string.IsNullOrEmpty(j.BondText) ? CreditsTextMinor(j.BondText) : 0L;
-                    var load = string.Equals(j.Kind, "haul", StringComparison.OrdinalIgnoreCase) ? HaulHoldLoad(trade, j.Subject) : (0L, 0L);
-                    if (!load.HasValue) continue;
-                    string cmd = !string.IsNullOrEmpty(j.PrimaryCommand) ? j.PrimaryCommand : j.TakeCommand;
-                    matching.Add(new StackedDestinationJob
-                    {
-                        Key = !string.IsNullOrEmpty(cmd) ? cmd : $"{j.Kind}_{i}",
-                        Kind = j.Kind,
-                        Subject = j.Subject,
-                        PayText = j.PayText,
-                        PayMinor = payMinor,
-                        BondMinor = bondMinor,
-                        ReservedMassKg = load.Value.MassKg,
-                        ReservedVolumeL = load.Value.VolumeL,
-                        PrimaryLabel = j.PrimaryLabel,
-                        PrimaryCommand = cmd
-                    });
-                }
-            }
-            matching.Sort((a, b) => b.PayMinor.CompareTo(a.PayMinor));
+            var matching = jobs.Where(job => job.EndsAt == destHub).OrderByDescending(job => job.PayMinor);
 
             var plan = new JobAndTradeStackPlan
             {
                 DestPortId = destHub,
-                DestPortName = destName,
-                RefreshJobsCommand = "+market/jobs"
+                DestPortName = destName
             };
 
             var (_, _, remMassKg, remVolumeL) = HoldRoom(trade);
             long reservedVolumeL = 0L;
             long remCred = KnownCreditsMinor(trade) ?? long.MaxValue;
-            for (int i = 0; i < matching.Count; i++)
+            foreach (var job in matching)
             {
-                var job = matching[i];
-                if (job.ReservedMassKg > remMassKg || job.ReservedVolumeL > remVolumeL) continue;
-                if (job.BondMinor > remCred) continue;
+                var load = HoldLoad(job);
+                if (load.MassKg > remMassKg || load.VolumeL > remVolumeL || job.BondMinor > remCred) continue;
                 plan.StackedJobs.Add(job);
-                remMassKg -= job.ReservedMassKg;
-                remVolumeL -= job.ReservedVolumeL;
+                remMassKg -= load.MassKg;
+                remVolumeL -= load.VolumeL;
                 remCred -= job.BondMinor;
                 plan.GuaranteedJobPayMinor += job.PayMinor;
-                plan.ReservedJobMassKg += job.ReservedMassKg;
-                reservedVolumeL += job.ReservedVolumeL;
+                plan.ReservedJobMassKg += load.MassKg;
+                reservedVolumeL += load.VolumeL;
                 plan.ReservedJobBondMinor += job.BondMinor;
             }
 
@@ -8584,137 +7406,6 @@ namespace TacSim.UI
         }
 
         // ── Wave OZ: Salvage & Restored Hull Deal Advisor ──
-
-        private static readonly (string[] Keywords, string RecipeId)[] HullNameToYardRecipe =
-        {
-            (new[] { "dray-p", "dray_p", "prospector dray" }, "dray_p"),
-            (new[] { "dray" }, "dray"),
-            (new[] { "prospector" }, "tv_prospector"),
-            (new[] { "escort" }, "tv_escort"),
-            (new[] { "tender" }, "tv_tender"),
-            (new[] { "wrecker" }, "tv_wrecker"),
-            (new[] { "scout" }, "scout_mk1"),
-            (new[] { "laser" }, "line_tank_laser"),
-            (new[] { "thermal" }, "line_tank_thermal"),
-            (new[] { "eccm" }, "line_tank_eccm"),
-            (new[] { "ecm" }, "line_tank_ecm"),
-            (new[] { "line tank", "line_tank" }, "line_tank"),
-            (new[] { "heavy" }, "heavy_mk1"),
-            (new[] { "biped mk2", "biped_mk2", "mk2 biped" }, "biped_mk2"),
-            (new[] { "biped" }, "biped_mk1"),
-            (new[] { "crawler" }, "tycho_crawler"),
-            (new[] { "lifter" }, "tycho_lifter")
-        };
-
-        private static IndustryCatalogEntry MatchYardRecipeForHullName(string hullName)
-        {
-            string s = (hullName ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(s)) return null;
-            for (int i = 0; i < HullNameToYardRecipe.Length; i++)
-            {
-                var entry = HullNameToYardRecipe[i];
-                for (int k = 0; k < entry.Keywords.Length; k++)
-                {
-                    if (s.Contains(entry.Keywords[k]))
-                    {
-                        for (int y = 0; y < YardCatalog.Length; y++)
-                        {
-                            if (string.Equals(YardCatalog[y].Id, entry.RecipeId, StringComparison.OrdinalIgnoreCase))
-                                return YardCatalog[y];
-                        }
-                    }
-                }
-            }
-            return null;
-        }
-
-        public static SalvagePortfolioAdvisorPlan BuildSalvagePortfolioAdvisor(
-            ParsedSalvageDesk salvageDesk,
-            TacSimTradeAndShipState trade)
-        {
-            var plan = new SalvagePortfolioAdvisorPlan();
-            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
-
-            if (salvageDesk != null && salvageDesk.Claims != null)
-            {
-                for (int i = 0; i < salvageDesk.Claims.Count; i++)
-                {
-                    var cl = salvageDesk.Claims[i];
-                    if (cl == null) continue;
-                    if (!cl.IsFiled) plan.UnfiledClaimCount++;
-                    else if (cl.ContestCount > 0) plan.ContestedClaimCount++;
-                    else plan.UncontestedFiledCount++;
-
-                    string urgency = !cl.IsFiled
-                        ? "Unfiled Wreck"
-                        : (cl.ContestCount > 0 ? $"Contested ({cl.ContestCount})" : "Uncontested Filed");
-
-                    plan.Claims.Add(new SalvageClaimActionRow
-                    {
-                        HullId = cl.HullId,
-                        HullRef = cl.HullRef,
-                        HullName = cl.HullName,
-                        Site = cl.Site,
-                        IsFiled = cl.IsFiled,
-                        ContestCount = cl.ContestCount,
-                        UrgencyLabel = urgency,
-                        InspectCommand = $"+salvage/inspect {cl.HullRef}",
-                        ClaimCommand = !cl.IsFiled ? $"+salvage/claim {cl.HullRef}" : string.Empty,
-                        BlackBoxCommand = $"+hull/box {cl.HullRef}"
-                    });
-                }
-            }
-
-            plan.Claims.Sort((a, b) =>
-            {
-                if (a.IsFiled != b.IsFiled) return a.IsFiled ? 1 : -1;
-                return b.ContestCount.CompareTo(a.ContestCount);
-            });
-
-            if (salvageDesk != null && salvageDesk.ForSaleHulls != null)
-            {
-                for (int i = 0; i < salvageDesk.ForSaleHulls.Count; i++)
-                {
-                    var h = salvageDesk.ForSaleHulls[i];
-                    if (h == null) continue;
-                    long priceMinor = CreditsTextMinor(h.PriceText);
-                    bool affordable = priceMinor > 0L && creditsMinor >= priceMinor;
-                    if (affordable) plan.AffordableDealCount++;
-
-                    var matchedYard = MatchYardRecipeForHullName(h.HullName);
-                    long? estNewBuild = null;
-                    if (matchedYard != null)
-                    {
-                        var inputs = ParseRecipeInputsSummary(matchedYard.InputsSummary);
-                        estNewBuild = 0L;
-                        foreach (var ing in inputs) estNewBuild += CostOfAnyNeed(trade, ing.GoodId, ing.QtyPerBatch);
-                    }
-
-                    plan.ForSaleDeals.Add(new RestoredHullDealRow
-                    {
-                        HullId = h.HullId,
-                        HullRef = h.HullRef,
-                        HullName = h.HullName,
-                        House = h.House,
-                        Port = h.Port,
-                        PriceText = h.PriceText,
-                        PriceMinor = priceMinor,
-                        MatchedYardRecipeId = matchedYard != null ? matchedYard.Id : string.Empty,
-                        MatchedYardWorkUnits = matchedYard != null ? matchedYard.WorkUnits : 0,
-                        EstNewBuildMaterialMinor = estNewBuild,
-                        AffordableNow = affordable,
-                        PreviewCommand = h.PreviewCommand,
-                        BuyCommand = h.BuyCommand
-                    });
-                }
-            }
-
-            plan.ForSaleDeals.Sort((a, b) => a.PriceMinor.CompareTo(b.PriceMinor));
-
-            plan.ClaimCount = plan.Claims.Count;
-            plan.ForSaleCount = plan.ForSaleDeals.Count;
-            return plan;
-        }
 
         // ── Wave PA: Multi-Port 3-Leg Triangle Trade Loop Finder & 24-Week Price History Mean-Reversion Advisor ──
 
@@ -9186,57 +7877,17 @@ namespace TacSim.UI
 
         // ── Wave PB: Crew Payroll & Passage Burn Economics + Governed Core Shop Upgrade & End-User Planner ──
 
-        private static long ParseDailyCrewWageMinor(string wageSummary)
+        /// <summary>What the crew and the passengers cost and bring. Null while what they cost was not read.</summary>
+        internal static CrewPayrollBurnPlan BuildCrewPayrollBurnAdvisor(TacSimRosterFacts roster, TacSimTradeAndShipState trade)
         {
-            string s = (wageSummary ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(s) || Regex.IsMatch(s, @"no\s+wage", RegexOptions.IgnoreCase))
-                return 0L;
-            long raw = CreditsTextMinor(s);
-            if (raw <= 0L) return 0L;
-            if (Regex.IsMatch(s, @"(?:/\s*w(?:ee)?k|per\s+(?:ic\s+)?week)", RegexOptions.IgnoreCase))
-                return (long)Math.Round(raw / 7.0, MidpointRounding.AwayFromZero);
-            if (Regex.IsMatch(s, @"(?:/\s*h(?:ou)?r|per\s+(?:ic\s+)?hour)", RegexOptions.IgnoreCase))
-                return raw * 24L;
-            return raw;
-        }
-
-        public static CrewPayrollBurnPlan BuildCrewPayrollBurnAdvisor(
-            IReadOnlyList<ParsedActiveCrewCard> crew,
-            IReadOnlyList<ParsedPassageCard> passengers,
-            TacSimTradeAndShipState trade)
-        {
+            if (roster == null) return null;
             var plan = new CrewPayrollBurnPlan();
             long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
-
-            long dailyCrewWage = 0L;
-            int crewCount = crew != null ? crew.Count : 0;
-            if (crew != null)
-            {
-                for (int i = 0; i < crew.Count; i++)
-                {
-                    if (crew[i] != null) dailyCrewWage += ParseDailyCrewWageMinor(crew[i].WageSummary);
-                }
-            }
-
-            int activePax = 0;
-            int readyPax = 0;
-            long pendingFares = 0L;
-            string boardCmd = string.Empty;
-            if (passengers != null)
-            {
-                for (int i = 0; i < passengers.Count; i++)
-                {
-                    var p = passengers[i];
-                    if (p == null || p.Phase == "delivered" || p.Phase == "canceled") continue;
-                    activePax++;
-                    pendingFares += CreditsTextMinor(p.FareText);
-                    if (p.CanBoard && !string.IsNullOrEmpty(p.BoardCommand))
-                    {
-                        readyPax++;
-                        if (string.IsNullOrEmpty(boardCmd)) boardCmd = p.BoardCommand;
-                    }
-                }
-            }
+            long dailyCrewWage = roster.DailyWageMinor;
+            int crewCount = roster.CrewCount;
+            int activePax = roster.Passengers.Count;
+            var waiting = roster.Passengers.FindAll(passenger => passenger.Invite != null);
+            long pendingFares = roster.Passengers.Sum(passenger => passenger.FareMinor ?? 0L);
 
             int totalSouls = 1 + crewCount + activePax;
             long dailyProvCost = CostOfNeed(trade, "provisions", totalSouls);
@@ -9286,7 +7937,7 @@ namespace TacSim.UI
 
             plan.CrewCount = crewCount;
             plan.ActivePassengerCount = activePax;
-            plan.ReadyToBoardPassengerCount = readyPax;
+            plan.ReadyToBoardPassengerCount = waiting.Count;
             plan.TotalSoulsAboard = totalSouls;
             plan.DailyCrewWageMinor = dailyCrewWage;
             plan.DailyProvisionsCostMinor = dailyProvCost;
@@ -9298,7 +7949,7 @@ namespace TacSim.UI
             plan.Status = status;
             plan.StatusLabel = statusLabel;
             plan.AdvisoryNote = note;
-            plan.BoardNextPassengerCommand = boardCmd;
+            plan.InviteNextPassenger = waiting.Count > 0 ? waiting[0].Invite : null;
             plan.TopUpProvisionsCommand = topUpCmd;
             plan.MissingProvisionsDays = missingProvDays;
             return plan;
@@ -9586,59 +8237,6 @@ namespace TacSim.UI
         }
 
         // ── Wave PE: Mind License & AI Fleet Operating Economics + Active Contract & Escort Risk Advisor ──
-
-        public static ActiveContractPortfolioPlan BuildActiveContractPortfolioAdvisor(
-            IReadOnlyList<ParsedActiveContractCard> contracts)
-        {
-            int haulCount = 0;
-            int escortCount = 0;
-            int surveyCount = 0;
-            int retrievalCount = 0;
-            int urgentCount = 0;
-            ParsedActiveContractCard top = null;
-
-            if (contracts != null)
-            {
-                for (int i = 0; i < contracts.Count; i++)
-                {
-                    var c = contracts[i];
-                    if (c == null) continue;
-                    if (string.Equals(c.Kind, "Haul", StringComparison.OrdinalIgnoreCase)) haulCount++;
-                    else if (string.Equals(c.Kind, "Escort", StringComparison.OrdinalIgnoreCase)) escortCount++;
-                    else if (string.Equals(c.Kind, "Survey", StringComparison.OrdinalIgnoreCase)) surveyCount++;
-                    else if (string.Equals(c.Kind, "Retrieval", StringComparison.OrdinalIgnoreCase)) retrievalCount++;
-                    if (c.IsUrgentOrActive) urgentCount++;
-                    if (top == null && !string.IsNullOrEmpty(c.PrimaryCommand)) top = c;
-                    else if (c.IsUrgentOrActive && !string.IsNullOrEmpty(c.PrimaryCommand) && top != null && !top.IsUrgentOrActive) top = c;
-                }
-            }
-
-            int total = contracts != null ? contracts.Count : 0;
-            string status = "clear";
-            string statusLabel = "No Active Contracts";
-            string note = "No open haul, escort, survey, or retrieval obligations loaded.";
-            if (total > 0)
-            {
-                status = "active_commitments";
-                statusLabel = $"{total} Active Contract(s)";
-                note = $"Tracking {haulCount} haul · {escortCount} escort · {surveyCount} survey · {retrievalCount} retrieval commitment(s).";
-            }
-
-            return new ActiveContractPortfolioPlan
-            {
-                TotalActiveCount = total,
-                HaulCount = haulCount,
-                EscortCount = escortCount,
-                SurveyCount = surveyCount,
-                RetrievalCount = retrievalCount,
-                UrgentCount = urgentCount,
-                Status = status,
-                StatusLabel = statusLabel,
-                AdvisoryNote = note,
-                PriorityContractLabel = top != null ? top.PrimaryLabel : string.Empty,
-                PriorityContractCommand = top != null ? top.PrimaryCommand : string.Empty
-            };
-        }
 
         // ── Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner ──
 
@@ -17799,20 +16397,6 @@ namespace TacSim.UI
         public List<CargoMixAllocationRow> Allocations { get; } = new List<CargoMixAllocationRow>();
     }
 
-    public sealed class StackedDestinationJob
-    {
-        public string Key = string.Empty;
-        public string Kind = string.Empty;
-        public string Subject = string.Empty;
-        public string PayText = string.Empty;
-        public long PayMinor;
-        public long BondMinor;
-        public long ReservedMassKg;
-        public long ReservedVolumeL;
-        public string PrimaryLabel = "Accept";
-        public string PrimaryCommand = string.Empty;
-    }
-
     public sealed class JobAndTradeStackPlan
     {
         public string DestPortId = string.Empty;
@@ -17823,54 +16407,8 @@ namespace TacSim.UI
         public long ReservedJobBondMinor;
         public long SpeculativeCargoProfitMinor;
         public long CombinedVoyageGrossMinor;
-        public string RefreshJobsCommand = "+market/jobs";
         public OptimalCargoMixPlan RemainingCargoMix = new OptimalCargoMixPlan();
-        public List<StackedDestinationJob> StackedJobs { get; } = new List<StackedDestinationJob>();
-    }
-
-    public sealed class RestoredHullDealRow
-    {
-        public string HullId = string.Empty;
-        public string HullRef = string.Empty;
-        public string HullName = string.Empty;
-        public string House = string.Empty;
-        public string Port = string.Empty;
-        public string PriceText = string.Empty;
-        public long PriceMinor;
-        public string MatchedYardRecipeId = string.Empty;
-        public int MatchedYardWorkUnits;
-        public long? EstNewBuildMaterialMinor;
-        public bool AffordableNow;
-        public string PreviewCommand = string.Empty;
-        public string BuyCommand = string.Empty;
-    }
-
-    public sealed class SalvageClaimActionRow
-    {
-        public string HullId = string.Empty;
-        public string HullRef = string.Empty;
-        public string HullName = string.Empty;
-        public string Site = string.Empty;
-        public bool IsFiled;
-        public int ContestCount;
-        public string UrgencyLabel = string.Empty;
-        public string InspectCommand = string.Empty;
-        public string ClaimCommand = string.Empty;
-        public string BlackBoxCommand = string.Empty;
-    }
-
-    public sealed class SalvagePortfolioAdvisorPlan
-    {
-        public int ClaimCount;
-        public int ContestedClaimCount;
-        public int UnfiledClaimCount;
-        public int UncontestedFiledCount;
-        public int ForSaleCount;
-        public int AffordableDealCount;
-        public string RefreshClaimsCommand = "+salvage";
-        public string RefreshForSaleCommand = "+salvage/forsale";
-        public List<SalvageClaimActionRow> Claims { get; } = new List<SalvageClaimActionRow>();
-        public List<RestoredHullDealRow> ForSaleDeals { get; } = new List<RestoredHullDealRow>();
+        internal List<TacSimJobFacts> StackedJobs { get; } = new List<TacSimJobFacts>();
     }
 
     public sealed class TriangleTradeLoopRow
@@ -17950,9 +16488,7 @@ namespace TacSim.UI
         public string Status = "solo";
         public string StatusLabel = "Solo Ops";
         public string AdvisoryNote = string.Empty;
-        public string RefreshCrewCommand = "+sortie/contract";
-        public string RefreshPassagesCommand = "+passage";
-        public string BoardNextPassengerCommand = string.Empty;
+        internal TacSimBayAct InviteNextPassenger;
         public string TopUpProvisionsCommand = string.Empty;
         public int MissingProvisionsDays;
     }
@@ -18038,24 +16574,6 @@ namespace TacSim.UI
         public string QuotePartsCommand = string.Empty;
         public string CraftAlloysCommand = "+works/quote structural_alloys 1";
         public string CraftPartsCommand = "+works/quote fittings 1";
-    }
-
-    public sealed class ActiveContractPortfolioPlan
-    {
-        public int TotalActiveCount;
-        public int HaulCount;
-        public int EscortCount;
-        public int SurveyCount;
-        public int RetrievalCount;
-        public int UrgentCount;
-        public string Status = "clear";
-        public string StatusLabel = "No Active Contracts";
-        public string AdvisoryNote = string.Empty;
-        public string PriorityContractLabel = string.Empty;
-        public string PriorityContractCommand = string.Empty;
-        public string RefreshHaulsCommand = "+haul";
-        public string RefreshEscortsCommand = "+escort";
-        public string FindEscortsCommand = "+market/jobs escort";
     }
 
     public sealed class TreasuryLiquidityAdvisorPlan
@@ -18302,49 +16820,6 @@ namespace TacSim.UI
         /// <summary>How many rows of a list the server left out, by the list.</summary>
         public Dictionary<string, string> NotShown { get; } = new Dictionary<string, string>();
         public List<string> StatusNotices { get; } = new List<string>();
-    }
-
-    public sealed class ParsedSalvageClaimRow
-    {
-        public string HullId = string.Empty;
-        public string HullRef = string.Empty;
-        public string HullName = string.Empty;
-        public string Site = string.Empty;
-        public string Carrier = string.Empty;
-        public bool IsFiled;
-        public string ContractId = string.Empty;
-        public string WindowText = string.Empty;
-        public int ContestCount;
-        public string RolesText = string.Empty;
-        public bool IsCustodian;
-        public bool AnswersForTitle;
-        public bool IsLandholder;
-        public bool HoldsEvidence;
-    }
-
-    public sealed class ParsedRestoredHullListing
-    {
-        public string HullId = string.Empty;
-        public string HullRef = string.Empty;
-        public string HullName = string.Empty;
-        public string House = string.Empty;
-        public string Port = string.Empty;
-        public string PriceText = string.Empty;
-        public string PreviewCommand = string.Empty;
-        public string BuyCommand = string.Empty;
-    }
-
-    public sealed class ParsedSalvageDesk
-    {
-        public bool HasData;
-        public bool NoClaims;
-        public bool NoForSale;
-        public string BlackBoxHullName = string.Empty;
-        public string BlackBoxLines = string.Empty;
-        public string BuyPreviewSummary = string.Empty;
-        public string LatestNotice = string.Empty;
-        public List<ParsedSalvageClaimRow> Claims { get; } = new List<ParsedSalvageClaimRow>();
-        public List<ParsedRestoredHullListing> ForSaleHulls { get; } = new List<ParsedRestoredHullListing>();
     }
 
     // Wave PH: System-Wide Commodity Spread Matrix & Industrial Supply-Chain Bottleneck Analyzer DTOs

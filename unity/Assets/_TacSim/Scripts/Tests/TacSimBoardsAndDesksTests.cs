@@ -140,7 +140,7 @@ namespace TacSim.Tests
             ""port_name"": ""{ShippedLane.Ports[venue].Name}"", ""best_{side}_minor"": {price}, ""best_{side}_qty"": {qty}, ""is_current_port"": false }}";
 
         [Test]
-        public void APersonForHireGetsACardWithAPageButton()
+        public void APageOnAJobBoard_IsNoOfferThatTheServerForgotToMark()
         {
             string[] Listing(string name) => new[]
             {
@@ -149,24 +149,9 @@ namespace TacSim.Tests
                     .Replace("{take}", One(Wages, @"BOARD_TAKE: &str = ""([^""]+)""").Replace("{name}", name))
             };
             var lines = Listing("Mara Vale").Concat(Listing("Mara Quint")).ToList();
-            var cards = TacSimEconomyParsers.ParseJobBoardLines(lines);
-            CollectionAssert.AreEqual(new[] { "PAGE page Mara Vale=", "PAGE page Mara Quint=" }, cards.Select(c => $"{c.PrimaryLabel} {c.PrimaryCommand}"), "B-060");
-            Assert.AreEqual(Hire, cards[0].Subject);
-
             // The server marks no page as its offer. A command that it did not mark still draws no card.
             Assert.IsFalse(TacSimEconomyParsers.IsUnofferedJobLine(lines[1], null), "B-060");
             Assert.IsTrue(TacSimEconomyParsers.IsUnofferedJobLine("  due today; posted by Mara. Take it: +haul/accept 1", null));
-
-            // The button writes the page's first words and sends nothing.
-            var sent = new List<string>();
-            var hud = Hud(sent, At("ceres"));
-            hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-            hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, lines);
-            sent.Clear();
-            Find(hud.EconomyPanels.JobsTabBody, "PAGE").onClick.Invoke();
-            Assert.AreEqual("page Mara Vale=", hud.CurrentChatInputTextForTests);
-            Assert.IsEmpty(sent);
-            Assert.IsFalse(hud.IsTradePanelOpen, "the terminal stands over the input line");
         }
 
         [Test]
@@ -177,18 +162,9 @@ namespace TacSim.Tests
             {
                 foreach (string words in new[] { port.Key, port.Value.Name, port.Value.Entry, port.Value.Name.ToUpperInvariant() })
                     Assert.AreEqual(port.Key, TacSimTradeAndShipState.VenueNamed(words, out _), words);
-                var ranked = TacSimEconomyParsers.EvaluateAndRankJobCards(
-                    TacSimEconomyParsers.ParseJobBoardLines(new[]
-                    {
-                        $"Haul: carry 10 metal concentrate to {port.Value.Name} (duty 5%). Pays 100.00cr, bond 10.00cr.",
-                        "  due today; posted by Station. Take it: +haul/accept 7"
-                    }), string.Empty, string.Empty, 0, false, out _);
-                Assert.AreEqual((port.Key, port.Value.Name), (ranked[0].Economics.DestinationPortId, ranked[0].Economics.DestinationPortLabel), "B-082");
             }
             foreach (string part in new[] { "freeport", "The Commons", "Vesta", "" })
                 Assert.IsEmpty(TacSimTradeAndShipState.VenueNamed(part, out _), part);
-            // Two names hold "Freeport", and the job goes to the last one that it names.
-            Assert.AreEqual("commons", TacSimTradeAndShipState.LastVenueIn("carry ore from Ceres Freeport to Freeport Commons", out _));
         }
 
         private static List<string> PlanCommands(TacSimTradeAndShipState trade)

@@ -46,15 +46,8 @@ namespace TacSim.UI
 
             switch (verb)
             {
-                case "+market/jobs":
                 case "+ship/orders":
                 case "+ship/hold":
-                case "+salvage":
-                case "+salvage/forsale":
-                case "+salvage/inspect":
-                case "+salvage/jobs":
-                case "+sortie/crew":
-                case "+sortie/contract":
                 case "+coop/statement":
                 case "+operation":
                 case "+stations":
@@ -93,10 +86,6 @@ namespace TacSim.UI
                 case "@op/brief":
                 case "@op/full":
                     return true;
-                case "+haul":
-                case "+escort":
-                case "+survey":
-                case "+passage":
                 case "+home":
                 case "+guest":
                 case "+travel":
