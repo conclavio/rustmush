@@ -46,7 +46,7 @@ pub struct RecordedServer {
     pub silent: bool,
     /// Refuse every request with this line.
     pub refusal: Option<&'static str>,
-    /// Put the sections' numbers into the header of an answer.
+    /// Put the sections' numbers into the header of an answer. The sample's own never go out.
     pub numbers_in_header: bool,
     pub started_utc: i64,
     /// How often each section has changed, as `panel.changed` counts it.
@@ -172,7 +172,10 @@ impl RecordedServer {
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect();
         data.insert("params".to_owned(), request.params.clone());
+        data.remove("revisions");
+        data.remove("started_utc");
         if self.numbers_in_header {
+            data.insert("started_utc".to_owned(), json!(self.started_utc));
             data.insert("revisions".to_owned(), json!(self.revisions));
         }
         panel(feed, Value::Object(data))
