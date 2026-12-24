@@ -360,41 +360,6 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+market/sell 14=1", "+market/sell 14=1" }, sent.Where(c => c.StartsWith("+market/sell")));
         }
 
-        private static IndustryQueueTrackerPlan Track(TacSimTradeAndShipState trade, string good = "metals", int qty = 5) =>
-            TacSimEconomyParsers.BuildIndustryQueueTracker(new[]
-            {
-                new ParsedIndustryOrderCard
-                {
-                    OrderId = "12",
-                    Phase = IndustryOrderPhase.NeedsBill,
-                    BuyCommand = "+works/buy 12",
-                    Shortfalls = new List<IndustryOrderShortfall> { new IndustryOrderShortfall { GoodSlug = good, RequiredQty = qty } }
-                }
-            }, trade);
-
-        [Test]
-        public void ADeliveryTakesFromTheDockedHoldElseFromTheLocker()
-        {
-            Assert.AreEqual("@inv/move 77/metals:5=41", Track(Trade(locker: Lot("metals", 5, 5))).PriorityActionCommand);
-            var both = Track(Trade(hold: Lot("metals", 2, 2), locker: Lot("metals", 5, 5))).Orders[0];
-            Assert.AreEqual(("+works/deliver 12=metals 2", "@inv/move 77/metals:3=41"), (both.DeliverCommand, both.LoadFromLockerCommand));
-
-            foreach (string away in new[] { UnderWay, AtStickney })
-            {
-                var plan = Track(Trade(hold: Lot("metals", 3, 3), locker: Lot("metals", 5, 5), docked: away));
-                Assert.AreEqual("+works/deliver 12=metals 5", plan.PriorityActionCommand);
-                Assert.AreEqual(string.Empty, plan.Orders[0].LoadFromLockerCommand);
-            }
-
-            var some = Trade(hold: Lot("metals", 7, 3) + "," + Lot(Plant, 2, 0));
-            Assert.AreEqual("+works/deliver 12=metals 3", Track(some).Orders[0].DeliverCommand);
-            Assert.AreEqual($"+works/deliver 12={Plant} 2", Track(some, Plant, 2).Orders[0].DeliverCommand);
-
-            var full = Trade(locker: Lot("metals", 5, 5), cargoKg: 100000);
-            Assert.IsTrue(string.IsNullOrEmpty(Track(full).PriorityActionCommand), "the goods are in the locker, so buying is no advice");
-            Assert.AreEqual("+works/buy 12", Track(full, "volatiles").PriorityActionCommand);
-        }
-
         [Test]
         public void AHaulShipsTheLockersLooseGoods()
         {

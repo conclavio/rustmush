@@ -14,6 +14,8 @@ namespace TacSim.Tests
     public sealed partial class TacSimPortFeedTests
     {
         private const string BayAsk = @"port.industry {""sections"":[""bay""]}";
+        /// <summary>The list with the fronts beside it, which the works desk of the same tab shows.</summary>
+        private const string BayAndFrontsAsk = @"port.industry {""sections"":[""bay"",""facilities""]}";
         private const string UnjamOrder = "+bay/order #77=unjam:turret.cannon";
 
         private void Bay(params JsonNode[] rows) => _server.Frames["port.industry"]["bay"] = BookFeed.List(rows);
@@ -41,7 +43,7 @@ namespace TacSim.Tests
             _server.Asked.Clear();
             _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry);
             Follow();
-            Assert.AreEqual(1, _server.Asked.Count(asked => asked == BayAsk));
+            Assert.AreEqual(1, _server.Asked.Count(asked => asked.Contains(@"""bay""")));
             CollectionAssert.IsEmpty(_sent.Where(command => command.StartsWith("+bay")));
             StringAssert.Contains("[SHIP BAY & ORDNANCE] Phoenix (#77)", Desk.BayDeskTextForTests);
         }
@@ -175,18 +177,6 @@ namespace TacSim.Tests
             Assert.AreEqual("Bale Unknown", Desk.LatestFieldRepairBale.StatusLabel);
         }
 
-        [Test]
-        public void InspectOnTheCardOfANewHull_ShowsHerBay()
-        {
-            OpenBay(TacSimBayRows.Row(), TacSimBayRows.Row(@"""hull_id"":""#12"",""hull_name"":""Dunnage"",""mark"":""PROS-09"""));
-            Desk.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "Order 11: the yard commissions her as PROS-09; she is handed over when the work is done." });
-            _server.Asked.Clear();
-            _coord.Hud.GetComponentsInChildren<Button>(true).First(button => Label(button) == "INSPECT").onClick.Invoke();
-            Follow();
-            CollectionAssert.Contains(_server.Asked, @"port.industry {""hull_id"":""#12"",""sections"":[""bay""]}");
-            CollectionAssert.IsEmpty(_sent);
-        }
-
         /// <summary>What the bay can do depends on what is in the hold, and no hint tells the bay of that.</summary>
         [Test]
         public void TheBay_IsAskedForAgainWithTheBoard()
@@ -195,7 +185,7 @@ namespace TacSim.Tests
             _server.Asked.Clear();
             _coord.Hud.GetComponentsInChildren<Button>(true).First(button => Label(button) == "REFRESH BOARD").onClick.Invoke();
             Follow();
-            CollectionAssert.Contains(_server.Asked, BayAsk);
+            CollectionAssert.Contains(_server.Asked, BayAndFrontsAsk);
         }
 
         [Test]

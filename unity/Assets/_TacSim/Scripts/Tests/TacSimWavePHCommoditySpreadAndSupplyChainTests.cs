@@ -108,19 +108,10 @@ namespace TacSim.Tests
         public void BuildSupplyChainBottleneckAdvisor_FusesHoldLockerExchangeAndBayRepairSpares()
         {
             var trade = BuildWavePHTradeFixture();
-            var quote = new TacSimEconomyParsers.ParsedIndustryQuote
+            var quote = new TacSimOrderFacts
             {
                 Recipe = "alloy_bundle",
-                Quantity = 1,
-                IsYard = false,
-                BillItems = new List<TacSimEconomyParsers.ParsedIndustryQuoteBillItem>
-                {
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "metals", RequiredQty = 10 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "volatiles", RequiredQty = 5 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "structural_alloys", RequiredQty = 3 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "carbon_feedstock", RequiredQty = 3 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "strategic_ore", RequiredQty = 8 }
-                }
+                Shortfalls = { ("metals", 10), ("volatiles", 5), ("structural_alloys", 3), ("carbon_feedstock", 3), ("strategic_ore", 8) }
             };
             var bay = TacSimBayDesk.FactsOf(BayWork);
             var supply = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(trade, null, quote, bay);

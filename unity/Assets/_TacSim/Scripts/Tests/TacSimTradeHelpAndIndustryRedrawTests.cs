@@ -17,11 +17,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimTradeHelpAndIndustryRedrawTests
     {
-        private static readonly string[] CoreReport =
-        {
-            "The Stickney Fitting Shop stands at Berth Gallery.",
-            "In your hands: Governed Core #412, a governed Class II core."
-        };
+        private static readonly string[] JourneyReport = { "Carrier journey #4 for Phoenix on route `ceres_stickney` — Cruising, leg 0/2." };
 
         private static void GiveBay(TacSimEconomyPanels panels) => BookFeed.Give(panels, TradeTerminalTab.Industry,
             ("bay", BookFeed.List(TacSimBayRows.Row(@"""hull_id"":""#99""", TacSimBayRows.Job("armor:hull", 120), TacSimBayRows.Job("mend:drive", 600)))));
@@ -104,7 +100,7 @@ namespace TacSim.Tests
                         coord.SimulateServerSystemLineForTests("  #12  Salt Moth, restored by Tycho Recovery at Stickney: 9,000.00cr.");
                     if (tab == TradeTerminalTab.Industry)
                     {
-                        foreach (string line in CoreReport) coord.SimulateServerSystemLineForTests(line);
+                        foreach (string line in JourneyReport) coord.SimulateServerSystemLineForTests(line);
                         GiveBay(panels);
                         panels.BayPickForTests("armor:hull").onClick.Invoke();
                     }
@@ -137,7 +133,6 @@ namespace TacSim.Tests
                     if (tab == TradeTerminalTab.Industry)
                     {
                         Assert.AreEqual(drawn, panels.IndustryDrawCount);
-                        Assert.IsTrue(panels.LatestCoreDesk.HasData);
                         StringAssert.Contains("Picked: armor:hull", panels.BayDeskTextForTests, "the ticked bay work stays");
                     }
                 }
@@ -171,7 +166,7 @@ namespace TacSim.Tests
                 var hud = OpenIndustry(root, emitted, trade);
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
-                var lines = new List<string>(CoreReport);
+                var lines = new List<string>(JourneyReport);
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 GiveBay(panels);
                 panels.SetProfitAdvisorOpen(true);
@@ -191,7 +186,7 @@ namespace TacSim.Tests
                 drawn = panels.IndustryDrawCount;
 
                 // A line that the desk reads draws it again.
-                lines.Add("A governed Class I core: 1800.00cr, made in 12 IC hours from a certified die.");
+                lines.Add("  ANOMALY: Gravity well shear");
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 Assert.AreEqual(drawn + 1, panels.IndustryDrawCount);
 
@@ -204,9 +199,9 @@ namespace TacSim.Tests
                 panels.SetProfitAdvisorOpen(false);
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 panels.ResetSessionState();
-                Assert.IsNull(FindPart(root, "CoreShopHeaderCard"));
+                Assert.IsNull(FindPart(root, "JourneyDetailCard_4"));
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
-                Assert.IsNotNull(FindPart(root, "CoreShopHeaderCard"));
+                Assert.IsNotNull(FindPart(root, "JourneyDetailCard_4"));
             }
             finally
             {

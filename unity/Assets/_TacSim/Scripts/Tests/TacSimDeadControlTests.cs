@@ -261,12 +261,6 @@ namespace TacSim.Tests
                 "SalvageClaim_32", "CONTEST", "CONFIRM CONTEST", "+salvage/contest #32",
                 "You would contest the claim on the Teal on your bare title. Bare title never defeats a lawful claim; only evidence of an unlawful recovery does. +salvage/contest #32 go",
                 "+salvage/contest #32 go");
-            PressTwice(TradeTerminalTab.Industry, "+core", "In your hands: core #55, a governed Class I core.",
-                "CoreHand_0", "FIT HULL", "CONFIRM FIT", "+core/fit #55=ship",
-                "Fitting core #55 to the Starling: 120.00cr, 6 IC hours. Add go to fit it.", "+core/fit #55=ship go");
-            PressTwice(TradeTerminalTab.Industry, "+core/offers", "Core #56: Maren to Nadia, 900.00cr; 20 days left to accept it.",
-                "CoreOffer_56", "ACCEPT", "CONFIRM BUY", "+core/accept #56",
-                "Your money leaves your account only as it passes to you. To buy it, type: +core/accept #56=go", "+core/accept #56=go");
         }
 
         [Test]
@@ -326,103 +320,10 @@ namespace TacSim.Tests
                 Click(hud, "CONFIRM AUTH");
                 CollectionAssert.AreEqual(new[] { "+salvage/authorize #77=Maren", "+salvage/authorize #77=Maren go" }, sent, "B-100");
 
-                coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-                coord.Hud.AppendModalResponseLine("In your hands: core #55, a governed Class I core.");
-                Assert.AreEqual("#55", Box("#core/#hull").text);
-                Box("Buyer").text = "Maren";
-                Part(hud, "CoreOfferComposerCard").transform.Find("Input_Price cr").GetComponent<InputField>().text = "900";
-                coord.Hud.AppendModalResponseLine("The Lark docks at Ceres.");
-                sent.Clear();
-                Click(hud, "POST OFFER");
-                Click(hud, "CONFIRM OFFER");
-                CollectionAssert.AreEqual(new[] { "+core/offer #55=Maren price=90000" }, sent, "B-100: the core offer row");
-
                 // Nothing of it is left for the next character.
                 coord.Hud.EconomyPanels.ResetSessionState();
-                coord.Hud.AppendModalResponseLine("In your hands: core #55, a governed Class I core.");
-                Assert.AreEqual(string.Empty, Box("Buyer").text);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
-        public void TakeAsk_BuysAtTheFrontThatHoldsTheOrder()
-        {
-            foreach (var (front, good) in new[] { ("yard", "tacsim.part.plant.hauler_mk1"), ("works", "metals") })
-            {
-                var root = new GameObject("TakeAskRoot");
-                try
-                {
-                    var sent = new List<string>();
-                    var coord = OpenTrade(root, TradeTerminalTab.Industry, sent);
-                    coord.ExecutePlayerCommand($"+{front}/buy 12");
-                    // LISTED_TO_YOU in port/works.rs. The list of orders is gone: the command cleared it.
-                    coord.Hud.AppendModalResponseLine($"Ceres Yard Supply lists you 1 {good} at 700.00cr each for order 12; buy again to take it.");
-                    sent.Clear();
-                    Click(coord.Hud.gameObject, "TAKE ASK");
-                    Click(coord.Hud.gameObject, "CONFIRM");
-                    CollectionAssert.AreEqual(new[] { $"+{front}/buy 12={good}" }, sent, "B-101");
-                }
-                finally
-                {
-                    Object.DestroyImmediate(root);
-                }
-            }
-        }
-
-        [Test]
-        public void FundOrg_ShowsThatItWaitsWhenDrawnAgain_AndForgetsItInTime()
-        {
-            var root = new GameObject("FundOrgRoot");
-            try
-            {
-                var sent = new List<string>();
-                var coord = OpenTrade(root, TradeTerminalTab.Industry, sent);
-                var hud = coord.Hud;
-                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""stickney"", ""port_name"": ""Stickney Yards"", ""credits_minor"": 5000000,
-                    ""ship"": { ""hull_id"": ""#99"", ""hull_name"": ""Starling"", ""docked"": true,
-                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 0, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120, ""items"": [] } } }"));
-                hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.LightYard);
-                hud.EconomyPanels.SetIndustryOrgForTests("House Kestrel");
-                sent.Clear();
-                Click(hud.gameObject, "FUND ORG");
-                hud.EconomyPanels.RebuildIndustryCatalogCards();
-                Assert.AreEqual(1, Count(hud.gameObject, "CONFIRM?"), "B-102: drawn again, it still says that it waits");
-                Time.unscaledTime += TacSimSecondPress.WindowSeconds + 0.1f;
-                TacSimSecondPress.Tick();
-                Assert.AreEqual(0, Count(hud.gameObject, "CONFIRM?"), "B-102");
-                Click(hud.gameObject, "FUND ORG");
-                CollectionAssert.IsEmpty(sent, "B-102: one press never sends");
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
-        public void TheCoreShop_OrdersTheCoreItQuotes()
-        {
-            var root = new GameObject("CoreShopRoot");
-            try
-            {
-                var sent = new List<string>();
-                var coord = OpenTrade(root, TradeTerminalTab.Industry, sent);
-                var hud = coord.Hud.gameObject;
-                coord.Hud.AppendModalResponseLine("The Occator Fitting Shop takes orders by wire; it fits nothing until it stands at a berth.");
-                Assert.AreEqual(0, Count(hud, "ORDER CORE"));
-                sent.Clear();
-                Click(hud, "CLASS II");
-                // CORE_BUY_PREVIEW in hardware/counter.rs.
-                coord.Hud.AppendModalResponseLine("A governed Class II core: 2,400.00cr, made in 48 IC hours from a certified die.\nIt is delivered into your hands, titled to you. Add go to order it.");
-                Click(hud, "ORDER CORE");
-                Click(hud, "PAY 2,400.00cr");
-                CollectionAssert.AreEqual(new[] { "+core/buy II", "+core/buy II go" }, sent, "B-103");
-                coord.Hud.AppendModalResponseLine("The counter takes your order for a Class II core, 2,400.00cr. +core reads where it stands.");
-                Assert.AreEqual(0, Count(hud, "ORDER CORE"));
+                coord.Hud.AppendModalResponseLine("You stand in no salvage claim.");
+                Assert.AreEqual(string.Empty, Box("Who / Port").text);
             }
             finally
             {

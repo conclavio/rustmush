@@ -6593,7 +6593,7 @@ namespace TacSim.UI
                     AddQuickBtn("Return to Station", () => OnCommandSubmitted?.Invoke("+ic"));
                     break;
                 case "room.p11_service":
-                    AddQuickBtn("Shipyard", () => OnCommandSubmitted?.Invoke("+yard"));
+                    AddQuickBtn("Shipyard", () => OnCommandSubmitted?.Invoke("ui:open_industry"));
                     AddQuickBtn("Shipyard Bay", () => OnCommandSubmitted?.Invoke("+bay ship"));
                     AddQuickBtn(questWantsTrade ? "[Q] Visual Trade Board" : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
                     AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
@@ -7284,8 +7284,6 @@ namespace TacSim.UI
                     EconomyPanels?.SelectQuestHistoryCommodityIfAvailable();
                 else if (tab == TradeTerminalTab.Jobs)
                     OnCommandSubmitted?.Invoke("+market/jobs");
-                else if (tab == TradeTerminalTab.Industry)
-                    OnCommandSubmitted?.Invoke("+works");
                 else if (tab == TradeTerminalTab.Sailing)
                     OnCommandSubmitted?.Invoke("+ship/orders");
             }
@@ -11547,17 +11545,6 @@ namespace TacSim.UI
             LayoutRebuilder.ForceRebuildLayoutImmediate(_modalBodyText.rectTransform);
             if (_modalScrollRect != null)
                 _modalScrollRect.verticalNormalizedPosition = 0f;
-        }
-
-        /// <summary>
-        /// The mind terminal saves by RPC, so no line of the server says it. The mind desk of the Industry tab gets
-        /// the words that `@mind/save` prints, and gives up the revision that it read before (53a B-093).
-        /// </summary>
-        public void ObserveMindSaved(long revision, string digest)
-        {
-            var lines = _tabEchoLines[TradeTerminalTab.Industry];
-            lines.Add($"Saved revision {revision} ({digest})");
-            EconomyPanels?.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
         }
 
         /// <summary>

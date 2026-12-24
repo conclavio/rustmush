@@ -237,18 +237,13 @@ namespace TacSim.Tests
         [Test]
         public void AQuoteIsNotCountedBesideTheOrderThatWaitsForItsGoods()
         {
-            int Need(string order)
-            {
-                var plan = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(
-                    Trade(),
-                    TacSimEconomyParsers.ParseIndustryOrderLines(new[] { "The works here: 4 slots, 1 free.", order }, out _),
-                    TacSimEconomyParsers.ParseIndustryQuoteLine(
-                        "structural_alloys x4: bill 20 metals; 1.5 IC days (36 work units); fee 50.00cr; booking fee 5.00cr."));
-                return plan.Materials.Single(row => row.GoodSlug == "metals").RequiredQty;
-            }
-            Assert.AreEqual(20, Need(""), "B-255");
-            Assert.AreEqual(20, Need("  Order 21: structural_alloys x4, booked, short 20 metals."), "B-255");
-            Assert.AreEqual(40, Need("  Order 21: fittings x1, booked, short 20 metals."), "B-255");
+            TacSimOrderFacts Order(string recipe, int units = 20) => new TacSimOrderFacts { OrderId = "21", Recipe = recipe, Shortfalls = { ("metals", units) } };
+            int Need(params TacSimOrderFacts[] orders) => TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(Trade(), orders, Order("structural_alloys"))
+                .Materials.Single(row => row.GoodSlug == "metals").RequiredQty;
+            Assert.AreEqual(20, Need(), "B-255");
+            Assert.AreEqual(20, Need(Order("structural_alloys")), "B-255");
+            Assert.AreEqual(40, Need(Order("fittings")), "B-255");
+            Assert.AreEqual("Orders Unknown", TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(Trade(), null).StatusLabel, "an order that was not read is not no order");
         }
 
         private static JobAndTradeStackPlan Stack(string goodId, int limitLiters, int qty = 20)
@@ -396,9 +391,6 @@ namespace TacSim.Tests
                 (plan.Ingredients[0].GoodId, plan.Ingredients[0].ShortfallQty, plan.Ingredients[0].EstimatedBuyCostMinor), "B-041");
             Assert.AreEqual(((long?)(Alloys(5) + Reference("carbon_ore")), false, false),
                 (plan.EstimatedShortfallCostMinor, plan.Affordable, plan.AllLocallyBuyable), "B-041");
-            var orders = TacSimEconomyParsers.ParseIndustryOrderLines(
-                new[] { "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys." }, out _);
-            Assert.AreEqual(Alloys(5), TacSimEconomyParsers.BuildIndustryQueueTracker(orders, trade).TotalEstimatedShortfallCostMinor, "B-041");
 
             Assert.AreEqual(Alloys(25) + 8L * parts + 2L * Reference("carbon_ore"),
                 TacSimEconomyParsers.BuildPowerPlantWorksAdvisor(trade).Rows.Single(row => row.RecipeId == "plant_hauler").BomCostMinor, "B-041");
@@ -471,8 +463,7 @@ namespace TacSim.Tests
             SupplyChainBottleneckPlan Card(string listings, string quotes)
             {
                 var trade = Trade(listings: listings, bulletins: $@"""structural_alloys"": [{quotes}]").Charted();
-                return TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(trade, TacSimEconomyParsers.ParseIndustryOrderLines(
-                    new[] { "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys." }, out _));
+                return TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(trade, new[] { new TacSimOrderFacts { OrderId = "21", Recipe = "fittings", Shortfalls = { ("structural_alloys", 5) } } });
             }
             string tonne = Listing(1, "ask", "structural_alloys", 1, 100L);
             string both = here + "," + AskAt("stickney", 45000L, 900);
@@ -597,8 +588,7 @@ namespace TacSim.Tests
             Assert.AreEqual(("not_read", "+ship/plan ceres"), (dear.Verdict, dear.PlanCheapestFuelPortCommand), "B-041");
             StringAssert.Contains("(1cr for 1, all that the bulletin prices here)", TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Aboard("provisions")).AdvisoryNote, "B-041");
 
-            var supply = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(Aboard("structural_alloys"), TacSimEconomyParsers.ParseIndustryOrderLines(
-                new[] { "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys." }, out _));
+            var supply = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(Aboard("structural_alloys"), new[] { new TacSimOrderFacts { OrderId = "21", Recipe = "fittings", Shortfalls = { ("structural_alloys", 5) } } });
             Assert.AreEqual(("1t at Bulletin Price, Rest Not Read", 1, ""),
                 (supply.Materials[0].CoverageLabel, supply.Materials[0].LocalFillQty, supply.Materials[0].ActionCommand), "B-041");
             StringAssert.Contains("(~1cr to buy what is priced here)", supply.AdvisoryNote, "B-041");
@@ -661,22 +651,17 @@ namespace TacSim.Tests
             Assert.AreEqual(("Check Works", (long?)null), Part(""), "B-041");
             Assert.AreEqual("Quote Works Fee", Part(mount + "," + Listing(2, "ask", "structural_alloys", 50, 40000L) + "," + Listing(3, "ask", "industrial_parts", 50, 45000L)).Item1, "B-041");
 
-            // The desk prints both.
+            // The desk prints it.
             var root = new GameObject("SoldHereRoot");
             try
             {
                 var hud = root.AddComponent<TacSimHudController>();
                 hud.BuildHud();
                 hud.BindTradeState(Trade());
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."
-                });
                 hud.EconomyPanels.SetProfitAdvisorOpen(true);
                 hud.EconomyPanels.SetBomProcurementSelectionForTests("fittings", 1);
                 var texts = root.GetComponentsInChildren<UnityEngine.UI.Text>(true).Select(text => text.text).ToList();
                 Assert.IsTrue(texts.Any(text => text.Contains($"Shortfall buy 2,050cr · None sold here, {from}")), "B-041: the recipe");
-                Assert.IsTrue(texts.Any(text => text.Contains("Buy 5 (2,000cr, 0 local)")), "B-041: the queue");
             }
             finally
             {

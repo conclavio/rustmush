@@ -34,7 +34,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// True strictly for read-only UI hydration commands (never for state-mutating commands
-        /// like `+works/buy`, `+debts/pay`, `+market/buy`, `+ship/undock`, or player chat).
+        /// like `+debts/pay`, `+market/buy`, `+ship/undock`, or player chat).
         /// </summary>
         public static bool IsBackgroundUiQuery(string command)
         {
@@ -47,9 +47,6 @@ namespace TacSim.UI
             switch (verb)
             {
                 case "+market/jobs":
-                case "+works":
-                case "+yard":
-                case "+core":
                 case "+ship/orders":
                 case "+ship/hold":
                 case "+salvage":
@@ -61,8 +58,6 @@ namespace TacSim.UI
                 case "+coop/statement":
                 case "+operation":
                 case "+stations":
-                case "+enduser":
-                case "+enduser/show":
                 case "+travel/status":
                 case "+seat/list":
                 case "+crewcall/list":
@@ -89,16 +84,10 @@ namespace TacSim.UI
                 case "@inv/show":
                 case "@inv/reservations":
                 case "+ship/captives":
-                case "+minds":
-                case "+minds/next":
-                case "+minds/holdings":
                 case "@station/show":
                 case "@journey":
                 case "@journey/show":
                 case "@journey/plan":
-                case "@mind/list":
-                case "@mind/info":
-                case "@mind/check":
                 case "@op/list":
                 case "@op/show":
                 case "@op/brief":

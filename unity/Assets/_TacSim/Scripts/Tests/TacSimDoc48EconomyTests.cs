@@ -366,7 +366,7 @@ namespace TacSim.Tests
                 hud.RefreshContextualQuickActions("room.p11_service", isSeatedAtHelm: false);
                 FindButton(rootGo.transform, "Shipyard").onClick.Invoke();
                 FindButton(rootGo.transform, "Shipyard Bay").onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "+yard", "+bay ship" }, emitted);
+                CollectionAssert.AreEqual(new[] { "ui:open_industry", "+bay ship" }, emitted);
 
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
@@ -805,8 +805,7 @@ namespace TacSim.Tests
         public void WaveA_Sanitizer_ClassifiesSilentUiQueries_AndStripsRawOfferTokensFromChatProse()
         {
             // Read-only UI hydration queries are silent; state mutations and chat are never silent.
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+yard"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works"), "no window sends it by itself any more");
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/jobs haul"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/history tacsim:metals"), "no window sends it by itself any more");
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+ship/orders"));
@@ -883,20 +882,6 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "+haul/accept 42 go");
                 CollectionAssert.Contains(emitted, "+sortie/hire #802");
 
-                // 3. Industry Works/Shipyard active order cards with 1-click PAY BILL & COMMISSION
-                emitted.Clear();
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "The yard here: 2 slots, 1 free.",
-                    "  Order 7: dray_p x1, booked, short 55 industrial_parts.",
-                    "  Order 8: dray x1, delivered, ready to collect."
-                });
-                Assert.AreEqual(2, hud.EconomyPanels.ParsedIndustryOrderCount);
-                FindButton(hud.EconomyPanels.IndustryTabBody.transform, "PAY BILL").onClick.Invoke();
-                FindButton(hud.EconomyPanels.IndustryTabBody.transform, "CONFIRM").onClick.Invoke();
-                FindButton(hud.EconomyPanels.IndustryTabBody.transform, "COMMISSION").onClick.Invoke();
-                CollectionAssert.Contains(emitted, "+yard/buy 7");
-                CollectionAssert.Contains(emitted, "+yard/collect 8");
             }
             finally
             {
@@ -1544,7 +1529,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveJ_CoreShopCards_AndCreditLicenseBadges()
+        public void WaveJ_CreditLicenseBadges()
         {
             var rootGo = new UnityEngine.GameObject("WaveJBayCoreStandingTest");
             try
@@ -1555,24 +1540,6 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                // 2. Governed Core Shop parses counter status, cores in hand, and private resale offers
-                emitted.Clear();
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "The Stickney Fitting Shop stands at Berth Gallery.",
-                    "In your hands: Governed Core #412, a governed Class II core.",
-                    "A governed Class I core: 1800.00cr, made in 12 IC hours from a certified die.",
-                    "Core #510: Maren to Pilot, 2400.00cr; 14 days left to accept it."
-                });
-                Assert.IsTrue(hud.EconomyPanels.LatestCoreDesk.HasData);
-                Assert.AreEqual(1, hud.EconomyPanels.LatestCoreDesk.CoresInHand.Count);
-                Assert.AreEqual("#412", hud.EconomyPanels.LatestCoreDesk.CoresInHand[0].CoreRef);
-                Assert.AreEqual(1, hud.EconomyPanels.LatestCoreDesk.Offers.Count);
-                Assert.IsTrue(hud.EconomyPanels.TriggerCoreOrderForTests("I", confirm: true));
-                Assert.IsTrue(hud.EconomyPanels.TriggerCoreAcceptOfferForTests("510", confirm: true));
-                CollectionAssert.Contains(emitted, "+core/buy I go");
-                CollectionAssert.Contains(emitted, "+core/accept #510=go");
 
                 // 3. Character Sheet Pilot tab renders Credit Line & Prospecting License standing badges
                 var sheet = rootGo.AddComponent<TacSimCharacterSheet>();
@@ -4831,7 +4798,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveNB_PortWorksMultiBatchCalculatorAndConfirmedOrderMax()
+        public void WaveNB_PortWorksMultiBatchCalculator()
         {
             var rootGo = new GameObject("WaveNBWorksBatchTestRoot");
             try
@@ -4876,24 +4843,11 @@ namespace TacSim.Tests
                 Assert.AreEqual("metals", hud.EconomyPanels.BestBatchRecipeIdSnapshot);
                 Assert.AreEqual(5, hud.EconomyPanels.BestBatchMaxCountSnapshot);
                 StringAssert.Contains("(Hold fits 5x → +2700cr)", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.IsOrderMaxBatchVisible);
-                Assert.AreEqual("BOOK METALS 5x", hud.EconomyPanels.OrderMaxBatchLabelSnapshot);
 
-                // 2. Quote Max emits +works/quote metals 5 immediately
+                // 2. Quote Max shows on the works desk what five of them take, and the player books them there.
                 Assert.IsTrue(hud.EconomyPanels.TriggerQuoteMaxBatchForTests());
-                Assert.AreEqual("+works/quote metals 5", emitted[emitted.Count - 1]);
-
-                // 3. Book Max uses 2-click confirmation: first click arms without emitting, second click emits +works/order metals 5
-                int beforeBook = emitted.Count;
-                Assert.IsTrue(hud.EconomyPanels.TriggerOrderMaxBatchForTests());
-                Assert.AreEqual(beforeBook, emitted.Count);
-                Assert.IsTrue(hud.EconomyPanels.IsOrderMaxBatchArmed);
-                Assert.AreEqual("CONFIRM 5x", hud.EconomyPanels.OrderMaxBatchLabelSnapshot);
-
-                Assert.IsTrue(hud.EconomyPanels.TriggerOrderMaxBatchForTests());
-                Assert.AreEqual(beforeBook + 1, emitted.Count);
-                Assert.AreEqual("+works/order metals 5", emitted[emitted.Count - 1]);
-                Assert.IsFalse(hud.EconomyPanels.IsOrderMaxBatchArmed);
+                Assert.AreEqual("metals x5", hud.EconomyPanels.AskedQuoteForTests);
+                CollectionAssert.IsEmpty(emitted);
             }
             finally
             {
@@ -5204,65 +5158,6 @@ namespace TacSim.Tests
                 }"));
                 Assert.IsFalse(hud.InventoryModal.IsLockerStowAllInteractable);
                 Assert.AreEqual("CHARTER LOCKED", hud.InventoryModal.LockerStowAllLabelSnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveNF_ActiveWorksOrderHoldDeliveryAndCollectAllReadyOrders()
-        {
-            var rootGo = new GameObject("WaveNFWorksDeliverCollectTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 400000, ""credits_text"": ""4,000.00cr"",
-                    ""ship"": {
-                        ""hull_id"": ""#1001"", ""hull_name"": ""Ore Refiner"", ""docked"": true, ""port"": ""ceres_port"",
-                        ""stowage"": {
-                            ""cargo_kg"": 30000, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 30, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 30, ""movable_qty"": 30, ""unit"": ""t"", ""mass_kg"": 30000 }
-                            ]
-                        }
-                    }
-                }"));
-
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "The works here: 3 slots, 1 free.",
-                    "  Order 14: metals x5, booked, short 50 metal_ore.",
-                    "  Order 15: carbon_feedstock x2, delivered, ready to collect.",
-                    "  Order 16: volatiles x1, delivered, ready to collect."
-                });
-
-                // 1. Order 14 needs 50 metal_ore and hold carries 30t -> offers partial Deliver 30/50 METAL_ORE (+works/deliver 14=metal_ore 30)
-                Assert.AreEqual(3, hud.EconomyPanels.ParsedIndustryOrderCount);
-                Assert.AreEqual("DELIVER 30/50 METAL_ORE", hud.EconomyPanels.FirstOrderDeliverLabelSnapshot);
-                Assert.AreEqual("+works/deliver 14=metal_ore 30", hud.EconomyPanels.FirstOrderDeliverCommandSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderDeliverForTests());
-                Assert.AreEqual("+works/deliver 14=metal_ore 30", emitted[emitted.Count - 1]);
-
-                // 2. Two ready orders (15 & 16) expose Collect All Ready (2) dispatching receipt-paced +works/collect commands (Review B-86)
-                emitted.Clear();
-                Assert.AreEqual(2, hud.EconomyPanels.ReadyOrderCollectAllCountSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.TriggerCollectAllReadyOrdersForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+works/collect 15", emitted[0]);
-                Assert.IsTrue(hud.EconomyPanels.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(emitted, "+works/collect 16");
             }
             finally
             {
@@ -6357,89 +6252,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveNU_IndustryOrderBillAuditBatchDeliverAndCancelGuards()
-        {
-            var rootGo = new GameObject("WaveNU_IndustryOrderAuditTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += c => emitted.Add(c);
-
-                // Hydrate 2500cr balance, local asks (metals @ 200cr, volatiles @ 100cr), and ship hold with 15 metals + 10 volatiles
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 250000, ""credits_text"": ""2,500.00cr"",
-                    ""listings"": [
-                        { ""id"": 901, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Ceres House"", ""available_qty"": 100, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"" },
-                        { ""id"": 902, ""side"": ""ask"", ""good"": ""tacsim:volatiles"", ""good_label"": ""Volatiles"", ""vendor_name"": ""Occator"", ""available_qty"": 100, ""unit_price_minor"": 10000, ""price_text"": ""100.00cr"" }
-                    ],
-                    ""ship"": {
-                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": {
-                            ""cargo_kg"": 25000, ""cargo_limit_kg"": 100000,
-                            ""cargo_l"": 20000, ""cargo_limit_l"": 120000,
-                            ""items"": [
-                                { ""good"": ""tacsim:metals"", ""label"": ""Refined Metals"", ""qty"": 15, ""movable_qty"": 15, ""unit"": ""t"" },
-                                { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"" }
-                            ]
-                        }
-                    }
-                }"));
-
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "The works here: 3 slots, 0 free.",
-                    "  Order 21: fittings x1, booked, short 20 metals, 10 volatiles.",
-                    "  Order 22: metals x2, running, 6 of 10 work units.",
-                    "  Order 23: metals x2, running, 5 of 10 work units."
-                });
-
-                // 1. Multi-input hold delivery: Order #21 exposes DELIVER ALL HELD (2) dispatching single atomic `=all` verb (Review B-153)
-                Assert.AreEqual(3, hud.EconomyPanels.ParsedIndustryOrderCount);
-                Assert.AreEqual(1, hud.EconomyPanels.FirstOrderDeliverAllCountSnapshot);
-                Assert.AreEqual("DELIVER ALL HELD (2)", hud.EconomyPanels.FirstOrderDeliverLabelSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderDeliverAllForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+works/deliver 21=all", emitted[0]);
-                emitted.Clear();
-
-                // 2. Live bill audit: full bill = 20*200 + 10*100 = 5000cr, hold saves 15*200 + 10*100 = 4000cr,
-                //    next line (20 metals = 4000cr) exceeds 2500cr balance by 1500cr -> SHORT BILL disabled
-                StringAssert.Contains("Bill ~5000.00cr", hud.EconomyPanels.IndustryOrdersSummarySnapshot);
-                StringAssert.Contains("Hold saves ~4000.00cr", hud.EconomyPanels.IndustryOrdersSummarySnapshot);
-                StringAssert.Contains("Short 1500.00cr", hud.EconomyPanels.IndustryOrdersSummarySnapshot);
-                Assert.IsFalse(hud.EconomyPanels.FirstOrderPayBillInteractableSnapshot);
-                Assert.AreEqual("SHORT BILL", hud.EconomyPanels.FirstOrderPayBillLabelSnapshot);
-
-                // 3. Past-half cancel cutoff: Order #22 (6/10 -> 12 > 10) is locked as PAST HALF; Order #23 (5/10 -> 10 <= 10) is still cancelable
-                Assert.IsTrue(hud.EconomyPanels.IsIndustryOrderCancelPastHalfForTests("22"));
-                Assert.AreEqual("PAST HALF", hud.EconomyPanels.GetIndustryOrderCancelLabelForTests("22"));
-                Assert.IsFalse(hud.EconomyPanels.TriggerIndustryOrderCancelForTests("22"));
-                Assert.AreEqual(0, emitted.Count);
-
-                Assert.IsFalse(hud.EconomyPanels.IsIndustryOrderCancelPastHalfForTests("23"));
-                Assert.AreEqual("CANCEL", hud.EconomyPanels.GetIndustryOrderCancelLabelForTests("23"));
-
-                // 4. 2-click armed cancel forfeit guard on Order #21: first click arms CONFIRM CANCEL?, second click submits +works/cancel 21
-                Assert.IsFalse(hud.EconomyPanels.TriggerIndustryOrderCancelForTests("21"));
-                Assert.AreEqual("CONFIRM CANCEL?", hud.EconomyPanels.GetIndustryOrderCancelLabelForTests("21"));
-                Assert.AreEqual(0, emitted.Count);
-
-                Assert.IsTrue(hud.EconomyPanels.TriggerIndustryOrderCancelForTests("21"));
-                Assert.AreEqual(string.Empty, hud.EconomyPanels.ArmedIndustryCancelKeySnapshot);
-                CollectionAssert.Contains(emitted, "+works/cancel 21");
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void ReviewPR2_RealServerParserFormatsAndMarketDeskGuards()
         {
             // B-14: Escort take command replaces `<hull>` and refuses unresolved `<...>` placeholders
@@ -7328,45 +7140,8 @@ namespace TacSim.Tests
         [Test]
         public void ReviewPR3_WavesNsNtNuAlignment_AndBoundaryCoverage()
         {
-            // 1. B-156, B-173, B-178, B-179: +yard dotted tacsim.part.* shortfalls, AwaitingDelivery cancel lock,
-            //    header reset + latest-wins dedup, and ask-depth / shortfalls[0]-only NextLineAskMinor
-            var parsedOrders = TacSimEconomyParsers.ParseIndustryOrderLines(new[]
-            {
-                "The works here: 2 slots, 1 free.",
-                "  Order 5: metals x1, running, 1 of 10 work units.",
-                "The yard here: 2 slots, 0 free.",
-                "  Order 9: dray x1, booked, short 1 tacsim.part.plant.hauler_mk1, 2 tacsim.part.sensor.lidar_s1.",
-                "  Order 10: dray x1, done, delivering.",
-            }, out string slotsSummary);
-            Assert.AreEqual("Shipyard: 2 slots, 0 free", slotsSummary);
-            Assert.AreEqual(2, parsedOrders.Count, "B-179: Fresh yard header must clear stale works rows");
-            Assert.AreEqual(2, parsedOrders[0].Shortfalls.Count);
-            Assert.AreEqual("tacsim.part.plant.hauler_mk1", parsedOrders[0].Shortfalls[0].GoodSlug, "B-156: Dotted part slug must not truncate to tacsim");
-            Assert.AreEqual("tacsim.part.sensor.lidar_s1", parsedOrders[0].Shortfalls[1].GoodSlug, "B-156: Trailing period must be trimmed");
-            Assert.IsTrue(TacSimEconomyParsers.IsIndustryOrderCancelPastHalf(parsedOrders[1]), "B-173: done, delivering must lock cancel");
-
             var trade = new TacSimTradeAndShipState();
-            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                ""enabled"": true, ""venue"": ""stickney"", ""credits_minor"": 10000, ""balance_text"": ""100.00cr"",
-                ""listings"": [
-                    { ""id"": 601, ""side"": ""ask"", ""good"": ""tacsim.part.sensor.lidar_s1"", ""good_label"": ""Lidar S1"", ""available_qty"": 1, ""unit_price_minor"": 50000, ""funded"": true }
-                ],
-                ""ship"": null
-            }"));
-            var auditYard = TacSimEconomyParsers.AuditIndustryOrder(
-                parsedOrders[0],
-                slug => slug == "tacsim.part.plant.hauler_mk1" ? 1 : 0,
-                (slug, reqQty) =>
-                {
-                    trade.EvaluateLocalAskBook(slug, reqQty, out long nextC, out long fullC, out long unitP);
-                    return (nextC, fullC, unitP);
-                },
-                trade.CreditsMinor,
-                trade.HasCreditBalance);
-            Assert.AreEqual(0L, auditYard.NextLineAskMinor, "B-178: Missing shortfalls[0] ask must NOT steal shortfalls[1]'s price");
-            Assert.IsTrue(auditYard.CanAffordNextLine);
-            Assert.AreEqual(50000L, auditYard.FullBillAskMinor, "B-178: Full bill must cap by available_qty=1");
-            Assert.AreEqual("+yard/deliver 9=tacsim.part.plant.hauler_mk1 1", auditYard.DeliverAllCommands[0]);
+            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""stickney"", ""credits_minor"": 10000, ""balance_text"": ""100.00cr"", ""ship"": null }"));
 
             // 2. B-174: ship: null zeroes HoldMassLimitTonnes and HasAuthoritativeStowage = false (no phantom 100t)
             Assert.IsFalse(trade.HasAuthoritativeStowage);

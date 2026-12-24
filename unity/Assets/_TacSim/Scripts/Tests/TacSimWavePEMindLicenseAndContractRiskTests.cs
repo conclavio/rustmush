@@ -31,19 +31,6 @@ namespace TacSim.Tests
             return trade;
         }
 
-        private static readonly string[] MindRenewalLines =
-        {
-            "Your mind licenses:",
-            "license 77  pilot-alpha  Pilot Alpha  sealed  active",
-            "License 77 renews for 4,000.00cr (30+7 IC days); the offer is open 18 more IC hours."
-        };
-
-        private static readonly string[] MindEscrowLines =
-        {
-            "Purchases waiting:",
-            "listing ab12cd34 paid into escrow: claim with +minds/buy/complete ab12cd34"
-        };
-
         private static readonly string[] ActiveHaulLines =
         {
             "Your hauls:",
@@ -55,29 +42,6 @@ namespace TacSim.Tests
             "Corridor ceres_stickney: interdicted.",
             "leg 1: hazard 4, interdiction 3 — crossing this boundary raises an interception"
         };
-
-        [Test]
-        public void BuildMindLicenseEconomicsAdvisor_TracksUrgentRenewalsAndWaitingEscrows()
-        {
-            var trade = BuildTradeFixture();
-            var renewDesk = TacSimEconomyParsers.ParseMindMarketLines(MindRenewalLines);
-            var plan = TacSimEconomyParsers.BuildMindLicenseEconomicsAdvisor(renewDesk, trade, null);
-
-            Assert.AreEqual(1, plan.HoldingsCount);
-            Assert.AreEqual("renewal_urgent", plan.Status);
-            Assert.AreEqual("77", plan.RenewalLicenseId);
-            Assert.AreEqual(18, plan.RenewalHoursLeft);
-            Assert.AreEqual(400000L, plan.RenewalCostMinor);
-            Assert.IsTrue(plan.RenewalAffordable);
-            Assert.AreEqual("+minds/renew/pay 77", plan.PriorityActionCommand);
-            Assert.IsTrue(plan.PriorityRequiresConfirm);
-
-            var escrowDesk = TacSimEconomyParsers.ParseMindMarketLines(MindEscrowLines);
-            var escPlan = TacSimEconomyParsers.BuildMindLicenseEconomicsAdvisor(escrowDesk, trade, null);
-            Assert.AreEqual("escrow_waiting", escPlan.Status);
-            Assert.AreEqual(1, escPlan.WaitingEscrowCount);
-            Assert.AreEqual("+minds/buy/complete ab12cd34", escPlan.PriorityActionCommand);
-        }
 
         [Test]
         public void BuildActiveContractPortfolioAdvisor_CountsTheContractsByKind()
@@ -92,7 +56,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EconomyPanels_WavePEAdvisorEmitsMindRenewalConfirmGuardAndContractActions()
+        public void EconomyPanels_WavePEAdvisorEmitsContractActions()
         {
             var root = new GameObject("WavePERoot");
             try
@@ -106,26 +70,10 @@ namespace TacSim.Tests
 
                 var panels = hud.EconomyPanels;
                 panels.IngestTabEchoLines(TradeTerminalTab.Jobs, ActiveHaulLines);
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, MindRenewalLines);
                 panels.SetProfitAdvisorOpen(true);
 
-                Assert.IsNotNull(panels.LatestMindLicenseEconomics);
-                Assert.AreEqual("renewal_urgent", panels.LatestMindLicenseEconomics.Status);
                 Assert.IsNotNull(panels.LatestActiveContractPortfolio);
                 Assert.AreEqual(1, panels.LatestActiveContractPortfolio.HaulCount);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mind_econ_holdings", string.Empty));
-                Assert.AreEqual("+minds/holdings", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mind_econ_browse", string.Empty));
-                Assert.AreEqual("+minds", emitted[emitted.Count - 1]);
-
-                // 2-click confirmation guard on paying mind renewal:
-                int beforePay = emitted.Count;
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mind_econ_priority", string.Empty));
-                Assert.AreEqual(beforePay, emitted.Count, "First click on renewal pay must arm confirm only.");
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mind_econ_priority", string.Empty));
-                Assert.AreEqual("+minds/renew/pay 77", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("contract_port_find_escort", string.Empty));
                 Assert.AreEqual("+market/jobs escort", emitted[emitted.Count - 1]);

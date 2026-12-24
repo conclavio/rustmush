@@ -838,7 +838,7 @@ namespace TacSim.Tests
             Desk.SetJourneyWorkshopOpen(true);
             _sent.Clear();
             Follow();
-            CollectionAssert.AreEqual(new[] { "mind.bulk {}" }, _server.Asked);
+            CollectionAssert.Contains(_server.Asked, "mind.bulk {}");
             StringAssert.Contains("[PROVE #10] running · 20 games · 1.1 unit-min", Words("ProvingRunCard_10"));
             StringAssert.Contains("30 games · unknown unit-min", Words("ProvingRunCard_9"));
             CollectionAssert.AreEqual(new[] { "CANCEL" }, Card("ProvingRunCard_10").GetComponentsInChildren<Button>(true).Select(Label));
@@ -864,7 +864,7 @@ namespace TacSim.Tests
             var started = _server.Frames["mind.bulk"].Clone();
             started["runs"].Add(JsonNode.Parse(@"{""run"":12,""state"":""queued"",""games"":20,""can_cancel"":true,""can_forget"":false}"));
             _server.Frames["mind.bulk"] = started;
-            _coord.Hud.GetComponentsInChildren<InputField>(true).First(input => input.GetComponentsInChildren<Text>(true).Any(t => t.text == "Draft")).text = "scout";
+            _coord.Hud.GetComponentsInChildren<InputField>(true).First(input => input.GetComponentsInChildren<Text>(true).Any(t => t.text == "Your mind")).text = "scout";
             Press("Prove");
             Press("CONFIRM RUN");
             StringAssert.StartsWith("@mind/prove ", _sent.Single());

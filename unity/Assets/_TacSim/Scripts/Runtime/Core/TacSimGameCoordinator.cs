@@ -812,8 +812,7 @@ namespace TacSim.Core
                     }
                     else if (string.Equals(section, "industry", StringComparison.OrdinalIgnoreCase))
                     {
-                        OpenVisualTradeTerminal("WORKS & SHIPYARD", openSailingTab: false);
-                        Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: true);
+                        OpenIndustryDesk();
                     }
                     else if (string.Equals(section, "jobs", StringComparison.OrdinalIgnoreCase))
                     {
@@ -1219,9 +1218,7 @@ namespace TacSim.Core
         private static bool IsLikelySilentTradeModalReplyLine(string trimmed)
         {
             if (string.IsNullOrEmpty(trimmed)) return false;
-            return trimmed.StartsWith("The works here:", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("The yard here:", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Order ", StringComparison.OrdinalIgnoreCase) ||
+            return trimmed.StartsWith("Order ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Quote ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Contract ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Haul ", StringComparison.OrdinalIgnoreCase) ||
@@ -1232,11 +1229,7 @@ namespace TacSim.Core
                    trimmed.StartsWith("Recent ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Showing ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Bay ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Core ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("You hold no", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Shipyard:", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Works:", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Slots:", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Listing ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Account ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Approval ", StringComparison.OrdinalIgnoreCase) ||
@@ -1310,8 +1303,6 @@ namespace TacSim.Core
                 Arm("relayFoundryMuster");
             else if (head == "+operation" || head.StartsWith("+operation/"))
                 Arm("worldAffairs");
-            else if (head == "+enduser" || head.StartsWith("+enduser/"))
-                Arm("compliance");
             else if (head == "+build" || head.StartsWith("+build/"))
                 Arm("siteBuilder");
             else if (head == "+quest" || head.StartsWith("+quest/"))
@@ -4590,7 +4581,7 @@ namespace TacSim.Core
                             new List<(string, Action)>
                             {
                                 ("Refit Dray-P (+coop/refit prospector)", () => ExecutePlayerCommand("+coop/refit prospector")),
-                                ("Inspect Works (+works)", () => ExecutePlayerCommand("+works")),
+                                ("Inspect Works", OpenIndustryDesk),
                                 ("Rig Status (+tv)", () => ExecutePlayerCommand("+tv")),
                                 ("Check Ship Status (+ship)", () => ExecutePlayerCommand("+ship"))
                             });
@@ -4786,8 +4777,14 @@ namespace TacSim.Core
             FollowPortFeeds();
             _simulatorFeed.Refresh();
             Hud?.Overlays?.AskSimHistoryAgain();
-            // What the bay can do for a hull depends on what is in the hold.
-            Hud?.EconomyPanels?.RefreshBay();
+            Hud?.EconomyPanels?.RefreshIndustryDesks();
+        }
+
+        /// <summary>The works, the yard and the ship's bay.</summary>
+        private void OpenIndustryDesk()
+        {
+            OpenVisualTradeTerminal("WORKS & SHIPYARD", openSailingTab: false);
+            Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: true);
         }
 
         /// <summary>Buys fuel and stores, each when the server has finished the one before it (B-154). A refusal stops the rest.</summary>
@@ -5087,6 +5084,12 @@ namespace TacSim.Core
             {
                 if (Audio != null) Audio.PlayUiClick();
                 OpenVisualTradeTerminal("PORT EXCHANGE & HOLD LOGISTICS", openSailingTab: false);
+                return;
+            }
+            if (cmd == "ui:open_industry")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                OpenIndustryDesk();
                 return;
             }
             if (cmd == "ui:open_sailing")
@@ -6562,7 +6565,6 @@ namespace TacSim.Core
             bool allowTravel = TryGetPendingParser("travelSeatsOrders", out bool silentTravel);
             bool allowRfm = TryGetPendingParser("relayFoundryMuster", out bool silentRfm);
             bool allowWorld = TryGetPendingParser("worldAffairs", out bool silentWorld);
-            bool allowComp = TryGetPendingParser("compliance", out bool silentComp);
             bool allowBuild = TryGetPendingParser("siteBuilder", out bool silentBuild);
             bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
             // The desks of the Trade window that still read text take their lines from the window's own log.
@@ -6598,7 +6600,6 @@ namespace TacSim.Core
                 Hud.SceneIntelModal.IngestServerOutputScoped(
                     plainLine,
                     allowWorld, silentWorld,
-                    allowComp, silentComp,
                     allowBuild, silentBuild,
                     out bool sceneSilent);
                 if (sceneSilent) consumedBySilentQuery = true;
@@ -6635,8 +6636,7 @@ namespace TacSim.Core
 
             // The guess below hides more than a window's own answers, so a reading pane does not go by it.
             bool answersWindow = consumedBySilentQuery;
-            // Review B-163: Also suppress silent Trade Terminal modal query echoes (e.g. `+works`,
-            // `+yard`, `+market/jobs`, `+bay`, `+core`) while a silent
+            // Review B-163: Also suppress silent Trade Terminal modal query echoes (e.g. `+market/jobs`) while a silent
             // `tradeMarket` query is pending and the modal is open, without hiding unrelated room notices.
             if (!consumedBySilentQuery && allowTradeMarket && silentTradeMarket && Hud.IsModalOpen &&
                 (IsLikelySilentTradeModalReplyLine(trimmedLine) ||

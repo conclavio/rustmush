@@ -83,6 +83,17 @@ namespace TacSim.UI
 
         public void RefreshBay() => _feedsHere?.Refresh(TacSimBayDesk.Feed, TacSimBayDesk.Section);
 
+        /// <summary>What an act of a desk waits for: the section that shows what became of it, and how to ask for that again.</summary>
+        private sealed class ActDesk
+        {
+            public Func<PortSectionView> View;
+            public Action Refresh;
+            /// <summary>An act that went out, until the section has been read again. No other goes out meanwhile.</summary>
+            public TacSimSentWords Sent;
+        }
+
+        private ActDesk BayActs => new ActDesk { View = () => BayView, Refresh = RefreshBay, Sent = _sentBay };
+
         /// <summary>Shows the bay desk on this hull, for the cards that point to it.</summary>
         public void ShowBay(string hull = "")
         {
@@ -148,17 +159,17 @@ namespace TacSim.UI
             foreach (var group in TacSimBayDesk.Of(row))
             {
                 BayRow(group.Title, new Color(0.10f, 0.20f, 0.30f, 0.95f), style: FontStyle.Bold);
-                foreach (var line in group.Lines) DrawBayLine(line);
+                foreach (var line in group.Lines) DrawBayLine(line, BayActs);
                 if (group.Title == "Work" && TacSimBayDesk.OrderPicked(row, _bayPicks) is TacSimBayAct picked)
-                    DrawBayLine(new TacSimBayLine { Text = $"Picked: {string.Join(", ", _bayPicks)}", Act = picked });
+                    DrawBayLine(new TacSimBayLine { Text = $"Picked: {string.Join(", ", _bayPicks)}", Act = picked }, BayActs);
             }
         }
 
-        private void DrawBayLine(TacSimBayLine line)
+        private void DrawBayLine(TacSimBayLine line, ActDesk of)
         {
             float buttons = (line.Act != null ? 100f : 0f) + (line.Pick != null ? 60f : 0f);
             var row = BayRow(line.Text, new Color(0.06f, 0.14f, 0.22f, 0.92f), buttons, warn: line.Warn);
-            if (line.Act != null) DrawBayAct(row, line.Text, line.Act, -94f, -6f);
+            if (line.Act != null) DrawBayAct(row, line.Text, line.Act, -94f, -6f, of);
             if (line.Pick == null) return;
             bool picks = _bayPicks.Contains(line.Pick);
             var pick = CreateButton(row.transform, picks ? "PICKED" : "PICK", picks ? new Color(0.14f, 0.50f, 0.38f) : new Color(0.20f, 0.32f, 0.44f), () =>
@@ -174,9 +185,9 @@ namespace TacSim.UI
         /// The button of an act. One that spends or ends something goes out on the second press, and the first shows what it does
         /// and what it costs. Its row says why it is off.
         /// </summary>
-        private void DrawBayAct(GameObject row, string words, TacSimBayAct act, float left, float right)
+        private void DrawBayAct(GameObject row, string words, TacSimBayAct act, float left, float right, ActDesk of)
         {
-            bool waits = _sentBay.IsOut(BayView);
+            bool waits = of.Sent.IsOut(of.View());
             string rest = act.Label.ToUpperInvariant();
             string text = MushProtocol.EscapeUnityRichText(words);
             if (act.Gate.Reason != null) text += $"\n<color=#FFCC66>{MushProtocol.EscapeUnityRichText(act.Gate.Reason)}</color>";
@@ -190,11 +201,11 @@ namespace TacSim.UI
             }
             button = CreateButton(row.transform, rest, act.Twice ? new Color(0.46f, 0.30f, 0.14f) : new Color(0.14f, 0.50f, 0.38f), () =>
             {
-                if (!act.Gate.Interactable || _sentBay.IsOut(BayView)) return;
+                if (!act.Gate.Interactable || of.Sent.IsOut(of.View())) return;
                 if (act.Twice && !_twice.Press(act.Command, act.Names, Show)) return;
                 _emitCommand?.Invoke(act.Command);
-                RefreshBay();
-                _sentBay.Send(act.Command, BayView, () => { });
+                of.Refresh();
+                of.Sent.Send(act.Command, of.View(), () => { });
                 _bayPicks.Clear();
                 RebuildIndustryOrderCards(_lastIndustryEchoLines);
             });

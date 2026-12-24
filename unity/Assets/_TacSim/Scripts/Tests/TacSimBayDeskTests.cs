@@ -17,7 +17,7 @@ namespace TacSim.Tests
         private static List<string> Texts(JsonNode list) => list.AsArray().ConvertAll(text => text.AsString());
 
         /// <summary>A line and its act as the file has them.</summary>
-        private static IEnumerable<string> WordsOf(string text, TacSimBayAct act)
+        internal static IEnumerable<string> WordsOf(string text, TacSimBayAct act)
         {
             yield return text;
             if (act == null) yield break;

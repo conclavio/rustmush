@@ -114,15 +114,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheMindDesk_KeepsTheLastCheckOnly()
-        {
-            string queued = One("tacsim/src/minds/workshop/commands.rs", @"format!\(""(Authoring job \{\} queued\.)""").Replace("{}", "4");
-            string Report(string fault) => $"Duel armed: ops 420; fees 0; 2 intents; fault {fault}.";
-            var desk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(new[] { queued, Report("line 3"), queued, Report("none") });
-            Assert.AreEqual("none", desk.CheckReports.Single().Fault, "B-248");
-        }
-
-        [Test]
         public void TheSailingPlan_IsReadAgainAfterASkip_AndKeepsTheOrderBeingCarriedOut()
         {
             string cleared = One("tacsim/src/port/orders.rs", @"pub const CLEARED: &str = ""([^""]+)""");
@@ -212,9 +203,8 @@ namespace TacSim.Tests
         /// <summary>B-267: the buttons on the cards that spend or end something (Q-53-7), as the source writes their labels.</summary>
         private static readonly string[] AskAgain =
         {
-            @"""DISCHARGE""", @"""REINSTATE""", @"""ATTEST""", @"$""RELEASE #{e}""", @"""FILE CLAIM""", @"""BOOK QUOTED""", @"""TAKE ASK""",
-            @"""RENEW""", @"$""MILL {qCnt}x""",
-            @"$""BUY {sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}""", "payLbl", "cpLbl", "c.PrimaryLabel"
+            @"""DISCHARGE""", @"""REINSTATE""", @"""ATTEST""", @"$""RELEASE #{e}""", @"""FILE CLAIM""",
+            "cpLbl", "c.PrimaryLabel"
         };
 
         [Test]
@@ -292,32 +282,13 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnOrderThatEndedGivesItsGoodsBack()
-        {
-            Open(TradeTerminalTab.Industry, Trade(), "The works here: 3 slots, 1 free.", "  Order 5: smelt_metals x2, cancelled.");
-            Press("GET GOODS BACK");
-            CollectionAssert.AreEqual(new[] { "+works/collect 5" }, _sent, "B-268");
-        }
-
-        [Test]
-        public void ANumberBoxIsEmpty_AndEachClaimOnAnAssetHasItsButton()
+        public void EachClaimOnAnAssetHasItsButton()
         {
             Open(TradeTerminalTab.History, Trade(), "asset #412 — title #42 [Active]", "  encumbrances: 2");
             Press("RELEASE #2");
             Press("CONFIRM");
             CollectionAssert.AreEqual(new[] { "@asset/release #412=2" }, _sent, "B-270");
             Assert.IsNull(Find("RELEASE #3"));
-
-            _sent.Clear();
-            foreach (string label in new[] { "Buy Works Bill", "Buy Yard Bill", "Commission Hull", "Collect Works" })
-            {
-                Press(label);
-                Press(label);
-            }
-            CollectionAssert.IsEmpty(_sent, "B-270: no number was given");
-            _root.GetComponentsInChildren<InputField>(true).Single(i => i.gameObject.name == "Input_Order #").text = "12";
-            Press("Collect Works");
-            CollectionAssert.AreEqual(new[] { "+works/collect 12" }, _sent);
         }
 
         [Test]

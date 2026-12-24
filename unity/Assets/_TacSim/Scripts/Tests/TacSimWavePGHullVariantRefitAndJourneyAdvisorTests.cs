@@ -76,7 +76,7 @@ namespace TacSim.Tests
         [Test]
         public void BuildCarrierJourneyAdvisor_ComputesRemainingTransitAndNeverClearsADeparture()
         {
-            var desk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(PlannedJourneyLines);
+            var desk = TacSimEconomyParsers.ParseJourneyLines(PlannedJourneyLines);
             var plan = TacSimEconomyParsers.BuildCarrierJourneyAdvisor(desk);
 
             Assert.IsTrue(plan.HasPlannedJourney);

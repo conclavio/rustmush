@@ -94,7 +94,7 @@ namespace TacSim.Tests
         [TestCase(SceneIntelTab.SignalContacts, "", "tactics.contacts {}")]
         [TestCase(SceneIntelTab.FactionsClocks, "", @"port.network {""sections"":[""factions"",""my_memberships"",""regions"",""stances""]}")]
         [TestCase(SceneIntelTab.TerritoryChronicle, "+operation", @"port.network {""sections"":[""regions""]}")]
-        [TestCase(SceneIntelTab.RecordTickets, "+enduser", @"port.finance {""sections"":[""obligations""]}|port.operations {""include_closed_tickets"":true,""sections"":[""tickets""]}")]
+        [TestCase(SceneIntelTab.RecordTickets, "", @"port.finance {""sections"":[""obligations""]}|port.operations {""sections"":[""end_user""]}|port.operations {""include_closed_tickets"":true,""sections"":[""tickets""]}")]
         [TestCase(SceneIntelTab.NpcIntel, "", "intel {}")]
         [TestCase(SceneIntelTab.FieldRigs, "", @"port.operations {""sections"":[""active_fields"",""open_fields"",""rigs""]}")]
         public void AWorldTabAsksOnceWhenItOpens_AndSendsNoCommand(SceneIntelTab tab, string stillText, string asks)
@@ -169,7 +169,7 @@ namespace TacSim.Tests
                 foreach (string empty in new[] { "You hold no contacts", "You owe no fine", "You have opened no ticket", "You have no intel", "No factions are known" })
                     StringAssert.DoesNotContain(empty, shown, tab.ToString());
             }
-            CollectionAssert.IsEmpty(_sent.Except(new[] { "+operation", "+enduser" }));
+            CollectionAssert.IsEmpty(_sent.Except(new[] { "+operation" }));
         }
 
         // ---- Factions and territory -------------------------------------------------------------------------
@@ -402,20 +402,19 @@ namespace TacSim.Tests
             _server.Frames["port.finance"]["obligations"]["rows"].Add(Debt(44, "charge", canPay: true));
             Open(SceneIntelTab.RecordTickets);
             string intro = World.AnswerSnapshot;
-            Say("The Registry does not list you as a Class III end user. +enduser/apply registers you: 500.00cr, once.");
             Press("PAY CHARGE #44 (500.00cr)");
             Press("CONFIRM PAY #44 (500.00cr)");
             Say("You pay 500.00cr.");
             _server.Pass(AnsweredMs);
 
-            // The window's own query for the register is no press of the player's.
+            // A window that reads its feeds again sends nothing.
             _sent.Clear();
             _coord.Hud.GetComponentsInChildren<Button>(true).Last(b => b.gameObject.activeInHierarchy && Label(b) == "REFRESH").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+enduser" }, _sent);
+            CollectionAssert.IsEmpty(_sent);
             StringAssert.Contains("You pay 500.00cr.", World.AnswerSnapshot);
 
-            Press("CHECK CLASS III ELIGIBILITY");
-            Say("Your account is short of 500.00cr.");
+            _coord.ExecutePlayerCommand("+where");
+            Say("You stand in the Berth Gallery.");
             _server.Pass(0);
             Assert.AreEqual(intro, World.AnswerSnapshot);
 
