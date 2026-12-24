@@ -86,12 +86,6 @@ fn authorized(w: &World, actor: ObjId, capability: &str, scope: OrgScopeId) -> b
     .is_allow()
 }
 
-/// The same ask, reachable from cut 10's own seat predicates (`seatcmd`). One
-/// authority helper for the whole crate, not two.
-pub(crate) fn authorized_for(ctx: &Ctx<'_>, capability: &str, scope: OrgScopeId) -> bool {
-    authorized(ctx.w, ctx.actor, capability, scope)
-}
-
 // ---- E7 cut 9 fold, C1 / decision E1(a): the command predicates -----------
 //
 // `render::lens_for` decides **disclosure** and says so in its own doc comment; it
@@ -139,28 +133,25 @@ pub(crate) fn may_roster(w: &World, actor: ObjId, doc: &OperationDoc) -> bool {
 /// the object's controller into `lens_for`'s participant clause, which under the old
 /// gate was write authority over somebody else's operation and bond.
 pub(crate) fn may_commit_unit(w: &World, actor: ObjId, unit: UnitRef) -> bool {
-    if is_staff(w, actor) {
-        return true;
-    }
-    if mush_core::perm::controls(w, actor, unit.0) {
+    may_direct(w, actor, unit, "force.command")
+}
+
+/// Whether `actor` may do with `unit` what `capability` is the word for: staff, whoever commands it
+/// themselves, and whoever holds that word on a formation it belongs to.
+pub(crate) fn may_direct(w: &World, actor: ObjId, unit: UnitRef, capability: &str) -> bool {
+    if is_staff(w, actor) || mush_core::perm::controls(w, actor, unit.0) {
         return true;
     }
     // The unit's own compartment, when it has one: a unit that is a member of a
-    // formation is commanded by whoever holds `force.command` on that formation's
+    // formation is commanded by whoever holds the word on that formation's
     // `OrgScopeId`. Bounded on nodes visited, like every other scan in the crate.
-    let scopes: Vec<OrgScopeId> = w
-        .module_state::<CampaignStore>()
-        .map(|s| {
-            s.formations()
-                .take(crate::store::MAX_FORMATION_NODES)
-                .filter(|n| n.members.contains(&unit))
-                .map(|n| n.scope)
-                .collect()
-        })
-        .unwrap_or_default();
-    scopes
-        .into_iter()
-        .any(|scope| authorized(w, actor, "force.command", scope))
+    w.module_state::<CampaignStore>().is_some_and(|store| {
+        store
+            .formations()
+            .take(crate::store::MAX_FORMATION_NODES)
+            .filter(|node| node.members.contains(&unit))
+            .any(|node| authorized(w, actor, capability, node.scope))
+    })
 }
 
 /// **Who may resolve**: staff for every outcome, and the issuer **only** to concede

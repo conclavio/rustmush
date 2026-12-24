@@ -147,7 +147,7 @@ pub struct CampaignModule {
     /// E7c10 B3 (10b §3.10 OPEN 4): the server-side, audit-only seat
     /// attribution log. `None` leaves it unwired and every consumer fails
     /// closed — a seat cannot be taken un-attributed, and a grant with no row
-    /// refuses activation and pages.
+    /// refuses activation until the seat is accepted again.
     seat_audit: Option<Arc<dyn mush_core::SeatAudit>>,
     /// **E7r1 R4** — the composed `[tacsim.recovery]` block. `None` is the disabled
     /// default: `@recovery` still registers and answers "not enabled on this server"

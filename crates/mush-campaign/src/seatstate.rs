@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use mush_core::{AccountId, ObjId, SeatAudit};
+use mush_core::{AccountId, ObjId, SeatAudit, World};
 use smol_str::SmolStr;
 
 use crate::record::{OperationDoc, UnitRef};
@@ -73,9 +73,8 @@ pub(crate) fn audit_record(
 }
 
 /// Whether an attribution row exists — a boolean, never an identity.
-pub(crate) fn audit_knows(ctx: &mush_core::Ctx<'_>, token: &str) -> bool {
-    ctx.w
-        .module_state::<SeatAuditHolder>()
+pub(crate) fn audit_knows(w: &World, token: &str) -> bool {
+    w.module_state::<SeatAuditHolder>()
         .and_then(|holder| holder.0.as_ref())
         .is_some_and(|audit| audit.knows(token))
 }
@@ -88,9 +87,8 @@ pub(crate) fn audit_knows(ctx: &mush_core::Ctx<'_>, token: &str) -> bool {
 /// stood down whichever grant sorted first on the station rather than the
 /// caller's own. This is the identity question, asked **inside** the seam: the
 /// account id never leaves this function and is never rendered.
-pub(crate) fn audit_is(ctx: &mush_core::Ctx<'_>, token: &str, account: AccountId) -> bool {
-    ctx.w
-        .module_state::<SeatAuditHolder>()
+pub(crate) fn audit_is(w: &World, token: &str, account: AccountId) -> bool {
+    w.module_state::<SeatAuditHolder>()
         .and_then(|holder| holder.0.as_ref())
         .and_then(|audit| audit.account_for(token))
         == Some(account)
@@ -110,16 +108,15 @@ pub(crate) enum AuditVerdict {
 
 /// Resolve one attribution question for the staff verb. Prints nothing, returns
 /// no id.
-pub(crate) fn audit_verdict(ctx: &mush_core::Ctx<'_>, token: &str, who: ObjId) -> AuditVerdict {
-    let Some(row) = ctx
-        .w
+pub(crate) fn audit_verdict(w: &World, token: &str, who: ObjId) -> AuditVerdict {
+    let Some(row) = w
         .module_state::<SeatAuditHolder>()
         .and_then(|holder| holder.0.as_ref())
         .and_then(|audit| audit.account_for(token))
     else {
         return AuditVerdict::Unknown;
     };
-    match account_of(ctx, who) {
+    match account_of(w, who) {
         Some(account) if account == row => AuditVerdict::Same,
         Some(_) => AuditVerdict::Different,
         None => AuditVerdict::Unknown,
@@ -139,18 +136,16 @@ pub(crate) fn audit_forget(ctx: &mut mush_core::Ctx<'_>, token: &str) {
 
 /// The account a character belongs to, through cut 5's oracle. `None` = unknown
 /// = **the caller refuses**, never a default.
-pub(crate) fn account_of(ctx: &mush_core::Ctx<'_>, who: ObjId) -> Option<AccountId> {
-    ctx.w
-        .module_state::<mush_sim::AccountOracle>()
+pub(crate) fn account_of(w: &World, who: ObjId) -> Option<AccountId> {
+    w.module_state::<mush_sim::AccountOracle>()
         .and_then(|oracle| oracle.account_of(who))
 }
 
 /// The `(unit, station)` an account is currently driving **through a proxy
 /// seat**, if any. An ordinary `+focus` is not one.
-pub(crate) fn proxy_focus_of(ctx: &mush_core::Ctx<'_>, who: ObjId) -> Option<(ObjId, String)> {
-    let account = account_of(ctx, who)?;
-    let focus = ctx
-        .w
+pub(crate) fn proxy_focus_of(w: &World, who: ObjId) -> Option<(ObjId, String)> {
+    let account = account_of(w, who)?;
+    let focus = w
         .module_state::<mush_sim::FocusState>()?
         .focus_of_account(account)?;
     focus
@@ -160,8 +155,8 @@ pub(crate) fn proxy_focus_of(ctx: &mush_core::Ctx<'_>, who: ObjId) -> Option<(Ob
 
 /// Who, if anybody, holds `unit`'s `station` right now — cut 5's billet, read
 /// from the published spatial state.
-fn seat_holder(ctx: &mush_core::Ctx<'_>, unit: ObjId, station: &str) -> Option<ObjId> {
-    let state = ctx.w.module_state::<mush_sim::SpatialState>()?;
+fn seat_holder(w: &World, unit: ObjId, station: &str) -> Option<ObjId> {
+    let state = w.module_state::<mush_sim::SpatialState>()?;
     let id = mush_sim::StationId::new(station)?;
     state
         .assignments
@@ -170,23 +165,22 @@ fn seat_holder(ctx: &mush_core::Ctx<'_>, unit: ObjId, station: &str) -> Option<O
         .map(|seat| seat.actor)
 }
 
-/// Every station a unit defines, in id order (bounded on records **visited**).
-fn stations_of(ctx: &mush_core::Ctx<'_>, unit: ObjId, budget: usize) -> Vec<String> {
-    ctx.w
-        .module_state::<mush_sim::SpatialState>()
-        .and_then(|state| state.stations.get(&unit))
-        .map(|host| {
-            host.stations
-                .keys()
-                .take(budget)
-                .map(|id| id.as_str().to_owned())
-                .collect()
-        })
-        .unwrap_or_default()
+/// Every station of `units`, in their order and in id order on each: the places of a muster.
+pub(crate) fn places_of(w: &World, units: &[UnitRef]) -> Vec<(UnitRef, String)> {
+    let Some(state) = w.module_state::<mush_sim::SpatialState>() else {
+        return Vec::new();
+    };
+    let of = |unit: &UnitRef| {
+        let unit = *unit;
+        let host = state.stations.get(&unit.0).into_iter();
+        host.flat_map(|host| host.stations.keys())
+            .map(move |id| (unit, id.as_str().to_owned()))
+    };
+    units.iter().flat_map(of).collect()
 }
 
-/// **Take one muster** (T14): resolve every committed unit's stations to a
-/// player character, a human-directed NPC, an AI NPC, automation, or **vacancy**
+/// **Take one muster** (T14): resolve the stations of `units`, which are those committed to
+/// `doc` that the reader commands, to a player character, a human-directed NPC, an AI NPC, automation, or **vacancy**
 /// — and vacancy is a resolution, not a cancellation.
 ///
 /// Bounded on records **visited** ([`MAX_MUSTER_SLOTS`], D-LBK-5). It reads the
@@ -194,21 +188,20 @@ fn stations_of(ctx: &mush_core::Ctx<'_>, unit: ObjId, budget: usize) -> Vec<Stri
 /// `ContactState`, never a unit's position, and never an account id into the
 /// record — only the distinctness **verdict**.
 pub(crate) fn take_muster(
-    ctx: &mut mush_core::Ctx<'_>,
+    w: &World,
     doc: &OperationDoc,
+    units: &[UnitRef],
     lock: bool,
 ) -> MusterReport {
-    // `take_muster` is called **only** from `+muster`; the tick's two arms are
-    // `observe_activations` and `expire_grants` (fold correction (4)).
-    let cycle = ctx
-        .w
+    // `take_muster` is called **only** from `+muster` and the panel feed; the tick's two arms
+    // are `observe_activations` and `expire_grants` (fold correction (4)).
+    let cycle = w
         .module_state::<CampaignStore>()
         .map_or(1, |store| store.muster_cycle.saturating_add(1));
-    let taken_at = ctx.w.world_ic_now();
+    let taken_at = w.world_ic_now();
     // The grants this operation carries, so a human-directed NPC is recognised
     // as one rather than as an AI.
-    let driven: BTreeMap<(u32, String), ()> = ctx
-        .w
+    let driven: BTreeMap<(u32, String), ()> = w
         .module_state::<CampaignStore>()
         .map(|store| {
             store
@@ -230,57 +223,44 @@ pub(crate) fn take_muster(
     // (the focus is keyed by account), so its half still compares accounts, and
     // neither id ever leaves this function.
     let mut characters: Vec<ObjId> = Vec::new();
-    let mut visited = 0usize;
-    for participant in &doc.runtime.participants {
-        if visited >= MAX_MUSTER_SLOTS {
-            break;
-        }
-        let unit = participant.unit;
-        for station in stations_of(ctx, unit.0, MAX_MUSTER_SLOTS - visited) {
-            if visited >= MAX_MUSTER_SLOTS {
-                break;
+    for (unit, station) in places_of(w, units).into_iter().take(MAX_MUSTER_SLOTS) {
+        let holder = seat_holder(w, unit.0, &station);
+        let is_driven = driven.contains_key(&(unit.0.0, station.clone()));
+        let fill = match holder {
+            None => SlotFill::Vacant,
+            Some(actor) if is_driven => {
+                // A human directs this NPC: its account is the FOCUS's, and
+                // the focus is keyed by account, so no id ever leaves RAM.
+                accounts.push(
+                    w.module_state::<mush_sim::FocusState>()
+                        .and_then(|state| state.focus_of_actor(actor))
+                        .filter(|focus| focus.proxy)
+                        .map(|focus| focus.account),
+                );
+                SlotFill::HumanDirectedNpc
             }
-            visited += 1;
-            let holder = seat_holder(ctx, unit.0, &station);
-            let is_driven = driven.contains_key(&(unit.0.0, station.clone()));
-            let fill = match holder {
-                None => SlotFill::Vacant,
-                Some(actor) if is_driven => {
-                    // A human directs this NPC: its account is the FOCUS's, and
-                    // the focus is keyed by account, so no id ever leaves RAM.
-                    accounts.push(
-                        ctx.w
-                            .module_state::<mush_sim::FocusState>()
-                            .and_then(|state| state.focus_of_actor(actor))
-                            .filter(|focus| focus.proxy)
-                            .map(|focus| focus.account),
-                    );
-                    SlotFill::HumanDirectedNpc
+            Some(actor) => match w.get(actor).map(|object| object.kind) {
+                Some(mush_core::ObjKind::Player) => {
+                    accounts.push(account_of(w, actor));
+                    characters.push(actor);
+                    SlotFill::Player
                 }
-                Some(actor) => match ctx.w.get(actor).map(|object| object.kind) {
-                    Some(mush_core::ObjKind::Player) => {
-                        accounts.push(account_of(ctx, actor));
-                        characters.push(actor);
-                        SlotFill::Player
-                    }
-                    Some(mush_core::ObjKind::Npc) => SlotFill::AiNpc,
-                    _ => SlotFill::Automation,
-                },
-            };
-            slots.push(MusterSlot {
-                unit,
-                station: SmolStr::new(&station),
-                fill,
-            });
-        }
+                Some(mush_core::ObjKind::Npc) => SlotFill::AiNpc,
+                _ => SlotFill::Automation,
+            },
+        };
+        slots.push(MusterSlot {
+            unit,
+            station: SmolStr::new(&station),
+            fill,
+        });
     }
     // **Only the verdict is stored** (Q11A/R3/C23A/C24A). An unknown account
     // makes the verdict `None`, which **fails closed** at roster lock.
     // P2-MOD-59: plain read-only `+muster` (`lock == false`) never consults the
     // OOC account oracle at all, since it discards `accounts_distinct`.
     let accounts_distinct = if lock {
-        let players_distinct = ctx
-            .w
+        let players_distinct = w
             .module_state::<mush_sim::AccountOracle>()
             .and_then(|oracle| oracle.all_accounts_distinct(&characters));
         match players_distinct {

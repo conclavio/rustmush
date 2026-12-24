@@ -994,6 +994,7 @@ pub(crate) fn put_operation(ctx: &mut Ctx<'_>, doc: OperationDoc) -> bool {
     let value = serde_json::to_value(&doc).unwrap_or(serde_json::Value::Null);
     let store = ctx.w.module_state::<CampaignStore>();
     let old = store.and_then(|s| s.operation(doc.id()).cloned());
+    let seats = crate::panel::seats_read(ctx.w, doc.id());
     let evicted = match ctx.w.module_state_mut::<CampaignStore>() {
         Some(store) => {
             store.install_operation(doc.clone());
@@ -1010,6 +1011,7 @@ pub(crate) fn put_operation(ctx: &mut Ctx<'_>, doc: OperationDoc) -> bool {
         push(ctx.out, ModuleWrite::Del { key: doomed });
     }
     crate::panel::mark_changed(ctx.w, old.as_ref(), &doc);
+    crate::panel::mark_seats(ctx.w, doc.id(), &seats);
     true
 }
 
@@ -1051,12 +1053,15 @@ pub(crate) fn put_seat_offer(ctx: &mut Ctx<'_>, offer: SeatOffer) -> bool {
     if offer.check().is_err() {
         return false;
     }
-    let key = seat_offer_key(offer.operation, offer.id);
+    let operation = offer.operation;
+    let seats = crate::panel::seats_read(ctx.w, operation);
+    let key = seat_offer_key(operation, offer.id);
     let value = serde_json::to_value(&offer).unwrap_or(serde_json::Value::Null);
     if let Some(store) = ctx.w.module_state_mut::<CampaignStore>() {
         store.install_seat_offer(offer);
     }
     push(ctx.out, ModuleWrite::JsonSet { key, value });
+    crate::panel::mark_seats(ctx.w, operation, &seats);
     true
 }
 
@@ -1077,12 +1082,15 @@ pub(crate) fn put_seat_grant(ctx: &mut Ctx<'_>, grant: SeatGrant) -> bool {
     {
         return false;
     }
-    let key = seat_grant_key(grant.operation, grant.offer);
+    let operation = grant.operation;
+    let seats = crate::panel::seats_read(ctx.w, operation);
+    let key = seat_grant_key(operation, grant.offer);
     let value = serde_json::to_value(&grant).unwrap_or(serde_json::Value::Null);
     if let Some(store) = ctx.w.module_state_mut::<CampaignStore>() {
         store.install_seat_grant(grant);
     }
     push(ctx.out, ModuleWrite::JsonSet { key, value });
+    crate::panel::mark_seats(ctx.w, operation, &seats);
     true
 }
 
@@ -1109,6 +1117,7 @@ pub(crate) fn put_muster(ctx: &mut Ctx<'_>, report: MusterReport) -> bool {
         return false;
     }
     let operation = report.operation;
+    let seats = crate::panel::seats_read(ctx.w, operation);
     let key = muster_key(report.operation, report.cycle);
     let value = serde_json::to_value(&report).unwrap_or(serde_json::Value::Null);
     let evicted = match ctx.w.module_state_mut::<CampaignStore>() {
@@ -1127,6 +1136,7 @@ pub(crate) fn put_muster(ctx: &mut Ctx<'_>, report: MusterReport) -> bool {
             },
         );
     }
+    crate::panel::mark_seats(ctx.w, operation, &seats);
     true
 }
 

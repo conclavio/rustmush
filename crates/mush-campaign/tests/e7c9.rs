@@ -108,7 +108,24 @@ fn boot_with_vocabulary(vocab: BTreeSet<CapabilityId>) -> TestWorld {
 /// Zero keeps nothing past the next sweep and nothing at boot, which is how a
 /// campaign key that has aged out of the window is simulated.
 fn boot_windowed(secs: i64) -> TestWorld {
-    TestWorld::with_modules(vec![
+    TestWorld::with_modules(modules(secs, mush_campaign::CampaignModule::new()))
+}
+
+/// [`boot`] with the module that knows who sits at which station, and with a log of who took a
+/// seat.
+fn boot_crewed() -> TestWorld {
+    let campaign = mush_campaign::CampaignModule::new()
+        .with_seat_audit(Arc::new(common::TestAudit::default()));
+    let mut modules = modules(mush_economy::DEFAULT_IDEMPOTENCY_WINDOW_SECS, campaign);
+    modules.insert(3, Box::new(mush_sim::SimulationModule::new()));
+    TestWorld::with_modules(modules)
+}
+
+fn modules(
+    secs: i64,
+    campaign: mush_campaign::CampaignModule,
+) -> Vec<Box<dyn mush_core::GameModule>> {
+    vec![
         Box::new(
             mush_org::OrgModule::new()
                 .with_capabilities(vocabulary())
@@ -126,8 +143,8 @@ fn boot_windowed(secs: i64) -> TestWorld {
                     ..mush_economy::EconomyConfig::default()
                 }),
         ),
-        Box::new(mush_campaign::CampaignModule::new().with_formation_kinds(Arc::new(TestKinds))),
-    ])
+        Box::new(campaign.with_formation_kinds(Arc::new(TestKinds))),
+    ]
 }
 
 fn texts(events: &[(Audience, OutputEvent)]) -> String {
@@ -4619,35 +4636,14 @@ fn p2_mod_20_beneficiary_ownership_distinct_account_and_existence_hiding_oracles
 // The `campaign` feed (doc 53 unit CL.45a)
 // ===========================================================================
 
+mod common;
 #[path = "../../tacsim/tests/support/port_sample.rs"]
 mod port_sample;
 
+use common::ask;
 use serde_json::{Value, json};
 
-/// The feed as `who`'s client asks for it with `args`, or nothing when the server refuses.
-fn ask(tw: &mut TestWorld, who: ObjId, args: Value) -> Option<Value> {
-    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
-    tw.engine_mut().step(
-        mush_core::Inbound::Query {
-            conn: 1,
-            actor: who,
-            id: 1,
-            name: mush_campaign::CAMPAIGN_FEED.into(),
-            args,
-        },
-        &mut out,
-        &mut fx,
-    );
-    out.events().iter().find_map(|(_, event)| match event {
-        OutputEvent::Reply { event, .. } => match event.as_ref() {
-            OutputEvent::Panel { data, .. } => Some(data.clone()),
-            _ => None,
-        },
-        _ => None,
-    })
-}
-
-/// The whole feed, as `who` reads it.
+/// The operations, as `who` reads them.
 fn feed(tw: &mut TestWorld, who: ObjId) -> Value {
     ask(tw, who, json!({ "sections": ["operations"] })).expect("the feed answers")
 }
@@ -5309,12 +5305,54 @@ fn every_campaign_gate_answers_as_its_command_does() {
     assert_eq!(seen, both.collect());
 }
 
+/// Two units of Ann's in `c`'s operation, and four seats on them: Ann drives one, has taken another,
+/// one is open and Sid has the last. One station is empty.
+fn crew_it(tw: &mut TestWorld, c: &Cast) {
+    let field = (tw.world_mut())
+        .create(ObjKind::Room, "Field", GOD, None)
+        .expect("a room");
+    let jeep = unit_of(tw, c.ann, "Jeep");
+    ok(tw, c.ann, &format!("@op/join {}={jeep}", c.id));
+    let [ace, duce] = ["Ace", "Duce"].map(|name| {
+        (tw.world_mut())
+            .create(ObjKind::Npc, name, c.ann, Some(LIMBO))
+            .expect("an NPC")
+    });
+    common::crew(tw, field, [(c.tank, ace), (jeep, duce)]);
+    let gunner = format!("@spatial/station {jeep}=gunner,gunner,channels:fire");
+    ok(tw, GOD, &gunner);
+    let oracle = Arc::new(common::MapOracle::default());
+    for (n, who) in [(1, c.ann), (2, c.sid)] {
+        let account = mush_core::AccountId::mint(&format!("Account{n}"), n).expect("an account");
+        oracle.0.lock().expect("the map").insert(who, account);
+    }
+    common::install_oracle(tw, &oracle);
+    // The first fire reads who controls what.
+    fire(tw);
+    let id = c.id;
+    for (unit, npc, to) in [
+        (c.tank, ace, String::new()),
+        (jeep, duce, String::new()),
+        (jeep, duce, format!(",to:{}", c.sid)),
+        (jeep, duce, String::new()),
+    ] {
+        let line = format!("+seat/offer {id}/{unit}/pilot={npc},movement{to}");
+        ok(tw, c.ann, &line);
+    }
+    for (who, line) in [(c.ann, "accept"), (c.ann, "activate")] {
+        ok(tw, who, &format!("+seat/{line} {id}/1"));
+    }
+    ok(tw, c.ann, &format!("+seat/accept {id}/2"));
+    ok(tw, c.sid, &format!("+seat/accept {id}/3"));
+}
+
 /// `campaign.json`, the clients' sample, by Ann: an operation that she declared with a term of each
 /// kind, one of hers that is activated, one that is being settled, one by an ally whose plan she
-/// reads, and two notices, of which one names nobody.
+/// reads, and two notices, of which one names nobody. The seats and the muster are of the first.
 fn sample_frame() -> Value {
-    let mut tw = boot();
+    let mut tw = boot_crewed();
     let c = cast(&mut tw, 2_000);
+    crew_it(&mut tw, &c);
     let contract = contract_attesting(&mut tw, c.ann, c.id);
     ok(
         &mut tw,
@@ -5343,7 +5381,9 @@ fn sample_frame() -> Value {
     ] {
         ok(&mut tw, who, &format!("@op/terms {id}/{term}"));
     }
-    feed(&mut tw, c.ann)
+    let sections = ["operations", "seats", "muster"];
+    let args = json!({ "sections": sections, "operation": c.id.0 });
+    ask(&mut tw, c.ann, args).expect("the feed answers")
 }
 
 #[test]
@@ -5359,12 +5399,27 @@ fn the_clients_sample_matches_the_live_frame() {
         "/operations/rows/2/legal_targets/0",
         "/operations/rows/3/amend_blocked_text",
         "/operations/rows/4/declarer/name",
+        "/seats/rows/0/mission_order",
+        "/seats/rows/1/accept_blocked_text",
+        "/muster/slots/rows/2/unit/name",
     ];
     let frame = sample_frame();
     port_sample::hold_sample("campaign.json", &frame, &shown).expect("the sample");
     let lenses: Vec<&Value> = rows(&frame).iter().map(|row| &row["lens"]).collect();
     assert_eq!(lenses, ["plan", "plan", "plan", "plan", "notice", "notice"]);
     assert_eq!(rows(&frame)[5]["declarer"], Value::Null);
+    let words = |list: &Value, key: &str| -> Vec<Value> {
+        let rows = list["rows"].as_array().expect("a list").iter();
+        rows.map(|row| row[key].clone()).collect()
+    };
+    assert_eq!(
+        words(&frame["seats"], "state"),
+        ["driving", "yours", "open", "taken"]
+    );
+    assert_eq!(
+        words(&frame["muster"]["slots"], "filled_by"),
+        ["human_directed_npc", "vacant", "human_directed_npc"]
+    );
 }
 
 /// `panel.changed` counts the section for whoever has another row after a write, and for nobody
@@ -5488,5 +5543,5 @@ fn a_request_without_a_section_gets_the_header_alone() {
         ask(&mut tw, GOD, json!({})).expect("it")["max_live"],
         Value::Null
     );
-    assert!(ask(&mut tw, ann, json!({ "sections": ["seats"] })).is_none());
+    assert!(ask(&mut tw, ann, json!({ "sections": ["formations"] })).is_none());
 }

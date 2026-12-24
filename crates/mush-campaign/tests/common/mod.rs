@@ -243,51 +243,14 @@ pub fn scene(audit: Arc<dyn SeatAudit>) -> (TestWorld, Fx) {
         .world_mut()
         .create(ObjKind::Npc, "Duce", commander, Some(LIMBO))
         .unwrap();
-    bind(&mut tw, field, "sim.domain");
-    bind(&mut tw, atlas, "sim.participant");
-    bind(&mut tw, locust, "sim.participant");
     let oracle = Arc::new(MapOracle::default());
     if let Ok(mut map) = oracle.0.lock() {
         map.insert(commander, AccountId::mint("CommanderAcct", 1).unwrap());
         map.insert(driver, AccountId::mint("DriverAcct", 2).unwrap());
         map.insert(bystander, AccountId::mint("BystanderAcct", 3).unwrap());
     }
-    *tw.world_mut()
-        .module_state_mut::<mush_sim::AccountOracle>()
-        .unwrap() = mush_sim::AccountOracle::new(oracle.clone());
-    ok(
-        &mut tw,
-        GOD,
-        &format!("@domain/create #{}=sim.passive", field.0),
-    );
-    for unit in [atlas, locust] {
-        ok(
-            &mut tw,
-            GOD,
-            &format!("@spatial/place/domain #{}=0", unit.0),
-        );
-        ok(
-            &mut tw,
-            GOD,
-            &format!(
-                "@spatial/station #{}=pilot,pilot,channels:movement+fire",
-                unit.0
-            ),
-        );
-    }
-    for (unit, npc) in [(atlas, ace), (locust, duce)] {
-        ok(
-            &mut tw,
-            GOD,
-            &format!("@spatial/assign #{}=pilot,#{}", unit.0, npc.0),
-        );
-        ok(
-            &mut tw,
-            GOD,
-            &format!("@station/fallback #{}/pilot=#{}", unit.0, npc.0),
-        );
-        tw.world_mut().move_to(npc, field).unwrap();
-    }
+    install_oracle(&mut tw, &oracle);
+    crew(&mut tw, field, [(atlas, ace), (locust, duce)]);
     for who in [commander, driver, bystander] {
         tw.world_mut().move_to(who, field).unwrap();
     }
@@ -313,6 +276,70 @@ pub fn scene(audit: Arc<dyn SeatAudit>) -> (TestWorld, Fx) {
             oracle,
         },
     )
+}
+
+/// Say whose account each character is on.
+pub fn install_oracle(tw: &mut TestWorld, oracle: &Arc<MapOracle>) {
+    *tw.world_mut()
+        .module_state_mut::<mush_sim::AccountOracle>()
+        .unwrap() = mush_sim::AccountOracle::new(oracle.clone());
+}
+
+/// Put each unit on `field` with a two-channel `pilot` station, and its NPC at it.
+pub fn crew(tw: &mut TestWorld, field: ObjId, crews: [(ObjId, ObjId); 2]) {
+    bind(tw, field, "sim.domain");
+    for (unit, _) in crews {
+        bind(tw, unit, "sim.participant");
+    }
+    ok(tw, GOD, &format!("@domain/create #{}=sim.passive", field.0));
+    for (unit, _) in crews {
+        ok(tw, GOD, &format!("@spatial/place/domain #{}=0", unit.0));
+        ok(
+            tw,
+            GOD,
+            &format!(
+                "@spatial/station #{}=pilot,pilot,channels:movement+fire",
+                unit.0
+            ),
+        );
+    }
+    for (unit, npc) in crews {
+        ok(
+            tw,
+            GOD,
+            &format!("@spatial/assign #{}=pilot,#{}", unit.0, npc.0),
+        );
+        ok(
+            tw,
+            GOD,
+            &format!("@station/fallback #{}/pilot=#{}", unit.0, npc.0),
+        );
+        tw.world_mut().move_to(npc, field).unwrap();
+    }
+}
+
+/// The `campaign` feed as `who`'s client asks for it with `args`, or nothing when the server
+/// refuses.
+pub fn ask(tw: &mut TestWorld, who: ObjId, args: serde_json::Value) -> Option<serde_json::Value> {
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    tw.engine_mut().step(
+        mush_core::Inbound::Query {
+            conn: 1,
+            actor: who,
+            id: 1,
+            name: mush_campaign::CAMPAIGN_FEED.into(),
+            args,
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.events().iter().find_map(|(_, event)| match event {
+        OutputEvent::Reply { event, .. } => match event.as_ref() {
+            OutputEvent::Panel { data, .. } => Some(data.clone()),
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 /// Declare, make public, and commit both units — the operation every seat hangs

@@ -39,9 +39,10 @@ use crate::record::{AudienceSpec, UnitRef};
 
 /// The largest number of live seat offers one operation may carry (§7).
 pub const MAX_SEAT_OFFERS_PER_OPERATION: usize = 32;
-/// How long an unaccepted seat offer stands, in seconds (§7's `SEAT_OFFER_TTL`,
-/// 7 days).
-pub const SEAT_OFFER_TTL_SECS: i64 = 7 * 24 * 60 * 60;
+/// How long an unaccepted seat offer stands, in IC seconds: 28 IC days, like the notice of an
+/// operation, because no wait on a player is shorter (doc 53 unit CL.45b). §7's `SEAT_OFFER_TTL` was
+/// 7 IC days, which are 7 real hours.
+pub const SEAT_OFFER_TTL_SECS: i64 = 28 * 24 * 60 * 60;
 /// The largest number of named crew one complement may carry (§7).
 pub const MAX_CREW_NAMED: usize = 16;
 /// The largest number of channels one seat scope may name. A seat's set is a
@@ -815,7 +816,8 @@ mod tests {
             operation: OperationId(3),
             audience: AudienceSpec::default(),
             eligibility: EligibilitySpec::default(),
-            expires: stamp(SEAT_OFFER_TTL_SECS),
+            // A literal: `SEAT_CONSENT_PIN` is the hash of it.
+            expires: stamp(604_800),
             scope: scope(),
             revocation: RevocationTerms {
                 by_commander: true,
