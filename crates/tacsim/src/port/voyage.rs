@@ -4804,8 +4804,7 @@ pub(crate) fn launch_retell(ctx: &mut Ctx<'_>, state: &PortTickState) {
 
 /// **Stand a hull's clearance down** (staff): the pending passage cleared with its
 /// sequence kept, the pilot told [`CLEARANCE_STOOD_DOWN`]; a burned ticket is
-/// kept as the record and nothing is refunded (lead ruling L30). Touches no tick
-/// RAM: the next fire's [`launch_prune`] drops it.
+/// kept as the record and nothing is refunded (lead ruling L30).
 ///
 /// # Errors
 ///
@@ -4826,6 +4825,11 @@ pub(crate) fn clear_cmd(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<String, CmdErr
         )));
     }
     clear_pending(ctx, hull, pending.seq);
+    // That this one was held says nothing of the next, which the pilot may file before the next fire.
+    if let Some(state) = ctx.w.module_state_mut::<PortTickState>() {
+        state.launch_warned.remove(&hull.0);
+        state.launch_backoff.remove(&hull.0);
+    }
     let port = venue_name(ctx.w, &pending.to_venue);
     let line = CLEARANCE_STOOD_DOWN
         .replace("{name}", &name_of(ctx.w, hull))

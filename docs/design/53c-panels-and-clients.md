@@ -398,6 +398,8 @@ a landing on a pad and a ship that leaves her lane, each read by the pilot and b
 **The marks of these fields** (`T/panel_marks.rs`):
 - `launch_hold` in `voyage.rs`, where `launch_warned` takes her in: `port.fleet/hulls` and `port.trade/ship`. It writes
   no record, so nothing else can tell. What ends a hold goes through `put_voyage`, which has its mark from CL.19b.
+  Staff who stand a held clearance down (`clear_cmd`) drop her from `launch_warned` themselves. The pilot can file
+  again before the port's next fire, and that clearance was shown as held until she left.
 - `put_orders`, which every edit and every step of a plan goes through: `port.fleet/hulls`, for its author alone, and
   for everybody who may see her when the hour at which she leaves changes (CL.19b).
 - `set` in `T/posture/record.rs`: `port.fleet/hulls`, for whoever commands her.

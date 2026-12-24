@@ -1554,6 +1554,34 @@ fn ic9_a_held_launch_pages_and_recovers() {
     assert!(!out.contains("has clearance"), "{out}");
 }
 
+/// **A clearance that is filed after a held one was stood down is not held** (doc 53, unit CL.21), though no
+/// fire of the port came between the two. Whether its own launch is held, that launch says.
+#[test]
+fn cl21_a_clearance_after_a_held_one_is_not_held() {
+    let (mut rig, pilot, row) = aboard_with_load(1, 53, 19);
+    let hull = ObjId(row.hull);
+    let is_held = |rig: &mut Rig| trade_ship(rig, pilot)["voyage"]["is_held"].clone();
+    let first = undock_and_burn(&mut rig, pilot, hull);
+    let stickney = domain_of(&rig.tw, "stickney_port");
+    let _ = run(&mut rig.tw, GOD, &format!("@domain/pause {stickney}"));
+    let _ = fire_quietly(&mut rig);
+    assert_eq!(is_held(&mut rig), true);
+
+    let _ = run(&mut rig.tw, GOD, &format!("@domain/resume {stickney}"));
+    let _ = run(&mut rig.tw, GOD, &format!("@tacsim/port clear #{}", hull.0));
+    let hold = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, hold, "propellant", 53, LotId(9_951));
+    seed_pool(&mut rig, hold, "provisions", 19, LotId(9_952));
+    let second = undock_and_burn(&mut rig, pilot, hull);
+    assert!(second.seq > first.seq);
+    assert_eq!(is_held(&mut rig), false);
+    let frame = feed_voyage(&mut rig, pilot);
+    assert_eq!(frame["pending"]["held_text"], serde_json::Value::Null);
+    // And the next fire launches her: the wait after the held one is over with it.
+    let _ = fire_quietly(&mut rig);
+    assert!(journey(&rig.tw, hull).is_some());
+}
+
 /// **A burned launch never flies with its pilot ashore** (L14 at the executed
 /// step; reviewer F1): staff take the pilot off the docked hull after the burn
 /// lands; the launch holds (told once, no journey, the pending kept) until the
