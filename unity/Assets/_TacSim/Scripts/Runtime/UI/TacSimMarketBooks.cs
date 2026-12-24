@@ -167,12 +167,13 @@ namespace TacSim.UI
             return res;
         }
 
-        /// <summary>The order book of one good at the port here. A good that nobody trades has no row, and so an empty book.</summary>
+        /// <summary>The order book of one good at the port here. A good that nobody trades has no row, and so an empty book. One that a cut list leaves out is unknown.</summary>
         public static ParsedMarketDepthBook DepthOf(JsonNode depth, string good, string venue)
         {
+            var row = RowOf(depth, good);
+            if (!row.IsObject && TacSimFeedWords.CutLine(depth) != null) return new ParsedMarketDepthBook();
             var book = new ParsedMarketDepthBook { HasData = true, GoodCode = good ?? string.Empty, Venue = venue ?? string.Empty };
             if (depth["window_utc_secs"].IsNumber) book.WindowDays = (int)Math.Max(1, depth.Long("window_utc_secs") / DaySecs);
-            var row = RowOf(depth, good);
             if (!row.IsObject) return book;
             book.LastTradeText = Price(row, "last_trade_minor", "—");
             book.BandLoText = Price(row, "band_low_minor", "—");
@@ -186,30 +187,33 @@ namespace TacSim.UI
                 {
                     PriceText = level.Str("price_text", TacSimFeedWords.Unknown),
                     PriceMinor = level.Long("unit_price_minor"),
-                    Quantity = level.Int("qty"),
+                    Quantity = QuantityOf(level, "qty"),
                     CumulativeQty = level.Int("cumulative_qty")
                 });
             }
             foreach (var level in TacSimFeedWords.Rows(row["bids"]))
             {
-                if (level.Int("funded_qty") <= 0) continue;
+                if (QuantityOf(level, "funded_qty") <= 0) continue;
                 book.Bids.Add(new ParsedMarketDepthLevel
                 {
                     PriceText = level.Str("price_text", TacSimFeedWords.Unknown),
                     PriceMinor = level.Long("unit_price_minor"),
-                    Quantity = level.Int("funded_qty"),
+                    Quantity = QuantityOf(level, "funded_qty"),
                     CumulativeQty = level.Int("cumulative_qty")
                 });
             }
             if (book.Levels.Count == 0) return book;
-            long most = book.Levels.Max(level => (long)level.Quantity);
+            long most = book.Levels.Max(level => (long)(level.Quantity ?? 0));
             foreach (var level in book.Levels)
-                level.SharePct = (int)Math.Max(8, most > 0 ? level.Quantity * 100L / most : 100);
-            book.TotalDepthQty = book.Levels.Sum(level => level.Quantity);
+                level.SharePct = (int)Math.Max(8, most > 0 ? (level.Quantity ?? 0) * 100L / most : 100);
+            if (book.Levels.Exists(level => level.Quantity == null)) return book;
+            book.TotalDepthQty = book.Levels.Sum(level => level.Quantity.Value);
             if (book.TotalDepthQty > 0)
-                book.WeightedAvgMinor = book.Levels.Sum(level => level.PriceMinor * level.Quantity) / book.TotalDepthQty;
+                book.WeightedAvgMinor = book.Levels.Sum(level => level.PriceMinor * level.Quantity.Value) / book.TotalDepthQty;
             return book;
         }
+
+        private static int? QuantityOf(JsonNode level, string key) => level[key].IsNumber ? level.Int(key) : (int?)null;
 
         /// <summary>The credit line of the character sheet, for a rich text label.</summary>
         public static string CreditLine(PortSectionView view)

@@ -690,6 +690,30 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AGoodThatACutListLeavesOutIsUnknown_AndSoIsAQuantityThatWasNotSent()
+        {
+            var depth = Section("port.finance", "order_depth");
+            string good = depth["rows"][0].Str("good");
+            Assert.IsTrue(TacSimMarketBooks.DepthOf(depth, "no_such_good", "stickney").HasData, "nobody trades it");
+            depth["truncated"] = JsonNode.FromBool(true);
+            Assert.IsFalse(TacSimMarketBooks.DepthOf(depth, "no_such_good", "stickney").HasData);
+            Assert.IsTrue(TacSimMarketBooks.DepthOf(depth, good, "stickney").HasData);
+
+            var metals = BookFeed.Depth("metals", new[] { (28000L, 50), (30000L, 100) }, new[] { (20000L, 5) });
+            metals["rows"][0]["asks"]["rows"][0].RemoveKey("qty");
+            metals["rows"][0]["bids"]["rows"][0].RemoveKey("funded_qty");
+            var book = TacSimMarketBooks.DepthOf(metals, "metals", "stickney");
+            CollectionAssert.AreEqual(new int?[] { null, 100 }, book.Levels.Select(level => level.Quantity));
+            Assert.AreEqual((0, 0L, (int?)null), (book.TotalDepthQty, book.WeightedAvgMinor, book.Bids.Single().Quantity));
+            _server.Frames["port.finance"]["order_depth"] = metals;
+            OpenTrade(TradeTerminalTab.History);
+            Desk.SelectHistoryGoodForTests("metals");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains(" · Depth: unknown", Desk.HistoryDepthSummarySnapshot);
+            StringAssert.Contains("280.00cr</b></color> ×unknown", Desk.HistoryDepthSummarySnapshot);
+        }
+
+        [Test]
         public void EverySampleRowOfTheBookIsRead()
         {
             var depth = Section("port.finance", "order_depth");

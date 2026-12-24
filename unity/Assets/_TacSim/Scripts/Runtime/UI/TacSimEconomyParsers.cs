@@ -1457,7 +1457,8 @@ namespace TacSim.UI
     {
         public string PriceText;
         public long PriceMinor;
-        public int Quantity;
+        /// <summary>Null when the server did not say.</summary>
+        public int? Quantity;
         public int CumulativeQty;
         public int SharePct;
     }
@@ -1474,6 +1475,7 @@ namespace TacSim.UI
         public string VolumeText = "—";
         /// <summary>Offers that are sold only whole. They are in no level.</summary>
         public int WholeLots;
+        /// <summary>What can be bought in any amount, and 0 while some of it is unknown.</summary>
         public int TotalDepthQty;
         public long WeightedAvgMinor;
         public readonly List<ParsedMarketDepthLevel> Levels = new List<ParsedMarketDepthLevel>();
@@ -7135,11 +7137,12 @@ namespace TacSim.UI
             for (int i = 0; i < sorted.Count; i++)
             {
                 var lvl = sorted[i];
-                totalBookQty += lvl.Quantity;
-                if (lvl.PriceMinor <= lowSlipCeil) lowSlipQty += lvl.Quantity;
+                int quantity = lvl.Quantity.Value;
+                totalBookQty += quantity;
+                if (lvl.PriceMinor <= lowSlipCeil) lowSlipQty += quantity;
                 if (filledQty < targetQty)
                 {
-                    int take = Math.Min(lvl.Quantity, targetQty - filledQty);
+                    int take = Math.Min(quantity, targetQty - filledQty);
                     filledQty += take;
                     totalCost += take * lvl.PriceMinor;
                     worstFill = lvl.PriceMinor;

@@ -4533,7 +4533,7 @@ namespace TacSim.UI
                 var depth = LatestMarketDepth;
                 string vwap = depth.TotalDepthQty > 0 && depth.WeightedAvgMinor > 0L
                     ? string.Format(CultureInfo.InvariantCulture, " · Depth: {0} units (VWAP {1:0.00}cr)", depth.TotalDepthQty, depth.WeightedAvgMinor / 100m)
-                    : " · No public depth";
+                    : depth.Levels.Exists(level => level.Quantity == null) ? $" · Depth: {TacSimFeedWords.Unknown}" : " · No public depth";
                 sb.Append(Head(depth.Venue));
                 sb.AppendLine($"Last: <b>{depth.LastTradeText}</b> · Band: {depth.BandLoText}..{depth.BandHiText} · {depth.WindowDays}d Vol: <b>{depth.VolumeText}</b>{vwap}{(view.Notice != null ? " · " + MushProtocol.EscapeUnityRichText(view.Notice) : string.Empty)}");
                 string Levels(List<ParsedMarketDepthLevel> levels, bool bars)
@@ -4543,7 +4543,7 @@ namespace TacSim.UI
                     {
                         if (shown.Count == 5) break;
                         string bar = bars ? $" <color=#55EEAA>{new string('█', Math.Min(6, Math.Max(1, (int)Math.Round(level.SharePct / 16.0))))}</color>" : string.Empty;
-                        shown.Add($"<color=#77DDFF><b>{MushProtocol.EscapeUnityRichText(level.PriceText)}</b></color> ×{level.Quantity}{bar} (cum {level.CumulativeQty})");
+                        shown.Add($"<color=#77DDFF><b>{MushProtocol.EscapeUnityRichText(level.PriceText)}</b></color> ×{level.Quantity?.ToString(CultureInfo.InvariantCulture) ?? TacSimFeedWords.Unknown}{bar} (cum {level.CumulativeQty})");
                     }
                     return string.Join("  |  ", shown);
                 }
