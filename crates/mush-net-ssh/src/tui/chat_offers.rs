@@ -704,14 +704,7 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
 ];
 
 /// Verbs that are read-only ONLY when invoked bare (with no arguments).
-const SILENT_BARE_ONLY_VERBS: &[&str] = &[
-    "+haul",
-    "+escort",
-    "+survey",
-    "+passage",
-    "+relayfleet",
-    "+avatar",
-];
+const SILENT_BARE_ONLY_VERBS: &[&str] = &["+haul", "+escort", "+survey", "+passage", "+avatar"];
 
 /// Wave A: classifies read-only UI hydration queries so modal tab switches do not
 /// flood the player's RP scrollback with raw command echoes and ASCII tables.

@@ -1303,9 +1303,7 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/"))
-                Arm("relayFoundryMuster");
-            else if (head == "+enduser" || head.StartsWith("+enduser/"))
+            if (head == "+enduser" || head.StartsWith("+enduser/"))
                 Arm("compliance");
             else if (head == "+quest" || head.StartsWith("+quest/"))
                 Arm("quests");
@@ -6381,7 +6379,6 @@ namespace TacSim.Core
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(mailDisp);
                 if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp, playerText: true, unasked: true);
-                Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
             if (_mailReadState == MailReadFenceState.Header)
@@ -6389,13 +6386,11 @@ namespace TacSim.Core
                 if (trimmedLine == "----")
                 {
                     _mailReadState = MailReadFenceState.Body;
-                    Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                     Hud.AppendLogLine($"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
                     return;
                 }
                 if (RxMailHeaderField.IsMatch(trimmedLine) || string.IsNullOrEmpty(trimmedLine))
                 {
-                    Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                     Hud.AppendLogLine($"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
                     return;
                 }
@@ -6411,7 +6406,6 @@ namespace TacSim.Core
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(bodyDisp);
                 if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp, playerText: true, unasked: true);
-                Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
 
@@ -6463,7 +6457,6 @@ namespace TacSim.Core
                 return;
             }
 
-            bool allowRfm = TryGetPendingParser("relayFoundryMuster", out bool silentRfm);
             bool allowComp = TryGetPendingParser("compliance", out bool silentComp);
             bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
             // The desks of the Trade window that still read text take their lines from the window's own log.
@@ -6475,18 +6468,10 @@ namespace TacSim.Core
             // A line the server opens and a person's words close still fills the panels that list such words
             // (ship orders); their rows are told by those opening words.
             if (!serverLine)
-                allowRfm = allowQuests = false;
+                allowQuests = false;
 
             // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
-            if (Hud.SocialModal != null)
-            {
-                Hud.SocialModal.IngestSystemLineScoped(
-                    plainLine, richMarkup,
-                    allowRfm, silentRfm,
-                    out bool socialSilent);
-                if (socialSilent) consumedBySilentQuery = true;
-            }
             if (allowQuests && Hud.QuestJournal != null)
             {
                 bool qConsumed = Hud.QuestJournal.IngestServerOutput(plainLine, richMarkup);

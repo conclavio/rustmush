@@ -46182,22 +46182,6 @@ namespace TacSim.Tests
             {
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
-                // The mail reader keeps the body after its own "----".
-                var mail = coord.Hud.SocialModal;
-                mail.SetOpen(true, TacSim.UI.SocialModalTab.Mail);
-                mail.ApplyMailPanel(JsonNode.Parse("{\"entries\":[{\"index\":1,\"id\":7,\"subject\":\"Lunch\"}]}"));
-                UnityEngine.UI.Button read = null;
-                foreach (var b in mail.GetComponentsInChildren<UnityEngine.UI.Button>(true))
-                    if (read == null && b.GetComponentInChildren<UnityEngine.UI.Text>()?.text == "READ") read = b;
-                read.onClick.Invoke();
-                coord.SimulateServerSystemLineForTests("MAIL: Message 1 in inbox (id 7)");
-                coord.SimulateServerSystemLineForTests("----");
-                coord.SimulateServerSystemLineForTests("----", playerText: PlayerText.Whole);
-                coord.SimulateServerSystemLineForTests("See you at noon", playerText: PlayerText.Whole);
-                coord.SimulateServerSystemLineForTests("----");
-                var reader = mail.GetComponentsInChildren<UnityEngine.UI.Text>(true).First(t => t.transform.parent.gameObject.name == "MailReaderBox");
-                StringAssert.Contains("See you at noon", reader.text);
-
                 // A copy of the line that opens a mail or a recap does not fence off the server's own lines.
                 coord.SimulateServerSystemLineForTests("MAIL: Message 1 in inbox (id 7)");
                 coord.SimulateServerSystemLineForTests("----");
@@ -46233,7 +46217,7 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
 
                 // 1. B-25: a silent query hides no arrival and no flood refusal.
-                coord.RecordOutboundPendingParsers("+relaypair", isSilent: true);
+                coord.RecordOutboundPendingParsers("+enduser", isSilent: true);
                 coord.SimulateServerSystemLineForTests("You arrive at Stickney Yards.");
                 coord.SimulateServerSystemLineForTests("Too many commands — slow down.");
                 StringAssert.Contains("You arrive at Stickney Yards.", coord.Hud.ChatLogSnapshot,
@@ -46401,11 +46385,6 @@ namespace TacSim.Tests
         [Test]
         public void ReviewPR4_T16_ServerFormatTextParsers_TvVariantsHomeRelayParty()
         {
-            // B-185: +relaypair uncommissioned, +relayfleet absent
-            var rfm = new TacSim.UI.TacSimRelayFoundryAndMusterState();
-            Assert.IsTrue(rfm.IngestOutput("The lunar relay foundry has not been commissioned yet."));
-            Assert.IsTrue(rfm.IngestOutput("Fleet program not present."));
-
             // B-190: Real server flood & queue refusals must always show in Comms
             Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("You're doing that too fast."));
             Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Too many commands queued."));
@@ -46437,7 +46416,7 @@ namespace TacSim.Tests
                 sceneModal.RigBayOutButtonForTests.onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "+tv/bay out" }, sceneCmds);
 
-                // B-188: SocialModal throttles bounce, and its Quarters tab does not burst foundry/fleet queries
+                // B-188: SocialModal throttles bounce, and its Quarters tab sends no command
                 socialCmds.Clear();
                 socialModal.SetOpen(true, TacSim.UI.SocialModalTab.QuartersRelay);
                 CollectionAssert.IsEmpty(socialCmds);
@@ -46501,11 +46480,11 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
 
-                // B-189: Per-family silent isolation — silent foundry query must NOT suppress a visible party line
-                coord.RecordOutboundPendingParsers("+relaypair", isSilent: true);
+                // B-189: Per-family silent isolation — silent end-user register query must NOT suppress a visible party line
+                coord.RecordOutboundPendingParsers("+enduser", isSilent: true);
                 coord.RecordOutboundPendingParsers("+party", isSilent: false);
                 coord.HandleServerSystemLine("Parties you are in:", null);
-                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent foundry window");
+                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent end-user register window");
 
                 // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{

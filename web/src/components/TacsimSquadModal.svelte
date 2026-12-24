@@ -1,10 +1,10 @@
 <script lang="ts">
   // The Squad window. The relay board, the orders and reports and the receipts of private sales come from
   // `port.network`, the notes, the fields, the rigs and the billets from `port.operations`, the parties from
-  // `party`, the homes from `home`, the journey, the watch and what is held from `atlas.travel`, and the seats and the
-  // muster from `campaign` (doc 53 units CL.40, CL.38a, CL.56, CL.57a and CL.58). The relay foundry and the relief
-  // cruiser still read printed text. A hull's black box (+hull/box) and the relay
-  // receipts are only read, so the server's words show below the window.
+  // `party`, the homes from `home`, the journey, the watch and what is held from `atlas.travel`, the seats and the
+  // muster from `campaign`, and the relay foundry and the relief cruiser from `port.network` (doc 53 units CL.40, CL.38a,
+  // CL.56, CL.57a, CL.58 and CL.59). A hull's black box (+hull/box) and the relay receipts are only read, so the
+  // server's words show below the window.
 
   import { untrack } from "svelte";
   import PortSection from "./PortSection.svelte";
@@ -12,7 +12,7 @@
   import type { GameApp } from "$lib/game.svelte";
   import type { Shown } from "$lib/stores/portFeeds.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
-  import { SENT, sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
+  import { SENT, type SentWords, sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
     type Act,
     admittedGuests,
@@ -82,15 +82,14 @@
     buildOrderIssueCommand,
   } from "$lib/tacsim/travelSeatsOrders";
   import {
-    buildRelayFleetConsentCommand,
-    buildRelayFleetFundCommand,
-    buildRelayFleetRefitCommand,
-    buildRelayFleetRemoveCommand,
-    buildRelayPairCargoCommand,
-    buildRelayPairCollectCommand,
-    buildRelayPairDiscoverCommand,
-    buildRelayPairStockCommand,
-  } from "$lib/tacsim/relayFoundryAndMuster";
+    fleetCard,
+    FOUNDRY_SECTIONS,
+    type FoundryCard,
+    foundryCard,
+    mountCards,
+    pairCards,
+    refitCards,
+  } from "$lib/tacsim/foundryFeeds";
   import {
     buildFieldFireContactCommand,
     buildFieldMarkContactCommand,
@@ -157,22 +156,18 @@
   let interceptDraft = $state("");
   let orderRecipientDraft = $state("");
   let orderBodyDraft = $state("");
-  let relayCargoDraft = $state("");
-  let relayRefitWoDraft = $state("");
   /** The operation whose muster shows. */
   let musterOf = $state<number | null>(null);
   const twice = secondPress(() => app);
   let actionHint = $state("");
 
-  const rfm = $derived(app.tacsim.relayFoundryAndMuster);
-
-  /** What a tab reads from the feeds. Its other desks still ask with a command. */
+  /** What a tab reads from the feeds. */
   const TAB_SECTIONS: Partial<Record<SquadTab, readonly Shown[]>> = {
     party: [[PARTY_FEED, ["parties", "invitations"]]],
     quarters: [[HOME_FEED, ["homes", "guest_of"]]],
     billets: [[OPERATIONS_FEED, ["stations"]]],
     field: [[OPERATIONS_FEED, ["active_fields", "open_fields", "rigs"]]],
-    relay: [[NETWORK_FEED, ["relays"]]],
+    relay: [[NETWORK_FEED, ["relays", ...FOUNDRY_SECTIONS]]],
     travel: [[TRAVEL_FEED, ["journey", "watch"]]],
     command: [
       [CAMPAIGN_FEED, ["operations", "seats"]],
@@ -190,6 +185,8 @@
   };
   const relayView = $derived(app.portFeeds.view(NETWORK_FEED, "relays"));
   const relayCount = $derived(relayView.state === "data" ? relayCards(relayView.data).length : 0);
+  const foundryView = $derived(app.portFeeds.view(NETWORK_FEED, "relay_foundry"));
+  const fleetView = $derived(app.portFeeds.view(NETWORK_FEED, "relay_fleet"));
   const envelopeView = $derived(app.portFeeds.view(NETWORK_FEED, "envelopes", EVERY_ENVELOPE));
   const envelopes = $derived(
     envelopeView.state === "data" ? envelopeCards(envelopeView.data, envelopeView.frame) : [],
@@ -274,6 +271,7 @@
   // What the player may do here goes by where they stand, and no hint says that they came to another place.
   const BY_PLACE: Partial<Record<SquadTab, Shown>> = {
     law: [NETWORK_FEED, ["law_receipts"]],
+    relay: [NETWORK_FEED, FOUNDRY_SECTIONS],
     billets: [OPERATIONS_FEED, ["stations"]],
     field: [OPERATIONS_FEED, ["rigs"]],
   };
@@ -293,11 +291,6 @@
     twice.disarm();
     app.tacsim.logRead(cmd);
     onCmd(cmd);
-  }
-
-  function refreshCurrentTab(tab: SquadTab, force = false): void {
-    if (force) refreshFeeds();
-    if (tab === "relay") app.tacsim.refreshRelayFoundry(force);
   }
 
   function handleInterceptSubmit(ev: SubmitEvent): void {
@@ -342,6 +335,13 @@
     app.portFeeds.refresh(feed, sections);
   }
 
+  /** The section that an act waits for, and what else it changes. */
+  interface Ending {
+    feed: string;
+    section: string;
+    also?: readonly string[];
+    sent: SentWords;
+  }
   /** The acts that end or spend something. Each goes out once, and waits for its list to be read again. */
   const endings = {
     [PARTY_FEED]: { feed: PARTY_FEED, section: "parties", sent: sentWords(() => partiesView, () => []) },
@@ -349,12 +349,18 @@
     rigs: { feed: OPERATIONS_FEED, section: "rigs", sent: sentWords(() => rigsView, () => []) },
     stations: { feed: OPERATIONS_FEED, section: "stations", sent: sentWords(() => billetsView, () => []) },
     // Each of them changes the muster too.
-    [CAMPAIGN_FEED]: { feed: CAMPAIGN_FEED, section: "seats", sent: sentWords(() => seatsView, () => []) },
+    [CAMPAIGN_FEED]: { feed: CAMPAIGN_FEED, section: "seats", also: ["muster"], sent: sentWords(() => seatsView, () => []) },
+    foundry: {
+      feed: NETWORK_FEED,
+      section: FOUNDRY_SECTIONS[0],
+      also: FOUNDRY_SECTIONS.slice(1),
+      sent: sentWords(() => foundryView, () => []),
+    },
   };
   function sendEnding(of: keyof typeof endings, ends: Act, names: string): void {
-    const { feed, section, sent } = endings[of];
+    const { feed, section, also = [], sent }: Ending = endings[of];
     if (!ends.command || sent.out || !twice.press(ends.command, names)) return;
-    act(ends.command, feed, section, ...(of === CAMPAIGN_FEED ? ["muster"] : []));
+    act(ends.command, feed, section, ...also);
     sent.send(ends.command, () => {});
   }
 
@@ -370,43 +376,22 @@
   }
 
   /** The desk's two-press buttons: what each sends, and what it names. */
-  const RELAY_STOCK_NAMES = "the foundry issues its starting blanks once";
-  const RELAY_FUND_NAMES = "pledges six payments of 10,000cr from the Fleet treasury, the first one now";
   const fieldFireCmd = $derived(buildFieldFireContactCommand(fieldBearing, fieldBand || null));
   const fieldRow = $derived(`bearing ${fieldBearing.toUpperCase()}${fieldBand ? `, ${fieldBand} band` : ", any band"}`);
   const fieldFireNames = $derived(`opens fire on ${fieldRow}; it can cost faction standing`);
   const fieldMarkCmd = $derived(buildFieldMarkContactCommand(fieldBearing, fieldBand || null));
   const fieldMarkNames = $derived(`opens a field and marks the contact hostile: ${fieldRow}`);
 
-  function runTwice(cmd: string | null, names: string, scope: SquadTab, errMsg: string): void {
-    if (cmd && !twice.press(cmd, names)) {
-      actionHint = "";
-      return;
-    }
-    runAndRefresh(cmd, scope, errMsg);
-  }
-
   function selectTab(tab: SquadTab): void {
     activeTab = tab;
     actionHint = "";
     twice.disarm();
-    refreshCurrentTab(tab, false);
   }
 
   /** Both open a field, in which the shot of a friend can come. */
   function openField(cmd: string | null, names: string): void {
     actionHint = "";
     if (cmd && contactOff === null && twice.press(cmd, names)) act(cmd, OPERATIONS_FEED, "active_fields");
-  }
-
-  function runAndRefresh(cmd: string | null, scope: SquadTab, errMsg: string): void {
-    if (!cmd) {
-      actionHint = errMsg;
-      return;
-    }
-    actionHint = "";
-    onCmd(cmd);
-    setTimeout(() => refreshCurrentTab(scope, true), 350);
   }
 
   function handleAdmit(home: HomeCard): void {
@@ -538,6 +523,34 @@
   </div>
 {/snippet}
 
+{#snippet foundryCards(cards: readonly FoundryCard[])}
+  <div class="sq-list">
+    {#each cards as card, i (i)}
+      <div class="sq-card">
+        <div class="sq-card-row">
+          <div>
+            <div class="sq-card-name">
+              {card.title}
+              <span class={["sq-badge", card.tone]}>{card.state}</span>
+            </div>
+            {#each card.lines as line, li (li)}<div class="sq-sub">{line}</div>{/each}
+          </div>
+          <div class="sq-actions">
+            {#each card.acts as it (it.label)}
+              {#if it.names}
+                {@render endButton("foundry", it, it.names)}
+              {:else}
+                {@render actButton(it, NETWORK_FEED, [...FOUNDRY_SECTIONS], "accent")}
+              {/if}
+            {/each}
+          </div>
+        </div>
+        {@render reasons(whyOff(card.acts))}
+      </div>
+    {/each}
+  </div>
+{/snippet}
+
 {#snippet endButton(of: keyof typeof endings, it: Act, names: string, title?: string)}
   <button
     type="button"
@@ -567,7 +580,7 @@
         disabled={activeTab === "blackbox"}
         onclick={() => {
           twice.disarm();
-          refreshCurrentTab(activeTab, true);
+          refreshFeeds();
         }}
       >
         Refresh
@@ -1000,180 +1013,39 @@
       </section>
 
       <section class="sq-section">
-        <div class="sq-card-row">
-          <div>
-            <div class="sq-section-title">Lunar Relay Foundry &amp; Mobile Relay Fleet</div>
-            <div class="sq-sub">
-              Manufacture commercial relay pairs at Luna and track the Concord relief hull commissioning.
-            </div>
-          </div>
-          <div class="sq-actions">
-            <button
-              type="button"
-              class="sq-btn"
-              onclick={() => runTwice(buildRelayPairStockCommand(), RELAY_STOCK_NAMES, "relay", "")}
-            >
-              {twice.armed(buildRelayPairStockCommand(), RELAY_STOCK_NAMES) ? "Confirm Issue" : "Issue Stock"}
-            </button>
-            <button
-              type="button"
-              class="sq-btn accent"
-              onclick={() => runTwice(buildRelayFleetFundCommand(), RELAY_FUND_NAMES, "relay", "")}
-            >
-              {twice.armed(buildRelayFleetFundCommand(), RELAY_FUND_NAMES) ? "Confirm Fund" : "Fund Fleet"}
-            </button>
-            <button
-              type="button"
-              class="sq-btn warn"
-              onclick={() => runAndRefresh(buildRelayFleetConsentCommand(), "relay", "")}
-            >
-              Postmaster Consent
-            </button>
-          </div>
-        </div>
-
-        {#if rfm.hasFleetData}
-          <div class="sq-card invite">
-            <div class="sq-card-row">
-              <div class="sq-card-name">
-                A Half Afloat · Hull #{rfm.fleetHullId}
-                <span class="sq-badge accent">{rfm.fleetProgress} / {rfm.fleetProgressMax}</span>
-                <span class="sq-badge">Treasury {rfm.treasuryPayments}/{rfm.treasuryPaymentsMax}</span>
-              </div>
-              <div class="sq-actions">
-                <span class="sq-badge" class:accent={rfm.postmasterConsent}>
-                  {rfm.postmasterConsent ? "Consent Recorded" : "Needs Consent"}
-                </span>
-                <span class="sq-badge" class:accent={rfm.refitDone}>
-                  {rfm.refitDone ? "Refitted" : "Awaiting Refit"}
-                </span>
-                <span class="sq-badge" class:accent={rfm.mounted}>
-                  {rfm.mounted ? "Mounted" : "Unmounted"}
-                </span>
-              </div>
-            </div>
-            <div class="sq-create-bar">
-              <input
-                type="text"
-                class="sq-input"
-                aria-label="Mobile fleet refit work order hex"
-                placeholder="Work order hex (16 chars) for fleet refit..."
-                bind:value={relayRefitWoDraft}
-                maxlength="24"
-              />
-              <button
-                type="button"
-                class="sq-btn accent"
-                disabled={!relayRefitWoDraft.trim()}
-                onclick={() => {
-                  const wo = relayRefitWoDraft;
-                  relayRefitWoDraft = "";
-                  runAndRefresh(buildRelayFleetRefitCommand(wo), "relay", "Enter a 16-char hex work order.");
-                }}
-              >
-                Refit Fleet
-              </button>
-              <button
-                type="button"
-                class="sq-btn danger"
-                onclick={() => runAndRefresh(buildRelayFleetRemoveCommand(), "relay", "")}
-              >
-                Remove Pair
-              </button>
-            </div>
-          </div>
-        {:else if rfm.fleetNotice}
-          <div class="sq-sub">{rfm.fleetNotice}</div>
-        {/if}
-
-        {#if rfm.hasFoundryData}
-          <div class="sq-card">
-            <div class="sq-card-row">
-              <div class="sq-card-name">
-                Lunar Relay Foundry #{rfm.facilityId} (Org {rfm.ownerOrg})
-              </div>
-              <div class="sq-actions">
-                <span class="sq-badge">Blanks {rfm.blanksIssued}/{rfm.installableLimit}</span>
-                <span class="sq-badge accent">Receipts {rfm.receiptsCount}/{rfm.installableLimit}</span>
-              </div>
-            </div>
-            <div class="sq-sub">
-              Vault {rfm.vaultId} · Blanks received: {rfm.blanksReceived} · Original stock: {rfm.originalStockIssued ? "Issued" : "Pending"}
-            </div>
-            {#if rfm.receipts.length > 0}
-              <div class="sq-list">
-                {#each rfm.receipts as rec (rec.workOrderHex)}
-                  <div class="sq-card-row">
-                    <div class="sq-sub">
-                      WO <code>{rec.workOrderHex}</code> · Lot {rec.consumedLot} · {rec.collected ? "Collected" : "Ready"}
-                    </div>
-                    {#if !rec.collected}
-                      <button
-                        type="button"
-                        class="sq-btn accent"
-                        onclick={() =>
-                          runAndRefresh(
-                            buildRelayPairCollectCommand(rec.workOrderHex),
-                            "relay",
-                            "Invalid work order.",
-                          )}
-                      >
-                        Collect Pair
-                      </button>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
+        <div class="sq-section-title">Lunar Relay Foundry</div>
+        <PortSection view={foundryView} onRefresh={refreshFeeds}>
+          {#snippet children(foundry)}
+            {@const { pairs, mounts_here } = asRow(foundry)}
+            {@render foundryCards([foundryCard(foundry)])}
+            <div class="sq-section-title">Your Relay Pairs</div>
+            {@render foundryCards(pairCards(foundry))}
+            {#if !listOf(pairs)?.length}<div class="sq-empty">{noRowsLine(pairs, "You have no relay pair.")}</div>{/if}
+            {@render unread(pairs)}
+            {@render cut(pairs)}
+            <div class="sq-section-title">Installed Here</div>
+            {@render foundryCards(mountCards(foundry))}
+            {#if !listOf(mounts_here)?.length}
+              <div class="sq-empty">{emptyLine(mounts_here, "You see no installed relay half here.")}</div>
             {/if}
-            <div class="sq-create-bar">
-              <input
-                type="text"
-                class="sq-input"
-                aria-label="Relay cargo half dbref"
-                placeholder="Relay cargo half #id (load, unload, or discover)..."
-                bind:value={relayCargoDraft}
-                maxlength="20"
-              />
-              <button
-                type="button"
-                class="sq-btn accent"
-                disabled={!relayCargoDraft.trim()}
-                onclick={() => {
-                  const id = relayCargoDraft;
-                  relayCargoDraft = "";
-                  runAndRefresh(buildRelayPairCargoCommand(true, id), "relay", "Enter a relay half id.");
-                }}
-              >
-                Load
-              </button>
-              <button
-                type="button"
-                class="sq-btn warn"
-                disabled={!relayCargoDraft.trim()}
-                onclick={() => {
-                  const id = relayCargoDraft;
-                  relayCargoDraft = "";
-                  runAndRefresh(buildRelayPairCargoCommand(false, id), "relay", "Enter a relay half id.");
-                }}
-              >
-                Unload
-              </button>
-              <button
-                type="button"
-                class="sq-btn"
-                disabled={!relayCargoDraft.trim()}
-                onclick={() => {
-                  const id = relayCargoDraft;
-                  relayCargoDraft = "";
-                  runAndRefresh(buildRelayPairDiscoverCommand(id), "relay", "Enter a relay half id.");
-                }}
-              >
-                Discover
-              </button>
-            </div>
-          </div>
-        {:else if rfm.foundryNotice}
-          <div class="sq-sub">{rfm.foundryNotice}</div>
+            {@render cut(mounts_here)}
+          {/snippet}
+        </PortSection>
+      </section>
+
+      <section class="sq-section">
+        <div class="sq-section-title">The Relief Cruiser</div>
+        {#if fleetView.state === "not_here"}
+          <div class="sq-empty">There is no relief program.</div>
+        {:else}
+          <PortSection view={fleetView} onRefresh={refreshFeeds}>
+            {#snippet children(fleet, frame)}
+              {@const { refits } = asRow(fleet)}
+              {@render foundryCards([fleetCard(fleet, frame), ...refitCards(fleet)])}
+              {#if listOf(refits) === null}<div class="sq-empty">Your whole relay pairs: unknown</div>{/if}
+              {@render cut(refits)}
+            {/snippet}
+          </PortSection>
         {/if}
       </section>
     {:else if activeTab === "travel"}
@@ -1541,14 +1413,14 @@
             <button
               type="button"
               class="sq-btn"
-              onclick={() => runAndRefresh(buildTvBayCommand(true), "field", "")}
+              onclick={() => act(buildTvBayCommand(true), OPERATIONS_FEED, "rigs")}
             >
               Enter Bay
             </button>
             <button
               type="button"
               class="sq-btn"
-              onclick={() => runAndRefresh(buildTvBayCommand(false), "field", "")}
+              onclick={() => act(buildTvBayCommand(false), OPERATIONS_FEED, "rigs")}
             >
               Exit Bay
             </button>

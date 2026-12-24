@@ -15,7 +15,7 @@ export function normalizeOperationId(raw: string | null | undefined): string | n
   return `op${m[1]}`;
 }
 
-export function normalizeSeatId(raw: string | null | undefined): string | null {
+function normalizeSeatId(raw: string | null | undefined): string | null {
   const m = (raw ?? "").trim().match(/(\d+)/);
   if (!m || m[1] === "0") return null;
   return `seat${m[1]}`;

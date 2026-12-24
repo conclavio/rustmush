@@ -10,42 +10,10 @@ import {
   buildRelayPairCollectCommand,
   buildRelayPairDiscoverCommand,
   buildRelayPairStockCommand,
-  emptyRelayFoundryAndMusterState,
-  foldRelayFoundryAndMusterOutput,
 } from "./relayFoundryAndMuster";
 
-describe("relayFoundryAndMuster (Wave U)", () => {
-  it("folds +relaypair and +relayfleet output accurately", () => {
-    let state = emptyRelayFoundryAndMusterState();
-    state = foldRelayFoundryAndMusterOutput(
-      state,
-      [
-        "Lunar relay foundry #410 at #88; org:12; vault v9. Recipe relay/pair/1 consumes one relay blank.",
-        "Original blank stock issued: true; blanks received: 4; blanks issued: 6 / 8; fabrication receipts: 2 / 8.",
-        "Work order 0123456789abcdef, consumed lot lot-4, collected: false",
-      ].join("\n"),
-    ).next;
-
-    expect(state.hasFoundryData).toBe(true);
-    expect(state.facilityId).toBe("410");
-    expect(state.blanksIssued).toBe(6);
-    expect(state.installableLimit).toBe(8);
-    expect(state.receipts).toEqual([
-      { workOrderHex: "0123456789abcdef", consumedLot: "lot-4", collected: false },
-    ]);
-
-    state = foldRelayFoundryAndMusterOutput(
-      state,
-      "A Half Afloat: 5/8; hull #701; 4 of 6 treasury payments; Postmaster #33 consent true; refit false; launched false; mounted false. +relayfleet/fund;",
-    ).next;
-    expect(state.hasFleetData).toBe(true);
-    expect(state.fleetProgress).toBe(5);
-    expect(state.fleetHullId).toBe("701");
-    expect(state.treasuryPayments).toBe(4);
-    expect(state.postmasterConsent).toBe(true);
-  });
-
-  it("builds safe commands and classifies silent read-only queries", () => {
+describe("the commands of the foundry, the relief cruiser and the muster", () => {
+  it("builds safe commands and hides none of them", () => {
     expect(buildRelayPairStockCommand()).toBe("+relaypair/stock");
     expect(buildRelayPairCollectCommand("wo#0123456789ABCDEF")).toBe(
       "+relaypair/collect wo#0123456789abcdef",
@@ -62,11 +30,9 @@ describe("relayFoundryAndMuster (Wave U)", () => {
     expect(buildMusterLockCommand("12")).toBe("+muster/lock op12");
     expect(buildRelayFleetRefitCommand("short")).toBeNull();
 
-    expect(isBackgroundUiQuery("+relaypair")).toBe(true);
-    expect(isBackgroundUiQuery("+relaypair/stock")).toBe(false);
-    expect(isBackgroundUiQuery("+relayfleet")).toBe(true);
-    expect(isBackgroundUiQuery("+relayfleet/fund")).toBe(false);
-    expect(isBackgroundUiQuery("+muster op12")).toBe(false);
-    expect(isBackgroundUiQuery("+muster/lock op12")).toBe(false);
+    // No window reads their answers, so whoever asks sees them in the log.
+    for (const typed of ["+relaypair", "+relaypair/stock", "+relayfleet", "+relayfleet/fund", "+muster op12", "+muster/lock op12"]) {
+      expect(isBackgroundUiQuery(typed), typed).toBe(false);
+    }
   });
 });

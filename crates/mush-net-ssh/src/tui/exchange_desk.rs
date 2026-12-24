@@ -70,10 +70,6 @@ impl DeskTab for ExchangeTab {
         }
     }
 
-    fn refresh_queries(self) -> &'static [&'static str] {
-        &[]
-    }
-
     fn actions(self) -> &'static [DeskAction] {
         &[]
     }

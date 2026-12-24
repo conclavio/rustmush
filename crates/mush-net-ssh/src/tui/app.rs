@@ -2791,9 +2791,15 @@ impl TuiApp {
                     let here = ["market_history", "order_depth"];
                     self.port_feeds.refresh(exchange_desk::FINANCE_FEED, &here);
                     // A private sale is reported at its own port, and the work of an operation is taken
-                    // at some. No hint says that the player came to it.
-                    self.port_feeds
-                        .refresh("port.network", &["law_receipts", "isidis_operation"]);
+                    // at some. No hint says that the player came to it. Nor to the foundry, or to a room
+                    // with a relay half in it.
+                    let here = [
+                        "law_receipts",
+                        "isidis_operation",
+                        "relay_foundry",
+                        "relay_fleet",
+                    ];
+                    self.port_feeds.refresh("port.network", &here);
                     // Nor that they came to another cab, counter or console.
                     self.port_feeds
                         .refresh("port.operations", &["rigs", "stations"]);
@@ -3304,9 +3310,9 @@ impl TuiApp {
                     self.panels.push_cockpit_reply(&plain);
                     self.port_walk.show_in_drawer(&safe_plain);
                     // As it came: `sanitize` would join its lines, and the desk cleans each by itself.
-                    self.world_desk.observe_sys_line(&plain);
-                    self.squad_desk.observe_sys_line(&plain);
-                    self.exchange_desk.observe_sys_line(&plain);
+                    self.world_desk.append_lines(&plain);
+                    self.squad_desk.append_lines(&plain);
+                    self.exchange_desk.append_lines(&plain);
                     // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
                     // scrollback ONLY while a desk/drawer that consumes them is open
                     // and a background UI hydration query is active.

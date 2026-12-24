@@ -96,11 +96,12 @@ name, in `crates/mush-worldgen/tests/plan.rs`. `from_pack` and `changes` are nul
 `port_trade.json` is the sample of [`port.trade`](#porttrade), and answers a request that names no section, which
 this older feed answers whole. A test in `crates/tacsim/tests/domain_economy/coop.rs` holds it to the server.
 
-Three older feeds have samples there too, each held by a test beside its feed:
+Four older feeds have samples there too, each held by a test beside its feed:
 
 | File | Shows | Test |
 | --- | --- | --- |
 | `scenes.json`, `scenes_participant.json` | One scene, to its facilitator with the `votes`, and to a participant without | `crates/mush-scenes/tests/e6b_seal.rs` |
+| `mail_letter.json` | The sent folder, and with it a letter that answers another and went to two people | `crates/mush-mail/tests/mail/sample.rs` |
 | `intel.json` | A record of the reader's own, and one that a faction shares | `crates/mush-npc/src/query.rs` |
 | `tactics_contacts.json` | A contact that is held and one that is lost | `crates/mush-propagation/tests/e7c7.rs` |
 

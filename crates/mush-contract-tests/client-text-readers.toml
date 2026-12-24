@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.8", "CL.30", "CL.31", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.60", "CL.61"]
+landed = ["CL.8", "CL.30", "CL.31", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -76,9 +76,6 @@ wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36", "C
 [readers."web/src/lib/tacsim/complianceAndTickets.ts"]
 complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.36"] }
 
-[readers."web/src/lib/tacsim/relayFoundryAndMuster.ts"]
-relayFoundryAndMuster = { functions = ["foldRelayFoundryAndMusterOutput"], units = ["CL.59"] }
-
 [readers."web/src/lib/tacsim/trade.ts"]
 "the words of the quarry's frames" = { functions = ["parseGroundPassageBurnTonnes", "classifyGroundYieldGrade", "resolveGroundSiteOreFamily", "resolveSurfaceReadingOreMarket"], units = ["CL.38b"] }
 
@@ -128,7 +125,6 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
 "CL.55a" = ["@op/brief", "@op/full", "@op/list", "@op/show"]
-"CL.59" = ["+relayfleet", "+relaypair"]
 
 # ---- Unity --------------------------------------------------------------------------------------
 
@@ -170,14 +166,10 @@ wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36", "
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimComplianceAndTicketsParser.cs"]
 complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.36"] }
 
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimRelayFoundryAndMusterParser.cs"]
-relayFoundryAndMuster = { functions = ["IngestOutput"], units = ["CL.59"] }
-
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSceneAndIntelModal.cs"]
-"the way in to the World window's readers" = { functions = ["IngestServerOutput", "IngestServerOutputScoped"], units = ["CL.62"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSocialAndMailModal.cs"]
-"the way in to the Squad window's readers" = { functions = ["IngestSystemLineScoped", "IngestMailReadOutput"], units = ["CL.62"] }
+# The rest of CL.62 is built. The card of the end-user register alone holds these two, and CL.36 moves it. Whoever
+# deletes them deletes this row and adds CL.62 to `landed`.
+"the way in to the World window's readers" = { functions = ["IngestServerOutput", "IngestServerOutputScoped"], units = ["CL.36", "CL.62"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimQuestJournal.cs"]
 "the journal's log of a quest command" = { functions = ["IngestServerOutput"], units = ["CL.41"] }
@@ -244,16 +236,12 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
 "CL.55a" = ["@op/brief", "@op/full", "@op/list", "@op/show"]
-"CL.59" = ["+relayfleet", "+relaypair"]
 
 # ---- The terminal -------------------------------------------------------------------------------
 
 [readers."crates/mush-net-ssh/src/tui/trade_desk.rs"]
 "the sailing plan" = { functions = ["parse_sailing_orders"], units = ["CL.33"] }
 "the words of the quarry's frames" = { functions = ["classify_sounding_yield_grade"], units = ["CL.38b"] }
-
-[readers."crates/mush-net-ssh/src/tui/desk.rs"]
-"the panes of the World and Squad desks" = { functions = ["observe_sys_line"], units = ["CL.59", "CL.62"] }
 
 [readers."crates/mush-net-ssh/src/tui/chat_offers.rs"]
 "offer chips" = { functions = ["fold_chat_offers_from_source", "parse_actor_header", "quote_total", "sanitize_chat_offer_prose"], units = ["CL.10"] }
@@ -269,4 +257,3 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "CL.38b" = ["+claim/list", "+registry", "+sortie/condition"]
 "CL.39" = ["+coop/statement", "+license"]
 "CL.41" = ["+avatar"]
-"CL.59" = ["+relayfleet"]
