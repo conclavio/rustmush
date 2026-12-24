@@ -207,8 +207,8 @@ describe("a plan button", () => {
         ...shipped,
         chart: {
           ...shipped.chart,
-          vantage: { ...shipped.chart.vantage, port: at.name },
-          routes: at.clears.map((to) => ({ ...shipped.chart.routes[0], venue: to })),
+          vantage: { ...shipped.chart.vantage, port: at.name, occupants: 2 },
+          routes: at.clears.map((to) => ({ ...shipped.chart.routes[0], venue: to, loaded: { total_s: 356_451, burn_t: 50, crew_days: 10 } })),
         },
       });
       if (!frame) throw new Error("the chart did not read");
@@ -220,8 +220,11 @@ describe("a plan button", () => {
     expect(asked).toEqual(["sky.chart"]);
     chart("ceres");
     expect(port.trade.clearedVenues).toEqual(PORTS.find((p) => p.venue === "ceres")!.clears);
+    // The server counts the stores of both people aboard: 10 crew-days are 5 days each.
+    expect(port.trade.passages).toMatchObject({ port: "ceres", to: { stickney: { secs: 356_451, soloDays: 5 } } });
     docked("luna");
     expect(port.trade.clearedVenues).toBeNull();
+    expect(port.trade.passages).toBeNull();
     docked("luna");
     expect(asked).toEqual(["sky.chart", "sky.chart"]);
     // That question was lost. Another room asks again, once.

@@ -36,7 +36,7 @@
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import { featureSwitches } from "$lib/tacsim/featureSwitches";
-  import { routeSecs, UNITS } from "$lib/tacsim/reference";
+  import { CONSTANTS, UNITS } from "$lib/tacsim/reference";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
     auditIndustryOrder,
@@ -11771,7 +11771,7 @@
                     <strong>Corridor Endurance</strong>
                     <span
                       class="badge"
-                      data-tone={liveInterplanetaryCorridors.status === "stores_deep_ready" ? "ok" : liveInterplanetaryCorridors.status === "stores_core_ready" ? "warn" : "danger"}
+                      data-tone={liveInterplanetaryCorridors.status === "stores_deep_ready" ? "ok" : liveInterplanetaryCorridors.status === "stores_low" ? "danger" : "warn"}
                     >
                       {liveInterplanetaryCorridors.statusLabel}
                     </span>
@@ -14761,7 +14761,7 @@
               <span class="cc-badge">Starter Dray</span>
               <strong>Dray Bulk Hauler</strong>
               <span class="cc-vitals">
-                · {UNITS.dray.cargo_kg / 1000}t cargo hold · {UNITS.dray.propellant_kg / 1000}t propellant tank · {(routeSecs("ceres_stickney_direct") / 86_400).toFixed(0)} IC days Ceres ↔ Stickney
+                · {UNITS.dray.cargo_kg / 1000}t cargo hold · {UNITS.dray.propellant_kg / 1000}t propellant tank
               </span>
             </div>
             <div class="cc-sub">
@@ -17124,7 +17124,7 @@
                 {:else if lockerUnread}
                   <span class="muted" role="status">{LOCKER_UNREAD}</span>
                 {:else}
-                  <span class="muted">20 t · 40 m³ port storage vault · 1.00cr/t per IC day</span>
+                  <span class="muted">{CONSTANTS.locker_kg / 1000} t · {CONSTANTS.locker_l / 1000} m³ port storage vault · {(CONSTANTS.locker_minor_per_t_day / 100).toFixed(2)}cr/t per IC day</span>
                 {/if}
               </div>
               <div class="act-row">

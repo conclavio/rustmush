@@ -325,6 +325,18 @@ export interface PortBulletinQuote {
   isCurrentPort: boolean;
 }
 
+/** One passage on the sky chart in view: how long it takes, and the days of stores for each person aboard. */
+export interface PassageHere {
+  secs: number;
+  soloDays: number;
+}
+
+/** The passages of the sky chart in view: the port that they start from, and one for each venue that it clears for. */
+export interface PassagesInView {
+  port: string;
+  to: Readonly<Record<string, PassageHere>>;
+}
+
 export interface MarketBulletinSnapshot {
   publishedIcDay: number;
   publishedIcSecs: number;
@@ -373,6 +385,8 @@ export interface PortTradeSnapshot {
   hullPort: string | null;
   /** The venue words this port clears a ship for, from the sky chart. None while the chart is of another port. */
   clearedVenues?: readonly string[] | null;
+  /** The passages from this port, under the same rule. */
+  passages?: PassagesInView | null;
   voyage: PortVoyageSnapshot | null;
   berth: BerthGallerySnapshot | null;
   marketBulletins?: MarketBulletinSnapshot | null;
@@ -2110,10 +2124,10 @@ function solarAu(body: BodyId): number {
 /** Of a port that a player or a line names in any way: its venue word, the first word of its name, or its body. */
 function resolvePortOrbitalAu(raw: string | null | undefined): number {
   const s = (raw ?? "").trim().toLowerCase();
-  const named = PORT_IDS.find((id) => {
-    const words = [id, PORTS[id].name.toLowerCase().split(" ")[0]!, PORTS[id].body];
-    return s !== "" && words.some((word) => s.includes(word));
-  });
+  // Two ports are called Commons, so a whole name comes first.
+  const named =
+    PORT_IDS.find((id) => PORTS[id].name.toLowerCase() === s) ??
+    PORT_IDS.find((id) => [id, PORTS[id].name.toLowerCase().split(" ")[0]!, PORTS[id].body].some((word) => s.includes(word)));
   if (named) return solarAu(PORTS[named].body as BodyId);
   return solarAu(s in BODIES ? (s as BodyId) : "ceres");
 }
@@ -2351,17 +2365,17 @@ export interface WashFamilyOreMarketQuote {
   estFullHoldMinor: number;
 }
 
-/** What `tonnes` of the ore bring at the quote's bid: no more of it than the bid takes. A reference price has no limit (53a B-041). */
+/** What `tonnes` of the ore bring at the quote's bid: no more of it than the bid takes (53a B-041). */
 export function oreSaleMinor(
-  quote: Pick<WashFamilyOreMarketQuote, "bestBidMinor" | "bestBidQty" | "isLiveBulletin">,
+  quote: Pick<WashFamilyOreMarketQuote, "bestBidMinor" | "bestBidQty">,
   tonnes: number,
 ): number {
-  return quote.bestBidMinor * (quote.isLiveBulletin ? Math.min(tonnes, quote.bestBidQty) : tonnes);
+  return quote.bestBidMinor * Math.min(tonnes, quote.bestBidQty);
 }
 
 /**
- * Wave LY: Resolves the highest public port bid (preferring live Daily Port Bulletins,
- * falling back to corridor reference bids) and estimated full-hold payout for a Ground Chart
+ * Wave LY: Resolves the highest public port bid (of the Daily Port Bulletin, or the posted one while no
+ * bulletin is read; null when the bulletin has none) and estimated full-hold payout for a Ground Chart
  * mineral wash family (`carbon`, `metals`, `volatiles`, `strategic`). The port is the one that pays
  * the most for `loadTonnes`: the free hold, or 100 t without one.
  */
@@ -2393,36 +2407,24 @@ export function resolveWashFamilyOreMarket(
     return null;
   }
 
-  const posted = bestPostedBid(oreSlug);
-  const fallbackPort = posted ? PORTS[posted.port].name : "";
-  let bestBidMinor = posted?.bid.price_minor ?? 0;
-  let bestBidQty = 0;
-  let bestPortLabel = fallbackPort;
-  let isLiveBulletin = false;
   const maxT = stowage && stowage.cargoMaxKg > 0 ? Math.round(stowage.cargoMaxKg / 1000) : 0;
   const usedT = stowage ? Math.floor(Math.max(0, stowage.cargoKg) / 1000) : 0;
   const freeHoldTonnes = Math.max(0, maxT - usedT);
   const load = loadTonnes ?? (maxT > 0 ? Math.max(1, freeHoldTonnes) : 100);
   const bestQuote = getBestBulletinBid(trade, oreSlug, false, load);
-  if (bestQuote && bestQuote.bestBidMinor !== null && bestQuote.bestBidMinor > 0) {
-    bestBidMinor = bestQuote.bestBidMinor;
-    bestBidQty = bestQuote.bidQty !== null && bestQuote.bidQty > 0 ? bestQuote.bidQty : 0;
-    bestPortLabel = bestQuote.portName || fallbackPort;
-    isLiveBulletin = true;
-  }
-
-  const sellableTonnes = bestBidQty > 0 ? Math.min(freeHoldTonnes, bestBidQty) : freeHoldTonnes;
-  const estFullHoldMinor = sellableTonnes > 0 ? bestBidMinor * sellableTonnes : 0;
+  const posted = trade?.marketBulletins ? null : bestPostedBid(oreSlug);
+  const bid = bestQuote
+    ? { bestBidMinor: bestQuote.bestBidMinor!, bestBidQty: bestQuote.bidQty, bestPortLabel: bestQuote.portName || titleCaseGoodSlug(bestQuote.portId) }
+    : posted && { bestBidMinor: posted.bid.price_minor, bestBidQty: posted.bid.cap, bestPortLabel: PORTS[posted.port].name };
+  if (!bid) return null;
 
   return {
     oreSlug,
     oreLabel,
-    bestBidMinor,
-    bestBidQty,
-    bestPortLabel,
-    isLiveBulletin,
+    ...bid,
+    isLiveBulletin: bestQuote !== null,
     freeHoldTonnes,
-    estFullHoldMinor,
+    estFullHoldMinor: oreSaleMinor(bid, freeHoldTonnes),
   };
 }
 
@@ -3007,7 +3009,7 @@ export function evaluateOrbitalOreHoldReturn(
   const bestSaleValueMinor = (slug: string, qty: number): number => {
     const quotes =
       trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
-    if (!trade?.marketBulletins?.byGood) return postedBidMinor(slug) * qty;
+    if (!trade?.marketBulletins?.byGood) return postedBidMinor(slug) * Math.min(qty, bestPostedBid(slug)?.bid.cap ?? 0);
     const best = bestPaying(quotes ?? [], qty, quotedBid);
     return best ? priceFromBook([quotedBid(best)], qty).totalMinor : 0;
   };

@@ -3229,7 +3229,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(specsCard.textContent).toContain("Starter Dray");
     expect(specsCard.textContent).toContain("100t cargo hold");
     expect(specsCard.textContent).toContain("80t propellant tank");
-    expect(specsCard.textContent).toContain("11 IC days Ceres ↔ Stickney");
+    // How long a passage takes is the chart's to say.
+    expect(specsCard.textContent).not.toMatch(/IC days|~\d+h/);
 
     const nameInput = screen.getByRole("textbox", { name: "charter hull name" }) as HTMLInputElement;
     const initialName = nameInput.value;

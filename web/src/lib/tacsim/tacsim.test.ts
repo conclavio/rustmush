@@ -9690,7 +9690,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
   it("Wave L: computes light-delay relay lag and renders In-Transit Living Bridge Activity Quick-Drawer & bulletin-backed Arrival Handoff", async () => {
     // 1. Corridor light-delay relay lag scales realistically from port hub to midpoint
     const midLagS = computeCorridorLightLagSeconds("ceres", "stickney", 0.5);
-    expect(midLagS).toBeGreaterThan(250);
+    // The orbits are the server's (reference.json), and Unity's test has the same two lags.
+    expect(midLagS).toBe(355);
+    expect(computeCorridorLightLagSeconds("Rheasilvia Commons", "Ceres Freeport", 0.5)).toBe(118);
     expect(formatLightLagText(midLagS)).toMatch(/^\+\d+m( \d+s)? lag$/);
     expect(formatLightLagText(42)).toBe("+42s lag");
 

@@ -51,7 +51,9 @@ import {
   parseSalvageDeskLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
+import { postedBid } from "./reference";
 import {
+  compareGroundWashFamilies,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
   evaluateOrbitalOreHoldReturn,
@@ -87,7 +89,7 @@ interface ShippedPort {
 }
 
 const GOODS = content<{ goods: ShippedGood[] }>("market/goods.json").goods;
-const LANE = content<{ entries: Record<string, { kind: string; def: ShippedPort & { legs?: { base_s: number }[] } }> }>(
+const LANE = content<{ entries: Record<string, { kind: string; def: ShippedPort }> }>(
   "lane/ceres_phobos.json",
 ).entries;
 const PORTS = Object.values(LANE)
@@ -96,6 +98,9 @@ const PORTS = Object.values(LANE)
 const portAt = (venue: string): ShippedPort => PORTS.find((port) => port.venue === venue)!;
 const bidsAt = (venue: string, good: string): ShippedBid[] =>
   (portAt(venue).vendors ?? []).flatMap((vendor) => vendor.bids ?? []).filter((bid) => bid.good === good);
+
+/** The passage to Stickney in the chart that the server's own test writes: 4.1 days, so 5 crew-days. */
+const TO_STICKNEY = { port: "ceres", to: { stickney: { secs: 356_451, soloDays: 5 } } };
 
 const FRAME = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/port/port_trade.json"), "utf8")) as Record<string, unknown>;
 
@@ -202,12 +207,10 @@ describe("the reference cards", () => {
   });
 
   it("count each whole day begun of the leg as a day of stores (B-234)", () => {
-    const secs = LANE["ceres_stickney_direct"]!.def.legs!.reduce((sum, leg) => sum + leg.base_s, 0);
-    const days = Math.ceil(secs / 86_400);
-    const card = buildCorridorPassengerDirectoryAdvisor({ venueId: "ceres" });
-    expect(card.directTransitDays).toBe(days);
-    expect(card.localTraveler!.provisionsCostMinor).toBe(days * 1_000);
-    expect(card.advisoryNote).toContain(`${days}d provisions`);
+    const card = buildCorridorPassengerDirectoryAdvisor({ venueId: "ceres", passages: TO_STICKNEY });
+    expect(card.directTransitDays).toBe(5);
+    expect(card.localTraveler!.provisionsCostMinor).toBe(5 * 1_000);
+    expect(card.advisoryNote).toContain("5d provisions");
   });
 
   it("give each mill the intake, the refill and the source price that content has (B-237)", () => {
@@ -629,10 +632,10 @@ describe("one cheap listing (B-041)", () => {
   });
 
   it("does not price the stores of a passage, or the carbon of a fittings run", () => {
-    const stores: Trade = { venueId: "ceres", asks: [ask("provisions", 1, 100), ask("provisions", 90, 1_000)] };
-    expect(buildCorridorPassengerDirectoryAdvisor(stores).localTraveler!.provisionsCostMinor).toBe(100 + 11 * 1_000);
+    const stores: Trade = { venueId: "ceres", passages: TO_STICKNEY, asks: [ask("provisions", 1, 100), ask("provisions", 90, 1_000)] };
+    expect(buildCorridorPassengerDirectoryAdvisor(stores).localTraveler!.provisionsCostMinor).toBe(100 + 4 * 1_000);
     const fare = buildPassengerBerthEconomicsAdvisor(stores).localTraveler!;
-    expect(fare.extraProvisionsCostMinor).toBe(100 + (fare.estTripDays - 1) * 1_000);
+    expect(fare.extraProvisionsCostMinor).toBe(100 + (fare.estTripDays! - 1) * 1_000);
     const crew = [{}, {}] as unknown as NonNullable<Parameters<typeof buildCrewPayrollBurnAdvisor>[0]>["crew"];
     expect(buildCrewPayrollBurnAdvisor({ crew } as Parameters<typeof buildCrewPayrollBurnAdvisor>[0], stores).dailyProvisionsCostMinor).toBe(100 + 2 * 1_000);
 
@@ -683,11 +686,11 @@ describe("one cheap listing (B-041)", () => {
   });
 
   it("does not price a day's trade", () => {
-    const quotes = { metals: [askQuote("ceres", 100, 1), askQuote("luna", 20_000, 4_000)] };
+    const quotes = { metals: [askQuote("ceres", 100, 1), askQuote("luna", 20_000, 4_000), bidQuote("stickney", 28_000, 40)] };
     const mill = buildProcessMillFeedstockAdvisor({ venueId: "stickney", marketBulletins: { byGood: quotes } } as Trade);
     const row = mill.rows.find((r) => r.id === "stickney_metals")!;
     expect(row.sourceAskMinor).toBe(Math.round((100 + 39 * 20_000) / 40));
-    const boards = { instrument_boards: [askQuote("stickney", 100, 1), askQuote("luna", 90_000, 4_000)] };
+    const boards = { instrument_boards: [askQuote("stickney", 100, 1), askQuote("luna", 90_000, 4_000), bidQuote("deimos", 110_000, 26)] };
     const sink = buildExportFaucetDemandSinkAdvisor({ venueId: "ceres", marketBulletins: { byGood: boards } } as Trade).rows.find(
       (r) => r.goodSlug === "instrument_boards" && r.portId === "deimos",
     )!;
@@ -834,7 +837,29 @@ describe("one cheap listing (B-041)", () => {
     expect(oreSaleMinor(resolveWashFamilyOreMarket("strategic", trade, null)!, 86)).toBe(12 * 70_000);
     expect(oreSaleMinor(resolveSpectralOreMarket("M-TYPE", trade)!, 86)).toBe(12 * 70_000);
     expect(oreSaleMinor(resolveSpectralOreMarket("M-TYPE", trade)!, 5)).toBe(5 * 70_000);
-    // Without a bulletin there is only a reference price, which has no limit.
-    expect(oreSaleMinor(resolveSpectralOreMarket("M-TYPE", null)!, 86)).toBe(86 * 70_000);
+    // Without a bulletin the price is the posted one, and so is what the house takes.
+    const { cap } = postedBid("stickney", "strategic_ore")!;
+    expect(cap).toBeLessThan(86);
+    expect(oreSaleMinor(resolveSpectralOreMarket("M-TYPE", null)!, 86)).toBe(cap * 70_000);
+  });
+
+  it("has no price for a good that no port bids for once a bulletin is read", () => {
+    const byGood = { metal_ore: [bidQuote("ceres", 7_000, 240)], structural_alloys: [bidQuote("deimos", 46_000, 9)], metals: [bidQuote("stickney", 28_000, 0)] };
+    const trade = {
+      venueId: "ceres", clearedVenues: ["stickney", "luna"], marketBulletins: { byGood },
+      stowage: holdOf({ strategic_ore: 40, metals: 40, structural_alloys: 40 }),
+    } as unknown as Trade & Parameters<typeof resolveWashFamilyOreMarket>[1];
+    const mills = buildProcessMillFeedstockAdvisor(trade);
+    expect(mills).toMatchObject({ rows: [], topArbitrageRow: null, matchedStowedRow: null, planBestMillCommand: "", statusLabel: "No Mill Bids Now" });
+    const sinks = buildExportFaucetDemandSinkAdvisor(trade);
+    expect(sinks.rows.map((row) => `${row.portId} ${row.goodSlug}`)).toEqual(["deimos structural_alloys"]);
+    expect(sinks.matchedStowedSink!.stowedSinkValueMinor).toBe(9 * 46_000);
+    expect(resolveWashFamilyOreMarket("strategic", trade, null)).toBeNull();
+    expect(compareGroundWashFamilies(["metals", "strategic"], "metals", trade, null)!.options.map((o) => o.family)).toEqual(["metals"]);
+    // Before one is read, the posted bids stand in, each for no more than the house takes.
+    const posted = buildProcessMillFeedstockAdvisor({ ...trade, marketBulletins: null });
+    expect(posted.rows).toHaveLength(7);
+    const cap = postedBid("stickney", "strategic_ore")!.cap;
+    expect(posted.rows.find((row) => row.id === "stickney_strategic")!.stowedRevenueMinor).toBe(cap * 70_000);
   });
 });

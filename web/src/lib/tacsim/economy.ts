@@ -29,7 +29,6 @@ import {
   PICKETS,
   PORTS,
   postedBid,
-  quickestSecs,
   RAIDERS,
   type RecipeId,
   RECIPES,
@@ -37,7 +36,7 @@ import {
   RELIEF,
   type RouteId,
   ROUTES,
-  routeSecs,
+  wholeCredits,
   SENSORS,
   SPACE_FITS,
   SPACE_MOUNTS,
@@ -76,6 +75,7 @@ import {
   type GoodItemDef,
   type PricedUnits,
 } from "./tradePlans";
+import type { PassageHere, PassagesInView } from "./trade";
 import {
   AUTONOMY_BAY_ACCESS_RE,
   AUTONOMY_CAPTIVE_ROW_RE,
@@ -6500,7 +6500,7 @@ export interface ShippedCorridorPreset {
 export const SHIPPED_CORRIDOR_PRESETS: readonly ShippedCorridorPreset[] = [
   { id: "ceres_stickney", label: "Ceres -> Stickney (via Kirkwood)", hazardHint: `hazard ${ROUTES.ceres_stickney.hazard} / interdict ${ROUTES.ceres_stickney.interdiction}` },
   { id: "ceres_stickney_direct", label: "Ceres -> Stickney (Direct)", hazardHint: "direct" },
-  { id: "stickney_ceres", label: "Stickney -> Ceres (via Kirkwood)", hazardHint: `${ROUTES.stickney_ceres.secs.length} legs` },
+  { id: "stickney_ceres", label: "Stickney -> Ceres (via Kirkwood)", hazardHint: `${ROUTES.stickney_ceres.legs} legs` },
   { id: "ceres_aitken", label: "Ceres -> Aitken", hazardHint: "lunar" },
   { id: "aitken_voltaire", label: "Aitken -> Voltaire", hazardHint: "deimos" },
   { id: "aitken_ligeia", label: "Aitken -> Ligeia", hazardHint: "titan" },
@@ -7957,6 +7957,8 @@ export interface TradeAnalyzerSnapshotLike {
   hullPort?: string | null;
   /** The venue words this port clears a ship for, from the sky chart. None while the chart is of another port. */
   clearedVenues?: readonly string[] | null;
+  /** The passages from this port, under the same rule. */
+  passages?: PassagesInView | null;
   creditsMinor?: number;
   /** False until the server has sent a balance: `creditsMinor` then says nothing. */
   hasCreditBalance?: boolean;
@@ -17856,7 +17858,7 @@ export function buildFacilityUpkeepOwnershipAdvisor(
 
 export type SurfaceSiteTenureTier = "commons" | "open_claim" | "bonded_paper";
 
-const formatWholeCredits = (minor: number): string => `${(minor / 100).toLocaleString("en-US")}cr`;
+const formatWholeCredits = wholeCredits;
 
 interface SurfaceSiteSpec {
   portWord: string;
@@ -18205,6 +18207,20 @@ export interface ExportFaucetDemandSinkPlan {
   topPlanCommand: string;
 }
 
+/** What one port pays for a good, and for how much of it: the posted bid only while no bulletin is read, else null without a quote. */
+function bidAtPort(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  portId: string,
+  goodSlug: string,
+  posted: PricedUnits,
+): PricedUnits | null {
+  if (!trade?.marketBulletins) return posted;
+  const quote = trade.marketBulletins.byGood?.[goodSlug]?.find(
+    (q) => normalizeSpreadPortKey(q.portId || q.venue, q.portName) === portId && (q.bestBidMinor ?? 0) > 0 && q.bidQty > 0,
+  );
+  return quote ? quotedBid(quote) : null;
+}
+
 export function buildExportFaucetDemandSinkAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): ExportFaucetDemandSinkPlan {
@@ -18221,19 +18237,11 @@ export function buildExportFaucetDemandSinkAdvisor(
     if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
   }
 
-  const resolveSinkLiveBid = (portId: string, goodSlug: string, authoredBid: number): PricedUnits => {
-    const quotes = trade?.marketBulletins?.byGood?.[goodSlug] ?? [];
-    for (const q of quotes) {
-      const pid = normalizeSpreadPortKey(q.portId || q.venue, q.portName);
-      if (pid === portId && q.bestBidMinor && q.bestBidMinor > 0) return { unitMinor: q.bestBidMinor, qty: q.bidQty };
-    }
-    return { unitMinor: authoredBid, qty: Number.POSITIVE_INFINITY };
-  };
-
   let totalSystemFaucetMinorPerDay = 0;
-  const rows: ExportFaucetSinkRow[] = WAVE_PU_EXPORT_SINKS.map((spec) => {
+  const rows: ExportFaucetSinkRow[] = WAVE_PU_EXPORT_SINKS.flatMap((spec) => {
     totalSystemFaucetMinorPerDay += spec.exportMinorPerDay;
-    const sinkBid = resolveSinkLiveBid(spec.portId, spec.goodSlug, spec.authoredBidMinor);
+    const sinkBid = bidAtPort(trade, spec.portId, spec.goodSlug, { unitMinor: spec.authoredBidMinor, qty: spec.intakeCap });
+    if (!sinkBid) return [];
     const effectiveBidMinor = sinkBid.unitMinor;
     const cheapestAskMinor = sourceUnitMinor(trade, spec.goodSlug, spec.perIcDay) ?? GOODS[spec.goodSlug].reference_minor;
     const unitMarginMinor = effectiveBidMinor - cheapestAskMinor;
@@ -18277,7 +18285,9 @@ export function buildExportFaucetDemandSinkAdvisor(
   const targetSink = matchedStowedSink ?? topFaucetSink;
   const advisoryNote = matchedStowedSink
     ? `Your ${matchedStowedSink.playerStowedQty}u ${matchedStowedSink.goodSlug} feeds ${matchedStowedSink.orgName} at ${matchedStowedSink.portName} (${matchedStowedSink.perIcDay}/IC day permanent faucet @ ${formatMinorCreditsCompact(matchedStowedSink.effectiveBidMinor)} = ${formatMinorCreditsCompact(matchedStowedSink.stowedSinkValueMinor)}). System faucet total: ${formatMinorCreditsCompact(totalSystemFaucetMinorPerDay)}/day.`
-    : `Top permanent export faucet: ${topFaucetSink?.orgName ?? "Syrtis Bonded"} at ${topFaucetSink?.portName ?? "Deimos"} consumes ${topFaucetSink?.perIcDay ?? 26}/d ${topFaucetSink?.goodSlug ?? "instrument_boards"} (${formatMinorCreditsCompact(topFaucetSink?.dailyMarginMinor ?? 0)}/d margin; ${formatMinorCreditsCompact(totalSystemFaucetMinorPerDay)}/d system-wide credit inflow).`;
+    : topFaucetSink
+      ? `Top permanent export faucet: ${topFaucetSink.orgName} at ${topFaucetSink.portName} consumes ${topFaucetSink.perIcDay}/d ${topFaucetSink.goodSlug} (${formatMinorCreditsCompact(topFaucetSink.dailyMarginMinor)}/d margin; ${formatMinorCreditsCompact(totalSystemFaucetMinorPerDay)}/d system-wide credit inflow).`
+      : `No house that uses up what it buys has a bid in the bulletin now. System faucet total: ${formatMinorCreditsCompact(totalSystemFaucetMinorPerDay)}/day.`;
 
   return {
     rows,
@@ -18494,11 +18504,10 @@ interface CorridorPassengerSpec {
   roomLabel: string;
   openingFareMinor: number;
   maxFareMinor: number;
-  estTripDays: number;
   hasFollowUpQuest: boolean;
 }
 
-/** The two travelers who look for a passage, each at their own bar. The stores are for each whole IC day begun. */
+/** The two travelers who look for a passage, each at their own bar. */
 const WAVE_PV_CORRIDOR_PASSENGERS: readonly CorridorPassengerSpec[] = TRAVELERS.map((traveler) => ({
   id: traveler.id.replace("passenger.", ""),
   name: traveler.name,
@@ -18507,14 +18516,25 @@ const WAVE_PV_CORRIDOR_PASSENGERS: readonly CorridorPassengerSpec[] = TRAVELERS.
   roomLabel: traveler.from === "ceres" ? "The Slack Line" : "The Shift Board",
   openingFareMinor: traveler.opening_fare_minor,
   maxFareMinor: traveler.max_fare_minor,
-  estTripDays: storesDays(quickestSecs(traveler.from, traveler.to)!),
   hasFollowUpQuest: traveler.id === "passenger.leila",
 }));
 
-/** The crew-days of stores that one person takes on a passage: a day begun is a day eaten (`passage.rs`, `crew_days`). */
-function storesDays(secs: number): number {
-  return Math.ceil(secs / 86_400);
+/** The passage from one port to another, or null where the chart in view does not show it: only the server knows how long one takes. */
+const passageInView = (trade: TradeAnalyzerSnapshotLike | null | undefined, from: string, to: string): PassageHere | null =>
+  trade?.passages?.port === from ? (trade.passages.to[to] ?? null) : null;
+
+/** The days of stores for one passenger and what they cost, with the two fares after that. All null for a passage that is not in view. */
+function passengerStores(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  traveler: { from: string; to: string; openingFareMinor: number; maxFareMinor: number },
+): { days: number | null; costMinor: number | null; openingNetMinor: number | null; maxNetMinor: number | null } {
+  const days = passageInView(trade, traveler.from, traveler.to)?.soloDays ?? null;
+  if (days === null) return { days, costMinor: null, openingNetMinor: null, maxNetMinor: null };
+  const costMinor = costOfNeed(trade, "provisions", days);
+  return { days, costMinor, openingNetMinor: traveler.openingFareMinor - costMinor, maxNetMinor: traveler.maxFareMinor - costMinor };
 }
+/** What a fare card says of a passage that is not in view. */
+const STORES_UNKNOWN = "The chart shows no passage from here now, so the stores for the trip are not counted.";
 
 const DRAY_TOTAL_BERTHS = UNITS.dray.berths;
 const DRAY_SPARE_PASSENGER_BERTHS = DRAY_TOTAL_BERTHS - 1;
@@ -18528,10 +18548,11 @@ export interface PassengerFareRow {
   roomLabel: string;
   openingFareMinor: number;
   maxFareMinor: number;
-  estTripDays: number;
-  extraProvisionsCostMinor: number;
-  openingNetMarginMinor: number;
-  maxNetMarginMinor: number;
+  /** Null, with the cost and the two nets, where the chart in view does not show the passage. */
+  estTripDays: number | null;
+  extraProvisionsCostMinor: number | null;
+  openingNetMarginMinor: number | null;
+  maxNetMarginMinor: number | null;
   isAtCurrentPort: boolean;
   hasFollowUpQuest: boolean;
 }
@@ -18541,11 +18562,11 @@ export interface PassengerBerthEconomicsPlan {
   sparePassengerBerths: number;
   occupantAllowanceKg: number;
   storesCrewDaysAboard: number;
-  requiredTwoSoulDays: number;
+  requiredTwoSoulDays: number | null;
   missingProvisionsDays: number;
   rows: PassengerFareRow[];
   localTraveler: PassengerFareRow | null;
-  status: "local_traveler_ready" | "top_up_provisions" | "no_local_traveler";
+  status: "local_traveler_ready" | "top_up_provisions" | "passage_unknown" | "no_local_traveler";
   statusLabel: string;
   advisoryNote: string;
   checkPassageCommand: string;
@@ -18567,7 +18588,7 @@ export function buildPassengerBerthEconomicsAdvisor(
   }
 
   const rows: PassengerFareRow[] = WAVE_PV_CORRIDOR_PASSENGERS.map((p) => {
-    const extraProv = costOfNeed(trade, "provisions", p.estTripDays);
+    const stores = passengerStores(trade, { ...p, from: p.originPort, to: p.destPort });
     return {
       id: p.id,
       name: p.name,
@@ -18576,33 +18597,37 @@ export function buildPassengerBerthEconomicsAdvisor(
       roomLabel: p.roomLabel,
       openingFareMinor: p.openingFareMinor,
       maxFareMinor: p.maxFareMinor,
-      estTripDays: p.estTripDays,
-      extraProvisionsCostMinor: extraProv,
-      openingNetMarginMinor: p.openingFareMinor - extraProv,
-      maxNetMarginMinor: p.maxFareMinor - extraProv,
+      estTripDays: stores.days,
+      extraProvisionsCostMinor: stores.costMinor,
+      openingNetMarginMinor: stores.openingNetMinor,
+      maxNetMarginMinor: stores.maxNetMinor,
       isAtCurrentPort: localPortId === p.originPort,
       hasFollowUpQuest: p.hasFollowUpQuest,
     };
   });
 
   const localTraveler = rows.find((r) => r.isAtCurrentPort) ?? null;
-  const tripDays = (localTraveler ?? rows[0]!).estTripDays;
-  const requiredTwoSoulDays = tripDays * DRAY_TOTAL_BERTHS;
-  const missingProvisionsDays = Math.max(0, requiredTwoSoulDays - storesCrewDaysAboard);
+  const tripDays = localTraveler?.estTripDays ?? null;
+  const requiredTwoSoulDays = tripDays === null ? null : tripDays * DRAY_TOTAL_BERTHS;
+  const missingProvisionsDays = Math.max(0, (requiredTwoSoulDays ?? 0) - storesCrewDaysAboard);
 
   let status: PassengerBerthEconomicsPlan["status"] = "no_local_traveler";
   let statusLabel = `${DRAY_SPARE_PASSENGER_BERTHS} Spare Berth Open`;
-  let advisoryNote = `Dray carries ${DRAY_TOTAL_BERTHS} berths (${DRAY_SPARE_PASSENGER_BERTHS} spare passenger bunk, +${DRAY_OCCUPANT_ALLOWANCE_KG} kg allowance). Corridor travelers at Ceres (Nadia -> Stickney) & Stickney (Leila -> Ceres) pay ${formatMinorCreditsCompact(rows[0]!.openingFareMinor)}–${formatMinorCreditsCompact(rows[0]!.maxFareMinor)} gross (~${formatMinorCreditsCompact(rows[0]!.openingNetMarginMinor)}–${formatMinorCreditsCompact(rows[0]!.maxNetMarginMinor)} net after ${tripDays}d provisions).`;
+  let advisoryNote = `Dray carries ${DRAY_TOTAL_BERTHS} berths (${DRAY_SPARE_PASSENGER_BERTHS} spare passenger bunk, +${DRAY_OCCUPANT_ALLOWANCE_KG} kg allowance). Corridor travelers at Ceres (Nadia -> Stickney) & Stickney (Leila -> Ceres) pay ${formatMinorCreditsCompact(rows[0]!.openingFareMinor)}–${formatMinorCreditsCompact(rows[0]!.maxFareMinor)} before their stores.`;
 
-  if (localTraveler && missingProvisionsDays > 0) {
+  if (localTraveler && tripDays === null) {
+    status = "passage_unknown";
+    statusLabel = `${localTraveler.name} (${formatMinorCreditsCompact(localTraveler.maxFareMinor)} Max Fare)`;
+    advisoryNote = `${localTraveler.name} at ${localTraveler.roomLabel} seeks passage to ${localTraveler.destPort}: negotiate ${formatMinorCreditsCompact(localTraveler.openingFareMinor)}–${formatMinorCreditsCompact(localTraveler.maxFareMinor)}. ${STORES_UNKNOWN}`;
+  } else if (localTraveler && missingProvisionsDays > 0) {
     status = "top_up_provisions";
     statusLabel = `Need +${missingProvisionsDays}d Stores`;
-    advisoryNote = `${localTraveler.name} (${localTraveler.roomLabel} -> ${localTraveler.destPort}) pays ${formatMinorCreditsCompact(localTraveler.openingFareMinor)}–${formatMinorCreditsCompact(localTraveler.maxFareMinor)} (${formatMinorCreditsCompact(localTraveler.openingNetMarginMinor)}–${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor)} net) — top up +${missingProvisionsDays} crew-days of provisions before boarding.`;
+    advisoryNote = `${localTraveler.name} (${localTraveler.roomLabel} -> ${localTraveler.destPort}) pays ${formatMinorCreditsCompact(localTraveler.openingFareMinor)}–${formatMinorCreditsCompact(localTraveler.maxFareMinor)} (${formatMinorCreditsCompact(localTraveler.openingNetMarginMinor!)}–${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor!)} net) — top up +${missingProvisionsDays} crew-days of provisions before boarding.`;
   } else if (localTraveler) {
     status = "local_traveler_ready";
-    statusLabel = `${localTraveler.name} (${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor)} Max Net)`;
+    statusLabel = `${localTraveler.name} (${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor!)} Max Net)`;
     const questHint = localTraveler.hasFollowUpQuest ? " Unlocks follow-up quest at Ceres." : "";
-    advisoryNote = `${localTraveler.name} at ${localTraveler.roomLabel} seeks passage to ${localTraveler.destPort}: negotiate ${formatMinorCreditsCompact(localTraveler.openingFareMinor)}–${formatMinorCreditsCompact(localTraveler.maxFareMinor)} (${formatMinorCreditsCompact(localTraveler.openingNetMarginMinor)}–${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor)} net over ${localTraveler.estTripDays}d stores; ${storesCrewDaysAboard}d aboard ready).${questHint}`;
+    advisoryNote = `${localTraveler.name} at ${localTraveler.roomLabel} seeks passage to ${localTraveler.destPort}: negotiate ${formatMinorCreditsCompact(localTraveler.openingFareMinor)}–${formatMinorCreditsCompact(localTraveler.maxFareMinor)} (${formatMinorCreditsCompact(localTraveler.openingNetMarginMinor!)}–${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor!)} net over ${localTraveler.estTripDays}d stores; ${storesCrewDaysAboard}d aboard ready).${questHint}`;
   }
 
   return {
@@ -19422,7 +19447,8 @@ export interface ProcessMillFeedstockRow {
 
 export interface ProcessMillFeedstockPlan {
   rows: ProcessMillFeedstockRow[];
-  topArbitrageRow: ProcessMillFeedstockRow;
+  /** Null when the bulletin has no bid of a mill. */
+  topArbitrageRow: ProcessMillFeedstockRow | null;
   matchedStowedRow: ProcessMillFeedstockRow | null;
   status: "stowed_mill_match" | "mill_arbitrage_open";
   statusLabel: string;
@@ -19448,17 +19474,9 @@ export function buildProcessMillFeedstockAdvisor(
     if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
   }
 
-  const resolvePortBid = (portId: string, goodSlug: string, fallbackBid: number): PricedUnits => {
-    const quotes = trade?.marketBulletins?.byGood?.[goodSlug] ?? [];
-    for (const q of quotes) {
-      const pid = normalizeSpreadPortKey(q.portId || q.venue, q.portName);
-      if (pid === portId && q.bestBidMinor && q.bestBidMinor > 0) return { unitMinor: q.bestBidMinor, qty: q.bidQty };
-    }
-    return { unitMinor: fallbackBid, qty: Number.POSITIVE_INFINITY };
-  };
-
-  const rows: ProcessMillFeedstockRow[] = WAVE_PY_PROCESS_MILLS.map((m) => {
-    const millBid = resolvePortBid(m.portId, m.feedstockSlug, m.authoredBidMinor);
+  const rows: ProcessMillFeedstockRow[] = WAVE_PY_PROCESS_MILLS.flatMap((m) => {
+    const millBid = bidAtPort(trade, m.portId, m.feedstockSlug, { unitMinor: m.authoredBidMinor, qty: m.intakeCap });
+    if (!millBid) return [];
     const effectiveBidMinor = millBid.unitMinor;
     const sourceAskMinor =
       sourceUnitMinor(trade, m.feedstockSlug, m.refreshPerIcDay || m.intakeCap) ?? m.cheapestSourceAskMinor;
@@ -19491,7 +19509,7 @@ export function buildProcessMillFeedstockAdvisor(
     return a.id.localeCompare(b.id);
   });
 
-  const topArbitrageRow = rows[0]!;
+  const topArbitrageRow = rows[0] ?? null;
   const matchedStowedRow =
     [...rows]
       .filter((r) => r.stowedQty > 0)
@@ -19502,16 +19520,24 @@ export function buildProcessMillFeedstockAdvisor(
 
   const target = matchedStowedRow ?? topArbitrageRow;
   const topIntake =
-    topArbitrageRow.refreshPerIcDay > 0
+    topArbitrageRow && topArbitrageRow.refreshPerIcDay > 0
       ? `${topArbitrageRow.refreshPerIcDay}t/d intake`
-      : `takes ${topArbitrageRow.intakeCap.toLocaleString("en-US")} t, no refill`;
+      : `takes ${topArbitrageRow?.intakeCap.toLocaleString("en-US")} t, no refill`;
+  // The two posted bids are compared only while no live one is read.
+  const strategicNote = trade?.marketBulletins
+    ? ""
+    : ` Stickney also pays ${formatWholeCredits(strategicAt("stickney"))}/t for strategic_ore (+${formatWholeCredits(strategicAt("stickney") - strategicAt("ceres"))} vs Ceres).`;
   const status: ProcessMillFeedstockPlan["status"] = matchedStowedRow ? "stowed_mill_match" : "mill_arbitrage_open";
   const statusLabel = matchedStowedRow
     ? `Stowed Mill Match (${formatMinorCreditsCompact(matchedStowedRow.stowedRevenueMinor)})`
-    : `Top Mill +${formatMinorCreditsCompact(Math.max(0, topArbitrageRow.unitSpreadMinor))}/t`;
+    : topArbitrageRow
+      ? `Top Mill +${formatMinorCreditsCompact(Math.max(0, topArbitrageRow.unitSpreadMinor))}/t`
+      : "No Mill Bids Now";
   const advisoryNote = matchedStowedRow
     ? `Your ${matchedStowedRow.stowedQty}t ${matchedStowedRow.feedstockSlug} fetches ${formatMinorCreditsCompact(matchedStowedRow.effectiveBidMinor)}/t (${formatMinorCreditsCompact(matchedStowedRow.stowedRevenueMinor)} total) at ${matchedStowedRow.orgName} (${matchedStowedRow.portName}: ${matchedStowedRow.outputSummary}).`
-    : `Top outer-port mill spread: ${topArbitrageRow.feedstockSlug} to ${topArbitrageRow.orgName} (${topArbitrageRow.portName}) @ ${formatMinorCreditsCompact(topArbitrageRow.effectiveBidMinor)}/t (+${formatMinorCreditsCompact(Math.max(0, topArbitrageRow.unitSpreadMinor))}/t, ${topIntake}). Stickney also pays ${formatWholeCredits(strategicAt("stickney"))}/t for strategic_ore (+${formatWholeCredits(strategicAt("stickney") - strategicAt("ceres"))} vs Ceres).`;
+    : !topArbitrageRow
+      ? "No mill past Ceres has a bid in the bulletin now."
+      : `Top outer-port mill spread: ${topArbitrageRow.feedstockSlug} to ${topArbitrageRow.orgName} (${topArbitrageRow.portName}) @ ${formatMinorCreditsCompact(topArbitrageRow.effectiveBidMinor)}/t (+${formatMinorCreditsCompact(Math.max(0, topArbitrageRow.unitSpreadMinor))}/t, ${topIntake}).${strategicNote}`;
 
   return {
     rows,
@@ -19520,9 +19546,9 @@ export function buildProcessMillFeedstockAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    planBestMillCommand: target.planCommand,
+    planBestMillCommand: target?.planCommand ?? "",
     checkMarketCommand: "+market",
-    checkDepthCommand: `+market/depth tacsim:${target.feedstockSlug}`,
+    checkDepthCommand: `+market/depth tacsim:${target?.feedstockSlug ?? "volatiles"}`,
   };
 }
 
@@ -20602,8 +20628,6 @@ export function buildCoreDrillAndMastEnergyPlanner(
 
 // ── Wave QC: Space Interdiction Encounter & Kirkwood Route Threat Advisor + Shipyard Light vs Heavy Hull Commission & Lead-Time Scheduler ──
 
-const WAVE_QC_DIRECT_ROUTE_SECS = routeSecs("ceres_stickney_direct");
-const WAVE_QC_KIRKWOOD_TOTAL_SECS = routeSecs("ceres_stickney");
 const WAVE_QC_KIRKWOOD_HAZARD = ROUTES.ceres_stickney.hazard;
 const WAVE_QC_KIRKWOOD_INTERDICTION = ROUTES.ceres_stickney.interdiction;
 /** The duty hangs on who holds the approach, and no feed says that (53a B-108). */
@@ -20611,8 +20635,6 @@ const WAVE_QC_KIRKWOOD_DUTY_NOTE = "+ship/plan names any transit duty before you
 
 /** How far a laser in defense reaches, and how often it fires. */
 const DEFENSE_LASER = `${SPACE_MOUNTS.laser.defence_range_m / 1000} km / ${SPACE_MOUNTS.laser.modes.defence.cycle_ms / 1000}s cycle`;
-/** The authored passages between Ceres and Stickney, in days. */
-const daysOf = (route: RouteId): string => (routeSecs(route) / 86_400).toFixed(1);
 
 export interface SpaceEncounterActorRow {
   id: "raider" | "corvette" | "interdictor";
@@ -20632,9 +20654,6 @@ export interface SpaceEncounterActorRow {
 
 export interface SpaceInterdictionThreatPlan {
   localPortId: string;
-  directTransitSeconds: number;
-  viaKirkwoodTransitSeconds: number;
-  directTimeSavedHoursTenths: number; // e.g. 145 = 14.5h
   kirkwoodHazard: number;
   kirkwoodInterdiction: number;
   stowedCargoValueMinor: number;
@@ -20670,10 +20689,6 @@ export function buildSpaceInterdictionThreatAdvisor(
     stowedCargoValueMinor += unitVal * line.qty;
   }
 
-  const directTimeSavedHoursTenths = Math.round(
-    ((WAVE_QC_KIRKWOOD_TOTAL_SECS - WAVE_QC_DIRECT_ROUTE_SECS) * 10) / 3_600,
-  );
-
   const encounterCast: SpaceEncounterActorRow[] = (
     [
       ["raider", (gun: string, tubes: string) => `${gun}, dodge by lateral burn) + twin ${tubes} torps; warship screen.`],
@@ -20708,24 +20723,21 @@ export function buildSpaceInterdictionThreatAdvisor(
   const planDirectCommand = planTo(trade, "stickney", "ceres");
 
   let status: SpaceInterdictionThreatPlan["status"] = "corridor_advisory";
-  let statusLabel = `Direct Saves ${(directTimeSavedHoursTenths / 10).toFixed(1)}h · 0 Hazard`;
-  let advisoryNote = `Ceres<->Stickney Direct (${daysOf("ceres_stickney_direct")}d, hazard ${ROUTES.ceres_stickney_direct.hazard}) beats Via-Kirkwood (${daysOf("ceres_stickney")}d, hazard ${WAVE_QC_KIRKWOOD_HAZARD} / interdiction ${WAVE_QC_KIRKWOOD_INTERDICTION}). ${WAVE_QC_KIRKWOOD_DUTY_NOTE} ${haulerDefenseRule}`;
+  let statusLabel = "Fly Direct · 0 Hazard";
+  let advisoryNote = `Ceres<->Stickney Direct (hazard ${ROUTES.ceres_stickney_direct.hazard}) beats Via-Kirkwood (hazard ${WAVE_QC_KIRKWOOD_HAZARD} / interdiction ${WAVE_QC_KIRKWOOD_INTERDICTION}). ${WAVE_QC_KIRKWOOD_DUTY_NOTE} ${haulerDefenseRule}`;
 
   if (localPortId === "kirkwood" || stowedCargoValueMinor >= 1_000_000) {
     status = "kirkwood_exposure";
     statusLabel = "High Exposure · Skip Kirkwood";
-    advisoryNote = `Cargo at risk: ${formatMinorCreditsCompact(stowedCargoValueMinor)}. ${WAVE_QC_KIRKWOOD_DUTY_NOTE} Belt Raider ${raider.commander} (${raider.spawnRangeKm} km, ${raider.spinalMuzzleKps} km/s spinal ${raider.spinalDamage} dmg, twin ${raider.torpedoDamage}-dmg torps) & Interdictor (${encounterCast[2]!.spawnRangeKm} km) patrol Kirkwood approach — fly Direct to save ${(directTimeSavedHoursTenths / 10).toFixed(1)}h and avoid interdiction. ${haulerDefenseRule}`;
+    advisoryNote = `Cargo at risk: ${formatMinorCreditsCompact(stowedCargoValueMinor)}. ${WAVE_QC_KIRKWOOD_DUTY_NOTE} Belt Raider ${raider.commander} (${raider.spawnRangeKm} km, ${raider.spinalMuzzleKps} km/s spinal ${raider.spinalDamage} dmg, twin ${raider.torpedoDamage}-dmg torps) & Interdictor (${encounterCast[2]!.spawnRangeKm} km) patrol Kirkwood approach — fly Direct to avoid interdiction. ${haulerDefenseRule}`;
   } else if (localPortId === "ceres" || localPortId === "stickney") {
     status = "direct_recommended";
-    statusLabel = `Direct Saves ${(directTimeSavedHoursTenths / 10).toFixed(1)}h · Skip Kirkwood`;
-    advisoryNote = `From ${localPortId === "ceres" ? "Ceres" : "Stickney"}, Direct corridor (${daysOf("ceres_stickney_direct")}d) saves ${(directTimeSavedHoursTenths / 10).toFixed(1)}h and avoids Kirkwood hazard ${WAVE_QC_KIRKWOOD_HAZARD} / interdiction ${WAVE_QC_KIRKWOOD_INTERDICTION}. ${WAVE_QC_KIRKWOOD_DUTY_NOTE} ${haulerDefenseRule}`;
+    statusLabel = "Fly Direct · Skip Kirkwood";
+    advisoryNote = `From ${localPortId === "ceres" ? "Ceres" : "Stickney"}, the Direct corridor avoids Kirkwood's hazard ${WAVE_QC_KIRKWOOD_HAZARD} / interdiction ${WAVE_QC_KIRKWOOD_INTERDICTION}. ${WAVE_QC_KIRKWOOD_DUTY_NOTE} ${haulerDefenseRule}`;
   }
 
   return {
     localPortId,
-    directTransitSeconds: WAVE_QC_DIRECT_ROUTE_SECS,
-    viaKirkwoodTransitSeconds: WAVE_QC_KIRKWOOD_TOTAL_SECS,
-    directTimeSavedHoursTenths,
     kirkwoodHazard: WAVE_QC_KIRKWOOD_HAZARD,
     kirkwoodInterdiction: WAVE_QC_KIRKWOOD_INTERDICTION,
     stowedCargoValueMinor,
@@ -21064,63 +21076,23 @@ export function buildGroundWeaponMountCraftAdvisor(
 
 // ── Wave QE: Interplanetary Transit Corridor Matrix & Multi-Hop Provisions Planner + Two-Stage Entanglement Relay Chain & Coverage Planner ──
 
-interface InterplanetaryCorridorDef {
-  routeId: string;
-  label: string;
-  fromPort: string;
-  toPort: string;
-  baseSeconds: number;
-  hazard: number;
-  interdiction: number;
-  note: string;
-}
-
-/** The long passages of the lane. */
-const WAVE_QE_CORRIDOR_MATRIX: readonly InterplanetaryCorridorDef[] = (
-  [
-    ["ceres_stickney_direct", "Ceres <-> Stickney (Direct)", "Clean core freight corridor (zero Kirkwood duty or interdiction)."],
-    ["ceres_stickney", "Ceres <-> Stickney (Via Kirkwood)", `Slower than Direct; passes Kirkwood Depot (hazard ${ROUTES.ceres_stickney.hazard}, interdiction ${ROUTES.ceres_stickney.interdiction}). +ship/plan names any duty.`],
-    ["ceres_aitken", "Ceres -> Luna (Aitken)", "To the Luna foundry (boards, relay fabrication & deep process mill bids)."],
-    ["aitken_voltaire", "Luna (Aitken) -> Deimos (Voltaire)", "Inner link to Deimos anchorage, a short hop from Stickney."],
-    ["voltaire_stickney", "Deimos (Voltaire) -> Stickney", "Martian moon local orbital hop."],
-    ["stickney_isidis", "Stickney <-> Mars (Isidis)", "Mars orbital/surface shuttle leg."],
-    ["ceres_rheasilvia", "Ceres <-> Vesta (Rheasilvia)", "One way — deep Vesta run, NOT a 1h Ceres local surface hop."],
-    ["aitken_ligeia", "Luna (Aitken) <-> Titan (Ligeia)", "Outer haul: two crew need more than a Dray's locker holds."],
-    ["ligeia_voltaire", "Titan (Ligeia) -> Deimos (Voltaire)", "Outer return, quicker than by Luna/Aitken."],
-  ] as const
-).map(([routeId, label, use]) => {
-  const { from, to, hazard, interdiction } = ROUTES[routeId];
-  const secs = routeSecs(routeId);
-  const time = secs < 3600 ? (secs < 60 ? `${secs}s` : `${Math.round(secs / 60)}m`) : `${daysOf(routeId)}d`;
-  return { routeId, label, fromPort: from, toPort: to, baseSeconds: secs, hazard, interdiction, note: `${time} IC. ${use}` };
-});
-
 export interface InterplanetaryCorridorRow {
-  routeId: string;
-  label: string;
-  fromPort: string;
   toPort: string;
-  baseSeconds: number;
+  label: string;
   transitDaysTenths: number;
   soloProvisionsNeededDays: number;
   twoCrewProvisionsNeededDays: number;
-  hazard: number;
-  interdiction: number;
   soloStoresCleared: boolean;
   twoCrewExceedsDrayLocker: boolean;
-  note: string;
 }
 
 export interface InterplanetaryCorridorMatrixPlan {
-  localPortId: string;
   storesCrewDays: number;
   drayLockerMaxCrewDays: number;
-  localCeresSurfaceHopSeconds: number;
-  vestaTransitDaysTenths: number;
-  titanReturnSavingsDaysTenths: number;
   soloClearedCount: number;
+  /** The passages of the chart in view, the longest first. */
   rows: InterplanetaryCorridorRow[];
-  status: "stores_deep_ready" | "stores_core_ready" | "stores_low";
+  status: "stores_deep_ready" | "stores_core_ready" | "stores_low" | "passages_unknown";
   statusLabel: string;
   advisoryNote: string;
   checkChartCommand: string;
@@ -21128,63 +21100,46 @@ export interface InterplanetaryCorridorMatrixPlan {
   checkShipCommand: string;
 }
 
+/** Which of the passages from here the stores aboard are enough for. The chart in view has their days. */
 export function buildInterplanetaryCorridorMatrixPlanner(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): InterplanetaryCorridorMatrixPlan {
-  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
   const storesCrewDays = Math.max(0, Math.round(trade?.stowage?.provisionsCrewDays ?? 0));
   const drayLockerMaxCrewDays = lockerCrewDays("dray");
-
-  const rows: InterplanetaryCorridorRow[] = WAVE_QE_CORRIDOR_MATRIX.map((c) => {
-    const transitDaysTenths = Math.round((c.baseSeconds * 10) / 86_400);
-    const soloDays = Math.max(1, storesDays(c.baseSeconds));
-    const twoCrewDays = soloDays * 2;
-    return {
-      routeId: c.routeId,
-      label: c.label,
-      fromPort: c.fromPort,
-      toPort: c.toPort,
-      baseSeconds: c.baseSeconds,
-      transitDaysTenths,
+  const rows: InterplanetaryCorridorRow[] = Object.entries(trade?.passages?.to ?? {})
+    .map(([toPort, { secs, soloDays }]) => ({
+      toPort,
+      label: portRef(toPort)?.name ?? toPort,
+      transitDaysTenths: Math.round((secs * 10) / 86_400),
       soloProvisionsNeededDays: soloDays,
-      twoCrewProvisionsNeededDays: twoCrewDays,
-      hazard: c.hazard,
-      interdiction: c.interdiction,
+      twoCrewProvisionsNeededDays: soloDays * 2,
       soloStoresCleared: storesCrewDays >= soloDays,
-      twoCrewExceedsDrayLocker: twoCrewDays > drayLockerMaxCrewDays,
-      note: c.note,
-    };
-  });
+      twoCrewExceedsDrayLocker: soloDays * 2 > drayLockerMaxCrewDays,
+    }))
+    .sort((a, b) => b.transitDaysTenths - a.transitDaysTenths || (a.toPort < b.toPort ? -1 : 1));
+  const soloClearedCount = rows.filter((row) => row.soloStoresCleared).length;
 
-  const soloClearedCount = rows.filter((r) => r.soloStoresCleared).length;
-  const titanReturnSavingsDaysTenths = Math.round(
-    ((routeSecs("ligeia_aitken") - routeSecs("ligeia_voltaire")) * 10) / 86_400,
-  );
-  const vestaTransitDaysTenths = Math.round((routeSecs("ceres_rheasilvia") * 10) / 86_400);
+  const [longest] = rows;
+  const legs = `${soloClearedCount}/${rows.length} Legs`;
+  const [status, statusLabel]: [InterplanetaryCorridorMatrixPlan["status"], string] = !longest
+    ? ["passages_unknown", `Stores ${storesCrewDays}d · No Passage In View`]
+    : longest.soloStoresCleared
+      ? ["stores_deep_ready", `Ready For Every Leg (${storesCrewDays}d · ${legs})`]
+      : soloClearedCount > 0
+        ? ["stores_core_ready", `Ready For Short Legs (${storesCrewDays}d · ${legs})`]
+        : ["stores_low", `Low Stores (${storesCrewDays}d) · Stock Before You Fly`];
 
-  let status: InterplanetaryCorridorMatrixPlan["status"] = "stores_low";
-  let statusLabel = `Low Stores (${storesCrewDays}d) · Stock Before Deep Legs`;
-  const titanDays = storesDays(routeSecs("aitken_ligeia"));
-  if (storesCrewDays >= titanDays) {
-    status = "stores_deep_ready";
-    statusLabel = `Outer-System Ready (${storesCrewDays}d · ${soloClearedCount}/${rows.length} Legs)`;
-  } else if (storesCrewDays >= storesDays(routeSecs("ceres_aitken"))) {
-    status = "stores_core_ready";
-    statusLabel = `Inner Belt Ready (${storesCrewDays}d · ${soloClearedCount}/${rows.length} Legs)`;
-  }
-
+  const stores = `Stores: ${storesCrewDays}d / ${drayLockerMaxCrewDays}d locker`;
   return {
-    localPortId,
     storesCrewDays,
     drayLockerMaxCrewDays,
-    localCeresSurfaceHopSeconds: routeSecs("ceres_ahuna"),
-    vestaTransitDaysTenths,
-    titanReturnSavingsDaysTenths,
     soloClearedCount,
     rows,
     status,
     statusLabel,
-    advisoryNote: `Stores: ${storesCrewDays}d / ${drayLockerMaxCrewDays}d locker (${soloClearedCount}/${rows.length} solo legs cleared). Ceres local sites are ${(routeSecs("ceres_ahuna") / 3600).toFixed(1)}h, but Vesta/Rheasilvia is ${(vestaTransitDaysTenths / 10).toFixed(1)}d one-way! Returning from Titan via Deimos/Voltaire (${daysOf("ligeia_voltaire")}d) saves ${(titanReturnSavingsDaysTenths / 10).toFixed(1)}d vs Luna/Aitken (${daysOf("ligeia_aitken")}d); Titan solo needs ${titanDays}d (2 crew = ${titanDays * 2}d > ${drayLockerMaxCrewDays}d Dray cap).`,
+    advisoryNote: longest
+      ? `${stores} (${soloClearedCount}/${rows.length} passages from here cleared for one person). The longest now is ${longest.label}: ${(longest.transitDaysTenths / 10).toFixed(1)}d one way, which takes ${longest.soloProvisionsNeededDays} crew-days for one and ${longest.twoCrewProvisionsNeededDays} for two${longest.twoCrewExceedsDrayLocker ? `, more than a Dray's locker holds` : ""}.`
+      : `${stores}. The sky chart of a port shows how long each passage from it takes now.`,
     checkChartCommand: "+chart",
     planCoreLegCommand: planTo(trade, "stickney", "ceres"),
     checkShipCommand: "+ship",
@@ -21556,9 +21511,10 @@ export interface CorridorPassengerOpportunityRow {
   loungeLocation: string;
   openingFareMinor: number;
   maxFareMinor: number;
-  provisionsCostMinor: number;
-  openingNetMarginMinor: number;
-  maxNetMarginMinor: number;
+  /** Null, with the two nets, where the chart in view does not show the passage. */
+  provisionsCostMinor: number | null;
+  openingNetMarginMinor: number | null;
+  maxNetMarginMinor: number | null;
   followUpQuestTitle: string;
   followUpSummary: string;
   isAtCurrentPort: boolean;
@@ -21566,9 +21522,10 @@ export interface CorridorPassengerOpportunityRow {
 
 export interface CorridorPassengerDirectoryPlan {
   localPortId: string;
-  directTransitDays: number;
-  roundTripOpeningNetMinor: number;
-  roundTripMaxNetMinor: number;
+  /** The days of stores for the local traveler, where the chart in view shows the passage. */
+  directTransitDays: number | null;
+  /** Both fares together, before the stores: no chart shows both passages. */
+  roundTripMaxFareMinor: number;
   localTraveler: CorridorPassengerOpportunityRow | null;
   travelers: CorridorPassengerOpportunityRow[];
   status: "local_traveler_available" | "remote_corridor_advisory";
@@ -21585,24 +21542,25 @@ export function buildCorridorPassengerDirectoryAdvisor(
   const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
 
   const [nadia, leila] = TRAVELERS;
-  const directTransitDays = storesDays(quickestSecs(nadia!.from, nadia!.to)!);
-  const provCostMinor = costOfNeed(trade, "provisions", directTransitDays);
   const opportunity = (
     traveler: (typeof TRAVELERS)[number],
     words: Pick<CorridorPassengerOpportunityRow, "loungeLocation" | "followUpQuestTitle" | "followUpSummary">,
-  ): CorridorPassengerOpportunityRow => ({
-    passengerId: traveler.id,
-    name: traveler.name,
-    originPortId: traveler.from as "ceres" | "stickney",
-    destinationPortId: traveler.to as "ceres" | "stickney",
-    openingFareMinor: traveler.opening_fare_minor,
-    maxFareMinor: traveler.max_fare_minor,
-    provisionsCostMinor: provCostMinor,
-    openingNetMarginMinor: traveler.opening_fare_minor - provCostMinor,
-    maxNetMarginMinor: traveler.max_fare_minor - provCostMinor,
-    isAtCurrentPort: localPortId === traveler.from,
-    ...words,
-  });
+  ): CorridorPassengerOpportunityRow => {
+    const stores = passengerStores(trade, { ...traveler, openingFareMinor: traveler.opening_fare_minor, maxFareMinor: traveler.max_fare_minor });
+    return {
+      passengerId: traveler.id,
+      name: traveler.name,
+      originPortId: traveler.from as "ceres" | "stickney",
+      destinationPortId: traveler.to as "ceres" | "stickney",
+      openingFareMinor: traveler.opening_fare_minor,
+      maxFareMinor: traveler.max_fare_minor,
+      provisionsCostMinor: stores.costMinor,
+      openingNetMarginMinor: stores.openingNetMinor,
+      maxNetMarginMinor: stores.maxNetMinor,
+      isAtCurrentPort: localPortId === traveler.from,
+      ...words,
+    };
+  };
   const travelers: CorridorPassengerOpportunityRow[] = [
     opportunity(nadia!, {
       loungeLocation: "Ceres · Slack Line",
@@ -21617,24 +21575,23 @@ export function buildCorridorPassengerDirectoryAdvisor(
   ];
 
   const localTraveler = travelers.find((t) => t.isAtCurrentPort) ?? null;
-  const roundTripOpeningNetMinor = travelers.reduce((sum, t) => sum + t.openingNetMarginMinor, 0);
-  const roundTripMaxNetMinor = travelers.reduce((sum, t) => sum + t.maxNetMarginMinor, 0);
+  const directTransitDays = localTraveler && (passageInView(trade, localTraveler.originPortId, localTraveler.destinationPortId)?.soloDays ?? null);
+  const roundTripMaxFareMinor = travelers.reduce((sum, t) => sum + t.maxFareMinor, 0);
   const planPassageLegCommand = planTo(trade, "stickney", "ceres");
 
   return {
     localPortId,
     directTransitDays,
-    roundTripOpeningNetMinor,
-    roundTripMaxNetMinor,
+    roundTripMaxFareMinor,
     localTraveler,
     travelers,
     status: localTraveler ? "local_traveler_available" : "remote_corridor_advisory",
     statusLabel: localTraveler
       ? `${localTraveler.name} Here · ${formatMinorCreditsCompact(localTraveler.openingFareMinor)}–${formatMinorCreditsCompact(localTraveler.maxFareMinor)}`
-      : `2 Persistent Travelers · +${formatMinorCreditsCompact(roundTripMaxNetMinor)} RT Max`,
+      : `2 Persistent Travelers · ${formatMinorCreditsCompact(roundTripMaxFareMinor)} RT Max Fares`,
     advisoryNote: localTraveler
-      ? `${localTraveler.name} (${localTraveler.loungeLocation} -> ${localTraveler.destinationPortId}): ${formatWholeCredits(localTraveler.openingFareMinor)} opening / ${formatWholeCredits(localTraveler.maxFareMinor)} max funded (${formatMinorCreditsCompact(localTraveler.openingNetMarginMinor)}–${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor)} net after ${formatMinorCreditsCompact(provCostMinor)} ${directTransitDays}d provisions). Follow-up: ${localTraveler.followUpQuestTitle}. Persistent traveler — negotiate & board before departure.`
-      : `Two persistent corridor travelers: Nadia Okafor-Sato (Ceres Slack Line -> Stickney, Ma's favor) & Leila Mensah-Kovács (Stickney Shift Board -> Ceres, Exchange sample tap + Trade/Survey branch). Both fund ${nadia!.opening_fare_minor / 100}–${formatWholeCredits(nadia!.max_fare_minor)} (${formatMinorCreditsCompact(roundTripOpeningNetMinor)}–${formatMinorCreditsCompact(roundTripMaxNetMinor)} RT net after provisions).`,
+      ? `${localTraveler.name} (${localTraveler.loungeLocation} -> ${localTraveler.destinationPortId}): ${formatWholeCredits(localTraveler.openingFareMinor)} opening / ${formatWholeCredits(localTraveler.maxFareMinor)} max funded${directTransitDays === null ? `. ${STORES_UNKNOWN}` : ` (${formatMinorCreditsCompact(localTraveler.openingNetMarginMinor!)}–${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor!)} net after ${formatMinorCreditsCompact(localTraveler.provisionsCostMinor!)} ${directTransitDays}d provisions).`} Follow-up: ${localTraveler.followUpQuestTitle}. Persistent traveler — negotiate & board before departure.`
+      : `Two persistent corridor travelers: Nadia Okafor-Sato (Ceres Slack Line -> Stickney, Ma's favor) & Leila Mensah-Kovács (Stickney Shift Board -> Ceres, Exchange sample tap + Trade/Survey branch). Both fund ${nadia!.opening_fare_minor / 100}–${formatWholeCredits(nadia!.max_fare_minor)} before their stores.`,
     checkPassageCommand: "+passage",
     checkQuestCommand: "+quest",
     planPassageLegCommand,
@@ -21765,12 +21722,13 @@ export interface OuterSystemArbitrageLegRow {
   label: string;
   originPortId: string;
   destPortId: string;
-  transitDaysTenths: number;
+  /** Null, with the margin a day, where the chart in view does not show the passage. */
+  transitDaysTenths: number | null;
   loadMixSummary: string;
   grossMarginMinor: number;
   pureSingleGoodBestMinor: number;
   mixBonusMinor: number;
-  marginPerIcDayMinor: number;
+  marginPerIcDayMinor: number | null;
   buyerOrgSummary: string;
 }
 
@@ -21785,7 +21743,6 @@ export interface OuterSystemArbitragePlan {
   concordReliefSharePermille: number;
   concordReliefDormancyRealDays: number;
   topSingleTripMarginMinor: number;
-  topVelocityPerIcDayMinor: number;
   legs: OuterSystemArbitrageLegRow[];
   status: "luna_relief_and_outbound" | "titan_backhaul_ready" | "regional_arbitrage_ready";
   statusLabel: string;
@@ -21797,13 +21754,14 @@ export interface OuterSystemArbitragePlan {
 
 /** A full Dray's hold of two goods, from the posted ask of one port to the posted bid of the other. */
 function outerLeg(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
   id: string,
   name: string,
   from: PortId,
   to: PortId,
   mix: readonly (readonly [GoodId, number])[],
 ): OuterSystemArbitrageLegRow {
-  const secs = quickestSecs(from, to)!;
+  const secs = passageInView(trade, from, to)?.secs ?? null;
   const unitMargin = (good: GoodId): number => postedBid(to, good)!.price_minor - PORTS[from].asks[good]!;
   const { cargo_kg, cargo_l } = UNITS.dray;
   const alone = ([good]: readonly [GoodId, number]): number =>
@@ -21815,26 +21773,26 @@ function outerLeg(
   const bids = mix.map(([good]) => postedBid(to, good)!);
   return {
     id,
-    label: `${name} (${(secs / 86_400).toFixed(1)}d)`,
+    label: name,
     originPortId: from,
     destPortId: to,
-    transitDaysTenths: Math.round((secs * 10) / 86_400),
+    transitDaysTenths: secs === null ? null : Math.round((secs * 10) / 86_400),
     loadMixSummary: `${mix.map(([good, qty]) => `${qty}t ${good} (+${formatWholeCredits(unitMargin(good))})`).join(" + ")} = ${load}t / ${loadM3}m3`,
     grossMarginMinor,
     pureSingleGoodBestMinor,
     mixBonusMinor: grossMarginMinor - pureSingleGoodBestMinor,
-    marginPerIcDayMinor: Math.round((grossMarginMinor * 86_400) / secs),
+    marginPerIcDayMinor: secs === null ? null : Math.round((grossMarginMinor * 86_400) / secs),
     buyerOrgSummary: `${bids[0]!.buyer} (${bids.map((bid) => `${bid.good} @ ${formatWholeCredits(bid.price_minor)}, ${bid.cap.toLocaleString("en-US")} cap / ${bid.per_ic_day}/d`).join("; ")})`,
   };
 }
 
 const OUTWARD_MIX = [["instrument_boards", 40], ["structural_alloys", 60]] as const;
 const TITAN_MIX = [["volatiles", 75], ["carbon_feedstock", 25]] as const;
-const OUTER_LEGS: OuterSystemArbitrageLegRow[] = [
-  outerLeg("luna_deimos_mixed", "Luna -> Deimos Optimal Mix", "luna", "deimos", OUTWARD_MIX),
-  outerLeg("luna_titan_mixed", "Luna -> Titan Optimal Mix", "luna", "titan", OUTWARD_MIX),
-  outerLeg("titan_deimos_mixed", "Titan -> Deimos Backhaul Mix", "titan", "deimos", TITAN_MIX),
-  outerLeg("titan_luna_mixed", "Titan -> Luna Direct Backhaul Mix", "titan", "luna", TITAN_MIX),
+const outerLegs = (trade: TradeAnalyzerSnapshotLike | null | undefined): OuterSystemArbitrageLegRow[] => [
+  outerLeg(trade, "luna_deimos_mixed", "Luna -> Deimos Optimal Mix", "luna", "deimos", OUTWARD_MIX),
+  outerLeg(trade, "luna_titan_mixed", "Luna -> Titan Optimal Mix", "luna", "titan", OUTWARD_MIX),
+  outerLeg(trade, "titan_deimos_mixed", "Titan -> Deimos Backhaul Mix", "titan", "deimos", TITAN_MIX),
+  outerLeg(trade, "titan_luna_mixed", "Titan -> Luna Direct Backhaul Mix", "titan", "luna", TITAN_MIX),
 ];
 
 export function buildOuterSystemArbitragePlanner(
@@ -21843,10 +21801,9 @@ export function buildOuterSystemArbitragePlanner(
   const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
   const atLunaReliefOffice = localPortId === "luna";
 
-  const legs = OUTER_LEGS;
+  const legs = outerLegs(trade);
   const [lunaDeimos, lunaTitan, titanDeimos, titanLuna] = legs as [OuterSystemArbitrageLegRow, OuterSystemArbitrageLegRow, OuterSystemArbitrageLegRow, OuterSystemArbitrageLegRow];
   const topSingleTripMarginMinor = Math.max(...legs.map((leg) => leg.grossMarginMinor));
-  const topVelocityPerIcDayMinor = Math.max(...legs.map((leg) => leg.marginPerIcDayMinor));
   const status: OuterSystemArbitragePlan["status"] = atLunaReliefOffice
     ? "luna_relief_and_outbound"
     : localPortId === "titan"
@@ -21854,8 +21811,9 @@ export function buildOuterSystemArbitragePlanner(
       : "regional_arbitrage_ready";
   const planTopRunCommand = planTo(trade, "deimos", "isidis", "stickney");
   const margin = (leg: OuterSystemArbitrageLegRow): string => formatWholeCredits(leg.grossMarginMinor);
-  const perDay = (leg: OuterSystemArbitrageLegRow): string => formatWholeCredits(Math.round(leg.marginPerIcDayMinor / 100) * 100);
-  const days = (leg: OuterSystemArbitrageLegRow): string => (leg.transitDaysTenths / 10).toFixed(1);
+  const perDay = ({ marginPerIcDayMinor: minor }: OuterSystemArbitrageLegRow): string =>
+    minor === null ? "" : ` (${formatWholeCredits(Math.round(minor / 100) * 100)}/IC-day)`;
+  const inDays = ({ transitDaysTenths: tenths }: OuterSystemArbitrageLegRow): string => (tenths === null ? "" : ` in ${(tenths / 10).toFixed(1)}d`);
   const relief = `Concord Relief at Luna's berth gallery charters the Halcyon ${RELIEF.hull_names[0]} (${formatWholeCredits(RELIEF.stake_minor)} stake/buyout, ${RELIEF.share_permille / 10}% lay, ${RELIEF.dormancy_real_days}d dormancy).`;
 
   return {
@@ -21869,19 +21827,18 @@ export function buildOuterSystemArbitragePlanner(
     concordReliefSharePermille: RELIEF.share_permille,
     concordReliefDormancyRealDays: RELIEF.dormancy_real_days,
     topSingleTripMarginMinor,
-    topVelocityPerIcDayMinor,
     legs,
     status,
     statusLabel: atLunaReliefOffice
-      ? `At Luna · +${margin(lunaTitan)} Titan / +${margin(lunaDeimos)} Deimos (${days(lunaDeimos)}d)`
+      ? `At Luna · +${margin(lunaTitan)} Titan / +${margin(lunaDeimos)} Deimos${inDays(lunaDeimos)}`
       : localPortId === "titan"
         ? `At Titan · +${margin(titanDeimos)} Deimos Backhaul`
         : "Outer Arb · 40t Boards + 60t Alloys = 100% Hold",
     advisoryNote: atLunaReliefOffice
-      ? `At Aitken Highport (Luna): mix ${lunaDeimos.loadMixSummary} — yields +${margin(lunaDeimos)} in ${days(lunaDeimos)}d to Deimos (${perDay(lunaDeimos)}/IC-day) or +${margin(lunaTitan)} to Titan. ${relief}`
+      ? `At Aitken Highport (Luna): mix ${lunaDeimos.loadMixSummary} — yields +${margin(lunaDeimos)} at posted prices to Deimos${inDays(lunaDeimos)}${perDay(lunaDeimos)} or +${margin(lunaTitan)} to Titan${inDays(lunaTitan)}. ${relief}`
       : localPortId === "titan"
-        ? `At Ligeia Terminal (Titan): load ${titanDeimos.loadMixSummary} — nets +${margin(titanDeimos)} to Deimos in ${days(titanDeimos)}d (Luna: +${margin(titanLuna)} in ${days(titanLuna)}d). Bunker propellant here at ${formatWholeCredits(PORTS.titan.asks.propellant!)}/t!`
-        : `Outer-system density-mix arbitrage: Luna -> Deimos pays +${margin(lunaDeimos)} in ${days(lunaDeimos)}d (${perDay(lunaDeimos)}/IC-day); Luna -> Titan pays +${margin(lunaTitan)} (+${formatWholeCredits(lunaTitan.mixBonusMinor)} over the better good alone); Titan -> Deimos nets +${margin(titanDeimos)} in ${days(titanDeimos)}d. ${relief}`,
+        ? `At Ligeia Terminal (Titan): load ${titanDeimos.loadMixSummary} — nets +${margin(titanDeimos)} at posted prices to Deimos${inDays(titanDeimos)} (Luna: +${margin(titanLuna)}${inDays(titanLuna)}). Bunker propellant here at ${formatWholeCredits(PORTS.titan.asks.propellant!)}/t!`
+        : `Outer-system density-mix arbitrage at posted prices: Luna -> Deimos pays +${margin(lunaDeimos)}; Luna -> Titan pays +${margin(lunaTitan)} (+${formatWholeCredits(lunaTitan.mixBonusMinor)} over the better good alone); Titan -> Deimos nets +${margin(titanDeimos)}. ${relief}`,
     checkMarketCommand: "+market",
     planTopRunCommand,
     checkDepthBoardsCommand: "+market/depth tacsim:instrument_boards",

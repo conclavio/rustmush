@@ -499,8 +499,9 @@ fn relay_packs() -> Value {
     content!("relays/luna_ceres.json")
 }
 
-/// The routes that a ship flies, between two venues. `secs` is the authored passage of each leg: how
-/// long one takes on a given day, and what it burns, only the server's planner knows (`port.passage`).
+/// The routes that a ship flies, between two venues. How long a passage takes and what it burns is not
+/// here: the planner works that out for the day (`sky.chart`), and reads no leg's authored `base_s`
+/// but for a hop on one body.
 fn routes(lane: &Value) -> Table {
     let venue = |place: &str| {
         defs(lane, "port")
@@ -511,11 +512,10 @@ fn routes(lane: &Value) -> Table {
         .map(|(id, def)| {
             let legs = rows(def, "/legs");
             let worst = |key: &str| legs.iter().filter_map(|leg| leg.get(key)?.as_u64()).max();
-            let secs: Vec<u64> = legs.iter().map(|leg| number(leg, "/base_s")).collect();
             let row = json!({
                 "from": venue(text(def, "/from")),
                 "to": venue(text(def, "/to")),
-                "secs": secs,
+                "legs": legs.len(),
                 "hazard": worst("hazard").unwrap_or(0),
                 "interdiction": worst("interdiction").unwrap_or(0),
             });
@@ -889,6 +889,7 @@ fn constants(lane: &Value) -> Value {
         "locker_l": port::locker::LOCKER_L,
         "locker_minor_per_t_day": port::locker::LOCKER_MINOR_PER_T_DAY,
         "license_fee_minor": minor(licence, "/fee_major"),
+        "license_term_ic_days": licence["term_ic_days"],
         "claim_stake_minor": minor(licence, "/claim_stake_major"),
         "claim_term_minor": minor(licence, "/claim_term_major"),
         "claim_floor_t": tenure::WORKED_FLOOR_T,
@@ -1227,13 +1228,30 @@ fn the_clients_shared_sums_follow_the_servers_rules() {
 }
 
 /// Two sections of the studio's shared file are rules of the server: how a shot's odds follow from its
-/// aim, and how a ship's laser weakens with range. The other sections are the studio's own reports.
+/// aim, and how a ship's laser weakens with range. The others hold the two clients only to each other.
+/// They are named in `studio_twin_unread.txt`, and that list may only get shorter (doc 53, CS.10): a
+/// new section needs a reader here, and one that gets a reader or goes leaves the list.
 #[test]
 fn the_studios_shared_odds_and_laser_ranges_follow_the_servers_rules() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/support/studio_twin_parity.json");
     let golden: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("the file"))
         .expect("studio_twin_parity.json is JSON");
+    let unread: Vec<&str> = golden
+        .as_object()
+        .expect("the sections")
+        .keys()
+        .map(String::as_str)
+        .filter(|key| !["description", "version", "hitCurve", "laserBallistics"].contains(key))
+        .collect();
+    let known: Vec<&str> = include_str!("../tests/support/studio_twin_unread.txt")
+        .lines()
+        .collect();
+    assert_eq!(
+        unread, known,
+        "a new section of the studio's file needs a reader in this test; take a section that has \
+         one, or that is gone, out of studio_twin_unread.txt"
+    );
 
     let stock = content!("resolution.json")["entries"]["tacsim.resolution.stock"]["def"].take();
     let odds: crate::definitions::resolution::ResolutionDef =

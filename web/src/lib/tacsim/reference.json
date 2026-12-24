@@ -419,6 +419,7 @@
     "haul_bond_permille": 250,
     "landing_twr_permille": 1200,
     "license_fee_minor": 250000,
+    "license_term_ic_days": 168,
     "listing_fee_floor_minor": 1000,
     "listing_fee_permille": 10,
     "locker_kg": 20000,
@@ -3263,236 +3264,182 @@
       "from": "ahuna",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "ceres"
     },
     "aitken_ligeia": {
       "from": "luna",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        6803208
-      ],
+      "legs": 1,
       "to": "titan"
     },
     "aitken_voltaire": {
       "from": "luna",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        728633
-      ],
+      "legs": 1,
       "to": "deimos"
     },
     "ceres_ahuna": {
       "from": "ceres",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "ahuna"
     },
     "ceres_aitken": {
       "from": "ceres",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        1609856
-      ],
+      "legs": 1,
       "to": "luna"
     },
     "ceres_commons": {
       "from": "ceres",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "commons"
     },
     "ceres_juling": {
       "from": "ceres",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "juling"
     },
     "ceres_kerwan": {
       "from": "ceres",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "kerwan"
     },
     "ceres_occator": {
       "from": "ceres",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "occator"
     },
     "ceres_rheasilvia": {
       "from": "ceres",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3127945
-      ],
+      "legs": 1,
       "to": "rheasilvia"
     },
     "ceres_stickney": {
       "from": "ceres",
       "hazard": 4,
       "interdiction": 3,
-      "secs": [
-        61776,
-        942997
-      ],
+      "legs": 2,
       "to": "stickney"
     },
     "ceres_stickney_direct": {
       "from": "ceres",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        952534
-      ],
+      "legs": 1,
       "to": "stickney"
     },
     "ceres_urvara": {
       "from": "ceres",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "urvara"
     },
     "commons_ceres": {
       "from": "commons",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "ceres"
     },
     "isidis_stickney": {
       "from": "isidis",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        42
-      ],
+      "legs": 1,
       "to": "stickney"
     },
     "juling_ceres": {
       "from": "juling",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "ceres"
     },
     "kerwan_ceres": {
       "from": "kerwan",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "ceres"
     },
     "ligeia_aitken": {
       "from": "titan",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        6803208
-      ],
+      "legs": 1,
       "to": "luna"
     },
     "ligeia_voltaire": {
       "from": "titan",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        6477235
-      ],
+      "legs": 1,
       "to": "deimos"
     },
     "occator_ceres": {
       "from": "occator",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "ceres"
     },
     "rheasilvia_ceres": {
       "from": "rheasilvia",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3127945
-      ],
+      "legs": 1,
       "to": "ceres"
     },
     "stickney_ceres": {
       "from": "stickney",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        942997,
-        61776
-      ],
+      "legs": 2,
       "to": "ceres"
     },
     "stickney_ceres_direct": {
       "from": "stickney",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        952534
-      ],
+      "legs": 1,
       "to": "ceres"
     },
     "stickney_isidis": {
       "from": "stickney",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        42
-      ],
+      "legs": 1,
       "to": "isidis"
     },
     "urvara_ceres": {
       "from": "urvara",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        3600
-      ],
+      "legs": 1,
       "to": "ceres"
     },
     "voltaire_stickney": {
       "from": "deimos",
       "hazard": 0,
       "interdiction": 0,
-      "secs": [
-        131
-      ],
+      "legs": 1,
       "to": "stickney"
     }
   },

@@ -34,7 +34,6 @@ import {
   quotedBid,
   resolveCanonicalVenuePortId,
   resolveGoodReferencePriceMinor,
-  resolveWashFamilyOreMarket,
   type SimulatorTournamentRow,
   titleCaseGoodSlug,
 } from "./trade";
@@ -2341,18 +2340,7 @@ export function evaluatePortLockerValuation(
       bestPortName = liveQ.portName || liveQ.portId || liveQ.venue;
       bidQtyCap = liveQ.bidQty;
     } else {
-      let outSell = resolveWorksOutputBestSell(slug, trade, item.qty);
-      if (!outSell) {
-        const oreQ = resolveWashFamilyOreMarket(slug, trade ?? null, null, item.qty);
-        if (oreQ && oreQ.bestBidMinor > 0) {
-          outSell = {
-            minor: oreQ.bestBidMinor,
-            qty: oreQ.isLiveBulletin ? oreQ.bestBidQty : Number.POSITIVE_INFINITY,
-            portName: oreQ.bestPortLabel,
-            isLiveBulletin: oreQ.isLiveBulletin,
-          };
-        }
-      }
+      const outSell = resolveWorksOutputBestSell(slug, trade, item.qty);
       if (outSell && outSell.minor > 0) {
         unitBidMinor = outSell.minor;
         bestPortName = outSell.portName;
