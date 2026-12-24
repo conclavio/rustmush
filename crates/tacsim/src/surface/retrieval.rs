@@ -52,6 +52,9 @@ pub const PROVIDER: &str = "tacsim.retrieval";
 pub const FACT_DELIVERED: &str = "tacsim.retrieval.delivered";
 /// The namespace of every one-term debt this layer opens (Q-41-13), which `+debts` reads.
 pub const DEBT_NAMESPACE: &str = "tacsim.debt";
+/// The namespace of a port's fine, so that whoever owes one can be told that it is one. One that was
+/// levied before this is under [`DEBT_NAMESPACE`] for good.
+pub const FINE_NAMESPACE: &str = "tacsim.debt.fine";
 /// **A one-term debt's grace, IC days** (the owner's 2026-11-04 rule: any wait on a player's
 /// response is at least 28 IC days): a debt this layer opens falls due this long after it is
 /// opened, payable at any time before (`+debts/pay`); only then can it go delinquent, so the
@@ -1464,8 +1467,8 @@ pub const DEBT_SHORT: &str = "Your account cannot cover {amount}; nothing was pa
 /// `+debts`' usage.
 pub const DEBTS_USAGE: &str = "Usage: +debts  |  +debts/pay <id>";
 
-/// The ruleset namespaces `+debts` reads: this layer's one.
-pub const DEBT_NAMESPACES: &[&str] = &[DEBT_NAMESPACE];
+/// The ruleset namespaces `+debts` reads: this layer's own.
+pub const DEBT_NAMESPACES: &[&str] = &[DEBT_NAMESPACE, FINE_NAMESPACE];
 
 /// **The sanction keys `+debts` reads beside them** (doc 42 cut CR.2, Q-42-7): a captive's
 /// release fee, a one-shot `Sanction` keyed `release:<captive>:<due>`
@@ -1500,7 +1503,7 @@ pub(crate) fn owed(w: &World, who: &PrincipalId) -> Vec<mush_economy::Obligation
 
 /// **The cause `o` is paid or reinstated under**: its ruleset namespace, or the sanction prefix
 /// its key starts with.
-fn debt_cause(o: &mush_economy::Obligation) -> Option<mush_economy::DebtCause<'_>> {
+pub(crate) fn debt_cause(o: &mush_economy::Obligation) -> Option<mush_economy::DebtCause<'_>> {
     match &o.cause {
         mush_economy::ObligationCause::Ruleset { namespace } => {
             Some(mush_economy::DebtCause::Ruleset(namespace.as_str()))

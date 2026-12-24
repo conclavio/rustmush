@@ -79,13 +79,14 @@ pub mod salvage;
 pub mod store;
 pub mod vault_use;
 
+pub use commands::{LotAct, check_lot_act};
 pub use facts::InventoryFactProvider;
 pub use guard::ReservationGuardValidator;
 pub use lot_hold::{IndivisibleGoods, LotHold, MAX_HOLDER_BYTES};
 pub use module::{
     InventoryHandleCell, InventoryHandles, InventoryModule, SWEEP_PERIOD_SECS, SWEEP_TAG,
 };
-pub use places::{changed_places, indexed_lots_at, lots_at};
+pub use places::{LotWatch, changed_places, indexed_lots_at, lots_at};
 pub use pool::carriage::Carriage;
 pub use pool::seizure::Seized;
 pub use pool::{

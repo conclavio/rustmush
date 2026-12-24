@@ -714,7 +714,7 @@ would tell them. New sample file `party.json`.
 | **a. `my_orders`** (new) | the reader's orders, the newest first: `state` `open`, `paid` or `settled`, `contract_id`, good, quantity, price, total | `orders:1657` in `crates/mush-market/src/commands.rs` | `open_quotes` drops an order when it is paid, so it would vanish before the goods land. Paid ones do not go in there: a client in use reads each row of it as open |
 | **a. Debts** | `in_debts`; for a charge that repeats, "taken from your account when it falls due" | `owed:1386`, `payable:1418` in `T/surface/retrieval.rs` | §1.3 |
 | **b. Co-op** | `in_force`, `title_is_own`, `can_buy_out`, `can_release` with what is forfeited | `live:998`, `release_cmd:671` in `T/port/recall.rs`; `titled_to:649` in `coop.rs`; `plan_buyout:331` in `buyout.rs` | B-532 |
-| **b. `coop_offer`** (new) | stake, share, buyout, free ships, the ship's class and hold, `can_enroll` | `terms_lines:1223`, `free_hulls:888`, `plan_enrolment:1476` in `T/port/coop.rs` | |
+| **b. `coop_offer`** (new) | stake, share, buyout, how long a ship may lie idle, free ships, the ship's class and hold, `can_enroll` | `terms_lines:1223`, `free_hulls:888`, `plan_enrolment:1476` in `T/port/coop.rs` | |
 | **c. Contracts** | `parties[]`, `accepted_by_you`, what the reader pays and gets, the extended deadline, a party's own staff-only contract | `contract_show:5093`, `may_view_contract:129` in `contract_live.rs`; `effective_deadline:1396` in `contract.rs` | B-533, B-536, B-537 |
 | | `can_accept`, `can_dispute`, `can_agree`, `can_cancel`; `conditions[]` {`number`, `text`, `is_met`, `can_attest`} | `contract_accept:2280`, `contract_dispute:3570`, `contract_agree:3609`, `contract_cancel:4028`, `contract_attest:3128` | `number` counts from 0, as the command does |
 | **c. Obligations** | `can_advance`, `can_reinstate`, `can_cancel` | `obligation_advance:5631`, `obligation_reinstate:5767`, `obligation_cancel:5599` in `crates/mush-economy/src/commands.rs` | for the creditor; the clients offer them to the debtor |
@@ -738,9 +738,7 @@ this:
   is refused.
 - **`obligations` is marked by `ObligationChanged`,** which the economy emits when the kind of the status changes. A
   charge that is taken again, one that is missed again, the arrears that grow with it, and a new rate change no kind,
-  so nobody is told. **Part c must tell of each write of an obligation** that changes its amount, its `missed_total`
-  or its `next_due`, with an ear in `put_obligation` beside the event, or the inbox and the canon would have a line
-  for each payment. Until then the feed page says when a client asks again.
+  so nobody was told. Part c tells of each write.
 - **A side's latest price is that of a house's listing on the board,** and not that of the last week: a house in
   arrears records none though its bid stands, one that is sold out records its weeks, and `weekly_step` records a bid
   with the premium of the week though it leaves one at a steady factor as it was posted. `+market/history` prints that
@@ -757,8 +755,84 @@ this:
 - **The web and Unity history tabs ask for the port here alone.** The venue that a player picks beside them is of the
   public depth, which shows another port's bulletin.
 - **Of part b,** `in_force` is in (B-532). **Of part c,** the contracts have their parties, who has accepted, the
-  reader's money, the extended deadline and a party's own staff-only contract (B-533, B-536, B-537). `conditions[]` and
-  all the gates of contracts and obligations are still to do.
+  reader's money, the extended deadline and a party's own staff-only contract (B-533, B-536, B-537).
+
+**Part b as built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#the-co-op). It
+differs from the table above in this:
+
+- **The offer is for everybody,** as `+coop` is, and not only for one who never signed: a captain whose charter ended may
+  sign again. `pays_stake` says whether the reader would get the stake, which an account gets once.
+- **`can_enroll` asks what `+coop/enroll` asks of any name,** the debts of the reader first. The command checks the name
+  itself when it is typed.
+- **The class and the hold are those of the ship that is next,** which can be a refitted one. They are null when none is
+  free.
+- **How long a ship may lie idle** before the Co-op takes her back is `dormancy_utc_secs`, a cost of joining that `+coop`
+  states too. It is the window that the recall itself goes by.
+- **What is forfeited** is the reaction mass and the crew-days aboard, `release_forfeits`. It is null once the charter
+  is over, because her hold is somebody else's then.
+- **`coop` is marked in `put_enrolment`,** and also when the lease changes its state, because a dispute writes nothing in
+  the books and `in_force` goes by it. A sale of a ship that was bought out is not told.
+- **The readiness report is in two:** `desk_readiness` has the lines that can close the desk, and a feed can ask it.
+  `readiness_in` adds the mills and the dispatchers, which never close it.
+- **Free ships are looked for among what the Trust owns.** They were looked for in the register of every ship that a
+  yard has built, so the offer cost more with the age of the world.
+
+**Part c as built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#the-treasury).
+It differs from the table above in this:
+
+- **The gates are in the economy,** in `crates/mush-economy/src/gates.rs`: each asks the check that its command asks,
+  as somebody who has a world and no `Ctx` (`Asks`). `can_accept` also asks the engine whether it would post the
+  escrow, so it counts the money, the grant's limit and the room for a request. An account that needs signatures is no
+  reason against it.
+- **`can_decide` is two gates,** `can_approve` and `can_deny`: one who has signed can still deny.
+- **A request keeps what each account pays and whom the plan names** (`debits` and `payees` of `ApprovalRequest`). One
+  that is stored without them reads as one that does not say. The payee of `@econ/pay` is the number that the payer
+  typed. Its owner is named only to a reader who may look at that account, or a payment to any number would tell whose
+  it is. A debt that falls due, or a hold that is captured, has a number that the payer did not type. It is told only to
+  that reader, as `@obligation/show` has it.
+- **`needed_count` is of each account** and not of the request, because a payment can need signatures on two.
+- **`holds` has only what still stands,** so it has no `state`. Two indexes find it by account and by the two sides.
+- **`may_spend`** asks for the smallest sum. It has no text: `@econ/pay` hides what it refuses.
+- **Whoever shows a record hears of each write of it** (`on_written` of `EconomyObserver`), beside the events, which tell
+  of a change of state and go to the inbox and the canon. It gets no `Ctx`, so it can post nothing. An approval has no
+  event of its own. A closed action (a purchase of a license or a core, a fitting, a filing) installs its money with its
+  own commit, so the economy tells of those transactions when that commit is announced (`tell_posts`). An offer to renew
+  a license has no transaction, and is told of when it is paid.
+- **`credit` and the balance in `port.trade` have one mark between them,** in `panel_marks.rs` (CL.19b), which goes by
+  that same word on each write of the player's own account. So a freeze is told too.
+- **A port's fine has the namespace `tacsim.debt.fine`** and the cause `port_fine`. One that was levied before stays a
+  `charge`.
+- **A fact that only some may read** is "a restricted external fact" in `conditions[]` to everybody. Whether the reader is
+  one of them can be asked only by a command.
+- **Every signature that counts, and every gate, is asked again at each pull.** A pull reads no hold, request or debt that
+  is over.
+
+**Part d as built.** The rules for a client are in
+[the feed page](../interface/08-panel-feeds.md#the-goods-in-the-vaults). It differs from the table above in this:
+
+- **A lot is the word that the commands take,** in `lot`, as in the bay.
+- **Who reads what** is `may_view_vault_by_right` of the economy, which `@inv/show`, `@inv/lots` and `@vault/show` ask
+  too (`may_view_vault`). Staff may look into every vault, and have in their list what is theirs by right. `+locker`
+  tells only of the asker's own.
+- **The lots come by the index of CL.18 alone.** Where a walk would be needed, because the index is behind, the list
+  says that a record does not read.
+- **The gates are one function with the commands,** `check_lot_act` in `crates/mush-inventory/src/commands.rs`. The
+  commands asked before whether the lot is in reach and divides. They now ask also whether somebody holds it, whether
+  something would be left of it, and whether it was split and merged too often, and say so at once. They found that out
+  only when the act was prepared, with the same words. What only the preparation can see is not in the gate: the room of
+  a pool, a vault that is full of lots, and what the industry's own refit and core protocols have reserved.
+- **`can_merge` is null for a lot without another to merge it with.**
+- **A command on a lot can name the first 64 vaults that its actor may take from,** and staff may take from all. So a
+  gate of theirs says no in a vault of their own that comes later, as the command does. For anybody else the feed asks
+  only the vaults that it lists.
+- **The inventory tells whose lots changed** (`LotWatch`), and not `ActionStateChanged` as §4 has it: the index knows
+  where a lot lay before the commit and where it lies after. So the keys that a feed read need no keeping for this
+  section. A pool that changes alone is no news here. `ship` and `locker` of `port.trade` show pools too, so they
+  ask `changed_places` of the same crate (CL.19b).
+- **That a vault changes hands or its status is not told.** CL.48a adds the event for it, and has to mark `lots` with
+  `vaults`.
+- **Not in it:** `can_recover`, which is CL.48a's. A list of more than 192 lots is cut, and `@inv/lots` pages through
+  the rest.
 
 ### 3.12 CL.29 — `port.network`, the ticket and the scene
 
@@ -1346,7 +1420,8 @@ changed for this reader.
 2. **The mark is made where the record is written,** beside the single writer (the table below). That writer knows
    whose record it is. A crate below tacsim does not know tacsim's sections. For its records tacsim listens to what
    that crate already tells: `ActionStateChanged` for goods, and an `EconomyObserver` for money
-   (`on_economic_event:52` in `crates/mush-economy/src/observer.rs`).
+   (`on_economic_event` in `crates/mush-economy/src/observer.rs`). An account or a hold is told of beside it, by
+   `on_written`, on each write.
 3. **A hint is itself a fact.** Who gets one is decided by the function that decides who reads the row. The sender of
    an order gets none when it arrives, or the leak of B-482 is back.
 4. A tick once a second **(provisional)** sends one keyframe to each reader with a mark. It holds every revision of
@@ -1372,9 +1447,10 @@ changed for this reader.
 |---|---|---|
 | `port.fleet/hulls` | `put_voyage:3229` in `T/store.rs`, which every stage of a clearance and a launch goes through; `boundary:96` and `arrived:176` in `T/composition/sim_routes.rs`; each place in `T/space/` that puts her into `free_flights` or takes her out; `launch_hold:4432` in `voyage.rs`, which writes no record | whoever may see the hull |
 | `port.trade/ship`, for the voyage | the same places | everybody aboard, and whoever has her as their `ship` |
-| `port.trade/ship`, for the hold; `/locker`; `port.finance/lots` | `ActionStateChanged` for `inventory_pools` and `inventory_lot_tally` | who may view her stowage; the locker's owner; who may view the vault |
+| `port.trade/ship`, for the hold; `/locker` | `ActionStateChanged` for `inventory_pools` and `inventory_lot_tally` | who may view her stowage; the locker's owner |
+| `port.finance/lots` | the index of the lots by place, `LotWatch` in `crates/mush-inventory/src/places.rs` | who may view the vault |
 | `port.trade/berth` | `put_voyage` and `arrived` | those who stand in the gallery |
-| `port.trade/balance`, which is in the header and so in every answer; `port.finance/credit`, `/accounts`, `/holds` | `TransactionPosted` and `HoldChanged` | who may view the account |
+| `port.trade/balance`, which is in the header and so in every answer; `port.finance/credit`; `port.finance/accounts` and `/holds` | `on_written` of `EconomyObserver` (`Written::Account`, `Written::Hold`), in `panel_marks.rs` and in `port_finance_feed/changes.rs` | the owner of the account for the balance and the credit line; who may read the row for the other two |
 | `port.trade/open_quotes`; `port.finance/my_orders`, `/my_listings`, `/contracts`, `/obligations` | `ContractChanged` and `ObligationChanged` | the buyer; the seller; the parties |
 | `port.finance/approvals` | `put_approval:1895` in `crates/mush-economy/src/api.rs`. It needs an event of its own | who may decide |
 | `port.finance/coop`; `port.operations/license` | `put_enrolment:2700`, `put_licence:2730` in `T/store.rs` | the pilot; the holder |

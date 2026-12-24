@@ -106,6 +106,10 @@ struct ByPrincipal {
     obligations: PartyIndex<ObligationId>,
     /// The contracts each principal is a party to, the terminal ones last.
     contracts: PartyIndex<ContractId>,
+    /// The holds each principal placed or is to have, the ended ones last.
+    holds: PartyIndex<HoldId>,
+    /// The holds on each account that still stand.
+    held: BTreeMap<AccountId, BTreeSet<HoldId>>,
 }
 
 /// Hand out one record, and count it as read ([`mush_core::read_count`]).
@@ -326,9 +330,27 @@ impl EconomySnapshot {
     /// How many `Held` holds an account currently carries (invariant 26's cap).
     #[must_use]
     pub fn active_holds_on(&self, account: AccountId) -> usize {
-        self.holds_of(account)
-            .filter(|h| h.status.is_held())
-            .count()
+        self.by_principal
+            .held
+            .get(&account)
+            .map_or(0, BTreeSet::len)
+    }
+    /// The holds on one account that still stand, in id order. An ended one stays in
+    /// [`Self::holds_of`] until the sweep collects it.
+    pub fn standing_holds_on(&self, account: AccountId) -> impl Iterator<Item = &Hold> {
+        let ids = self.by_principal.held.get(&account);
+        ids.into_iter()
+            .flatten()
+            .filter_map(|id| self.holds.get(id))
+            .map(read)
+    }
+    /// The holds that still stand which `party` placed or is to have, in id order.
+    pub fn standing_holds_for(&self, party: &PrincipalId) -> impl Iterator<Item = &Hold> {
+        self.by_principal
+            .holds
+            .of(party, false)
+            .filter_map(|id| self.holds.get(&id))
+            .map(read)
     }
     /// Look up a cadence clock.
     #[must_use]
@@ -574,8 +596,33 @@ impl EconomySnapshot {
         }
         self.approvals.insert(id, request);
     }
-    /// Insert/replace a hold, keeping the per-account index coherent.
+    /// Take hold `id` out of the indexes of who has it, as it was written.
+    fn unindex_hold(&mut self, id: HoldId) {
+        let Some(old) = self.holds.get(&id) else {
+            return;
+        };
+        let sides = std::iter::once(&old.placed_by).chain(&old.beneficiary);
+        self.by_principal
+            .holds
+            .remove(sides, !old.status.is_held(), id);
+        if let Some(ids) = self.by_principal.held.get_mut(&old.account) {
+            ids.remove(&id);
+            if ids.is_empty() {
+                self.by_principal.held.remove(&old.account);
+            }
+        }
+    }
+    /// Insert/replace a hold, keeping the indexes coherent.
     pub fn put_hold(&mut self, hold: Hold) {
+        self.unindex_hold(hold.id);
+        let sides = std::iter::once(&hold.placed_by).chain(&hold.beneficiary);
+        self.by_principal
+            .holds
+            .insert(sides, !hold.status.is_held(), hold.id);
+        if hold.status.is_held() {
+            let held = self.by_principal.held.entry(hold.account);
+            held.or_default().insert(hold.id);
+        }
         self.unindex_reservation(hold.id);
         if hold.status == HoldStatus::Held
             && let HoldPurpose::Reservation { kind, .. } = &hold.purpose
@@ -618,6 +665,7 @@ impl EconomySnapshot {
     /// its `hold:{id}` doc go. The allocator floor is journal-derived precisely so a
     /// collected id can never be re-minted (D-E4-1).
     pub(crate) fn remove_hold(&mut self, id: HoldId) {
+        self.unindex_hold(id);
         self.unindex_reservation(id);
         if let Some(prev) = self.holds.remove(&id)
             && let Some(set) = self.holds_by_account.get_mut(&prev.account)
@@ -777,6 +825,57 @@ impl EconomySnapshot {
                 self.approvals_by_hash.remove(&hash);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod hold_index_tests {
+    use super::*;
+    use crate::amount::Amount;
+
+    /// **Whoever has a hold finds it, and an ended one no longer**: by its account, and as the one who
+    /// placed it or is to have it. A hold that is replaced leaves no trace of what it was.
+    #[test]
+    fn a_standing_hold_is_found_by_its_account_and_by_both_sides() {
+        let [payer, payee, other] = [7, 9, 11].map(|id| PrincipalId::Object(ObjId(id)));
+        let hold = |id: u64, to: Option<&PrincipalId>, status: HoldStatus| Hold {
+            id: HoldId(id),
+            account: AccountId(1),
+            amount: Amount::from_minor(5),
+            beneficiary: to.cloned(),
+            purpose: HoldPurpose::Manual {
+                reason: SmolStr::new("rent"),
+            },
+            placed_by: payer.clone(),
+            holder: IdempotencyKey::new("test", id.to_string()),
+            expires: None,
+            status,
+            last_journal_seq: 0,
+            revision: 1,
+        };
+        let mut snapshot = EconomySnapshot::new();
+        snapshot.put_hold(hold(1, Some(&payee), HoldStatus::Held));
+        snapshot.put_hold(hold(2, None, HoldStatus::Held));
+        let found = |snapshot: &EconomySnapshot| {
+            let ids = |holds: Vec<&Hold>| holds.iter().map(|h| h.id.0).collect::<Vec<_>>();
+            let of = |party| ids(snapshot.standing_holds_for(party).collect());
+            (
+                ids(snapshot.standing_holds_on(AccountId(1)).collect()),
+                of(&payer),
+                of(&payee),
+                of(&other),
+            )
+        };
+        assert_eq!(found(&snapshot), (vec![1, 2], vec![1, 2], vec![1], vec![]));
+        assert_eq!(snapshot.active_holds_on(AccountId(1)), 2);
+        snapshot.put_hold(hold(1, Some(&other), HoldStatus::Held));
+        assert_eq!(found(&snapshot), (vec![1, 2], vec![1, 2], vec![], vec![1]));
+        snapshot.put_hold(hold(1, Some(&other), HoldStatus::Released));
+        assert_eq!(found(&snapshot), (vec![2], vec![2], vec![], vec![]));
+        assert_eq!(snapshot.active_holds_on(AccountId(1)), 1);
+        snapshot.remove_hold(HoldId(1));
+        snapshot.remove_hold(HoldId(2));
+        assert_eq!(snapshot, EconomySnapshot::new());
     }
 }
 
