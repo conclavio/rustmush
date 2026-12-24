@@ -63,10 +63,10 @@ namespace TacSim.Tests
             rules["label"] = JsonNode.FromString("Custom Hull");
             string unitCmd = MushProtocol.BuildUnitDesignInvokeCommand(
                 11,
-                MushProtocol.BuildUnitDesignCheckRequest("tacsim.unit.design.mk9", 2, rules));
+                MushProtocol.BuildUnitDesignPublishRequest("tacsim.unit.design.mk9", 2, rules, JsonNode.NewObject()));
             var unitNode = JsonNode.Parse(unitCmd);
             Assert.AreEqual("unit_design", unitNode["d"]["request"].Str("service"));
-            Assert.AreEqual("check", unitNode["d"]["request"]["request"].Str("op"));
+            Assert.AreEqual("publish", unitNode["d"]["request"]["request"].Str("op"));
             Assert.AreEqual("tacsim.unit.design.mk9", unitNode["d"]["request"]["request"].Str("id"));
             Assert.AreEqual(2L, unitNode["d"]["request"]["request"].Long("version"));
         }
@@ -81,7 +81,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(ws.TryDequeueOutbound(out string raw1));
                 Assert.That(raw1, Does.Contain("\"service\":\"content_studio\""));
 
-                ulong id2 = ws.SendUnitDesignInvoke(MushProtocol.BuildUnitDesignCheckRequest("tacsim.unit.design.x", 1, JsonNode.NewObject()));
+                ulong id2 = ws.SendUnitDesignInvoke(MushProtocol.BuildUnitDesignPublishRequest("tacsim.unit.design.x", 1, JsonNode.NewObject(), JsonNode.NewObject()));
                 Assert.Greater(id2, id1);
                 Assert.IsTrue(ws.TryDequeueOutbound(out string raw2));
                 Assert.That(raw2, Does.Contain("\"service\":\"unit_design\""));

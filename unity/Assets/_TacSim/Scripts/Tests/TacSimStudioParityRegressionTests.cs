@@ -11,18 +11,8 @@ namespace TacSim.Tests
     public sealed class TacSimStudioParityRegressionTests
     {
         [Test]
-        public void DuelSim_MatchesBeamArmorOverflowAndCatalogTargetUnit()
+        public void DuelSim_TakesACatalogTargetUnit()
         {
-            // B-131: crates/tacsim/src/arena/damage.rs:1026-1047 (200 permille beam vs armor)
-            TacSimCombatDuelModel.ResolveEngineHitDamage(100, 120, true, out int spent1, out int over1);
-            Assert.AreEqual(24, spent1);
-            Assert.AreEqual(0, over1);
-
-            TacSimCombatDuelModel.ResolveEngineHitDamage(10, 120, true, out int spent2, out int over2);
-            // used = floor((10*1000 + 199) / 200) = 50 -> overflow = 120 - 50 = 70
-            Assert.AreEqual(10, spent2);
-            Assert.AreEqual(70, over2);
-
             var attacker = new UnitShipModel { UnitId = "attacker", Label = "Attacker" };
             attacker.Sections.Add(new UnitSectionInfo { Id = "hull", Internals = 200 });
             attacker.Sections[0].Facets.Add(new UnitFacetArmor { Id = "front", Armor = 300 });
@@ -93,7 +83,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void GoodsAudit_SkipsHullKitsWithoutWritingFakeMassOrVolume()
+        public void GoodsAudit_SkipsHullKits()
         {
             // B-135: shipped goods.json has 17 hull kits with class="kit", stowage="stow.kit", measures={}
             var doc = JsonNode.Parse(@"{
@@ -106,11 +96,6 @@ namespace TacSim.Tests
             Assert.IsFalse(rep.Findings.Exists(f => f.GoodId == "kit_dray"));
             // B-149: string "1000" must NOT be coerced to number -> flags INVALID_MEASURES on metals
             Assert.IsTrue(rep.Findings.Exists(f => f.GoodId == "metals" && f.Code == "INVALID_MEASURES"));
-
-            var repaired = TacSimGoodsAuditModel.RepairInvalidMeasures(doc, out int fixedCount);
-            Assert.AreEqual(1, fixedCount);
-            Assert.IsTrue(repaired["goods"][0]["measures"]["si.mass_kg"].IsNull);
-            Assert.AreEqual(1000L, repaired["goods"][1]["measures"]["si.mass_kg"].AsLong());
         }
 
         [Test]

@@ -118,14 +118,6 @@ namespace TacSim.UI
             return (roomRef ?? string.Empty).Trim() == "limbo" || IsCrossPackRoomRef(roomRef, currentPackId);
         }
 
-        public static float SnapToGrid(float value, float gridSize)
-        {
-            if (float.IsNaN(value) || float.IsInfinity(value)) return 0f;
-            if (float.IsNaN(gridSize) || float.IsInfinity(gridSize) || gridSize <= 0f)
-                return (float)Math.Round(value, 1, MidpointRounding.AwayFromZero);
-            return (float)(Math.Round(value / gridSize, MidpointRounding.AwayFromZero) * gridSize);
-        }
-
         private static string StripLeadingRoomPrefix(string raw)
         {
             string s = (raw ?? string.Empty).Trim();

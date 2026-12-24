@@ -15,8 +15,6 @@ namespace TacSim.UI
         private const int MaxDeckButtons = 8;
         private const int MaxRoomTiles = 32;
 
-        private static readonly string[] ConnectPortalModes = { "", "door", "open", "stair", "ladder", "hatch" };
-
         private readonly GameObject _root;
         private readonly Font _font;
         private readonly Action<JsonNode, string> _onCommitDoc;
@@ -73,6 +71,9 @@ namespace TacSim.UI
         public JsonNode CompanionCastDoc => _companionCastDoc;
         public JsonNode CompanionLaneDoc => _companionLaneDoc;
         public string CompanionPortId => _companionPortId;
+        internal string DiagnosticsText => _diagText != null ? _diagText.text : string.Empty;
+        /// <summary>The cast and the lane of the open station are read, or the server has none.</summary>
+        internal bool HasCompanionDocs => _blueprint != null && string.Equals(_companionStationId, _blueprint.PackId, StringComparison.Ordinal);
         public StationBlueprint CurrentBlueprint => _blueprint;
         public StudioStationWalkabilityReport LastWalkabilityReport { get; private set; }
         public TacSimStationWalkabilityModel.StudioStationEvacuationReport LastEvacuationReport { get; private set; }
@@ -236,7 +237,7 @@ namespace TacSim.UI
             return $"Path ({route.Steps.Count} {hopWord} · {route.TotalDistanceM.ToString("0.#", CultureInfo.InvariantCulture)}m · ~{route.EstimatedWalkSeconds.ToString("0.#", CultureInfo.InvariantCulture)}s{deckPart})";
         }
 
-        public Color GetTileColorForRoom(string roomId)
+        internal Color GetTileColorForRoom(string roomId)
         {
             for (int i = 0; i < _roomTileIds.Count; i++)
             {
@@ -486,22 +487,6 @@ namespace TacSim.UI
             ConnectPortalMode = string.IsNullOrWhiteSpace(portalMode) ? string.Empty : portalMode.Trim();
             ConnectOneWay = oneWay;
             UpdateConnectModeLabel();
-        }
-
-        public string CycleConnectPortalMode()
-        {
-            int idx = 0;
-            for (int i = 0; i < ConnectPortalModes.Length; i++)
-            {
-                if (string.Equals(ConnectPortalModes[i], ConnectPortalMode, StringComparison.Ordinal))
-                {
-                    idx = (i + 1) % ConnectPortalModes.Length;
-                    break;
-                }
-            }
-            ConnectPortalMode = ConnectPortalModes[idx];
-            UpdateConnectModeLabel();
-            return ConnectPortalMode;
         }
 
         public string TriggerConnectRooms(string fromRoomId, string toRoomId, string portalMode = null, bool? oneWay = null)
@@ -767,6 +752,15 @@ namespace TacSim.UI
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
             return true;
+        }
+
+        /// <summary>Stage a new text of the station's cast that a tool made.</summary>
+        internal void CommitCastDoc(JsonNode next, string message)
+        {
+            _companionCastDoc = next;
+            _onCommitCompanionDoc?.Invoke(_companionCastPackId, _companionCastRepoPath, next, _castBaseline, message);
+            RenderFloorplanTiles();
+            RenderDiagnosticsAndInspector();
         }
 
         private void UpdateConnectModeLabel()

@@ -50,7 +50,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void BrokenWeaponIsFlaggedNormalizedAndCycleFloorEnforcedAt5000Ms()
+        public void BrokenWeaponIsFlaggedAndCycleFloorEnforcedAt5000Ms()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.bad_gun"", ""version"": 1 },
@@ -78,20 +78,13 @@ namespace TacSim.Tests
             var before = TacSimGroundWeaponAuditModel.Analyze(doc["entries"]["tacsim.weapon.bad_gun"]["def"]);
             Assert.GreaterOrEqual(before.ErrorCount, 5);
 
-            var repaired = TacSimGroundWeaponAuditModel.NormalizeBounds(doc, "tacsim.weapon.bad_gun", out int fixedCount);
-            Assert.GreaterOrEqual(fixedCount, 5);
-            var after = TacSimGroundWeaponAuditModel.Analyze(repaired["entries"]["tacsim.weapon.bad_gun"]["def"]);
-            Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual(5000L, after.CycleMs);
-            Assert.AreEqual(0.0, after.MuzzleSpeedMps, 0.01);
-
             // Verify AdjustWeaponCycleMs clamps at 5000 ms (Doc 49 CC.2 floor)
-            var reduced = TacSimComponentStudioModel.AdjustWeaponCycleMs(repaired, "tacsim.weapon.bad_gun", -4000L);
+            var reduced = TacSimComponentStudioModel.AdjustWeaponCycleMs(doc, "tacsim.weapon.bad_gun", -4000L);
             Assert.AreEqual(5000L, reduced["entries"]["tacsim.weapon.bad_gun"]["def"].Long("cycle_ms", 0L));
         }
 
         [Test]
-        public void SaturatedMaxRangeBandsSeparateStrictlyInvalidDeliveryAndMissingAmmoRepairCleanly()
+        public void SaturatedMaxRangeBandsInvalidDeliveryAndMissingAmmoAreFlagged()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.sat_gun"", ""version"": 1 },
@@ -120,23 +113,10 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "INVALID_DELIVERY_KIND"));
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "MISSING_AMMUNITION_ID"));
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "BANDS_NOT_ASCENDING"));
-
-            var repaired = TacSimGroundWeaponAuditModel.NormalizeBounds(doc, "tacsim.weapon.sat_gun", out int fixedCount);
-            Assert.AreEqual(3, fixedCount);
-            var def = repaired["entries"]["tacsim.weapon.sat_gun"]["def"];
-            var after = TacSimGroundWeaponAuditModel.Analyze(def);
-            Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual("direct", def.Str("delivery", string.Empty));
-            Assert.AreEqual("tacsim.ammunition.he_105", def.Str("ammunition", string.Empty));
-            var bands = def["bands"].AsArray();
-            long r0 = bands[0].Long("max_range_cm", 0L);
-            long r1 = bands[1].Long("max_range_cm", 0L);
-            long r2 = bands[2].Long("max_range_cm", 0L);
-            Assert.IsTrue(r0 < r1 && r1 < r2 && r2 <= TacSimGroundWeaponAuditModel.MaxRangeCm);
         }
 
         [Test]
-        public void CorruptNonNumericBeamMuzzleAndHeatAreFlaggedAndRepaired()
+        public void CorruptNonNumericBeamMuzzleAndHeatAreFlagged()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.corrupt_gun"", ""version"": 1 },
@@ -159,26 +139,15 @@ namespace TacSim.Tests
             var before = TacSimGroundWeaponAuditModel.Analyze(doc["entries"]["tacsim.weapon.corrupt_gun"]["def"]);
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "BEAM_NONZERO_MUZZLE"));
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "EXCESSIVE_HEAT_PER_SHOT"));
-
-            var repaired = TacSimGroundWeaponAuditModel.NormalizeBounds(doc, "tacsim.weapon.corrupt_gun", out int fixedCount);
-            Assert.AreEqual(2, fixedCount);
-            var after = TacSimGroundWeaponAuditModel.Analyze(repaired["entries"]["tacsim.weapon.corrupt_gun"]["def"]);
-            Assert.AreEqual(0, after.ErrorCount);
         }
 
         [Test]
-        public void ComponentStudioView_GroundWeaponArsenalReadinessAndHealer_WorksEndToEnd()
+        public void ComponentStudioView_ShowsTheReadinessOfAnArsenal()
         {
             var rootGo = new UnityEngine.GameObject("GroundWeaponArsenalViewTestRoot");
             try
             {
-                JsonNode committed = null;
-                string statusMsg = null;
-                var view = new TacSimComponentStudioView(rootGo.transform, null, (doc, msg) =>
-                {
-                    committed = doc;
-                    statusMsg = msg;
-                });
+                var view = new TacSimComponentStudioView(rootGo.transform, null, (_, __) => { });
 
                 var doc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.pack.arsenal_unity"", ""version"": 1, ""requires"": [] },
@@ -199,22 +168,9 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastGroundWeaponPackReadiness);
                 Assert.IsTrue(view.LastGroundWeaponPackReadiness.IsWeaponPack);
                 Assert.AreEqual(58, view.LastGroundWeaponPackReadiness.ReadinessScore);
-
-                var res = view.TriggerHealGroundWeaponArsenal();
-                Assert.IsNotNull(res);
-                Assert.IsTrue(res.Changed);
-                Assert.AreEqual(1, res.AmmoRefsRepaired);
-                Assert.AreEqual(1, res.AmmoRequiresAdded.Count);
-                Assert.IsNotNull(committed);
-                StringAssert.EndsWith("58% -> 100%.", statusMsg);
-
-                view.Refresh(committed, "tacsim.weapon.hot_laser", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastGroundWeaponPackReadiness.ReadinessScore);
-                Assert.IsTrue(view.LastGroundWeaponPackReadiness.ReadyForRelease);
                 Assert.IsNotNull(view.LastCatalogWeaponArsenal);
                 Assert.AreEqual(1, view.LastCatalogWeaponArsenal.TotalWeapons);
                 Assert.AreEqual(1, view.LastCatalogWeaponArsenal.BeamCount);
-                Assert.IsFalse(view.TriggerHealGroundWeaponArsenal().Changed);
             }
             finally
             {

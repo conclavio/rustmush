@@ -72,6 +72,8 @@ namespace TacSim.UI
     public static class TacSimCombatDuelModel
     {
         public const string CatalogTargetPrefix = "catalog:";
+        /// <summary>The targets that need no unit of the server: the unit itself, and the stock ones.</summary>
+        public static readonly string[] StockTargetIds = { "mirror", "line_tank", "heavy_mk1", "scout_mk1", "biped_mk1", "dray", "corvette" };
         public const int BeamArmorPermille = 200; // crates/tacsim/src/arena/damage.rs:145
         public const double BeamArmorMultiplier = BeamArmorPermille / 1000.0;
 
@@ -149,30 +151,6 @@ namespace TacSim.UI
                 }
             }
             return null;
-        }
-
-        /// <summary>Exact per-hit armor spend and internal overflow matching crates/tacsim/src/arena/damage.rs:1026-1047.</summary>
-        public static void ResolveEngineHitDamage(int armorRemaining, int damage, bool isBeam, out int armorSpent, out int internalOverflow)
-        {
-            int room = Math.Max(0, armorRemaining);
-            int dmg = Math.Max(0, damage);
-            if (isBeam)
-            {
-                int against = (dmg * BeamArmorPermille) / 1000;
-                if (against < room)
-                {
-                    armorSpent = against;
-                    internalOverflow = 0;
-                    return;
-                }
-                int used = (room * 1000 + BeamArmorPermille - 1) / BeamArmorPermille;
-                armorSpent = room;
-                internalOverflow = Math.Max(0, dmg - used);
-                return;
-            }
-            int spent = Math.Min(dmg, room);
-            armorSpent = spent;
-            internalOverflow = Math.Max(0, dmg - spent);
         }
 
         /// <summary>The band that holds the range: the first whose reach is not passed. Null past the last.</summary>
@@ -610,32 +588,6 @@ namespace TacSim.UI
             public string MetaVerdict = "unarmed";
         }
 
-        public sealed class StudioFleetTournamentStanding
-        {
-            public string UnitId = string.Empty;
-            public string Label = string.Empty;
-            public int Wins;
-            public int Draws;
-            public int Losses;
-            public int WinRatePct;
-            public double? AvgOutgoingTtkS;
-            public double? AvgTtkDeltaS;
-            public string Status = "balanced";
-        }
-
-        public sealed class StudioFleetRoundRobinReport
-        {
-            public double RangeM;
-            public string TargetFacet = "front";
-            public int CombatantCount;
-            public int MatchCount;
-            public readonly List<StudioFleetTournamentStanding> Standings = new List<StudioFleetTournamentStanding>();
-            public readonly List<string> OvertunedIds = new List<string>();
-            public readonly List<string> UnderpoweredIds = new List<string>();
-            public int WinRateSpreadPct;
-            public int MetaBalanceScore = 100;
-        }
-
         /// <summary>The shipped units offered as built-in opponents, by short id.</summary>
         public static readonly IReadOnlyList<string> BenchmarkIds =
             new[] { "line_tank", "heavy_mk1", "scout_mk1", "biped_mk1", "dray", "corvette" };
@@ -765,116 +717,6 @@ namespace TacSim.UI
                         : rep.WinRatePct >= 25
                             ? "specialist"
                             : "underpowered";
-            return rep;
-        }
-
-        public static StudioFleetRoundRobinReport RunFleetRoundRobinTournament(
-            IReadOnlyList<UnitShipModel> combatants,
-            double rangeM = 1000.0,
-            string targetFacet = "front",
-            GunCatalog guns = null)
-        {
-            double clampedRange = Math.Max(50.0, Math.Min(4000.0, rangeM));
-            string normFacet = targetFacet == "side" || targetFacet == "rear" ? targetFacet : "front";
-            int n = combatants != null ? combatants.Count : 0;
-            var rep = new StudioFleetRoundRobinReport
-            {
-                RangeM = clampedRange,
-                TargetFacet = normFacet,
-                CombatantCount = n,
-                MatchCount = n >= 2 ? (n * (n - 1)) / 2 : 0,
-            };
-            if (n < 2)
-            {
-                for (int i = 0; i < n; i++)
-                {
-                    var c = combatants[i];
-                    rep.Standings.Add(new StudioFleetTournamentStanding
-                    {
-                        UnitId = c.UnitId,
-                        Label = string.IsNullOrEmpty(c.Label) ? c.UnitId : c.Label,
-                        Status = "balanced",
-                    });
-                }
-                return rep;
-            }
-
-            var wins = new int[n];
-            var draws = new int[n];
-            var losses = new int[n];
-            var ttkSum = new double[n];
-            var ttkCnt = new int[n];
-            var deltaSum = new double[n];
-            var deltaCnt = new int[n];
-
-            for (int i = 0; i < n; i++)
-            {
-                for (int j = i + 1; j < n; j++)
-                {
-                    var a = combatants[i];
-                    var b = combatants[j];
-                    var simAB = SimulateUnitDuel(a, b.UnitId, clampedRange, normFacet, guns, b);
-                    var simBA = SimulateUnitDuel(b, a.UnitId, clampedRange, normFacet, guns, a);
-                    if (simAB.TimeToKillS.HasValue) { ttkSum[i] += simAB.TimeToKillS.Value; ttkCnt[i]++; }
-                    if (simBA.TimeToKillS.HasValue) { ttkSum[j] += simBA.TimeToKillS.Value; ttkCnt[j]++; }
-
-                    var pair = ResolveHeadToHeadPair(simAB.TimeToKillS, simBA.TimeToKillS);
-                    if (pair.outcome == "win") { wins[i]++; losses[j]++; }
-                    else if (pair.outcome == "loss") { losses[i]++; wins[j]++; }
-                    else { draws[i]++; draws[j]++; }
-
-                    if (pair.deltaS.HasValue)
-                    {
-                        deltaSum[i] += pair.deltaS.Value; deltaCnt[i]++;
-                        deltaSum[j] -= pair.deltaS.Value; deltaCnt[j]++;
-                    }
-                }
-            }
-
-            for (int i = 0; i < n; i++)
-            {
-                var c = combatants[i];
-                int wr = (int)Math.Round(((wins[i] + draws[i] * 0.5) / (n - 1)) * 100.0, MidpointRounding.AwayFromZero);
-                double? avgTtk = ttkCnt[i] > 0 ? (double?)Math.Round(ttkSum[i] / ttkCnt[i], 1, MidpointRounding.AwayFromZero) : null;
-                double? avgDelta = deltaCnt[i] > 0 ? (double?)Math.Round(deltaSum[i] / deltaCnt[i], 1, MidpointRounding.AwayFromZero) : null;
-                string status = wr > 75 ? "overtuned" : wr < 25 ? "underpowered" : "balanced";
-                rep.Standings.Add(new StudioFleetTournamentStanding
-                {
-                    UnitId = c.UnitId,
-                    Label = string.IsNullOrEmpty(c.Label) ? c.UnitId : c.Label,
-                    Wins = wins[i],
-                    Draws = draws[i],
-                    Losses = losses[i],
-                    WinRatePct = wr,
-                    AvgOutgoingTtkS = avgTtk,
-                    AvgTtkDeltaS = avgDelta,
-                    Status = status,
-                });
-            }
-
-            rep.Standings.Sort((a, b) =>
-            {
-                int cmp = b.WinRatePct.CompareTo(a.WinRatePct);
-                if (cmp != 0) return cmp;
-                double da = a.AvgTtkDeltaS ?? -999999.0;
-                double db = b.AvgTtkDeltaS ?? -999999.0;
-                cmp = db.CompareTo(da);
-                if (cmp != 0) return cmp;
-                return string.CompareOrdinal(a.UnitId, b.UnitId);
-            });
-
-            for (int i = 0; i < rep.Standings.Count; i++)
-            {
-                var st = rep.Standings[i];
-                if (st.Status == "overtuned") rep.OvertunedIds.Add(st.UnitId);
-                else if (st.Status == "underpowered") rep.UnderpoweredIds.Add(st.UnitId);
-            }
-
-            rep.WinRateSpreadPct = rep.Standings.Count >= 2
-                ? rep.Standings[0].WinRatePct - rep.Standings[rep.Standings.Count - 1].WinRatePct
-                : 0;
-            int spreadPenalty = Math.Max(0, (int)Math.Round((rep.WinRateSpreadPct - 40.0) * 0.5, MidpointRounding.AwayFromZero));
-            rep.MetaBalanceScore = Math.Max(0, 100 - rep.OvertunedIds.Count * 18 - rep.UnderpoweredIds.Count * 15 - spreadPenalty);
             return rep;
         }
 

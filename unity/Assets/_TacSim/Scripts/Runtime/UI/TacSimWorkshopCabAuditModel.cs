@@ -505,6 +505,8 @@ namespace TacSim.UI
             public bool WithinBayCeiling;
         }
 
+        public static readonly string[] TariffPresetIds = { "coop_subsidized", "frontier_emergency", "rapid_combat_bay" };
+
         public static JsonNode ApplyWorkshopTariffPreset(JsonNode doc, string presetId)
         {
             if (doc == null || !doc.IsObject) return doc;
@@ -570,7 +572,7 @@ namespace TacSim.UI
                     t["max_multiplier_permille"] = JsonNode.FromLong(2000L);
                     break;
             }
-            next["tariff"] = t;
+            next["tariff"] = TacSimContentStudioModel.LaidOver(next["tariff"], t);
             return next;
         }
 
