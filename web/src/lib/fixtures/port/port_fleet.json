@@ -46,6 +46,7 @@
         "hull_id": "#449",
         "hull_name": "Passenger Moth",
         "is_active": true,
+        "is_captain": true,
         "is_commanded": true,
         "leave_blocked_text": "The Passenger Moth has clearance; the lock is sealed.",
         "mark": "FPC-D-0403",

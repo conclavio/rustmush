@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimRelayFoundryAndMusterTests
     {
         [Test]
-        public void ParsesRelayFoundryMobileFleetAndMuster()
+        public void ParsesRelayFoundryAndMobileFleet()
         {
             var state = new TacSimRelayFoundryAndMusterState();
             Assert.IsTrue(state.IngestOutput(
@@ -32,18 +32,6 @@ namespace TacSim.Tests
             Assert.AreEqual(4, state.Snapshot.TreasuryPayments);
             Assert.IsTrue(state.Snapshot.PostmasterConsent);
             Assert.IsFalse(state.Snapshot.RefitDone);
-
-            Assert.IsTrue(state.IngestOutput(
-                "Muster for operation op12 (roster locked):\n" +
-                "  Phoenix `helm` — a player character\n" +
-                "  Phoenix `sensors` — VACANT\n" +
-                "1 vacancy(ies) — the operation stands."));
-            Assert.IsTrue(state.Snapshot.HasMusterData);
-            Assert.AreEqual("op12", state.Snapshot.MusterOperationId);
-            Assert.IsTrue(state.Snapshot.RosterLocked);
-            Assert.AreEqual(2, state.Snapshot.MusterSlots.Count);
-            Assert.IsTrue(state.Snapshot.MusterSlots[1].IsVacant);
-            Assert.AreEqual(1, state.Snapshot.Vacancies);
         }
 
         [Test]
@@ -58,20 +46,19 @@ namespace TacSim.Tests
             Assert.AreEqual("+relayfleet/consent yes", TacSimRelayFoundryAndMusterState.BuildRelayFleetConsentCommand());
             Assert.AreEqual("+relayfleet/refit wo#0123456789abcdef", TacSimRelayFoundryAndMusterState.BuildRelayFleetRefitCommand("0123456789abcdef"));
             Assert.AreEqual("+relayfleet/remove", TacSimRelayFoundryAndMusterState.BuildRelayFleetRemoveCommand());
-            Assert.AreEqual("+muster op12", TacSimRelayFoundryAndMusterState.BuildMusterCommand("12", lockRoster: false));
-            Assert.AreEqual("+muster/lock op12", TacSimRelayFoundryAndMusterState.BuildMusterCommand("op12", lockRoster: true));
+            Assert.AreEqual("+muster/lock op12", TacSimRelayFoundryAndMusterState.BuildMusterLockCommand("12"));
             Assert.IsNull(TacSimRelayFoundryAndMusterState.BuildRelayFleetRefitCommand("short"));
 
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relaypair"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relaypair/stock"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relayfleet"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relayfleet/fund"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+muster op12"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+muster op12"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+muster/lock op12"));
         }
 
         [Test]
-        public void SocialModalIntegratesFoundryFleetAndMuster()
+        public void SocialModalIntegratesFoundryAndFleet()
         {
             var host = new GameObject("WaveUModalHost");
             try
@@ -84,18 +71,10 @@ namespace TacSim.Tests
 
                 modal.IngestMailReadOutput(
                     "Lunar relay foundry #410 at #88; org:12; vault v9. Recipe relay/pair/1.\n" +
-                    "A Half Afloat: 5/8; hull #701; 4 of 6 treasury payments; Postmaster #33 consent true; refit false; launched false; mounted false.\n" +
-                    "Muster for operation op12:\n" +
-                    "  Phoenix `helm` — a player character\n" +
-                    "0 vacancy(ies) — the operation stands.",
+                    "A Half Afloat: 5/8; hull #701; 4 of 6 treasury payments; Postmaster #33 consent true; refit false; launched false; mounted false.",
                     null);
 
                 Assert.IsTrue(modal.RelayBoardSnapshot.Contains("A Half Afloat"));
-                Assert.IsTrue(modal.MusterSnapshot.Contains("op12"));
-
-                sent.Clear();
-                Assert.IsTrue(modal.CheckMusterForTests("op12"));
-                Assert.AreEqual("+muster op12", sent[0]);
 
                 // B-028: the one-time stock issue is named for what it does, and asks before it sends.
                 sent.Clear();

@@ -40,6 +40,11 @@ async fn a_captain_commits_their_own_ship_and_the_next_one_withdraws_her() {
     assert!(refused.contains("Permission denied."), "{refused}");
     give(&mut rig, ann);
     for hull in [chartered, titled] {
+        // The clients offer her by this flag (doc 53 unit CL.58).
+        let asked = serde_json::json!({ "sections": ["hulls"], "hull_id": hull.to_string() });
+        let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+        let fleet = crate::support::pull_feed(&mut rig.tw, ann, feed, asked);
+        assert_eq!(fleet["hulls"]["rows"][0]["is_captain"], true, "{fleet}");
         run(&mut rig.tw, ann, &format!("@op/join op1={hull}"));
     }
     assert_eq!(committed(&rig), [chartered, titled]);

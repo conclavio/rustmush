@@ -230,12 +230,12 @@ client reads its text any more.
 | 63 | Corridor atlas, world clock, rules packs, teaching library | `E:10379`, `:12154` | `U:9087`, `:10592` | — | the reply itself | text, done | CL.30 |
 | 65 | Loaners after a loss | `E:12667` | `U:11031` | — | nothing: switched off (`deploy/instance/mushd.toml.tmpl:289`) | deleted | CL.30 |
 | | **The small desks (Q-53-34)** | | | | | | |
-| 71 | Home and guests | `quartersAndRelay.ts:79` | `TacSimQuartersAndRelayParser.cs:78` | raw | `home` `homes`, `guest_of` | feed | CL.56 |
-| 72 | One's journey: by road, aboard a vehicle or a ship | `travelSeatsOrders.ts:229`, `:233-238` | `TacSimTravelSeatsOrdersParser.cs:107`, `:119-135` | raw | `atlas.travel` `journey` | feed | CL.57a |
-| 73 | The roads out of here, and setting out on one | `travelSeatsOrders.ts:230` | `TacSimTravelSeatsOrdersParser.cs:111` | — | nothing: no pack has a road that a player can take | delete (Q-53-35) | CL.57b |
-| 74 | Stakeout and interception | `travelSeatsOrders.ts:239-245` | `TacSimTravelSeatsOrdersParser.cs:139-159` | raw | `atlas.travel` `watch` | feed | CL.57a |
-| 75 | Seats of an operation, offered and driven | `travelSeatsOrders.ts:246-251` | `TacSimTravelSeatsOrdersParser.cs:163-175` | raw | `campaign` `seats` | feed | CL.58 |
-| 76 | Muster and roster lock | `relayFoundryAndMuster.ts:165-167` | `TacSimRelayFoundryAndMusterParser.cs:95-103` | prefilled rows | `campaign` `muster` | feed | CL.58 |
+| 71 | Home and guests | — | — | — | `home` `homes`, `guest_of` | feed | CL.56, built |
+| 72 | One's journey: by road, aboard a vehicle or a ship | — | — | — | `atlas.travel` `journey` | feed | CL.57a, built |
+| 73 | The roads out of here, and setting out on one | — | — | — | nothing: no pack has a road that a player can take | deleted (Q-53-35) | CL.57b, built |
+| 74 | Stakeout and interception | — | — | — | `atlas.travel` `watch` | feed | CL.57a, built |
+| 75 | Seats of an operation, offered and driven | — | — | — | `campaign` `seats` | feed | CL.58, built |
+| 76 | Muster and roster lock | — | — | — | `campaign` `muster`, with `operations` to choose from | feed | CL.58, built |
 | 77 | Declared operations | `economy.ts:10252` | `U:11464` | — | `campaign` `operations` | feed | CL.55a |
 | 78 | Order of battle | `economyLines.ts:3198-3203` | `U:11435-11444` | — | nothing: no pack authors a kind of formation, so nobody can make one, staff included | delete (Q-53-35) | CL.55b |
 | 79 | Sale of one object to a vendor | `economyLines.ts:2370` | `U:8977` | — | nothing: the server refuses it to everybody | delete (Q-53-35) | CL.55b |
@@ -1185,8 +1185,8 @@ the captain's ship: she is committed, she stands in the muster, and her next cap
   which the bay and the field ask already, so nothing changes in tacsim. `CampaignLink` hands it to the
   campaign. The three places ask one function, `commands` in `crates/mush-campaign/src/captain.rs`.
 - **An organization's ship has a captain only from the filing of a passage until she docks,** by that same rule. So
-  nobody but staff can commit one that lies in port with nothing filed, and a pilot who has docked her reads the plan no
-  more. The declarer can always take her out.
+  nobody but staff, and whoever holds `force.command` on a formation that she is in, can commit one that lies in port with
+  nothing filed, and a pilot who has docked her reads the plan no more. The declarer can always take her out.
 - **A seat that was driven at a restart is open again too.** `+seat/accept` took only one that was not activated yet.
 - `+seat/activate` on a seat whose taker is forgotten says to accept it again, and pages nobody.
 - To activate the seat that one drives already is refused. Before the tick had seen it driven, the command said the
@@ -2007,6 +2007,24 @@ Two parts: a is the move, and b only deletes, so it can land at any time. The te
 | Tests | the home cases of `quartersAndRelay.test.ts` and `TacSimQuartersAndRelayTests` |
 | Done when | a guest in another room can be sent away; a home under review says so; the second press of Move Out says when it ends the home for everybody |
 
+**Built, with these differences.** Each of these holds on all three clients where none is named:
+- **No button acts on a home under review.** Its row has only the number and the name, so nobody can say what a move ends
+  there. `+home/leave` still works for who types it.
+- **Move Out is off while the server does not say whether it ends the home for everybody** (Q-53-7). Moving out goes out once,
+  as the acts of CL.38a do. In the terminal the second press does not name the home, which stands on the row, so that a long
+  name cannot push the rest off the line.
+- Send Away takes one press, as Uninvite does. In the terminal every row takes two. It names the guest by number, so it
+  reaches one who is gone from the game too, and that one reads "somebody who has left the game".
+- The name of somebody to admit stays in the box until the home has them. In the terminal the line comes back with Up.
+- Unity has one box for all homes. With more than one home the player selects which it is for, as before.
+- The rent shows the numbers of the lease and of the obligation. The amount and the date are with the debts.
+- **No hint says that the rent is owed by somebody else now** (§3.14), so what Move Out says of the others is as old as the
+  answer. Refresh asks again.
+- The command builders of a home are left, in `quartersAndRelay.ts` and `TacSimHomeCommands.cs`, and none of them goes without the
+  number of the home. The first also has the commands of a station, which the trade window reads.
+- `+home` and `+guest` are hidden no more. Who types one reads the answer in the log. The line "waiting for you" shows there
+  alone, as it is not in the feed.
+
 ### 5.19 CL.57 — travel and stakeout
 
 Two parts, as in CL.55, and for the same reason.
@@ -2021,6 +2039,33 @@ Two parts, as in CL.55, and for the same reason.
 | Tests | the travel cases of `travelSeatsOrders.test.ts` and `TacSimTravelSeatsOrdersTests` | the road cases of the same two files |
 | Done when | a passenger on the bus has no Turn Back button; a watch and a hold are still there after a reload; a hold by `+intercept` shows when it ends, and one by a stakeout says that it lasts while somebody watches | no window lists a road, and `+travel` still answers |
 
+**Built, with these differences.** Each of these holds on all three clients where none is named:
+- **Every time is a real one, and counts down between two answers.** It is reckoned from the clocks in the header of the
+  answer, and the player's own clock only counts what has passed since. The rate is 24 to 1, as for the void offer. A time
+  that has passed reads "now": each checkpoint that a journey passes and the end of a hold have a hint, so nothing asks by itself.
+- **A passenger has no button at all.** The server's reason would tell somebody aboard a bus that they do not travel. The
+  same goes for a ship and for somebody who is stranded.
+- **The button is Turn Back or Stop Here,** and a line beside it says where that leaves the player. It is off while the
+  server does not say which of the two it is (Q-53-7). The terminal asks for a second press, as on every row, and the others do not.
+- **Of a ship there is her name alone** (§3.15), so the line says that `+travel/status` has the rest. Of a road that
+  somebody is stranded on it says that `+travel` lists the two ends: no window has Depart any more.
+- **An order to wait repeats the name and what it does,** "If they come to where you are, you stop them." When it is gone the
+  window says "You wait for nobody" and not why. A test on each client puts more about the other into the row and reads the
+  same words.
+- **Every release goes by number from its own row.** So the box for a name only intercepts, and has no Release. Somebody who
+  has left a checkpoint while their hold goes on has no row (§3.15), and types `+intercept/release <name>`.
+- A typed name stays in the box until the watch has it, because the server can refuse it. A vehicle counts by a part of its
+  name, as the command takes it. In the terminal the line comes back with Up.
+- Watch sends the whole name of the checkpoint. The builder cut a name at 64 characters.
+- **Two changes have no hint,** so a line on the card says that Refresh looks again. The bus comes and leaves by the
+  clock (§4): "No vehicle stands here" has the line, and so has the card of a vehicle that stands here. A press on Hold
+  Vehicle after it has left is an order to wait for it, in place of the order before. A ship docks (§3.15): the card of
+  a ship under way has the line. When she leaves port, "You are not traveling." stays until a Refresh.
+- **The family `travelSeatsOrders` is left for CL.58,** with the seats alone in it. Its files still have the commands of a
+  journey, a watch and an order to wait. `refreshTravelSeatsOrders` of the web's store keeps its name, because the test of
+  the World window calls it.
+- `+travel`, `+travel/status` and `+stakeout` are hidden no more. Who types one reads the answer in the log.
+
 ### 5.20 CL.58 — seats and the muster
 
 | | |
@@ -2032,6 +2077,41 @@ Two parts, as in CL.55, and for the same reason.
 | Lists | family `travelSeatsOrders`; 3 hidden commands |
 | Tests | the seat cases of the same two files; the muster cases of `relayFoundryAndMuster.test.ts` and `TacSimRelayFoundryAndMusterTests` |
 | Done when | after a reload the driver of a seat can still leave it, also when its offer has lapsed; a seat that somebody else took has no Activate button; the seat names the unit, the NPC and the task |
+
+**Built, with these differences.** Each of these holds on all three clients where none is named:
+- **A seat has the one button of its state:** Accept while it is open, Activate once it is the player's, Leave Seat while they
+  drive it, and none when somebody else has it. The other gates of a row are false for a reason that says nothing there.
+- **Leave Seat asks twice, and so does Activate while the player drives another seat,** because whoever gives a seat up cannot
+  accept it again (§3.16, Q-53-7). The second press names the seat that goes. The billets have the same Leave Seat, for a member
+  of the crew whom the player directs, and it asks twice there too.
+- **An offer shows how long it still runs, in the player's own hours.** No hint says that it has run out, so the window asks
+  once by itself then. A driven seat has no such time.
+- **The operations to choose from are those of which the player reads the plan.** One that is resolved or aborted is not
+  listed, and neither is one of which they read only the notice. Nothing is chosen when the tab opens, so the muster is asked
+  for on the press.
+- **The declarer commits their ship from the same list** (Q-53-36). The button is there while `port.fleet` says that they
+  command a ship which is not in the operation. It is drawn from `can_join`, and off with the reason. **An organization's
+  ship in port with nothing filed has no captain** (§3.16), and the operation does not name her when she is in it. A hull says
+  it with a new flag, `is_captain`, from the `helm_holder` that the campaign asks. The window has no button for her then, and
+  says that the player can commit her from the filing of a passage until she docks. Staff have the button always, because `@op/join`
+  takes any unit from them: `max_live` is null in their header. Whether she is in another operation the server says when it
+  refuses. For any other unit, for a ship that the player commits by `force.command` on her formation, and to take one out,
+  there is the desk of the declared operations.
+- **An operation without a station says which of two it is:** none of the player's units is in it, or none of them has a
+  station yet, and then it names `+helm/station`.
+- A line under the muster says that nothing tells when somebody sits down or leaves. Refresh asks for it again, and so does
+  each act on a seat.
+- A roster that is locked has no Lock button. The command would take a second lock, which nobody needs from here. Whoever
+  reads the plan of somebody else's operation has none either.
+- In the terminal the seats stand on Travel & Cmd and the muster on Foundry & Muster. Enter on an operation shows its muster
+  below it. Each station is a row for the cursor, because the list scrolls with that alone.
+- **The family `travelSeatsOrders` is gone.** Its files keep the commands of a seat, a journey, a watch and an order, and the
+  command of the lock is in `relayFoundryAndMuster.ts` and its twin. The family `relayFoundryAndMuster` has the foundry and
+  the cruiser alone in it, for CL.59.
+- `+seat/list`, `+crewcall/list` and `+muster` are hidden no more. Who types one reads the answer in the log. `+seat/decline`
+  still answers who types it, and has no button.
+- **A test of the World window used the seats** to show that the refresh after a refused command hides nothing. It uses the
+  relay foundry now.
 
 ### 5.21 CL.59 — the relay foundry and the relief cruiser
 
@@ -2420,8 +2500,8 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.53** | Carrier journeys (§5.15) | the trade files | CL.32, CL.36, CL.50 |
 | **CL.54** | Vaults, assets, grants, the cargo of a lost ship, in two parts (§5.16) | the trade files | a: CL.39, CL.48a. b: CL.48b, CL.48c, CL.54a |
 | **CL.55** | Declared operations; the order of battle and the sale to a vendor, in two parts (§5.17) | the trade files | a: CL.20, CL.45a. b: nothing |
-| **CL.56** | Home and guests (§5.18) | the Squad files | CL.38a, CL.40, CL.43 |
-| **CL.57** | Travel and stakeout; the roads, in two parts (§5.19) | the Squad files | a: CL.40, CL.44. b: nothing |
+| **CL.56** | Home and guests (§5.18): **built** | the Squad files | CL.38a, CL.40, CL.43 |
+| **CL.57** | Travel and stakeout; the roads, in two parts (§5.19): **built** | the Squad files | a: CL.40, CL.44. b: nothing |
 | **CL.58** | Seats and muster (§5.20) | the Squad files | CL.40, CL.45b |
 | **CL.59** | Relay foundry and relief cruiser (§5.21) | the Squad files; three cards in the trade files | CL.40, CL.47a |
 | **CL.60** | The Isidis operation (§5.22): **built** | the World files | CL.40, CL.47b |

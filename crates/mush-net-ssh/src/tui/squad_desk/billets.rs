@@ -47,6 +47,16 @@ fn billet(row: &Value) -> Vec<DeskLine<'_>> {
         act: RowAct::Read,
         detail: Box::new(move || vec![Line::raw(what.clone())]),
     })];
+    if directs {
+        let leave = Some("+seat/leave".to_owned());
+        lines.push(act_row(
+            format!("leave {key}"),
+            "Leave the seat".to_owned(),
+            sends(Gate::Open, seats::gives_up(row), leave),
+            Vec::new(),
+        ));
+        return lines;
+    }
     let mut act = |verb: &str, act: &str, gate: Gate, command: Option<String>| {
         if gate != Gate::NotOffered {
             lines.push(act_row(
@@ -57,11 +67,6 @@ fn billet(row: &Value) -> Vec<DeskLine<'_>> {
             ));
         }
     };
-    if directs {
-        let leave = Some("+seat/leave".to_owned());
-        act("leave", "Leave the seat", Gate::Open, leave);
-        return lines;
-    }
     let at = place(row);
     let on = |verb: &str| at.as_ref().map(|at| format!("{verb} {at}"));
     if focused == Some(true) {
