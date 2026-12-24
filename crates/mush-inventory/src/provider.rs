@@ -1450,6 +1450,16 @@ mod tests {
                 Err("blocked by move policy".to_owned())
             }
         }
+
+        fn admit_recovery(
+            &self,
+            w: &mush_core::World,
+            actor: ObjId,
+            from: EndpointRef,
+            to: EndpointRef,
+        ) -> std::result::Result<(), String> {
+            self.admit(w, actor, from, to)
+        }
     }
 
     fn make_vault(w: &mut TestWorld, owner: ObjId, name: &str) -> Result<EndpointRef> {
