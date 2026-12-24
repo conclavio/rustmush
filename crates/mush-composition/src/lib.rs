@@ -524,6 +524,8 @@ impl PortMarketSeamsExt for mush_market::MarketModule {
                 // Doc 48 cut EX.4: a port's authority operates its venue's fees.
                 .with_venue_fees(Arc::new(tacsim::port::berth::PortFees))
                 .with_service_board(Arc::new(tacsim::port::jobs::PortJobs))
+                // Doc 53 unit CL.28a: a player's own listings and orders are told of.
+                .with_watch(Arc::new(tacsim::port_finance_feed::FinanceWatch))
         } else {
             self
         }
