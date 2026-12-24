@@ -2912,7 +2912,7 @@ namespace TacSim.Core
                         bool arenaUnarmed = !st.IsWreck && ArenaStage.IsUnarmedHull;
                         bool arenaAllDry = !st.IsWreck && !arenaUnarmed && ArenaStage.AreAllArenaWeaponsDry();
                         string holdTag = (!st.IsWreck && !arenaPowerNotOnline && !arenaUnarmed && !arenaAllDry && !st.WeaponsFree) ? " | HOLD" : string.Empty;
-                        string killsTag = st.MatchKills > 0 ? $" | {st.MatchKills}K" : string.Empty;
+                        string killsTag = st.ScoreKills > 0 ? $" | {st.ScoreKills}K" : string.Empty;
                         string wreckTitleTag = st.IsWreck
                             ? " [WRECK]"
                             : (arenaPowerOff
@@ -7380,7 +7380,7 @@ namespace TacSim.Core
                     CameraRig?.TriggerCameraShake(0.32f, 0.28f);
                     Audio?.PlayKillConfirmChord();
                     Hud?.FloatingCallouts?.ShowMilestoneBanner(
-                        TacSimFloatingCallouts.FormatKillStreakTitle(ArenaStage?.State?.MatchKills ?? 1, safeDesig),
+                        TacSimFloatingCallouts.FormatKillStreakTitle(ArenaStage?.State?.ScoreKills ?? 1, safeDesig),
                         new Color(1.0f, 0.30f, 0.20f, 0.96f),
                         3.0f);
                     break;

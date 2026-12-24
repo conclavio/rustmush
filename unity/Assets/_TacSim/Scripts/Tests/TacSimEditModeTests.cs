@@ -7969,6 +7969,7 @@ namespace TacSim.Tests
                     ""contacts"": [
                         { ""designator"": ""B1"", ""class"": ""line_tank"", ""unit_type"": ""tacsim.unit.line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [115, 100], ""range_m"": 150, ""bearing_deg"": 90, ""facing"": ""front"", ""health"": ""crippled"" }
                     ],
+                    ""score"": { ""shots"": 2, ""hits"": 1, ""kills"": 1, ""text"": ""1/2 shots hit (50%), 1 kill"" },
                     ""notices"": [
                         { ""kind"": ""slot_fired"", ""slot"": 2, ""weapon"": ""main_gun"", ""designator"": ""B1"", ""percent"": 84, ""aspect"": ""rear"", ""text"": ""Rule #2 fired main_gun at B1."" },
                         { ""kind"": ""hit"", ""weapon"": ""main_gun"", ""designator"": ""B1"", ""section"": ""turret"", ""text"": ""Hit B1 turret."" },
@@ -7983,9 +7984,8 @@ namespace TacSim.Tests
 
                 // Structured notice parsing & match gunnery counters
                 Assert.AreEqual(6, noticesSeen.Count);
-                Assert.AreEqual(1, arena.State.MatchHits);
-                Assert.AreEqual(1, arena.State.MatchMisses);
-                Assert.AreEqual(1, arena.State.MatchKills);
+                Assert.AreEqual("1/2 shots hit (50%), 1 kill", arena.State.ScoreText);
+                Assert.AreEqual(1, arena.State.ScoreKills);
                 Assert.IsFalse(arena.State.HasDriveWaypoint, "drive_arrived notice must clear active drive waypoint");
 
                 // Hitmarker triggered and decays cleanly
@@ -8116,6 +8116,7 @@ namespace TacSim.Tests
                     ""match"": 115, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""off"",
                     ""wreck"": true,
+                    ""score"": { ""shots"": 2, ""hits"": 1, ""kills"": 1, ""text"": ""1/2 shots hit (50%), 1 kill"" },
                     ""weapons"": [],
                     ""contacts"": []
                 }"));
@@ -8123,8 +8124,7 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(hud.Overlays.IsDebriefCardVisible, "Wrecked hull must open Match Debrief card");
                 StringAssert.Contains("MATCH #115", hud.Overlays.DebriefSummarySnapshot);
-                StringAssert.Contains("KILLS: <b>1</b>", hud.Overlays.DebriefSummarySnapshot);
-                StringAssert.Contains("100%", hud.Overlays.DebriefSummarySnapshot);
+                StringAssert.Contains("SCORE: <b>1/2 shots hit (50%), 1 kill</b>", hud.Overlays.DebriefSummarySnapshot);
 
                 emitted.Clear();
                 hud.Overlays.ClickDebriefExitForTests();
@@ -8229,8 +8229,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(14000f, arena.ReplayCursorMs, 1f);
                 hud.ReplayHud.ClickNextEventForTests();
                 Assert.AreEqual(15000f, arena.ReplayCursorMs, 1f);
-                StringAssert.Contains("3 SHOTS", hud.ReplayHud.ReplayStatsSnapshot);
-                StringAssert.Contains("1 WRECK", hud.ReplayHud.ReplayStatsSnapshot);
 
                 // 3. Spectator Minimap renders both replay units and supports click-to-focus-camera!
                 int clickedUnitIdx = -1;
@@ -9500,31 +9498,26 @@ namespace TacSim.Tests
                         [3000, 0, 1, ""miss""],
                         [6000, 0, 1, ""hit""]
                     ],
+                    ""best_unit"": 0, ""score_text"": { ""units"": [""2/3 shots hit (66%), 1 kill"", ""no shots"", ""no shots""], ""red"": ""Red: r"", ""blue"": ""Blue: b"", ""best"": ""Top Gun: R1, 2/3 shots hit (66%), 1 kill"", ""report"": ""Match 210: red won (blue eliminated)."" },
                     ""destroyed"": [
                         [6000, 1]
                     ]
                 }"));
 
-                // 1. Scrub to t=0 -> 0 hits/kills; scrub to t=7000 -> R1 shows 2H/3S and 1K + TOP GUN summary
-                arena.SeekReplayMs(0f);
-                hud.ReplayHud.RefreshView();
-                StringAssert.DoesNotContain("1K", hud.ReplayHud.GetRosterRowSnapshotForTests(0));
-
-                arena.SeekReplayMs(7000f);
-                hud.ReplayHud.RefreshView();
-                string r1Row = hud.ReplayHud.GetRosterRowSnapshotForTests(0);
-                StringAssert.Contains("2H/3S", r1Row);
-                StringAssert.Contains("1K", r1Row);
-                StringAssert.Contains("R1", hud.ReplayHud.TopGunSummarySnapshot);
-                StringAssert.Contains("TOP GUN", hud.ReplayHud.ReplayStatsSnapshot);
-                StringAssert.Contains("FOCUS: R1 (2/3 67% · 1K)", hud.ReplayHud.FocusUnitSummarySnapshot);
+                // 1. The score is the server's and the whole match's, wherever the playback stands
+                foreach (float at in new[] { 0f, 7000f })
+                {
+                    arena.SeekReplayMs(at);
+                    hud.ReplayHud.RefreshView();
+                    StringAssert.Contains("2/3 shots hit (66%), 1 kill", hud.ReplayHud.GetRosterRowSnapshotForTests(0));
+                    Assert.AreEqual("Top Gun: R1, 2/3 shots hit (66%), 1 kill", hud.ReplayHud.TopGunSummarySnapshot);
+                    StringAssert.Contains("Top Gun: R1", hud.ReplayHud.ReplayStatsSnapshot);
+                    Assert.AreEqual("FOCUS: R1 · 2/3 shots hit (66%), 1 kill", hud.ReplayHud.FocusUnitSummarySnapshot);
+                }
                 StringAssert.Contains("FOCUS: R1", hud.ReplayHud.ReplayStatsSnapshot);
                 // Wave CF: 1-click Copy AAR formats shareable match after-action report
                 Assert.IsTrue(hud.ReplayHud.ClickCopyAarForTests());
-                StringAssert.Contains("Match #", hud.ReplayHud.LastCopiedAarSummary);
-                StringAssert.Contains("Red", hud.ReplayHud.LastCopiedAarSummary);
-                StringAssert.Contains("Blue", hud.ReplayHud.LastCopiedAarSummary);
-                StringAssert.Contains("TOP GUN", hud.ReplayHud.LastCopiedAarSummary);
+                Assert.AreEqual("Match 210: red won (blue eliminated).", hud.ReplayHud.LastCopiedAarSummary);
 
                 // 2. [2] jumps camera directly to roster index 1 (B1); [R] rewinds replay to 0ms and resumes playing
                 Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Alpha2));
@@ -10272,6 +10265,7 @@ namespace TacSim.Tests
                         [5000, 2, 0, ""miss""],
                         [8000, 1, 3, ""hit""]
                     ],
+                    ""best_unit"": 1, ""score_text"": { ""units"": [], ""red"": ""Red: r"", ""blue"": ""Blue: b"", ""best"": ""Top Gun: R2, x"", ""report"": ""The report."" },
                     ""destroyed"": [
                         [9500, 3]
                     ]
@@ -29388,13 +29382,14 @@ namespace TacSim.Tests
                     ""seated"": true, ""match"": 77, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
                     ""power"": ""online"", ""wreck"": true, ""t_ms"": 75000,
                     ""heat"": { ""heat"": 82, ""max"": 100 },
+                    ""score"": { ""shots"": 2, ""hits"": 1, ""kills"": 1, ""text"": ""1/2 shots hit (50%), 1 kill"" },
                     ""notices"": [{ ""kind"": ""hit"", ""designator"": ""B1"" }, { ""kind"": ""kill"", ""designator"": ""B1"" }]
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsTrue(hud.Overlays.IsDebriefCardVisible);
                 Assert.IsTrue(hud.Overlays.ClickDebriefCopyForTests());
                 StringAssert.Contains("Match #77 Debrief (SKIRMISH)", hud.Overlays.LastCopiedDebriefSummary);
-                StringAssert.Contains("Kills 1", hud.Overlays.LastCopiedDebriefSummary);
+                StringAssert.Contains(" · 1/2 shots hit (50%), 1 kill · ", hud.Overlays.LastCopiedDebriefSummary);
                 StringAssert.Contains("Heat 82/100", hud.Overlays.LastCopiedDebriefSummary);
 
                 // Wave CL: Orbital Radar ±6° Spinal Boresight Aim Cone & On-Bore Glow
@@ -29884,10 +29879,11 @@ namespace TacSim.Tests
                 StringAssert.Contains("[J]</b> Aim/Lead", hud.KeybindHelp.SpaceKeybindCardSnapshot);
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""score"": { ""shots"": 2, ""hits"": 1, ""kills"": 1, ""text"": ""1/2 shots hit (50%), 1 kill"" },
                     ""notices"": [ { ""kind"": ""hit"", ""designator"": ""B1"" }, { ""kind"": ""kill"", ""designator"": ""B1"" } ]
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
-                StringAssert.Contains("1K 1/1H", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                StringAssert.Contains("1/2 shots hit (50%), 1 kill", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
 
                 // Wave DK: Space reticle live closing velocity (`+140 m/s`), low-ammo `!` on space mounts, & unlocked Ground Optics nearest foe cue
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
@@ -31787,6 +31783,7 @@ namespace TacSim.Tests
                     ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
                     ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
                     ""shots"": [ [10000, 0, 1, ""hit""] ],
+                    ""best_unit"": 0, ""score_text"": { ""units"": [], ""red"": ""Red: r"", ""blue"": ""Blue: b"", ""best"": ""Top Gun: R1, x"", ""report"": ""The report."" },
                     ""destroyed"": [ [20000, 1] ]
                 }"));
                 arena.SeekReplayMs(0f);
@@ -33120,12 +33117,13 @@ namespace TacSim.Tests
                     ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
                     ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
                     ""shots"": [ [5000, 0, 1, ""miss""], [10000, 0, 1, ""hit""] ],
+                    ""score_text"": { ""units"": [""1/2 shots hit (50%), 1 kill"", ""no shots""] },
                     ""destroyed"": [ [15000, 1] ]
                 }"));
                 coord.ArenaStage.SeekReplayMs(20000f);
                 coord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam: null);
                 Assert.AreEqual(2, coord.Hud.TacticalBrackets.ActiveBracketCount);
-                StringAssert.Contains("1H/2S 1K", coord.Hud.TacticalBrackets.GetActiveBracketSubSnapshot(0));
+                StringAssert.Contains("1/2 shots hit (50%), 1 kill", coord.Hud.TacticalBrackets.GetActiveBracketSubSnapshot(0));
                 StringAssert.Contains("WRECK", coord.Hud.TacticalBrackets.GetActiveBracketSubSnapshot(1));
             }
             finally
@@ -33461,6 +33459,7 @@ namespace TacSim.Tests
                     ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
                     ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
                     ""shots"": [ [5000, 0, 1, ""miss""], [10000, 0, 1, ""hit""] ],
+                    ""score_text"": { ""units"": [""1/2 shots hit (50%), 1 kill"", ""no shots""] },
                     ""destroyed"": [ [15000, 1] ]
                 }"));
                 coord.ArenaStage.SeekReplayMs(20000f);
@@ -33471,7 +33470,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("RED (1)", coord.Hud.TacticalOverview.GetFilterTabLabelForTests(1));
                 Assert.AreEqual("BLUE (1)", coord.Hud.TacticalOverview.GetFilterTabLabelForTests(2));
                 Assert.AreEqual(2, coord.Hud.TacticalOverview.VisibleRowCount);
-                StringAssert.Contains("1H/2S 1K", coord.Hud.TacticalOverview.GetRowLabelSnapshotForTests(0));
+                StringAssert.Contains("1/2 shots hit (50%), 1 kill", coord.Hud.TacticalOverview.GetRowLabelSnapshotForTests(0));
                 StringAssert.Contains("B1 (WRECK)", coord.Hud.TacticalOverview.GetRowLabelSnapshotForTests(1));
                 Assert.AreEqual("FOLLOW", coord.Hud.TacticalOverview.GetRowSecondaryLabelSnapshotForTests(0));
 
@@ -35757,6 +35756,7 @@ namespace TacSim.Tests
                     ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
                     ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
                     ""shots"": [ [5000, 0, 1, ""hit""] ],
+                    ""best_unit"": 0, ""score_text"": { ""units"": [], ""red"": ""Red: r"", ""blue"": ""Blue: b"", ""best"": ""Top Gun: R1, x"", ""report"": ""The report."" },
                     ""destroyed"": [ [6000, 1] ]
                 }"));
                 arena.ReplayPlaying = true;
@@ -41391,6 +41391,7 @@ namespace TacSim.Tests
                         [2000, 1, 2, ""hit""],
                         [4000, 1, 2, ""hit""]
                     ],
+                    ""best_unit"": 1, ""score_text"": { ""best"": ""Top Gun: R2, x"" },
                     ""destroyed"": [
                         [4000, 2]
                     ]

@@ -8861,9 +8861,8 @@ namespace TacSim.UI
                 ? $"  |  MATCH #{s.MatchId} [HOLD]{clockTag}"
                 : $"  |  MATCH #{s.MatchId}{clockTag}";
 
-            int totalShots = s.MatchHits + s.MatchMisses;
-            string tallyTag = (s.MatchKills > 0 || totalShots > 0)
-                ? $"  |  <color=#FFE066>{s.MatchKills}K · {s.MatchHits}/{totalShots}{(totalShots > 0 ? $" ({Mathf.RoundToInt((s.MatchHits * 100f) / totalShots)}%)" : "")}</color>"
+            string tallyTag = !string.IsNullOrEmpty(s.ScoreText)
+                ? $"  |  <color=#FFE066>{s.ScoreText}</color>"
                 : string.Empty;
 
             string objTag = string.Empty;
@@ -9685,15 +9684,13 @@ namespace TacSim.UI
                 _arenaDebriefCard.SetActive(shouldShow);
             if (!shouldShow || _arenaDebriefText == null) return;
 
-            int shots = s.MatchHits + s.MatchMisses;
-            int accPct = shots > 0 ? Mathf.RoundToInt((s.MatchHits * 100f) / shots) : 0;
-            string accStr = shots > 0 ? $"{s.MatchHits}/{shots} ({accPct}%)" : "0/0";
+            string scoreTag = string.IsNullOrEmpty(s.ScoreText) ? "no shots" : s.ScoreText;
             string timeTag = s.ArenaClockMs > 0
                 ? $"   |   TIME: <b>{TacSimArenaReplayModel.FormatClockText(s.ArenaClockMs)}</b>"
                 : string.Empty;
             _arenaDebriefText.text =
                 $"<color=#FF6655><b>VEHICLE DESTROYED — MATCH #{s.MatchId} DEBRIEF</b></color>\n" +
-                $"KILLS: <b>{s.MatchKills}</b>   |   HITS: <b>{accStr}</b>{timeTag}   |   MODE: <b>{MushProtocol.EscapeUnityRichText((s.Mode ?? "skirmish").ToUpperInvariant())}</b>\n" +
+                $"SCORE: <b>{scoreTag}</b>{timeTag}   |   MODE: <b>{MushProtocol.EscapeUnityRichText((s.Mode ?? "skirmish").ToUpperInvariant())}</b>\n" +
                 $"<color=#FF7766>RED ALIVE: {s.RedAliveCount}</color>   vs   <color=#66BBFF>BLUE ALIVE: {s.BlueAliveCount}</color>   |   HEAT: {s.Heat}/{s.HeatMax}";
 
             if (_debriefReplayBtn != null)
