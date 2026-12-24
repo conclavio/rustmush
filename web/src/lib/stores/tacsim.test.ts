@@ -184,7 +184,6 @@ describe("the desk that a reply feeds", () => {
     accountStanding: ["+credit", "+license", "+license/buy"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],
     miningClaims: ["+mine", "+claim/list", "+registry"],
-    orbitalAssay: ["+mine/status"],
     worldAffairs: ["+operation"],
     squadAndLog: ["+party", "+party/leave 4"],
     quartersAndRelay: ["+home", "+guest", "+stations", "+focus"],

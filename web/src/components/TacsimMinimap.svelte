@@ -4,6 +4,7 @@
   // indicators (highlighting exits from the current room), inter-floor stair chevrons,
   // gold quest beacons, deck switcher, and 1-click room/compartment walk-to navigation.
 
+  import type { GateButton } from "$lib/stores/portFeeds.svelte";
   import {
     computeShipMinimapLayout,
     computeStationMinimapLayout,
@@ -34,6 +35,7 @@
     orbitalDryDv = false,
     orbitalDockingActive = false,
     orbitalHullWrecked = false,
+    orderGate,
     radarZoomIdx = $bindable(1),
     onCmd,
   }: {
@@ -61,6 +63,8 @@
     orbitalDryDv?: boolean;
     orbitalDockingActive?: boolean;
     orbitalHullWrecked?: boolean;
+    /** The control of an order of the bridge (Q-53-1): a contact and the lead mark send one. */
+    orderGate: (line: string) => GateButton;
     radarZoomIdx?: number;
     onCmd: (cmd: string) => void;
   } = $props();
@@ -418,25 +422,25 @@
               y2={orbitalRadarPlot.leadPip.y}
               class="mm-lead-line"
             />
+            {@const lead = orbitalRadarPlot.leadPip}
+            {@const leadGate = orderGate(lead.command)}
             <g
               class="mm-lead-pip"
               role="button"
-              tabindex={orbitalDockingActive ? -1 : 0}
-              aria-disabled={orbitalDockingActive ? "true" : undefined}
+              tabindex={leadGate.disabled ? -1 : 0}
+              aria-disabled={leadGate.disabled ? "true" : undefined}
               aria-label="Slew nose to ballistic lead intercept"
               onclick={() => {
-                if (!orbitalDockingActive) onCmd(orbitalRadarPlot.leadPip!.command);
+                if (!leadGate.disabled) onCmd(lead.command);
               }}
               onkeydown={(e) => {
-                if (!orbitalDockingActive && (e.key === "Enter" || e.key === " ")) {
+                if (!leadGate.disabled && (e.key === "Enter" || e.key === " ")) {
                   e.preventDefault();
-                  onCmd(orbitalRadarPlot.leadPip!.command);
+                  onCmd(lead.command);
                 }
               }}
             >
-              <title>{orbitalDockingActive
-                ? "6-DOF docking approach active — abort dock first"
-                : `Lead intercept (${orbitalRadarPlot.leadPip.flightSec}s): ${orbitalRadarPlot.leadPip.command}`}</title>
+              <title>{leadGate.reason ?? `Lead intercept (${lead.flightSec}s): ${lead.command}`}</title>
               <polygon
                 points={`${orbitalRadarPlot.leadPip.x},${orbitalRadarPlot.leadPip.y - 4.5} ${orbitalRadarPlot.leadPip.x + 4.5},${orbitalRadarPlot.leadPip.y} ${orbitalRadarPlot.leadPip.x},${orbitalRadarPlot.leadPip.y + 4.5} ${orbitalRadarPlot.leadPip.x - 4.5},${orbitalRadarPlot.leadPip.y}`}
                 class="mm-lead-diamond"
@@ -484,33 +488,25 @@
           </g>
           {#each orbitalRadarPlot.blips as blip (blip.id)}
             {#if blip.command}
-              {@const rockDryBlocked = blip.kind === "rock" && orbitalDryDv}
-              {@const blipBlocked = orbitalHullWrecked || orbitalDockingActive || rockDryBlocked}
+              {@const blipGate = orderGate(blip.command)}
               <g
                 class="mm-radar-blip"
                 role="button"
-                tabindex={blipBlocked ? -1 : 0}
-                aria-disabled={blipBlocked ? "true" : undefined}
+                tabindex={blipGate.disabled ? -1 : 0}
+                aria-disabled={blipGate.disabled ? "true" : undefined}
                 data-wrecked={orbitalHullWrecked ? "true" : undefined}
-                data-dry-dv={rockDryBlocked ? "true" : undefined}
                 aria-label={`${blip.kind === "rock" ? "Approach" : "Lock"} ${blip.label}`}
                 onclick={() => {
-                  if (!blipBlocked) onCmd(blip.command!);
+                  if (!blipGate.disabled) onCmd(blip.command!);
                 }}
                 onkeydown={(ev) => {
-                  if (!blipBlocked && (ev.key === "Enter" || ev.key === " ")) {
+                  if (!blipGate.disabled && (ev.key === "Enter" || ev.key === " ")) {
                     ev.preventDefault();
                     onCmd(blip.command!);
                   }
                 }}
               >
-                <title>{orbitalHullWrecked
-                  ? "Hull wrecked — sensors offline"
-                  : orbitalDockingActive
-                    ? "6-DOF docking approach active — abort dock first"
-                    : rockDryBlocked
-                      ? "Out of propellant (0 m/s dV)"
-                      : blip.command}</title>
+                <title>{blipGate.reason ?? blip.command}</title>
                 {#if blip.vxPx !== null && blip.vyPx !== null}
                   <line
                     x1={blip.x}
@@ -1038,10 +1034,6 @@
   }
 
   .mm-radar-blip[aria-disabled="true"],
-  .mm-radar-blip[data-dry-dv="true"] {
-    opacity: 0.42;
-    cursor: not-allowed;
-  }
 
   .mm-mode-btn {
     padding: 0 0.28rem;

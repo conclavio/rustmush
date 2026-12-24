@@ -109,10 +109,6 @@ worldgenBuilder = { functions = ["foldWorldgenBuilderOutput"], units = ["CL.61"]
 [readers."web/src/lib/tacsim/groundCombatTactics.ts"]
 simHistory = { functions = ["parseSimHistoryMatchLines"], units = ["CL.52"] }
 
-[readers."web/src/lib/tacsim/space-fire.ts"]
-orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
-"the space log" = { functions = ["parsePicketEvent", "parseSpaceCombatEvent"], units = ["CL.8"] }
-
 [readers."web/src/lib/tacsim/trade.ts"]
 "the words of the quarry's frames" = { functions = ["parseGroundPassageBurnTonnes", "classifyGroundYieldGrade", "resolveGroundSiteOreFamily", "resolveSurfaceReadingOreMarket"], units = ["CL.38b"] }
 
