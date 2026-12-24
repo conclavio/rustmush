@@ -127,6 +127,8 @@ export interface Choice {
   /** The word that the command takes. */
   value: string;
   label: string;
+  /** The organization that sells it, as `as=` takes it. Empty for the player's own, and for what is not for sale. */
+  seller?: string;
 }
 
 export interface Choices {
@@ -154,20 +156,37 @@ export function vaultChoices(view: SectionView): Choices {
   return choicesOf([view], rows, "Choose a vault", "You have no vault");
 }
 
-/** What the player can offer for sale: the lots that no listing holds, and what has a title and can be sold, from `assets`. */
+/** Who sells what belongs to `organization`: the player themself, an organization by its number (a person has none), or null. */
+const sellerOf = (row: Row, organization: unknown): string | null =>
+  row["is_personal"] === true ? "" : typeof organization === "number" ? `#${organization}` : null;
+
+/**
+ * Who sells a ship or a facility, or null. The list of `assets` has what is only lent to the player too. The server names
+ * the claims on a thing to those alone who act for its owner.
+ */
+function assetSeller(row: Row): string | null {
+  return sellerOf(row, listOf(row["encumbrances"]) !== null ? asRow(row["owner"])["id"] : null);
+}
+
+/**
+ * What the player can offer for sale, each with who sells it: the lots that no listing holds, and from `assets` the ships
+ * and the facilities of the player and of an organization that they act for.
+ */
 export function saleChoices(lots: SectionView, assets: SectionView): Choices {
   const rowsIn = (view: SectionView): Row[] => (view.state === "data" ? (listOf(view.data) ?? []) : []);
   const of = (row: Row): string => whose(row, "", (name) => `, of ${name}`);
   const rows = [
     ...rowsIn(lots)
-      .filter((row) => row["is_listed"] !== true && typeof row["lot"] === "string")
+      .filter((row) => row["is_listed"] !== true && typeof row["lot"] === "string" && sellerOf(row, row["organization_id"]) !== null)
       .map((row) => ({
         value: said(row["lot"]),
+        seller: sellerOf(row, row["organization_id"])!,
         label: `${said(row["quantity"])} × ${said(row["good_label"])}, grade ${said(row["grade"])}, in ${said(row["vault_name"])}${of(row)}`,
       })),
     ...rowsIn(assets)
       .filter((row) => (row["kind"] === "ship" || row["kind"] === "facility") && typeof row["object_id"] === "string")
-      .map((row) => ({ value: said(row["object_id"]), label: `${said(row["object_name"])} (${said(row["object_id"])})${ownerOf(row)}` })),
+      .filter((row) => row["lifecycle"] === "active" && row["is_frozen"] !== true && assetSeller(row) !== null)
+      .map((row) => ({ value: said(row["object_id"]), seller: assetSeller(row)!, label: `${said(row["object_name"])} (${said(row["object_id"])})${ownerOf(row)}` })),
   ];
   return choicesOf([lots, assets], rows, "Choose what to sell", "You have nothing to sell");
 }

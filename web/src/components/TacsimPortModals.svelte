@@ -720,7 +720,6 @@
   let postPriceCrDraft = $state<number>(250);
   let postDaysDraft = $state<number>(7);
   let postPrivateToDraft = $state<string>("");
-  let postAsOrgDraft = $state<string>("");
   let postMarketVenueDraft = $state<string>("");
   // Wave NX: Player Buy Bid composer, Lot Inspector & Operations drawer, and direct Locker sell source
   let postBidOpen = $state<boolean>(false);
@@ -1621,7 +1620,8 @@
   // What can be listed: a list to choose from (doc 53 unit CL.54a). What went out of it is not listed any more.
   $effect(() => (onBook && postListingOpen ? app.portFeeds.show(FINANCE_FEED, ["assets"]) : undefined));
   const postChoices = $derived(saleChoices(app.portFeeds.view(FINANCE_FEED, "lots"), app.portFeeds.view(FINANCE_FEED, "assets")));
-  const postTarget = $derived(postChoices.rows.some((row) => row.value === postTargetDraft) ? postTargetDraft : "");
+  const postChosen = $derived(postChoices.rows.find((row) => row.value === postTargetDraft));
+  const postTarget = $derived(postChosen?.value ?? "");
   function choosePostTarget(target: string): void {
     postTargetDraft = target;
     postPricingGoodRef = lots?.find((card) => card.lot === target)?.good ?? "";
@@ -1632,14 +1632,13 @@
       postPriceCrDraft,
       postDaysDraft,
       postPrivateToDraft,
-      postAsOrgDraft,
+      postChosen?.seller,
       postMarketVenueDraft,
     ),
   );
   const personalPostWordProblem = $derived(
     optionWordProblem(
       ["Private To", postPrivateToDraft, PLAYER_WORD_HINT],
-      ["Org Seller", postAsOrgDraft, ORG_WORD_HINT],
       ["Venue", postMarketVenueDraft, VENUE_WORD_HINT],
     ),
   );
@@ -1650,7 +1649,7 @@
       ? `${PERSONAL_LISTING_FEE_PERMILLE / 10}%, at least ${formatMinorCredits(PERSONAL_LISTING_FEE_FLOOR_MINOR)}`
       : formatMinorCredits(personalListingFeeMinor(pieces * Math.round((Number(postPriceCrDraft) || 0) * 100)));
   });
-  const personalPostNames = $derived(`pays a listing fee of ${personalPostFeeText}`);
+  const personalPostNames = $derived(`sells ${postChosen?.label ?? ""}, and pays a listing fee of ${personalPostFeeText}`);
   const posting = sentWords(() => listingsView, () => []);
   const legBuilderIsConsumable = $derived(
     legGoodDraft === "propellant" || legGoodDraft === "provisions",
@@ -1746,7 +1745,7 @@
   const trade = $derived(app.tacsim.trade);
   const st = $derived(trade.stowage);
   // Wave NX: Lot Inspector, Listing Detail / Vendor Directory, Buy Bid Escrow & Direct Locker Sell
-  // The lots of every vault (doc 53 unit CL.39). A listing is of one of the player's own.
+  // The lots of every vault (doc 53 unit CL.39).
   const showsLots = $derived(onBook && (lotInspectorOpen || postListingOpen));
   $effect(() => (showsLots ? app.portFeeds.show(FINANCE_FEED, ["lots"]) : undefined));
   const lotsView = $derived(app.portFeeds.view(FINANCE_FEED, "lots"));
@@ -3958,7 +3957,7 @@
                 {#if personalPostWordProblem}
                   <div class="post-listing-row muted" role="alert">{personalPostWordProblem}</div>
                 {/if}
-                <div class="post-listing-row" aria-label="post ask private otc and org options">
+                <div class="post-listing-row" aria-label="post ask private otc options">
                   <label class="post-num-field">
                     <span class="muted">Private To (optional)</span>
                     <input
@@ -3967,16 +3966,6 @@
                       aria-label="ask private buyer name or ref"
                       bind:value={postPrivateToDraft}
                       placeholder="player or #id"
-                    />
-                  </label>
-                  <label class="post-num-field">
-                    <span class="muted">Org Seller (as=)</span>
-                    <input
-                      type="text"
-                      class="mini-input"
-                      aria-label="ask seller org"
-                      bind:value={postAsOrgDraft}
-                      placeholder="org alias (optional)"
                     />
                   </label>
                   <label class="post-num-field">

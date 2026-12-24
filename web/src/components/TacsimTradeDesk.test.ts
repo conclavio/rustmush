@@ -328,22 +328,24 @@ it("posts an ask once, on the second press that names its listing fee, and waits
   await pass();
   await choose("what to list", lot["lot"] as string);
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 1%, at least 10.00 Cr");
+  const asks = (label: string, fee: string) => `Press again to send: sells ${label}, and pays a listing fee of ${fee}`;
+  const lotLabel = (quantity: string) => `${quantity} × ${lot["good_label"]}, grade ${lot["grade"]}, in ${lot["vault_name"]}`;
+  expect(text()).toContain(asks(lotLabel(""), "1%, at least 10.00 Cr"));
   // A hull is one piece.
   await choose("what to list", ship["object_id"] as string);
   await type("listing unit price credits", "4000.5");
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 40.00 Cr");
+  expect(text()).toContain(asks(`${ship["object_name"]} (${ship["object_id"]})`, "40.00 Cr"));
   lot["quantity"] = 10;
   server.change("port.finance/lots");
   await pass();
   await choose("what to list", lot["lot"] as string);
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 400.05 Cr");
+  expect(text()).toContain(asks(lotLabel("10"), "400.05 Cr"));
   // Another price is another ask, and it asks again.
   await type("listing unit price credits", "250");
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 25.00 Cr");
+  expect(text()).toContain(asks(lotLabel("10"), "25.00 Cr"));
   expect(server.commands).toEqual([]);
   await press("Confirm Ask");
   await press("Sent — waiting for the game");

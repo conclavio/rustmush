@@ -220,14 +220,45 @@ describe("the lists to choose from", () => {
     expect(vaultChoices(data({ rows: [locker], total: 3, truncated: true })).more).toBe("2 more not shown.");
   });
 
+  const asset = () => (sample("port_finance_assets.json")["assets"] as List).rows[0]!;
+
   it("offers for sale the lots that no listing holds, and what can be sold by its title", () => {
-    const things = sample("port_finance_assets.json")["assets"] as List;
-    const thing = things.rows[0]!;
+    const thing = asset();
     const assets = data({ rows: [{ ...thing, kind: "ship", is_personal: true }, { ...thing, object_id: "#2", kind: "core" }] });
     const { rows } = saleChoices(data({ rows: [cargo, { ...cargo, lot: "lot#00000000000000ff", is_listed: true }] }), assets);
     expect(rows).toEqual([
-      { value: cargo!["lot"], label: `${what(cargo!)}, in ${cargo!["vault_name"]}` },
-      { value: thing["object_id"], label: `${thing["object_name"]} (${thing["object_id"]})` },
+      { value: cargo!["lot"], seller: "", label: `${what(cargo!)}, in ${cargo!["vault_name"]}` },
+      { value: thing["object_id"], seller: "", label: `${thing["object_name"]} (${thing["object_id"]})` },
     ]);
+  });
+
+  it("offers no ship that is lent, given up or frozen, and nothing whose owner is not known", () => {
+    const own: Row = { ...asset(), kind: "ship" };
+    const lent = { ...own, is_personal: false, encumbrances: null };
+    const kestrel = { kind: "organization", id: 4, name: "Kestrel" };
+    const assets = [
+      { ...lent, object_id: "#91" },
+      { ...lent, object_id: "#92", owner: kestrel },
+      { ...own, object_id: "#93", lifecycle: "abandoned" },
+      { ...own, object_id: "#94", is_frozen: true },
+    ];
+    const lots = [{ ...cargo, is_personal: undefined }, { ...cargo, is_personal: false, organization_id: null }];
+    expect(saleChoices(data({ rows: lots }), data({ rows: assets }))).toMatchObject({ rows: [], hint: "You have nothing to sell" });
+    const [theirs] = saleChoices(data({ rows: [] }), data({ rows: [{ ...own, is_personal: false, owner: kestrel }] })).rows;
+    expect(theirs).toEqual({ value: own["object_id"], seller: "#4", label: `${own["object_name"]} (${own["object_id"]}), of Kestrel` });
+  });
+
+  it("sells an organization's lot in the name of the organization, which the first press says", async () => {
+    Object.assign(cargo!, { is_personal: false, organization_id: 4, organization_name: "Kestrel", is_listed: false });
+    await open("trade");
+    await fireEvent.click(screen.getByRole("button", { name: "Post Listing" }));
+    await pass();
+    await fireEvent.change(screen.getByLabelText("what to list"), { target: { value: cargo!["lot"] as string } });
+    const form = screen.getByLabelText("post personal market listing");
+    await press(form, "Post Ask");
+    expect(server.commands).toEqual([]);
+    expect(text(document.body)).toContain(`sells ${what(cargo!)}, in ${cargo!["vault_name"]}, of Kestrel, and pays a listing fee of`);
+    await press(form, "Confirm Ask");
+    expect(server.commands).toEqual([`+market/post ${cargo!["lot"]} price=25000 days=7 as=#4`]);
   });
 });

@@ -4437,7 +4437,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     hold(app, {
       "port.finance/my_listings": { ...list(ownListing({ id: 301, price_text: "240.00cr" })), open_listing_count: 1, max_listings: 12 },
       "port.finance/my_orders": list(ownOrder({ id: 88 }), ownOrder({ id: 89, state: "paid", contract_id: 7, expires_utc: null })),
-      "port.finance/assets": list({ object_id: "#99", object_name: "Salt Moth", kind: "ship", is_personal: true }),
+      "port.finance/assets": list({ object_id: "#99", object_name: "Salt Moth", kind: "ship", lifecycle: "active", is_personal: true }),
     });
     app.tacsim.activeContractLines = [
       "Your hauls, posted and taken:",
@@ -8202,7 +8202,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       "+market/bid tacsim:metal_ore qty=10 price=8000 into=202 days=5 to=Sera market=ceres",
     );
 
-    // 2. Lot Inspector: Crystallize, Use for Post Ask (+ OTC/Org/Venue), Lineage, Split, Merge, 2-click Dissolve
+    // 2. Lot Inspector: Crystallize, Use for Post Ask (+ OTC/Venue), Lineage, Split, Merge, 2-click Dissolve
     await fireEvent.click(screen.getByRole("button", { name: "Inspect Lots" }));
     const lotsBox = screen.getByLabelText("inventory lot inspector and operations");
     expect(lotsBox.textContent).toContain("lot#0123456789abcdef");
@@ -8211,18 +8211,17 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(within(lotsBox).getByRole("button", { name: "Crystallize Lot" }));
     expect(onCmd).toHaveBeenCalledWith("@inv/crystallize 101/metals=5");
 
-    // Pick lot into Post Ask + fill Private To, Org Seller, Venue
+    // Pick lot into Post Ask + fill Private To, Venue
     const postAskBtns = within(lotsBox).getAllByRole("button", { name: "Post Ask" });
     await fireEvent.click(postAskBtns[0]!);
     await fireEvent.input(screen.getByLabelText("ask private buyer name or ref"), { target: { value: "Vex" } });
-    await fireEvent.input(screen.getByLabelText("ask seller org"), { target: { value: "house_kestrel" } });
     await fireEvent.input(screen.getByLabelText("ask venue override"), { target: { value: "stickney" } });
     const postForm = screen.getByLabelText("post personal market listing");
     onCmd.mockClear();
     await fireEvent.click(within(postForm).getByRole("button", { name: "Post Ask" }));
     await fireEvent.click(within(postForm).getByRole("button", { name: "Confirm Ask" }));
     expect(onCmd).toHaveBeenCalledWith(
-      "+market/post lot#0123456789abcdef price=25000 days=7 to=Vex as=house_kestrel market=stickney",
+      "+market/post lot#0123456789abcdef price=25000 days=7 to=Vex market=stickney",
     );
 
     // 3. Listing Detail card
