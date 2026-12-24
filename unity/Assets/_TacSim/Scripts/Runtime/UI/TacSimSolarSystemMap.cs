@@ -1231,12 +1231,12 @@ namespace TacSim.UI
             bool hullWrecked = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
             bool dockingActive = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
             bool docked = IsShipDockedForClusterAutopilot();
-            // Review B-144: Disable Belt Autopilot while the ship is already on an active port voyage.
             bool underway = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
-            bool canAutopilot = !hullWrecked && !dockingActive && !docked && !underway;
+            // The server takes no autopilot from a berth or on a passage to a port (B-144): its row says so.
+            TacSimOrderButton.Show(_clusterAutopilotBtn, _boundSpaceStage, target.AutopilotCommand, keepPlace: true);
+            bool canAutopilot = _clusterAutopilotBtn.interactable;
             _activeClusterAutopilotCmd = canAutopilot ? target.AutopilotCommand : string.Empty;
             _clusterAutopilotBtn.gameObject.SetActive(true);
-            _clusterAutopilotBtn.interactable = canAutopilot;
             if (_clusterAutopilotBtnLbl != null)
             {
                 _clusterAutopilotBtnLbl.text = hullWrecked

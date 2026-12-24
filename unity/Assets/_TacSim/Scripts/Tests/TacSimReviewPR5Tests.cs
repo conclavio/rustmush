@@ -195,7 +195,7 @@ namespace TacSim.Tests
                         { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""Rock A [S-TYPE]"", ""x_km"": 3, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.015, ""vy_kms"": 0, ""vz_kms"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""disabled"": false, ""hull_status"": ""operational"",
                     ""delta_v_mps"": 250, ""speed_mps"": 12,
                     ""mining"": { ""cluster"": ""ceres_halo"", ""approaching_rock"": ""A"", ""active_drones"": 1, ""laser"": { ""rock"": ""A"", ""family"": ""metals"" } }
@@ -204,14 +204,14 @@ namespace TacSim.Tests
                 Assert.IsTrue(space.TryGetRockRelSpeedMps("A", out double rockSpd));
                 Assert.AreEqual(15.0, rockSpd, 0.2, "B-196: Rock relative speed must compute from blip velocity");
 
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
                 var sent = new List<string>();
                 overlays.OnCommandRequested += c => sent.Add(c);
                 Assert.IsTrue(overlays.ClickSpaceEvadeUpForTests());
                 CollectionAssert.AreEqual(new[] { "+helm/burn 5,up 10" }, sent, "B-167: Decoupled Tier-1 cluster must emit +helm/burn");
 
                 // B-168: Disabled hull + mining wing telemetry must clear cleanly on ResetSessionState()
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 40, ""disabled"": true, ""hull_status"": ""disabled"" }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 40, ""disabled"": true, ""hull_status"": ""disabled"" }"));
                 Assert.IsTrue(space.IsHullWrecked);
                 space.ResetSessionState();
                 Assert.IsFalse(space.HasExplicitHullDisabled);
@@ -229,7 +229,7 @@ namespace TacSim.Tests
                         { ""id"": ""cust_1"", ""label"": ""Customs"", ""kind"": ""ship"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 100, ""delta_v_mps"": 300,
                     ""fire"": { ""lock_id"": ""cust_1"", ""lock"": { ""id"": ""cust_1"", ""label"": ""Customs"", ""range_m"": 8000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -244,17 +244,11 @@ namespace TacSim.Tests
                 // B-196: B-31 hull.<N> normalization
                 Assert.AreEqual("+helm/tow #42", TacSimSpaceCombatTactics.BuildSalvageTowCommand("hull.42", release: false));
 
-                // B-196: B-30 BridgeSeatHasChannel permissions
-                Assert.IsTrue(TacSimSpaceCombatTactics.BridgeSeatHasChannel("helm", "movement"));
-                Assert.IsFalse(TacSimSpaceCombatTactics.BridgeSeatHasChannel("helm", "fire"));
-                Assert.IsTrue(TacSimSpaceCombatTactics.BridgeSeatHasChannel("tactical", "fire"));
-                Assert.IsFalse(TacSimSpaceCombatTactics.BridgeSeatHasChannel("tactical", "movement"));
-
                 // B-195: refused clears stale holotank & cockpit
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""refused"": true }"));
                 Assert.AreEqual(0, space.RadarBlips.Count);
                 Assert.AreEqual(string.Empty, space.BubbleTitle);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""refused"": true }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""refused"": true }"));
                 Assert.IsFalse(space.HasAuthoritativeFireBlock);
                 Assert.AreEqual(string.Empty, space.LockedContactId);
             }

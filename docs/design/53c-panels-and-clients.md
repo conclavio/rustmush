@@ -257,7 +257,7 @@ client reads its text any more.
 |---|---|---|---|---|---|---|
 | 67 | Pacing of a batch: "Queued.", "Done.", refusals | `E:6815` | `U:330` | — | the answer to the next request | CL.41 |
 | 68 | Chips for fares, hires, surveys, cores and quotes | `chatOffers.ts:110` | `TacSimHudController.cs:430-465` | `chat_offers.rs:304-543` | typed offers | CL.10 |
-| 69 | The space log, the seat, helm guidance, orbital mining | `space-fire.ts:2541-2619`, `:5505` | `TacSimSpaceCombatTactics.cs` | `space_tactics.rs:1219` | rows in `space.cockpit` | CL.8 |
+| 69 | The space log, the seat, helm guidance, orbital mining | `space-fire.ts:2541-2619`, `:5505` | `TacSimSpaceCombatTactics.cs` | `space_tactics.rs:1219` | rows in `space.cockpit` | CL.8, and CL.38b for the assay in Unity |
 | 70 | Urgent-line tests that decide what the log shows | `chatOffers.ts:520` | `TacSimUiCommandSanitizer.cs:214` | `chat_offers.rs:828` | nothing: once no reply is hidden, none is needed | CL.41 |
 | 91 | The ways in to the World and the Squad window, and the terminal's panes of raw text | — | `TacSimSceneAndIntelModal.cs:1764`, `:1799`; `TacSimSocialAndMailModal.cs:1969` | `world_desk.rs:342`; `squad_desk.rs:428` | a strip that shows replies and takes nothing from them | CL.62 |
 | 92 | The log of the terminal's drawer | — | — | `port_walk.rs:3557` | the same: it stays a log | CL.52 |
@@ -1263,7 +1263,7 @@ not wait for them (§7.2).
 |---|---|
 | Server must have | CL.19 with its marks for `port.trade/ship`; from CL.21 `berth_state`, `arrival_ic` and `is_held` |
 | Web | the strip, the departure view and the arrival card read `port.trade` `ship`, and ask for that section alone. Deletes `UNDER_WAY_RE`, `CLEARANCE_RE`, `LOCK_SEALS_RE`, `AT_PORT_RES`. When she turns to docked or settled, the store clears free flight, guidance, autopilot, clamp and combat tally, which today only the arrival line does (`tacsim.svelte.ts:1886-1890`) |
-| Unity | the same. Deletes `ShipUnderWayRegex`, `ClearanceGrantedUnderWayRegex`, `ShipClearedRegex`, `ShipAtPortRegex` with `IsHullAtPortLine`, and their readers in `IngestServerLineScoped` and at `TacSimMissionOverlays.cs:1066`. The `[DOCKING]` line there stays until CL.8. The flight state is already cleared from the view of the room (`TacSimGameCoordinator.cs:5883`) |
+| Unity | the same. Deletes `ShipUnderWayRegex`, `ClearanceGrantedUnderWayRegex`, `ShipClearedRegex`, `ShipAtPortRegex` with `IsHullAtPortLine`, and their readers in `IngestServerLineScoped` and at `TacSimMissionOverlays.cs:1066`. The flight state is already cleared from the view of the room (`TacSimGameCoordinator.cs:5883`) |
 | Terminal | reads `port.trade` already, and now asks again on the hint |
 | Tests | the voyage cases in `web/src/lib/stores/tacsim.test.ts`; those of `IngestServerLine` and `IsHullAtPortLine` in `TacSimDoc48EconomyTests`, `TacSimEditModeTests` and `TacSimSecondPressTests` |
 | Done when | a recorded voyage with its text removed gives the same strip: cleared, held, sealed, two legs, docked; and one that ends on a pad. **A guest, and somebody seated aboard who owns a docked ship elsewhere, see the flight of the ship they are in.** A ship that docks with her autopilot on shows no autopilot |
@@ -1587,7 +1587,7 @@ The last unit of the second chain. By now no desk of the two windows reads a lin
 
 ### 5.25 CL.41 — last
 
-When every row but those of CL.8 and CL.10 is gone:
+When every row but those of CL.10 is gone:
 - `classifyPendingParserFamilies`, the 6-second windows and the 2.2-second one;
 - `SequentialBatchDispatcher` and `TacSimBatchCommandQueue`. A batch then sends one act, asks for the section, and
   goes on when the answer is there. An act that ends later waits for its hint;
@@ -1610,7 +1610,7 @@ printed text.
 | The reading matter | nobody acts on a value in it. Notes and law receipts are not in it (§5.3) |
 | Lines on each waypoint, wall gauges, notice boards | scenery. Nothing is decided from them |
 | What people say, and the gestures it causes | it is speech |
-| Offer chips and the space log | until typed offers (CL.10) and the cockpit's rows (CL.8) |
+| Offer chips | until typed offers (CL.10) |
 | The history of one account, one lot's lineage | typed commands. No button needs a value from them |
 | The pool ledger and the reservations of a vault | only read, on a press. How much is free is `movable_qty` of `port.trade` |
 | The answer of Check Access | one sentence, on a press, about a unit and a use that the player picks (§3.19) |

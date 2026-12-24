@@ -137,6 +137,24 @@ namespace TacSim.UI
         public bool IsArenaScanOpsInteractable => _arenaScanOpsBtn != null && _arenaScanOpsBtn.gameObject.activeSelf && _arenaScanOpsBtn.interactable;
         public bool IsSpaceOpsActionsVisible => _spaceOpsActionsRow != null && _spaceOpsActionsRow.activeSelf;
         public bool IsSpaceCutThrustOpsInteractable => _spaceCutThrustOpsBtn != null && _spaceCutThrustOpsBtn.gameObject.activeSelf && _spaceCutThrustOpsBtn.interactable;
+        /// <summary>The orders of the bridge buttons, in their order.</summary>
+        private static readonly string[] SpaceOpsOrders = { "+tac/scan", "+tac/pdc auto", "+tac/pdc manual", "+helm/thrust 0", "+helm/status" };
+
+        /// <summary>
+        /// The left button of a contact. `+helm/match` takes a rock and never a ship (B-09).
+        /// </summary>
+        private static string SpaceTrailOrder(bool isRock, bool isDerelict) =>
+            isRock ? "+helm/match" : isDerelict ? "+helm/approach" : "+tac/hail";
+
+        private void GiveSpaceOrder(string command, string contactId)
+        {
+            if (_space == null || !MushProtocol.TryValidateSafeCommandToken(contactId, out string safeId, maxLen: 48)) return;
+            string line = $"{command} {safeId}";
+            if (!_space.MayOrder(line)) return;
+            SetOpen(false);
+            OnCommandRequested?.Invoke(line);
+        }
+
         public bool IsSpaceOpsActionInteractableForTests(int index)
         {
             if (_spaceOpsActionsRow == null || !_spaceOpsActionsRow.activeSelf || index < 0 || index >= _spaceOpsButtons.Count)
@@ -282,20 +300,7 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(row.BoundId)) return;
                     if (row.BoundIsSpaceContact)
                     {
-                        bool needsDv = row.BoundIsSpaceRock || row.BoundIsSpaceDerelict;
-                        if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive || (needsDv && _space.HasDeltaV && _space.DeltaVMps <= 0)))
-                            return;
-                        SetOpen(false);
-                        if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeId, maxLen: 48))
-                        {
-                            // Review B-09: Server `+helm/match` accepts only asteroid pockets (A/B/C), never ships/derelicts.
-                            if (row.BoundIsSpaceRock)
-                                OnCommandRequested?.Invoke($"+helm/match {safeId}");
-                            else if (row.BoundIsSpaceDerelict)
-                                OnCommandRequested?.Invoke($"+helm/approach {safeId}");
-                            else
-                                OnCommandRequested?.Invoke($"+tac/hail {safeId}");
-                        }
+                        GiveSpaceOrder(SpaceTrailOrder(row.BoundIsSpaceRock, row.BoundIsSpaceDerelict), row.BoundId);
                     }
                     else if (row.BoundIsArenaSpot)
                     {
@@ -327,12 +332,9 @@ namespace TacSim.UI
                     if (row.BoundIsSpaceContact)
                     {
                         // An approach to the rock that is matched already costs 12 m/s and the match (B-321).
-                        if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive ||
-                            (row.BoundIsSpaceRock && ((_space.HasDeltaV && _space.DeltaVMps <= 0) || _space.IsVelocityMatchedToRock(row.BoundId)))))
+                        if (_space != null && row.BoundIsSpaceRock && _space.IsVelocityMatchedToRock(row.BoundId))
                             return;
-                        SetOpen(false);
-                        if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeId, maxLen: 48))
-                            OnCommandRequested?.Invoke(row.BoundIsSpaceRock ? $"+helm/approach {safeId}" : $"+tac/lock {safeId}");
+                        GiveSpaceOrder(row.BoundIsSpaceRock ? "+helm/approach" : "+tac/lock", row.BoundId);
                     }
                     else if (row.BoundIsArenaSpot)
                     {
@@ -480,22 +482,18 @@ namespace TacSim.UI
             shlg.childForceExpandHeight = true;
             _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "TACTICAL SCAN", new Color(0.14f, 0.44f, 0.52f), () =>
             {
-                if (_space != null && _space.IsHullWrecked) return;
                 OnCommandRequested?.Invoke("+tac/scan");
             }));
             _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC AUTO", new Color(0.18f, 0.42f, 0.36f), () =>
             {
-                if (_space != null && _space.IsHullWrecked) return;
                 OnCommandRequested?.Invoke("+tac/pdc auto");
             }));
             _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC MANUAL", new Color(0.46f, 0.24f, 0.18f), () =>
             {
-                if (_space != null && _space.IsHullWrecked) return;
                 OnCommandRequested?.Invoke("+tac/pdc manual");
             }));
             _spaceCutThrustOpsBtn = CreateButton(_spaceOpsActionsRow.transform, "CUT THRUST (0%)", new Color(0.44f, 0.30f, 0.14f), () =>
             {
-                if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return;
                 OnCommandRequested?.Invoke("+helm/thrust 0");
             });
             _spaceOpsButtons.Add(_spaceCutThrustOpsBtn);
@@ -736,6 +734,8 @@ namespace TacSim.UI
                         row.BoundIsShip = false;
                         row.BoundIsArenaSpot = true;
                         row.BoundIsSpaceContact = false;
+                        TacSimOrderButton.Clear(row.TrailButton);
+                        TacSimOrderButton.Clear(row.WalkButton);
                         row.BoundIsSpaceRock = false;
                         string objTag = isObj ? " <color=#FFDD55>[OBJECTIVE]</color>" : string.Empty;
                         string spotTitle = string.IsNullOrWhiteSpace(sp.Name) ? $"Sector {row.BoundId}" : sp.Name;
@@ -802,9 +802,9 @@ namespace TacSim.UI
                     if (row.TrailButtonLabel != null)
                         row.TrailButtonLabel.text = b.IsRock ? "MATCH" : (b.IsDerelict ? "APPROACH" : "HAIL");
                     if (row.WalkButtonLabel != null) row.WalkButtonLabel.text = b.IsRock ? "APPROACH" : "LOCK";
-                    bool trailNeedsDv = b.IsRock || b.IsDerelict;
-                    row.TrailButton.interactable = !spaceWrecked && !spaceDocking && (!trailNeedsDv || !dryDv);
-                    row.WalkButton.interactable = !spaceWrecked && !spaceDocking && (!b.IsRock || (!dryDv && !_space.IsVelocityMatchedToRock(safeId)));
+                    TacSimOrderButton.Show(row.TrailButton, _space, $"{SpaceTrailOrder(b.IsRock, b.IsDerelict)} {safeId}", keepPlace: true);
+                    TacSimOrderButton.Show(row.WalkButton, _space, (b.IsRock ? "+helm/approach " : "+tac/lock ") + safeId,
+                        also: !b.IsRock || !_space.IsVelocityMatchedToRock(safeId), keepPlace: true);
                     row.Root.SetActive(true);
                 }
             }
@@ -859,6 +859,8 @@ namespace TacSim.UI
                     row.BoundIsShip = true;
                     row.BoundIsArenaSpot = false;
                     row.BoundIsSpaceContact = false;
+                    TacSimOrderButton.Clear(row.TrailButton);
+                    TacSimOrderButton.Clear(row.WalkButton);
                     row.BoundIsSpaceRock = false;
                     if (isQuestComp)
                     {
@@ -926,6 +928,8 @@ namespace TacSim.UI
                     row.BoundIsShip = false;
                     row.BoundIsArenaSpot = false;
                     row.BoundIsSpaceContact = false;
+                    TacSimOrderButton.Clear(row.TrailButton);
+                    TacSimOrderButton.Clear(row.WalkButton);
                     row.BoundIsSpaceRock = false;
                     if (isQuestRoom)
                     {
@@ -1109,22 +1113,11 @@ namespace TacSim.UI
                               string.Equals(_lastRoomView.Atlas.Entry, "room.simulator_lobby", StringComparison.OrdinalIgnoreCase);
 
             bool inSpaceHelm = !inArena && _activeStage == TacSimActiveStage.ShipHelmSeated && _space != null;
-            bool spaceWrecked = inSpaceHelm && _space.IsHullWrecked;
-            bool spaceDocking = inSpaceHelm && _space.IsDockingActive;
             if (_standardOpsActionsRow != null) _standardOpsActionsRow.SetActive(!inArena && !inSimLobby && !inSpaceHelm);
             if (_arenaOpsActionsRow != null) _arenaOpsActionsRow.SetActive(inArena || inSimLobby);
             if (_spaceOpsActionsRow != null) _spaceOpsActionsRow.SetActive(inSpaceHelm);
-            for (int i = 0; i < _spaceOpsButtons.Count; i++)
-            {
-                var btn = _spaceOpsButtons[i];
-                if (btn == null) continue;
-                if (btn == _spaceCutThrustOpsBtn)
-                    btn.interactable = inSpaceHelm && !spaceWrecked && !spaceDocking && _space.CanCutThrust;
-                else if (i <= 2)
-                    btn.interactable = inSpaceHelm && !spaceWrecked;
-                else
-                    btn.interactable = inSpaceHelm;
-            }
+            for (int i = 0; inSpaceHelm && i < _spaceOpsButtons.Count; i++)
+                TacSimOrderButton.Show(_spaceOpsButtons[i], _space, SpaceOpsOrders[i], also: SpaceOpsOrders[i] != "+helm/thrust 0" || _space.CanCutThrust);
             if (_arenaScanOpsBtn != null)
             {
                 _arenaScanOpsBtn.gameObject.SetActive(inArena);

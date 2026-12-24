@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.40a", "CL.40b", "CL.55b"]
+landed = ["CL.8", "CL.30", "CL.40a", "CL.40b", "CL.55b"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -253,9 +253,6 @@ simHistory = { functions = ["IngestSimHistoryOutput"], units = ["CL.52"] }
 "the posture of a rig" = { functions = ["ObserveRigPostureLine"], units = ["CL.38b"] }
 "the words of the quarry's frames" = { functions = ["RefreshSurfacePipelineStrip"], units = ["CL.38b"] }
 
-[readers."unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceCombatTactics.cs"]
-"the space log" = { functions = ["TryParsePicketEvent", "TryParseSpaceCombatEvent"], units = ["CL.8"] }
-
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimHudController.cs"]
 "offer chips" = { functions = ["ObserveChatOfferLine"], units = ["CL.10"] }
 
@@ -285,7 +282,8 @@ sailingOrders = { functions = ["IngestServerLineScoped"], tests = 26, units = ["
 coopStatement = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.39"] }
 accountStanding = { functions = ["IngestServerLineScoped"], tests = 16, units = ["CL.31", "CL.39"] }
 pilotCondition = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.38b"] }
-orbitalAssay = { functions = ["IngestServerLineScoped"], tests = 9, units = ["CL.8"] }
+# The holotank tells the same (CL.8e). It goes with the claims, because both stand in this file and in its text tests.
+orbitalAssay = { functions = ["IngestServerLineScoped"], tests = 9, units = ["CL.38b"] }
 miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/Core/TacSimGameCoordinator.cs"]

@@ -834,11 +834,7 @@ namespace TacSim.UI
 
             bool isSpectator = stage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null;
             bool arenaWreck = !isSpectator && stage == TacSimActiveStage.SimulatorArena && _arena?.State?.IsWreck == true;
-            bool spaceWrecked = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsHullWrecked;
-            bool spaceDocking = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsDockingActive;
-            bool spaceDryDv = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
-            bool spaceBeamBlocked = stage == TacSimActiveStage.ShipHelmSeated && _space != null &&
-                TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked;
+            bool atHelm = stage == TacSimActiveStage.ShipHelmSeated;
 
             for (int i = 0; i < _rowPool.Count; i++)
             {
@@ -861,19 +857,20 @@ namespace TacSim.UI
                     string hex = ToHexRgb(e.AccentColor);
                     row.Label.text = $"<color=#{hex}>[{e.Badge}]</color> {MushProtocol.EscapeUnityRichText(e.DisplayName)}  <color=#88BBDD>{e.DistanceText}</color>";
                     if (row.RowBtn != null)
-                        row.RowBtn.interactable = !arenaWreck && !spaceWrecked && !spaceDocking &&
-                            !(stage == TacSimActiveStage.SimulatorArena && !isSpectator && (e.IsFriendly || e.IsNeutral)) &&
-                            !(stage == TacSimActiveStage.ShipHelmSeated && e.IsRock && spaceDryDv);
+                    {
+                        TacSimOrderButton.Clear(row.RowBtn);
+                        row.RowBtn.interactable = !arenaWreck &&
+                            !(stage == TacSimActiveStage.SimulatorArena && !isSpectator && (e.IsFriendly || e.IsNeutral));
+                    }
                     if (row.ActBtn != null)
                     {
-                        bool secOk = !arenaWreck && !spaceWrecked && !spaceDocking;
-                        if (secOk && stage == TacSimActiveStage.ShipHelmSeated)
-                        {
-                            if (e.IsRock) secOk = !spaceDryDv;
-                            else if (e.IsDerelict) secOk = _space != null && _space.CanTowContact(e.Id);
-                            else if (!e.IsFriendly && !e.IsNeutral) secOk = !spaceBeamBlocked;
-                        }
-                        row.ActBtn.interactable = secOk;
+                        TacSimOrderButton.Clear(row.ActBtn);
+                        row.ActBtn.interactable = !arenaWreck;
+                    }
+                    if (atHelm)
+                    {
+                        TacSimOrderButton.Show(row.RowBtn, _space, PrimaryOrder(e), keepPlace: true);
+                        TacSimOrderButton.Show(row.ActBtn, _space, SecondaryGate(e), keepPlace: true);
                     }
                     if (row.ActLabel != null)
                     {
@@ -896,6 +893,17 @@ namespace TacSim.UI
             }
         }
 
+        private static string PrimaryOrder(OverviewRowEntry e) => (e.IsRock ? "+helm/approach " : "+tac/lock ") + e.Id;
+
+        /// <summary>The button of a contact: match a rock, tow a derelict, hail a ship that is no enemy, fire on one that is.</summary>
+        private PortGateButton SecondaryGate(OverviewRowEntry e)
+        {
+            string line = e.IsRock ? "+helm/match" : e.IsDerelict ? "+helm/tow" : e.IsFriendly || e.IsNeutral ? "+tac/hail" : "+tac/beam";
+            return _space == null ? TacSimSpaceOrders.Gate(null, line)
+                : e.IsDerelict && !e.IsRock ? _space.TowGate(e.Id)
+                : _space.OrderGate(line);
+        }
+
         private void HandlePrimaryRowClick(OverviewRowEntry e)
         {
             if (string.IsNullOrEmpty(e.Id)) return;
@@ -916,11 +924,7 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
-                if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive))
-                    return;
-                if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0)
-                    return;
-                OnSpaceRowClicked?.Invoke(e.Id, e.IsRock);
+                if (_space != null && _space.MayOrder(PrimaryOrder(e))) OnSpaceRowClicked?.Invoke(e.Id, e.IsRock);
             }
         }
 
@@ -944,19 +948,20 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
-                if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return;
-                if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0) return;
+                var gate = SecondaryGate(e);
+                if (!gate.Interactable)
+                {
+                    if (_space != null) _space.TellRefusal(gate.Reason);
+                    return;
+                }
                 // The server refuses fire on a neutral ship too, so both get the hail (B-464).
                 if ((e.IsFriendly || e.IsNeutral) && !e.IsDerelict)
                 {
                     OnSpaceFriendlyHailClicked?.Invoke(e.Id);
                     return;
                 }
-                if (!e.IsRock && !e.IsDerelict && _space != null && TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked) return;
                 if (e.IsDerelict)
                 {
-                    if (_space == null || !_space.CanTowContact(e.Id))
-                        return;
                     if (OnSpaceDerelictTowClicked != null)
                         OnSpaceDerelictTowClicked.Invoke(e.Id);
                     else

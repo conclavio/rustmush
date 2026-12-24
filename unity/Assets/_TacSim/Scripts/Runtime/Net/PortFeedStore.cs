@@ -77,7 +77,7 @@ namespace TacSim.Net
         /// <summary>The server's reason, in the words of the command, or null. Plain text.</summary>
         public readonly string Reason;
 
-        private PortGateButton(bool offered, bool interactable, string reason)
+        internal PortGateButton(bool offered, bool interactable, string reason)
         {
             Offered = offered;
             Interactable = interactable;

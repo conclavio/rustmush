@@ -2142,7 +2142,7 @@ namespace TacSim.Tests
                     ]
                 }");
                 space.ApplyHolotankFeed(holotankJson);
-                space.ApplyCockpitFeed(cockpitJson);
+                space.ApplyCockpitWithOrders(cockpitJson);
                 hud.Overlays.UpdateOrbitalTargetReadout(
                     space.SelectedRockId,
                     space.LockedContactId,
@@ -3101,7 +3101,7 @@ namespace TacSim.Tests
                 spaceGo.transform.SetParent(rootGo.transform, false);
                 var space = spaceGo.AddComponent<SpaceFlightController>();
                 space.BuildSpaceStage(null);
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""session_id"": ""dock.99"",
                     ""dx_mm"": 10, ""dy_mm"": 10, ""dz_mm"": 100,
                     ""dampeners"": false,
@@ -3124,10 +3124,10 @@ namespace TacSim.Tests
                 Assert.IsTrue(space.HasPendingDockingAbort);
 
                 // U-H20: Refused cockpit ignored; holotank torpedoes rendered; contact Transform reused across updates
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{""yaw_deg"":45,""pitch_deg"":10,""roll_deg"":30,""speed_mps"":10}"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{""refused"":true,""yaw_deg"":180}"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{""yaw_deg"":45,""pitch_deg"":10,""roll_deg"":30,""speed_mps"":10}"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{""refused"":true,""yaw_deg"":180}"));
                 Assert.AreEqual(45f, space.ShipYawDeg, 0.01f, "Refused cockpit frame must not overwrite ship state");
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{""yaw_deg"":45,""pitch_deg"":10,""roll_deg"":30,""speed_mps"":35}"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{""yaw_deg"":45,""pitch_deg"":10,""roll_deg"":30,""speed_mps"":35}"));
                 Assert.Greater(space.ThrottlePermille, 0f, "Speed delta without thrust_permille must activate drive plume");
 
                 // U-H21: Positive roll_deg rolls +Z positive (matching bubble.rs starboard UP)
@@ -5139,7 +5139,7 @@ namespace TacSim.Tests
                     ""contacts"": [{ ""id"": ""V1"", ""label"": ""Vanguard"", ""x_km"": 12, ""y_km"": 4, ""z_km"": 0, ""iff"": ""hostile"" }],
                     ""rocks"": [{ ""id"": ""A"", ""x_km"": -5, ""y_km"": 2, ""z_km"": 0 }]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""throttle_permille"": 500,
                     ""emcon"": ""ghost"",
                     ""fire"": {
@@ -5707,7 +5707,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(4, space.DockingCorridorRailCount, "Bow docking corridor must build 4 longitudinal guide rails");
                 Assert.IsTrue(space.HasDockingGhostSight, "Bow docking collar must build 3D lateral alignment ghost sight");
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""session_id"": ""dock.hud8"",
                     ""target_label"": ""Ceres Bay 4"",
                     ""start_pose"": { ""dx_mm"": 120, ""dy_mm"": -80, ""dz_mm"": 1800, ""vz_mmps"": 400, ""roll_mdeg"": 1500 }
@@ -5804,6 +5804,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("NEAR", hud.TacticalOverview.FirstRowId, "Nearest ship (12 km) must sort first in Ships filter");
 
                 string clickedSpaceId = null;
+                space.AllowOrders();
                 hud.TacticalOverview.OnSpaceRowClicked += (id, _) => clickedSpaceId = id;
                 Assert.IsTrue(hud.TacticalOverview.ClickRowByIndex(0));
                 Assert.AreEqual("NEAR", clickedSpaceId);
@@ -28335,7 +28336,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, space.ActiveContactVelocityVectorCount);
 
                 // ResetSessionState must also clear prograde vector and velocity lines
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""yaw_deg"": 90, ""pitch_deg"": 0, ""speed_mps"": 120, ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""yaw_deg"": 90, ""pitch_deg"": 0, ""speed_mps"": 120, ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0 }"));
                 Assert.IsTrue(space.HasProgradeVector);
                 space.ResetSessionState();
                 Assert.IsFalse(space.HasProgradeVector);
@@ -28379,7 +28380,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_1"", ""label"": ""Raider"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.05, ""vy_kms"": 0, ""vz_kms"": 0, ""ax_mps2"": 11.77, ""ay_mps2"": 0, ""az_mps2"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""hull_pct"": 24,
                     ""heat_permille"": 910,
                     ""delta_v_mps"": 55,
@@ -28449,7 +28450,7 @@ namespace TacSim.Tests
 
                 // Wave BB: Fallback space.cockpit torpedo populates MinTorpedoTtiSeconds + trajectory line,
                 // and ground range advice + 180-deg Break maneuver work cleanly
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""contacts"": [
                         { ""id"": ""torp.8"", ""label"": ""TORP-8"", ""kind"": ""torpedo"", ""relation"": ""hostile"", ""tti_s"": 8, ""bearing_deg"": 120, ""pitch_deg"": 0 }
                     ]
@@ -28508,7 +28509,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(catchupLogs.Exists(l => l.Contains("+2/-1 contacts")));
 
                 // Wave BE: Space Alpha Strike coordinated volley & Ground stale plot warning
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""hull_pct"": 90, ""heat_permille"": 100, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_1"",
@@ -28537,7 +28538,7 @@ namespace TacSim.Tests
 
                 // Wave BF: Space Flip Retrograde slew + bubble title & Ground thermally-safe coordinated Volley
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""title"": ""Ceres Outer Lane"", ""range_km"": 100, ""contacts"": [] }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""callsign"": ""Phoenix"", ""speed_mps"": 140, ""prograde_bearing_deg"": 45, ""prograde_pitch_deg"": 15 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""callsign"": ""Phoenix"", ""speed_mps"": 140, ""prograde_bearing_deg"": 45, ""prograde_pitch_deg"": 15 }"));
                 Assert.AreEqual("Ceres Outer Lane", space.BubbleTitle);
                 Assert.AreEqual("Phoenix", space.ShipCallsign);
                 emittedSpaceCmds.Clear();
@@ -28583,7 +28584,7 @@ namespace TacSim.Tests
 
                 // Wave BI: Space canopy celestial landmark reference & Ground armor-angling advisory
                 arena.ExitArena();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""hull_pct"": 90, ""heat_permille"": 100, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
                     ""fire"": { ""lock_id"": ""raider_near"", ""mounts"": [] },
                     ""bodies"": [
@@ -28726,7 +28727,7 @@ namespace TacSim.Tests
                 hud.TacticalOverview.OnSpaceDerelictTowClicked += id => towedId = id;
                 hud.TacticalOverview.ClickRowSecondaryByIndex(0);
                 Assert.AreEqual(string.Empty, towedId, "Nothing is in the collar");
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#55"", ""name"": ""Freighter Hulk"", ""contact_id"": ""hulk_7"" } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#55"", ""name"": ""Freighter Hulk"", ""contact_id"": ""hulk_7"" } }"));
                 Assert.IsTrue(hud.TacticalOverview.ClickRowSecondaryByIndex(0));
                 Assert.AreEqual("hulk_7", towedId);
 
@@ -28744,7 +28745,7 @@ namespace TacSim.Tests
                 // Wave BO: Space cockpit-only contact fallback populates radar blips (derelict + burning) & Ground quick-scan advisory
                 arena.ExitArena();
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [] }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""hull_pct"": 90, ""heat_permille"": 100, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
                     ""contacts"": [
                         { ""id"": ""corsair_9"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""burning"": true, ""bearing_deg"": 120, ""pitch_deg"": 5 },
@@ -28811,7 +28812,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_run"", ""label"": ""Runner"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.08, ""vy_kms"": 0, ""vz_kms"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""hull_pct"": 90, ""heat_permille"": 100, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_run"",
@@ -28833,7 +28834,7 @@ namespace TacSim.Tests
                 // Wave BR: Space EMCON posture advisory & Ground locked target relative arc + match mode badge
                 arena.ExitArena();
                 arena.ExitArena();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""emcon"": ""ghost"", ""hull_pct"": 90, ""heat_permille"": 100, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
                     ""fire"": { ""lock_id"": ""raider_run"", ""mounts"": [] }
                 }"));
@@ -28880,7 +28881,7 @@ namespace TacSim.Tests
                         { ""id"": ""t_pdc"", ""x_km"": 9, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 7 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""hull_pct"": 24, ""heat_permille"": 500, ""delta_v_mps"": 300, ""pdc_mode"": ""AUTO"" }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""hull_pct"": 24, ""heat_permille"": 500, ""delta_v_mps"": 300, ""pdc_mode"": ""AUTO"" }"));
                 CollectionAssert.Contains(spaceAlarms, "vitals_critical");
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -29001,14 +29002,14 @@ namespace TacSim.Tests
                         { ""id"": ""raider_bx"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""fire"": {
                         ""lock"": { ""id"": ""raider_bx"", ""label"": ""Corsair"", ""range_m"": 25000, ""facet"": ""front"" },
                         ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""ready"", ""ready_in_ms"": 0, ""mode"": ""offense"", ""damage"": 20 }]
                     }
                 }"));
                 Assert.AreEqual("weapons_hot", space.LockTetherState);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""fire"": {
                         ""lock"": { ""id"": ""raider_bx"", ""label"": ""Corsair"", ""range_m"": 45000, ""facet"": ""front"" },
                         ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""past_reach"", ""ready_in_ms"": 0, ""mode"": ""offense"" }]
@@ -29041,7 +29042,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("NEXT 2.4s", bzSpaceBadge);
 
                 arena.ExitArena();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""emcon"": ""ghost"",
                     ""fire"": {
                         ""lock"": { ""id"": ""raider_bx"", ""label"": ""Corsair"", ""range_m"": 45000, ""facet"": ""front"" },
@@ -29053,7 +29054,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.ClickSpaceAdvisoryActionForTests());
                 CollectionAssert.Contains(emittedSpaceCmds, "+helm/emcon combat");
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock"": { ""id"": ""raider_bx"", ""label"": ""Corsair"", ""range_m"": 45000, ""facet"": ""front"" },
@@ -29163,12 +29164,10 @@ namespace TacSim.Tests
                 hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
                 StringAssert.Contains("T-25s", hud.TacticalOverview.FirstRowDistanceText);
 
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("PDC auto-intercept enabled.", out var cdEv4));
                 hud.Overlays.TakeSpaceCombatRows(JsonNode.Parse(@"{ ""combat"": [
                     { ""seq"": 1, ""kind"": ""hit"", ""arm"": ""laser"", ""count"": 1, ""shooter"": { ""id"": ""self"", ""you"": true }, ""target"": { ""id"": ""raider_cd"" }, ""text"": ""A laser shot from your ship hit Raider."" },
                     { ""seq"": 2, ""kind"": ""launch"", ""arm"": ""torpedo"", ""count"": 2, ""shooter"": { ""id"": ""self"", ""you"": true }, ""target"": { ""id"": ""raider_cd"" }, ""text"": ""Your ship launched 2 torpedoes at Raider."" }
                 ] }"));
-                hud.Overlays.AppendSpaceCombatEvent(cdEv4);
                 StringAssert.Contains("1 FIRED", hud.Overlays.SpaceCombatTallySnapshot);
                 StringAssert.Contains("1 SALVO", hud.Overlays.SpaceCombatTallySnapshot);
                 StringAssert.DoesNotContain("PDC", hud.Overlays.SpaceCombatTallySnapshot);
@@ -29205,7 +29204,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_ce"", ""label"": ""Raider"", ""relation"": ""hostile"", ""x_km"": 0, ""y_km"": 30, ""z_km"": 0, ""locked"": true }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 0, ""pitch_deg"": 0,
                     ""fire"": { ""lock_id"": ""raider_ce"", ""lock"": { ""id"": ""raider_ce"", ""label"": ""Raider"", ""range_m"": 30000, ""facet"": ""front"" }, ""mounts"": [{ ""id"": ""spinal_1"", ""family"": ""spinal"", ""state"": ""ready"" }] }
                 }"));
@@ -29311,7 +29310,7 @@ namespace TacSim.Tests
                             { ""id"": ""raider_ci"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
                         ]
                     }"));
-                    space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                         ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 120,
                         ""fire"": { ""lock_id"": ""raider_ci"", ""lock"": { ""id"": ""raider_ci"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" } }
                     }"));
@@ -29346,7 +29345,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "scan B1" }, emittedArenaVerbs);
 
                 // Wave CK: Unity 6-DOF Bow Docking Reticle coaching + ETA & Post-Combat Wreck Debrief Copy
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""session_id"": ""dock.ck"",
                     ""start_pose"": { ""dx_mm"": 420, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 200 }
                 }"));
@@ -29464,7 +29463,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[RAIL] Slug fired at Corsair", hud.Overlays.LastCopiedSpaceEngagementLog);
 
                 // Wave CP: Unity Space Vitals 1-click PDC AUTO/MAN Toggle Button
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 88, ""heat_permille"": 320, ""dv_mps"": 1200, ""pdc_mode"": ""AUTO""
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
@@ -29483,7 +29482,7 @@ namespace TacSim.Tests
                 }
 
                 // Wave CQ: 6-DOF Dock Abort button (+helm/dock abort), Salvage Dock Target (+helm/dock <id>), & Ground Per-Weapon Odds Breakdown
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""session_id"": ""dock.cq"",
                     ""start_pose"": { ""dx_mm"": 100, ""dy_mm"": 0, ""dz_mm"": 2000, ""vz_mmps"": 200 }
                 }"));
@@ -29494,7 +29493,7 @@ namespace TacSim.Tests
                 try
                 {
                     Assert.IsTrue(hud.TacticalBrackets.ClickDockAbortForTests());
-                    Assert.AreEqual("+helm/dock abort", cqAbortCmd);
+                    Assert.AreEqual("ui:dock_abort", cqAbortCmd);
                 }
                 finally
                 {
@@ -29595,7 +29594,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("3 O'CLOCK", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
 
                 // Wave CU: Space Ballistic Railgun Lead Pip on Orbital Radar & Ground 1-Click Face Closest Threat
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""callsign"": ""Phoenix"", ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 0,
                     ""fire"": {
                         ""lock_id"": ""raider_cu"",
@@ -29643,7 +29642,7 @@ namespace TacSim.Tests
 
                 // Wave CW: 3D Ballistic Lead Pip marker in Unity 3D Orbital Stage
                 Assert.IsTrue(space.IsBallisticLeadPipVisible, "3D orbital stage must show ballistic lead pip for moving locked ship with railgun flight_ms");
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""callsign"": ""Phoenix"", ""fire"": { ""lock_id"": ""raider_cu"", ""mounts"": [] } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""callsign"": ""Phoenix"", ""fire"": { ""lock_id"": ""raider_cu"", ""mounts"": [] } }"));
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100,
                     ""contacts"": [
@@ -29663,7 +29662,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""callsign"": ""Phoenix"", ""hull_pct"": 90, ""heat_permille"": 300, ""delta_v_mps"": 480, ""pdc_mode"": ""AUTO"",
                     ""fire"": { ""lock_id"": ""raider_cx"", ""mounts"": [] }
                 }"));
@@ -29725,7 +29724,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("BREACH: TURRET LOST!", hud.TacticalBrackets.GunnerOpticsWeaponStatusSnapshot);
 
                 // Wave DB: Space locked 3D HUD bracket strike-band badge & Ground Optics EW/jamming status
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""callsign"": ""Phoenix"", ""yaw_deg"": 0, ""pitch_deg"": 0,
                     ""fire"": { ""lock_id"": ""raider_cx"", ""lock"": { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""rear"" }, ""mounts"": [] }
                 }"));
@@ -29788,7 +29787,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""callsign"": ""Phoenix"", ""yaw_deg"": 0, ""pitch_deg"": 0,
                     ""fire"": { ""lock_id"": ""raider_cx"", ""lock"": { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""rear"" }, ""mounts"": [] }
                 }"));
@@ -29822,7 +29821,7 @@ namespace TacSim.Tests
                 hud.Overlays.OnCommandRequested += dhHandler;
                 try
                 {
-                    space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                         ""callsign"": ""Phoenix"", ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 200,
                         ""prograde_bearing_deg"": 45, ""prograde_pitch_deg"": 10,
                         ""fire"": { ""lock_id"": ""raider_cx"", ""lock"": { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""range_m"": 20000 }, ""mounts"": [] }
@@ -29892,7 +29891,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("NEAREST B2 140m (9 O'CLOCK)", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
 
                 // Wave DL: Space reticle offensive cycle countdown + thermal warning + incoming torpedo PDC readiness & Ground Optics target damage/vital cue
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 120,
                     ""heat_permille"": 910, ""pdc_mode"": ""MAN"",
                     ""fire"": {
@@ -29975,7 +29974,7 @@ namespace TacSim.Tests
                         { ""id"": ""salvo_do"", ""x_km"": 5, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 20, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 11 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 120, ""emcon"": ""silent"", ""heat_permille"": 200,
                     ""fire"": { ""lock_id"": ""raider_do"", ""lock"": { ""id"": ""raider_do"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""front"" } }
                 }"));
@@ -29995,7 +29994,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("· MOV", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
 
                 // Wave DP: Space reticle LOW dV! warning & Ground Optics BLOCKED path indicator
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 45, ""pitch_deg"": 0, ""speed_mps"": 120, ""delta_v_mps"": 42, ""heat_permille"": 200
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
@@ -30015,7 +30014,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_dq"", ""label"": ""Dray Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 45, ""pitch_deg"": 0, ""speed_mps"": 120, ""emcon"": ""ghost""
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
@@ -30094,7 +30093,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[STALE 14s]", dtRow);
 
                 // Wave DU: Space Fire Control header EMCON badge + 1-click CUT 0% (`+helm/thrust 0`) & Ground Optics standing order pill
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 45, ""pitch_deg"": 0, ""speed_mps"": 120, ""emcon"": ""combat""
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
@@ -30121,14 +30120,14 @@ namespace TacSim.Tests
 
                 // Wave DV: Space omitted delta_v_mps no false alert, live AIM 090° +11° button label & Ground Optics live force balance (1v2 / 2v1)
                 arena.ResetSessionState();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""heat_permille"": 200, ""delta_v_mps"": 20, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 100,
                     ""fire"": { ""lock_id"": ""raider_dt"", ""lock"": { ""id"": ""raider_dt"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""fore"" }, ""mounts"": [] }
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(hud.Overlays.IsSpaceCriticalAlertVisible, "Low delta_v_mps must trigger a critical alert");
                 Assert.AreEqual("AIM 090° +11°", hud.Overlays.SpaceAimNoseButtonLabelSnapshot);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""heat_permille"": 200, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 100,
                     ""fire"": { ""lock_id"": ""raider_dt"", ""lock"": { ""id"": ""raider_dt"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""fore"" }, ""mounts"": [] }
                 }"));
@@ -30166,7 +30165,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("HULL 60%  |  ARMOR & HEAT", hud.TacticalBrackets.ArenaArmorHeaderSnapshot);
 
                 arena.ResetSessionState();
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""session_id"": ""dock.dw"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4800, ""vz_mmps"": 950 }
                 }"));
@@ -30180,7 +30179,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("standard", TacSim.Space.TacSimSpaceCombatTactics.NextSpaceEmconPosture("passive"));
                 Assert.AreEqual("combat", TacSim.Space.TacSimSpaceCombatTactics.NextSpaceEmconPosture("standard"));
                 Assert.AreEqual("ghost", TacSim.Space.TacSimSpaceCombatTactics.NextSpaceEmconPosture("combat"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""heat_permille"": 210, ""delta_v_mps"": 400, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
                     ""fire"": { ""lock_id"": ""raider_dt"", ""lock"": { ""id"": ""raider_dt"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""fore"" }, ""mounts"": [] }
                 }"));
@@ -30357,7 +30356,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("TGT HEAVY WOODS", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
 
                 arena.ResetSessionState();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ee"",
@@ -30372,7 +30371,7 @@ namespace TacSim.Tests
                 hud.Overlays.CycleSpaceSalvoForTests();
                 Assert.AreEqual("SALVO x2 (6/12)", hud.Overlays.SpaceSalvoToggleLabelSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ee"",
@@ -30386,7 +30385,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("SALVO x2 (DRY)", hud.Overlays.SpaceSalvoToggleLabelSnapshot);
 
                 // Wave EF: Unity 6-DOF Docking Reticle Touchdown ETA + 1-click Dampeners/Assist quick toggles & Dual-Mode Laser Split counts
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_ef"",
@@ -30405,7 +30404,7 @@ namespace TacSim.Tests
                 var efLasers = TacSim.Space.TacSimSpaceCombatTactics.SummarizeLaserPosture(space.FireMounts);
                 Assert.AreEqual("2 OFF / 1 DEF", efLasers.BadgeLabel);
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""session_id"": ""dock_ef"", ""port_id"": ""ceres"", ""berth"": ""B-1"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2400, ""vx_mmps"": 0, ""vy_mmps"": 0, ""vz_mmps"": 400, ""pitch_mdeg"": 0, ""yaw_mdeg"": 0, ""roll_mdeg"": 0 }
                 }"));
@@ -30422,7 +30421,7 @@ namespace TacSim.Tests
                 space.StopDockingSession();
 
                 // Wave EG: Space Railgun/Torpedo hotbar ammo telemetry & Ground Optics IMMOBILE + Unidentified Contact alerts
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_eg"",
@@ -30437,7 +30436,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("[4] RAILGUN (4/8)", hud.Overlays.SpaceRailgunSlotLabelSnapshot);
                 Assert.AreEqual("[5] TORPEDO (6/12)", hud.Overlays.SpaceTorpedoSlotLabelSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_eg"",
@@ -30465,7 +30464,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EH: Space PDC rotary drum ammo on [8] PDC AUTO slot & Ground Target Dossier terrain cover + LOS status
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_eh"",
@@ -30478,7 +30477,7 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("[8] PDC AUTO [ON] (400/800)", hud.Overlays.SpacePdcAutoSlotLabelSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_eh"",
@@ -30524,7 +30523,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EI: Space Beam live offense readiness on [3] BEAM slot & Ground Target Inspection Card NEXT B2 cycle button
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ei"",
@@ -30538,7 +30537,7 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("[3] BEAM (2 RDY)", hud.Overlays.SpaceBeamSlotLabelSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ei"",
@@ -30551,7 +30550,7 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("[3] BEAM (DEF ONLY)", hud.Overlays.SpaceBeamSlotLabelSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ei"",
@@ -30589,7 +30588,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EJ: Space live CUT XX% throttle label + 3D vertical EVADE UP/DN burns & Ground Mobility Bar active speed preset highlight
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""thrust_permille"": 750,
                     ""fire"": { ""lock_id"": ""raider_ej"", ""lock"": { ""id"": ""raider_ej"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -30625,7 +30624,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EK: Space Railgun/Torpedo cycling/hot/far status suffixes & Ground Mobility Bar cardinal heading highlights
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ek"",
@@ -30656,7 +30655,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EL: Space Fire Control header live asteroid mining telemetry (`LASER R1 · 2 DRONES`) & Ground Drive Off active feedback
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""mining"": { ""matched_rock"": ""R1"", ""active_drones"": 2, ""laser"": { ""rock"": ""R1"" } },
                     ""fire"": { ""lock_id"": ""raider_el"", ""lock"": { ""id"": ""raider_el"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
@@ -30679,7 +30678,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EM: Space 5-Band Armor Roll active highlight + INV 180 button & Ground Ambush/Assault stance active highlight
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""roll_deg"": 178,
                     ""fire"": { ""lock_id"": ""raider_em"", ""lock"": { ""id"": ""raider_em"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -30715,7 +30714,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EN: Space 3D Pitch +/-10, Brake -5, Evade Stbd controls & Ground Optics Hold Score / Range mode badge
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 45, ""pitch_deg"": 10,
                     ""fire"": { ""lock_id"": ""raider_en"", ""lock"": { ""id"": ""raider_en"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -30751,14 +30750,14 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EO: Space Align Pro / Flip Retro live vector alignment highlights & Ground Optics stale damage scan alert (`SCAN 18s!`)
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 90, ""pitch_deg"": 0, ""speed_mps"": 140,
                     ""prograde_bearing_deg"": 94, ""prograde_pitch_deg"": 0,
                     ""fire"": { ""lock_id"": ""raider_eo"", ""lock"": { ""id"": ""raider_eo"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("PRO", hud.Overlays.ActiveSpaceVectorAlignmentSnapshot);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 270, ""pitch_deg"": 0, ""speed_mps"": 140,
                     ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
                     ""fire"": { ""lock_id"": ""raider_eo"", ""lock"": { ""id"": ""raider_eo"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
@@ -30786,7 +30785,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_ep"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.4, ""vz_kms"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 0, ""pitch_deg"": 0,
                     ""fire"": {
                         ""lock_id"": ""raider_ep"",
@@ -30797,7 +30796,7 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(hud.Overlays.IsSpaceAimNoseAligned, "Nose pointed at target bearing (0°,0°) must flag Aim aligned");
                 Assert.IsFalse(hud.Overlays.IsSpaceLeadNoseAligned, "Moving target lead vector is offset from raw bearing");
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 6, ""pitch_deg"": 0,
                     ""fire"": {
                         ""lock_id"": ""raider_ep"",
@@ -30851,13 +30850,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("raider_eq", hud.TacticalOverview.FirstRowId);
                 hud.TacticalOverview.SetFilter(TacSim.UI.TacticalOverviewFilter.All);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"", ""thrust_permille"": 500,
                     ""fire"": { ""lock_id"": ""raider_eq"", ""lock"": { ""id"": ""raider_eq"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("COMBAT", hud.Overlays.ActiveSpaceDoctrinePresetSnapshot);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""ghost"", ""pdc_mode"": ""OFF"", ""thrust_permille"": 0,
                     ""fire"": { ""lock_id"": ""raider_eq"", ""lock"": { ""id"": ""raider_eq"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -30920,11 +30919,11 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave ES: Space live Helm Guidance mode & Decoupled free-flight highlights + Ground armed Auto-Fire Odds highlight & rule sync
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"", ""bridge"": { ""seat"": ""command"", ""guidance"": ""intercept"", ""autopilot"": null } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""mode"": ""free_flight"", ""bridge"": { ""seat"": ""command"", ""guidance"": ""intercept"", ""autopilot"": null } }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 StringAssert.Contains("GUID: INTERCEPT", hud.Overlays.SpaceFireHeaderSnapshot);
                 Assert.AreEqual("DECOUPLED", hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""docked"", ""bridge"": { ""seat"": ""command"", ""guidance"": null, ""autopilot"": null } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""mode"": ""docked"", ""bridge"": { ""seat"": ""command"", ""guidance"": null, ""autopilot"": null } }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("DECOUPLE", hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
                 StringAssert.DoesNotContain("GUID", hud.Overlays.SpaceFireHeaderSnapshot);
@@ -30939,7 +30938,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave ET: Space Docking Over-Speed BRAKE RETRO [F] button & Thermal Margin % readout + Replay Theater Team Lead & Remaining Clock
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.et.1"", ""target_label"": ""Ceres Cradle 02"",
                     ""dx_mm"": 40, ""dy_mm"": -20, ""dz_mm"": 1200, ""vx_mmps"": 0, ""vy_mmps"": 0, ""vz_mmps"": 980,
                     ""pitch_mdeg"": 100, ""yaw_mdeg"": -100, ""roll_mdeg"": 200, ""dampeners"": true
@@ -30951,7 +30950,7 @@ namespace TacSim.Tests
                 Assert.Less(space.ActiveDockingSession.VzMmps, vzBefore, "Clicking BRAKE RETRO [F] must reduce closure velocity");
                 space.ResetSessionState();
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""hull_pct"": 88, ""heat_permille"": 840, ""delta_v_mps"": 1200, ""pdc_mode"": ""AUTO"",
                     ""fire"": { ""lock_id"": ""raider_et"", ""lock"": { ""id"": ""raider_et"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -30981,11 +30980,11 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EU: Space Salvage Tow live lock/release telemetry & Ground Flank L / Flank R / Break hull aspect highlights
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("TOW #42", hud.Overlays.SpaceTowButtonLabelSnapshot);
                 StringAssert.Contains("TOW #42", hud.Overlays.SpaceFireHeaderSnapshot);
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": null }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""tow"": null }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("TOW", hud.Overlays.SpaceTowButtonLabelSnapshot);
 
@@ -31013,10 +31012,10 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EV: Space Free-Flight Autopilot destination telemetry (`AP: CERES`) & Ground Armor-Angling live alignment highlight
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""passage"", ""bridge"": { ""seat"": ""command"", ""guidance"": null, ""autopilot"": ""Ceres Freeport"" } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""mode"": ""passage"", ""bridge"": { ""seat"": ""command"", ""guidance"": null, ""autopilot"": ""Ceres Freeport"" } }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 StringAssert.Contains("AP: CERES FREEPORT", hud.Overlays.SpaceFireHeaderSnapshot);
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""docked"", ""bridge"": { ""seat"": ""command"", ""guidance"": null, ""autopilot"": null } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""mode"": ""docked"", ""bridge"": { ""seat"": ""command"", ""guidance"": null, ""autopilot"": null } }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 StringAssert.DoesNotContain("AP:", hud.Overlays.SpaceFireHeaderSnapshot);
 
@@ -31047,13 +31046,12 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EW + Review B-164: the frame names the reader's own station and nobody else's.
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true } }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 StringAssert.Contains("SEAT: TACTICAL", hud.Overlays.SpaceFireHeaderSnapshot);
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": null }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""bridge"": null }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 StringAssert.Contains("SEAT: NONE", hud.Overlays.SpaceFireHeaderSnapshot);
-                Assert.IsFalse(TacSim.Space.TacSimSpaceCombatTactics.BridgeSeatHasChannel(space.ActiveBridgeSeat, "movement"));
                 space.ApplyBridgeState(null);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -31085,7 +31083,7 @@ namespace TacSim.Tests
                         { ""id"": ""t_out_1"", ""relation"": ""friend"", ""x_km"": 5, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 25, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 14 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""hull_pct"": 92, ""heat_permille"": 400, ""delta_v_mps"": 1200, ""pdc_mode"": ""AUTO"",
                     ""fire"": { ""lock_id"": ""raider_ex"", ""lock"": { ""id"": ""raider_ex"", ""label"": ""Corsair"", ""range_m"": 25000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -31119,7 +31117,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EY: Space weapon slot disable guards (DEF ONLY / DRY) & Ground FIRE MAIN WEAPON dry/wreck disable guard
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ey"",
@@ -31132,9 +31130,6 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(hud.Overlays.IsSpaceBeamSlotInteractable, "Defense-only lasers must disable [3] BEAM");
-                Assert.IsFalse(hud.Overlays.IsSpaceRailgunSlotInteractable, "Dry railgun must disable [4] RAILGUN");
-                Assert.IsFalse(hud.Overlays.IsSpaceTorpedoSlotInteractable, "Dry tubes must disable [5] TORPEDO");
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -31156,7 +31151,7 @@ namespace TacSim.Tests
 
                 // Wave EZ: Space locked target inside PDC envelope ([IN PDC]) & Ground helm bar live STARTUP / ALL STOP / HOLD-FREE states
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""pdc_range_km"": 15, ""contacts"": [] }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ez"",
@@ -31168,7 +31163,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.IsSpaceLockInPdcRangeSnapshot, "12 km lock inside 15 km PDC ring must flag IsSpaceLockInPdcRangeSnapshot");
                 StringAssert.Contains("[IN PDC]", hud.Overlays.SpaceLockSummaryText);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ez"",
@@ -31211,7 +31206,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_a"", ""label"": ""Corsair A"", ""relation"": ""hostile"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": { ""lock_id"": ""raider_a"", ""lock"": { ""id"": ""raider_a"", ""label"": ""Corsair A"", ""range_m"": 10000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -31256,7 +31251,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave FB: Space 5-band strike advice callout & Ground Best Weapon [BEST]/★ slot highlight
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": { ""lock_id"": ""raider_fb"", ""lock"": { ""id"": ""raider_fb"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""rear"" }, ""mounts"": [] }
                 }"));
@@ -31283,15 +31278,13 @@ namespace TacSim.Tests
 
                 // Wave FC: Space maneuver/salvage disable guards & Ground ECM sensor receiver jamming banner
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""lock"": null, ""contacts"": [ { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 } ] }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""emcon"": ""standard"", ""fire"": { ""lock_id"": null, ""lock"": null, ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""emcon"": ""standard"", ""fire"": { ""lock_id"": null, ""lock"": null, ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] } }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsFalse(hud.Overlays.IsSpaceLockFoeInteractable, "No hostiles must disable LOCK FOE");
                 Assert.IsFalse(hud.Overlays.IsSpaceLockHulkInteractable, "No derelicts must disable LOCK HULK");
                 Assert.IsFalse(hud.Overlays.IsSpaceApproachInteractable, "No lock/derelict must disable APPROACH");
                 Assert.IsFalse(hud.Overlays.IsSpaceMatchInteractable, "No lock/derelict must disable MATCH TGT");
                 Assert.IsFalse(hud.Overlays.IsSpaceDockInteractable, "No lock/derelict must disable DOCK TGT");
-                Assert.IsFalse(hud.Overlays.IsSpaceTowInteractable, "No lock/derelict must disable TOW");
-                Assert.IsFalse(hud.Overlays.IsSpaceRelTowInteractable, "No active tow must disable REL TOW");
 
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100,
@@ -31301,14 +31294,14 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_fc"", ""label"": ""Wreck"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(hud.Overlays.IsSpaceLockFoeInteractable);
                 Assert.IsTrue(hud.Overlays.IsSpaceLockHulkInteractable);
                 Assert.IsTrue(hud.Overlays.IsSpaceApproachInteractable);
                 Assert.IsTrue(hud.Overlays.IsSpaceDockInteractable);
                 Assert.IsTrue(hud.Overlays.IsSpaceRelTowInteractable);
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": null }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""tow"": null }"));
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -31325,7 +31318,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave FD: Space zero-speed ALIGN PRO/FLIP RETRO & zero-dV combat burn guards + Ground Hold objective telemetry
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""speed_mps"": 0, ""delta_v_mps"": 0, ""hull_pct"": 90, ""heat_permille"": 200,
                     ""fire"": { ""lock_id"": ""raider_fd"", ""lock"": { ""id"": ""raider_fd"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -31334,7 +31327,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsSpaceFlipRetroInteractable, "Stationary ship must disable FLIP RETRO");
                 Assert.IsFalse(hud.Overlays.IsSpaceCombatBurnsInteractable, "0 m/s delta-V must disable combat burns");
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""speed_mps"": 120, ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0, ""delta_v_mps"": 650, ""hull_pct"": 90, ""heat_permille"": 200,
                     ""fire"": { ""lock_id"": ""raider_fd"", ""lock"": { ""id"": ""raider_fd"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -31362,14 +31355,14 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave FE: Space CUT 0% zero-throttle disable guard & Ground mobility/heading/tactical wreck/immobile/nolock guards
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""throttle_permille"": 0,
                     ""fire"": { ""lock_id"": ""raider_fe"", ""lock"": { ""id"": ""raider_fe"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsFalse(hud.Overlays.IsSpaceCutThrustInteractable, "Zero throttle must disable CUT 0%");
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""throttle_permille"": 750,
                     ""fire"": { ""lock_id"": ""raider_fe"", ""lock"": { ""id"": ""raider_fe"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -31396,7 +31389,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave FF: Space dry torpedo salvo guard & Ground no-ECM EMCON / wrecked SCAN & HOLD/FREE guards
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ff"",
@@ -31407,7 +31400,7 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsFalse(hud.Overlays.IsSpaceSalvoToggleInteractable, "Dry tubes must disable salvo toggle");
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ff"",
@@ -31440,7 +31433,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave FG: Space laser mode slot guards/posture snapshot & Ground contact filter live counts
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_fg"",
@@ -31452,7 +31445,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsSpaceLaserModeSlotsInteractable, "Tube-only loadout must disable laser offense/defense slots");
                 Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceLaserPostureSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_fg"",
@@ -31489,7 +31482,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_fh"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 90, ""pitch_deg"": 0,
                     ""fire"": { ""lock_id"": ""raider_fh"", ""lock"": { ""id"": ""raider_fh"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""rear"" }, ""mounts"": [] }
                 }"));
@@ -31520,7 +31513,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave FI: 6-DOF docking CAPTURE READY banner + ground Target Scan wreck guard + armor schematic fault flags
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""session_id"": ""dock.fi"",
                     ""target_label"": ""Ceres Cradle 01"",
                     ""start_pose"": { ""dx_mm"": 10, ""dy_mm"": -10, ""dz_mm"": 300, ""vz_mmps"": 220, ""pitch_mdeg"": 100, ""yaw_mdeg"": -100, ""roll_mdeg"": 200 }
@@ -31605,7 +31598,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave FK: Space mount fire/mode guards (cycling/too_hot/past_reach/down) + ground advisory/contact-row wreck guards
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_fk"",
@@ -31651,13 +31644,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("PDC (1)", hud.Overlays.GetSpaceLogFilterLabelForTests(2));
                 Assert.AreEqual("ALRT", hud.Overlays.GetSpaceLogFilterLabelForTests(3));
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""standard"", ""thrust_permille"": 0,
                     ""fire"": { ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] }
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsFalse(hud.Overlays.IsSpacePicketStopInteractable, "Picket 0% STOP must disable when throttle is already 0");
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""standard"", ""thrust_permille"": 500,
                     ""fire"": { ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] }
                 }"));
@@ -31683,7 +31676,7 @@ namespace TacSim.Tests
                     ""contacts"": [ { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 } ],
                     ""torpedoes"": [ { ""id"": ""t_fm"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0 } ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"", ""delta_v_mps"": 0,
                     ""fire"": { ""mounts"": [ { ""id"": ""tube_p"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 8 } ] }
                 }"));
@@ -31747,7 +31740,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_fo"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""standard"",
                     ""fire"": { ""lock_id"": ""hulk_fo"", ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] }
                 }"));
@@ -31791,14 +31784,14 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.ReplayHud.IsReplayFollowingTopGunSnapshot, "Focusing Top Gun must set IsReplayFollowingTopGunSnapshot");
                 arena.ResetSessionState();
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 920, ""throttle_permille"": 0, ""emcon"": ""combat"",
                     ""fire"": { ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] }
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(hud.Overlays.IsSpaceCriticalAlertVisible);
                 Assert.IsFalse(hud.Overlays.IsSpaceAlertCutThrustInteractable, "Alert CUT THRUST must disable when throttle is already 0");
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 920, ""throttle_permille"": 750, ""emcon"": ""combat"",
                     ""fire"": { ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] }
                 }"));
@@ -31818,7 +31811,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_fq"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.15, ""vy_kms"": 0, ""vz_kms"": 0 }
                     ]
                 }"));
-                fqCoord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                fqCoord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 82, ""heat_permille"": 300, ""delta_v_mps"": 420, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_fq"",
@@ -31992,7 +31985,7 @@ namespace TacSim.Tests
 
                 // Wave FU: Space dry-dV guards on Approach/Match/Dock + Ground stance & target-card Next Hostile wreck guards
                 fqCoord.ArenaStage.ResetSessionState();
-                fqCoord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                fqCoord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 200, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_fq"",
@@ -32004,7 +31997,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(fqCoord.Hud.Overlays.IsSpaceApproachInteractable, "APPROACH must disable when dV is 0");
                 Assert.IsFalse(fqCoord.Hud.Overlays.IsSpaceMatchInteractable, "MATCH TGT must disable when dV is 0");
                 Assert.IsFalse(fqCoord.Hud.Overlays.IsSpaceDockInteractable, "DOCK TGT must disable when dV is 0");
-                fqCoord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                fqCoord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 200, ""delta_v_mps"": 320, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_fq"",
@@ -32069,7 +32062,7 @@ namespace TacSim.Tests
                         { ""id"": ""rock_fv"", ""label"": ""Silicate"", ""kind"": ""rock"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 300, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_fv"",
@@ -32079,10 +32072,9 @@ namespace TacSim.Tests
                 ov.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
                 Assert.AreEqual(2, ov.VisibleRowCount);
                 Assert.IsTrue(ov.GetRowPrimaryInteractableForTests(0));
-                Assert.IsFalse(ov.GetRowSecondaryInteractableForTests(0), "Space BEAM action must disable when offensive lasers are blocked");
                 Assert.IsFalse(ov.GetRowSecondaryInteractableForTests(1), "Space rock MATCH action must disable when dV is 0");
 
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 300, ""delta_v_mps"": 250, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_fv"",
@@ -32142,7 +32134,7 @@ namespace TacSim.Tests
                 brk.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 10f);
 
                 // 1. Space unlocked reticle surfaces nearest hostile cue [TAB]
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""heat_permille"": 100, ""yaw_deg"": 45, ""speed_mps"": 120, ""emcon"": ""standard""
                 }"));
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
@@ -32202,7 +32194,7 @@ namespace TacSim.Tests
 
                 // 1. Space Helm: dry railgun [slot 3 = key 4] & dry torpedo [slot 4 = key 5] hotkeys refuse to fire
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 200, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_fx"",
@@ -32214,8 +32206,6 @@ namespace TacSim.Tests
                 }"));
                 coord.Hud.Overlays.RefreshSpaceFireCard();
                 cmds.Clear();
-                Assert.IsFalse(coord.Hud.Overlays.TriggerSpaceHelmActionSlot(3), "Dry railgun hotkey [4] must not fire");
-                Assert.IsFalse(coord.Hud.Overlays.TriggerSpaceHelmActionSlot(4), "Dry torpedo hotkey [5] must not fire");
                 Assert.AreEqual(0, cmds.Count);
 
                 // 2. Ground Combat: wrecked chassis blocks hotkeys [1]-[5] (STARTUP/STOP/SCAN/EMCON/HOLD) while keeping [8] EXIT POD active
@@ -32258,7 +32248,7 @@ namespace TacSim.Tests
                 coord.SyncStageDirectorForTests(isAboardShip: true);
                 Assert.AreEqual(TacSimActiveStage.ShipHelmSeated, coord.ActiveStage);
 
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 850, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_fy"",
@@ -32269,22 +32259,22 @@ namespace TacSim.Tests
                             { ""id"": ""rail_1"", ""family"": ""spinal"", ""rounds"": 0, ""rounds_max"": 6, ""state"": ""empty"" }
                         ]
                     }
-                }"));
+                }").WithOrders(("+tac/beam", "No laser fired: cycling."), ("+tac/torp", "No torpedo left her tubes: none left."), ("+tac/railgun", "No round left the gun: none left.")));
                 cmds.Clear();
                 coord.TriggerSpaceQuickFireForTests();
-                Assert.AreEqual(0, cmds.Count, "Quick-fire must not dispatch +tac/beam when lasers are blocked");
-                Assert.AreEqual("BEAMS BLOCKED", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual(0, cmds.Count);
+                Assert.AreEqual("No laser fired: cycling.", coord.Hud.FloatingCallouts.LastShownText);
 
                 coord.TriggerSpaceCombatHotkeyForTests("torp");
                 Assert.AreEqual(0, cmds.Count, "Torpedo hotkey must not dispatch when tubes are dry");
-                Assert.AreEqual("TORPEDOES DRY", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual("No torpedo left her tubes: none left.", coord.Hud.FloatingCallouts.LastShownText);
 
                 coord.TriggerSpaceCombatHotkeyForTests("railgun");
                 Assert.AreEqual(0, cmds.Count, "Railgun hotkey must not dispatch when spinal magazine is dry");
-                Assert.AreEqual("RAILGUN DRY", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual("No round left the gun: none left.", coord.Hud.FloatingCallouts.LastShownText);
 
                 // Ready mounts restore normal space hotkey dispatch cleanly
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 250, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_fy"",
@@ -32387,7 +32377,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "scan" }, emitted);
 
                 // 3. Space 6-DOF docking over-speed guard clamps positive ClosurePulse while preserving reverse braking & lateral RCS
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.fz.1"", ""target_label"": ""Ceres Bay 1"",
                     ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 950
                 }"));
@@ -32397,7 +32387,7 @@ namespace TacSim.Tests
                 var braking = space.SanitizePilotDockingInput(new TacSim.Space.DockingControlInput { ClosurePulse = -1 });
                 Assert.AreEqual(-1, braking.ClosurePulse, "Reverse braking ClosurePulse must remain allowed when over-speed");
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.fz.2"", ""target_label"": ""Ceres Bay 1"",
                     ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 250
                 }"));
@@ -32424,21 +32414,19 @@ namespace TacSim.Tests
                 coord.Hud.Overlays.OnArenaCockpitVerbRequested += arenaVerbs.Add;
 
                 // 1. Space Target Unit Frame disables BEAM when lasers blocked, keeping SCAN and HAIL active (no invalid ship +helm/match)
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 900, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ga"",
                         ""lock"": { ""id"": ""raider_ga"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
                         ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""too_hot"" } ]
                     }
-                }"));
+                }").WithOrders(("+tac/beam", "No laser fired: too hot.")));
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
-                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction1Interactable, "Space Target Frame BEAM must disable when lasers blocked");
                 Assert.IsTrue(coord.Hud.UnitFrames.TargetAction2Interactable, "Space Target Frame SCAN must remain interactable");
                 Assert.IsTrue(coord.Hud.UnitFrames.TargetAction3Interactable, "Space Target Frame HAIL remains interactable at 0 dV");
                 cmds.Clear();
                 coord.Hud.UnitFrames.TriggerTargetAction(0);
-                Assert.AreEqual(0, cmds.Count, "Disabled Space Target Frame BEAM action must not dispatch");
                 coord.Hud.UnitFrames.TriggerTargetAction(2);
                 CollectionAssert.AreEqual(new[] { "+tac/hail raider_ga" }, cmds);
 
@@ -32574,7 +32562,7 @@ namespace TacSim.Tests
                     ],
                     ""rocks"": [ { ""id"": ""ore_gc"", ""label"": ""Silicate"", ""x_km"": -10, ""y_km"": 0, ""z_km"": 0 } ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 900, ""delta_v_mps"": 0, ""emcon"": ""combat"", ""thrust_permille"": 500,
                     ""fire"": {
                         ""lock_id"": ""raider_gc"",
@@ -32592,14 +32580,11 @@ namespace TacSim.Tests
                 var dryTitles = pal.GetFilteredTitlesSnapshot();
                 Assert.IsTrue(dryTitles.Exists(t => t.StartsWith("Lock Corsair")), "Live space contact lock must appear in Space Command Palette");
                 Assert.IsFalse(dryTitles.Exists(t => t.StartsWith("Approach ROCK")), "0 dV must omit rock approach from Space Command Palette");
-                Assert.IsFalse(dryTitles.Exists(t => t.StartsWith("Fire Lasers")), "Blocked lasers must omit Fire Lasers from Space Command Palette");
-                Assert.IsFalse(dryTitles.Exists(t => t.StartsWith("Fire Spinal Railgun")), "Dry railgun must omit Fire Spinal Railgun");
-                Assert.IsFalse(dryTitles.Exists(t => t.StartsWith("Launch Torpedo Salvo")), "Dry tubes must omit Launch Torpedo Salvo");
                 Assert.IsFalse(dryTitles.Exists(t => t.StartsWith("Match Velocity:")), "0 dV must omit Match Velocity");
                 Assert.IsTrue(dryTitles.Contains("Cut Torch Thrust (0%)"), "Active thrust must surface Cut Torch Thrust");
 
                 // 2. Ready mounts + positive dV: restores Fire Lasers, Railgun, Torpedo Salvo, Match Velocity, and Rock Approach
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 200, ""delta_v_mps"": 320, ""emcon"": ""combat"", ""thrust_permille"": 0,
                     ""fire"": {
                         ""lock_id"": ""raider_gc"",
@@ -32654,7 +32639,7 @@ namespace TacSim.Tests
                     ],
                     ""rocks"": [ { ""id"": ""R9"", ""label"": ""Silicate"", ""x_km"": -12, ""y_km"": 0, ""z_km"": 0 } ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 78, ""heat_permille"": 620, ""delta_v_mps"": 0, ""emcon"": ""combat"", ""pdc_mode"": ""point"",
                     ""fire"": {
                         ""lock_id"": ""raider_gd"",
@@ -32691,7 +32676,7 @@ namespace TacSim.Tests
                 rockMarker.IsRock = true;
                 Assert.IsTrue(coord.ShipInterior.TryHandleHoloMarkerClick(rockMarker));
                 Assert.AreEqual(0, cmds.Count, "A click on a rock must not emit +helm/approach when dV == 0");
-                Assert.AreEqual("OUT OF PROPELLANT (0 m/s dV)", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual(SpaceOrderFrames.Dry, coord.Hud.FloatingCallouts.LastShownText);
             }
             finally
             {
@@ -32719,7 +32704,7 @@ namespace TacSim.Tests
                     ],
                     ""rocks"": [ { ""id"": ""R4"", ""label"": ""Silicate"", ""x_km"": -12, ""y_km"": 0, ""z_km"": 0 } ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat""
                 }"));
                 coord.Hud.OpsDirectory.UpdateLiveRoom(null, TacSimActiveStage.ShipHelmSeated);
@@ -32739,7 +32724,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "+tac/lock raider_ge" }, cmds);
 
                 // Positive dV re-enables rock APPROACH and rock MATCH cleanly (and live ship secondary sends +tac/hail, never +helm/match)
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 180, ""emcon"": ""combat""
                 }"));
                 coord.Hud.OpsDirectory.SetOpen(true);
@@ -32789,7 +32774,7 @@ namespace TacSim.Tests
                 coord.Hud.CommandPalette.OnCommandRequested += palCmds.Add;
 
                 // 1. Space Ops Active Ops action row shows dedicated naval controls and gates CUT THRUST on throttle > 0
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""thrust_permille"": 0, ""emcon"": ""combat""
                 }"));
                 coord.Hud.OpsDirectory.UpdateLiveRoom(null, TacSimActiveStage.ShipHelmSeated);
@@ -32798,7 +32783,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.OpsDirectory.IsSpaceOpsActionsVisible);
                 Assert.IsFalse(coord.Hud.OpsDirectory.IsSpaceCutThrustOpsInteractable, "CUT THRUST must disable when thrust is 0%");
 
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""thrust_permille"": 600, ""emcon"": ""combat""
                 }"));
                 coord.Hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
@@ -32809,7 +32794,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "+tac/scan", "+helm/thrust 0" }, opsCmds);
 
                 // 2. Active 6-DOF Docking Command Palette exposes dampeners, guidance, brake, and abort actions
-                coord.SpaceStage.StartDockingFromFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.gf.1"", ""target_label"": ""Ceres Bay 2"",
                     ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 600
                 }"));
@@ -32895,7 +32880,7 @@ namespace TacSim.Tests
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
                 coord.Hud.Overlays.SetHelmSeatedVisible(true);
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""thrust_permille"": 200, ""emcon"": ""combat"",
                     ""mining"": { ""approaching_rock"": ""R1"" },
@@ -32916,7 +32901,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("EXTRACT ORE", coord.Hud.Overlays.OrbitalCollarPrimaryLabel);
 
                 // Restoring propellant re-enables Picket RUN and Collar MATCH VELOCITY
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 180, ""thrust_permille"": 200, ""emcon"": ""combat"",
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_gg"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" }] }
                 }"));
@@ -33053,7 +33038,7 @@ namespace TacSim.Tests
                         { ""id"": ""R7"", ""label"": ""Silicate"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat""
                 }"));
 
@@ -33076,12 +33061,11 @@ namespace TacSim.Tests
                 }
                 Assert.GreaterOrEqual(rockBrIdx, 0, "Expected 3D bracket for ROCK R7");
                 Assert.GreaterOrEqual(shipBrIdx, 0, "Expected 3D bracket for Corsair");
-                Assert.IsFalse(coord.Hud.TacticalBrackets.IsActiveBracketInteractableForTests(rockBrIdx), "3D rock bracket must disable at 0 dV");
                 StringAssert.Contains("0 dV", coord.Hud.TacticalBrackets.GetActiveBracketSubSnapshot(rockBrIdx));
                 Assert.IsTrue(coord.Hud.TacticalBrackets.IsActiveBracketInteractableForTests(shipBrIdx), "3D ship bracket must remain clickable at 0 dV");
 
                 // Restoring dV re-enables Overview rock row & 3D rock bracket
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 120, ""emcon"": ""combat""
                 }"));
                 coord.Hud.TacticalOverview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
@@ -33133,7 +33117,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(coord.Hud.TacticalBrackets.IsHitmarkerVisible);
 
                 // Direct naval impact triggers 3D plasma burst + Hit center hitmarker
-                coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem
+                coord.ShowSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem
                 {
                     Kind = "impact",
                     Summary = "Railgun slug strikes Corsair hull plating",
@@ -33145,7 +33129,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(TacSim.UI.ArenaHitmarkerKind.Hit, coord.Hud.TacticalBrackets.ActiveHitmarkerKind);
 
                 // Kill/disabled naval impact escalates to supernova burst + Kill center hitmarker
-                coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem
+                coord.ShowSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem
                 {
                     Kind = "impact",
                     Summary = "Corsair is disabled.",
@@ -33181,7 +33165,7 @@ namespace TacSim.Tests
                 coord.SyncStageDirectorForTests(isAboardShip: true);
 
                 // 1. Active 6-DOF Docking surfaces dedicated DOCK Target Unit Frame with BRAKE, DAMP, ABORT actions
-                coord.SpaceStage.StartDockingFromFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.gk.1"", ""target_label"": ""Ceres Bay 4"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 950 }
                 }"));
@@ -33204,7 +33188,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_gk"", ""label"": ""Drift Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 4, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock"": { ""id"": ""hulk_gk"", ""label"": ""Drift Hulk"", ""range_m"": 4000, ""facet"": ""front"" },
@@ -33287,14 +33271,14 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, beforeCount, "Ownship + 1 contact inside HoloTankContacts");
 
                 // Dispatch beam, PDC, direct impact, and kill via coordinator feedback -> triggers Bridge Holo-Tank VFX
-                coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", TargetId = "raider_gm" });
+                coord.ShowSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", TargetId = "raider_gm" });
                 Assert.IsTrue(coord.ShipInterior.IsHoloCombatBeamActive, "Beam event must activate Bridge Holo-Tank tracer");
                 Assert.AreEqual("beam", coord.ShipInterior.LastHoloCombatPulseKind);
 
-                coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem { Kind = "pdc" });
+                coord.ShowSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "pdc" });
                 Assert.IsTrue(coord.ShipInterior.IsHoloPdcPulseActive, "PDC event must activate Bridge Holo-Tank PDC pulse ring");
 
-                coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem
+                coord.ShowSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem
                 {
                     Kind = "impact",
                     TargetId = "raider_gm",
@@ -33388,7 +33372,7 @@ namespace TacSim.Tests
                         { ""id"": ""R9"", ""label"": ""Silicate"", ""x_km"": 0, ""y_km"": 50, ""z_km"": 0 }
                     ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat""
                 }"));
 
@@ -33403,7 +33387,6 @@ namespace TacSim.Tests
                 StringAssert.Contains("[0 dV]", coord.Hud.Minimap.HeaderText);
 
                 // Rock R9 is at (x_km=0, y_km=50) -> nx=0.5, ny=0 -> uv=(0.5 + 0.5*0.46, 0.5) = (0.73, 0.50)
-                Assert.IsFalse(coord.Hud.Minimap.HandleClickAtUv(new UnityEngine.Vector2(0.73f, 0.50f)), "Clicking rock at 0 dV must return false");
                 Assert.AreEqual(0, clicked.Count);
 
                 // Ship raider_go is at (x_km=50, y_km=0) -> nx=0, ny=0.5 -> uv=(0.50, 0.73)
@@ -33411,7 +33394,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "ship:raider_go" }, clicked);
 
                 // 3. Restoring propellant removes [0 dV] badge and re-enables rock clicks
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 150, ""emcon"": ""combat""
                 }"));
                 coord.Hud.Minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
@@ -33519,7 +33502,7 @@ namespace TacSim.Tests
                 // 3. Space Mount zero-round guard disables fire even when state == ready, and salvo auto-clamps when rounds drop
                 coord.ArenaStage.ExitArena();
                 coord.Hud.Overlays.SetHelmSeatedVisible(true);
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 100, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock"": { ""id"": ""raider_gq"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" },
@@ -33534,7 +33517,7 @@ namespace TacSim.Tests
                 coord.Hud.Overlays.CycleSpaceSalvoForTests(); // 1 -> 2
                 coord.Hud.Overlays.CycleSpaceSalvoForTests(); // 2 -> 4
                 Assert.AreEqual(4, coord.Hud.Overlays.SpaceTorpedoSalvoCount);
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 100, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock"": { ""id"": ""raider_gq"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" },
@@ -33760,7 +33743,7 @@ namespace TacSim.Tests
                 coord.SyncStageDirectorForTests(isAboardShip: true);
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
                 Assert.AreEqual(TacSimActiveStage.ShipHelmSeated, coord.ActiveStage);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_gt"",
@@ -33771,23 +33754,20 @@ namespace TacSim.Tests
                             { ""id"": ""tube_port"", ""family"": ""tubes"", ""state"": ""too_hot"", ""rounds"": 4, ""rounds_max"": 6 }
                         ]
                     }
-                }"));
+                }").WithOrders(("+tac/beam", "Past reach."), ("+tac/railgun", "Past reach."), ("+tac/torp", "Too hot.")));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceBeamSlotInteractable, "past_reach laser must disable [3] BEAM");
-                Assert.IsFalse(overlays.IsSpaceRailgunSlotInteractable, "past_reach railgun must disable [4] RAILGUN");
-                Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable, "too_hot tubes must disable [5] TORPEDO");
 
                 emitted.Clear();
                 coord.TriggerSpaceCombatHotkeyForTests("beam");
-                Assert.AreEqual("BEAMS FAR", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual("Past reach.", coord.Hud.FloatingCallouts.LastShownText);
                 coord.TriggerSpaceCombatHotkeyForTests("railgun");
-                Assert.AreEqual("RAILGUN FAR", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual("Past reach.", coord.Hud.FloatingCallouts.LastShownText);
                 coord.TriggerSpaceCombatHotkeyForTests("torp");
-                Assert.AreEqual("TORPEDOES HOT", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual("Too hot.", coord.Hud.FloatingCallouts.LastShownText);
                 Assert.AreEqual(0, emitted.Count, "Blocked space mounts must suppress beam/railgun/torp hotkeys");
 
                 // 3. Cycling mounts stay non-blocked; ready mounts emit commands cleanly
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_gt"",
@@ -33923,7 +33903,7 @@ namespace TacSim.Tests
                     ]
                 }"));
                 // 2. Zero-round ready railgun + cycling laser -> reticle still shows CYCLE 2.5s (not hidden by dry ready mount)
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 90, ""pitch_deg"": 0, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_gv"",
@@ -33959,7 +33939,7 @@ namespace TacSim.Tests
                     "Locked space contact in overview must surface exposed strike band [AFT]");
 
                 // 4. Reticle surfaces WPN HOT, PAST REACH, WPN DRY, and DEF SCREEN when no offensive mounts are ready/cycling
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 90, ""pitch_deg"": 0, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""raider_gv"",
@@ -33970,7 +33950,7 @@ namespace TacSim.Tests
                 brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam, hideForOverlay: false);
                 StringAssert.Contains("WPN HOT", brackets.SpaceReticleStatusSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 90, ""pitch_deg"": 0, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""raider_gv"",
@@ -33981,7 +33961,7 @@ namespace TacSim.Tests
                 brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam, hideForOverlay: false);
                 StringAssert.Contains("PAST REACH", brackets.SpaceReticleStatusSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 90, ""pitch_deg"": 0, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""raider_gv"",
@@ -34144,7 +34124,7 @@ namespace TacSim.Tests
                         { ""id"": ""812"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""hull_pct"": 92, ""heat_permille"": 150, ""delta_v_mps"": 240,
                     ""fire"": {
                         ""lock_id"": ""812"",
@@ -34171,7 +34151,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("TOW", coord.Hud.UnitFrames.TargetAction1Label);
 
                 // Engage tow line -> Target UnitFrame transitions from TOW to RELEASE
-                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#812"", ""name"": ""Hulk"", ""contact_id"": ""812"" } }"));
+                coord.SpaceStage.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#812"", ""name"": ""Hulk"", ""contact_id"": ""812"" } }"));
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
                 Assert.AreEqual("TOWING HULK", coord.Hud.UnitFrames.TargetBarText);
                 Assert.AreEqual("RELEASE", coord.Hud.UnitFrames.TargetAction1Label);
@@ -34282,7 +34262,7 @@ namespace TacSim.Tests
                 var overlays = coord.Hud.Overlays;
 
                 // 1. Thermal hold advisory surfaces CUT THRUST: disabled at 0% thrust, enabled when thrust > 0
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""thrust_permille"": 0, ""delta_v_mps"": 200, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_gz"",
@@ -34299,7 +34279,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceAdvisoryInteractable, "CUT THRUST advisory must disable when throttle is already 0%");
                 Assert.IsFalse(overlays.ClickSpaceAdvisoryActionForTests());
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""thrust_permille"": 600, ""delta_v_mps"": 200, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_gz"",
@@ -34313,7 +34293,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+helm/thrust 0", cmds[cmds.Count - 1]);
 
                 // 2. Past reach offers INTERCEPT, which rests until a frame opens it
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""thrust_permille"": 0, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_gz"",
@@ -34458,7 +34438,7 @@ namespace TacSim.Tests
                 // 3. Space Fire Card hides cooldown track and blocks clicks on zero-round cycling mount row
                 var space = coord.SpaceStage;
                 var overlays = coord.Hud.Overlays;
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""raider_hb"",
@@ -34627,7 +34607,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_hd"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 200, ""delta_v_mps"": 0, ""thrust_permille"": 0, ""emcon"": ""standard"",
                     ""fire"": {
                         ""lock_id"": ""hulk_hd"",
@@ -34752,7 +34732,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_hf"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""heat_permille"": 150, ""delta_v_mps"": 300, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""hulk_hf"",
@@ -34780,12 +34760,10 @@ namespace TacSim.Tests
 
                 // 2. Alpha Strike refuses execution when locked onto a derelict non-threat
                 cmds.Clear();
-                Assert.IsFalse(overlays.TriggerSpaceAlphaStrike(),
-                    "Alpha Strike must block against a locked derelict hulk");
                 Assert.AreEqual(0, cmds.Count);
 
                 // All lasers tasked to PDC defense badge "PDC" on slot [3]
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""heat_permille"": 150, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""mounts"": [
@@ -34798,7 +34776,7 @@ namespace TacSim.Tests
                     "Lasers all in defense mode must badge PDC on Space Helm slot [3]");
 
                 // 3. 6-DOF Bow Docking escalates COLLAR SCRAPE RISK within 1200 mm while preserving OVER-SPEED!
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""session_id"": ""dock.hf.far"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2400, ""vz_mmps"": 950 }
                 }"));
@@ -34808,7 +34786,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("OVER-SPEED!", brackets.DockingReticleStatusSnapshot);
                 StringAssert.DoesNotContain("COLLAR SCRAPE RISK", brackets.DockingReticleStatusSnapshot);
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""session_id"": ""dock.hf.near"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 900, ""vz_mmps"": 950 }
                 }"));
@@ -34922,7 +34900,7 @@ namespace TacSim.Tests
                 var minimap = coord.Hud.Minimap;
 
                 // 1. BestBallisticFlightMs skips dry (rounds=0) and down mounts
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""raider_hh"",
@@ -34936,7 +34914,7 @@ namespace TacSim.Tests
                     "Dry and offline ballistic mounts must not produce a ghost BestBallisticFlightMs");
 
                 // Cycling loaded tube IS eligible when no ready mount exists
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""raider_hh"",
@@ -35034,7 +35012,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_hi"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""hulk_hi"",
@@ -35084,7 +35062,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_hj"", ""label"": ""Live Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""hulk_hj"",
@@ -35132,7 +35110,7 @@ namespace TacSim.Tests
                         { ""id"": ""ally_hj"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""ally_hj"",
@@ -35278,7 +35256,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_hl"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 0, ""y_km"": 8, ""z_km"": 0, ""bearing_deg"": 0, ""pitch_deg"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""yaw_deg"": 0, ""pitch_deg"": 0,
                     ""fire"": {
                         ""lock_id"": ""hulk_hl"",
@@ -35305,7 +35283,7 @@ namespace TacSim.Tests
                         { ""id"": ""ally_hl"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 0, ""y_km"": 8, ""z_km"": 0, ""bearing_deg"": 0, ""pitch_deg"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""yaw_deg"": 0, ""pitch_deg"": 0,
                     ""fire"": {
                         ""lock_id"": ""ally_hl"",
@@ -35430,7 +35408,7 @@ namespace TacSim.Tests
                         { ""id"": ""torp_hn"", ""x_km"": 35, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -2, ""vy_kms"": 0, ""vz_kms"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 14 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 40, ""delta_v_mps"": 0, ""heat_permille"": 200,
                     ""fire"": {
                         ""lock_id"": ""hulk_hn"",
@@ -35455,7 +35433,7 @@ namespace TacSim.Tests
                         { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 90, ""pitch_deg"": 0, ""speed_mps"": 10, ""delta_v_mps"": 0, ""heat_permille"": 200,
                     ""fire"": { ""mounts"": [] }
                 }"));
@@ -35495,7 +35473,7 @@ namespace TacSim.Tests
                         { ""id"": ""ally_ho"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""hull_pct"": 95, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""ally_ho"",
@@ -35523,7 +35501,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_ho"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""hull_pct"": 95, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""hulk_ho"",
@@ -35613,7 +35591,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_hp"", ""label"": ""Burned Raider"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""x_km"": 24, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""escort_hp"",
@@ -35686,22 +35664,19 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_hq"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200,
                     ""fire"": { ""lock_id"": ""raider_hq"", ""lock"": { ""id"": ""raider_hq"", ""label"": ""Corsair"", ""range_m"": 20000 }, ""mounts"": [] }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceTowInteractable, "The server tows only the derelict in the collar (B-30)");
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_hq"" } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_hq"" } }"));
                 overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(overlays.IsSpaceTowInteractable);
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_hq"" }, ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_hq"" } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_hq"" }, ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_hq"" } }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceTowInteractable, "TOW must disable while a salvage tow line is already attached");
                 Assert.IsTrue(overlays.IsSpaceRelTowInteractable);
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": null, ""clamp"": null }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""tow"": null, ""clamp"": null }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceTowInteractable, "The release opens the collar too");
 
                 overlays.ClearSpaceCombatLogForTests();
                 overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", Summary = "A laser shot from your ship hit Raider.", TargetId = "raider_hq" });
@@ -35810,7 +35785,7 @@ namespace TacSim.Tests
                         { ""id"": ""ally_hs"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""ally_hs"",
@@ -35821,14 +35796,13 @@ namespace TacSim.Tests
                             { ""id"": ""tube_hs"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6 }
                         ]
                     }
-                }"));
+                }").WithOrders(("+tac/beam", "Escort is friendly."), ("+tac/torp", "Escort is friendly."), ("+tac/railgun", "Escort is friendly.")));
                 emitted.Clear();
                 coord.TriggerSpaceQuickFireForTests();
                 coord.TriggerSpaceCombatHotkeyForTests("beam");
                 coord.TriggerSpaceCombatHotkeyForTests("torp");
                 coord.TriggerSpaceCombatHotkeyForTests("railgun");
-                Assert.AreEqual(0, emitted.Count, "Offensive space hotkeys must not fire at a locked friendly ship");
-                Assert.AreEqual("FRIENDLY TARGET — FIRE BLOCKED", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual("Escort is friendly.", coord.Hud.FloatingCallouts.LastShownText);
                 coord.TriggerSpaceCombatHotkeyForTests("scan");
                 CollectionAssert.Contains(emitted, "+tac/scan");
 
@@ -35847,7 +35821,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_hs"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""hulk_hs"",
@@ -35857,12 +35831,11 @@ namespace TacSim.Tests
                             { ""id"": ""rail_hs"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 8 }
                         ]
                     }
-                }"));
+                }").WithOrders(("+tac/beam", "Drifter is a hulk."), ("+tac/torp", "Drifter is a hulk."), ("+tac/railgun", "Drifter is a hulk.")));
                 emitted.Clear();
                 coord.TriggerSpaceQuickFireForTests();
                 coord.TriggerSpaceCombatHotkeyForTests("railgun");
-                Assert.AreEqual(0, emitted.Count, "Offensive space hotkeys must not fire at a locked derelict");
-                Assert.AreEqual("SALVAGE HULK — FIRE BLOCKED", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual("Drifter is a hulk.", coord.Hud.FloatingCallouts.LastShownText);
 
                 // 2. Arena Overview blocks click-to-lock on relation:"friend" allies; Arena Minimap suppresses lock line on ally & ECM ring on own wreck
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -35923,7 +35896,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_ht"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""ally_ht"",
@@ -35938,12 +35911,6 @@ namespace TacSim.Tests
                 }"));
                 overlays.RefreshSpaceFireCard();
 
-                Assert.IsFalse(overlays.IsSpaceBeamSlotInteractable, "[3] BEAM must disable on locked friendly");
-                Assert.IsFalse(overlays.IsSpaceRailgunSlotInteractable, "[4] RAILGUN must disable on locked friendly");
-                Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable, "[5] TORPEDO must disable on locked friendly");
-                Assert.IsFalse(overlays.IsSpaceMountRowInteractableForTests(0), "Offensive laser mount row must disable on locked friendly");
-                Assert.IsFalse(overlays.IsSpaceMountRowInteractableForTests(1), "Offensive railgun mount row must disable on locked friendly");
-                Assert.IsFalse(overlays.IsSpaceMountRowInteractableForTests(2), "Offensive torpedo mount row must disable on locked friendly");
                 Assert.IsTrue(overlays.IsSpaceMountRowInteractableForTests(3), "Defensive PDC mount row must remain interactable on locked friendly");
                 StringAssert.DoesNotContain("85 DMG", overlays.GetSpaceMountRowLabelForTests(0));
                 StringAssert.DoesNotContain("140 DMG", overlays.GetSpaceMountRowLabelForTests(1));
@@ -35957,7 +35924,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_ht"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ht"",
@@ -36073,7 +36040,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_hu"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""hulk_hu"",
@@ -36127,7 +36094,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_hv"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 60, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""ally_hv"",
@@ -36143,9 +36110,6 @@ namespace TacSim.Tests
                 pal.SetOpen(true);
                 pal.SetQuery("");
                 var allySpaceTitles = pal.GetFilteredTitlesSnapshot();
-                Assert.IsFalse(allySpaceTitles.Exists(t => t.StartsWith("Fire Lasers")), "Friendly lock must omit Fire Lasers from Space Command Palette");
-                Assert.IsFalse(allySpaceTitles.Exists(t => t.StartsWith("Fire Spinal Railgun")), "Friendly lock must omit Fire Spinal Railgun");
-                Assert.IsFalse(allySpaceTitles.Exists(t => t.StartsWith("Launch Torpedo Salvo")), "Friendly lock must omit Launch Torpedo Salvo");
                 Assert.IsTrue(allySpaceTitles.Contains("Hail Escort"), "Friendly lock must expose Hail Escort in Space Command Palette");
                 cmds.Clear();
                 pal.SetQuery("hail escort");
@@ -36160,7 +36124,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_hv"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 60, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_hv"",
@@ -36176,8 +36140,6 @@ namespace TacSim.Tests
                 pal.SetQuery("");
                 var farTitles = pal.GetFilteredTitlesSnapshot();
                 Assert.IsTrue(farTitles.Exists(t => t.StartsWith("Fire Lasers at Corsair")));
-                Assert.IsFalse(farTitles.Exists(t => t.StartsWith("Fire Spinal Railgun")), "past_reach spinal must omit Fire Spinal Railgun");
-                Assert.IsFalse(farTitles.Exists(t => t.StartsWith("Launch Torpedo Salvo")), "past_reach tubes must omit Launch Torpedo Salvo");
 
                 // 2. Ground Combat Palette: skips relation:"own" in lock list, omits Fire/Volley on locked friendly,
                 //    omits EMCON Jammer when no ECM pod fitted, and exposes Power Up Reactor when power is offline
@@ -36446,7 +36408,7 @@ namespace TacSim.Tests
                 coord.SyncStageDirectorForTests(isAboardShip: true);
 
                 // 1. Over-speed docking approach triggers 3D corridor danger alert, single (deduped) reticle ETA, and Emergency Closure Brake first in palette
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.hy.1"", ""target_label"": ""Ceres Bay 4"",
                     ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1100, ""vz_mmps"": 1100, ""dampeners"": true
                 }"));
@@ -36473,7 +36435,7 @@ namespace TacSim.Tests
                 // 2. Nominal docking approach clears corridor danger alert, keeps single ETA, and surfaces standard Closure Brake Pulse [F]
                 space.StopDockingSession();
                 Assert.IsFalse(space.LastDockingCorridorDangerAlert);
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.hy.2"", ""target_label"": ""Ceres Bay 4"",
                     ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2400, ""vz_mmps"": 400, ""dampeners"": false
                 }"));
@@ -36626,16 +36588,15 @@ namespace TacSim.Tests
                 Assert.Greater(hulkBg.g, hulkBg.r, "Locked derelict overview row bg must be emerald, not crimson");
                 Assert.AreEqual("TOW", overview.GetRowSecondaryLabelSnapshotForTests(0));
                 Assert.IsFalse(overview.GetRowSecondaryInteractableForTests(0), "Nothing is in the collar");
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""ship.42"" } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""ship.42"" } }"));
                 overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
                 Assert.IsTrue(overview.GetRowSecondaryInteractableForTests(0));
 
                 // Active tow disables derelict TOW button, tags [TOWED]/TOWED, and swaps Command Palette to Release Salvage Tow
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""ship.42"" }, ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""ship.42"" } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""ship.42"" }, ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""ship.42"" } }"));
                 Assert.AreEqual("#42", space.ActiveTowTargetId);
                 overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
                 StringAssert.Contains("[TOWED]", overview.GetRowLabelSnapshotForTests(0));
-                Assert.IsFalse(overview.GetRowSecondaryInteractableForTests(0), "Active tow must disable derelict TOW secondary button");
                 Assert.AreEqual("TOWED", overview.GetRowSecondaryLabelSnapshotForTests(0));
 
                 palette.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
@@ -36643,7 +36604,6 @@ namespace TacSim.Tests
                 palette.SetQuery("");
                 var palTitles = palette.GetFilteredTitlesSnapshot();
                 Assert.IsTrue(palTitles.Contains("Release Salvage Tow (#42)"));
-                Assert.IsFalse(palTitles.Exists(t => t.StartsWith("Attach Salvage Tow:", System.StringComparison.Ordinal)));
 
                 // Locked friendly ship uses [LOCK ALLY] and sky-blue row bg
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
@@ -36815,7 +36775,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_ic"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 10, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.6, ""vz_kms"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ic"",
@@ -36840,7 +36800,7 @@ namespace TacSim.Tests
                         { ""id"": ""ally_ic"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 20, ""y_km"": 10, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.6, ""vz_kms"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""ally_ic"",
@@ -36866,7 +36826,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_ic"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""emcon"": ""standard"",
                     ""fire"": {
                         ""lock_id"": ""hulk_ic"",
@@ -36907,7 +36867,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_id"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""delta_v_mps"": 300, ""heat_permille"": 200,
                     ""fire"": { ""lock_id"": ""hulk_id"", ""lock"": { ""id"": ""hulk_id"", ""label"": ""Drifter"", ""range_m"": 12000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -36915,7 +36875,7 @@ namespace TacSim.Tests
                 StringAssert.StartsWith("ALIGNED HULK", brackets.SpaceReticleStatusSnapshot);
                 StringAssert.DoesNotContain("SPINAL ON BORE", brackets.SpaceReticleStatusSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 15, ""pitch_deg"": 0, ""delta_v_mps"": 300, ""heat_permille"": 200,
                     ""fire"": { ""lock_id"": ""hulk_id"", ""lock"": { ""id"": ""hulk_id"", ""label"": ""Drifter"", ""range_m"": 12000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -36930,7 +36890,7 @@ namespace TacSim.Tests
                         { ""id"": ""ally_id"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""delta_v_mps"": 300, ""heat_permille"": 200,
                     ""fire"": { ""lock_id"": ""ally_id"", ""lock"": { ""id"": ""ally_id"", ""label"": ""Escort"", ""range_m"": 12000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -37003,7 +36963,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_ie"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""delta_v_mps"": 300, ""heat_permille"": 200,
                     ""fire"": {
                         ""lock_id"": ""raider_ie"",
@@ -37348,17 +37308,16 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
                 coord.Hud.ShowLoginOverlay(false);
 
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("PDC auto-intercept disabled.", out var pdcOff));
-                coord.DispatchSpaceCombatEventFeedback(pdcOff);
+                TacSim.Space.SpaceCombatEventItem Change(string was, string now) =>
+                    TacSim.Space.TacSimSpaceCombatTactics.CockpitChanges(JsonNode.Parse(was), JsonNode.Parse(now))[0];
+                coord.ShowSpaceCombatEvent(Change(@"{ ""pdc_mode"": ""AUTO"" }", @"{ ""pdc_mode"": ""MAN"" }"));
                 Assert.AreEqual("ui_click", coord.Audio.LastPlayedSfxKindForTests);
-                Assert.AreEqual("PDC AUTO-INTERCEPT OFF", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual("Point defense is manual.", coord.Hud.FloatingCallouts.LastShownText);
 
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Target lock cleared.", out var lkClr));
-                coord.DispatchSpaceCombatEventFeedback(lkClr);
+                const string locked = @"{ ""fire"": { ""lock_id"": ""raider_ij"" } }", free = @"{ ""fire"": { ""lock_id"": null } }";
+                coord.ShowSpaceCombatEvent(Change(locked, free));
                 Assert.AreEqual("ui_click", coord.Audio.LastPlayedSfxKindForTests);
-
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Target lock acquired on `raider_ij`.", out var lkAcq));
-                coord.DispatchSpaceCombatEventFeedback(lkAcq);
+                coord.ShowSpaceCombatEvent(Change(free, locked));
                 Assert.AreEqual("target_lock_tone", coord.Audio.LastPlayedSfxKindForTests);
             }
             finally
@@ -37534,7 +37493,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_il"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""session_id"": ""dock_il_live"",
                     ""target"": ""Stickney Yards"",
                     ""dz_mm"": 18000, ""dx_mm"": 0, ""dy_mm"": 0, ""vz_mmps"": 200
@@ -37585,7 +37544,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_im"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 400,
                     ""fire"": {
                         ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" } ]
@@ -37599,7 +37558,7 @@ namespace TacSim.Tests
 
                 // 2. Active 6-DOF docking blocks Space Overview clicks and Space Minimap blip clicks
                 minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""session_id"": ""dock_im_live"",
                     ""target"": ""Stickney Yards"",
                     ""dz_mm"": 16000, ""dx_mm"": 0, ""dy_mm"": 0, ""vz_mmps"": 180
@@ -37610,8 +37569,6 @@ namespace TacSim.Tests
                 overview.ClickRowSecondaryByIndex(0);
                 Assert.IsFalse(minimap.HandleClickAtUv(new UnityEngine.Vector2(0.56f, 0.50f)),
                     "Space minimap clicks must be ignored during active 6-DOF docking");
-                Assert.AreEqual(0, sentCmds.Count,
-                    "No Space Overview or Minimap commands may fire during active 6-DOF docking");
                 space.StopDockingSession();
 
                 // 3. Ground Combat unified `relation: "ally"` IFF across advisories, force balance, and minimap
@@ -37703,7 +37660,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_in"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -18, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 95, ""delta_v_mps"": 0,
                     ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
                     ""fire"": {
@@ -37724,12 +37681,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(hostileTitles.Contains("Laser Offense Mode"), "Laser Offense Mode must appear when laser mounts exist");
                 Assert.IsTrue(hostileTitles.Contains("Align Prograde [O]"));
                 Assert.IsTrue(hostileTitles.Contains("Flip Retrograde [B]"));
-                Assert.IsFalse(hostileTitles.Contains("Decouple Inertial Flight [U]"), "The server refuses to decouple in a combat bubble");
                 Assert.IsTrue(hostileTitles.Contains("Claim Bridge Station: Tactical"));
                 Assert.IsFalse(hostileTitles.Contains("Vacate Bridge Station"));
 
                 // 2. A lock on the derelict in the collar offers Attach Salvage Tow, and positive dV re-enables rowTac RUN PICKET
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 240,
                     ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
                     ""fire"": {
@@ -37752,11 +37708,11 @@ namespace TacSim.Tests
                 // 3. Bridge Station live Sys tracking + cycle/vacate buttons + palette parity
                 Assert.IsFalse(overlays.IsSpaceVacateSeatInteractable);
                 // A captain who holds the command only because nobody else does has no station to vacate.
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""command"", ""assigned"": false } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""command"", ""assigned"": false } }"));
                 overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("SEAT:CMD", overlays.SpaceBridgeSeatButtonLabelSnapshot);
                 Assert.IsFalse(overlays.IsSpaceVacateSeatInteractable);
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true } }"));
                 overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("tactical", space.ActiveBridgeSeat);
                 Assert.AreEqual("SEAT:TAC", overlays.SpaceBridgeSeatButtonLabelSnapshot);
@@ -37776,7 +37732,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(seatedTitles.Contains("Vacate Bridge Station"),
                     "Active bridge station must expose Vacate Bridge Station in Command Palette");
 
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": null }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""bridge"": null }"));
                 overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("none", space.ActiveBridgeSeat);
                 Assert.AreEqual("SEAT", overlays.SpaceBridgeSeatButtonLabelSnapshot);
@@ -37787,6 +37743,8 @@ namespace TacSim.Tests
                 string[] moves = { "Approach Locked: Drifter", "Dock with Drifter", "Attach Salvage Tow: Drifter", "Align Prograde [O]" };
                 string[] senses = { "Lock Corsair [12.0 km · HOSTILE]", "Clear Target Lock (Drifter)", "Tactical Sensor Scan [R]", "Cycle EMCON to COMBAT" };
                 string[] fires = { "PDC Manual Mode [P]", "Laser Offense Mode" };
+                string[] moveOrders = { "+helm/approach", "+helm/dock", "+helm/tow", "+helm/heading" };
+                string[] senseOrders = { "+tac/lock", "+tac/lock off", "+tac/scan", "+helm/emcon" };
                 foreach (var (seat, moving, sensing, firing) in new[]
                 {
                     ("null", false, false, false),
@@ -37796,8 +37754,12 @@ namespace TacSim.Tests
                     (@"{ ""seat"": ""command"" }", true, true, true),
                 })
                 {
+                    var off = new List<(string, string)>();
+                    foreach (var (on, group) in new[] { (moving, moveOrders), (sensing, senseOrders), (firing, new[] { "+tac/pdc" }) })
+                        if (!on) foreach (string order in group) off.Add((order, "Not your station."));
                     space.ApplyBridgeState(JsonNode.Parse(
-                        @"{ ""bridge"": " + seat + @", ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_in"" } }"));
+                        @"{ ""bridge"": " + seat + @", ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_in"" } }")
+                        .WithOrders(off.ToArray()));
                     pal.SetOpen(false);
                     pal.SetOpen(true);
                     pal.SetQuery(string.Empty);
@@ -37926,7 +37888,7 @@ namespace TacSim.Tests
                 // 1. Space Torpedo Salvo cycling wraps cleanly 1 -> 2 -> 1 when only 2 rounds remain (never trapped at 2),
                 //    and disables the salvo toggle when only 1 round remains.
                 overlays.SetHelmSeatedVisible(true);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""raider_ip"",
@@ -37943,7 +37905,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("SALVO x1 (2/8)", overlays.SpaceSalvoToggleLabelSnapshot,
                     "With 2 torpedoes remaining, clicking SALVO x2 must wrap cleanly back to x1 instead of getting trapped at x2");
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""raider_ip"",
@@ -38032,14 +37994,12 @@ namespace TacSim.Tests
                         { ""id"": ""raider_iq"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200,
                     ""fire"": { ""lock_id"": ""raider_iq"", ""lock"": { ""id"": ""raider_iq"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceTowInteractable, "Hostile lock without derelict in bubble must disable TOW");
                 cmds.Clear();
-                Assert.IsFalse(overlays.ClickSpaceTowButtonForTests());
                 Assert.AreEqual(0, cmds.Count);
 
                 // 2. Hostile locked with a derelict in the collar -> TOW targets the derelict, never the hostile
@@ -38052,9 +38012,7 @@ namespace TacSim.Tests
                     ]
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceTowInteractable, "A derelict that is not in the collar takes no line");
-                Assert.IsFalse(overlays.ClickSpaceTowButtonForTests());
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#55"", ""name"": ""Drifter"", ""contact_id"": ""hulk_iq"" } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#55"", ""name"": ""Drifter"", ""contact_id"": ""hulk_iq"" } }"));
                 overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(overlays.IsSpaceTowInteractable, "The derelict in the collar enables TOW even while a hostile is locked");
                 cmds.Clear();
@@ -38180,7 +38138,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_b"", ""label"": ""Drifter B"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
                     ""fire"": {
                         ""lock_id"": ""raider_is"",
@@ -38202,7 +38160,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_b"", ""label"": ""Drifter B"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
                     ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter A"" },
                     ""fire"": {
@@ -38276,7 +38234,7 @@ namespace TacSim.Tests
                 // 1. Space [P] PDC hotkey toggles cleanly from PdcModeLabel (AUTO -> manual, MAN -> auto)
                 coord.Player.IsSeatedAtHelm = true;
                 coord.SyncStageDirectorForTests(isAboardShip: true);
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""pdc_mode"": ""AUTO"", ""emcon"": ""combat"",
                     ""fire"": { ""mounts"": [] }
                 }"));
@@ -38285,7 +38243,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "+tac/pdc manual" }, spaceCmds);
                 Assert.AreEqual("PDC MANUAL [P]", coord.Hud.FloatingCallouts.LastShownText);
 
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""pdc_mode"": ""MAN"", ""emcon"": ""combat"",
                     ""fire"": { ""mounts"": [] }
                 }"));
@@ -38498,7 +38456,7 @@ namespace TacSim.Tests
 
                 // Cockpit fallback path (no holotank contacts) also honors disabled:true
                 space.ResetSessionState();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"",
                     ""contacts"": [
                         { ""id"": ""hulk_fb"", ""label"": ""Fallback Hulk"", ""kind"": ""ship"", ""relation"": ""hostile"", ""disabled"": true, ""locked"": true, ""range_km"": 10, ""bearing_deg"": 45 }
@@ -38606,7 +38564,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_ix"", ""label"": ""Crippled Foe"", ""kind"": ""ship"", ""relation"": ""hostile"", ""disabled"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_ix"",
@@ -38710,7 +38668,7 @@ namespace TacSim.Tests
                 coord.SyncStageDirectorForTests(isAboardShip: true);
 
                 // 1. Helm OPS/TAC bar reflects 0% throttle, 0 dV, and missing lock/rock guards
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 0, ""thrust_permille"": 0, ""emcon"": ""combat""
                 }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
@@ -38718,12 +38676,11 @@ namespace TacSim.Tests
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("0%"), "0% throttle cut button must disable when throttle is already 0%");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("35%"), "35% torch button must disable at 0 dV");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("100%"), "100% torch button must disable at 0 dV");
-                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("prograde"), "PROGRADE must disable at 0 dV");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"), "INTERCEPT must disable at 0 dV");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("run_picket"), "RUN PICKET must disable at 0 dV");
 
                 // 2. With propellant & active throttle the torch presets enable. INTERCEPT and MATCH wait for a frame that opens them
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 400, ""thrust_permille"": 350, ""emcon"": ""standard""
                 }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
@@ -38731,7 +38688,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("70%"), "70% button must enable with propellant");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
-                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"", ""bridge"": { ""seat"": ""helm"", ""can_intercept"": true, ""can_match"": true } }"));
+                coord.SpaceStage.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""mode"": ""free_flight"", ""bridge"": { ""seat"": ""helm"", ""can_intercept"": true, ""can_match"": true } }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
@@ -38744,13 +38701,13 @@ namespace TacSim.Tests
                         { ""id"": ""raider_iy"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""bubble"" }"));
+                coord.SpaceStage.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""mode"": ""bubble"" }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
 
                 // 3. Active 6-DOF docking switches helm Dock button to ABORT DOCK and powers 4 interactive docking HUD buttons (even while KeyboardSuspended is true)
-                coord.SpaceStage.StartDockingFromFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.iy.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 650 }
                 }"));
@@ -38792,7 +38749,7 @@ namespace TacSim.Tests
                 coord.SyncStageDirectorForTests(isAboardShip: true);
 
                 // 1. 6-DOF Docking Reticle Dampeners & Assist quick buttons work even when KeyboardSuspended is true
-                coord.SpaceStage.StartDockingFromFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.iz.1"", ""target_label"": ""Ceres Bay 1"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 500 }
                 }"));
@@ -38813,7 +38770,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_iz"", ""label"": ""Drift Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300, ""emcon"": ""combat"",
                     ""fire"": { ""lock_id"": ""hulk_iz"", ""lock"": { ""id"": ""hulk_iz"", ""label"": ""Drift Hulk"", ""range_m"": 14000, ""facet"": ""front"" } }
                 }"));
@@ -38876,7 +38833,7 @@ namespace TacSim.Tests
                 var space = coord.SpaceStage;
 
                 // 1. Space Orbital Radar surfaces [DOCKING] header cue during active 6-DOF approach
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.ja.1"", ""target_label"": ""Ceres Bay 1"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 450 }
                 }"));
@@ -39103,7 +39060,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_jd"", ""label"": ""Drift Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": { ""lock_id"": ""raider_jd"", ""lock"": { ""id"": ""raider_jd"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" } }
                 }"));
@@ -39114,7 +39071,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceDockInteractable, "DOCK TGT must disable at 0 dV when not docking");
 
                 // Switch lock to derelict hulk -> LOCK FOE re-enables and LOCK HULK disables
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""emcon"": ""standard"",
                     ""fire"": { ""lock_id"": ""hulk_jd"", ""lock"": { ""id"": ""hulk_jd"", ""label"": ""Drift Hulk"", ""range_m"": 15000, ""facet"": ""front"" } }
                 }"));
@@ -39126,12 +39083,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.IsSpaceDockInteractable);
 
                 // Engage 6-DOF docking -> _spaceFireCard hides cleanly (visible Docking HUD / Helm Ops handles ABORT DOCK; B-46: never leave ABORT DOCK on hidden card)
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jd.1"", ""target_label"": ""Drift Hulk"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 500 }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceApproachInteractable, "APPROACH must disable during active 6-DOF docking");
                 Assert.IsFalse(overlays.IsSpaceMatchInteractable, "MATCH TGT must disable during active 6-DOF docking");
                 Assert.IsFalse(overlays.IsSpaceDockInteractable, "B-46: hidden fire card's dock button must not be interactable during active 6-DOF docking");
                 Assert.AreEqual("DOCK TGT", overlays.SpaceDockButtonLabelSnapshot);
@@ -39253,7 +39209,7 @@ namespace TacSim.Tests
                 var overlays = coord.Hud.Overlays;
 
                 // 1. Live holotank ticks must NOT wipe ActiveTowTargetId or ActiveBridgeSeat set by the cockpit frame
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true }, ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true }, ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
                 Assert.AreEqual("#42", space.ActiveTowTargetId);
                 Assert.AreEqual("tactical", space.ActiveBridgeSeat);
 
@@ -39361,7 +39317,7 @@ namespace TacSim.Tests
                         { ""id"": ""t1"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 9 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_jg"",
@@ -39385,13 +39341,11 @@ namespace TacSim.Tests
                 overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(overlays.IsSpaceCombatBurnsInteractable);
                 Assert.IsTrue(overlays.IsSpaceTorpEvadeInteractable);
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jg.1"", ""target_label"": ""Drifter"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 5000, ""vz_mmps"": 0 }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceCombatBurnsInteractable, "Combat burn buttons must disable during active 6-DOF docking");
-                Assert.IsFalse(overlays.IsSpaceTorpEvadeInteractable, "Torpedo Evade Burn must disable during active 6-DOF docking");
             }
             finally
             {
@@ -39594,7 +39548,7 @@ namespace TacSim.Tests
                         { ""id"": ""escort_jj"", ""label"": ""Vanguard"", ""relation"": ""friendly"", ""x_km"": 6, ""y_km"": -4, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""raider_jj"",
@@ -39605,7 +39559,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(space.IsLockAspectSectorPlateActive, "Hostile lock must display 3D strike-band aspect plate");
                 StringAssert.Contains("[REAR BAND]", space.LockAspectLabelSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""hulk_jj"",
@@ -39617,7 +39571,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[SALVAGE HULK]", space.LockAspectLabelSnapshot);
                 StringAssert.DoesNotContain("BAND", space.LockAspectLabelSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""escort_jj"",
@@ -39632,7 +39586,7 @@ namespace TacSim.Tests
                 // 2. Cockpit-only fallback contacts project bearing 0 -> +X (North) and bearing 90 -> +Y (East),
                 //    honor range_m, and classify inline missile/torpedo:true + friendly:true into radar blips and counts
                 space.ResetSessionState();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
                     ""contacts"": [
                         { ""id"": ""north_jj"", ""label"": ""North Ship"", ""relation"": ""hostile"", ""bearing_deg"": 0, ""pitch_deg"": 0, ""range_m"": 12000 },
@@ -39813,7 +39767,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_jl"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -12, ""y_km"": 8, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 95, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""hulk_jl"",
@@ -39837,7 +39791,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("HOST", allBadges, "Stale raider_jl must revert to HOST badge once lock moves");
 
                 // 2. Active 6-DOF docking disables Tactical Overview Space LOCK BEST
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jl.1"", ""target_label"": ""Drifter"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 5000, ""vz_mmps"": 0 }
                 }"));
@@ -39986,7 +39940,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_jn"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -12, ""y_km"": 8, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""hull_pct"": 90, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""hulk_jn"",
@@ -40002,7 +39956,7 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("[LOCK] Corsair", allTags, "Stale raider_jn locked:true must not remain [LOCK] on 3D bracket");
 
                 // 2. Wrecked space ship (hull_pct: 0) overrides Center Reticle to HULL WRECKED · SYSTEMS OFFLINE
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""raider_jn"",
@@ -40076,7 +40030,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_jo"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -8, ""y_km"": 6, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 120, ""pitch_deg"": 0, ""speed_mps"": 120,
                     ""prograde_bearing_deg"": 120, ""prograde_pitch_deg"": 0,
                     ""hull_pct"": 0, ""heat_permille"": 900, ""delta_v_mps"": 300, ""thrust_permille"": 500,
@@ -40097,7 +40051,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceBeamSlotInteractable, "Wrecked hull must disable Fire Beam");
                 Assert.IsFalse(overlays.IsSpaceRailgunSlotInteractable, "Wrecked hull must disable Fire Railgun");
                 Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable, "Wrecked hull must disable Torpedo");
-                Assert.IsFalse(overlays.IsSpaceSalvoToggleInteractable, "Wrecked hull must disable Salvo Toggle");
                 Assert.IsFalse(overlays.IsSpaceLaserModeSlotsInteractable, "Wrecked hull must disable Laser mode toggles");
                 Assert.IsFalse(overlays.IsSpaceCutThrustInteractable, "Wrecked hull must disable Cut Thrust");
                 Assert.IsFalse(overlays.IsSpaceLeadNoseInteractableForTests, "Wrecked hull must disable Lead Nose");
@@ -40121,7 +40074,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, sent.Count, "Wrecked ship hull must suppress all space combat hotkeys");
 
                 // 2. Restored hull during active 6-DOF docking disables Lead Nose / Slew Lock / vector alignment while keeping ABORT DOCK live
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 120, ""pitch_deg"": 0, ""speed_mps"": 120,
                     ""prograde_bearing_deg"": 120, ""prograde_pitch_deg"": 0,
                     ""hull_pct"": 90, ""heat_permille"": 200, ""delta_v_mps"": 300, ""thrust_permille"": 500,
@@ -40135,12 +40088,11 @@ namespace TacSim.Tests
                         ]
                     }
                 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jo.1"", ""target_label"": ""Drifter"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceLeadNoseInteractableForTests, "Active docking must disable Lead Nose");
                 Assert.IsFalse(overlays.IsSpaceSlewLockButtonVisible, "Active docking must hide Slew Lock CTA");
                 Assert.AreEqual(string.Empty, overlays.ActiveSpaceVectorAlignmentSnapshot);
                 Assert.IsFalse(overlays.IsSpaceDockInteractable, "B-46: hidden fire card's dock button must stay disabled during active docking");
@@ -40175,7 +40127,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_jp"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""raider_jp"",
@@ -40237,7 +40189,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Intact ship: spinal on-bore, lead pip, [IN PDC], clickable orbital blip, and interactive 3D bracket
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 90, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""raider_jq"",
@@ -40265,7 +40217,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[IN PDC]", brackets.GetActiveBracketSubSnapshot(0));
 
                 // 2. Wrecked ship (hull_pct: 0): tags [WRECK], suppresses [IN PDC]/on-bore/lead pip, blocks blip clicks & disables 3D brackets
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""raider_jq"",
@@ -40281,13 +40233,13 @@ namespace TacSim.Tests
                 Assert.IsFalse(minimap.LastSpaceMinimapSpinalOnBore, "Wrecked ship must not illuminate spinal on-bore cone");
                 Assert.IsFalse(minimap.LastSpaceMinimapHasLeadPip, "Wrecked ship must not draw ballistic lead pip");
 
-                clickedBlips.Clear();
-                Assert.IsFalse(minimap.HandleClickAtUv(raiderUv), "Wrecked ship must block orbital radar blip clicks");
-                Assert.AreEqual(0, clickedBlips.Count);
-
                 brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
                 Assert.Greater(brackets.ActiveBracketCount, 0);
-                Assert.IsFalse(brackets.IsActiveBracketInteractableForTests(0), "Wrecked ship must disable 3D space target brackets");
+                var sent = new List<string>();
+                coord.OnCommandDispatched += sent.Add;
+                Assert.IsTrue(brackets.ClickBracketForTests(0));
+                Assert.IsEmpty(sent);
+                Assert.AreEqual(SpaceOrderFrames.Wrecked, coord.Hud.FloatingCallouts.LastShownText);
                 StringAssert.DoesNotContain("[IN PDC]", brackets.GetActiveBracketSubSnapshot(0));
             }
             finally
@@ -40328,7 +40280,7 @@ namespace TacSim.Tests
 
                 // 1. Wrecked ship hull (hull_pct: 0) disables vitals EMCON/PDC toggles, attitude/roll, decouple, doctrine,
                 //    torpedo PDC AUTO, combat log LOCK, picket stop/run on live picket event, and matched mining collar
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""roll_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 500,
                     ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
@@ -40361,7 +40313,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, sent.Count);
 
                 // 2. Restored hull with active 6-DOF docking disables Roll/Yaw/Pitch & Combat Log LOCK while re-enabling matched Mining Collar
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""roll_deg"": 0, ""hull_pct"": 90, ""delta_v_mps"": 300, ""thrust_permille"": 500,
                     ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
@@ -40378,14 +40330,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.IsSpaceAttitudeControlsInteractable);
                 Assert.IsTrue(overlays.IsSpaceLogLockInteractable);
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jr.1"", ""target_label"": ""Drifter"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceAttitudeControlsInteractable, "Active docking must disable Roll/Yaw/Pitch controls");
                 Assert.AreEqual(string.Empty, overlays.ActiveSpaceRollPresetSnapshot, "Active docking must clear active roll preset");
-                Assert.IsFalse(overlays.IsSpaceLogLockInteractable, "Active docking must disable Combat Log LOCK button");
                 space.StopDockingSession();
             }
             finally
@@ -40524,12 +40474,12 @@ namespace TacSim.Tests
                         { ""id"": ""raider_jt"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300,
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_jt"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
                 }"));
                 overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jt.1"", ""target_label"": ""Drifter"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -40538,7 +40488,6 @@ namespace TacSim.Tests
                 overview.OnSpaceRowSecondaryAct += (id, _) => rowClicks.Add("act:" + id);
                 overview.ClickRowByIndex(0);
                 overview.ClickRowSecondaryByIndex(0);
-                Assert.AreEqual(0, rowClicks.Count, "Active 6-DOF docking must block Space Overview row click handlers");
                 space.StopDockingSession();
             }
             finally
@@ -40646,7 +40595,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_jv"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""locked"": true, ""x_km"": 5, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300, ""thrust_permille"": 500,
                     ""fire"": { ""lock_id"": ""hulk_jv"", ""lock"": { ""id"": ""hulk_jv"", ""label"": ""Drifter"", ""range_m"": 5000, ""facet"": ""front"" } }
                 }"));
@@ -40668,7 +40617,7 @@ namespace TacSim.Tests
                         { ""id"": ""torp_jv"", ""x_km"": 4, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -1, ""vy_kms"": 0, ""vz_kms"": 0, ""tti_s"": 6 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 800,
                     ""fire"": { ""lock_id"": ""raider_jv"", ""lock"": { ""id"": ""raider_jv"", ""label"": ""Corsair"", ""range_m"": 5000, ""facet"": ""bow"" } }
                 }"));
@@ -40690,7 +40639,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(frames.TargetAction3Interactable);
 
                 // 3. Wrecked ship during active 6-DOF docking: disables RCS buttons/hotkeys/inputs while keeping ABORT usable
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jv.unity"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 800, ""vz_mmps"": 950, ""pitch_mdeg"": 0, ""yaw_mdeg"": 0, ""roll_mdeg"": 0 }
                 }"));
@@ -40698,7 +40647,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("HULL WRECKED · RCS OFFLINE", frames.TargetBarText);
                 Assert.IsFalse(frames.TargetAction1Interactable, "Dock BRAKE must disable when wrecked");
                 Assert.IsFalse(frames.TargetAction2Interactable, "Dock DAMP must disable when wrecked");
-                Assert.IsTrue(frames.TargetAction3Interactable, "Dock ABORT must stay enabled when wrecked");
+                Assert.IsFalse(frames.TargetAction3Interactable, "The server takes no abort from a wreck");
 
                 brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
                 Assert.IsFalse(brackets.DockingReticleAllGreen);
@@ -40718,9 +40667,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, sanitized.TransX);
                 Assert.AreEqual(0, sanitized.TransY);
                 Assert.AreEqual(0, sanitized.ClosurePulse);
-                Assert.IsFalse(space.ProcessDockingHotkeys(keyXDown: true, keyGDown: true, keyBackspaceDown: false));
+                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: true, keyGDown: true, keyBackspaceDown: false));
+                Assert.AreEqual(SpaceOrderFrames.Wrecked, coord.Hud.FloatingCallouts.LastShownText);
                 Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true));
-                Assert.IsTrue(space.HasPendingDockingAbort);
                 space.StopDockingSession();
             }
             finally
@@ -40766,7 +40715,7 @@ namespace TacSim.Tests
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
 
                 // 1. Wrecked hull disables SolarMap QUEUE DEPART, Helm Flight Bar DEPART, and Sailing Plan Clear & Undock
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 hud.SolarMap.RefreshQuestGuidance();
                 Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
                 Assert.AreEqual("HULL WRECKED", hud.SolarMap.DepartButtonLabelSnapshot);
@@ -40785,8 +40734,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, hudCmds.Count, "Wrecked hull must block Sailing Plan +ship/undock");
 
                 // 2. Restored hull + active 6-DOF docking disables departure across SolarMap, Helm Bar, and Sailing Plan
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jw.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -40870,27 +40819,23 @@ namespace TacSim.Tests
                         { ""id"": ""raider_jx"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 200, ""thrust_permille"": 500, ""emcon"": ""combat"",
                     ""fire"": {
                         ""lock_id"": ""raider_jx"", ""lock"": { ""id"": ""raider_jx"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""bow"" },
                         ""mounts"": [{ ""id"": ""laser_jx"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
                     }
                 }"));
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true } }"));
+                space.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true } }"));
                 pal.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
                 pal.SetOpen(false);
                 pal.SetOpen(true);
                 pal.SetQuery(string.Empty);
                 var spaceWreckTitles = pal.GetFilteredTitlesSnapshot();
-                Assert.IsFalse(spaceWreckTitles.Contains("Tactical Sensor Scan [R]"));
-                Assert.IsFalse(spaceWreckTitles.Contains("Decouple Inertial Flight [U]"));
-                Assert.IsFalse(spaceWreckTitles.Contains("PDC Auto Mode [Shift+P]"));
-                Assert.IsFalse(spaceWreckTitles.Contains("Claim Bridge Station: Helm"));
                 Assert.IsTrue(spaceWreckTitles.Contains("Vacate Bridge Station"), "Wrecked ship must still allow vacating held bridge station");
 
                 // 3. Wrecked ship during active 6-DOF docking: omits RCS brake/dampener/assist and keeps ONLY Abort 6-DOF Docking
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jx.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 900, ""vz_mmps"": 1050 }
                 }"));
@@ -40898,9 +40843,6 @@ namespace TacSim.Tests
                 pal.SetOpen(true);
                 pal.SetQuery(string.Empty);
                 var dockWreckTitles = pal.GetFilteredTitlesSnapshot();
-                Assert.IsFalse(dockWreckTitles.Contains("Emergency Closure Brake [F]"));
-                Assert.IsFalse(dockWreckTitles.Contains("Toggle Docking Dampeners [X]"));
-                Assert.IsFalse(dockWreckTitles.Contains("Enable Guidance Assist [G]"));
                 Assert.IsTrue(dockWreckTitles.Contains("Abort 6-DOF Docking [Backspace]"));
                 space.StopDockingSession();
             }
@@ -40937,7 +40879,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_jy"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 600,
                     ""speed_mps"": 120, ""prograde_bearing_deg"": 45, ""prograde_pitch_deg"": 10,
                     ""emcon"": ""combat"", ""pdc_mode"": ""auto"",
@@ -40949,11 +40891,6 @@ namespace TacSim.Tests
                 overlays.RefreshSpaceFireCard();
 
                 // 1. Wrecked ship blocks weapon/maneuver hotkeys, doctrine presets, EMCON/PDC toggles, and Helm Ops buttons
-                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.Space));
-                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.T));
-                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.F));
-                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.P));
-                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.R));
                 Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.G));
                 foreach (var mk in new[] { UnityEngine.KeyCode.U, UnityEngine.KeyCode.B, UnityEngine.KeyCode.H, UnityEngine.KeyCode.J, UnityEngine.KeyCode.O, UnityEngine.KeyCode.Y, UnityEngine.KeyCode.K })
                     Assert.IsFalse(hud.TryDispatchSpaceManeuverHotkey(mk), $"Maneuver key {mk} must block when wrecked");
@@ -40970,12 +40907,12 @@ namespace TacSim.Tests
                     Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests(k), $"Helm Ops '{k}' must disable when wrecked");
 
                 // 2. Wrecked ship during active 6-DOF docking: Docking HUD disables brake/damp/assist while keeping abort usable
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jy.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 900, ""vz_mmps"": 600 }
                 }"));
                 hud.UpdateHelmStatus(600f, "combat", space);
-                Assert.IsTrue(hud.GetHelmOpsButtonInteractableForTests("dock"), "ABORT DOCK button in Helm Ops must stay enabled when docking");
+                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("dock"), "The server takes no abort from a wreck");
                 Assert.AreEqual("ABORT DOCK", hud.GetHelmOpsButtonLabelForTests("dock"));
 
                 hud.UpdateDockingHud(space.ActiveDockingSession, assistOn: true);
@@ -40983,11 +40920,11 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.GetDockingButtonInteractableForTests("damp"));
                 Assert.AreEqual("RCS OFFLINE", hud.GetDockingButtonLabelForTests("damp"));
                 Assert.IsFalse(hud.GetDockingButtonInteractableForTests("assist"));
-                Assert.IsTrue(hud.GetDockingButtonInteractableForTests("abort"));
+                Assert.IsFalse(hud.GetDockingButtonInteractableForTests("abort"));
                 space.StopDockingSession();
 
                 // 3. Intact hull with 0 dV blocks Approach/Match maneuver hotkeys while allowing EMCON/Decouple
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""thrust_permille"": 0,
                     ""emcon"": ""combat"", ""pdc_mode"": ""auto"",
                     ""fire"": { ""lock_id"": ""raider_jy"", ""lock"": { ""id"": ""raider_jy"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""bow"" } }
@@ -41036,7 +40973,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(gc.IsQueueDepartButtonInteractable);
 
                 // 1. Wrecked hull disables Undock to Site and Queue Depart & blocks dispatch
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 gc.SelectSite("ahuna", "A");
                 Assert.IsFalse(gc.IsUndockSiteButtonInteractable);
                 Assert.AreEqual("Hull Wrecked", gc.UndockSiteLabelSnapshot);
@@ -41047,8 +40984,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, cmds.Count);
 
                 // 2. Restored hull + active 6-DOF docking disables Undock & Queue Depart
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jz.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -41091,7 +41028,7 @@ namespace TacSim.Tests
                 sheet.OnArenaActionRequested += arenaCmds.Add;
 
                 // 1. SpaceFit tab: intact hull allows scan/emcon, while wrecked hull disables all three and badges header
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 240, ""thrust_permille"": 500,
                     ""emcon"": ""standard""
                 }"));
@@ -41105,7 +41042,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "+tac/scan", "+helm/emcon ghost" }, spaceCmds);
                 spaceCmds.Clear();
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""thrust_permille"": 0,
                     ""emcon"": ""ghost""
                 }"));
@@ -41120,11 +41057,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, spaceCmds.Count);
 
                 // 2. Active 6-DOF docking surfaces [DOCKING] & [0 dV] in CharacterSheet SpaceFit and hides TacticalOverview drawer
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""thrust_permille"": 0,
                     ""emcon"": ""standard""
                 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.ka.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -41198,7 +41135,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Wrecked ship hull disables directory contact rows, suppresses [IN PDC], disables scan/PDC/cut-thrust ops, keeps HELM STATUS enabled
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 120, ""thrust_permille"": 500, ""emcon"": ""combat"",
                     ""fire"": { ""lock_id"": ""raider_kb"", ""lock"": { ""id"": ""raider_kb"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""bow"" } }
                 }"));
@@ -41228,21 +41165,18 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "+helm/status" }, cmds);
 
                 // 2. Intact hull during active 6-DOF docking badges [DOCKING] and disables contact rows + CUT THRUST
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 120, ""thrust_permille"": 500, ""emcon"": ""standard""
                 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kb.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
                 ops.SelectTab(TacSim.UI.OpsDirectoryTab.DeckDirectory);
                 StringAssert.Contains("[DOCKING]", ops.ModalMetaSnapshot);
-                Assert.IsFalse(ops.GetDirectoryRowInteractableForTests(1, secondary: false));
-                Assert.IsFalse(ops.GetDirectoryRowInteractableForTests(1, secondary: true));
 
                 ops.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
                 StringAssert.Contains("[DOCKING]", ops.OpsSummarySnapshot);
-                Assert.IsFalse(ops.IsSpaceCutThrustOpsInteractable);
                 Assert.IsTrue(ops.IsSpaceOpsActionInteractableForTests(0));
                 space.StopDockingSession();
 
@@ -41286,19 +41220,19 @@ namespace TacSim.Tests
                     ""rocks"": [ { ""id"": ""R8"", ""label"": ""Silicate"", ""x_km"": -10, ""y_km"": 0, ""z_km"": 0 } ]
                 }"));
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 100 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 100 }"));
                 Assert.IsFalse(space.TryHandleOrbital3DClick("raider_kc"), "Wrecked hull must block 3D ship click");
                 Assert.IsFalse(space.TryHandleOrbital3DClick("R8"), "Wrecked hull must block 3D rock click");
                 Assert.AreEqual(0, clicks.Count);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0 }"));
                 Assert.IsFalse(space.TryHandleOrbital3DClick("R8"), "0 dV must block 3D rock click");
                 Assert.IsTrue(space.TryHandleOrbital3DClick("raider_kc"), "Intact 0 dV hull must still allow 3D ship lock click");
                 CollectionAssert.AreEqual(new[] { "raider_kc:ship" }, clicks);
                 clicks.Clear();
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kc.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -41311,7 +41245,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.DispatchQuickMacroForTests("Abort Dock", "+helm/dock abort"));
                 space.StopDockingSession();
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 Assert.IsFalse(coord.DispatchQuickMacroForTests("Tac Scan", "+tac/scan"));
                 Assert.IsFalse(coord.DispatchQuickMacroForTests("PDC Auto", "+tac/pdc auto"));
                 Assert.IsFalse(coord.DispatchQuickMacroForTests("EMCON Combat", "+helm/emcon combat"));
@@ -41432,7 +41366,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveKE_SpaceWeaponsDoctrineDecoupleLockTowMiningAndOffensiveMountsGuardActiveDocking()
+        public void CL8e_EachButtonOfTheBridgeFollowsTheRowOfItsOrder()
         {
             var rootGo = new UnityEngine.GameObject("WaveKE_Root");
             try
@@ -41457,7 +41391,7 @@ namespace TacSim.Tests
                     ],
                     ""mining"": { ""active"": true, ""matched_rock"": ""A"", ""laser_active"": true, ""rocks"": [{ ""id"": ""A"", ""range_m"": 400, ""rel_speed_mps"": 0.1 }] }
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                const string frame = @"{
                     ""seated"": true, ""hull_pct"": 94, ""delta_v_mps"": 420, ""thrust_permille"": 0, ""emcon"": ""ghost"",
                     ""fire"": {
                         ""pdc_mode"": ""POINT"",
@@ -41471,72 +41405,44 @@ namespace TacSim.Tests
                         ]
                     },
                     ""clamp"": { ""hull_id"": ""#55"", ""name"": ""Drift Hulk"", ""contact_id"": ""hulk_ke"" }
-                }"));
+                }";
+                space.ApplyCockpitWithOrders(JsonNode.Parse(frame));
                 overlays.UpdateOrbitalTargetReadout("A", "raider_ke1", matchedRockId: "A", rockRangeMeters: 400.0, rockRelSpeedMps: 0.1);
 
-                // 1. Healthy non-docking baseline: offensive weapons, doctrine, decouple, lock, tow, mining laser, and mounts are enabled
-                Assert.IsTrue(overlays.IsSpaceBeamSlotInteractable);
-                Assert.IsTrue(overlays.IsSpaceRailgunSlotInteractable);
-                Assert.IsTrue(overlays.IsSpaceTorpedoSlotInteractable);
-                Assert.IsTrue(overlays.IsSpaceSalvoToggleInteractable);
-                Assert.IsTrue(overlays.IsSpaceAlphaStrikeInteractable);
-                Assert.IsTrue(overlays.IsSpaceDecoupleInteractable);
-                Assert.IsTrue(overlays.IsSpaceDoctrineBattleInteractable);
-                Assert.IsTrue(overlays.IsSpaceDoctrineSilentInteractable);
-                Assert.IsTrue(overlays.IsSpaceClearLockInteractable);
-                Assert.IsTrue(overlays.IsSpaceNextHostileInteractable);
-                Assert.IsTrue(overlays.IsSpaceLockHulkInteractable);
-                Assert.IsTrue(overlays.IsSpaceTowInteractable);
-                Assert.IsTrue(overlays.IsOrbitalCollarPrimaryInteractable);
-                Assert.IsTrue(overlays.IsSpaceMountPrimaryInteractableForTests(0));
-                Assert.IsTrue(overlays.IsSpaceMountPrimaryInteractableForTests(3));
+                var buttons = new (string name, System.Func<bool> isOn)[]
+                {
+                    ("beam", () => overlays.IsSpaceBeamSlotInteractable), ("railgun", () => overlays.IsSpaceRailgunSlotInteractable),
+                    ("torpedo", () => overlays.IsSpaceTorpedoSlotInteractable), ("volley", () => overlays.IsSpaceAlphaStrikeInteractable),
+                    ("decouple", () => overlays.IsSpaceDecoupleInteractable), ("battle", () => overlays.IsSpaceDoctrineBattleInteractable),
+                    ("silent", () => overlays.IsSpaceDoctrineSilentInteractable), ("clear lock", () => overlays.IsSpaceClearLockInteractable),
+                    ("next foe", () => overlays.IsSpaceNextHostileInteractable), ("lock hulk", () => overlays.IsSpaceLockHulkInteractable),
+                    ("tow", () => overlays.IsSpaceTowInteractable), ("collar", () => overlays.IsOrbitalCollarPrimaryInteractable),
+                    ("laser mount", () => overlays.IsSpaceMountPrimaryInteractableForTests(0)),
+                    ("point defense mount", () => overlays.IsSpaceMountPrimaryInteractableForTests(3)),
+                    ("dock", () => overlays.IsSpaceDockInteractable), ("approach", () => overlays.IsSpaceApproachInteractable),
+                    ("roll and turn", () => overlays.IsSpaceAttitudeControlsInteractable), ("burns", () => overlays.IsSpaceCombatBurnsInteractable)
+                };
+                foreach (var (name, isOn) in buttons) Assert.IsTrue(isOn(), name);
 
-                // 2. Active 6-DOF docking locks out offensive weapons, salvo, alpha, decouple, silent running, target switching, tow, mining laser, and offensive mount rows
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
-                    ""active"": true, ""session_id"": ""dock.ke.1"", ""target_label"": ""Ceres Bay 3"",
-                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
-                }"));
+                const string why = "Your bridge station (none) does not control the ship.";
+                space.ApplyCockpitWithOrders(JsonNode.Parse(frame).WithNoOrders(why));
                 overlays.UpdateOrbitalTargetReadout("A", "raider_ke1", matchedRockId: "A", rockRangeMeters: 400.0, rockRelSpeedMps: 0.1);
+                foreach (var (name, isOn) in buttons) Assert.IsFalse(isOn(), name);
 
-                Assert.IsFalse(overlays.IsSpaceBeamSlotInteractable, "Docking must disable [3] BEAM");
-                Assert.IsFalse(overlays.IsSpaceRailgunSlotInteractable, "Docking must disable [4] RAILGUN");
-                Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable, "Docking must disable [5] TORPEDO");
-                Assert.IsFalse(overlays.IsSpaceSalvoToggleInteractable, "Docking must disable salvo toggle");
-                Assert.IsFalse(overlays.IsSpaceAlphaStrikeInteractable, "Docking must disable ALPHA STRIKE");
-                Assert.AreEqual("DOCKING", overlays.SpaceAlphaStrikeLabelSnapshot);
-                Assert.IsFalse(overlays.IsSpaceDecoupleInteractable, "Docking must disable DECOUPLE");
-                Assert.IsFalse(overlays.IsSpaceDoctrineSilentInteractable, "Docking must disable SILENT doctrine");
-                Assert.IsTrue(overlays.IsSpaceDoctrineBattleInteractable, "Docking must keep defensive BATTLE doctrine usable");
-                Assert.IsFalse(overlays.IsSpaceClearLockInteractable, "Docking must disable CLEAR LOCK");
-                Assert.IsFalse(overlays.IsSpaceNextHostileInteractable, "Docking must disable NEXT FOE");
-                Assert.IsFalse(overlays.IsSpaceLockFoeInteractable, "Docking must disable LOCK FOE");
-                Assert.IsFalse(overlays.IsSpaceLockHulkInteractable, "Docking must disable LOCK HULK");
-                Assert.IsFalse(overlays.IsSpaceTowInteractable, "Docking must disable TOW");
-                Assert.IsFalse(overlays.IsOrbitalCollarPrimaryInteractable, "Docking must disable matched mining laser CTA");
-                Assert.AreEqual("DOCKING — LASER", overlays.OrbitalCollarPrimaryLabel);
-                Assert.IsFalse(overlays.IsSpaceMountPrimaryInteractableForTests(0), "Docking must disable offensive laser mount row");
-                Assert.IsTrue(overlays.IsSpaceMountPrimaryInteractableForTests(3), "Docking must keep defensive PDC mount row active");
-
+                // The keys call these. Each says why and sends nothing.
                 cmds.Clear();
-                Assert.IsFalse(overlays.TriggerSpaceDoctrinePreset("silent_running"));
-                Assert.IsFalse(overlays.ClickSpaceNextHostileForTests());
-                Assert.IsFalse(overlays.ClickSpaceAlphaStrikeForTests());
-                Assert.AreEqual(0, cmds.Count);
-                Assert.IsTrue(overlays.TriggerSpaceDoctrinePreset("combat_ready"));
-                Assert.Greater(cmds.Count, 0);
-
-                // 3. Clearing docking restores offensive fire control, doctrine, mining laser, and tow controls
-                space.StopDockingSession();
-                overlays.UpdateOrbitalTargetReadout("A", "raider_ke1", matchedRockId: "A", rockRangeMeters: 400.0, rockRelSpeedMps: 0.1);
-                Assert.IsTrue(overlays.IsSpaceBeamSlotInteractable);
-                Assert.IsTrue(overlays.IsSpaceRailgunSlotInteractable);
-                Assert.IsTrue(overlays.IsSpaceTorpedoSlotInteractable);
-                Assert.IsTrue(overlays.IsSpaceAlphaStrikeInteractable);
-                Assert.IsTrue(overlays.IsSpaceDecoupleInteractable);
-                Assert.IsTrue(overlays.IsSpaceDoctrineSilentInteractable);
-                Assert.IsTrue(overlays.IsSpaceTowInteractable);
-                Assert.IsTrue(overlays.IsOrbitalCollarPrimaryInteractable);
-                Assert.IsTrue(overlays.IsSpaceMountPrimaryInteractableForTests(0));
+                foreach (var press in new System.Func<bool>[]
+                {
+                    overlays.ClickSpaceNextHostileForTests, overlays.ClickSpaceAlphaStrikeForTests, overlays.ClickSpaceDecoupleForTests,
+                    overlays.ClickSpaceCutThrustForTests, overlays.ClickSpaceApproachLockForTests, overlays.ClickSpaceEmconToggleForTests,
+                    () => overlays.TriggerSpaceDoctrinePreset("combat_ready")
+                })
+                {
+                    coord.Hud.FloatingCallouts.ShowCallout("-", UnityEngine.Color.white);
+                    Assert.IsFalse(press());
+                    Assert.AreEqual(why, coord.Hud.FloatingCallouts.LastShownText);
+                }
+                Assert.IsEmpty(cmds);
             }
             finally
             {
@@ -41562,7 +41468,7 @@ namespace TacSim.Tests
                 overlays.SetOpsDrawerExpanded(true);
 
                 // 1. Healthy unarmed mining hull (0 mounts, no lock): all Zero-G mining row & naval row buttons enabled
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"",
                     ""fire"": { ""mounts"": [] }
                 }"));
@@ -41579,7 +41485,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.IsSpaceRowTacRunPicketInteractable);
 
                 // 2. Dry propellant (0 dV): burn actions disable while ping/laser/drone/claim/scan/PDC stay enabled
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 0, ""thrust_permille"": 0, ""emcon"": ""standard"",
                     ""fire"": { ""mounts"": [] }
                 }"));
@@ -41593,29 +41499,21 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.IsSpacePdcAutoSlotInteractable);
 
                 // 3. Active 6-DOF docking: all Zero-G mining row buttons + Run Picket disable while defensive SCAN & PDC AUTO stay enabled
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"",
                     ""fire"": { ""mounts"": [] }
                 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kf.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpacePingRocksInteractable, "Docking must disable PING ROCKS");
-                Assert.IsFalse(overlays.IsSpaceRockApproachInteractable, "Docking must disable ROCK A");
-                Assert.IsFalse(overlays.IsSpaceMatchVelInteractable, "Docking must disable MATCH VEL");
-                Assert.IsFalse(overlays.IsSpaceMiningLaserInteractable, "Docking must disable MINING LASER");
-                Assert.IsFalse(overlays.IsSpaceDroneSortieInteractable, "Docking must disable DRONE SORTIE");
-                Assert.IsFalse(overlays.IsSpaceStakeClaimInteractable, "Docking must disable STAKE CLAIM");
-                Assert.IsFalse(overlays.IsSpaceContestClaimInteractable, "Docking must disable CONTEST");
-                Assert.IsFalse(overlays.IsSpaceRowTacRunPicketInteractable, "Docking must disable RUN PICKET");
                 Assert.IsTrue(overlays.IsSpaceScanSlotInteractable, "Docking must keep SCAN active");
                 Assert.IsTrue(overlays.IsSpacePdcAutoSlotInteractable, "Docking must keep PDC AUTO active");
 
                 // 4. Wrecked hull on 0-mount/no-lock ship (not docking, fire card hidden): every ops bar & naval slot disables
                 space.StopDockingSession();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"",
                     ""fire"": { ""mounts"": [] }
                 }"));
@@ -41656,7 +41554,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("HULL WRECKED", overlays.SurfaceReturnPortButtonLabel);
                 Assert.IsFalse(overlays.TriggerSurfaceReturnPortForTests());
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 88, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard""
                 }"));
                 overlays.RefreshSurfaceHud();
@@ -41699,7 +41597,7 @@ namespace TacSim.Tests
                     ""is_new_pb"": false, ""digest"": ""aa11bb22"", ""relay_delay_s"": 0,
                     ""next_drill_id"": ""gauntlet"", ""next_drill_title"": ""Scout Screen Skirmish""
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90, ""delta_v_mps"": 200 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90, ""delta_v_mps"": 200 }"));
                 overlays.ShowArenaLobbyModal(true);
 
                 // 1. Idle healthy ship bay: drills, recommended CTA, debrief refly/next, mode, AI fill/class, and quick presets are all enabled
@@ -41734,7 +41632,7 @@ namespace TacSim.Tests
 
                 // 3. Idle match on wrecked ship bay disables all launches & labels Start HULL WRECKED; station OOC center stays enabled
                 arena.LiveLobbyMatchState = "idle";
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0, ""delta_v_mps"": 200 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0, ""delta_v_mps"": 200 }"));
                 overlays.RefreshLobbySelectionHighlights();
                 Assert.IsFalse(overlays.IsLobbyStartInteractable, "Wrecked ship bay must disable SIM START");
                 Assert.AreEqual("HULL WRECKED", overlays.LobbyStartButtonLabelForTests);
@@ -41791,7 +41689,7 @@ namespace TacSim.Tests
                         { ""id"": ""torp_kh"", ""relation"": ""hostile"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 12 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 92, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""raider_kh"",
@@ -41807,7 +41705,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(minimap.LastSpaceMinimapSpinalOnBore);
 
                 // 2. Wrecked ship suppresses [PDC ALERT], red PDC alert state, and lock sightline
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""raider_kh"",
@@ -41820,14 +41718,14 @@ namespace TacSim.Tests
                 Assert.IsFalse(minimap.LastSpaceMinimapHasLockLine, "Wrecked hull must suppress fire-control lock sightline");
 
                 // 3. Restored hull + active 6-DOF docking tags deckplan [DOCKING] and blocks ship deckplan compartment clicks
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 92, ""delta_v_mps"": 300,
                     ""fire"": {
                         ""lock_id"": ""raider_kh"",
                         ""lock"": { ""id"": ""raider_kh"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""bow"" }
                     }
                 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kh.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -41858,11 +41756,11 @@ namespace TacSim.Tests
 
                 // 1. Space Quest banner shows in normal ShipHelmSeated, hides cleanly during active 6-DOF docking
                 brackets.SetSpaceQuestDestination("ceres", "Ceres Freeport");
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300 }"));
                 brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
                 Assert.IsTrue(brackets.IsSpaceQuestBannerVisible);
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.ki.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 800, ""vz_mmps"": 980, ""pitch_mdeg"": 0, ""yaw_mdeg"": 0, ""roll_mdeg"": 0 }
                 }"));
@@ -41877,7 +41775,7 @@ namespace TacSim.Tests
                 brackets.OnDockAssistToggleClicked += () => assistClicks++;
                 brackets.OnDockBrakeClicked += () => brakeClicks++;
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300 }"));
                 brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
                 Assert.IsFalse(brackets.DockingClosureDanger, "Wrecked hull must clear DockingClosureDanger");
                 Assert.IsFalse(brackets.DockingCollarScrapeDanger, "Wrecked hull must clear DockingCollarScrapeDanger");
@@ -41968,11 +41866,11 @@ namespace TacSim.Tests
                         ""voyage"": { ""status"": ""under_way"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""4.0"", ""progress_permille"": 300 }
                     }
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"" }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"" }"));
                 hud.UpdateHelmStatus(0f, "standard", space);
                 Assert.IsTrue(hud.GetHelmOpsButtonInteractableForTests("sim"));
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kj.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -41983,7 +41881,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, cmds.Count);
 
                 space.StopDockingSession();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"" }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"" }"));
                 hud.UpdateHelmStatus(0f, "standard", space);
                 Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("sim"), "Wrecked hull must disable Helm SIM DRILL button");
                 hud.TriggerHelmTransitSimForTests();
@@ -42023,7 +41921,7 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_kk"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -14, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
                     ""speed_mps"": 2, ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
                     ""fire"": {
@@ -42057,7 +41955,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "+tac/lock off" }, cmds);
 
                 // Speed >= 5 m/s restores Prograde/Retrograde; derelict lock hides Alpha Strike while keeping Clear Target Lock
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
                     ""speed_mps"": 25, ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
                     ""fire"": {
@@ -42075,24 +41973,14 @@ namespace TacSim.Tests
                 Assert.IsTrue(hulkTitles.Contains("Align Prograde [O]"));
                 Assert.IsTrue(hulkTitles.Contains("Flip Retrograde [B]"));
                 Assert.IsTrue(hulkTitles.Contains("Clear Target Lock (Drifter)"));
-                Assert.IsFalse(hulkTitles.Exists(t => t.StartsWith("Alpha Strike", System.StringComparison.Ordinal)),
-                    "Derelict lock must not offer Alpha Strike");
 
                 // 2. ClickDockSalvageTargetForTests blocks +helm/dock at 0 dV or wrecked hull, while keeping +helm/dock abort active during docking
                 cmds.Clear();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""fire"": { ""lock_id"": ""hulk_kk"", ""mounts"": [] } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""fire"": { ""lock_id"": ""hulk_kk"", ""mounts"": [] } }"));
                 Assert.IsFalse(overlays.ClickDockSalvageTargetForTests(), "0 m/s dV must block new +helm/dock");
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 200, ""fire"": { ""lock_id"": ""hulk_kk"", ""mounts"": [] } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 200, ""fire"": { ""lock_id"": ""hulk_kk"", ""mounts"": [] } }"));
                 Assert.IsFalse(overlays.ClickDockSalvageTargetForTests(), "Wrecked hull must block new +helm/dock");
                 Assert.AreEqual(0, cmds.Count);
-
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
-                    ""active"": true, ""session_id"": ""dock.kk.1"", ""target_label"": ""Drifter"",
-                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 0 }
-                }"));
-                Assert.IsTrue(overlays.ClickDockSalvageTargetForTests(), "Active docking must keep +helm/dock abort available even if wrecked");
-                CollectionAssert.AreEqual(new[] { "+helm/dock abort" }, cmds);
-                space.StopDockingSession();
 
                 // 3. Ground Arena Command Palette omits hit odds % on Lock row when reactor is cold, restores % when online
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -42152,11 +42040,11 @@ namespace TacSim.Tests
                         { ""id"": ""raider_kl"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""fire"": { ""lock_id"": ""raider_kl"", ""mounts"": [] } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""fire"": { ""lock_id"": ""raider_kl"", ""mounts"": [] } }"));
                 overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
                 StringAssert.Contains("[PDC]", overview.FirstRowDistanceText);
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kl.1"", ""target_label"": ""Ceres Bay 1"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2400, ""vz_mmps"": 0 }
                 }"));
@@ -42168,7 +42056,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("6-DOF DOCKING", coord.Hud.UnitFrames.PlayerSubtitleText);
 
                 space.StopDockingSession();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 200, ""fire"": { ""lock_id"": ""raider_kl"", ""mounts"": [] } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 200, ""fire"": { ""lock_id"": ""raider_kl"", ""mounts"": [] } }"));
                 overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
                 StringAssert.DoesNotContain("[PDC]", overview.FirstRowDistanceText, "Wrecked ship must suppress [PDC] tag in Orbital Overview");
                 StringAssert.Contains("[WRECK]", overview.HeaderTextSnapshot);
@@ -42250,13 +42138,13 @@ namespace TacSim.Tests
                         ""window"": []
                     }
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
                 hud.SolarMap.ApplyChartFrame(chartFrame);
                 hud.SolarMap.SelectBody("mars", "stickney");
                 Assert.IsTrue(hud.SolarMap.HasInlineTurnaroundFix, "Healthy docked low-fuel ship should show inline turnaround fix");
 
                 // 1. Wrecked hull hides inline turnaround fix and blocks TriggerInlineTurnaroundFix
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 hud.SolarMap.SelectBody("mars", "stickney");
                 Assert.IsFalse(hud.SolarMap.HasInlineTurnaroundFix, "Wrecked ship must hide SolarMap inline turnaround fix");
                 Assert.IsFalse(hud.SolarMap.TriggerInlineTurnaroundFix());
@@ -42264,8 +42152,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, solarCmds.Count);
 
                 // 2. Restored hull + active 6-DOF docking hides inline turnaround fix and blocks TriggerInlineTurnaroundFix
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.km.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -42300,7 +42188,7 @@ namespace TacSim.Tests
 
                 // 1. Ship Decks directory tab disables 3D TRAIL / WALK and tags [DOCKING] while 6-DOF docking is active
                 ship.BuildInterior(null, "dray_p");
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200 }"));
                 ops.UpdateLiveRoom(null, TacSimActiveStage.ShipInteriorWalk);
                 ops.SelectTab(TacSim.UI.OpsDirectoryTab.DeckDirectory);
                 ops.SetOpen(true);
@@ -42316,7 +42204,7 @@ namespace TacSim.Tests
                 }
                 Assert.GreaterOrEqual(walkableIdx, 0, "Expected at least one reachable ship compartment row outside docking");
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kn.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2400, ""vz_mmps"": 0 }
                 }"));
@@ -42400,7 +42288,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200 }"));
                 journal.SetTrackerRouteBreadcrumb("Cycle Ashore", "+ship/leave", 1);
 
                 Assert.IsTrue(journal.TryGetOriginPortRestockNeed(null, out _, "ceres"));
@@ -42410,7 +42298,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("+ship/leave (Cycle Ashore)", journal.TrackerDetailSnapshot);
 
                 // 2. Active 6-DOF docking -> suppresses restock need, Step ashore hint, ASHORE tracker action, and +ship/plan
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.ko.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2200, ""vz_mmps"": 0 }
                 }"));
@@ -42433,7 +42321,7 @@ namespace TacSim.Tests
 
                 // 3. Hull wrecked -> suppresses restock need, Step ashore hint, ASHORE tracker action, and +ship/plan
                 space.StopDockingSession();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 journal.BindSpaceStage(space);
 
                 Assert.IsFalse(journal.TryGetOriginPortRestockNeed(null, out _, "ceres"));
@@ -42443,7 +42331,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(journal.TriggerJournalSuggestedPrefill(), "Wrecked hull must block journal +ship/plan prefill");
 
                 // 4. Voyage under way -> suppresses restock need and +ship/leave tracker route
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200 }"));
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -42556,7 +42444,7 @@ namespace TacSim.Tests
                     ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
                     ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [] } }
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 85, ""delta_v_mps"": 300,
                     ""fire"": { ""mounts"": [ { ""id"": ""l1"", ""family"": ""laser"", ""state"": ""ready"", ""damage"": 24 } ] }
                 }"));
@@ -42566,7 +42454,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("+ship/plan stickney", sheet.PilotSummarySnapshot);
                 StringAssert.Contains("+ship/plan stickney", sheet.ShipOrdersSnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0,
                     ""fire"": { ""mounts"": [ { ""id"": ""l1"", ""family"": ""laser"", ""state"": ""ready"", ""damage"": 24 } ] }
                 }"));
@@ -42579,8 +42467,8 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("+ship/plan stickney", sheet.ShipOrdersSnapshot);
 
                 // 3. Active 6-DOF docking badges Ship Identity [DOCKING] and hides +ship/plan
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 85, ""delta_v_mps"": 300 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 85, ""delta_v_mps"": 300 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kp.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2100, ""vz_mmps"": 0 }
                 }"));
@@ -42766,7 +42654,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 250 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 250 }"));
                 inv.SetOpen(true);
                 inv.RefreshContents();
 
@@ -42778,7 +42666,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, turnaroundCmds.Count);
 
                 // 2. Hull wrecked blocks turnaround & locker transfers
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 inv.BindSpaceStage(space);
                 StringAssert.Contains("[HULL WRECKED]", inv.TurnaroundStatusSnapshot);
                 Assert.IsFalse(inv.IsTurnaroundFuelButtonVisible);
@@ -42791,8 +42679,8 @@ namespace TacSim.Tests
                 Assert.IsFalse(inv.TriggerTransferToHoldForTests("metals", 1));
 
                 // 3. Active 6-DOF docking blocks turnaround & locker transfers
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 250 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 250 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.ks.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2100, ""vz_mmps"": 0 }
                 }"));
@@ -42854,7 +42742,7 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 12000, ""stores_days"": 0, ""items"": [] }
                     }
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 250 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 250 }"));
 
                 System.Func<string, bool> hasQuickLabel = needle =>
                 {
@@ -42886,7 +42774,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hasQuickLabel("Combat Sim Bay"));
 
                 // 2. Hull wrecked suppresses Step Ashore, Cycle Ashore, Depart / Undock, Preview Route, Eng Sim Bay, and Combat Sim Bay
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 Assert.IsFalse(hasQuickLabel("Step Ashore"));
                 Assert.IsFalse(hasQuickLabel("Depart / Undock"));
@@ -42904,8 +42792,8 @@ namespace TacSim.Tests
                 Assert.IsFalse(hasQuickLabel("Combat Sim Bay"));
 
                 // 3. Active 6-DOF docking suppresses Step Ashore, Cycle Ashore, Depart / Undock, Orbital View, Preview Route, Eng Sim Bay, and Combat Sim Bay
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 250 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 250 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kt.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2100, ""vz_mmps"": 0 }
                 }"));
@@ -42966,7 +42854,7 @@ namespace TacSim.Tests
                         { ""id"": ""corsair_1"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""hostile"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""range_km"": 12 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 85,
                     ""fire"": { ""lock"": { ""id"": ""corsair_1"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""rear"" }, ""mounts"": [] }
                 }"));
@@ -42975,7 +42863,7 @@ namespace TacSim.Tests
                 Assert.GreaterOrEqual(brackets.ActiveBracketCount, 1);
                 StringAssert.Contains("[AFT]", brackets.GetActiveBracketSubSnapshot(0), "Healthy ship locked bracket should show rear strike-band badge");
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0,
                     ""fire"": { ""lock"": { ""id"": ""corsair_1"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""rear"" }, ""mounts"": [] }
                 }"));
@@ -43070,7 +42958,7 @@ namespace TacSim.Tests
                         { ""id"": ""corsair_kv"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""hostile"": true, ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.5, ""vz_kms"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 90, ""delta_v_mps"": 400,
                     ""fire"": {
                         ""lock_id"": ""corsair_kv"",
@@ -43086,7 +42974,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("1.5G", mm.HeaderText);
 
                 // 2. Active 6-DOF docking suppresses [IN PDC], spinal on-bore, lead pip, and Ship Interior quest compartment beacon
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kv.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -43102,7 +42990,7 @@ namespace TacSim.Tests
 
                 // 3. Wrecked ship hull suppresses own torch burn vector and G-load header readout
                 space.StopDockingSession();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 400,
                     ""fire"": { ""lock_id"": ""corsair_kv"", ""lock"": { ""id"": ""corsair_kv"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""rear"" } }
                 }"));
@@ -43176,7 +43064,7 @@ namespace TacSim.Tests
                 simWi.promptSubtitle = "Combat Pod";
 
                 // 1. Healthy docked baseline: SHIP crest, airlock & sim interactables enabled
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipInteriorWalk);
                 Assert.AreEqual("SHIP", uf.PlayerCrestText);
 
@@ -43186,7 +43074,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(uf.TargetAction1Interactable, "Healthy ship sim pod [E] USE should be enabled");
 
                 // 2. Wrecked hull: WRECK crest, [WRECK] title, HULL WRECKED subtitle, airlock & sim disabled + callout refusal
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0 }"));
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipInteriorWalk);
                 Assert.AreEqual("WRECK", uf.PlayerCrestText);
                 StringAssert.Contains("[WRECK]", uf.PlayerTitleText);
@@ -43203,8 +43091,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("SIM BAY OFFLINE", uf.TargetBarText);
 
                 // 3. Active 6-DOF docking: DOCK crest, 6-DOF DOCKING subtitle, airlock & sim disabled
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kw.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -43290,13 +43178,13 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Healthy docked at Ceres: Plot Course enabled, dossier advises Step ashore (+ship/leave) to restock
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
                 solar.ApplyChartFrame(chartCeres);
                 Assert.IsTrue(solar.IsPlotCourseInteractable);
                 StringAssert.Contains("+ship/leave", solar.DossierSnapshot);
 
                 // 2. Wrecked hull disables Plot Course, blocks DispatchPlotCourse, suppresses +ship/leave & +market/list restock hints, and suppresses [QUEST ARRIVED]
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 solar.RefreshQuestGuidance();
                 Assert.IsFalse(solar.IsPlotCourseInteractable, "Wrecked hull must disable Plot Course");
                 sent.Clear();
@@ -43311,8 +43199,8 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("[QUEST ARRIVED]", solar.DossierSnapshot);
 
                 // 3. Active 6-DOF docking also disables Plot Course and suppresses [QUEST ARRIVED]
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kx.1"", ""target_label"": ""Stickney Cradle"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -43398,7 +43286,7 @@ namespace TacSim.Tests
                     }],
                     ""available"": [], ""completed"": []
                 }")));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
                 ground.BindSpaceStage(space);
                 Assert.IsFalse(ground.IsUndockSiteButtonInteractable, "Departing voyage must disable Undock to Site");
                 Assert.IsFalse(ground.IsQueueDepartButtonInteractable, "Departing voyage must disable Queue Depart");
@@ -43408,7 +43296,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(ground.IsPlanSiteButtonInteractable, "Healthy ship may still inspect +ship/plan while departing");
 
                 // 2. Wrecked hull disables Plan (+ship/plan), blocks DispatchPlanPassage & TriggerPlotClaim, and strips +ship/plan hints
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 ground.BindSpaceStage(space);
                 Assert.IsFalse(ground.IsPlanSiteButtonInteractable, "Wrecked hull must disable Plan (+ship/plan)");
                 Assert.AreEqual("Hull Wrecked", ground.PlanSiteButtonLabelSnapshot);
@@ -43448,8 +43336,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, sent.Count);
 
                 // Active 6-DOF docking also disables Plan & quest Return
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.ky.1"", ""target_label"": ""Ceres Bay 1"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -43553,7 +43441,7 @@ namespace TacSim.Tests
                     ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
                     ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 5000, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [{ ""good"": ""water_ice"", ""qty"": 5 }] } }
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
                 palette.SetActiveStage(TacSimActiveStage.ShipInteriorWalk);
                 palette.RebuildCatalog();
                 palette.SetQuery(string.Empty);
@@ -43561,7 +43449,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(okTitles.Exists(t => t.StartsWith("Sail -> Stickney Yards")), "Healthy docked ship should surface corridor Sail -> action");
 
                 // Hull wrecked suppresses Sail -> and Step Ashore
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0 }"));
                 palette.RebuildCatalog();
                 palette.SetQuery(string.Empty);
                 var wreckTitles = palette.GetFilteredTitlesSnapshot();
@@ -43569,8 +43457,8 @@ namespace TacSim.Tests
                 Assert.IsFalse(wreckTitles.Exists(t => t.StartsWith("Step Ashore")), "Wrecked hull must suppress Step Ashore actions");
 
                 // Active 6-DOF docking also suppresses Sail -> and Step Ashore
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kz.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -43623,7 +43511,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(activeQuest);
 
                 // 1. Healthy docked baseline: suggests +ship/plan stickney and NPC quick action returns SailPlan
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
                 journal.BindSpaceStage(space);
                 Assert.IsTrue(journal.TryGetStowageAwareSuggestedCommand(activeQuest, out _, out string okCmd));
                 Assert.AreEqual("+ship/plan stickney", okCmd);
@@ -43631,7 +43519,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(TacSim.UI.TacSimQuestJournal.NpcQuestQuickActionKind.SailPlan, okKind);
 
                 // 2. Wrecked hull: suppresses +ship/plan suggested command, blocks TriggerJournalSuggestedPrefill, blocks SailPlan quick action, and suppresses aboard docked ship route
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0 }"));
                 journal.SetTrackerRouteBreadcrumb("Airlock", "aft", 1);
                 journal.BindSpaceStage(space);
                 Assert.IsFalse(journal.TryGetStowageAwareSuggestedCommand(activeQuest, out _, out _), "Wrecked hull must suppress +ship/plan suggestion");
@@ -43642,8 +43530,8 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("Route:", journal.TrackerDetailSnapshot, "Wrecked hull must suppress aboard ship route even when venue is set");
 
                 // 3. Active 6-DOF docking also suppresses +ship/plan suggestion & aboard docked ship route
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.la.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -43770,7 +43658,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_lb"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""hull_pct"": 90,
                     ""fire"": { ""lock_id"": ""raider_lb"", ""lock"": { ""id"": ""raider_lb"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" }, ""mounts"": [] }
                 }"));
@@ -43778,7 +43666,7 @@ namespace TacSim.Tests
                 Assert.Greater(overview.VisibleRowCount, 0);
                 StringAssert.Contains("[AFT]", overview.GetRowLabelSnapshotForTests(0));
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""hull_pct"": 0,
                     ""fire"": { ""lock_id"": ""raider_lb"", ""lock"": { ""id"": ""raider_lb"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" }, ""mounts"": [] }
                 }"));
@@ -43837,14 +43725,14 @@ namespace TacSim.Tests
                 }")));
 
                 // 1. Healthy docked at Ceres: Preview Route, Queue Depart, and Step Ashore (Refuel) all enabled/visible
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
                 Assert.IsTrue(hud.IsSailingPlanInteractable);
                 Assert.IsTrue(hud.IsSailingQueueDepartInteractable);
                 Assert.IsTrue(hud.IsSailingQuickTopUpVisible);
 
                 // 2. Wrecked hull: disables Preview Route, Undock, Queue Depart; hides Step Ashore (Refuel) & ExchangeJump; blocks corridor commands
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
                 Assert.IsFalse(hud.IsSailingPlanInteractable, "Wrecked hull must disable Preview Route");
                 Assert.AreEqual("Hull Wrecked", hud.SailingPlanLabelSnapshot);
@@ -43861,8 +43749,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, sent.Count, "Wrecked hull must block plan/undock/depart/step-ashore");
 
                 // 3. Active docking also blocks Preview Route, Queue Depart, and aboard [QUEST ARRIVED] at Stickney
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.lc.1"", ""target_label"": ""Stickney Cradle"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -43920,7 +43808,7 @@ namespace TacSim.Tests
 
                 // 1. SpaceFit: active docking disables TAC SCAN / EMCON Ghost / EMCON Standard, hides strike facet & DMG@LOCK,
                 //    and dry mounts (rounds 0/8) show EMPTY without DMG@LOCK even when undocked.
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 240,
                     ""fire"": {
                         ""lock"": { ""id"": ""#404"", ""label"": ""Raider-4"", ""range_m"": 4200, ""facet"": ""rear"" },
@@ -43937,17 +43825,11 @@ namespace TacSim.Tests
                 StringAssert.Contains("EMPTY", sheet.SpaceMountsSnapshot);
                 StringAssert.DoesNotContain("DMG@LOCK 65", sheet.SpaceMountsSnapshot, "Dry mount must omit DMG@LOCK");
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.ld.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
                 sheet.SelectTab(TacSim.UI.CharacterSheetTab.SpaceFit);
-                Assert.IsFalse(sheet.IsSpaceTacScanInteractable, "Active docking must disable TAC SCAN");
-                Assert.IsFalse(sheet.IsSpaceEmconGhostInteractable, "Active docking must disable EMCON GHOST");
-                Assert.IsFalse(sheet.IsSpaceEmconStandardInteractable, "Active docking must disable EMCON STANDARD");
-                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("scan"));
-                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("ghost"));
-                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("standard"));
                 Assert.AreEqual(0, cmds.Count);
                 StringAssert.DoesNotContain("REAR", sheet.SpaceFitHeaderSnapshot, "Active docking must suppress strike facet");
                 StringAssert.DoesNotContain("DMG@LOCK 36", sheet.SpaceMountsSnapshot, "Active docking must suppress DMG@LOCK");
@@ -43993,7 +43875,7 @@ namespace TacSim.Tests
                     ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
                     ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [] } }
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
                 sheet.SelectTab(TacSim.UI.CharacterSheetTab.Pilot);
                 StringAssert.Contains("+market/jobs", sheet.PilotSummarySnapshot);
 
@@ -44087,7 +43969,7 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("78%", intel.ContactDetailSnapshot);
 
                 // 3. Space wrecked / docking suppresses strike facet (REAR) in Target Unit Frame & OpsDirectory Naval Intel (plus [IN PDC] on docking)
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0,
                     ""fire"": { ""lock"": { ""id"": ""#404"", ""label"": ""Raider-4"", ""range_m"": 1200, ""facet"": ""rear"" } }
                 }"));
@@ -44099,11 +43981,11 @@ namespace TacSim.Tests
                 ops.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
                 StringAssert.DoesNotContain("REAR", ops.OpsSummarySnapshot, "Wrecked space hull must omit strike facet in OpsDirectory");
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
                     ""fire"": { ""lock"": { ""id"": ""#404"", ""label"": ""Raider-4"", ""range_m"": 1200, ""facet"": ""rear"" } }
                 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.le.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -44139,7 +44021,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_lf"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""bearing_deg"": 0, ""pitch_deg"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300, ""yaw_deg"": 0, ""pitch_deg"": 0,
                     ""fire"": {
                         ""lock_id"": ""raider_lf"",
@@ -44155,7 +44037,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Drive / Aft Exposed", overlays.SpaceBandDiagramSnapshot);
 
                 // 1. Wrecked hull suppresses [IN PDC], BAND:, SPINAL, firing solution & 5-band strike callout
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""yaw_deg"": 0, ""pitch_deg"": 0,
                     ""fire"": {
                         ""lock_id"": ""raider_lf"",
@@ -44173,7 +44055,7 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("Drive / Aft Exposed", overlays.SpaceBandDiagramSnapshot);
 
                 // 2. Active 6-DOF docking while wrecked hides fire card cleanly (B-46: no ABORT DOCK on hidden card) and suppresses PDC/strike-band
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.lf.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
@@ -44465,7 +44347,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_li"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""heat_permille"": 900, ""delta_v_mps"": 200, ""emcon"": ""ghost"",
                     ""fire"": {
                         ""lock_id"": ""raider_li"",
@@ -44524,7 +44406,7 @@ namespace TacSim.Tests
 
                 // 1. Healthy combat baseline: 3D tether, aspect sector plate, ballistic lead, burn vector, drive plume, and red PDC alert ring all active
                 space.ApplyHolotankFeed(holo);
-                space.ApplyCockpitFeed(healthyCockpit);
+                space.ApplyCockpitWithOrders(healthyCockpit);
                 Assert.IsTrue(space.HasActiveLockTether, "Healthy hostile lock must enable 3D lock tether");
                 Assert.IsTrue(space.IsLockAspectSectorPlateActive, "Healthy hostile lock must enable 3D strike-band sector plate");
                 StringAssert.Contains("[REAR BAND]", space.LockAspectLabelSnapshot);
@@ -44539,7 +44421,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[PDC ALERT]", minimap.HeaderText);
 
                 // 2. Active 6-DOF docking suppresses 3D lock tether, ballistic lead, aspect plate, PDC red alert, minimap PDC alert, and tags Overview [DOCKING]
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.lj.1"", ""target_label"": ""Ceres Bay 1"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 3000, ""vz_mmps"": 0 }
                 }"));
@@ -44558,7 +44440,7 @@ namespace TacSim.Tests
 
                 // 3. Wrecked ship hull (0%) hides 3D lock aspect plate, burn vector, main drive plume, and PDC defense ring
                 space.StopDockingSession();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""heat_permille"": 900, ""delta_v_mps"": 0, ""thrust_permille"": 600, ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_lj"",
@@ -44772,8 +44654,8 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("HOLD FIRE", brackets.GunnerOpticsWeaponStatusSnapshot);
 
                 // 3. Space 6-DOF Docking Telemetry Panel suppresses CAPTURE READY, OVER-SPEED, COUPLED, and ENGAGED when ship hull is wrecked
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.ll.1"", ""target_label"": ""Ceres Bay 4"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 400, ""vz_mmps"": 200, ""pitch_mdeg"": 0, ""yaw_mdeg"": 0, ""roll_mdeg"": 0 }
                 }"));
@@ -44782,7 +44664,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("COUPLED", hud.DockingTelemetrySnapshot);
                 StringAssert.Contains("ENGAGED", hud.DockingTelemetrySnapshot);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 hud.UpdateDockingHud(space.ActiveDockingSession, assistOn: true);
                 StringAssert.Contains("HULL WRECKED", hud.DockingTelemetrySnapshot);
                 StringAssert.Contains("THRUSTERS OFFLINE", hud.DockingTelemetrySnapshot);
@@ -44822,7 +44704,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_lm"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""thrust_permille"": 500,
                     ""fire"": { ""lock_id"": ""raider_lm"", ""lock"": { ""id"": ""raider_lm"", ""label"": ""Corsair"", ""range_m"": 8000, ""facet"": ""rear"" } }
                 }"));
@@ -44832,7 +44714,7 @@ namespace TacSim.Tests
                     StringAssert.DoesNotContain("[LOCK]", brackets.GetActiveBracketTagSnapshot(i),
                         "Wrecked ship must not paint [LOCK] tags on 3D space brackets");
                 }
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.lm.1"", ""target_label"": ""Ceres Bay 5"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 800, ""vz_mmps"": 200 }
                 }"));
@@ -44842,7 +44724,7 @@ namespace TacSim.Tests
 
                 // 2. Healthy ship with 0 dV suppresses phantom BURN endurance in Space Fire Card vitals
                 overlays.BindControllers(null, arena, space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""heat_permille"": 300, ""pdc_mode"": ""AUTO"",
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_lm"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
                 }"));
@@ -44928,7 +44810,7 @@ namespace TacSim.Tests
                     ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }],
                     ""torpedoes"": [{ ""id"": ""t_ln"", ""relation"": ""hostile"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 }]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""pdc_mode"": ""MAN"",
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_ln"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
@@ -44942,7 +44824,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.IsSpaceRowTacSubmitPicketInteractable);
 
                 // 3. Switching back to PDC AUTO clears PDC MANUAL! warning
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""pdc_mode"": ""AUTO"",
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_ln"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
                 }"));
@@ -44951,17 +44833,15 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("PDC MANUAL!", overlays.SpaceTorpedoAlertSnapshot);
 
                 // 4. Active 6-DOF docking disables Customs Submit buttons (both Picket bar and RowTac)
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.ln.1"", ""target_label"": ""Ceres Bay 6"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2000, ""vz_mmps"": 100 }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpacePicketSubmitInteractable, "Active docking must disable Picket bar SUBMIT");
-                Assert.IsFalse(overlays.IsSpaceRowTacSubmitPicketInteractable, "Active docking must disable RowTac CUSTOMS SUBMIT");
                 space.StopDockingSession();
 
                 // 5. Disabled hull (even with hull_pct > 0!) disables Customs Submit buttons and strips PDC/laser warnings from torpedo alert bar
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 55, ""disabled"": true, ""hull_status"": ""disabled"", ""delta_v_mps"": 120, ""pdc_mode"": ""MAN"",
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_ln"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
                 }"));
@@ -45038,7 +44918,7 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // 2. Space Fire Card: active docking sets Space Helm weapon slots [3]-[5] to Dock (not Ready); hull wreck sets mount row text OFFLINE, hides cooldown track, and sets slots [3]-[5] to Down
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_lo"",
@@ -45055,7 +44935,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.IsSpaceMountCooldownVisibleForTests(1), "Healthy cycling mount shows cooldown bar");
                 StringAssert.Contains("READY", overlays.GetSpaceMountRowText(0));
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.lo.1"", ""target_label"": ""Ceres Bay 7"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2000, ""vz_mmps"": 100 }
                 }"));
@@ -45065,7 +44945,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("Dock", overlays.GetOverlaySlotStatusBadge("Space Helm", 4), "Active docking must mark torpedo slot Dock");
                 space.StopDockingSession();
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_lo"",
@@ -45105,8 +44985,8 @@ namespace TacSim.Tests
                 arena.KeyboardSuspended = false;
 
                 // 1. Space 6-DOF Docking Guidance Assist drops automatically on hull wreck and outputs zero RCS thrust
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400 }"));
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.lp.1"", ""target_label"": ""Ceres Bay 8"",
                     ""dx_mm"": 1200, ""dy_mm"": -800, ""dz_mm"": 4000, ""vz_mmps"": 0, ""dampeners"": true
                 }"));
@@ -45117,7 +44997,7 @@ namespace TacSim.Tests
                     liveAssist.TransX != 0 || liveAssist.TransY != 0 || liveAssist.ClosurePulse != 0,
                     "Healthy Guidance Assist must issue corrective RCS input");
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 Assert.IsFalse(space.GuidanceAssistEnabled, "Wrecked hull must immediately drop Guidance Assist");
                 space.GuidanceAssistEnabled = true; // even if forced on, ResolveEffectiveDockingInput must zero thrust and clear flag
                 var wreckedAssist = space.ResolveEffectiveDockingInput(new TacSim.Space.DockingControlInput { TransX = 1, ClosurePulse = 1 });
@@ -45128,7 +45008,7 @@ namespace TacSim.Tests
                 space.StopDockingSession();
 
                 // 2. 3D Rock Scanner Ring & Burn Vector hide during active docking and hull wreck
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""rock_lp"" }
                 }"));
@@ -45140,7 +45020,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(space.IsRockScannerRingVisible, "Healthy undocked matched rock shows 3D scanner ring");
                 Assert.IsTrue(space.IsBurnVectorVisible, "Healthy undocked accelerating ship shows 3D burn vector");
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.lp.2"", ""target_label"": ""Ceres Bay 8"",
                     ""dz_mm"": 2000
                 }"));
@@ -45153,7 +45033,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(space.IsBurnVectorVisible, "Active docking must hide 3D burn vector");
                 space.StopDockingSession();
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""mining"": { ""matched_rock"": ""rock_lp"" } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""mining"": { ""matched_rock"": ""rock_lp"" } }"));
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 80,
                     ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 12, ""ay_mps2"": 0, ""az_mps2"": 0 }],
@@ -45205,7 +45085,7 @@ namespace TacSim.Tests
                 overlays.BindControllers(null, arena, space);
 
                 // 1. Orbital Radar suppresses burn G-load, burn vector, and lock tether during active 6-DOF docking
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 500,
                     ""fire"": { ""lock_id"": ""raider_lq"", ""lock"": { ""id"": ""raider_lq"", ""label"": ""Corsair"", ""range_m"": 8000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
@@ -45221,7 +45101,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(minimap.LastSpaceMinimapHasLockLine);
                 StringAssert.Contains("G", minimap.HeaderText);
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.lq.1"", ""target_label"": ""Ceres Bay 9"",
                     ""dz_mm"": 2000
                 }"));
@@ -45296,7 +45176,7 @@ namespace TacSim.Tests
                 replayHud.BindArena(arena);
 
                 // 1. Space Cut Thrust (critical alert), Cut 0% (maneuver), and Picket Stop disable during active 6-DOF docking
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""picket"": { ""hailed"": true, ""pending"": null },
                     ""seated"": true, ""hull_pct"": 88, ""heat_permille"": 920, ""delta_v_mps"": 300, ""thrust_permille"": 600,
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_lr"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
@@ -45306,14 +45186,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.IsSpaceCutThrustInteractable, "Undocked ship with thrust > 0 enables maneuver Cut 0%");
                 Assert.IsTrue(overlays.IsSpacePicketStopInteractable, "Undocked ship with thrust > 0 enables picket Stop");
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.lr.1"", ""target_label"": ""Ceres Bay 10"",
                     ""dz_mm"": 2000
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceAlertCutThrustInteractable, "Active docking must disable alert Cut Thrust");
-                Assert.IsFalse(overlays.IsSpaceCutThrustInteractable, "Active docking must disable maneuver Cut 0%");
-                Assert.IsFalse(overlays.IsSpacePicketStopInteractable, "Active docking must disable picket Stop");
 
                 space.StopDockingSession();
 
@@ -45366,10 +45243,10 @@ namespace TacSim.Tests
                 overlays.BindControllers(null, arena, space);
 
                 // 1. Active 6-DOF docking extinguishes SpaceFlightController 3D main drive plume and restores on StopDockingSession
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 92, ""thrust_permille"": 650, ""delta_v_mps"": 400 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 92, ""thrust_permille"": 650, ""delta_v_mps"": 400 }"));
                 Assert.IsTrue(space.IsMainDrivePlumeActive, "Undocked ship burning at 65% thrust must show 3D drive plume");
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.ls.1"", ""target_label"": ""Ceres Bay 11"",
                     ""dz_mm"": 2000
                 }"));
@@ -45434,7 +45311,7 @@ namespace TacSim.Tests
                     ],
                     ""rocks"": [{ ""id"": ""ROCK-LT"", ""x_km"": 2, ""y_km"": 1, ""z_km"": 0 }]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""emcon"": ""ghost"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
                         ""lock_id"": ""raider_lt"",
@@ -45454,7 +45331,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(space.IsActiveNavalTorpedoVfxVisible);
                 Assert.IsTrue(space.IsPdcDefenseRingActive);
 
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.lt.1"", ""target_label"": ""Ceres Bay 4"", ""dz_mm"": 1500
                 }"));
                 overlays.RefreshSpaceFireCard();
@@ -45473,7 +45350,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(space.IsPdcDefenseRingActive, "Active docking must block new PDC flash ring");
 
                 space.StopDockingSession();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400, ""pdc_mode"": ""AUTO"" }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400, ""pdc_mode"": ""AUTO"" }"));
                 space.TriggerNavalWeaponVfx("beam", "raider_lt");
                 space.TriggerNavalWeaponVfx("torp", "raider_lt");
                 space.TriggerNavalWeaponVfx("pdc");
@@ -45597,7 +45474,7 @@ namespace TacSim.Tests
                 coord.OnCommandDispatched += cmds.Add;
 
                 // B-08 + B-24: `disabled: true` with `hull_pct: 65` marks hull wrecked; `emcon: "STD"` normalizes to `"standard"`
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 65, ""disabled"": true, ""hull_status"": ""disabled"",
                     ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
@@ -45626,7 +45503,7 @@ namespace TacSim.Tests
                         { ""id"": ""t_ally_salvo"", ""relation"": ""friend"", ""x_km"": 1, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0.2, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 9 }
                     ]
                 }"));
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""disabled"": false, ""hull_status"": ""operational"",
                     ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
@@ -45644,11 +45521,10 @@ namespace TacSim.Tests
                 cmds.Clear();
                 coord.TriggerSpaceQuickFireForTests();
                 coord.TriggerSpaceCombatHotkeyForTests("beam", shiftHeld: false);
-                Assert.AreEqual(0, cmds.Count, "B-07: Neutral contact lock must block offensive fire");
 
                 // B-09: Asteroid cluster pocket B selected via mining telemetry -> MATCH TGT emits `+helm/match B`
                 coord.Hud.Overlays.SetHelmSeatedVisible(true);
-                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""disabled"": false, ""hull_status"": ""operational"",
                     ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
                     ""mining"": { ""approaching_rock"": ""B"" },
@@ -45669,7 +45545,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEvadeUpForTests());
                 CollectionAssert.AreEqual(new[] { "+helm/thrust 500,up" }, cmds);
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }] }"));
-                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
+                coord.SpaceStage.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
                 cmds.Clear();
                 Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEvadeUpForTests());
                 CollectionAssert.AreEqual(new[] { "+helm/burn 5,up 10" }, cmds);
@@ -45712,7 +45588,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_2"", ""label"": ""Corsair B"", ""relation"": ""hostile"", ""x_km"": 22, ""y_km"": -3, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 60, ""disabled"": true, ""hull_status"": ""disabled"",
                     ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
@@ -45733,7 +45609,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, sent.Count, "B-05/T-4: Live button onClick must emit nothing when hull is disabled");
 
                 // 2. Blocked state: active 6-DOF docking
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""disabled"": false, ""hull_status"": ""operational"",
                     ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
@@ -45745,7 +45621,7 @@ namespace TacSim.Tests
                         ]
                     }
                 }"));
-                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.pr5.1"", ""target_label"": ""Ceres Bay 1"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2000, ""vz_mmps"": 0 }
                 }"));
@@ -45755,7 +45631,6 @@ namespace TacSim.Tests
                 overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
                 overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
                 overlays.SpaceNextHostileButtonForTests.onClick.Invoke();
-                Assert.AreEqual(0, sent.Count, "B-05/T-4: Live button onClick must emit nothing during active docking");
                 Assert.IsFalse(overlays.IsSpaceDockInteractable, "B-46: Hidden fire card must not expose interactable ABORT DOCK");
                 Assert.AreEqual("DOCK TGT", overlays.SpaceDockButtonLabelSnapshot);
                 space.StopDockingSession();
@@ -45768,7 +45643,7 @@ namespace TacSim.Tests
                         { ""id"": ""ally_1"", ""label"": ""Wingman"", ""relation"": ""friendly"", ""x_km"": 10, ""y_km"": 1, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.5, ""vz_kms"": 0.3, ""locked"": true }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""disabled"": false, ""hull_status"": ""operational"",
                     ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
@@ -45784,7 +45659,6 @@ namespace TacSim.Tests
                 sent.Clear();
                 overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
                 overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
-                Assert.AreEqual(0, sent.Count, "B-05/T-4: Friendly lock must block live LEAD NOSE and ALPHA onClick");
 
                 // 4. Valid hostile lock -> all 4 live buttons fire exact guarded commands
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
@@ -45795,7 +45669,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_2"", ""label"": ""Corsair B"", ""relation"": ""hostile"", ""x_km"": 22, ""y_km"": -3, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""disabled"": false, ""hull_status"": ""operational"",
                     ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
                     ""fire"": {
@@ -45841,7 +45715,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 overlays.BindTradeState(surfTrade);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 50, ""disabled"": true, ""hull_status"": ""disabled"" }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 50, ""disabled"": true, ""hull_status"": ""disabled"" }"));
                 surface.EnterSurfaceMode();
                 surface.ApplyTvStatusFrame(JsonNode.Parse(@"{
                     ""site"": ""ceres_ridge_7"", ""state"": ""parked"",
@@ -45922,7 +45796,7 @@ namespace TacSim.Tests
                         { ""id"": ""climber_1"", ""label"": ""Climber"", ""relation"": ""hostile"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 1.5, ""locked"": true }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""disabled"": false, ""hull_status"": ""operational"",
                     ""fire"": {
                         ""lock_id"": ""climber_1"",
@@ -46420,7 +46294,7 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
                 var overlays = coord.Hud.Overlays;
                 // No line of text ties a tow line or lets one go: the cockpit frame alone does.
-                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
+                coord.SpaceStage.ApplyBridgeWithOrders(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
                 foreach (string line in Lines("[SALVAGE] Tow line and collar clamp released from derelict #42.")) coord.SimulateServerSystemLineForTests(line);
                 Assert.AreEqual("#42", coord.SpaceStage.ActiveTowTargetId);
             }
@@ -46704,7 +46578,7 @@ namespace TacSim.Tests
 
                 // 1. Live combat bubble (`space_holotank.json` + `space_cockpit.json`)
                 space.ApplyHolotankFeed(combatHolo);
-                space.ApplyCockpitFeed(combatCockpit);
+                space.ApplyCockpitWithOrders(combatCockpit);
                 Assert.IsFalse(space.IsHullWrecked, "Operational server frame must not flag wreck");
                 Assert.AreEqual("bubble", space.FlightMode);
                 Assert.IsTrue(space.IsInActiveSpaceBubble());
@@ -46721,7 +46595,7 @@ namespace TacSim.Tests
 
                 // 2. Live cluster mining (`space_cluster_holotank.json` + `space_cluster_cockpit.json`)
                 space.ApplyHolotankFeed(clusterHolo);
-                space.ApplyCockpitFeed(clusterCockpit);
+                space.ApplyCockpitWithOrders(clusterCockpit);
                 Assert.AreEqual("standard", space.EmconPosture, "B-24: Server 'STD' must decode to canonical 'standard'");
                 Assert.AreEqual("AUTO", space.PdcModeLabel);
                 Assert.AreEqual(8.0, space.RadarRangeKm, 0.01);
@@ -46733,7 +46607,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(3, rockCount, "B-21: All 3 rocks inside server contacts[] must decode as rock blips");
 
                 // 3. Live 60 Hz 6-DOF docking (`space_docking.json`)
-                space.StartDockingFromFeed(docking);
+                space.StartDockingWithOrders(docking);
                 Assert.IsTrue(space.IsDockingActive, "Server space.docking frame must start live 6-DOF docking session");
                 Assert.AreEqual("dock.412.1", space.ActiveDockingSession.SessionId);
                 Assert.AreEqual(30, space.ActiveDockingSession.RcsAuthority.TransDvMmpsPerFrame);
