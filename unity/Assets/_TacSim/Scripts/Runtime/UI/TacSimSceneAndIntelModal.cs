@@ -2041,10 +2041,10 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// The causes of a debt that has a button in the record: an inspection's fine, what port security levies, and a charge,
-        /// such as a transit duty. A port's fine from before it had its own word is a charge too.
+        /// The causes of a debt that has a button in the record: an inspection's fine, what port security levies, what the release of
+        /// a captive costs, and a charge, such as a transit duty. A port's fine from before it had its own word is a charge too.
         /// </summary>
-        private static readonly string[] FineCauses = { "fine", "port_fine", "charge" };
+        private static readonly string[] FineCauses = { "fine", "port_fine", "release_fee", "charge" };
 
         /// <summary>A charge that repeats is taken from the account by itself, so nobody pays it here.</summary>
         private static bool IsFine(JsonNode debt) =>

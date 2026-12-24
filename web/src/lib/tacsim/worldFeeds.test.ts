@@ -268,6 +268,9 @@ it("takes the fines and the charges that the reader owes and can pay by hand", (
   const byPort = { ...fine, cause: "port_fine" };
   expect(fines(byPort)[0]).toMatchObject({ kind: "Port fine", amount: "5.00cr" });
   expect(finesNote(one(debts, byPort))).toBe("");
+  const release = { ...fine, cause: "release_fee" };
+  expect(fines(release)[0]).toMatchObject({ kind: "Release fee", amount: "5.00cr" });
+  expect(finesNote(one(debts, release))).toBe("");
   expect(finesNote(debts)).toBe("You owe no fine and no charge.");
   expect(finesNote(one(debts, fine))).toBe("");
   expect(finesNote({ rows: [], truncated: true })).toBe("The game did not send every debt, so there can be more.");

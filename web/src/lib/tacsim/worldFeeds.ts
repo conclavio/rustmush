@@ -575,12 +575,13 @@ export const OWED_BY_AN_ORGANIZATION = "What an organization owes is in the trea
 export const MORE_DEBTS = "The game did not send every debt, so there can be more.";
 
 /**
- * The causes of a debt that has a button in the record: an inspection's fine, what port security levies, and
- * a charge. A port's fine from before it had its own word is a charge too, as a duty is.
+ * The causes of a debt that has a button in the record: an inspection's fine, what port security levies, what
+ * the release of a captive costs, and a charge. A port's fine from before it had its own word is a charge too, as a duty is.
  */
 const FINE_KINDS = new Map<unknown, string>([
   ["fine", "Fine"],
   ["port_fine", "Port fine"],
+  ["release_fee", "Release fee"],
   ["charge", "Charge"],
 ]);
 
