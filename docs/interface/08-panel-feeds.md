@@ -159,7 +159,7 @@ with the data. These sections have a number:
 | --- | --- |
 | `port.trade/balance` | A payment into or out of the player's own credit account is posted, or a sum in it is held or released. The header of every answer of `port.trade` holds the balance |
 | `port.trade/open_quotes` | The contract of a purchase of the player's begins, settles or falls through |
-| `port.trade/ship` | The voyage of the ship changes: she is cleared, leaves, passes a waypoint, stops or docks. For those who may read her hold, also when goods come aboard, leave or are set aside |
+| `port.trade/ship` | The voyage of the ship changes: she is cleared, leaves, passes a waypoint, stops or docks, in tow too. For those who may read her hold, also when goods come aboard, leave or are set aside |
 | `port.trade/locker` | Goods come into the locker of the port where the player stands, leave or are set aside |
 | `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand in any port's gallery, also when an organization's ship is cleared by another officer and so is no longer theirs to take out, or is theirs again, wherever she is |
 | `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
@@ -180,9 +180,9 @@ Another's claim is not told in `claims`. Neither is what a gate asks of somethin
 player's money, their license, or where their ship is.
 
 A number counts only what its row says. Something else in the section can change without it: the
-damage or the berth debts of a ship, a ship that somebody else tows in, what goods cost, or everything
-that depends on where the player stands when they walk on. A charge, a deadline and a hopper that fills
-run on between two answers. Ask after the player's own act, and when a time on the screen has passed.
+damage or the berth debts of a ship, what goods cost, or everything that depends on where the player
+stands when they walk on. A charge, a deadline and a hopper that fills run on between two answers. Ask
+after the player's own act, and when a time on the screen has passed.
 
 ### Sections with no number
 

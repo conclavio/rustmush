@@ -505,4 +505,59 @@ mod tests {
         check_eq!(write(now)?, [2, 1, 0]);
         Ok(())
     }
+
+    /// **A ship that somebody else tows into a port docks as any other**: whoever may see her is told,
+    /// and so is the pilot who has a haul's goods aboard her. She had no journey, so no arrival told
+    /// them. Whose tug it is learns nothing by it.
+    #[test]
+    fn a_ship_that_is_towed_in_is_told_of_as_docked() -> TestResult {
+        use crate::services::haul::{HaulJob, HaulStage, tests::job};
+        use crate::space::{docking::SalvageTowRecord, tick};
+
+        let mut tw = test_rig::wired_world();
+        test_rig::port_map_at_ceres(&mut tw)?;
+        let [owner, tugs] = ["Owner", "Tugs"].map(|name| tw.spawn_player(name));
+        let hull = test_rig::yard_ship(&mut tw, 1, "Quiet Finch", PrincipalId::Object(owner))?;
+        let tug = test_rig::yard_ship(&mut tw, 2, "Grey Tern", PrincipalId::Object(tugs))?;
+        let dock = tw
+            .world_mut()
+            .create(mush_core::ObjKind::Room, "Dock", ObjId(1), None)?;
+        let posture = mush_sim::passive_rules_value(serde_json::json!({}))?;
+        test_rig::with_ctx(&mut tw, |ctx| -> Result<(), String> {
+            let domain =
+                mush_sim::open_passive_domain(ctx, dock, dock).map_err(|e| e.to_string())?;
+            mush_sim::place(ctx, tug, domain, mush_sim::data::Pose::passive(posture))
+                .map_err(|e| e.to_string())?;
+            let store = ctx.w.module_state_mut::<TacsimStore>().ok_or("the store")?;
+            for map in store.port_maps.values_mut() {
+                map.domain = Some(domain.0);
+            }
+            let haul = HaulJob {
+                stage: HaulStage::Aboard,
+                pilot: Some(owner),
+                hull: Some(hull),
+                ..job()
+            };
+            let row = crate::port::owned::Held::Present(Box::new(haul));
+            store.services.hauls.insert(7, row);
+            store.services.live_hauls.insert(7);
+            let book = ctx.w.module_state_mut::<tick::SpaceBubbleBook>();
+            let tow = SalvageTowRecord {
+                tug_hull: tug,
+                derelict_hull: hull,
+                tug_dry_mass_t: 1,
+                derelict_dry_mass_t: 1,
+            };
+            book.ok_or("the book")?.active_tows.insert(tug, tow);
+            let now = ctx.w.world_ic_now();
+            tick::deliver_active_tow_at_port(ctx, tug, &now);
+            Ok(())
+        })?;
+        check!(matches!(berth_of(tw.world(), hull), Berth::Docked { .. }));
+        let told = [owner, tugs].map(|who| {
+            ["port.fleet/hulls", "port.trade/ship", "port.jobs/work"].map(|s| number(&tw, who, s))
+        });
+        check_eq!(told, [[1, 1, 1], [0, 0, 0]]);
+        Ok(())
+    }
 }

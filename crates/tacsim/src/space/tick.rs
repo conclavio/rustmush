@@ -3876,6 +3876,9 @@ pub fn deliver_active_tow_at_port(ctx: &mut Ctx<'_>, tug_hull: ObjId, now: &Cloc
             now,
         );
         let _ = mush_sim::place(ctx, derelict_hull, port_domain, port_pose);
+        // The lane tells of an arrival only for a ship with a journey.
+        crate::panel_marks::docked(ctx.w, derelict_hull);
+        crate::services::haul::on_docked(ctx.w, derelict_hull);
         let op_id = ctx.w.module_state::<SpaceBubbleBook>().and_then(|b| {
             b.space_custody
                 .get(&derelict_hull)
