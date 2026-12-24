@@ -1,0 +1,103 @@
+{
+  "act": "check",
+  "act_kind": "spending",
+  "enabled": true,
+  "filed": false,
+  "from": {
+    "port": "stickney_port",
+    "port_name": "Stickney Yards",
+    "venue": "stickney"
+  },
+  "hull_id": "#449",
+  "hull_name": "Passenger Moth",
+  "most_minor": 100000,
+  "most_text": "1000.00cr",
+  "now_ic": 292997,
+  "now_utc": 292997,
+  "orders": [
+    {
+      "forecast": {
+        "cut_by_text": null,
+        "unit_price_minor": 45000,
+        "unit_price_text": "450.00cr",
+        "units": 2,
+        "vendor_name": "Kasei Metals"
+      },
+      "id": null,
+      "most_minor": 100000,
+      "most_text": "1000.00cr",
+      "number": 1,
+      "refused_text": null,
+      "summary": "buy structural alloy stock, 2 t, not over 500.00cr/t",
+      "typed_text": "buy structural_alloys 2 max=500",
+      "what": {
+        "good": "structural_alloys",
+        "good_label": "structural alloy stock",
+        "kind": "buy",
+        "max_unit_price_minor": 50000,
+        "on_short": "partial",
+        "qty": 2
+      }
+    },
+    {
+      "forecast": {
+        "cut_by_text": "it would be passed over: no house here buys instrument boards, crated.",
+        "unit_price_minor": null,
+        "unit_price_text": null,
+        "units": 0,
+        "vendor_name": null
+      },
+      "id": null,
+      "most_minor": null,
+      "most_text": null,
+      "number": 2,
+      "refused_text": null,
+      "summary": "sell instrument boards, crated, all",
+      "typed_text": "sell instrument_boards all",
+      "what": {
+        "good": "instrument_boards",
+        "good_label": "instrument boards, crated",
+        "kind": "sell",
+        "min_unit_price_minor": null,
+        "on_short": "partial",
+        "qty": "all"
+      }
+    },
+    {
+      "forecast": null,
+      "id": null,
+      "most_minor": null,
+      "most_text": null,
+      "number": 3,
+      "refused_text": null,
+      "summary": "depart for Ceres Freeport at 11:23 UTC today, via Kirkwood Depot",
+      "typed_text": "depart ceres at=+2h via=kirkwood",
+      "what": {
+        "crew_ids": [],
+        "daily_utc_secs": null,
+        "daily_utc_text": null,
+        "kind": "depart",
+        "not_before_utc": 300197,
+        "on_fail": "hold",
+        "throttle_permille": null,
+        "to": {
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        },
+        "via": "kirkwood_depot",
+        "via_label": "Kirkwood Depot",
+        "when": "at",
+        "window_utc_secs": null
+      }
+    }
+  ],
+  "refused_count": 0,
+  "refused_text": null,
+  "rev": 0,
+  "schema": {
+    "id": "port.plan",
+    "version": 1
+  },
+  "unlimited_buy_count": 0
+}

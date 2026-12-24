@@ -157,12 +157,18 @@ fn the_ship_that_the_player_commands_is_committed_to_an_operation_of_their_own()
         &["The Passenger Moth, which you command, is not in it."],
     );
     server.press(b"\r\r");
-    assert_eq!(server.commands, ["@op/join op1=#430"]);
+    let ship = commanded(&mut server);
+    assert_eq!(server.commands, [format!("@op/join op1={ship}")]);
 
-    row(&mut server, "operations", 2)["units"] =
-        json!([{ "id": "#430", "name": "Passenger Moth" }]);
+    row(&mut server, "operations", 2)["units"] = json!([{ "id": ship, "name": "Passenger Moth" }]);
     server.pass(ANSWERED);
     hides(&mut server, &["Commit the Passenger Moth to operation #1"]);
+}
+
+/// The number of the ship that the player commands, in the sample.
+fn commanded(server: &mut RecordedServer) -> String {
+    let hull = &frame(server, FLEET)["hulls"]["rows"][0]["hull_id"];
+    hull.as_str().unwrap().to_owned()
 }
 
 #[test]
@@ -184,7 +190,8 @@ fn a_ship_without_a_captain_has_no_row_but_for_staff() {
     server.commands.clear();
     go_to(&mut server, "Commit the Passenger Moth to operation #1");
     server.press(b"\r\r");
-    assert_eq!(server.commands, ["@op/join op1=#430"]);
+    let ship = commanded(&mut server);
+    assert_eq!(server.commands, [format!("@op/join op1={ship}")]);
 }
 
 #[test]

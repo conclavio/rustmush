@@ -181,6 +181,8 @@ mod port_feed_gates_jobs;
 mod port_feed_gates_law;
 #[path = "domain_economy/port_feed_gates_operations.rs"]
 mod port_feed_gates_operations;
+#[path = "domain_economy/port_feed_gates_ship.rs"]
+mod port_feed_gates_ship;
 #[path = "domain_economy/port_feed_gates_works.rs"]
 mod port_feed_gates_works;
 #[path = "domain_economy/port_feed_rules.rs"]

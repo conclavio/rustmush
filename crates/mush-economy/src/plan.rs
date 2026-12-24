@@ -400,6 +400,10 @@ pub struct ApprovalNeed {
     pub plan_hash: [u8; 32],
     /// The accounts whose [`crate::ApprovalRule`]s fired.
     pub accounts: Vec<AccountId>,
+    /// What the plan takes from each of them.
+    pub debits: Vec<crate::record::ApprovalDebit>,
+    /// Who or what the plan pays.
+    pub payees: Vec<crate::record::ApprovalPayee>,
 }
 
 /// A validated-then-applied economic plan. Doc 08's `contract_ops`/`world_ops`

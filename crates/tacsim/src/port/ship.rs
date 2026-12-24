@@ -42,6 +42,7 @@ use mush_core::{
 use mush_economy::{CustodyRef, EconomyStore, VaultId};
 use mush_inventory::record::EndpointRef;
 use mush_proto::{NarrativeKind, OutputEvent, RichText};
+use mush_sim::SlotId;
 use mush_sim::data::{SpatialParent, SpatialState};
 use smol_str::SmolStr;
 
@@ -56,7 +57,7 @@ use crate::port::def::PortDef;
 use crate::port::gauges::{self, DARK, Reading};
 use crate::port::map::{HullRow, PortMap};
 use crate::port::readiness::report_ports;
-use crate::port_tick::PoolReadError;
+use crate::port_tick::{PoolReadError, Reads};
 use crate::store::TacsimStore;
 
 /// The verb.
@@ -80,7 +81,9 @@ pub const SHIP_HELP: &str = "+ship  --  Your chartered Dray: where it is, what i
      <qty|fill> [max=<cr>] [short=…] | depart <port> [at=now|HH:MM|daily HH:MM|+Nh|+Nm] \
      [until=+Nh|+Nm] | stop | del <n> | move <n>=<pos> | clear | pause | resume | skip <n>  aboard \
      your Dray, or in the port where she is docked: file and amend the sailing plan the port \
-     runs under your signature while you are off watch.\n+ship/captives  the people you hold \
+     runs under your signature while you are off watch.\n+ship/order file <order>; <order>; …  \
+     file up to 16 of them together, or none; check in place of file says what is wrong and what \
+     the buys can spend, and files nothing (help orders).\n+ship/captives  the people you hold \
      aboard: a crew taken in a hull your carrier loaded.\n+ship/release <who>  let one of them \
      go, for nothing: docked at a port they are set down in its arrivals; anywhere else they \
      ride on as a passenger.\n+ship/mind  the mind sealed aboard.\n+ship/mind filed:<license> \
@@ -502,8 +505,13 @@ pub fn hold_vault(w: &World, view: &HullView<'_>) -> Option<VaultId> {
 /// # Errors
 ///
 /// [`PoolReadError`], as [`crate::port_tick::read_held`]'s: a hold that will not read is never 0.
-pub fn hold_reading(ctx: &Ctx<'_>, hull: ObjId, good: &CanonicalId) -> Result<u64, PoolReadError> {
-    let Some(vault) = hull_view(ctx.w, hull).and_then(|view| hold_vault(ctx.w, &view)) else {
+pub fn hold_reading(
+    ctx: &impl Reads,
+    hull: ObjId,
+    good: &CanonicalId,
+) -> Result<u64, PoolReadError> {
+    let Some(vault) = hull_view(ctx.world(), hull).and_then(|view| hold_vault(ctx.world(), &view))
+    else {
         return Ok(0);
     };
     crate::port_tick::read_held(ctx, EndpointRef(vault), good)
@@ -790,6 +798,13 @@ pub(crate) fn ship_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if !enabled {
         return Err(CmdError::msg(NOT_ENABLED));
     }
+    // A plan filed whole asks the gate below by itself, so that its answer says that too.
+    if ctx.switches.has("order") {
+        let raw = ctx.args.raw().to_owned();
+        if let Some(draft) = crate::port::draft::asked(&raw) {
+            return crate::port::draft::draft_cmd(ctx, &draft);
+        }
+    }
     // Doc 42 cut CR.0 (Q-42-2): boarding and leaving move the character; every other switch
     // operates the hull. The two reads, the bare status and `/orders`, pass.
     if ctx.switches.has("board") || ctx.switches.has("leave") {
@@ -865,19 +880,19 @@ pub fn damage_line(w: &World, hull: ObjId) -> Option<String> {
     (!hurt.is_empty()).then(|| SHIP_DAMAGE.replace("{sections}", &hurt.join(", ")))
 }
 
-/// Render `view`'s hold readings, read through the command lens, with
+/// Render `view`'s hold readings, read through `ctx`, with
 /// `render` (the layer's goods table, never re-parsed).
 fn with_readings<T>(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     view: &HullView<'_>,
     render: impl FnOnce(&GoodsTable, &[Reading]) -> Result<T, String>,
 ) -> Result<T, String> {
     let goods = ctx
-        .w
+        .world()
         .module_state::<TacsimStore>()
         .and_then(TacsimStore::goods)
         .ok_or_else(|| "the goods table is not loaded".to_owned())?;
-    let vault = hold_vault(ctx.w, view);
+    let vault = hold_vault(ctx.world(), view);
     // Doc 48e (48c #6): the hold shows what it holds, a divisible good's lots too.
     let read = |endpoint: EndpointRef, good: &CanonicalId| {
         crate::port_tick::read_held(ctx, endpoint, good)
@@ -886,13 +901,13 @@ fn with_readings<T>(
     render(goods, &readings)
 }
 
-/// **The hull's compartment readings** through the command lens (doc 18 cut IC9:
-/// `+ship/plan` reads the same reading the gauges use, IC6's surface note).
+/// **The hull's compartment readings** (doc 18 cut IC9: `+ship/plan` reads the same reading the
+/// gauges use, IC6's surface note).
 ///
 /// # Errors
 ///
 /// A pool that would not read, or the goods table absent.
-pub(crate) fn readings_of(ctx: &Ctx<'_>, view: &HullView<'_>) -> Result<Vec<Reading>, String> {
+pub(crate) fn readings_of(ctx: &impl Reads, view: &HullView<'_>) -> Result<Vec<Reading>, String> {
     with_readings(ctx, view, |_, readings| Ok(readings.to_vec()))
 }
 
@@ -993,7 +1008,7 @@ fn posture(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let Some(helm) = helm_of(ctx.w, actor) else {
         return Err(no_charter(ctx.w, actor));
     };
-    let name = format!("The {}", name_of(ctx.w, helm.hull));
+    let name = posture_name(ctx.w, helm.hull);
     let aboard = crate::port::voyage::aboard(ctx.w, helm.hull, actor);
     let typed = ctx.args.raw().to_owned();
     for line in crate::posture::order::ship(ctx, helm.hull, &name, aboard, &typed)? {
@@ -1029,21 +1044,31 @@ fn hold(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-/// **`+ship/board`** (D-18-34): in order — already aboard, at a gallery, a
-/// live charter, the hull not under way and cradled at THIS gallery — then the
-/// interior placement in the airlock's berths.
-fn board(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let actor = ctx.actor;
-    let aboard = ctx
-        .w
+/// The way through a ship's lock that `+ship/board` and `+ship/leave` take.
+struct Lock {
+    hull: ObjId,
+    airlock: ObjId,
+    gallery: ObjId,
+}
+
+/// **What `+ship/board` checks before `actor` crosses the lock** (D-18-34): in order — already
+/// aboard, at a gallery, a live charter, the hull not under way and cradled at THIS gallery. The way
+/// in, and the airlock's berths: whether one is free is the placement's to say.
+/// `helm` is the ship that their commands go to.
+fn board_open(
+    w: &World,
+    actor: ObjId,
+    helm: Option<crate::port::coop::Helm>,
+) -> Result<(Lock, SlotId), CmdError> {
+    let aboard = w
         .module_state::<SpatialState>()
         .is_some_and(|st| matches!(st.parent_of(actor), SpatialParent::Interior { .. }));
     if aboard {
         return Err(CmdError::msg(ALREADY_ABOARD));
     }
-    let here = ctx.w.get(actor).and_then(|o| o.location);
+    let here = w.get(actor).and_then(|o| o.location);
     let at_gallery = here.is_some_and(|room| {
-        ctx.w.module_state::<TacsimStore>().is_some_and(|store| {
+        w.module_state::<TacsimStore>().is_some_and(|store| {
             store
                 .port_maps()
                 .any(|map| map.presentation == Some(room.0))
@@ -1055,50 +1080,64 @@ fn board(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // The lease gate (D-18-34): no live charter is the plain refusal, an ended
     // one included (lens 5: "You hold no charter."). Cut IC13: a graduate boards
     // on the title (`helm_of`).
-    let Some(charter) = helm_of(ctx.w, actor) else {
+    let Some(charter) = helm else {
         return Err(CmdError::msg(NO_CHARTER));
     };
-    let name = name_of(ctx.w, charter.hull);
+    let name = name_of(w, charter.hull);
     // Doc 18 cut IC9 (lead ruling L14; reviewer F10): while a clearance is filed
     // the hull's people are fixed — a person boarding now would be missing from
     // the burn's occupants and the ticket's manifest.
     // Doc 18 cut IC14 row 11 (lead ruling L17): papers that do not read are treated
     // as filed, in their own words.
-    if crate::port::voyage::voyage_dark(ctx.w, charter.hull) {
+    if crate::port::voyage::voyage_dark(w, charter.hull) {
         return Err(CmdError::msg(
             crate::port::voyage::VOYAGE_DARK.replace("{name}", &name),
         ));
     }
-    if crate::port::voyage::pending_of(ctx.w, charter.hull).is_some() {
+    if crate::port::voyage::pending_of(w, charter.hull).is_some() {
         return Err(CmdError::msg(
             crate::port::voyage::LEAVE_CLEARED.replace("{name}", &name),
         ));
     }
-    let (airlock, slot) = {
-        let Some(view) = hull_view(ctx.w, charter.hull) else {
-            return Err(no_charter(ctx.w, actor));
-        };
-        match berth_of(ctx.w, charter.hull) {
-            Berth::UnderWay => {
-                return Err(CmdError::msg(UNDER_WAY_LOCK.replace("{name}", &name)));
-            }
-            Berth::Docked { map, .. } if map.presentation == Some(gallery.0) => {}
-            Berth::Docked { .. } | Berth::Elsewhere => {
-                return Err(CmdError::msg(NOT_HERE.replace("{name}", &name)));
-            }
-        }
-        let slot = crate::port::hull::berths_slot(view.port.programme, view.interior);
-        match (view.airlock(), slot) {
-            (Some(airlock), Ok(slot)) => (airlock, slot),
-            _ => {
-                tracing::error!(
-                    hull = charter.hull.0,
-                    "tacsim: +ship/board: the hull has no airlock or berths"
-                );
-                return Err(CmdError::msg(LOCK_STUCK));
-            }
-        }
+    let Some(view) = hull_view(w, charter.hull) else {
+        return Err(no_charter(w, actor));
     };
+    match berth_of(w, charter.hull) {
+        Berth::UnderWay => {
+            return Err(CmdError::msg(UNDER_WAY_LOCK.replace("{name}", &name)));
+        }
+        Berth::Docked { map, .. } if map.presentation == Some(gallery.0) => {}
+        Berth::Docked { .. } | Berth::Elsewhere => {
+            return Err(CmdError::msg(NOT_HERE.replace("{name}", &name)));
+        }
+    }
+    let slot = crate::port::hull::berths_slot(view.port.programme, view.interior);
+    let (Some(airlock), Ok(slot)) = (view.airlock(), slot) else {
+        tracing::error!(
+            hull = charter.hull.0,
+            "tacsim: +ship/board: the hull has no airlock or berths"
+        );
+        return Err(CmdError::msg(LOCK_STUCK));
+    };
+    let lock = Lock {
+        hull: charter.hull,
+        airlock,
+        gallery,
+    };
+    Ok((lock, slot))
+}
+
+/// **`+ship/board`** (D-18-34): what [`board_open`] checks, then the interior placement in the
+/// airlock's berths.
+fn board(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let actor = ctx.actor;
+    let (lock, slot) = board_open(ctx.w, actor, helm_of(ctx.w, actor))?;
+    let Lock {
+        hull,
+        airlock,
+        gallery,
+    } = lock;
+    let name = name_of(ctx.w, hull);
     if let Err(error) = mush_sim::place_interior(ctx, actor, airlock, Some(slot)) {
         tracing::debug!(%error, "tacsim: +ship/board: the placement refused");
         return Err(CmdError::msg(LOCK_STUCK));
@@ -1124,13 +1163,11 @@ fn board(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-/// **`+ship/leave`** (D-18-34; L7: placement-gated, not lease-gated): aboard a
-/// programme hull's airlock space, standing in the airlock, the hull docked —
-/// then unplace (keep), move to the gallery, and stamp its port (L15).
-fn leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let actor = ctx.actor;
-    let space = ctx
-        .w
+/// **What `+ship/leave` checks before `actor` crosses the lock** (D-18-34; L7: placement-gated,
+/// not lease-gated): aboard a programme hull's airlock space, standing in the airlock, the hull
+/// docked.
+fn leave_open(w: &World, actor: ObjId) -> Result<Lock, CmdError> {
+    let space = w
         .module_state::<SpatialState>()
         .and_then(|st| match st.parent_of(actor) {
             SpatialParent::Interior { space, .. } => Some(space),
@@ -1139,36 +1176,31 @@ fn leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let Some(space) = space else {
         return Err(CmdError::msg(LEAVE_NOT_ABOARD));
     };
-    let (hull, airlock, airlock_name) = {
-        let Some((view, _)) = hull_of_room(ctx.w, space) else {
-            return Err(CmdError::msg(LEAVE_NOT_ABOARD));
-        };
-        if view.airlock() != Some(space) {
-            return Err(CmdError::msg(LEAVE_NOT_ABOARD));
-        }
-        (view.hull(), space, name_of(ctx.w, space))
-    };
-    let name = name_of(ctx.w, hull);
+    let hull = hull_of_room(w, space)
+        .filter(|(view, _)| view.airlock() == Some(space))
+        .map(|(view, _)| view.hull())
+        .ok_or_else(|| CmdError::msg(LEAVE_NOT_ABOARD))?;
+    let name = name_of(w, hull);
     // Doc 18 cut IC9 (lead ruling L14): a burned hull never launches with its
     // pilot ashore, so nobody leaves while a clearance is filed.
     // Doc 18 cut IC14 row 11 (lead ruling L17): papers that do not read are treated
     // as filed, in their own words.
-    if crate::port::voyage::voyage_dark(ctx.w, hull) {
+    if crate::port::voyage::voyage_dark(w, hull) {
         return Err(CmdError::msg(
             crate::port::voyage::VOYAGE_DARK.replace("{name}", &name),
         ));
     }
-    if crate::port::voyage::pending_of(ctx.w, hull).is_some() {
+    if crate::port::voyage::pending_of(w, hull).is_some() {
         return Err(CmdError::msg(
             crate::port::voyage::LEAVE_CLEARED.replace("{name}", &name),
         ));
     }
-    if ctx.w.get(actor).and_then(|o| o.location) != Some(airlock) {
+    if w.get(actor).and_then(|o| o.location) != Some(space) {
         return Err(CmdError::msg(
-            LEAVE_WHERE.replace("{airlock}", &airlock_name),
+            LEAVE_WHERE.replace("{airlock}", &name_of(w, space)),
         ));
     }
-    let gallery = match berth_of(ctx.w, hull) {
+    let gallery = match berth_of(w, hull) {
         Berth::UnderWay => return Err(CmdError::msg(UNDER_WAY_LOCK.replace("{name}", &name))),
         Berth::Elsewhere => return Err(CmdError::msg(LEAVE_SEALED.replace("{name}", &name))),
         // Doc 20 cut SM.2 (decision 10): nobody steps out onto a pad.
@@ -1188,6 +1220,23 @@ fn leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         );
         return Err(CmdError::msg(LOCK_STUCK));
     };
+    Ok(Lock {
+        hull,
+        airlock: space,
+        gallery,
+    })
+}
+
+/// **`+ship/leave`** (D-18-34): what [`leave_open`] checks, then unplace (keep), move to the
+/// gallery, and stamp its port (L15).
+fn leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let actor = ctx.actor;
+    let Lock {
+        hull,
+        airlock,
+        gallery,
+    } = leave_open(ctx.w, actor)?;
+    let name = name_of(ctx.w, hull);
     let ashore = put_ashore(
         ctx,
         actor,
@@ -1784,6 +1833,17 @@ pub(crate) fn is_crew_of(w: &World, actor: ObjId, hull: ObjId) -> bool {
     Sails::of(w, actor).crews(w, hull)
 }
 
+/// Where a ship is, in one word (B-540). `port.fleet` and `port.trade` both send it.
+pub(crate) fn berth_state(w: &World, hull: ObjId, berth: &Berth<'_>) -> &'static str {
+    match berth {
+        Berth::Docked { def, .. } if is_hangar_port(def) => "docked",
+        Berth::Docked { .. } => "settled",
+        Berth::UnderWay if off_the_lanes(w, hull) => "free_flight",
+        Berth::UnderWay => "under_way",
+        Berth::Elsewhere => "elsewhere",
+    }
+}
+
 /// Of a ship `+ship` does not act on: `{name}` is the one it does.
 pub(crate) const COMMANDS_OTHER: &str = "Your +ship commands go to the {name}.";
 
@@ -1799,6 +1859,59 @@ pub(crate) fn command_refusal(w: &World, sails: &Sails, hull: ObjId) -> Option<S
         Some(helm) => Some(COMMANDS_OTHER.replace("{name}", &name_of(w, helm.hull))),
         None => Some(no_charter(w, sails.actor).to_string()),
     }
+}
+
+/// Of a ship that `+ship/leave` does not leave: `{name}` is the one it does.
+pub(crate) const ABOARD_OTHER: &str = "You are aboard the {name}.";
+
+/// **Why `+ship/board` does not take whoever sails `sails` aboard `hull` now**: the gate it passes
+/// first, what [`board_open`] checks, then the one ship that it boards. `None` when it does, but for a
+/// lock that will not cycle or berths that are full.
+pub(crate) fn board_refusal(w: &World, sails: &Sails, hull: ObjId) -> Option<String> {
+    let actor = sails.actor;
+    let boarded = board_open(w, actor, sails.helm).map(|(lock, _)| lock.hull);
+    lock_refusal(w, actor, hull, boarded, COMMANDS_OTHER)
+}
+
+/// **Why `+ship/leave` does not take `actor` off `hull` now**, as [`board_refusal`] has it.
+pub(crate) fn leave_refusal(w: &World, actor: ObjId, hull: ObjId) -> Option<String> {
+    let left = leave_open(w, actor).map(|lock| lock.hull);
+    lock_refusal(w, actor, hull, left, ABOARD_OTHER)
+}
+
+/// The refusal of a command through a lock that would cross `taken`'s, asked about `hull`: `other`
+/// says that it is another ship's.
+fn lock_refusal(
+    w: &World,
+    actor: ObjId,
+    hull: ObjId,
+    taken: Result<ObjId, CmdError>,
+    other: &str,
+) -> Option<String> {
+    use crate::field::crew::{Gate, refusal};
+    if let Some(line) = refusal(w, actor, Gate::Move) {
+        return Some(line);
+    }
+    match taken {
+        Ok(ship) if ship == hull => None,
+        Ok(ship) => Some(other.replace("{name}", &name_of(w, ship))),
+        Err(refused) => Some(refused.to_string()),
+    }
+}
+
+/// **Whether `actor`, whose ship `hull` is, may set her posture now** (`+ship/posture <word>`).
+///
+/// # Errors
+///
+/// [`crate::posture::order::ship_open`]'s.
+pub(crate) fn posture_open(w: &World, actor: ObjId, hull: ObjId) -> Result<(), CmdError> {
+    let aboard = crate::port::voyage::aboard(w, hull, actor);
+    crate::posture::order::ship_open(w, actor, &posture_name(w, hull), aboard)
+}
+
+/// How the lines of `+ship/posture` name a ship.
+fn posture_name(w: &World, hull: ObjId) -> String {
+    format!("The {}", name_of(w, hull))
 }
 
 /// All live (non-`GOING`, and non-`DARK` unless `looker` is staff or owns the hull) hulls

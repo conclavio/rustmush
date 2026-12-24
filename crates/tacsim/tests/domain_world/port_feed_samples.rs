@@ -1,12 +1,17 @@
 //! **The clients' samples of the five port feeds** (doc 53a, B-557): `port_industry.json`,
 //! `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json` in
 //! `web/src/lib/fixtures/port/`, beside `port_trade.json`, `port_fleet_under_way.json` for the
-//! same captain once she has left, `port_network_operator.json` for a reader who acts for the
-//! relays' operator, `port_network_foundry.json` for an official of the relay foundry who owns pairs and commands the relief
-//! cruiser, `port_network_faction.json` for the one faction that she names, and
-//! `port_operations_ticket.json` for the one ticket that a prospector names. The other files there
-//! are written by the feeds' own tests, `port_operations_salvage.json` by `voyage`'s story of a
-//! hull under tow in space, and `port_network_law.json` by `domain_economy`'s story of a private sale.
+//! same captain once she has left, `port_fleet_plan.json` for a plan of hers that has not begun,
+//! `port_passage.json` and `port_passage_site.json` for a voyage before it is filed, `port_plan.json` and
+//! `port_plan_refused.json` for the answers to a plan that is checked or filed whole,
+//! `port_network_operator.json` for a reader who acts for the relays' operator,
+//! `port_network_foundry.json` for an official of the relay foundry who owns pairs and commands the
+//! relief cruiser,
+//! `port_network_faction.json` for the one faction that she names, and `port_operations_ticket.json` for
+//! the one ticket that a prospector names. The other files there are written by the feeds' own tests,
+//! `port_operations_salvage.json` by `voyage`'s story of a hull under tow in space,
+//! `port_fleet_stopped.json` by its story of a hull whose drive is shot out, and
+//! `port_network_law.json` by `domain_economy`'s story of a private sale.
 //!
 //! One world with real business in it, and each feed's frame as the engine answers a client's
 //! query there, with every section named. A client is written against these files, so a key that the
@@ -18,6 +23,7 @@
 //! flight, one they are under and a report to them. The rest is reached by commands.
 
 use super::*;
+use crate::driving_rig::read_lots_again;
 use mush_propagation::{Envelope, EnvelopeState, PropagationStore};
 use serde_json::{Value, json};
 use tacsim::surface::claims::{BlockClaim, BlockKey, BlockTenure};
@@ -305,6 +311,18 @@ fn posted_lot(rig: &mut Rig, captain: ObjId, hold: mush_economy::VaultId) -> Str
     format!("+market/withdraw {listing}")
 }
 
+/// The frame that answers a plan which `who` files or checks whole.
+fn plan_frame(rig: &mut Rig, who: ObjId, line: &str) -> Value {
+    let events = rig.tw.run(who, &format!("+ship/order {line}"));
+    let frame = events.into_iter().find_map(|(_, event)| match event {
+        OutputEvent::Panel { feed, data, .. } if feed == tacsim::port::draft::PLAN_FEED => {
+            Some(data)
+        }
+        _ => None,
+    });
+    frame.unwrap_or_else(|| panic!("an answer to {line}"))
+}
+
 /// A unit of a house's goods that the captain bought at Stickney, and the price of another that they
 /// asked and can still take.
 fn orders(rig: &mut Rig, captain: ObjId) {
@@ -325,6 +343,77 @@ fn orders(rig: &mut Rig, captain: ObjId) {
     assert!(out.contains("Agreed. Contract #"), "{out}");
     let asked = say(rig, captain, &quote);
     assert!(asked.contains("Quote #"), "{asked}");
+}
+
+/// An organization whose treasury the captain signs for with `mate`, and which wants a payment that one
+/// of them has signed. The captain has set money aside, and is offered a contract.
+fn treasury(rig: &mut Rig, captain: ObjId, mate: ObjId) {
+    let purser = pilot(rig, "Purser", 305);
+    for line in [
+        format!("@account/open #{}={}", purser.0, tacsim::CREDIT),
+        "@org/create Larkline".to_owned(),
+        format!("@org/grant #{}=Larkline economy.account.post", purser.0),
+        format!("@org/grant #{}=Larkline economy.account.approve", captain.0),
+        format!("@org/grant #{}=Larkline economy.account.view", captain.0),
+        format!("@org/grant #{}=Larkline economy.account.approve", mate.0),
+        format!("@account/open org:Larkline={}", tacsim::CREDIT),
+    ] {
+        let _ = say(rig, GOD, &line);
+    }
+    let own = |rig: &Rig, who| {
+        let account = tacsim::port::credit::own_account(rig.tw.world(), who);
+        account.expect("an account").id
+    };
+    let (theirs, hers) = (own(rig, captain), own(rig, purser));
+    let lark = {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let accounts = economy.expect("the economy").snapshot().accounts();
+        accounts.map(|a| a.id).max().expect("the treasury")
+    };
+    let source = crate::driving_rig::port_map(&rig.tw, "ceres_port").treasury;
+    for line in [
+        format!("@econ/mint {}={} 5000000", source.expect("one"), lark.0),
+        format!("@econ/mint {}={} 50000", source.expect("one"), hers.0),
+        format!("@account/approval {}=100000 threshold:2", lark.0),
+    ] {
+        let _ = say(rig, GOD, &line);
+    }
+    let out = say(
+        rig,
+        purser,
+        &format!("@econ/pay {}={} 1250000", lark.0, theirs.0),
+    );
+    assert!(out.contains("Approval required: request #"), "{out}");
+    let request = {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let mut waiting = economy.expect("the economy").snapshot().pending_approvals();
+        waiting.next().expect("the request").id
+    };
+    let _ = say(rig, mate, &format!("@econ/approve {request}"));
+    let place = format!(
+        "@hold/place {}=15000 for=#{} the berth at Ceres",
+        theirs.0, purser.0
+    );
+    let out = say(rig, captain, &place);
+    assert!(out.contains("Reserved: hold #"), "{out}");
+    let out = say(rig, purser, "@contract/draft Letters to Ceres");
+    let id = out.split_once('#').map(|(_, rest)| rest);
+    let id = id.map(|rest| {
+        rest.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+    });
+    let id = id.unwrap_or_else(|| panic!("the contract: {out}"));
+    for line in [
+        format!("@contract/party {id}=#{}", captain.0),
+        format!("@contract/pay {id}={} 20000", hers.0),
+        format!("@contract/remainder {id}={}", theirs.0),
+        format!("@contract/condition {id}=attest party:#{}", captain.0),
+        format!("@contract/condition {id}=before 604800"),
+        format!("@contract/offer {id}"),
+    ] {
+        let _ = say(rig, purser, &line);
+    }
 }
 
 /// The first row of the list at `path`, which must have one: an empty list shows a client nothing.
@@ -406,8 +495,51 @@ fn port_feed_samples_match_the_live_frames() {
         json!({ "sections": ["hulls"] }),
     );
     let hull = first(&settled, "/hulls");
-    assert_eq!(hull["berth"], "settled", "{hull}");
+    assert_eq!(hull["berth_state"], "settled", "{hull}");
     assert_eq!(hull["port"], AHUNA, "{hull}");
+    // So `port.trade` says to everybody aboard, a guest too.
+    let guest = rig.tw.spawn_player("Guest");
+    let airlock = ObjId(digger_row.rooms[&cid("airlock")]);
+    teleport(&mut rig.tw, guest, airlock);
+    for who in [digger, guest] {
+        let trade = support::pull_feed(
+            &mut rig.tw,
+            who,
+            tacsim::client_sync::PORT_TRADE_FEED,
+            json!({ "sections": ["ship"] }),
+        );
+        for key in ["hull_id", "berth_state", "port", "port_name"] {
+            assert_eq!(trade["ship"][key], hull[key], "{key}: {trade}");
+        }
+    }
+
+    // ---- A prospector at Ceres who asks about a mining site ----
+    let (scout, _) = prospector(&mut rig, "Scout", 305, "Dry Heron");
+    let to_site = support::pull_feed(
+        &mut rig.tw,
+        scout,
+        tacsim::port_passage_feed::PORT_PASSAGE_FEED,
+        json!({ "to": "ahuna" }),
+    );
+    // The leg home is the one that `+ship/plan` prints, empty and with the hold full of ore.
+    let plan = run(&mut rig.tw, scout, "+ship/plan ahuna");
+    let home = &to_site["passage"]["home_leg"];
+    for leg in [home, &home["laden"]] {
+        let line = format!(
+            "burn {} t, {} crew-days at throttle={}, the most",
+            leg["burn_t"], leg["crew_days"], leg["throttle_permille"]
+        );
+        assert!(plan.contains(&line), "{line}: {plan}");
+    }
+    let laden = format!("with a full hold ({} t of ore)", home["laden"]["cargo_t"]);
+    assert!(plan.contains(&laden), "{laden}: {plan}");
+    let figure = |of: &Value, key: &str| of[key].as_u64().expect("a figure");
+    let passage = &to_site["passage"];
+    assert_eq!(
+        figure(passage, "tank_needed_t"),
+        figure(passage, "burn_t") + figure(home, "burn_t"),
+        "{passage}"
+    );
 
     // ---- A captain at Stickney Yards ----
     let (captain, row) = passengers::charter(&mut rig, "Captain", 301, "Passenger Moth");
@@ -477,13 +609,21 @@ fn port_feed_samples_match_the_live_frames() {
     let pending = board.contains("paid purchases unavailable");
     assert_eq!(tariff["is_on_sale"], !pending, "{board}");
     let withdraw = posted_lot(&mut rig, captain, hold);
+    treasury(&mut rig, captain, mate);
+    // Two lots of metals beside the posted one, which can be made one.
+    seed_pool(&mut rig, hold, "metals", 8, LotId(90_012));
+    for _ in 0..2 {
+        let line = format!("@inv/crystallize #{}/metals=4/4", hold.0);
+        let _ = say(&mut rig, captain, &line);
+    }
+    read_lots_again(&mut rig.tw);
     let finance = support::pull_feed(
         &mut rig.tw,
         captain,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
         json!({ "sections": [
-            "credit", "accounts", "coop", "obligations", "contracts", "my_listings", "my_orders",
-            "market_history", "order_depth",
+            "credit", "accounts", "approvals", "holds", "lots", "coop", "coop_offer", "obligations",
+            "contracts", "my_listings", "my_orders", "market_history", "order_depth",
         ] }),
     );
     let _ = say(&mut rig, captain, &withdraw);
@@ -497,6 +637,9 @@ fn port_feed_samples_match_the_live_frames() {
 
     for list in [
         "accounts",
+        "approvals",
+        "holds",
+        "lots",
         "obligations",
         "contracts",
         "my_listings",
@@ -505,8 +648,20 @@ fn port_feed_samples_match_the_live_frames() {
     ] {
         let _ = first(&finance, &format!("/{list}"));
     }
+    let lots = finance["lots"]["rows"].as_array().expect("the lots").iter();
+    let lots: Vec<Value> = lots
+        .map(|lot| json!([lot["good"], lot["is_listed"], lot["can_merge"]]))
+        .collect();
+    let posted = json!(["structural_alloys", true, false]);
+    let loose = json!(["metals", false, true]);
+    assert_eq!(lots, [loose.clone(), loose, posted]);
     assert_eq!(finance["coop"]["status"], "active");
     assert_eq!(finance["coop"]["in_force"], true);
+    let request = &first(&finance, "/approvals")["accounts"][0];
+    let signed = [&request["approved_count"], &request["needed_count"]];
+    assert_eq!(signed, [&json!(1), &json!(2)], "{request}");
+    let offer = &first(&finance, "/contracts")["conditions"][0];
+    assert_eq!(offer["number"], 0, "{offer}");
     let states = finance["my_orders"]["rows"].as_array().expect("the orders");
     let states: Vec<&Value> = states.iter().map(|order| &order["state"]).collect();
     assert_eq!(states[0], "open", "{states:?}");
@@ -597,6 +752,35 @@ fn port_feed_samples_match_the_live_frames() {
     // ---- Her passenger aboard and her sailing plan at work ----
     passengers::invite(&mut rig, captain, traveler, booking);
     passengers::captain_boards_at_stickney(&mut rig, captain);
+    // The voyage home before it is filed.
+    let home = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        tacsim::port_passage_feed::PORT_PASSAGE_FEED,
+        json!({ "to": "ceres", "via": "kirkwood" }),
+    );
+    // Then a plan that has not begun, with what each trade would do as the board stands: checked as a
+    // whole, once with two orders that cannot be filed, and then filed.
+    let steps = [
+        "buy structural_alloys 2 max=500",
+        "sell instrument_boards all",
+        "depart ceres at=+2h via=kirkwood",
+    ];
+    let checked = plan_frame(&mut rig, captain, &format!("check {}", steps.join("; ")));
+    let bad = "file buy moonbeams 2; stop; depart titan";
+    let refused = plan_frame(&mut rig, captain, bad);
+    assert_eq!(refused["refused_count"], 2, "both are told: {refused}");
+    for step in steps {
+        let out = run(&mut rig.tw, captain, &format!("+ship/order {step}"));
+        assert!(out.contains("filed"), "{step}: {out}");
+    }
+    let planned = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        json!({ "sections": ["hulls"] }),
+    );
+    let _ = run(&mut rig.tw, captain, "+ship/order clear");
     let out = run(&mut rig.tw, captain, "+ship/order depart ceres");
     assert!(out.contains("filed"), "{out}");
     // The burn is staged and not landed, so the step is in flight.
@@ -630,13 +814,50 @@ fn port_feed_samples_match_the_live_frames() {
         ("port_finance.json", &finance, &[]),
         ("port_fleet.json", &fleet, &[]),
         (
+            "port_fleet_plan.json",
+            &planned,
+            &[
+                "/hulls/rows/0/orders_plan/steps/rows/0/forecast/vendor_name",
+                "/hulls/rows/0/orders_plan/steps/rows/1/forecast/cut_by_text",
+                "/hulls/rows/0/orders_plan/steps/rows/2/what/via_label",
+            ],
+        ),
+        (
             "port_fleet_under_way.json",
             &under_way,
             &[
                 "/hulls/rows/0/voyage/passage",
+                "/hulls/rows/0/voyage/legs/0/due_ic",
                 "/hulls/rows/0/voyage/departed",
                 "/hulls/rows/0/orders_plan/recent_log/rows",
             ],
+        ),
+        (
+            "port_passage.json",
+            &home,
+            &[
+                "/destinations/0/via_options/0/via_label",
+                "/passage/waypoints/0/via",
+                "/passage/room/0/units",
+            ],
+        ),
+        (
+            "port_passage_site.json",
+            &to_site,
+            &[
+                "/passage/home_leg/laden/burn_t",
+                "/passage/depart_blocked_text",
+            ],
+        ),
+        (
+            "port_plan.json",
+            &checked,
+            &["/orders/0/forecast/vendor_name", "/most_text"],
+        ),
+        (
+            "port_plan_refused.json",
+            &refused,
+            &["/orders/0/refused_text"],
         ),
         ("port_operations.json", &operations, &[]),
         (

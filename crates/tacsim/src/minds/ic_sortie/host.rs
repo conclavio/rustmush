@@ -2,9 +2,10 @@
 //! lookup; it cannot mint a start, a terminal event, or a successful receipt.
 use super::participant::{CloseEvent, StartPermit};
 use super::records::bad;
+use mush_core::action_state::StateFamilyId;
 use mush_core::participant::ParticipantError;
 use mush_core::submission_observation::{SubmissionDisposition, SubmissionObservation};
-use mush_core::{CommitToken, DefinitionDigest, DefinitionRef, ObjId, World};
+use mush_core::{CommitToken, DefinitionDigest, DefinitionRef, ObjId, OwnerId, World};
 use mush_core::{Ctx, IdempotencyKeyText, PerceivedRef};
 use mush_roll::commerce::{LicenceId, ic_claims::IcWriter};
 use smol_str::SmolStr;
@@ -234,6 +235,25 @@ impl IcHost {
             writer: self.writer.clone(),
             record: Arc::new(record.clone()),
         })
+    }
+    /// The units on which a landed commit opened or closed a claim, from what it announced of one
+    /// family ([`IcWriter::claims_written`]).
+    pub(crate) fn units_written(
+        &self,
+        world: &World,
+        owner: &OwnerId,
+        family: &StateFamilyId,
+        keys: &[SmolStr],
+    ) -> Vec<ObjId> {
+        let Some(book) = world.module_state::<super::IcSorties>() else {
+            return Vec::new();
+        };
+        let written = self.writer.claims_written(owner, family, keys);
+        written
+            .iter()
+            .filter_map(|open| book.rows.get(open))
+            .map(|row| row.unit())
+            .collect()
     }
     pub(super) fn new(writer: IcWriter, actions: [DefinitionRef; 2]) -> Self {
         Self {

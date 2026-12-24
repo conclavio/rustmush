@@ -78,6 +78,59 @@
     "zone": "frontier"
   },
   "mode": "cluster",
+  "order_refusals": [
+    "Mining needs a prospecting license: +license/buy takes the Freeport Registry's, from anywhere."
+  ],
+  "orders": [
+    {
+      "can_give": true,
+      "order": "+helm/station"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/emcon"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/autopilot"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/hail"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/approach"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/match"
+    },
+    {
+      "can_give": true,
+      "order": "+mine/ping"
+    },
+    {
+      "can_give": false,
+      "order": "+mine/stake",
+      "refusal": 0
+    },
+    {
+      "can_give": false,
+      "order": "+mine/contest",
+      "refusal": 0
+    },
+    {
+      "can_give": false,
+      "order": "+mine/laser",
+      "refusal": 0
+    },
+    {
+      "can_give": false,
+      "order": "+mine/drones",
+      "refusal": 0
+    }
+  ],
   "patches": [],
   "pdc_mode": "AUTO",
   "picket": {

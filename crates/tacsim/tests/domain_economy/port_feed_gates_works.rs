@@ -185,7 +185,13 @@ async fn a_change_of_an_order_is_told_to_those_who_read_it() {
         let line = format!("@org/grant #{}=#{coop} economy.account.post", who.0);
         let _ = run(&mut rig.tw, GOD, &line);
     }
-    let hints = |rig: &mut Rig| gate_table::hints(&mut rig.tw, "port.industry/orders");
+    // A frame comes for the reader's money too, so only a new number of the section is news.
+    let last = std::cell::RefCell::new(BTreeMap::new());
+    let hints = |rig: &mut Rig| {
+        let mut news = gate_table::hints(&mut rig.tw, "port.industry/orders");
+        news.retain(|who, number| last.borrow_mut().insert(*who, *number) != Some(*number));
+        news
+    };
     assert!(hints(&mut rig).contains_key(&stranger));
     assert_eq!(hints(&mut rig), BTreeMap::new());
 

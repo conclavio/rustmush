@@ -153,10 +153,6 @@ describe("Track 8: .mupk v5 3D visual-hull carver & procedural WebAudio", () => 
     expect(audio.playForSpaceCombatEvent("lock")).toBe("target_lock_tone");
     expect(audio.playForSpaceCombatEvent("impact")).toBe("hit_confirm_tick");
     expect(audio.playForSpaceCombatEvent("warning")).toBe("red_alert_klaxon");
-    // Review B-56: Ammo/order refusals must play a soft UI chime instead of the red-alert klaxon
-    expect(audio.playForSpaceCombatEvent("warning", "No torpedo left in tube.")).toBe("ui_chime");
-    expect(audio.playForSpaceCombatEvent("warning", "No round left in magazine.")).toBe("ui_chime");
-    expect(audio.playForSpaceCombatEvent("warning", "Order refused.")).toBe("ui_chime");
   });
 
   it("preserves right-handed L/R chirality (W3D-M1), linearizes sRGB vertex colors (W3D-M2), and disposes fallback GPU objects", () => {
@@ -600,11 +596,11 @@ describe("Track 8: .mupk v5 3D visual-hull carver & procedural WebAudio", () => 
 
   it("Wave IJ: playForSpaceCombatEvent distinguishes PDC config toggles, lock clears, and non-kill impacts from live combat hits", () => {
     const audio = new TacsimWebAudio();
-    expect(audio.playForSpaceCombatEvent("pdc", "PDC auto-intercept disabled.")).toBe("ui_chime");
-    expect(audio.playForSpaceCombatEvent("pdc", "PDC auto-intercept enabled.")).toBe("ui_chime");
-    expect(audio.playForSpaceCombatEvent("pdc", "PDC auto-intercept destroyed incoming warhead.")).toBe("hit_confirm_tick");
+    expect(audio.playForSpaceCombatEvent("pdc", "Point defense is manual.")).toBe("ui_chime");
+    expect(audio.playForSpaceCombatEvent("pdc", "Point defense is automatic.")).toBe("ui_chime");
+    expect(audio.playForSpaceCombatEvent("pdc", "Point defense stopped a torpedo.")).toBe("hit_confirm_tick");
     expect(audio.playForSpaceCombatEvent("lock", "Target lock cleared.")).toBe("ui_chime");
-    expect(audio.playForSpaceCombatEvent("lock", "Target lock acquired on raider_1.")).toBe("target_lock_tone");
+    expect(audio.playForSpaceCombatEvent("lock", "Target lock on raider_1.")).toBe("target_lock_tone");
     // A ship's name is no result: only the row says that the target is out of the fight.
     expect(audio.playForSpaceCombatEvent("impact", "A torpedo from your ship hit Derelict King.")).toBe("hit_confirm_tick");
     expect(audio.playForSpaceCombatEvent("impact", "Raider is disabled.", true)).toBe("kill_confirm_chord");

@@ -216,7 +216,7 @@ it("leases and hands back on the second press, which names the money, and once",
   expect(squad()).toContain("Board Cab: Unit must be in the selected carrier's actual vehicle bay.");
   const signs = () => screen.getByTitle<HTMLButtonElement>("Lease Prospector");
   await fireEvent.click(signs());
-  expect(squad()).toContain("Press again to send: takes 6,400.00 Cr: 1400.00cr for 168 IC days, and 5000.00cr held as a deposit +tv/lease go");
+  expect(squad()).toContain("Press again to send: takes 6,400.00 Cr: 1400.00cr for 168 IC days, and 5000.00cr held as a deposit. +tv/lease go");
   await fireEvent.click(signs());
   await fireEvent.click(signs());
   expect([server.commands, signs().disabled]).toEqual([["+tv/lease go"], true]);

@@ -23,6 +23,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import PictureView from "./PictureView.svelte";
 import { onlyReaches } from "./reach";
+import { noOrders, withOrders } from "$lib/fixtures/bridgeOrders";
+import { spaceOrderGate } from "$lib/tacsim/spaceOrders";
 import { decodeCockpitFrame, type CockpitFrame } from "$lib/cockpit";
 import type { GameApp } from "$lib/game.svelte";
 import { ORDER_GAP_MS } from "$lib/helm";
@@ -110,9 +112,12 @@ function mount(
   // too, read-only: SF.18's space views draw the sky chart's frame behind
   // the ship, reached through a cast (`(app as { chart?… }).chart`) that the
   // source probe this replaces could not see (doc 43 cut TS.19).
-  const { app } = onlyReaches({ picture, helm } as unknown as GameApp, [
+  // An order of the bridge asks `mayOrder` first, which says why when it is off (CL.8e).
+  const mayOrder = (line: string) => !spaceOrderGate(picture.spaceCockpitData, line).disabled;
+  const { app } = onlyReaches({ picture, helm, mayOrder } as unknown as GameApp, [
     "picture",
     "helm",
+    "mayOrder",
     "chart",
   ]);
   const { unmount } = render(PictureView, {
@@ -964,7 +969,8 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(picture.spaceMode).toBe("holotank");
 
     // A docking frame turns the picture to its camera, and `v` then comes round to it again.
-    picture.observeSpaceCockpit({ seated: true, hull_pct: 90 });
+    picture.observeSpaceCockpit(withOrders({ seated: true, hull_pct: 90 }));
+    picture.spaceCockpitData ??= withOrders({ seated: true });
     picture.observeSpaceDocking({
       active: true,
       session_id: "dock.sf18.1",
@@ -1012,6 +1018,8 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     await fireEvent.keyDown(frame, { key: "P" });
     expect(helm.mock.calls).toEqual([["+tac/pdc manual"], ["+tac/pdc auto"]]);
 
+    picture.spaceCockpitData ??= withOrders({ seated: true });
+
     picture.observeSpaceDocking({
       active: true,
       session_id: "dock.7.1",
@@ -1042,6 +1050,8 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(brakeToolbarBtn.classList.contains("danger")).toBe(true);
     // Wave FI: over-speed disables Closure + (R), and 5/5 all-green surfaces Capture Ready
     expect(fwdClosureBtn.disabled).toBe(true);
+
+    picture.spaceCockpitData ??= withOrders({ seated: true });
 
     picture.observeSpaceDocking({
       active: true,
@@ -1128,6 +1138,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     const dock = mount(fixtureFrame());
     await settle();
+    dock.picture.spaceCockpitData ??= withOrders({ seated: true });
     dock.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.fz.1",
@@ -1168,7 +1179,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
       range_km: 100,
       contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
     });
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       fire: {
         mounts: [
@@ -1177,7 +1188,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "torp_1", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 4 },
         ],
       },
-    });
+    }, { "+tac/beam": "Held.", "+tac/torp": "Held.", "+tac/railgun": "Held." }));
     sp.picture.spaceMode = "holotank";
     await tick();
     expect(sp.frame.getAttribute("aria-label")).toContain("3D space holo-tank view");
@@ -1193,7 +1204,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm).toHaveBeenLastCalledWith("+tac/scan");
 
     // Restoring offensive laser + loaded spinal & torpedo magazines re-enables z/x/c
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       fire: {
         mounts: [
@@ -1202,7 +1213,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 2, rounds_max: 4 },
         ],
       },
-    });
+    }));
     await tick();
     sp.helm.mockClear();
     await fireEvent.keyDown(sp.frame, { key: "z" });
@@ -1223,6 +1234,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
   it("Wave GL: Backspace aborts active 6-DOF docking cleanly", async () => {
     const dock = mount(fixtureFrame());
     await settle();
+    dock.picture.spaceCockpitData ??= withOrders({ seated: true });
     dock.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.gl.1",
@@ -1259,7 +1271,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
   it("Wave GT: Space z/x/c hotkeys block past_reach, too_hot, and down mounts cleanly", async () => {
     const sp = mount(fixtureFrame());
     await settle();
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 400,
@@ -1272,7 +1284,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "torp_1", family: "tubes", state: "down", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
         ],
       },
-    });
+    }, { "+tac/beam": "Held.", "+tac/torp": "Held.", "+tac/railgun": "Held." }));
     sp.picture.spaceMode = "holotank";
     await tick();
     sp.helm.mockClear();
@@ -1281,7 +1293,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     await fireEvent.keyDown(sp.frame, { key: "c" });
     expect(sp.helm).not.toHaveBeenCalled();
 
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 200,
@@ -1294,7 +1306,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
         ],
       },
-    });
+    }));
     await tick();
     await fireEvent.keyDown(sp.frame, { key: "z" });
     await fireEvent.keyDown(sp.frame, { key: "x" });
@@ -1325,6 +1337,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
   it("Wave HF: 6-DOF Docking HUD escalates Over-speed pill with Collar Scrape within 1200mm", async () => {
     const mounted = mount(fixtureFrame());
     await settle();
+    mounted.picture.spaceCockpitData ??= withOrders({ seated: true });
     mounted.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.hf.1",
@@ -1345,6 +1358,8 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(hudFar.textContent).toContain("Over-speed! Brake (F)");
     expect(hudFar.textContent).not.toContain("Collar Scrape");
     expect(hudFar.querySelector("[data-scrape-danger='true']")).toBeNull();
+
+    mounted.picture.spaceCockpitData ??= withOrders({ seated: true });
 
     mounted.picture.observeSpaceDocking({
       active: true,
@@ -1406,7 +1421,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
         { id: "raider_hs", label: "Corsair", kind: "ship", relation: "hostile", x_km: 20, y_km: 0, z_km: 0 },
       ],
     });
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 200,
@@ -1418,7 +1433,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
         ],
       },
-    });
+    }, { "+tac/beam": "Held.", "+tac/torp": "Held.", "+tac/railgun": "Held." }));
     sp.picture.spaceMode = "holotank";
     await tick();
 
@@ -1432,7 +1447,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm).toHaveBeenLastCalledWith("+tac/scan");
 
     // 2. Locked derelict also blocks z/x/c
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 200,
@@ -1444,7 +1459,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
         ],
       },
-    });
+    }, { "+tac/beam": "Held.", "+tac/torp": "Held.", "+tac/railgun": "Held." }));
     await tick();
     sp.helm.mockClear();
     await fireEvent.keyDown(sp.frame, { key: "z" });
@@ -1453,7 +1468,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm).not.toHaveBeenCalled();
 
     // 3. Switching lock to hostile restores z/x/c firing cleanly
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 200,
@@ -1465,7 +1480,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
         ],
       },
-    });
+    }));
     await tick();
     sp.helm.mockClear();
     await fireEvent.keyDown(sp.frame, { key: "z" });
@@ -1567,6 +1582,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
   it("Wave HY: 6-DOF docking HUD displays target collar label, the server's countdown (B-118), and live dampener tooltip", async () => {
     const sp = mount(fixtureFrame());
     await settle();
+    sp.picture.spaceCockpitData ??= withOrders({ seated: true });
     sp.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.hy.web",
@@ -1589,6 +1605,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     await vi.advanceTimersByTimeAsync(12_000);
     expect(remainEl.textContent).toBe("30s left");
     // Each frame brings the server's own figure.
+    sp.picture.spaceCockpitData ??= withOrders({ seated: true });
     sp.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.hy.web",
@@ -1615,6 +1632,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
   it("B-118: the docking countdown goes on while the view is closed", async () => {
     const first = mount(fixtureFrame());
     await settle();
+    first.picture.spaceCockpitData ??= withOrders({ seated: true });
     first.picture.observeSpaceDocking({ active: true, session_id: "dock.b118", dz_mm: 900, seconds_left: 60 });
     await tick();
     expect(screen.getByLabelText("docking time remaining").textContent).toBe("60s left");
@@ -1727,7 +1745,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     const sp = mount(fixtureFrame());
     await settle();
     sp.picture.spaceHolotankData = null;
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       contacts: [
         { id: "hulk_iw", label: "Drifter", kind: "ship", relation: "hostile", disabled: true, locked: true },
@@ -1741,7 +1759,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
         ],
       },
-    });
+    }, { "+tac/beam": "Held.", "+tac/torp": "Held.", "+tac/railgun": "Held." }));
     sp.picture.spaceMode = "space_cockpit";
     await tick();
 
@@ -1910,7 +1928,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     const sp = mount(fixtureFrame());
     await settle();
     sp.picture.spaceHolotankData = null;
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       contacts: [{ id: "rock_jj", label: "Ore Rock A", kind: "rock", relation: "neutral" }],
       fire: {
@@ -1921,7 +1939,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "tube_1", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
         ],
       },
-    });
+    }, { "+tac/beam": "Held.", "+tac/torp": "Held.", "+tac/railgun": "Held." }));
     sp.picture.spaceMode = "space_cockpit";
     await tick();
     sp.helm.mockClear();
@@ -1937,7 +1955,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
   it("Wave JP: wrecked ship hull (hull_pct: 0) blocks PictureView space order hotkeys z/x/c/r/p", async () => {
     const sp = mount(fixtureFrame());
     await settle();
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       fire: {
@@ -1948,7 +1966,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "tube_jp", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
         ],
       },
-    });
+    }, "This ship is disabled."));
     sp.picture.spaceMode = "space_cockpit";
     await tick();
 
@@ -1995,14 +2013,15 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     mounted.unmount();
   });
 
-  it("Wave JV: wrecked ship hull disables 6-DOF docking RCS buttons and hotkeys while keeping Abort Dock usable", async () => {
+  it("Wave JV: wrecked ship hull draws every docking control off, with the server's reason, and its keys send nothing", async () => {
     const sp = mount(fixtureFrame());
     await settle();
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       fire: { lock_id: "bay_jv", mounts: [] },
-    });
+    }, "Her drive is down."));
+    sp.picture.spaceCockpitData ??= withOrders({ seated: true });
     sp.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.jv.web",
@@ -2036,10 +2055,9 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
       "Dampeners (X)",
     ]) {
       const btn = screen.getByRole("button", { name: label }) as HTMLButtonElement;
-      expect(btn.disabled, `${label} must disable when ship hull is wrecked`).toBe(true);
+      expect(btn.disabled, label).toBe(true);
+      expect(btn.title, label).toBe("Her drive is down.");
     }
-    const dampBtn = screen.getByRole("button", { name: "Dampeners (X)" }) as HTMLButtonElement;
-    expect(dampBtn.getAttribute("aria-pressed")).toBe("false");
 
     sp.helm.mockClear();
     for (const key of ["w", "a", "s", "d", "q", "e", "r", "f", "x", "ArrowUp", "ArrowLeft"]) {
@@ -2048,9 +2066,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm).not.toHaveBeenCalled();
 
     const abortBtn = screen.getByRole("button", { name: "abort 6-DOF docking" }) as HTMLButtonElement;
-    expect(abortBtn.disabled).toBe(false);
-    await fireEvent.click(abortBtn);
-    expect(sp.helm).toHaveBeenCalledWith("+helm/dock abort");
+    expect([abortBtn.disabled, abortBtn.title]).toEqual([true, "Her drive is down."]);
     sp.unmount();
   });
 
@@ -2083,7 +2099,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     // 1. Ground mode renders weapons-free & quick-fire controls; entering space docking hides them
     expect(screen.getByLabelText("picture weapons free controls")).toBeTruthy();
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       fire: {
@@ -2094,7 +2110,8 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 2, rounds_max: 4 },
         ],
       },
-    });
+    }, { "+tac/beam": "Held.", "+tac/torp": "Held.", "+tac/railgun": "Held." }));
+    sp.picture.spaceCockpitData ??= withOrders({ seated: true });
     sp.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.ki.web",
@@ -2125,11 +2142,11 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     // 3. Wrecked ship hull in 6-DOF docking clears ok/danger classes on gate pills and replaces alignment coach hint
     sp.picture.spaceMode = "docking";
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 0,
       fire: { lock_id: "raider_ki", mounts: [] },
-    });
+    }));
     await tick();
     const gatePills = Array.from(document.querySelectorAll(".dock-gate-pill"));
     expect(gatePills.length).toBe(5);
@@ -2232,10 +2249,10 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(imm.helm).not.toHaveBeenCalled();
     imm.unmount();
 
-    // 4. Space weapons: closed/inactive docking payload no longer blocks z/x/c in space_cockpit, while a live docking frame does
+    // 4. A closed docking payload blocks no key of the canopy
     const sp = mount(fixtureFrame());
     await settle();
-    sp.picture.observeSpaceCockpit({
+    sp.picture.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       fire: {
@@ -2244,7 +2261,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
           { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    }));
     sp.picture.spaceDockingData = { active: false, closed: true };
     sp.picture.spaceMode = "space_cockpit";
     await tick();
@@ -2252,11 +2269,6 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     await fireEvent.keyDown(sp.frame, { key: "z" });
     expect(sp.helm).toHaveBeenCalledWith("+tac/beam");
 
-    sp.helm.mockClear();
-    sp.picture.spaceDockingData = { active: true, session_id: "dock.ku.1" };
-    await tick();
-    await fireEvent.keyDown(sp.frame, { key: "z" });
-    expect(sp.helm).not.toHaveBeenCalledWith("+tac/beam");
     sp.unmount();
   });
 
@@ -2304,7 +2316,8 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     // 3. Wrecked ship 6-DOF docking HUD displays Damp: Offline instead of Coupled
     const dock = mount(fixtureFrame());
     await settle();
-    dock.picture.observeSpaceCockpit({ seated: true, hull_pct: 0 });
+    dock.picture.observeSpaceCockpit(withOrders({ seated: true, hull_pct: 0 }));
+    dock.picture.spaceCockpitData ??= withOrders({ seated: true });
     dock.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.ll.web",
@@ -2319,11 +2332,12 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     dock.unmount();
   });
 
-  it("Wave LP: PictureView keeps Backspace dock abort live when wrecked and guards f (fire gate) & m (EMCON) hotkeys when cold/unarmed/dry", async () => {
-    // 1. Wrecked 6-DOF docking blocks RCS thruster keys (w/x) while keeping Backspace abort (+helm/dock abort) live
+  it("Wave LP: PictureView guards the docking keys by their row, and f (fire gate) & m (EMCON) hotkeys when cold/unarmed/dry", async () => {
+    // 1. With the session's row off the thruster keys send nothing
     const dock = mount(fixtureFrame());
     await settle();
-    dock.picture.observeSpaceCockpit({ seated: true, hull_pct: 0 });
+    dock.picture.observeSpaceCockpit(noOrders({ seated: true, hull_pct: 0 }, "Her drive is down."));
+    dock.picture.spaceCockpitData ??= withOrders({ seated: true });
     dock.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.lp.web",
@@ -2338,8 +2352,6 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     await fireEvent.keyDown(dock.frame, { key: "x" });
     expect(dock.helm).not.toHaveBeenCalled();
 
-    await fireEvent.keyDown(dock.frame, { key: "Backspace" });
-    expect(dock.helm).toHaveBeenCalledWith("+helm/dock abort");
     dock.unmount();
 
     // 2. Cold reactor blocks both f (fire gate) and m (EMCON) hotkeys

@@ -21,6 +21,8 @@ last lines of its log, each signed with your name.
   depart <port> [at=now|HH:MM|daily HH:MM|+Nh|+Nm] [until=+Nh|+Nm]
   stop
   await tv [<slot>|all] [until=<IC hours>]
+  file [rev=<n>] [from=<port>] <order>; <order>; …
+  check [rev=<n>] [from=<port>] <order>; <order>; …
   del <n> | move <n>=<pos> | clear | pause | resume | skip <n>
 
 A good is named by its id (metals, volatiles, propellant, provisions,
@@ -53,6 +55,21 @@ place you name (`via=kirkwood`), at the throttle you set (`throttle=500` is half
 thrust: longer and thriftier; 250 to 1000); `+ship/orders` shows both. Titan's
 lanes fit the tank only throttled (`help trade`): a departure for Ligeia, or
 from it, wants its throttle filed with it.
+
+`file` puts up to 16 orders on the plan together, behind those that stand on it, or
+none of them:
+
+  +ship/order file buy propellant fill max=60; depart stickney; sell metals all
+
+Every order is checked first, also for what only a whole plan can show: that a
+route leads from port to port, that she has a place for what is bought, and that a
+`fill` has its departure behind it. If one is wrong, each wrong one is named by its
+place in your line, and nothing is filed. `check` takes the same line and files
+nothing: it tells you what is wrong, or the most that the buys can spend (a `fill`
+counts as a full tank). A buy with no `max=` pays what the board asks.
+`rev=` files only while the plan is at that revision, so the same line is not filed
+twice, and `from=` only when the first of the orders would run at that port. The
+buttons of the graphical clients send both.
 
 Put the fuel and the stores **before** the cargo buys of a leg: the port keeps
 back enough of your money for the next departure's reaction mass and stores, and

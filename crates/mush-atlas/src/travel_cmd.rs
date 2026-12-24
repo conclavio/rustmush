@@ -338,11 +338,18 @@ fn travel_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// real-time parenthesis the atlas's own `about …` render at the current rate —
 /// `while the clock is stopped` at rate 0. `None` when the actor rides nothing
 /// under way, or the record cannot answer an arrival.
-fn aboard_line(w: &mush_core::World, actor: ObjId) -> Option<String> {
-    let st = w.module_state::<mush_sim::SpatialState>()?;
-    let book = w.module_state::<mush_sim::JourneyBook>()?;
-    let root = mush_sim::under_way_root_of(st, book, actor)?;
-    let journey = book.get(root)?;
+///
+/// A journey that is paused (`Promoted`) names no passage: she may have left it for free flight,
+/// and its arrival moves back with the clock (B-540). An interface's `travel.status` says it too.
+pub(crate) fn aboard_line(w: &mush_core::World, actor: ObjId) -> Option<String> {
+    let root = travel::aboard_carrier(w, actor)?;
+    let journey = w.module_state::<mush_sim::JourneyBook>()?.get(root)?;
+    if matches!(journey.state(), mush_sim::JourneyState::Promoted { .. }) {
+        return Some(format!(
+            "You are aboard the {}: under way.",
+            display_name(w, root)
+        ));
+    }
     let legs = journey.route().legs();
     let m = legs.len();
     let destination = legs.last()?.to();

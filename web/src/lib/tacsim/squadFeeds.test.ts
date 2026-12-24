@@ -243,10 +243,49 @@ describe("rigs", () => {
     }
   });
 
-  it("works no rig whose number names another one, and none of a lease that is over", () => {
-    const other = card({ is_reached_by_tv: false });
-    expect(other.acts.map(({ command }) => command)).toEqual(["+tv/1 leave", null, null, null, null]);
-    expect(other.reasons).toContain("Posture: Return, Posture: Guard, Posture: Hold, Clear Plan: Another rig has its number (1) now.");
+  it("names what is owed for rigs past their term before a lease and a return", () => {
+    const late = { ...row, past_term: true, owed_minor: 140_000, owed_text: "1400.00cr" };
+    const asked = { ...row, slot: 2, mark: "OWP-TV-02", tv_id: "#565", can_return: true, return_terms: terms };
+    const offer = { ...(rigs["lease_offers"] as Row[])[1]!, can_lease: true, lease_blocked_text: null };
+    const list = (first: Row, values: Row = {}): Row => ({
+      ...one(first), rows: [...rowsOf(one(first)), asked, owned], lease_offers: [offer], ...values,
+    });
+    const settles =
+      " First Occator takes what you owe for rigs past their term: 1400.00cr for rig 1 (OWP-TV-01). It keeps the deposit of each that your account cannot pay for.";
+    expect(rigCards(list(late))[1]!.handBackNames).toBe(
+      `hands rig 2 (OWP-TV-02) back to Occator. Its damage costs 120.00cr. 4880.00cr of the deposit comes back.${settles}`,
+    );
+    expect(leaseOffers(list(late))![0]!.names).toBe(
+      // Without the 1400.00cr: the server takes the deposit when the account cannot pay them.
+      `takes 17,500.00 Cr: 2500.00cr for 168 IC days, and 15000.00cr held as a deposit.${settles}`,
+    );
+    const unknown = "It is not known what Occator takes first for rigs past their term.";
+    for (const list_ of [
+      list({ ...late, owed_text: undefined }), list({ ...late, past_term: undefined }),
+      list(late, { truncated: true }), list(late, { record_unreadable: true }),
+    ]) {
+      expect(rigCards(list_)[1]!.handBack).toMatchObject({ command: null, reason: unknown });
+      expect(leaseOffers(list_)![0]!.lease).toMatchObject({ command: null, reason: unknown });
+    }
+  });
+
+  it("works no rig that its number does not reach, and none of a lease that is over", () => {
+    const away =
+      "Posture: Return, Posture: Guard, Posture: Hold: The command +tv/1 does not reach this rig now, only the rig that you fly or those of the ship that you command.";
+    // No other rig has the number, so the server answers for the plan.
+    const alone = card({ is_reached_by_tv: false });
+    expect(alone.acts.map(({ command }) => command)).toEqual(["+tv/1 leave", null, null, null, "+tv/1 plan clear"]);
+    expect(alone.reasons).toContain(away);
+    const taken = "Clear Plan: Another rig has its number (1) now.";
+    const mine: Row = { ...row, is_reached_by_tv: false };
+    const other = { ...row, tv_id: "#900" };
+    const reasons = (list: Row) => rigCards(list)[0]!.reasons;
+    expect(reasons({ ...one(mine), rows: [mine, other] })).toEqual(expect.arrayContaining([away, taken]));
+    expect(reasons({ ...one(mine), rows: [mine, { ...other, is_reached_by_tv: null }] })).not.toContain(taken);
+    const bay = (holder: string, tv_id: unknown) => ({ ...one(mine), bay: { slots: [{ slot: 1, holder, mark: null, tv_id }] } });
+    expect(reasons(bay("other", null))).toContain(taken);
+    expect(reasons(bay("own", mine["tv_id"]))).not.toContain(taken);
+    expect(reasons(bay("empty", null))).not.toContain(taken);
     expect(card({ is_reached_by_tv: null, cab: null, can_return: null }).acts).toEqual([]);
     expect(card({ is_reached_by_tv: undefined }).reasons[0]).toContain("The server did not say whether you can.");
     expect(card({ slot: undefined }).acts.every(({ disabled }) => disabled)).toBe(true);
@@ -262,11 +301,11 @@ describe("rigs", () => {
     ]);
     const lease = (values: Row) => {
       const offer = (rigs["lease_offers"] as Row[])[1]!;
-      return leaseOffers({ lease_offers: one(offer, { can_lease: true, lease_blocked_text: null, ...values })["rows"] })![0]!;
+      return leaseOffers({ rows: [], lease_offers: one(offer, { can_lease: true, lease_blocked_text: null, ...values })["rows"] })![0]!;
     };
     expect(lease({}).lease.command).toBe("+tv/lease escort go");
     expect(lease({ design: null }).lease.command).toBe("+tv/lease go");
-    expect(lease({}).names).toBe("takes 17,500.00 Cr: 2500.00cr for 168 IC days, and 15000.00cr held as a deposit");
+    expect(lease({}).names).toBe("takes 17,500.00 Cr: 2500.00cr for 168 IC days, and 15000.00cr held as a deposit.");
     for (const gone of ["fee_minor", "deposit_minor", "design"]) {
       expect(lease({ [gone]: undefined }).lease, gone).toMatchObject({
         command: null, reason: "The server did not say how much it is.",

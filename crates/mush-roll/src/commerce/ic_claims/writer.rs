@@ -11,9 +11,10 @@ use super::{
     ClaimRecord, CloseCause, CloseKind, IcAdmissionReader, IcAdmissionRequest, IcClaimConfig,
     IcCloseKind, IcSealOutput, IcSealParticipant, OpenClaim, SortieNumber, Transition,
 };
+use mush_core::action_state::StateFamilyId;
 use mush_core::participant::ParticipantHandle;
 use mush_core::read_service::OwnerReadHandle;
-use mush_core::{ActionTxn, CommitToken, DefinitionRef, ModError, PrepareCtx, Registrar};
+use mush_core::{ActionTxn, CommitToken, DefinitionRef, ModError, OwnerId, PrepareCtx, Registrar};
 use mush_sim::ic_exclusion::{IcExclusionParticipant, IcExclusionRequest, IcIdentity};
 use mush_tactics::ic_custody::{IcCustodyParticipant, IcCustodyRequest};
 use smol_str::SmolStr;
@@ -66,6 +67,24 @@ impl IcWriter {
             .ok_or(PublicationError::Unavailable)?
             .ic_claim_next_transition()
             .map_err(bad)
+    }
+    /// The claims that a landed commit wrote, each by the operation that opened it, from what the commit
+    /// announced of one family ([`mush_core::WorldEvent::ActionStateChanged`]).
+    #[must_use]
+    pub fn claims_written(
+        &self,
+        owner: &OwnerId,
+        family: &StateFamilyId,
+        keys: &[SmolStr],
+    ) -> Vec<CommitToken> {
+        let ours = self.0.get().is_some_and(|registration| {
+            let claims = &registration.families.ic_claims;
+            owner == claims.owner() && family == claims.descriptor().id()
+        });
+        let keys = if ours { keys } else { &[] };
+        keys.iter()
+            .filter_map(|key| CommitToken::from_hex(key).ok())
+            .collect()
     }
     /// Actual Tacsim's final boot hook repeats the exact typed/physical join
     /// after Roll's mandatory audit opened its owner. This method cannot mark

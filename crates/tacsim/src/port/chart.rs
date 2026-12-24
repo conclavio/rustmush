@@ -72,9 +72,9 @@ const MAX_WINDOW_CACHE: usize = 256;
 pub(crate) const CHART_RATE_LIMITED: &str =
     "You are charting passages too quickly; try again in a moment.";
 
-/// Per-actor token-bucket rate limiter for expensive chart queries (`P2-TSW-19`): allows a short
-/// burst of queries, then refills 1 query every [`Self::REFILL_SECS`] real seconds, bounded to
-/// [`Self::MAX_ACTORS`] tracked actors.
+/// Per-actor token-bucket rate limiter for expensive chart queries (`P2-TSW-19`), and for the forecasts
+/// of a sailing plan in `port.fleet`: allows a short burst of queries, then refills 1 query every
+/// [`Self::REFILL_SECS`] real seconds, bounded to [`Self::MAX_ACTORS`] tracked actors.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ChartRateLimiter {
     actors: BTreeMap<ObjId, ActorChartBucket>,
@@ -129,6 +129,12 @@ impl ChartRateLimiter {
             bucket.last_at = now_real;
         }
         true
+    }
+
+    /// The real UTC second from which `actor`, whom [`Self::admit`] has just refused, is admitted again.
+    pub(crate) fn admits_from(&self, actor: ObjId) -> Option<i64> {
+        let bucket = self.actors.get(&actor)?;
+        Some(bucket.last_at.saturating_add(Self::REFILL_SECS))
     }
 }
 

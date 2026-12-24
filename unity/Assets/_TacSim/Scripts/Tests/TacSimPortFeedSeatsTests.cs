@@ -118,6 +118,8 @@ namespace TacSim.Tests
             StringAssert.DoesNotContain("roster locked", Muster);
         }
 
+        private string Commanded => _server.Frames["port.fleet"]["hulls"]["rows"][0].Str("hull_id");
+
         [Test]
         public void TheShipThatThePlayerCommandsIsCommittedToAnOperationOfTheirOwn()
         {
@@ -127,8 +129,8 @@ namespace TacSim.Tests
             var commit = Squad.MusterRowsForTests.Buttons("COMMIT SHIP");
             CollectionAssert.AreEqual(new[] { false, true, true }, commit.Select(button => button.interactable));
             commit[2].onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "@op/join op1=#430" }, _sent);
-            Set(Campaign["operations"]["rows"][2], "units", @"[{""id"":""#430"",""name"":""Passenger Moth""}]");
+            CollectionAssert.AreEqual(new[] { $"@op/join op1={Commanded}" }, _sent);
+            Set(Campaign["operations"]["rows"][2], "units", $@"[{{""id"":""{Commanded}"",""name"":""Passenger Moth""}}]");
             Answered();
             Assert.AreEqual(2, Squad.MusterRowsForTests.Buttons("COMMIT SHIP").Count);
         }
@@ -149,7 +151,7 @@ namespace TacSim.Tests
             Answered();
             StringAssert.DoesNotContain("has no captain now", Muster);
             Squad.MusterRowsForTests.Buttons("COMMIT SHIP")[2].onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "@op/join op1=#430" }, _sent);
+            CollectionAssert.AreEqual(new[] { $"@op/join op1={Commanded}" }, _sent);
         }
 
         [Test]

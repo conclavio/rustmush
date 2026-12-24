@@ -414,6 +414,8 @@ fn compose_server_modules<E>(
                     .with_indivisible_goods(Arc::new(tacsim::port_tick::PartGoods))
                     // Doc 48e (exchange G7): a player's `@inv/move` is the ports' to judge.
                     .with_move_policy(Arc::new(tacsim::port::market::PortMovePolicy))
+                    // Doc 53 unit CL.28d: a player is told when the lots in a vault of theirs change.
+                    .with_lot_watch(Arc::new(tacsim::port_finance_feed::FinanceWatch))
             } else {
                 module
             };

@@ -431,6 +431,35 @@ pub fn home_reserve(
     arrive_ic: i64,
     window_days: i64,
 ) -> Result<HomeReserve, PlanError> {
+    let sky_rev = sky.revision().map_err(|_| PlanError::SkyUnavailable)?;
+    home_reserve_with_rev(
+        sky,
+        &sky_rev,
+        pack,
+        routes,
+        drive,
+        dry_kg,
+        home_payload_kg,
+        occupants,
+        arrive_ic,
+        window_days,
+    )
+}
+
+/// [`home_reserve`] reusing a precomputed [`Sky::revision`] digest, as [`choose_route_with_rev`] does.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn home_reserve_with_rev(
+    sky: &Sky,
+    sky_rev: &DefinitionDigest,
+    pack: &RulesPack,
+    routes: &[CanonicalId],
+    drive: &HullDrive,
+    dry_kg: u64,
+    home_payload_kg: u64,
+    occupants: u32,
+    arrive_ic: i64,
+    window_days: i64,
+) -> Result<HomeReserve, PlanError> {
     let mut floor: Option<u32> = None;
     let mut first_refusal: Option<PlanError> = None;
     for route in routes {
@@ -452,8 +481,9 @@ pub fn home_reserve(
             .checked_mul(i64::from(DAY_SECS))
             .and_then(|offset| arrive_ic.checked_add(offset))
             .ok_or(PlanError::Overflow)?;
-        choose_route(
+        choose_route_with_rev(
             sky,
+            sky_rev,
             pack,
             routes,
             &home_drive,
@@ -886,13 +916,22 @@ pub(crate) fn follows(pack: &RulesPack, route: &RouteEntry, plan: &PassagePlan) 
         })
 }
 
+/// The places that a listed route calls at before its destination.
+pub(crate) fn waypoints_of<'p>(
+    pack: &'p RulesPack,
+    route: &CanonicalId,
+) -> impl Iterator<Item = &'p CanonicalId> {
+    let legs = match pack.entry(route) {
+        Some(PackEntry::Route(entry)) => entry.legs.as_slice(),
+        _ => &[],
+    };
+    let waypoints = legs.len().saturating_sub(1);
+    legs.iter().take(waypoints).map(|leg| &leg.to)
+}
+
 /// Whether a listed route calls at `via` before its destination.
 fn calls_at(pack: &RulesPack, route: &CanonicalId, via: &CanonicalId) -> bool {
-    let Some(PackEntry::Route(entry)) = pack.entry(route) else {
-        return false;
-    };
-    let waypoints = entry.legs.len().saturating_sub(1);
-    entry.legs.iter().take(waypoints).any(|leg| &leg.to == via)
+    waypoints_of(pack, route).any(|place| place == via)
 }
 
 /// **Choose a route to a destination** (D-18-47; D-19-13): plan each listed
