@@ -71,12 +71,12 @@
           "inflight": {
             "attempt": 1,
             "contract_id": null,
-            "issued_ic": 293003,
+            "issued_ic": 293015,
             "line": null,
             "qty": 0,
             "quote_id": null,
             "restaged": 0,
-            "staged_utc": 293003,
+            "staged_utc": 293015,
             "step_id": 4,
             "ticket": "449:2",
             "want": 0
@@ -177,8 +177,8 @@
           "pending": {
             "attempt": 1,
             "carried_rig_count": 0,
-            "filed_ic": 293003,
-            "filed_utc": 293003,
+            "filed_ic": 293015,
+            "filed_utc": 293015,
             "held_text": null,
             "left_behind_count": 0,
             "occupants": 2,
@@ -187,7 +187,7 @@
             "plan": {
               "burn_t": 41,
               "crew_days": 8,
-              "depart_ic": 293003,
+              "depart_ic": 293015,
               "landed_crew_days": 0,
               "law": "flip",
               "leg_count": 1,
@@ -212,8 +212,8 @@
     "truncated": false
   },
   "no_ship_text": null,
-  "now_ic": 293003,
-  "now_utc": 293003,
+  "now_ic": 293015,
+  "now_utc": 293015,
   "params": {
     "sections": [
       "hulls",
@@ -253,7 +253,7 @@
         "npc_name": "Leila Mensah-Kovács",
         "paid": false,
         "phase": "aboard",
-        "remaining_deadline_ic_secs": 31535430,
+        "remaining_deadline_ic_secs": 31535418,
         "to": {
           "port": "ceres_port",
           "port_name": "Ceres Freeport",

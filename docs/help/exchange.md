@@ -139,6 +139,13 @@ locker there. The goods must fit where they go. Cargo in a chartered hold stays
 aboard, since it is sold from there and the Co-op's share is paid on it. A hull
 you have listed for sale takes nothing more into her hold.
 
+When a ship of yours is lost on the way, the lots aboard are still yours.
+`@salvage/status` lists her with the number of each of her vaults, and
+`@inv/lots <vault>` the lots in it. `@salvage/recover <ship>/<vault>/<lot>=<vault>`
+brings one in, wherever she drifts, but only at the port where you stand: into
+the hold of a hull of yours docked there, or your locker there. While she flies
+under a charter of the Co-op her cargo stays with her.
+
 A market that belongs to no port, such as a counter, trades only with people
 standing at it.
 

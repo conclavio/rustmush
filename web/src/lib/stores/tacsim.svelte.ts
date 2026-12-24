@@ -122,11 +122,6 @@ import {
   foldComplianceAndTicketsOutput,
   type ComplianceAndTicketsState,
 } from "../tacsim/complianceAndTickets";
-import {
-  emptyRelayFoundryAndMusterState,
-  foldRelayFoundryAndMusterOutput,
-  type RelayFoundryAndMusterState,
-} from "../tacsim/relayFoundryAndMuster";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -186,8 +181,7 @@ export type PendingSysParserFamily =
   | "accountStanding"
   | "pilotCondition"
   | "miningClaims"
-  | "complianceAndTickets"
-  | "relayFoundryAndMuster";
+  | "complianceAndTickets";
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
@@ -380,7 +374,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) out.push("miningClaims");
   else if (head === "+stations") out.push("stations");
   else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
-  else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/")) out.push("relayFoundryAndMuster");
   else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   return out;
 }
@@ -499,8 +492,6 @@ export class TacsimPortStore {
   miningClaimLines = $state<string[]>([]);
   /** Wave R: Class III End-User Registry (+enduser). */
   complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
-  /** Wave U: Structured Lunar Relay Foundry (+relaypair) and Mobile Relay Fleet (+relayfleet). */
-  relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -781,7 +772,6 @@ export class TacsimPortStore {
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
     this.complianceAndTickets = emptyComplianceAndTicketsState();
-    this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -1431,12 +1421,6 @@ export class TacsimPortStore {
       this.complianceAndTickets = nextComp.next;
       if (nextComp.changed) markConsumed(pComp);
     }
-    const pRfm = pending("relayFoundryAndMuster");
-    if (pRfm) {
-      const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
-      this.relayFoundryAndMuster = nextRfm.next;
-      if (nextRfm.changed) markConsumed(pRfm);
-    }
     // Another person's words are kept from the voyage and from the offers.
     if (!serverLine) {
       if (!answersDesk) this.#showInDialog(line);
@@ -1879,11 +1863,6 @@ export class TacsimPortStore {
     } else if (kind === "sailing") {
       this.#dispatchUiQuery("+ship/orders");
     }
-  }
-
-  refreshRelayFoundry(force = false): void {
-    this.#dispatchUiQuery("+relaypair", force);
-    this.#dispatchUiQuery("+relayfleet", force);
   }
 
   refreshEndUser(force = false): void {

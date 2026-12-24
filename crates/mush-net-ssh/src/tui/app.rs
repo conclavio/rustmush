@@ -246,6 +246,8 @@ pub struct TuiManifest {
 pub const MAX_TUI_BURST_OPS: usize = 16;
 /// What stands between the orders of one palette entry in the input line.
 const ORDER_JOINT: &str = " ; ";
+/// What a line of speech starts with. Such a line is sent as typed in every sticky mode.
+const SPEECH_SIGNS: [char; 4] = ['"', ':', ';', '\\'];
 /// The verbs in the palette's entries of several orders. The server reads no ` ; ` after
 /// any of them.
 const SEQUENCE_VERBS: [&str; 11] = [
@@ -2791,9 +2793,15 @@ impl TuiApp {
                     let here = ["market_history", "order_depth"];
                     self.port_feeds.refresh(exchange_desk::FINANCE_FEED, &here);
                     // A private sale is reported at its own port, and the work of an operation is taken
-                    // at some. No hint says that the player came to it.
-                    self.port_feeds
-                        .refresh("port.network", &["law_receipts", "isidis_operation"]);
+                    // at some. No hint says that the player came to it. Nor to the foundry, or to a room
+                    // with a relay half in it.
+                    let here = [
+                        "law_receipts",
+                        "isidis_operation",
+                        "relay_foundry",
+                        "relay_fleet",
+                    ];
+                    self.port_feeds.refresh("port.network", &here);
                     // Nor that they came to another cab, counter or console.
                     self.port_feeds
                         .refresh("port.operations", &["rigs", "stations"]);
@@ -3304,9 +3312,9 @@ impl TuiApp {
                     self.panels.push_cockpit_reply(&plain);
                     self.port_walk.show_in_drawer(&safe_plain);
                     // As it came: `sanitize` would join its lines, and the desk cleans each by itself.
-                    self.world_desk.observe_sys_line(&plain);
-                    self.squad_desk.observe_sys_line(&plain);
-                    self.exchange_desk.observe_sys_line(&plain);
+                    self.world_desk.append_lines(&plain);
+                    self.squad_desk.append_lines(&plain);
+                    self.exchange_desk.append_lines(&plain);
                     // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
                     // scrollback ONLY while a desk/drawer that consumes them is open
                     // and a background UI hydration query is active.
@@ -4257,7 +4265,7 @@ impl TuiApp {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
                 QuestOverlayAction::Prefill(cmd) => {
                     self.mode = Mode::Input;
-                    self.line.set(&cmd);
+                    self.prefill(&cmd);
                 }
                 QuestOverlayAction::Submit(cmd) => {
                     r.push_submit(cmd);
@@ -4398,7 +4406,7 @@ impl TuiApp {
         }
         if let Some(prefill) = out.prefill_input {
             self.port_walk.stop_motion();
-            self.line.set(&prefill);
+            self.prefill(&prefill);
             self.mode = Mode::Input;
         }
     }
@@ -4419,7 +4427,7 @@ impl TuiApp {
         }
         if let Some(prefill) = out.prefill_input {
             self.mode = Mode::Input;
-            self.line.set(&prefill);
+            self.prefill(&prefill);
         }
     }
 
@@ -4483,7 +4491,7 @@ impl TuiApp {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
                 QuestOverlayAction::Prefill(cmd) => {
                     self.mode = Mode::Input;
-                    self.line.set(&cmd);
+                    self.prefill(&cmd);
                 }
                 QuestOverlayAction::Submit(cmd) => {
                     r.push_submit(cmd);
@@ -6043,7 +6051,8 @@ impl TuiApp {
     /// What the sticky mode puts before `line` when it is sent.
     fn sticky_prefix(&self, line: &str) -> &'static str {
         let first = line.split_whitespace().next().unwrap_or("");
-        let explicit = line.starts_with(['"', ':', ';', '\\', '/'])
+        let explicit = line.starts_with(SPEECH_SIGNS)
+            || line.starts_with('/')
             || self
                 .channel_aliases
                 .iter()
@@ -6076,18 +6085,28 @@ impl TuiApp {
     /// Enter input mode: with `prefill`, or restoring a kept draft, or
     /// prefilled from the focused pane's highlighted row, or empty.
     fn enter_input(&mut self, prefill: Option<String>) {
-        let text = match prefill {
-            Some(p) => {
-                self.draft = None;
-                Some(p)
-            }
-            None => self.draft.take().or_else(|| self.selected_prefill()),
-        };
-        self.mode = Mode::Input;
-        match text {
-            Some(t) => self.line.set(&t),
-            None => self.line.clear(),
+        if let Some(text) = prefill {
+            self.draft = None;
+            self.prefill(&text);
+        } else if let Some(draft) = self.draft.take() {
+            self.line.set(&draft);
+        } else if let Some(text) = self.selected_prefill() {
+            self.prefill(&text);
+        } else {
+            self.line.clear();
         }
+        self.mode = Mode::Input;
+    }
+
+    /// Put a line of the client's own in the box. Such a line is a command, so it turns the sticky
+    /// mode off, or a private note or a letter would be said to the room. A line that starts with a
+    /// speech sign keeps the mode, and so does a draft that comes back, which is the player's own.
+    /// The twin of `modeAfterPrefill` in `web/src/lib/composer.ts`.
+    fn prefill(&mut self, text: &str) {
+        if !text.starts_with(SPEECH_SIGNS) {
+            self.sticky = StickyMode::None;
+        }
+        self.line.set(text);
     }
 
     /// Leave input mode, keeping a non-empty line as the draft when asked.
@@ -7834,14 +7853,14 @@ impl TuiApp {
                         cmds.into_iter().next().unwrap_or_default()
                     };
                     if !fill.is_empty() {
-                        self.line.set(&fill);
+                        self.prefill(&fill);
                         return true;
                     }
                     return false;
                 }
                 _ if !allow_local_exec => {
                     if !e.insert.trim().is_empty() {
-                        self.line.set(&e.insert);
+                        self.prefill(&e.insert);
                         return true;
                     }
                     return false;
@@ -7970,12 +7989,9 @@ impl TuiApp {
                 PaletteQuestAction::PrefillCommand => {}
             }
         }
-        if e.insert != self.line.text() {
-            self.line.set(&e.insert);
-            true
-        } else {
-            false
-        }
+        let changed = e.insert != self.line.text();
+        self.prefill(&e.insert);
+        changed
     }
 
     /// Tab completion over `commands.list`: complete the first word to the
@@ -9711,8 +9727,7 @@ impl TuiApp {
     }
 
     /// Put a whole command in the box. What was typed, and a kept draft, go to the history as they
-    /// would have been sent, so Up brings them back. The sticky mode goes off, or the command would
-    /// be spoken aloud.
+    /// would have been sent, so Up brings them back.
     fn fill_with_command(&mut self, command: String) {
         // An unedited history entry is in the history already.
         let typed = (!self.line.is_history_unedited()).then(|| self.line.text());
@@ -9726,7 +9741,6 @@ impl TuiApp {
                 self.line.submit(true);
             }
         }
-        self.sticky = StickyMode::None;
         self.order_prefill = false;
         self.palette = None;
         self.port_walk.stop_motion();
@@ -11219,6 +11233,7 @@ mod tests {
     mod bars_and_desks;
     mod chat_chips;
     mod picture_clicks;
+    mod sticky_prefill;
 
     use std::sync::atomic::{AtomicI64, Ordering};
 

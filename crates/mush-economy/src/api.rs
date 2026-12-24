@@ -14,8 +14,8 @@
 //! double-post (R-B2).
 
 use mush_core::{
-    Ctx, Deferred, MAX_CONTAINMENT_DEPTH, ModuleOp, ModuleWrite, ObjId, Outbox, Powers,
-    PreparedLedgerAppend, Role, World, perm,
+    Ctx, Deferred, HookReadContext, MAX_CONTAINMENT_DEPTH, ModuleOp, ModuleWrite, ObjId, Outbox,
+    Powers, PreparedLedgerAppend, Role, World, perm,
 };
 use mush_org::{
     ApprovalPolicy, AuthRequest, CapabilityId, MembershipStatus, OrgScopeId, OrgStatus,
@@ -1165,6 +1165,14 @@ pub fn create_vault(ctx: &mut Ctx<'_>, vault: Vault) {
     };
     persist_vault(ctx.out, &vault);
     persist_meta(ctx.out, meta);
+    let before = None;
+    written(
+        ctx.w,
+        Written::Vault {
+            vault: &vault,
+            before,
+        },
+    );
 }
 
 /// Staff recovery: set (or clear) an asset's doc-authority `frozen` latch. **Not
@@ -1181,18 +1189,21 @@ pub fn set_asset_frozen(
     frozen: bool,
     reason: Option<SmolStr>,
 ) -> bool {
-    let doc = {
+    let (prev, doc) = {
         let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
             return false;
         };
         let Some(a) = store.snapshot.asset_mut(object) else {
             return false;
         };
+        let prev = a.clone();
         a.frozen = frozen;
         a.frozen_reason = if frozen { reason } else { None };
-        a.clone()
+        (prev, a.clone())
     };
     persist_asset(ctx.out, &doc);
+    let (asset, before) = (&doc, Some(&prev));
+    written(ctx.w, Written::Asset { asset, before });
     true
 }
 
@@ -1316,6 +1327,14 @@ pub fn set_vault_status(
         v.clone()
     };
     persist_vault(ctx.out, &doc);
+    let before = None;
+    written(
+        ctx.w,
+        Written::Vault {
+            vault: &doc,
+            before,
+        },
+    );
     true
 }
 
@@ -1338,11 +1357,11 @@ pub fn rehome_vault(
     if matches!(owner, PrincipalId::System(_)) {
         return false;
     }
-    let doc = {
+    let (prev, doc) = {
         let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
             return false;
         };
-        let Some(prev) = store.snapshot.vault(id) else {
+        let Some(prev) = store.snapshot.vault(id).cloned() else {
             return false;
         };
         let next = Vault {
@@ -1354,9 +1373,17 @@ pub fn rehome_vault(
         };
         // Through `put_vault`, never `vault_mut`: the owner index moves with it.
         store.snapshot.put_vault(next.clone());
-        next
+        (prev, next)
     };
     persist_vault(ctx.out, &doc);
+    let before = Some(&prev);
+    written(
+        ctx.w,
+        Written::Vault {
+            vault: &doc,
+            before,
+        },
+    );
     true
 }
 
@@ -1616,6 +1643,31 @@ pub(crate) fn would_post(ctx: &impl Asks, plan: &EconomyPlan) -> Result<(), Econ
         }
         PlanResult::Refused(e) => Err(e),
     }
+}
+
+/// **Whether the custody provider would make the move of `op` for `actor`**, for one who only asks: what
+/// [`post`] finds out when it moves the thing.
+pub(crate) fn would_move(
+    read: &HookReadContext<'_>,
+    actor: ObjId,
+    op: &CustodyOp,
+) -> Result<(), EconomyError> {
+    let w = read.world();
+    let store = w
+        .module_state::<EconomyStore>()
+        .ok_or(EconomyError::EconomyFrozen)?;
+    let vault = store.snapshot().vault(op.vault());
+    let vault = vault.ok_or(EconomyError::NoSuchVault(op.vault()))?;
+    crate::custody::resolve(&store.providers, w, &vault.backing, Some(op.object()))
+        .and_then(|p| match op {
+            CustodyOp::Deposit { object, .. } => {
+                p.check_move_into(read, actor, *object, &vault.backing)
+            }
+            CustodyOp::Withdraw { object, to, .. } => {
+                p.check_move_out(read, actor, *object, &vault.backing, *to)
+            }
+        })
+        .map_err(|e: CustodyError| EconomyError::Custody(e.to_string()))
 }
 
 /// What each account this plan debits or places a hold on has spent inside its
@@ -4466,6 +4518,8 @@ fn install_commit(ctx: &mut Ctx<'_>, commit: PreparedEconomyCommit) -> Transacti
         hold_docs,
         contract_docs,
     } = commit;
+    let moved_things = transaction.custody_effects.iter();
+    let vaults: Vec<VaultId> = moved_things.map(|effect| effect.vault).collect();
     let (journal_op, meta, key_doc, approval_doc, contract_creators) =
         {
             let store = ctx
@@ -4569,6 +4623,15 @@ fn install_commit(ctx: &mut Ctx<'_>, commit: PreparedEconomyCommit) -> Transacti
         contracts.map(|(contract, (before, ..))| Written::Contract { contract, before });
     for record in accounts.chain(holds).chain(approval).chain(contracts) {
         written(ctx.w, record);
+    }
+    crate::observer::tell_assets(ctx.w);
+    for id in vaults {
+        let store = ctx.w.module_state::<EconomyStore>();
+        let vault = store.and_then(|store| store.snapshot().vault(id).cloned());
+        if let Some(vault) = &vault {
+            let before = None;
+            written(ctx.w, Written::Vault { vault, before });
+        }
     }
     txid
 }

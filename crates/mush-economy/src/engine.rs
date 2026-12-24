@@ -2388,6 +2388,7 @@ impl Delta {
             snapshot.put_account(account);
         }
         for asset in self.assets {
+            snapshot.note_asset_change(asset.object);
             snapshot.put_asset(asset);
         }
         if let Some(record) = self.idempotency {

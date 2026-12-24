@@ -15,6 +15,7 @@
 
 mod accounts;
 mod approvals;
+mod assets;
 mod changes;
 mod contracts;
 mod coop;
@@ -26,6 +27,7 @@ mod my_listings;
 mod my_orders;
 mod obligations;
 mod order_depth;
+mod vaults;
 
 use std::sync::Arc;
 
@@ -40,8 +42,9 @@ use serde_json::{Value, json};
 
 use self::accounts::build_accounts_json;
 use self::approvals::build_approvals_json;
+use self::assets::build_assets_json;
 pub use self::changes::FinanceWatch;
-pub(crate) use self::changes::coop_changed;
+pub(crate) use self::changes::{coop_changed, goods_changed, ship_lost_or_found};
 use self::contracts::build_contracts_json;
 use self::coop::{build_coop_offer_section, build_coop_section};
 use self::credit::build_credit_section;
@@ -52,13 +55,14 @@ use self::my_listings::build_my_listings_json;
 use self::my_orders::build_my_orders_json;
 use self::obligations::build_obligations_json;
 use self::order_depth::build_order_depth_json;
+use self::vaults::build_vaults_json;
 use crate::port_feed_wire::{
     Reader, Sections, decode_closed_params, disabled_frame, enabled_store, hides_org, merged,
     open_port_frame, organization_name, panel_reply,
 };
 use crate::store::TacsimStore;
 
-/// Pulled panel feed returning live credit accounts, lots of goods, Co-op statement, obligations, contracts, the
+/// Pulled panel feed returning live credit accounts, assets, vaults and the lots in them, Co-op statement, obligations, contracts, the
 /// reader's own listings and orders, 24-week price history, and venue order-book depth.
 pub const PORT_FINANCE_FEED: &str = "port.finance";
 
@@ -66,11 +70,13 @@ pub const PORT_FINANCE_FEED: &str = "port.finance";
 pub const PORT_FINANCE_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 13] = [
+pub(crate) const SECTIONS: [&str; 15] = [
     "credit",
     "accounts",
     "approvals",
     "holds",
+    "assets",
+    "vaults",
     "lots",
     "coop",
     "coop_offer",
@@ -241,6 +247,8 @@ fn build_port_finance_frame(
     });
     frame.section("approvals", || build_approvals_json(w, reader));
     frame.section("holds", || build_holds_json(w, reader));
+    frame.section("assets", || build_assets_json(ctx, w, reader));
+    frame.section("vaults", || build_vaults_json(ctx, w, reader));
     frame.section("lots", || build_lots_json(ctx, w, store, reader));
     frame.section("coop", || build_coop_section(ctx, w, store, actor));
     frame.section("coop_offer", || {

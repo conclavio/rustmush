@@ -1540,6 +1540,15 @@ impl CustodyProvider for Reenter {
     fn holds(&self, _w: &World, _backing: &CustodyRef, _obj: ObjId) -> Option<bool> {
         Some(true)
     }
+    fn check_move_into(
+        &self,
+        _r: &mush_core::HookReadContext<'_>,
+        _a: ObjId,
+        _o: ObjId,
+        _b: &CustodyRef,
+    ) -> Result<(), CustodyError> {
+        Ok(())
+    }
     fn move_into(
         &self,
         ctx: &mut mush_core::Ctx<'_>,
@@ -1570,6 +1579,16 @@ impl CustodyProvider for Reenter {
             );
             let _ = mush_economy::post(ctx, &plan);
         }
+        Ok(())
+    }
+    fn check_move_out(
+        &self,
+        _r: &mush_core::HookReadContext<'_>,
+        _a: ObjId,
+        _o: ObjId,
+        _b: &CustodyRef,
+        _t: ObjId,
+    ) -> Result<(), CustodyError> {
         Ok(())
     }
     fn move_out(
