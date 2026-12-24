@@ -2,8 +2,8 @@
 //!
 //! The kernel makes a [`SpaceCombatEvent`] for each shot of every ship in the bubble. This module
 //! turns the events into rows for one crew, and gives that crew only what their own sensors held
-//! when it happened ([`Tracks`]). The frame carries a crew's last rows, and each row's own `text` is
-//! the line that they read once, so the two cannot differ. Both go to the same people ([`tell`]).
+//! when it happened (`Tracks`). The frame carries a crew's last rows, and each row's own `text` is
+//! the line that they read once, so the two cannot differ. Both go to the same people (`tell`).
 //!
 //! What the sensors hold is asked of the functions that fill the frame's `contacts`. A crew reads:
 //!
