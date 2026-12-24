@@ -1305,6 +1305,7 @@ fn crit17_travel_and_stakeout_relocations_obey_move_attempt_hooks() {
     let alice = player(&mut tw, "Alice", west_gate);
 
     // 1. Frozen/vetoed actor cannot escape via +stakeout or +travel.
+    let _ = tw.take_module_ops();
     *veto.blocked_actor.lock().expect("lock") = Some(alice);
     let out = run(&mut tw, alice, "+stakeout First Milestone");
     assert!(
@@ -1321,6 +1322,20 @@ fn crit17_travel_and_stakeout_relocations_obey_move_attempt_hooks() {
     );
     assert_eq!(loc(&tw, alice), Some(west_gate));
     assert!(journey_of(&tw, alice).is_none());
+    // The room at the checkpoint is gone again and the one of the road stands, and both are written,
+    // though each command was refused.
+    let documents = tw.take_module_ops().into_iter().map(|op| match op.op {
+        ModuleWrite::JsonSet { key, .. } => (key, true),
+        ModuleWrite::Del { key } => (key, false),
+        ModuleWrite::StreamAppend { .. } => panic!("the atlas appends nothing"),
+    });
+    let documents: std::collections::BTreeMap<_, _> = documents.collect();
+    let of = |kind: &str| {
+        let mut all = documents.iter();
+        all.find(|(key, _)| key.starts_with(kind))
+            .map(|(_, stands)| *stands)
+    };
+    assert_eq!((of("patch:"), of("transit:")), (Some(false), Some(true)));
 
     // 2. Unfreeze actor, start stakeout, then freeze at patch -> +stakeout/end blocked.
     *veto.blocked_actor.lock().expect("lock") = None;

@@ -1134,6 +1134,9 @@ pub fn transit_room(ctx: &mut Ctx<'_>, way: &Way, name: &str) -> Result<ObjId, S
     if let Some(st) = state_mut(ctx) {
         st.travel.transit.insert(way.key().clone(), doc);
     }
+    // The room stands, though the journey may be refused. Without its document a restart would leave it
+    // to nobody, and the next traveler would get another.
+    ctx.out.pin_deferred();
     Ok(room)
 }
 
@@ -1199,6 +1202,8 @@ pub fn patch_room(ctx: &mut Ctx<'_>, checkpoint: &RecordKey) -> Result<ObjId, St
     if let Some(st) = state_mut(ctx) {
         st.travel.patches.insert(checkpoint.clone(), doc);
     }
+    // As in `transit_room`.
+    ctx.out.pin_deferred();
     Ok(room)
 }
 
@@ -2979,6 +2984,7 @@ pub fn begin_watch(ctx: &mut Ctx<'_>, who: ObjId, checkpoint: &RecordKey) -> Res
     let patch = patch_room(ctx, checkpoint)?;
     if let Err(e) = authorize_travel_move(ctx, who, patch, false) {
         retire_patch_if_idle(ctx, checkpoint);
+        ctx.out.pin_deferred();
         return Err(format!("You cannot get there: {e}"));
     }
     ctx.w
