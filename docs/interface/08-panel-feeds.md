@@ -120,7 +120,7 @@ here.
 | Feed | Sections |
 | --- | --- |
 | `port.industry` | `facilities`, `recipes`, `orders`, `bay`, `core_shop` |
-| `port.finance` | `credit`, `accounts`, `approvals`, `holds`, `lots`, `coop`, `coop_offer`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
+| `port.finance` | `credit`, `accounts`, `approvals`, `holds`, `vaults`, `lots`, `coop`, `coop_offer`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `captives`, `crew_status`, `unit_grants` |
 | `port.operations` | `license`, `end_user`, `rigs`, `stations`, `claims`, `salvage`, `used_hulls`, `open_fields`, `active_fields`, `tickets`, `notes` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `law_receipts`, `relay_foundry`, `relay_fleet` |
@@ -139,7 +139,7 @@ Every other parameter changes only the sections named here. The other sections s
 | `port.finance` | `good` | `market_history`, `order_depth` | Only this good, by its code (`metals`) or as the commands take it (`tacsim:metals`). A word that names no good gets the fixed line |
 | | `include_closed_accounts` | `accounts` | Adds closed accounts |
 | | `include_terminal_contracts` | `contracts` | Adds finished contracts |
-| | `include_every_organization` | `accounts`, `approvals`, `holds`, `lots`, `obligations`, `contracts`, `my_listings` | Adds the business of every organization. Staff only |
+| | `include_every_organization` | `accounts`, `approvals`, `holds`, `vaults`, `lots`, `obligations`, `contracts`, `my_listings` | Adds the business of every organization. Staff only |
 | `port.fleet` | `hull_id` | `hulls`, `passengers` | Only this hull, if the player may see it, and only the passengers booked on her |
 | | `include_completed_orders` | `hulls` | Adds the finished steps of each sailing plan |
 | | `include_completed_passengers` | `passengers` | Adds finished bookings |
@@ -192,7 +192,8 @@ with the data. These sections have a number:
 | `port.finance/accounts` | The same of an account in the list, and when one is opened, closed or frozen or gets another rule. Also when a payment begins or ends to wait for the player's signature |
 | `port.finance/approvals` | A payment that waits for the player's signature was asked for, signed by somebody, denied or made |
 | `port.finance/holds` | Money was set aside on an account of theirs, by them or for them, or it was taken or given back |
-| `port.finance/lots` | A lot came into a vault of theirs, or one that they may look into, or left it. Also when one was split, merged or dissolved there, or began or ceased to be held, as for a listing |
+| `port.finance/vaults` | A vault of theirs, or one that they may look into, was opened, closed, frozen or thawed, or changed hands: both who had it and who has it now are told. Also when goods came into it or left it, when a thing was put in or taken out by command, and when the ship it is aboard was lost or brought in |
+| `port.finance/lots` | A lot came into a vault of theirs, or one that they may look into, or left it. Also when one was split, merged or dissolved there, or began or ceased to be held, as for a listing. And whatever is told of the vault itself, but for a mere quantity of goods |
 | `port.finance/contracts` | Anything in a contract of theirs, or of an organization they act for, was written: its terms, somebody's acceptance, a condition that is met, its state |
 | `port.finance/obligations` | A debt that the player or an organization they act for owes or is owed was made, paid or ended. Of a charge that repeats, also each time that it is taken or missed, and when its rate changes |
 | `port.finance/coop` | The Co-op's books of the player were written: they signed, sold something under the charter, filed or finished a buyout, or the charter ended. Also when another character of their account signs in their place, and when the ship's lease changes its state, which `in_force` goes by |
@@ -233,8 +234,9 @@ In `port.finance` a gate is told only with its own row. `can_pay` and `can_accep
 the account, and what a player may do for an organization with the rights that they are given or lose: ask
 for the section when the player opens the desk. A request for a signature lapses without a hint, at its
 `expires_utc`. An offer to renew a mind's license is told to `contracts` when it is paid, and not when the
-game makes or closes it. A vault that is opened, closed, frozen or handed to somebody else, as the hold of a
-ship that is sold, changes `lots` without a hint: ask for it when the player opens the desk.
+game makes or closes it. `can_recover` in `lots`, and where a lot can be brought to, go by where the player
+stands, and `can_close` in `vaults` by orders, hauls and listings that name the vault: ask for both when the
+player opens the desk and when they walk on. Nor does a hint say that somebody carried a thing out of a vault by hand.
 
 `can_buy_out` and `can_release` of `coop` move with where the ship and the player are, and with her hold.
 `can_buy_out` and `buyout_gap_minor` move with the money too. None of that is told: ask when `credit` changes, and
@@ -816,7 +818,7 @@ several.
 Three places need a rule of their own:
 
 - **A list can carry the flag**: `orders` and the `offers` of `core_shop` in `port.industry`, `hulls`, `passengers`,
-  `captives`, `unit_grants`, `rigs`, `claims`, `known_salvage`, `custody`, `open_fields`, `active_fields`, `lots`, the
+  `captives`, `unit_grants`, `rigs`, `claims`, `known_salvage`, `custody`, `open_fields`, `active_fields`, `lots`, `vaults`, the
   `pairs` of `relay_foundry` and the four of `port.jobs`. When it is true, `total` is null
   and rows may be missing, so do not say how many there are. The rows that were sent are good. With
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
@@ -898,7 +900,7 @@ as a second act while the first is being recorded. Where the table names no feed
 ## The works and the yard
 
 [The treasury](#the-treasury) has the flags of contracts, accounts, signatures, held money and what a
-creditor can do, [the vaults](#the-goods-in-the-vaults) those of a lot, and [the Co-op](#the-co-op) those of its
+creditor can do, [the vaults](#the-vaults) and [the goods in them](#the-goods-in-the-vaults) those of a vault and a lot, and [the Co-op](#the-co-op) those of its
 desk.
 
 `recipes` is what the `works` and the `yard` of `facilities` make, under the same two keys. It is long
@@ -1183,6 +1185,36 @@ nothing is paid yet: the one who asked gives the command again.
 The three acts on a debt are the creditor's. A debtor's row has them too, always false: do not offer them
 there.
 
+## The vaults
+
+**`vaults`** in `port.finance` has every vault of the player's that is not closed, wherever they stand, and those
+of an organization that lets them look into its vaults. Wherever a command asks for a vault of the player's,
+offer this list, so that nobody types a number.
+
+| Key | Meaning |
+| --- | --- |
+| `vault_id`, `vault_name` | The number that the commands take, and a name for people |
+| `kind` | `"hold"` of a ship, `"locker"`, `"scrap"` that a workshop left there, `"order_escrow"` for the goods of an order, `"lost_ship"` for what is aboard a ship that never arrived, or `"other"` |
+| `hull_id`, `hull_name` | The ship, for a hold and a lost ship. Else null |
+| `last_seen` | Of a lost ship: `place_name`, the ground where she lies or the last point of her route that she reached, and `site` when it is a place that can be mined. Null for everything else, and for a player who may look into her hold and not see the ship |
+| `status` | `"active"`, or `"frozen"` when staff have stopped it: nothing goes in or out then |
+| `has_goods` | Whether any goods lie in it, as a lot or as a mere quantity. Null when that cannot be read. `lots` has the lots, and `stowage` and `locker` of `port.trade` the quantities |
+| `objects` | The things in it that are no goods, such as a mind's core, each with `object_id` and `object_name`. Null when nobody can say. A person who stands in the vault is not in it |
+| `is_personal`, `organization_id`, `organization_name` | Whose it is, as in a row of `contracts` |
+
+| Object | Flag | Reason | The command |
+| --- | --- | --- | --- |
+| A row of `vaults` | `can_close` | `close_blocked_text` | `@vault/close <vault_id>`. A hold, a locker, an order's escrow and the stores of a facility never close for a player |
+| A row of its `objects` | `can_withdraw` | `withdraw_blocked_text` | `@vault/withdraw <object_id>=<vault_id>`, into the player's hands |
+
+**The cargo of a lost ship** is chosen from `lots`, where the rows that lie aboard her have `lost_ship_id`.
+`can_recover` says whether `@salvage/recover <lost_ship_id>/<vault_id>/<lot>=<vault_id>` brings the lot in, and
+`recover_into` lists the vaults that it may go into now: a hold or a locker of the player's at the port where
+they stand. Let them choose one of these. `recover_blocked_text` is the reason when there is none, such as a
+charter of the Co-op, under which her cargo stays with her. All three are null for a lot that is not aboard a lost
+ship. The command can still be refused when it is carried out, for want of room. Goods that lie there as a mere
+quantity cannot be brought in. `port_finance_lost_ship.json` is a sample.
+
 ## The goods in the vaults
 
 Most goods lie in a vault as a mere quantity: the `stowage` and `locker` of `port.trade` have those. Some
@@ -1196,6 +1228,7 @@ lets them look into its vaults.
 | `lot` | The word that the commands take, as [below](#ids) |
 | `good`, `good_label`, `quantity`, `grade` | What it is, how much of it, and how good |
 | `vault_id`, `vault_name` | Where it lies. `@inv/lots <vault_id>` prints the same rows |
+| `lost_ship_id`, `recover_into` | The lost ship that it is aboard, and the vaults that it [can be brought to](#the-vaults). Both null for any other lot |
 | `is_listed` | Whether it is held for a listing that sells it. Nothing else can be done with it until the listing is taken down. Null when that cannot be read |
 | `is_personal`, `organization_id`, `organization_name` | Whose vault it is, as in a row of `contracts` |
 
@@ -1204,6 +1237,7 @@ lets them look into its vaults.
 | `can_split` | `split_blocked_text` | `@inv/split <lot>=<n>`. It is asked for one unit, so a lot of one cannot be split |
 | `can_merge` | `merge_blocked_text` | `@inv/merge <lot>,<lot>`, with 16 lots at most |
 | `can_dissolve` | `dissolve_blocked_text` | `@inv/dissolve <lot>`. It is a mere quantity after that |
+| `can_recover` | `recover_blocked_text` | `@salvage/recover`, as [above](#the-vaults) |
 
 Two lots can be merged when both say `can_merge` and they agree in `vault_id`, `good` and `grade`. The flag is
 null when no other row could be merged with this one, so offer no button there.
@@ -1387,6 +1421,8 @@ cap is cut only when the frame is too large.
 | `port.finance` `accounts` | 32 | Open before closed, own, lowest number |
 | `approvals` | 32 | Not signed by the player before signed, own, then the one that lapses first |
 | `holds` | 48 | Own, then newest |
+| `vaults` | 48 | Own, then lowest number |
+| `objects` of a vault | 24 | As they lie |
 | `lots` | 192 | Own, then by vault, good and grade, so that two that can be merged stand together |
 | `conditions` of a contract | none | By number |
 | `obligations` | 48 | Own, then in grace or delinquent, then newest |
