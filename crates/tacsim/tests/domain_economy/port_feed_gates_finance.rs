@@ -1058,7 +1058,7 @@ async fn a_signer_of_a_persons_account_follows_it_while_a_payment_waits() {
     }
 
     let waits = only(&agree(&mut rig, warden), "approvals").clone();
-    let _ = press(&mut rig, warden, &waits, "deny");
+    let _ = press(&mut rig, warden, &waits, ("approvals", "deny"));
     assert_eq!(read(&mut rig), (vec![theirs], vec![]));
     let _ = heard.all(&mut rig);
     let _ = run(&mut rig.tw, ward, &place);
