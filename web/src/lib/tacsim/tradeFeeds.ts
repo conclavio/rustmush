@@ -7,7 +7,7 @@
 import { fmtDuration } from "../render";
 import { gateButton, type FeedParams, type GateButton, type SectionView } from "../stores/portFeeds.svelte";
 import { formatMinorCredits, IC_RATE, type MarketBulletinSnapshot } from "./trade";
-import { asRow, cutLine, emptyLine, isCut, listOf, numberIn, payOf, said, UNKNOWN, type Row } from "./worldFeeds";
+import { asRow, cutLine, emptyLine, isCut, listOf, namedGate, numberIn, payOf, said, UNKNOWN, type Row } from "./worldFeeds";
 
 /** What the desks of the trade window read of `port.trade`. The balance is in the header of every answer. */
 export const TRADE_DESK = ["balance", "listings", "market_bulletins", "ship", "locker"] as const;
@@ -325,7 +325,7 @@ export function myListings(section: unknown, frame: Row): MyListing[] | null {
               ? `open for ${until(frame["now_utc"], row["expires_utc"])}`
               : UNKNOWN,
         expiresUtc: open === true ? numberIn(row["expires_utc"]) : null,
-        withdraw: gateButton(row, "can_withdraw"),
+        withdraw: namedGate(row, "can_withdraw"),
         withdrawCommand: `+market/withdraw ${id}`,
       };
     }) ?? null
@@ -341,7 +341,7 @@ export function listingPlaces(section: unknown): string {
 export interface MyOrder {
   quoteId: string;
   summary: string;
-  /** Whether its price can still be taken up. */
+  /** Whether its price can still be taken up. The command names it by its number. */
   isOpen: boolean;
   isSettled: boolean;
   stateText: string;
@@ -363,7 +363,7 @@ export function myOrders(section: unknown, frame: Row): MyOrder[] | null {
         summary:
           `${said(row["quantity"])} × ${said(row["price_text"])} = ${said(row["total_text"])} ` +
           `· ${said(row["good_label"])} @ ${said(row["port_name"], said(row["venue"]))}`,
-        isOpen: state === "open",
+        isOpen: state === "open" && typeof row["id"] === "number",
         isSettled: state === "settled",
         stateText:
           state === "open"

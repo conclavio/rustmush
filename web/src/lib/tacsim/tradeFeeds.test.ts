@@ -127,6 +127,13 @@ describe("the player's own listings and orders", () => {
     expect(myOrders({ total: null }, finance)).toBeNull();
   });
 
+  it("has no button for a listing, an order or a debt without its number", () => {
+    const unsaid = { disabled: true, reason: "The server did not say whether you can." };
+    expect(myListings(list(ownListing({ id: undefined })), finance)![0]!.withdraw).toMatchObject(unsaid);
+    expect(myOrders(list(ownOrder({ id: undefined })), finance)![0]!.isOpen).toBe(false);
+    expect(debtCards(list(ownDebt({ id: undefined })))![0]!.pay).toMatchObject(unsaid);
+  });
+
   it("knows when the next offer runs out, and that a paid order never does", () => {
     const now = Number(finance["now_utc"]);
     const rows = myOrders(list(ownOrder({ expires_utc: now + 90 }), ownOrder({ expires_utc: now + 40 }), ownOrder({ state: "paid" })), finance)!;
