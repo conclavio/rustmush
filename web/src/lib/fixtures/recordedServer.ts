@@ -137,7 +137,7 @@ export class RecordedServer implements WebSocketLike {
     const of = Object.keys(params).find((name) => name in this.named);
     const frame = of ? this.named[of]! : (this.frames[feed] ?? null);
     if (feed === "port.passage" && frame && this.refusal === null) {
-      const data = { ...frame, params, passage: params["to"] ? frame["passage"] : null };
+      const data = { ...frame, started_utc: this.startedUtc, params, passage: params["to"] ? frame["passage"] : null };
       return { t: "panel", d: { feed, kind: "keyframe", data } };
     }
     if (!frame?.["params"]) {

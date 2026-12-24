@@ -426,11 +426,19 @@ namespace TacSim.Tests
             Assert.IsTrue(World.HoldsVoidOffer);
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
-        public void AtALoginTheLookAndTheStepOutOfLimboWaitUntilNoVoidOfferIsOpen(bool offered)
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public void AtALoginTheLookAndTheStepOutOfLimboWaitUntilNoVoidOfferIsOpen(bool offered, bool hadTheTabOpen)
         {
             OpenClient();
+            if (hadTheTabOpen)
+            {
+                // The store keeps the section of a closed tab, and nobody asks for it.
+                Open(SceneIntelTab.FieldRigs);
+                World.SetOpen(false);
+            }
             var client = BindingFlags.Instance | BindingFlags.NonPublic;
             typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", client).SetValue(_coord, true);
             var update = typeof(TacSimGameCoordinator).GetMethod("Update", client);

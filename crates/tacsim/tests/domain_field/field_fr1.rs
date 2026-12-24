@@ -338,6 +338,10 @@ async fn stances_story(at: &Stand) {
     }
     assert!(task(&rig).is_none(), "a declaration opens nothing");
 
+    // A party of a field is no bearing here, though a flight stands due east: nothing opens.
+    let said = mark(&mut rig, a, &format!("+field/mark {site}#1/E=hostile"));
+    assert!(said.contains("You lead no party in that field."), "{said}");
+
     // (4) Concord's leader marks Basin's hull, due east: the field opens.
     let (out, queued) = command(&mut rig, a, "+field/mark E=hostile");
     assert_eq!(queued.len(), 1, "one promotion: {out}");
@@ -371,6 +375,27 @@ async fn stances_story(at: &Stand) {
     assert_eq!(read_mark(&mut rig, c, pa), json!([null, false]));
     assert_eq!(read_mark(&mut rig, host, pb), Value::Null);
     let _ = hints(&mut rig.tw);
+
+    // A bearing is no party in here, and a party of another field is not the one with its letter.
+    for (line, why) in [
+        ("bearing E=hostile".to_owned(), "You are in a field"),
+        ("bearing NE near=hostile".to_owned(), "You are in a field"),
+        (
+            format!("{site}#2/{}=friendly", pb.letter()),
+            "You lead no party in that field.",
+        ),
+        (
+            format!("juling_port#1/{}=friendly", pb.letter()),
+            "+field/mark marks from your party in the field on",
+        ),
+        (format!("{site}/{}=friendly", pb.letter()), "Usage:"),
+        (format!("{site}#1/BB=friendly"), "Usage:"),
+    ] {
+        let said = mark(&mut rig, a, &format!("+field/mark {line}"));
+        assert!(said.contains(why), "{line}: {said}");
+    }
+    assert!(hints(&mut rig.tw).is_empty());
+    assert_eq!(read_mark(&mut rig, a, pb), json!(["hostile", true]));
 
     // (5) Each picture holds the other Hostile from the first pulse it classifies it — Basin's
     // by the stance alone, over the member it shares.
@@ -426,7 +451,7 @@ async fn stances_story(at: &Stand) {
     let said = mark(
         &mut rig,
         a,
-        &format!("+field/mark {}=friendly", pb.letter()),
+        &format!("+field/mark {site}#1/{}=friendly", pb.letter()),
     );
     assert!(
         said.contains("marks party") && said.contains("Friendly"),
@@ -525,7 +550,7 @@ async fn stances_story(at: &Stand) {
     for _ in 0..3 {
         let _ = second(&mut rig);
     }
-    let (out, queued) = command(&mut rig, a, "+field/mark E=hostile");
+    let (out, queued) = command(&mut rig, a, "+field/mark bearing E=hostile");
     assert_eq!(queued.len(), 1, "one promotion: {out}");
     land(&mut rig, &queued[0]).expect("the promotion lands");
     assert!(
@@ -534,6 +559,9 @@ async fn stances_story(at: &Stand) {
         .await,
         "the second field opens"
     );
+    // A line that was written in the first field marks nobody in this one.
+    let said = mark(&mut rig, a, &format!("+field/mark {site}#1/B=friendly"));
+    assert!(said.contains("You lead no party in that field."), "{said}");
     let live = tacsim::field::live_on(rig.tw.world(), &site).expect("the live record");
     let (pa, pc, pd) = (
         party_of(&live, hull_a),

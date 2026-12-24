@@ -76,6 +76,33 @@ fn a_purchase_from_the_board_says_what_it_costs_and_waits_for_the_second_press()
     }
 }
 
+/// The keys that spend, and those of the Sailing tab that make the ship leave or end her orders.
+#[test]
+fn a_first_press_runs_out_after_eight_seconds() {
+    for (kind, key) in [
+        (PortDrawerKind::Trade, b'b'),
+        (PortDrawerKind::Sailing, b'u'),
+        (PortDrawerKind::Sailing, b'x'),
+    ] {
+        let mut server = trade_tab();
+        server.app.port_walk.drawer = Some(kind);
+        // The passage waits for the list of ports.
+        answered(&mut server);
+        answered(&mut server);
+        let waits = |server: &mut RecordedServer, time: Duration| {
+            let (_, at) = server.app.port_walk.armed_drawer_action.as_mut().unwrap();
+            *at = at.checked_sub(time).unwrap();
+        };
+        server.press(&[key]);
+        waits(&mut server, SECOND_PRESS);
+        server.press(&[key]);
+        assert_eq!(sent(&mut server), NOTHING, "{}", char::from(key));
+        waits(&mut server, SECOND_PRESS - Duration::from_secs(1));
+        server.press(&[key]);
+        assert_eq!(sent(&mut server).len(), 1, "{}", char::from(key));
+    }
+}
+
 /// The board can change under the cursor between the two presses.
 #[test]
 fn a_new_price_or_another_lot_under_the_cursor_is_asked_for_anew() {

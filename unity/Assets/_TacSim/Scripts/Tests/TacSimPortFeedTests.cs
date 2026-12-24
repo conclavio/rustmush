@@ -189,6 +189,7 @@ namespace TacSim.Tests
             {
                 var answer = frame.Clone();
                 answer["params"] = queryParams;
+                answer["started_utc"] = JsonNode.FromLong(StartedUtc);
                 if (!queryParams.ContainsKey("to")) answer["passage"] = JsonNode.Parse("null");
                 return Object(("t", JsonNode.FromString("panel")), ("d", PanelOf(feed, "keyframe", answer)));
             }
@@ -463,6 +464,76 @@ namespace TacSim.Tests
             Assert.IsFalse(Data("port.fleet", "hulls").Old);
         }
 
+        [TestCase(null)]
+        [TestCase("Not now.")]
+        public void TakesNoAnswerToAnEarlierRequest_ForTheOneThatIsDueWhileNoWindowShowsIt(string refusal)
+        {
+            var close = Show("port.fleet", "hulls");
+            _server.Pass(AnsweredMs);
+            _server.LatencyMs = 2 * GatherMs;
+            _server.Refusal = refusal;
+            Feeds.Refresh("port.fleet", "hulls");
+            _server.Pass(GatherMs);
+            Feeds.Refresh("port.fleet", "hulls");
+            close();
+            _server.Pass(3 * GatherMs);
+            Assert.AreEqual(2, _server.Asked.Count);
+            _server.LatencyMs = RecordedPortServer.UsualLatencyMs;
+            _server.Refusal = null;
+            Show("port.fleet", "hulls");
+            var held = Data("port.fleet", "hulls");
+            Assert.IsTrue(held.Old);
+            Assert.IsNull(held.Trouble);
+            _server.Pass(AnsweredMs);
+            Assert.IsFalse(Data("port.fleet", "hulls").Old);
+        }
+
+        // The three stores have this story and the next.
+        [Test]
+        public void TakesAnOlderAnswerAfterANewerRefusal_ButSaysThatItIsOld_AndWhy()
+        {
+            _server.LatencyMs = 4 * GatherMs;
+            Show("port.operations", "notes");
+            _server.Pass(GatherMs);
+            _server.LatencyMs = RecordedPortServer.UsualLatencyMs;
+            _server.Refusal = TooFast;
+            _server.Change("port.operations/notes");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(PortSectionState.Refused, State("port.operations", "notes"));
+            _server.Pass(4 * GatherMs);
+            var notes = Data("port.operations", "notes");
+            Assert.AreEqual(Sample("port_operations.json")["notes"].ToJson(), notes.Data.ToJson());
+            Assert.AreEqual((true, TooFast), (notes.Old, notes.Trouble));
+            // It has the number of the refusal still, so a hint for something else asks nothing.
+            _server.Change("port.finance/credit");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(2, _server.Asked.Count);
+            _server.Refusal = null;
+            Feeds.Refresh("port.operations", "notes");
+            _server.Pass(AnsweredMs);
+            notes = Data("port.operations", "notes");
+            Assert.AreEqual((false, (string)null), (notes.Old, notes.Trouble));
+        }
+
+        [Test]
+        public void DropsAnOlderAnswerAfterANewerOne()
+        {
+            _server.Frames["port.operations"]["now_utc"] = JsonNode.FromLong(1);
+            _server.LatencyMs = 4 * GatherMs;
+            Show("port.operations", "notes");
+            _server.Pass(GatherMs);
+            _server.Frames["port.operations"]["now_utc"] = JsonNode.FromLong(2);
+            _server.LatencyMs = RecordedPortServer.UsualLatencyMs;
+            Feeds.Refresh("port.operations", "notes");
+            _server.Pass(AnsweredMs);
+            for (int i = 0; i < 2; i++)
+            {
+                var notes = Data("port.operations", "notes");
+                Assert.AreEqual((2L, false, (string)null), (notes.Frame.Long("now_utc"), notes.Old, notes.Trouble));
+                _server.Pass(4 * GatherMs);
+            }
+        }
+
         [Test]
         public void DoesNotAskASecondTimeForAWindowThatClosed()
         {
@@ -622,6 +693,34 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEqual(new[] { @"port.fleet {""sections"":[""hulls""]}" }, _server.Asked);
             Assert.IsFalse(Data("port.fleet", "hulls").Old);
+        }
+
+        [TestCase(60)]
+        [TestCase(0)]
+        public void ComparesAnAnswerFromBeforeTheFirstHint_ByTheStartThatItTells(int laterSecs)
+        {
+            _server.NumbersInHeader = true;
+            Show("port.operations", "notes");
+            _server.Pass(AnsweredMs);
+            // The numbers agree.
+            _server.StartedUtc += laterSecs;
+            for (int i = 0; i < 2; i++)
+            {
+                _server.Change();
+                Assert.AreEqual(laterSecs > 0 && i == 0, Data("port.operations", "notes").Old);
+                _server.Pass(AnsweredMs);
+                Assert.AreEqual(laterSecs > 0 ? 2 : 1, _server.Asked.Count);
+                var notes = Data("port.operations", "notes");
+                Assert.AreEqual((false, _server.StartedUtc), (notes.Old, notes.Frame.Long("started_utc")));
+            }
+            // After a login all is asked for anyway, so the hint finds that request out and asks for no other.
+            _server.Asked.Clear();
+            _server.StartedUtc += 60;
+            _server.Login("#7");
+            _server.Pass(GatherMs);
+            _server.Change();
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(1, _server.Asked.Count);
         }
 
         // ---- A new connection -------------------------------------------------------------------------------

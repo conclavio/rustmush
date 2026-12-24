@@ -5,9 +5,13 @@
 
 use std::time::Duration;
 
+use super::super::port_feeds::GATHER;
 use super::super::quests::{self, KNOWN_DESTINATIONS, QuestsSnapshot};
 use super::super::recorded_server::{ANSWERED, RecordedServer, sample};
 use super::*;
+
+/// A request is out by then.
+const ASKED: Duration = GATHER.saturating_add(super::super::pixel::FRAME_INTERVAL);
 
 /// Ctrl-T opens the drawer on its Jobs tab, and two tabs on is Sailing.
 const SAILING: &[u8] = b"\x14\t\t";
@@ -232,6 +236,117 @@ fn it_asks_again_when_the_ship_or_the_money_has_changed_and_waits_when_it_asks_t
     assert_eq!(asked(&server).len(), 5);
     server.pass(Duration::from_secs(2));
     assert_eq!(asked(&server).len(), 6);
+}
+
+/// The server with one passage on the screen, and the frame with which it says to wait for `secs`.
+fn one_passage(secs: i64) -> (RecordedServer, Value) {
+    let mut server = loaded_ship();
+    let show = Passages::shows(&["ceres".to_owned()], false);
+    server.app.port_feeds.show("test", show);
+    let mut wait = server.frames[PASSAGE_FEED].clone();
+    wait["passage"] = Value::Null;
+    wait["refused_text"] = json!("You ask too often.");
+    wait["ask_again_utc"] = json!(wait["now_utc"].as_i64().expect("a time") + secs);
+    (server, wait)
+}
+
+/// What is held of it: its tag, whether it is old, and its trouble.
+fn held(server: &RecordedServer) -> (String, bool, Option<Trouble>) {
+    let view = server
+        .app
+        .port_feeds
+        .view(PASSAGE_FEED, PASSAGE[0], &params("ceres"));
+    let SectionView::Data(section) = view else {
+        panic!("{view:?}");
+    };
+    (
+        Passage::read(view).tag,
+        section.old,
+        section.trouble.clone(),
+    )
+}
+
+fn answers_with(server: &mut RecordedServer, frame: &Value, latency: Duration) {
+    server.frames.insert(PASSAGE_FEED.to_owned(), frame.clone());
+    server.latency = latency;
+}
+
+// The three clients have this story and the next two.
+#[test]
+fn an_older_answer_is_shown_after_a_newer_request_was_told_to_wait_and_is_old() {
+    let (mut server, wait) = one_passage(5);
+    let passage = server.frames[PASSAGE_FEED].clone();
+    let (soon, late) = (server.latency, 4 * GATHER);
+    server.latency = late;
+    server.pass(ASKED);
+    answers_with(&mut server, &wait, soon);
+    server.change(&["port.trade/ship"]);
+    server.pass(ANSWERED);
+    assert_eq!(held(&server), ("[NO PASSAGE]".to_owned(), false, None));
+    server.pass(late);
+    let fuel_short = "[FUEL SHORT]".to_owned();
+    assert_eq!(held(&server), (fuel_short.clone(), true, None));
+    // It has the number of the newer request still, so a hint for something else asks nothing.
+    server.change(&["port.finance/credit"]);
+    server.pass(ANSWERED);
+    assert_eq!(asked(&server).len(), 2);
+    answers_with(&mut server, &passage, soon);
+    server.pass(Duration::from_secs(5));
+    assert_eq!(asked(&server).len(), 3);
+    assert_eq!(held(&server), (fuel_short, false, None));
+}
+
+#[test]
+fn a_word_to_wait_is_no_trouble_and_nothing_at_all_after_a_newer_request() {
+    let (mut server, wait) = one_passage(600);
+    let passage = server.frames[PASSAGE_FEED].clone();
+    let (soon, late) = (server.latency, 4 * GATHER);
+    let ask = |server: &mut RecordedServer| server.app.port_feeds.refresh(PASSAGE_FEED, PASSAGE);
+    let is = |old: bool, trouble: Option<&str>| {
+        let trouble = trouble.map(|line| Trouble::Refused(line.to_owned()));
+        ("[FUEL SHORT]".to_owned(), old, trouble)
+    };
+    server.pass(ANSWERED);
+    server.refusal = Some("Not now.");
+    ask(&mut server);
+    server.pass(ANSWERED);
+    assert_eq!(held(&server), is(true, Some("Not now.")));
+    server.refusal = None;
+    answers_with(&mut server, &wait, soon);
+    ask(&mut server);
+    server.pass(ANSWERED);
+    assert_eq!(held(&server), is(true, None));
+    let mut wait = wait;
+    wait["ask_again_utc"] = json!(wait["now_utc"].as_i64().expect("a time") + 1);
+    for refusal in [Some("Not now."), None] {
+        server.refusal = None;
+        answers_with(&mut server, &wait, late);
+        ask(&mut server);
+        server.pass(ASKED);
+        answers_with(&mut server, &passage, soon);
+        server.refusal = refusal;
+        ask(&mut server);
+        for time in [ANSWERED, late] {
+            server.pass(time);
+            assert_eq!(held(&server), is(refusal.is_some(), refusal));
+        }
+    }
+    server.pass(Duration::from_mins(1));
+    assert_eq!(asked(&server).len(), 7);
+}
+
+#[test]
+fn a_passage_from_before_the_first_hint_is_compared_by_the_start_that_it_tells() {
+    let (mut server, _) = one_passage(1);
+    server.pass(ANSWERED);
+    // The numbers agree.
+    server.started_utc += 60;
+    for old in [true, false] {
+        server.change(&[]);
+        assert_eq!(held(&server).1, old);
+        server.pass(ANSWERED);
+        assert_eq!(asked(&server).len(), 2);
+    }
 }
 
 fn sailing_tab(server: &mut RecordedServer) -> String {

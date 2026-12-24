@@ -874,6 +874,7 @@ namespace TacSim.UI
         private GameObject _emptyListingsRow;
         private Text _emptyListingsText;
         private GameObject _loadMoreListingsRow;
+        private Text _loadMoreListingsText;
         private GameObject _exchangeQuestBanner;
         private Image _exchangeQuestBannerImg;
         private Text _exchangeQuestBannerText;
@@ -1439,6 +1440,7 @@ namespace TacSim.UI
             _emptyListingsRow = null;
             _emptyListingsText = null;
             _loadMoreListingsRow = null;
+            _loadMoreListingsText = null;
             _loadMoreAction = null;
             _lastListingsSignature = null;
             _lastQuickActionKey = null;
@@ -8460,7 +8462,7 @@ namespace TacSim.UI
         {
             if (_boundTradeState == null) return string.Empty;
             var sb = new StringBuilder(256);
-            sb.Append(_boundTradeState.BoardNotice).Append(_boundTradeState.TradesOut).Append('|')
+            sb.Append(_boundTradeState.BoardNotice).Append('|').Append(_boundTradeState.FurtherPageNotice).Append('|').Append(_boundTradeState.TradesOut).Append('|')
               .Append(_boundTradeState.Listings.Count).Append('|')
               .Append((int)_exchangeListingFilter).Append('|')
               .Append(_exchangeSearchQuery ?? string.Empty).Append('|')
@@ -8884,7 +8886,9 @@ namespace TacSim.UI
                 moreLe.preferredHeight = 42f;
                 moreLe.flexibleHeight = 0f;
                 var moreBtn = CreateButton(_loadMoreListingsRow.transform, "LOAD MORE LISTINGS", new Color(0.16f, 0.42f, 0.58f), () => _loadMoreAction?.Invoke());
-                SetRect(moreBtn.GetComponent<RectTransform>(), new Vector2(0.25f, 0f), new Vector2(0.75f, 1f), new Vector2(0f, 4f), new Vector2(0f, -4f));
+                SetRect(moreBtn.GetComponent<RectTransform>(), new Vector2(0.25f, 0f), new Vector2(0.75f, 0f), new Vector2(0f, 4f), new Vector2(0f, 38f));
+                _loadMoreListingsText = CreateText(_loadMoreListingsRow.transform, string.Empty, 14, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.75f, 0.88f, 0.98f));
+                SetRect(_loadMoreListingsText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 42f), new Vector2(-12f, 0f));
                 _loadMoreListingsRow.SetActive(false);
             }
         }
@@ -10054,12 +10058,23 @@ namespace TacSim.UI
             }
 
             bool showLoadMore = _boundTradeState.NextAfterListingId.HasValue;
+            float loadMoreHeight = 42f;
             if (showLoadMore)
             {
                 ulong afterId = _boundTradeState.NextAfterListingId.Value;
                 _loadMoreAction = () => OnLoadMoreTradeRequested?.Invoke(afterId);
                 _loadMoreListingsRow.SetActive(true);
                 _loadMoreListingsRow.transform.SetAsLastSibling();
+                // The words of a page that failed stand over its button, where the player pressed.
+                string failed = _boundTradeState.FurtherPageNotice;
+                _loadMoreListingsText.text = failed == null ? string.Empty : MushProtocol.EscapeUnityRichText(failed);
+                if (failed != null) loadMoreHeight += 36f;
+                var moreLe = _loadMoreListingsRow.GetComponent<LayoutElement>();
+                float grows = loadMoreHeight - moreLe.preferredHeight;
+                moreLe.minHeight = moreLe.preferredHeight = loadMoreHeight;
+                // A player at the end of the list stays there, so the button does not leave the view.
+                if (grows > 0f && contentRt != null && _listingsScrollRect != null && _listingsScrollRect.verticalNormalizedPosition < 0.01f)
+                    contentRt.anchoredPosition += new Vector2(0f, grows);
             }
             else
             {
@@ -10077,7 +10092,7 @@ namespace TacSim.UI
                     _emptyListingsRow.SetActive(true);
                     _emptyListingsRow.transform.SetAsFirstSibling();
                 }
-                float computedHeight = 16f + (stale != null ? 64f : 0f) + visibleCount * 58f + Math.Max(0, visibleCount - 1) * 6f + (showLoadMore ? 48f : 0f);
+                float computedHeight = 16f + (stale != null ? 64f : 0f) + visibleCount * 58f + Math.Max(0, visibleCount - 1) * 6f + (showLoadMore ? loadMoreHeight + 6f : 0f);
                 contentRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, computedHeight);
                 LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
             }

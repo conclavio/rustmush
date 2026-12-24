@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { tick } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
+import { LATENCY_MS, RecordedServer, sample } from "$lib/fixtures/recordedServer";
 import { list, ownDebt, ownListing, ownOrder } from "$lib/fixtures/heldFeeds";
 import { ANSWER_MS, GATHER_MS } from "$lib/stores/portFeeds.svelte";
 import { SECOND_PRESS_MS } from "$lib/tacsim/secondPress.svelte";
@@ -373,6 +373,20 @@ it("posts a buy bid once, on the second press that names its total, and waits fo
   expect(button("Post Buy Bid").disabled).toBe(false);
 });
 
+it("counts the listing fee with the escrow when it says whether a bid can be paid", async () => {
+  Object.assign(locker(), { open: true, vault_id: 77 });
+  trade()["balance_minor"] = 80_999;
+  await open("trade");
+  await press("Post Bid");
+  await type("buy bid quantity", "10");
+  await type("buy bid unit price credits", "80");
+  // 800.00 for the bid and 10.00 to list it.
+  expect(text()).toContain("Listing Fee: 10.00 Cr");
+  expect(button("Insufficient Credits").disabled).toBe(true);
+  await type("buy bid unit price credits", "79.99");
+  expect(button("Post Buy Bid").disabled).toBe(false);
+});
+
 it("buys fuel and stores in the hold's window on the second press, and once, however long the run takes", async () => {
   await open("inventory");
   const bar = () => within(screen.getByLabelText("docked turnaround bar"));
@@ -451,6 +465,38 @@ it("asks for the debts again a minute after a charge fell due, and once", async 
   expect(button("Pay Now (400.00cr)")).toBeTruthy();
   await pass(600_000);
   expect(server.asked).toHaveLength(1);
+});
+
+it.each(["my_orders", "obligations"])("asks nothing more by itself when the read at a time of %s is refused", async (section) => {
+  const now = Number(finance()["now_utc"]);
+  finance()["my_orders"] = list(ownOrder({ id: 88, expires_utc: now + 60 }));
+  finance()["obligations"] = list(ownDebt({ id: 51, due: { clock: "utc", at: now + 60 } }));
+  await open("trade", section === "obligations" ? "24-Week History" : undefined);
+  server.refusal = "Not now.";
+  for (let i = 0; i < 4; i += 1) await pass(130_000);
+  expect(server.asked.filter(({ params }) => (params["sections"] as string[]).includes(section))).toHaveLength(1);
+});
+
+it("takes the fuel off the sky chart when the money for it is gone", async () => {
+  server.app.chart.applyKeyframe(sample("../chart/sky_chart.json"));
+  server.app.tacsim.selectedDestination = "stickney";
+  const held = server.frames["port.passage"]!;
+  server.frames["port.passage"] = { ...held, passage: { ...(held["passage"] as Json), tank_needed_t: 59, tank_short_t: 17, can_depart: false } };
+  render(ChartScreen, { props: { app: server.app } });
+  // The second time for the passage, which waits for the ship.
+  await pass();
+  await pass();
+  expect(button(/^Top Up Fuel/).disabled).toBe(false);
+  trade()["balance_minor"] = 0;
+  server.asked.length = 0;
+  server.change("port.trade/balance");
+  await pass();
+  // The passage goes by the money too.
+  expect(server.asked).toEqual([
+    { feed: "port.trade", params: { sections: [] } },
+    { feed: "port.passage", params: { to: "stickney" } },
+  ]);
+  expect(screen.queryByRole("button", { name: /^Top Up Fuel/ })).toBeNull();
 });
 
 it("reads the board of the port for the sky chart, and keeps none of another port", async () => {

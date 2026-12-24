@@ -198,9 +198,13 @@ impl RecordedServer {
         let Value::Object(frame) = frame else {
             panic!("{feed} has no frame");
         };
-        if feed == PASSAGE_FEED && self.refusal.is_none() {
+        if feed == PASSAGE_FEED {
+            if let Some(line) = self.refusal {
+                return OutputEvent::Sys(RichText::plain(line));
+            }
             let mut frame = frame.clone();
             frame.insert("params".to_owned(), request.params.clone());
+            frame.insert("started_utc".to_owned(), json!(self.started_utc));
             if request.params.get("to").is_none() {
                 frame.insert("passage".to_owned(), Value::Null);
             }

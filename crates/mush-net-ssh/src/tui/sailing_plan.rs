@@ -414,6 +414,7 @@ fn act<'a>(of: &str, it: PlanAct) -> Option<DeskLine<'a>> {
             gate: it.gate,
             act: it.does,
             command: it.command?,
+            terms: String::new(),
         },
         detail: Box::new(Vec::new),
     }))

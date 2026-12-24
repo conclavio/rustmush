@@ -3,11 +3,14 @@
 //! keys do nothing more until the server has sent again what the purchase changes, nor while the key is
 //! held down. The twins are `buy` in `TacsimPortModals.svelte` and Unity's `PressToPay`.
 
+use super::super::desk::SECOND_PRESS_SECS;
 use super::super::port_feeds::{Params, PortFeedStore, SectionView};
 use super::*;
 
 /// A key that is held down comes again sooner than this. Not every terminal says when it is let go.
 const LET_GO: Duration = Duration::from_millis(500);
+/// How long a first press waits for the second one.
+pub(super) const SECOND_PRESS: Duration = Duration::from_secs(SECOND_PRESS_SECS.unsigned_abs());
 /// How long a price that was asked for is taken up when it comes.
 pub(super) const QUOTE_WAIT: Duration = Duration::from_secs(12);
 
@@ -47,6 +50,14 @@ impl Spending {
 }
 
 impl PortWalkState {
+    /// Whether `press` was the last first press, and in time. Either way none is armed any more.
+    pub(super) fn is_second(&mut self, press: &str, now: Instant) -> bool {
+        let armed = self.armed_drawer_action.take();
+        armed.is_some_and(|(armed, at)| {
+            armed == press && now.saturating_duration_since(at) < SECOND_PRESS
+        })
+    }
+
     /// **Whether this press spends.** `terms` are what the player reads before the second press, and one
     /// that would send or cost anything else is a first press again. `changes` are the sections that have
     /// to be read again after the last purchase.
@@ -58,7 +69,7 @@ impl PortWalkState {
         now: Instant,
     ) -> bool {
         let press = format!("{sends}\n{terms}");
-        let second = self.armed_drawer_action.take().as_ref() == Some(&press);
+        let second = self.is_second(&press, now);
         let last = self.spending.pressed.replace(now);
         if last.is_some_and(|last| now.saturating_duration_since(last) < LET_GO) {
             return false;
@@ -76,7 +87,7 @@ impl PortWalkState {
         }
         if !second {
             self.spending.pressed = None;
-            self.armed_drawer_action = Some(press);
+            self.armed_drawer_action = Some((press, now));
             self.push_drawer_log(format!(
                 "[Confirm] {terms}. Press the key again to buy, or another to cancel."
             ));

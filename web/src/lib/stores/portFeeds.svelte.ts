@@ -84,6 +84,12 @@ interface Slot {
   ask: Ask | null;
   /** The section's number in `panel.changed` when the answer was made. */
   revision: number;
+  /** When the server that made the answer began to count, and null when it did not say. */
+  startedUtc: number | null;
+  /** The number of the newest request that brought an answer, and 0 before the first. */
+  answered: number;
+  /** The newest request that brought none, and why. To be told to wait is no trouble. */
+  unserved: { readonly ask: number; readonly trouble: Trouble | null } | null;
 }
 
 /** One request. It keeps its number when it is sent a second time. */
@@ -176,15 +182,16 @@ export class PortFeedStore {
     if (WHOLE_FEEDS.has(ask.feed)) {
       if (event.t !== "panel" || event.d.feed !== ask.feed) return false;
       this.#close(ask);
-      for (const slot of ask.slots) {
-        if (slot.ask === ask) slot.ask = null;
+      const slots = ask.slots.filter((slot) => takes(slot, ask));
+      for (const slot of slots) {
+        slot.answered = ask.id;
         const held = this.#views.get(slot.key);
         // A scene that is over is pushed again with each late vote, but no answer has it. The last
         // push stays to be read until another scene begins.
         const over = event.d.data === null && held?.state === "data" && held.frame["status"] === "closed";
-        this.#views.set(slot.key, wholeView(over ? held.frame : event.d.data, slot));
+        this.#answered(slot, ask, wholeView(over ? held.frame : event.d.data, slot));
       }
-      return true;
+      return slots.length > 0;
     }
     const frame = event.t === "panel" ? asObj(event.d.data) : null;
     const schema = asObj(frame?.["schema"]);
@@ -197,26 +204,44 @@ export class PortFeedStore {
     const off = frame["enabled"] === false;
     if (!off && paramsKey(asObj(frame["params"])) !== paramsKey(ask.params)) return false;
     this.#close(ask);
-    for (const slot of ask.slots) {
-      if (slot.ask === ask) slot.ask = null;
-      slot.revision = numberOf((ask.feed === PASSAGE_FEED || goesBy(slot) ? null : asObj(frame["revisions"])) ?? ask.revisions, slot);
-      if (!off && this.#toldToWait(frame, slot)) continue;
-      this.#views.set(slot.key, sectionView(frame, off, slot));
+    const started = frame["started_utc"];
+    const wait = !off && ask.feed === PASSAGE_FEED ? waitOf(frame) : null;
+    const slots = ask.slots.filter((slot) => takes(slot, ask));
+    for (const slot of slots) {
+      // The number of a newer request that brought nothing stays.
+      if (unservedSince(slot, ask) === null) {
+        const told = ask.feed === PASSAGE_FEED || goesBy(slot) ? null : asObj(frame["revisions"]);
+        slot.revision = numberOf(told ?? ask.revisions, slot);
+      }
+      slot.startedUtc = typeof started === "number" ? started : null;
+      if (wait === null) slot.answered = ask.id;
+      else if (this.#toldToWait(slot, ask, wait)) continue;
+      this.#answered(slot, ask, sectionView(frame, off, slot));
     }
-    return true;
+    return slots.length > 0;
+  }
+
+  /** What an answer says. When a newer request brought nothing, the answer is old, and only data can be marked so. */
+  #answered(slot: Slot, ask: Ask, view: SectionView): void {
+    const newer = unservedSince(slot, ask);
+    if (newer === null) this.#views.set(slot.key, view);
+    else if (view.state === "data") this.#views.set(slot.key, { ...view, old: true, trouble: newer.trouble });
   }
 
   /**
    * Who asks for passages too often gets none until `ask_again_utc`. Then it is asked for once more, and what is held
-   * stays on the screen, marked old.
+   * stays on the screen, marked old. True when something is held. An answer to an older request can still come and be
+   * shown, and one that says to wait changes nothing after a newer request.
    */
-  #toldToWait(frame: Json, slot: Slot): boolean {
-    const [again, now] = [frame["ask_again_utc"], frame["now_utc"]];
-    if (typeof again !== "number" || typeof now !== "number") return false;
-    setTimeout(() => this.#want(slot), Math.max(1, again - now) * 1_000);
+  #toldToWait(slot: Slot, ask: Ask, waitMs: number): boolean {
+    const isNewest = unservedSince(slot, ask) === null;
+    if (isNewest) {
+      slot.unserved = { ask: ask.id, trouble: null };
+      setTimeout(() => this.#want(slot), waitMs);
+    }
     const held = this.#views.get(slot.key);
     if (held?.state !== "data" || held.frame["passage"] === null) return false;
-    this.#views.set(slot.key, { ...held, old: true });
+    if (isNewest) this.#views.set(slot.key, { ...held, old: true, trouble: null });
     return true;
   }
 
@@ -239,7 +264,11 @@ export class PortFeedStore {
     this.#revisions = revisions;
     for (const slot of this.#slots.values()) {
       const held = slot.ask ? numberOf(slot.ask.revisions, slot) : slot.revision;
-      if (numberOf(revisions, slot) !== held) this.#outdated(slot);
+      // An answer from before the first hint can be of an earlier count.
+      const isOfAnother = slot.startedUtc !== null && slot.startedUtc !== started;
+      if (!isOfAnother && numberOf(revisions, slot) === held) continue;
+      slot.startedUtc = null;
+      this.#outdated(slot);
     }
     this.#watched = this.#watched.filter(([feed, section]) => {
       const waits = !(`${feed}/${section}` in revisions);
@@ -253,7 +282,10 @@ export class PortFeedStore {
     for (const ask of this.#asks.values()) this.#close(ask);
     this.#startedUtc = null;
     this.#revisions = {};
-    for (const slot of this.#slots.values()) this.#outdated(slot);
+    for (const slot of this.#slots.values()) {
+      slot.startedUtc = null;
+      this.#outdated(slot);
+    }
   }
 
   /** Another character, or a server that counts anew: nothing that is held is good. */
@@ -266,7 +298,7 @@ export class PortFeedStore {
     const key = slotKey(feed, section, params);
     let slot = this.#slots.get(key);
     if (!slot) {
-      slot = { key, feed, section, params, shown: 0, due: false, ask: null, revision: 0 };
+      slot = { key, feed, section, params, shown: 0, due: false, ask: null, revision: 0, startedUtc: null, answered: 0, unserved: null };
       this.#slots.set(key, slot);
     }
     return slot;
@@ -297,9 +329,9 @@ export class PortFeedStore {
     this.#gather = null;
     const requests = new Map<string, Slot[]>();
     for (const slot of this.#slots.values()) {
-      if (!slot.due) continue;
+      // One that no window shows stays due, so that the answer to an earlier request does not pass for this one.
+      if (!slot.due || slot.shown === 0) continue;
       slot.due = false;
-      if (slot.shown === 0) continue;
       const key = slotKey(slot.feed, "", slot.params);
       requests.set(key, [...(requests.get(key) ?? []), slot]);
     }
@@ -325,16 +357,19 @@ export class PortFeedStore {
     ask.timer = setTimeout(() => {
       const wanted = ask.slots.some((slot) => slot.ask === ask && slot.shown > 0);
       if (again && wanted) this.#transmit(ask, false);
-      else this.#fail(ask, NO_ANSWER);
+      // Each lost answer is a trouble of its own, so that a window can tell it from the one before.
+      else this.#fail(ask, { ...NO_ANSWER });
     }, ANSWER_MS);
   }
 
-  /** There is no answer. A section with a newer request waits for that one. */
+  /** There is no answer. A section with a newer request waits for that one, also when it is only due. */
   #fail(ask: Ask, trouble: Trouble): void {
     this.#close(ask);
     for (const slot of ask.slots) {
       if (slot.ask !== ask) continue;
       slot.ask = null;
+      if (slot.due) continue;
+      slot.unserved = { ask: ask.id, trouble };
       // A refusal is the answer until the section changes. A lost answer is none.
       if (trouble.state === "refused") slot.revision = numberOf(ask.revisions, slot);
       const view = this.#views.get(slot.key);
@@ -346,6 +381,21 @@ export class PortFeedStore {
     if (ask.timer !== null) clearTimeout(ask.timer);
     this.#asks.delete(ask.id);
   }
+}
+
+/** Whether the answer to `ask` is news for the slot. It is none after the answer to a newer request. */
+function takes(slot: Slot, ask: Ask): boolean {
+  if (slot.ask === ask) slot.ask = null;
+  return slot.answered <= ask.id;
+}
+
+/** A newer request than `ask` that brought no answer, or null when there is none. */
+const unservedSince = ({ unserved }: Slot, ask: Ask): Slot["unserved"] => (unserved !== null && unserved.ask > ask.id ? unserved : null);
+
+/** How long the server says to wait before the next request, or null. */
+function waitOf(frame: Json): number | null {
+  const [again, now] = [frame["ask_again_utc"], frame["now_utc"]];
+  return typeof again === "number" && typeof now === "number" ? Math.max(1, again - now) * 1_000 : null;
 }
 
 const isBalance = ({ feed, section }: Slot): boolean => feed === PORT_TRADE_FEED && section === BALANCE;
