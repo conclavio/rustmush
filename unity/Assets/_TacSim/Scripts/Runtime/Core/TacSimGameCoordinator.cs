@@ -1152,7 +1152,11 @@ namespace TacSim.Core
                     Hud.AppendLogLine($"<color=#88CCFF>[NET]</color> {MushProtocol.EscapeUnityRichText(MushAuthClient.RedactSensitiveTokens(status))}");
             };
             _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
-            _ws.OnLineSent += line => Hud?.ChatOfferSent(line);
+            _ws.OnLineSent += line =>
+            {
+                Hud?.ChatOfferSent(line);
+                Hud?.SceneIntelModal?.CloseVoidOffer();
+            };
             _ws.OnCommandRejected += reason =>
             {
                 // Review B-150: Transport/command rejection aborts any in-flight batch queue.
@@ -1296,9 +1300,7 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+party" || head.StartsWith("+party/"))
-                Arm("squadAndLog");
-            else if (head == "+home" || head.StartsWith("+home/") || head == "+guest" || head.StartsWith("+guest/") || head == "+stations" || head == "+focus" || head.StartsWith("+focus/"))
+            if (head == "+home" || head.StartsWith("+home/") || head == "+guest" || head.StartsWith("+guest/"))
                 Arm("quartersAndRelay");
             else if (head == "+travel" || head.StartsWith("+travel/") || head == "+stakeout" || head.StartsWith("+stakeout/") || head == "+intercept" || head.StartsWith("+intercept/") || head == "+seat" || head.StartsWith("+seat/") || head == "+crewcall" || head.StartsWith("+crewcall/"))
                 Arm("travelSeatsOrders");
@@ -1308,11 +1310,6 @@ namespace TacSim.Core
                 Arm("worldAffairs");
             else if (head == "+enduser" || head.StartsWith("+enduser/"))
                 Arm("compliance");
-            else if (head == "+field" || head.StartsWith("+field/") || head == "+tv" || head.StartsWith("+tv/"))
-            {
-                Arm("fieldRigs");
-                Hud?.SceneIntelModal?.NoteRigsAsked(trimmed);
-            }
             else if (head == "+build" || head.StartsWith("+build/"))
                 Arm("siteBuilder");
             else if (head == "sim" && trimmed.Length > 3 && trimmed.Substring(3).TrimStart().StartsWith("history", StringComparison.OrdinalIgnoreCase))
@@ -5724,6 +5721,7 @@ namespace TacSim.Core
             }
             Hud?.SocialModal?.SetActiveHullId(TradeState?.ShipHullId);
             Hud?.SocialModal?.ApplyRoom(rv.Id);
+            Hud?.SceneIntelModal?.ApplyRoom(rv.Id);
 
             if (rv.TacSim != null)
             {
@@ -6533,13 +6531,11 @@ namespace TacSim.Core
                 return;
             }
 
-            bool allowSquad = TryGetPendingParser("squadAndLog", out bool silentSquad);
             bool allowQuarters = TryGetPendingParser("quartersAndRelay", out bool silentQuarters);
             bool allowTravel = TryGetPendingParser("travelSeatsOrders", out bool silentTravel);
             bool allowRfm = TryGetPendingParser("relayFoundryMuster", out bool silentRfm);
             bool allowWorld = TryGetPendingParser("worldAffairs", out bool silentWorld);
             bool allowComp = TryGetPendingParser("compliance", out bool silentComp);
-            bool allowFieldRigs = TryGetPendingParser("fieldRigs", out bool silentFieldRigs);
             bool allowBuild = TryGetPendingParser("siteBuilder", out bool silentBuild);
             bool allowSimHist = TryGetPendingParser("simHistory", out bool silentSimHist);
             bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
@@ -6549,30 +6545,22 @@ namespace TacSim.Core
             bool allowCoopCredit = TryGetPendingParser("coopCredit", out bool silentCoopCredit);
             bool allowMiningClaims = TryGetPendingParser("miningClaims", out bool silentMiningClaims);
 
-            // Review B-162: Always admit unsolicited server `+field` / friendly-fire void pushes
-            // even outside a pending query window, and never suppress them from Comms.
-            bool isUnsolicitedFieldPush = serverLine && TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(trimmedLine);
-
             // A line the server opens and a person's words close still fills the panels that list such words
-            // (parties, ship orders); their rows are told by those opening words.
+            // (ship orders); their rows are told by those opening words.
             if (!serverLine)
-                allowQuarters = allowRfm = allowWorld = allowFieldRigs = allowBuild = allowSimHist = allowQuests = false;
+                allowQuarters = allowRfm = allowWorld = allowBuild = allowSimHist = allowQuests = false;
 
             // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
-            bool consumedByPlayerAuthored = !serverLine;
             if (Hud.SocialModal != null)
             {
                 Hud.SocialModal.IngestSystemLineScoped(
                     plainLine, richMarkup,
-                    allowSquad, silentSquad,
                     allowQuarters, silentQuarters,
                     allowTravel, silentTravel,
                     allowRfm, silentRfm,
-                    out bool socialSilent,
-                    out bool socialPlayerAuthored);
+                    out bool socialSilent);
                 if (socialSilent) consumedBySilentQuery = true;
-                if (socialPlayerAuthored) consumedByPlayerAuthored = true;
             }
             if (allowQuests && Hud.QuestJournal != null)
             {
@@ -6585,7 +6573,6 @@ namespace TacSim.Core
                     plainLine,
                     allowWorld, silentWorld,
                     allowComp, silentComp,
-                    allowFieldRigs || isUnsolicitedFieldPush, allowFieldRigs && silentFieldRigs && !isUnsolicitedFieldPush,
                     allowBuild, silentBuild,
                     out bool sceneSilent);
                 if (sceneSilent) consumedBySilentQuery = true;
@@ -6598,7 +6585,7 @@ namespace TacSim.Core
 
             // Review B-165: Player-authored Sys lines, and those consumed by `+party`,
             // must never feed batch queues, or space/trade regexes.
-            if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
+            if (serverLine && !string.IsNullOrEmpty(plainLine))
             {
                 // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
                 // from authoritative server sys/error lines (never from local echoes or UI refreshes).
@@ -6607,7 +6594,7 @@ namespace TacSim.Core
 
             bool prevUnderWayNar = TradeState != null && TradeState.HasActiveVoyage;
             bool prevDockedNar = _hullIsDocked;
-            if (!consumedByPlayerAuthored && TradeState != null)
+            if (serverLine && TradeState != null)
             {
                 TradeState.IngestServerLineScoped(
                     plainLine,
@@ -6639,7 +6626,7 @@ namespace TacSim.Core
 
             // A listing puts its commands on its own cards. Rows of them would push the offer the player was
             // just made out of the chip bar.
-            if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
+            if (serverLine && !string.IsNullOrEmpty(plainLine))
             {
                 bool listed = consumedBySilentQuery || TacSimEconomyParsers.IsJobListingLine(plainLine);
                 Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false, serverOffers: listed ? null : serverOffers);
@@ -6661,12 +6648,12 @@ namespace TacSim.Core
             if (Hud.IsModalOpen)
                 Hud.AppendModalResponseLine(
                     display,
-                    playerText: consumedByPlayerAuthored,
+                    playerText: !serverLine,
                     serverOffers: serverOffers,
                     unasked: answersWindow && suppressCommsSpam);
 
             // Trigger surface/orbital action VFX and space sys telemetry only for non-player-authored lines.
-            if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
+            if (serverLine && !string.IsNullOrEmpty(plainLine))
             {
                 if (SurfaceStage != null && SurfaceStage.IsExcursionActive)
                 {
@@ -6702,7 +6689,7 @@ namespace TacSim.Core
             if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
             else StationWorld?.AppendBoardLine(plainLine);
 
-            if (!consumedByPlayerAuthored && TradeState != null)
+            if (serverLine && TradeState != null)
             {
                 bool nowUnderWayNar = TradeState.HasActiveVoyage;
                 if (nowUnderWayNar != prevUnderWayNar)

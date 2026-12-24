@@ -241,7 +241,7 @@ describe("rigs", () => {
   it("works no rig whose number names another one, and none of a lease that is over", () => {
     const other = card({ is_reached_by_tv: false });
     expect(other.acts.map(({ command }) => command)).toEqual(["+tv/1 leave", null, null, null, null]);
-    expect(other.reasons).toContain("Posture: Return, Posture: Guard, Posture: Hold, Clear Plan: +tv/1 names another rig now.");
+    expect(other.reasons).toContain("Posture: Return, Posture: Guard, Posture: Hold, Clear Plan: Another rig has its number (1) now.");
     expect(card({ is_reached_by_tv: null, cab: null, can_return: null }).acts).toEqual([]);
     expect(card({ is_reached_by_tv: undefined }).reasons[0]).toContain("The server did not say whether you can.");
     expect(card({ slot: undefined }).acts.every(({ disabled }) => disabled)).toBe(true);

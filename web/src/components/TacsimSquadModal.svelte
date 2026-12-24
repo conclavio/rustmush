@@ -187,7 +187,10 @@
   // An invitation that runs out on the screen is asked for again, once: a hint comes only a minute later.
   $effect(() => {
     if (activeTab !== "party" || partiesView.state !== "data" || invitationsView.state !== "data") return;
-    const left = nextExpiry(invitationTimes(partiesView.data, invitationsView.data), invitationsView.frame);
+    // The newer of the two answers has the clock of now.
+    const [one, other] = [partiesView.frame, invitationsView.frame];
+    const newer = Number(one["now_utc"]) > Number(other["now_utc"]) ? one : other;
+    const left = nextExpiry(invitationTimes(partiesView.data, invitationsView.data), newer);
     if (left === null) return;
     // A timer takes no more than 24 days.
     const wait = Math.min((left + 1) * 1_000, 2 ** 31 - 1);

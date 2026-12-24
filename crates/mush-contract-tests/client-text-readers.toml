@@ -198,20 +198,14 @@ worldAffairs = { functions = ["IngestOutput"], units = ["CL.60"] }
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimComplianceAndTicketsParser.cs"]
 complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.36"] }
 
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSquadAndLogParser.cs"]
-squadAndLog = { functions = ["IngestOutput"], units = ["CL.38a"] }
-
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimQuartersAndRelayParser.cs"]
-quartersAndRelay = { functions = ["IngestOutput"], units = ["CL.38a", "CL.56"] }
+quartersAndRelay = { functions = ["IngestOutput"], units = ["CL.56"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimTravelSeatsOrdersParser.cs"]
 travelSeatsOrders = { functions = ["IngestOutput"], units = ["CL.57a", "CL.57b", "CL.58"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimRelayFoundryAndMusterParser.cs"]
 relayFoundryAndMuster = { functions = ["IngestOutput"], units = ["CL.58", "CL.59"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimFieldAndRigsParser.cs"]
-fieldAndRigs = { functions = ["IngestOutput", "IsUnsolicitedFieldPushLine"], units = ["CL.38a"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimWorldgenBuilderParser.cs"]
 worldgenBuilder = { functions = ["IngestOutput"], units = ["CL.61"] }
@@ -277,7 +271,7 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
   "+escort", "+haul", "+market/jobs", "+passage", "+salvage", "+salvage/forsale", "+salvage/inspect",
   "+salvage/jobs", "+sortie/contract", "+sortie/crew", "+survey",
 ]
-"CL.38a" = ["@station/show", "+field", "+focus", "+party", "+stations", "+tv"]
+"CL.38a" = ["@station/show", "+stations"]
 "CL.38b" = [
   "+ship/captives", "+ship/posture", "+tv/1", "+tv/1/permissions", "+tv/2", "+tv/2/permissions", "+tv/3",
   "+tv/3/permissions", "+tv/4", "+tv/4/permissions", "+tv/permissions",

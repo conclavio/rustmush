@@ -395,7 +395,7 @@ export function rigCards(rigs: unknown): RigCard[] {
     const works = (label: string, command: (slot: number) => string | null): Act[] => {
       if (reached === null) return [];
       if (reached === undefined) return [offAct(label, "The server did not say whether you can.")];
-      if (reached === false) return [offAct(label, `+tv/${said(row["slot"])} names another rig now.`)];
+      if (reached === false) return [offAct(label, `Another rig has its number (${said(row["slot"])}) now.`)];
       return [freeAct(label, numbered(command))];
     };
     const acts = [

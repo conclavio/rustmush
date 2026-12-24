@@ -6460,42 +6460,6 @@ namespace TacSim.Tests
         [Test]
         public void ReviewPR2_RealServerParserFormatsAndMarketDeskGuards()
         {
-            // B-13: Real +party output with `Name (#id)` actor format + stale card clearing on omitted empty section
-            var squad = new TacSimSquadAndLogState();
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "Parties you are in:",
-                "  4 Stickney Escort — forming, led by Nadia (#10)",
-                "      Nadia (#10) [Lead], Mitya (#12) [Gunner]",
-                "      invited: Leila (#15)",
-                "Invitations:",
-                "  9 Isidis Run — from Ilse (#20) (+party/accept 9 or +party/decline 9)"
-            }));
-            Assert.AreEqual(1, squad.Snapshot.Parties.Count);
-            Assert.AreEqual(1, squad.Snapshot.Invitations.Count);
-            Assert.AreEqual("+party/kick 4 #12", TacSimSquadAndLogState.BuildPartyKickCommand("Mitya (#12)", "4"));
-            Assert.AreEqual("+party/uninvite 4 #15", TacSimSquadAndLogState.BuildPartyUninviteCommand("Leila (#15)", "4"));
-            Assert.AreEqual("+party/role 4 #12=Gunner", TacSimSquadAndLogState.BuildPartyRoleCommand("Mitya (#12)", "Gunner", "4"));
-
-            // Fresh +party reply with no Invitations section clears stale invite card
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "Parties you are in:",
-                "  4 Stickney Escort — forming, led by Nadia (#10)",
-                "      Nadia (#10) [Lead], Mitya (#12) [Gunner]"
-            }));
-            Assert.AreEqual(1, squad.Snapshot.Parties.Count);
-            Assert.AreEqual(0, squad.Snapshot.Invitations.Count);
-
-            // Fresh +party reply with only Invitations clears stale parties
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "Invitations:",
-                "  11 Ceres Convoy — from Ilse (#20) (+party/accept 11 or +party/decline 11)"
-            }));
-            Assert.AreEqual(0, squad.Snapshot.Parties.Count);
-            Assert.AreEqual(1, squad.Snapshot.Invitations.Count);
-
             // B-14: Escort take command replaces `<hull>` and refuses unresolved `<...>` placeholders
             Assert.AreEqual("+escort/accept 42 with=#99", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99"));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", string.Empty));
