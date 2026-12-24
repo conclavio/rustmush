@@ -1437,6 +1437,7 @@ async fn the_vaults_of_a_player_answer_as_their_commands_do() {
 /// says where she was last seen, which lots can come in and where to. One who may look into her hold for
 /// an organization knows that she is lost, and not where.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)] // one story, in order
 async fn the_cargo_of_a_lost_ship_is_offered_as_its_command_takes_it() {
     use crate::salvage_recover_cl48::lose;
     let mut rig = stocked();
@@ -1473,7 +1474,10 @@ async fn the_cargo_of_a_lost_ship_is_offered_as_its_command_takes_it() {
         (&lot["can_recover"], &lot["recover_into"]),
         (&json!(false), &json!([]))
     );
-    let why = lot["recover_blocked_text"].as_str().expect("why");
+    let why = lot["recover_blocked_text"]
+        .as_str()
+        .expect("why")
+        .to_owned();
     assert!(why.contains("+locker/open"), "{why}");
 
     // ---- (2) From the port of the locker, and from nowhere else ----
@@ -1507,7 +1511,30 @@ async fn the_cargo_of_a_lost_ship_is_offered_as_its_command_takes_it() {
     assert_eq!(lot_row(&seen, first)["vault_id"], locker.0);
     assert_eq!(lot_row(&seen, first)["can_recover"], Value::Null);
 
-    // ---- (3) Who may look into her hold for an organization ----
+    // ---- (3) Frozen by staff: what lies there stays there ----
+    let _ = run(&mut rig.tw, GOD, &format!("@vault/freeze {}", hold.0));
+    let seen = agree(&mut rig, owner);
+    assert_eq!(vault_row(&seen, hold)["kind"], "lost_ship");
+    assert_eq!(
+        lot_row(&seen, second)["recover_blocked_text"],
+        mush_inventory::salvage::RECOVER_STOPPED
+    );
+    let _ = run(&mut rig.tw, GOD, &format!("@vault/unfreeze {}", hold.0));
+    let stranded = lot_row(&agree(&mut rig, owner), second).clone();
+    assert_eq!(stranded["can_recover"], true, "{stranded}");
+
+    // ---- (4) An order's escrow is no place for cargo, so it is no reason either ----
+    assert!(staff_hand(&mut rig, |ctx| {
+        let staff = mush_org::PrincipalId::Object(GOD);
+        mush_economy::rehome_vault(ctx, locker, staff, None, "a locker".into())
+    }));
+    order_at_the_yard(&mut rig, owner);
+    let seen = finance(&mut rig, owner, &sections);
+    assert_eq!(seen["vaults"]["total"], 2, "{seen}");
+    let lot = lot_row(&seen, second);
+    assert_eq!(lot["recover_blocked_text"], why, "{lot}");
+
+    // ---- (5) Who may look into her hold for an organization ----
     let viewer = with_account(&mut rig, "Viewer", 94);
     for line in [
         "@org/create Lark".to_owned(),
@@ -1536,19 +1563,35 @@ async fn the_cargo_of_a_lost_ship_is_offered_as_its_command_takes_it() {
     assert_eq!(finance(&mut rig, owner, &sections)["vaults"]["total"], 1);
 }
 
-/// The cargo of a ship under a charter of the Co-op is offered nowhere, in the words of the command.
+/// `who` has an open order at the yard on Stickney, whose escrow is a vault of theirs, and is back.
+fn order_at_the_yard(rig: &mut Rig, who: ObjId) {
+    let yard = station_room(&rig.tw, "stickney_port", "room.p11_service");
+    teleport(&mut rig.tw, who, yard);
+    let out = crate::in3_order_contract::typed_in(rig, who, "+yard/order tv_escort", 1);
+    at_the_exchange(rig, who);
+    let seen = finance(rig, who, &["vaults"]);
+    let mut kinds = rows(&seen, "vaults").iter().map(|row| &row["kind"]);
+    assert!(kinds.any(|kind| kind == "order_escrow"), "{out}: {seen}");
+}
+
+/// The cargo of a ship under a charter of the Co-op is offered nowhere, in the words of the command,
+/// also to a pilot whose first vault is the escrow of an order.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_cargo_of_a_lost_chartered_ship_is_not_offered() {
     let mut rig = stocked();
     let (pilot, row) = crate::hull_resale_ex2::captain(&mut rig, "Pilot", 95, "Salt Moth");
     let hold = crate::driving_rig::hold_vault_of(&rig.tw, &row);
-    at_the_exchange(&mut rig, pilot);
-    let _ = run(&mut rig.tw, pilot, "+locker/open");
     seed_lot(&mut rig, hold, "metals", 2, LotId(0xb3));
     crate::salvage_recover_cl48::lose(&mut rig, pilot, &row, 9_220);
     read_lots_again(&mut rig.tw);
-    let seen = agree(&mut rig, pilot);
-    let lot = lot_row(&seen, LotId(0xb3));
     let line = tacsim::port::market::RECOVER_CHARTER_CARGO.replace("{name}", "Salt Moth");
-    assert_eq!(lot["recover_blocked_text"], line);
+    mint(&mut rig, pilot);
+    order_at_the_yard(&mut rig, pilot);
+    for vaults in [2, 3] {
+        let seen = agree(&mut rig, pilot);
+        assert_eq!(seen["vaults"]["total"], vaults, "{seen}");
+        let lot = lot_row(&seen, LotId(0xb3));
+        assert_eq!(lot["recover_blocked_text"], line);
+        let _ = run(&mut rig.tw, pilot, "+locker/open");
+    }
 }

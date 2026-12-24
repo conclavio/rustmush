@@ -1187,6 +1187,7 @@ from the table above in this:
 - **The event is `Written::Vault`,** beside those of CL.28c, with the vault as it was when it changes hands. Six writers
   tell of it: the three of the table in §4, the end of the object that a vault is in, a thing that is put in or taken
   out, and the closed sale of a ship with a core, which hands over her hold by itself.
+- **Nothing is recovered out of a vault that is frozen or closed,** as `@inv/move` has it. Staff may.
 - **The command knows the first 32 lost ships of the world,** and no journey of a lost ship ends before staff or a tow
   bring her in. The owner of the 33rd is refused, and the feed says so as the command does.
 

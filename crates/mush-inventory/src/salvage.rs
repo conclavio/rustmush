@@ -50,7 +50,7 @@ use mush_core::{
     ProjectedParameterSchema, ProjectedTargetSchema, ProviderOfferDraft, RevisionSet, RulesValue,
     ScopedIdempotencyKey, SubjectKey, World,
 };
-use mush_economy::VaultId;
+use mush_economy::{EndpointState, VaultId};
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
@@ -61,6 +61,10 @@ use crate::record::{AppliedMarker, EndpointRef, FACT_SALVAGE_RECOVERED, Lot, Lot
 /// The one salvage action this crate registers. It is **not** an
 /// [`InventoryVerb`](crate::InventoryVerb) and never becomes one.
 pub const ACTION_SALVAGE: &str = "inv_salvage";
+
+/// The refusal of a lot in a vault that is not active.
+pub const RECOVER_STOPPED: &str =
+    "That vault is frozen or closed, so nothing comes out of it. Ask staff about it.";
 
 /// The most wrecks one `@salvage/status` page or one offer's `Choice` list carries.
 /// Bounded on records **visited** (D-LBK-5); the walk says so out loud when it stops.
@@ -257,7 +261,7 @@ pub fn sites(
     (out, truncated)
 }
 
-/// **Whether `@salvage/recover` takes `lot` out of `site`** for one who may recover from `sites`
+/// **Whether `@salvage/recover` takes `lot` out of `site`** for `actor`, who may recover from `sites`
 /// ([`sites`]). `lot` is what is on record, and `held` whether somebody holds it. A feed asks it too.
 ///
 /// # Errors
@@ -265,6 +269,8 @@ pub fn sites(
 /// The line that the asker reads: [`NO_SUCH_WRECK`] for a site that is not theirs, and for a lot that
 /// does not lie there.
 pub fn check_stranded_lot(
+    world: &World,
+    actor: ObjId,
     sites: &[(ObjId, EndpointRef)],
     site: (ObjId, EndpointRef),
     lot: Option<&Lot>,
@@ -272,6 +278,11 @@ pub fn check_stranded_lot(
 ) -> Result<(), String> {
     if !sites.contains(&site) || lot.is_none_or(|lot| lot.endpoint() != site.1) {
         return Err(NO_SUCH_WRECK.to_owned());
+    }
+    // Only the vault's own status counts: she is lost, so what backs it may be out of reach.
+    let stopped = matches!(endpoint_status(world, site.1), EndpointState::Inactive(_));
+    if stopped && !is_staff(world, actor) {
+        return Err(RECOVER_STOPPED.to_owned());
     }
     match held {
         Ok(false) => Ok(()),
@@ -297,11 +308,14 @@ pub fn check_recovery(
         return Err(NO_SUCH_WRECK.to_owned());
     }
     match policy {
-        Some(policy) if !mush_core::perm::has_role(world, actor, mush_core::Role::Royalty) => {
-            policy.admit_recovery(world, actor, from, to)
-        }
+        Some(policy) if !is_staff(world, actor) => policy.admit_recovery(world, actor, from, to),
         _ => Ok(()),
     }
+}
+
+/// Whether `actor` is one of those whom no rule of the game about a recovery stops.
+fn is_staff(world: &World, actor: ObjId) -> bool {
+    mush_core::perm::has_role(world, actor, mush_core::Role::Royalty)
 }
 
 /// The `<wreck>/<endpoint>` token one site is named by — one parameter carrying both

@@ -974,11 +974,9 @@ impl mush_inventory::MovePolicy for PortMovePolicy {
         from: EndpointRef,
         to: EndpointRef,
     ) -> Result<(), String> {
+        check_charter_cargo(w, from)?;
         if crate::port::works::is_works_escrow(w, to.vault()) {
             return Err(MOVE_WORKS_ESCROW.to_owned());
-        }
-        if let Some(name) = chartered_ship_of(w, from) {
-            return Err(RECOVER_CHARTER_CARGO.replace("{name}", &name));
         }
         let venue = venue_where(w, actor).ok_or_else(|| RECOVER_NOT_AT_VENUE.to_owned())?;
         PortVenueGate
@@ -997,6 +995,13 @@ fn venue_where(w: &World, actor: ObjId) -> Option<MarketId> {
 fn chartered_ship_of(w: &World, from: EndpointRef) -> Option<String> {
     let hold = governed_hold(w, from).filter(|_| crate::port::proceeds::is_chartered_hold(w, from));
     hold.map(|view| name_of(w, view.hull()))
+}
+
+/// That the Co-op has no share in the cargo of a lost ship at `from` (Q-53-37).
+pub(crate) fn check_charter_cargo(w: &World, from: EndpointRef) -> Result<(), String> {
+    chartered_ship_of(w, from).map_or(Ok(()), |name| {
+        Err(RECOVER_CHARTER_CARGO.replace("{name}", &name))
+    })
 }
 
 /// That a player may put goods into `to`: nothing it belongs to is for sale, and it is no scrap vault.

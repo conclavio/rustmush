@@ -769,7 +769,7 @@ fn cl48_a_stranded_lot_that_is_held_is_refused_with_the_reason() {
     let lot = lot_of(&mut tw, &families, fx.lot);
     let site = (fx.wreck, fx.hold);
     let check = |sites: &[_], site, lot: Option<&Lot>, held| {
-        mush_inventory::salvage::check_stranded_lot(sites, site, lot, held)
+        mush_inventory::salvage::check_stranded_lot(tw.world(), fx.pat, sites, site, lot, held)
     };
     assert_eq!(check(&[site], site, lot.as_ref(), Ok(false)), Ok(()));
     let held = check(&[site], site, lot.as_ref(), Ok(true));

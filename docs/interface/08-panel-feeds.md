@@ -1211,7 +1211,8 @@ offer this list, so that nobody types a number.
 `can_recover` says whether `@salvage/recover <lost_ship_id>/<vault_id>/<lot>=<vault_id>` brings the lot in, and
 `recover_into` lists the vaults that it may go into now: a hold or a locker of the player's at the port where
 they stand. Let them choose one of these. `recover_blocked_text` is the reason when there is none, such as a
-charter of the Co-op, under which her cargo stays with her. All three are null for a lot that is not aboard a lost
+charter of the Co-op, under which her cargo stays with her, or that staff have frozen her hold. The escrow of an
+order takes no cargo, so somebody with no other vault reads that they need a hold or a locker. All three are null for a lot that is not aboard a lost
 ship. The command can still be refused when it is carried out, for want of room. Goods that lie there as a mere
 quantity cannot be brought in. `port_finance_lost_ship.json` is a sample.
 

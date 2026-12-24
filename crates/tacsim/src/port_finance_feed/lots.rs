@@ -15,8 +15,10 @@ use serde_json::{Value, json};
 use super::vaults::{lost_ship_of, vaults_in_view};
 use super::{good_label, known_whose_json};
 use crate::composition::salvage_source::SimSalvageSource;
+use crate::port::bay_work::scrap::is_scrap_vault;
 use crate::port::families::PortHandles;
-use crate::port::market::PortMovePolicy;
+use crate::port::market::{PortMovePolicy, check_charter_cargo};
+use crate::port::works::is_works_escrow;
 use crate::port_feed_wire::{Reader, Share, capped, gate_json, marked, merged};
 use crate::port_tick::Reads;
 use crate::store::TacsimStore;
@@ -73,8 +75,16 @@ struct Lost<'a> {
     into: Result<Vec<&'a Vault>, String>,
 }
 
+/// Whether `vault` is one that a player could bring cargo into: no order's escrow, no scrap, and not
+/// aboard a lost ship.
+fn takes_cargo(w: &World, vault: &Vault) -> bool {
+    !(is_works_escrow(w, vault.id)
+        || is_scrap_vault(w, vault.id)
+        || lost_ship_of(w, vault).is_some())
+}
+
 /// Where what lies at `from` can be brought: those of `vaults` that the command takes. The reason when
-/// it takes none, which is what it says of the first of them that is the reader's to use.
+/// it takes none, which is what it says of the first of them that cargo can ever come into.
 fn recover_into<'a>(
     w: &World,
     reader: Reader,
@@ -91,11 +101,15 @@ fn recover_into<'a>(
             EndpointRef(vault.id),
         ) {
             Ok(()) => into.push(*vault),
-            Err(line) if line != NO_SUCH_WRECK => why = why.or(Some(line)),
+            Err(line) if line != NO_SUCH_WRECK && takes_cargo(w, vault) => {
+                why = why.or(Some(line));
+            }
             Err(_) => {}
         }
     }
     if into.is_empty() {
+        let charter = || check_charter_cargo(w, from).err();
+        let why = why.or_else(charter);
         return Err(why.unwrap_or_else(|| RECOVER_NO_VAULT.to_owned()));
     }
     Ok(into)
@@ -184,7 +198,7 @@ pub(super) fn build_lots_json(
         let recover = lost.map(|lost| {
             let site = (lost.ship, EndpointRef(vault.id));
             let held = hold.clone().map(|hold| hold.is_some());
-            check_stranded_lot(lost.sites, site, Some(lot), held)?;
+            check_stranded_lot(w, reader.actor, lost.sites, site, Some(lot), held)?;
             lost.into.as_ref().map_err(Clone::clone)
         });
         let into = recover.as_ref().map(|answer| {

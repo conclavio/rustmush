@@ -398,7 +398,7 @@ fn salvage_recover(
     });
     let record = ctx.action_state(&families.lots, &lot).ok().flatten();
     let held = is_held(ctx, families, lot);
-    crate::salvage::check_stranded_lot(&sites, (root, from), record, held)
+    crate::salvage::check_stranded_lot(ctx.w, ctx.actor, &sites, (root, from), record, held)
         .and_then(|()| crate::salvage::check_recovery(ctx.w, ctx.actor, policy, from, to))
         .map_err(CmdError::msg)?;
     let Some(action) = crate::salvage::action_ref(ctx.reg) else {
