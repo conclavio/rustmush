@@ -211,12 +211,12 @@ client reads its text any more.
 | 44 | Public depth | — | — | — | `port.finance` `order_depth` | fields | CL.31, built |
 | 45 | Debts and fines | — | — | — | `port.finance` `obligations` | fields | CL.31, built |
 | 46 | Credit line | — | — | — | `port.finance` `credit` | ready | CL.31, built |
-| 47 | Lots of a vault | `E:3749` | `U:2285` | — | `port.finance` `lots` | section | CL.39 |
-| 48 | Co-op statement, buyout and release | `E:2981` | `U:1859` | raw | `port.finance` `coop` | fields | CL.39 |
-| 49 | Enrolling in the Co-op | none: the web's card is fixed text | — | raw | `port.finance` `coop_offer` | section | CL.39 |
-| 50 | Prospecting license | `E:5551`, `:22262` | `U:4123`, `:19225` | — | `port.operations` `license` | fields | CL.39 |
-| 51 | Treasury: accounts, approvals, holds | `E:7735-7739` | `U:6495-6503` | — | `port.finance` `accounts`, `approvals`, `holds` | section | CL.39 |
-| 52 | Treasury: obligations and contracts | `E:7741-7743` | `U:6507-6511` | — | `port.finance` `obligations`, `contracts` | fields | CL.39. The fines of the World window, from the same `obligations`: CL.40a, built |
+| 47 | Lots of a vault | — | — | — | `port.finance` `lots` | section | CL.39, built |
+| 48 | Co-op statement, buyout and release | — | — | — | `port.finance` `coop` | fields | CL.39, built |
+| 49 | Enrolling in the Co-op | — | — | — | `port.finance` `coop_offer` | section | CL.39, built |
+| 50 | Prospecting license | — | — | — | `port.operations` `license` | fields | CL.39, built |
+| 51 | Treasury: accounts, approvals, holds | — | — | — | `port.finance` `accounts`, `approvals`, `holds` | section | CL.39, built |
+| 52 | Treasury: obligations and contracts | — | — | — | `port.finance` `obligations`, `contracts` | fields | CL.39, built. The fines of the World window, from the same `obligations`: CL.40a, built |
 | | **The World and Squad windows** | | | | | | |
 | 54 | Factions, the dossier of one, and standing with its receipts | — | — | — | `port.network` `factions`, `my_memberships`, `stances`, `regions` | ready | CL.40a, built |
 | 55 | Territory, with each region's place on the map | — | — | — | `port.network` `regions` | ready | CL.40a, built |
@@ -1671,7 +1671,7 @@ name first:
 | `ParseSailingPlanLines` | `TacSimHudController.cs:8322` | CL.33 |
 | `parseMiningClaimsLines` | `QuarryScreen.svelte` | CL.38b |
 | `parseAccountStandingLines` and its twin | for the license: `ChartScreen.svelte:108`, `TacsimSceneDeck.svelte:2094`, `TacSimMissionOverlays.cs:2865`, `TacSimSolarSystemMap.cs:1221`. For the credit line and the license: `TacSimCharacterSheet.cs:1265` | CL.31 the credit, CL.39 the rest |
-| `ParseCoopStatementLines` | `TacSimCharacterSheet.cs` | CL.39 |
+| `ParseCoopStatementLines` | `TacSimCharacterSheet.cs` | CL.39, gone |
 
 **The list that keeps it so.** CL.20 adds `crates/mush-contract-tests/client-text-readers.toml`: one row for each
 parser, listener and hidden command, with its client, its file and the unit that deletes it. A test in
@@ -1896,6 +1896,41 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Lists | families `coopStatement`, `accountStanding`, `treasuryDesk`, `inventoryLots`; 11 hidden commands |
 | Tests | `TacSimWaveOETreasuryAndGovernanceTests`, half of `TacSimWavePFTreasuryLiquidityAndWreckLogisticsTests`, `TacSimWaveOSRoundTripAndBuyoutForecastTests`; the treasury and Co-op cases of `economy.test.ts` |
 | Done when | an approver sees the amount and the payee, escrow has no Release button, and the first condition can be attested |
+
+**Built, with these differences.** The words are the same on all three clients, and each has the same tests against
+`port_finance.json` and `port_operations.json`. They stand in `treasury.ts`, `TacSimTreasury.cs` and
+`treasury_desk.rs`.
+- **Every act that spends or ends something takes a second press,** and the first names its figures from the frame. When a
+  figure is not there the button is off (Q-53-7). When it changes, the press asks anew. The act goes out once, and waits
+  until its section was read again. Signing on with the Co-op, a buyout, a hand-back and a term of the license count here
+  too. To deny a request without its amount is allowed.
+- **Splitting and merging lots take one press on the web and in Unity,** because each undoes the other. In the terminal a
+  merge takes two, as every act of a desk does there, and how many to split off is typed in the input box.
+- **A merge takes all the lots that are alike,** 16 at most, and names how many. The boxes to choose some of them are gone.
+  `@inv/merge` still takes any.
+- **A hold for the player is taken whole,** into an account of the one whom it is for, with a button for each. A part of it
+  is for the typed command. An escrow has no button at all, and says which contract moves it.
+- **An act on a contract that belongs to another state has no button,** unless the server allows it: a contract in force
+  has no Accept. The three acts on a debt are not offered to the one who owes.
+- **Paying and setting money aside have a form on the web and in Unity.** The terminal puts the beginning of `@econ/pay`
+  into the input box, and has no form for a hold.
+- **The license stands in the desk of the Co-op (in Unity on the character sheet), and also beside the belts of the sky
+  chart and at the mining collar.** The web has it with the prospector and in the bay too. All show the same section, with the same button. While it is in force the chart and the collar
+  have no button. Nobody presses to check it any more. In the terminal the first press also sends `+license/buy` without
+  its `go`, as every such act of a desk does there, and that buys nothing.
+- **Signing on is in the drawer in the terminal,** where the ship gets her name. The rest is a desk of its own, Treasury,
+  over the drawer. Its key on the Co-op tab is `s`.
+- **In Unity** the charter is on the character sheet, the offer in the window of the Co-op's desk, and the treasury and
+  the lots on the History tab. A press in the box of the name is a press of the button.
+- **No hint tells that a time has passed.** The clients ask once, one minute after a request lapses, a hold is given back,
+  a contract closes, a payment is due, or a term or the grace of the license ends.
+- **The planners of the trade window** read the charter and the license from the feeds. The buyout is called ready by its
+  gate and not by the player's cash. The advisor of the treasury offers the act of the desk itself. In the net worth
+  an account of the player's own counts once: it was in the cash and in the treasury.
+- `@econ/history`, `@inv/lot` and `+coop` are only read, on a press, and their answer shows in the log. `+license` and
+  the ten commands of the treasury and the statement are hidden no more.
+- **Left:** the tick box "approval rule" of an account is gone, because `accounts` does not say it. `approvals` says how
+  many signatures each account needs. Recovering a lot from a lost ship is of CL.54a.
 
 ### 5.13 CL.40 — the World and Squad windows, beside the trade desks
 
