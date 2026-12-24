@@ -980,6 +980,7 @@ describe("QuarryScreen's side pane", () => {
             soundDone: Boolean(opts.mineDone),
             mineDone: Boolean(opts.mineDone),
             recoverRig: Boolean(opts.mineDone),
+            recoverCommand: "+tv/1 recover go",
           },
           activeDestinationPort: opts.mineDone
             ? { questTitle: "Surface Prospecting", portId: "ceres", portLabel: "Ceres Freeport" }

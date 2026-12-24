@@ -522,7 +522,7 @@
           <span class="next-text">
             <strong>Next:</strong> {tracked.nextStep}
             {#if needsRigRecovery}
-              {" "}— recover rig in Vehicle Bay (+tv/1 recover go)
+              {" "}— recover rig in Vehicle Bay ({app.quests.recoverRigCommand})
             {:else if tracked.readyToFinish}
               {" "}— speak with {tracked.turnInName}
             {/if}

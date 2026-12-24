@@ -607,7 +607,7 @@ namespace TacSim.UI
             if (_needsRigRecovery)
             {
                 SetOpen(false);
-                OnCommandRequested?.Invoke("+tv/1 recover go");
+                OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
                 return true;
             }
             if (!TryResolveQuestDestinationHint(out var hint))
@@ -1388,7 +1388,7 @@ namespace TacSim.UI
             string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
             if (_needsRigRecovery && !string.IsNullOrEmpty(QuestDestinationPortLabel))
             {
-                questHeader = $"<color=#FF7766><b>[RECOVER RIG FIRST] Stow mined ore (+tv/1 recover go) before returning to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color>\n";
+                questHeader = $"<color=#FF7766><b>[RECOVER RIG FIRST] Stow mined ore ({TacSimRecoverRig.Command}) before returning to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color>\n";
             }
             else if (IsArrivedAtQuestDestination && !string.IsNullOrEmpty(QuestDestinationPortLabel))
             {
@@ -1427,7 +1427,7 @@ namespace TacSim.UI
                             TacSimQuestJournal.IsSurfaceLandingPadPort(_boundTradeState?.ActiveVenue);
                         if (missingMinedOre && !hasRestock)
                         {
-                            questHeader += $"<color=#FFD166>Stow or mine <b>{MushProtocol.EscapeUnityRichText(mapPf.CargoLabel)}</b> (<b>+tv/1 recover go</b> or <b>+chart/ground</b>) before undocking.</color>\n";
+                            questHeader += $"<color=#FFD166>Stow or mine <b>{MushProtocol.EscapeUnityRichText(mapPf.CargoLabel)}</b> (<b>{TacSimRecoverRig.Command}</b> or <b>+chart/ground</b>) before undocking.</color>\n";
                         }
                         else if (isSurfacePad)
                         {

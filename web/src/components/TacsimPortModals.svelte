@@ -1759,7 +1759,7 @@
     if (!questMining.soundDone) return { label: "Sound Pocket (+tv/1 sound go)", command: "+tv/1 sound go" };
     if (!questMining.mineDone) return { label: "Mine Ore (+tv/1 mine go)", command: "+tv/1 mine go" };
     if (!questMining.recoverRig) return null;
-    return { label: "Recover Rig (+tv/1 recover go)", command: "+tv/1 recover go" };
+    return { label: `Recover Rig (${app.quests.recoverRigCommand})`, command: app.quests.recoverRigCommand };
   });
   const trackedQuestStep = $derived.by((): number | null => {
     const key = app.quests?.trackedQuest?.key;
@@ -3326,17 +3326,17 @@
               <div class="qb-text">
                 <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
                 <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
-                <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+                <span class="muted">— Recover surface rig ({app.quests.recoverRigCommand}) before returning to turn in</span>
               </div>
               <button
                 type="button"
                 class="qbtn-gold recover"
                 onclick={() => {
-                  onCmd("+tv/1 recover go");
+                  onCmd(app.quests.recoverRigCommand);
                   app.tacsim.closeModal();
                 }}
               >
-                Recover Rig (+tv/1 recover go)
+                Recover Rig ({app.quests.recoverRigCommand})
               </button>
             </div>
           {:else if questReadyTurnIn}
@@ -5501,17 +5501,17 @@
                 <div class="qb-text">
                   <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
                   <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
-                  <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+                  <span class="muted">— Recover surface rig ({app.quests.recoverRigCommand}) before returning to turn in</span>
                 </div>
                 <button
                   type="button"
                   class="qbtn-gold recover"
                   onclick={() => {
-                    onCmd("+tv/1 recover go");
+                    onCmd(app.quests.recoverRigCommand);
                     app.tacsim.closeModal();
                   }}
                 >
-                  Recover Rig (+tv/1 recover go)
+                  Recover Rig ({app.quests.recoverRigCommand})
                 </button>
               </div>
             {:else if questReadyTurnIn && questReadyTurnIn.canFinishNow}
@@ -6072,17 +6072,17 @@
                 <div class="qb-text">
                   <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
                   <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
-                  <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+                  <span class="muted">— Recover surface rig ({app.quests.recoverRigCommand}) before returning to turn in</span>
                 </div>
                 <button
                   type="button"
                   class="qbtn-gold recover"
                   onclick={() => {
-                    onCmd("+tv/1 recover go");
+                    onCmd(app.quests.recoverRigCommand);
                     app.tacsim.closeModal();
                   }}
                 >
-                  Recover Rig (+tv/1 recover go)
+                  Recover Rig ({app.quests.recoverRigCommand})
                 </button>
               </div>
             {:else if questReadyTurnIn}
@@ -10672,9 +10672,9 @@
                   <button
                     type="button"
                     class="qbtn-gold recover"
-                    onclick={() => onCmd("+tv/1 recover go")}
+                    onclick={() => onCmd(app.quests.recoverRigCommand)}
                   >
-                    Recover Rig (+tv/1 recover go)
+                    Recover Rig ({app.quests.recoverRigCommand})
                   </button>
                   <button
                     type="button"
@@ -10733,14 +10733,14 @@
                   {#if !sailingPreflight.stocked}
                     {#if !sailingPreflight.cargoOk && !sailingPreflight.cargoNeedsBuy}
                       <span class="muted">
-                        · Stow/mine {sailingPreflight.cargoLabel} (+tv/1 recover go or +chart/ground) before undocking
+                        · Stow/mine {sailingPreflight.cargoLabel} ({app.quests.recoverRigCommand} or +chart/ground) before undocking
                       </span>
                       <button
                         type="button"
                         class="qbtn-gold"
-                        onclick={() => onCmd("+tv/1 recover go")}
+                        onclick={() => onCmd(app.quests.recoverRigCommand)}
                       >
-                        Recover Rig (+tv/1 recover go)
+                        Recover Rig ({app.quests.recoverRigCommand})
                       </button>
                       <button
                         type="button"
@@ -10865,9 +10865,9 @@
                     <button
                       type="button"
                       class="qbtn-gold recover"
-                      onclick={() => onCmd("+tv/1 recover go")}
+                      onclick={() => onCmd(app.quests.recoverRigCommand)}
                     >
-                      Recover Rig (+tv/1 recover go)
+                      Recover Rig ({app.quests.recoverRigCommand})
                     </button>
                     <button
                       type="button"
@@ -11683,17 +11683,17 @@
             <div class="qb-text">
               <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
               <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
-              <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+              <span class="muted">— Recover surface rig ({app.quests.recoverRigCommand}) before returning to turn in</span>
             </div>
             <button
               type="button"
               class="qbtn-gold recover"
               onclick={() => {
-                onCmd("+tv/1 recover go");
+                onCmd(app.quests.recoverRigCommand);
                 app.tacsim.closeModal();
               }}
             >
-              Recover Rig (+tv/1 recover go)
+              Recover Rig ({app.quests.recoverRigCommand})
             </button>
           </div>
         {:else if questReadyTurnIn}
@@ -12835,11 +12835,11 @@
                 type="button"
                 class="qbtn-gold recover"
                 onclick={() => {
-                  onCmd("+tv/1 recover go");
+                  onCmd(app.quests.recoverRigCommand);
                   app.tacsim.closeModal();
                 }}
               >
-                Recover Rig (+tv/1 recover go)
+                Recover Rig ({app.quests.recoverRigCommand})
               </button>
             {:else if npcActive?.canFinishNow && npcActive.finishCmd}
               <button
@@ -13722,9 +13722,9 @@
                 <button
                   type="button"
                   class="qbtn-gold recover"
-                  onclick={() => onCmd("+tv/1 recover go")}
+                  onclick={() => onCmd(app.quests.recoverRigCommand)}
                 >
-                  Recover Rig First (+tv/1 recover go)
+                  Recover Rig First ({app.quests.recoverRigCommand})
                 </button>
               {:else if rigDockedPreflight && !rigDockedPreflight.stocked}
                 {#if app.tacsim.isAboardShip && !portAshoreBlocked}
@@ -13848,8 +13848,8 @@
             {/if}
             <div class="cc-btns">
               {#if rigVitals.settledPad}
-                <button type="button" class="ghost sm" onclick={() => onCmd("+tv/1 recover go")}>
-                  Recover Rig 1 (+tv/1 recover go)
+                <button type="button" class="ghost sm" onclick={() => onCmd(app.quests.recoverRigCommand)}>
+                  Recover Rig ({app.quests.recoverRigCommand})
                 </button>
                 {#if !portSailBlocked}
                   {#if rigVitals.bestPayout}

@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import { isTextField } from "../keys";
-import { GUIDED_TOUR_KEYS, guidedStepNumber } from "../stores/quests.svelte";
+import { GUIDED_TOUR_KEYS, guidedStepNumber, recoverRigCommand } from "../stores/quests.svelte";
 import { tacsimAudio } from "./audio";
 import {
   AVATAR_GEAR,
@@ -84,6 +84,8 @@ export interface StageQuestMarker {
   symbol: "!" | "?" | "$" | "#";
   questKey?: string;
   questTitle?: string;
+  /** Brings home the rig that a `recover` marker waits for. */
+  recoverCommand?: string;
 }
 
 export function questMarkerPriority(marker: StageQuestMarker["marker"]): number {
@@ -106,12 +108,13 @@ export function formatActorInteractPrompt(
     const stepNo = questMarker.questKey ? guidedStepNumber(questMarker.questKey) : null;
     const stepSuffix = stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : "";
     if (questMarker.marker === "recover") {
+      const recover = questMarker.recoverCommand ?? recoverRigCommand(null);
       return {
         title: `[!] ${name} — Recover Rig First${stepSuffix}`,
         subtitle:
           (questMarker.questTitle
-            ? `Recover rig (+tv/1 recover go) before turning in: ${questMarker.questTitle}`
-            : "Recover rig (+tv/1 recover go) before turn-in") + moreSuffix,
+            ? `Recover rig (${recover}) before turning in: ${questMarker.questTitle}`
+            : `Recover rig (${recover}) before turn-in`) + moreSuffix,
       };
     }
     if (questMarker.marker === "turn_in") {

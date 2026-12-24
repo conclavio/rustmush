@@ -4162,7 +4162,7 @@ namespace TacSim.UI
 
             if (recoverRigFirst)
             {
-                _orbitalQuestCommand = "+tv/1 recover go";
+                _orbitalQuestCommand = TacSimRecoverRig.Command;
                 _orbitalQuestOpenGround = false;
                 string oreName = string.IsNullOrEmpty(activeQm.TargetOreSlug)
                     ? "ore"
@@ -4247,14 +4247,14 @@ namespace TacSim.UI
                         : (originBuyCargo
                             ? $" — Buy {pf.CargoLabel} at Exchange (+ship/leave)"
                             : (missingMinedOreOnly
-                                ? $" — Stow/mine {pf.CargoLabel} (+tv/1 recover go | +chart/ground)"
+                                ? $" — Stow/mine {pf.CargoLabel} ({TacSimRecoverRig.Command} | +chart/ground)"
                                 : (pfWarn && isSurfacePad
                                     ? $" — Surface pad (no market); return to {hint.PortLabel} to restock"
                                     : string.Empty)));
                     if (hasOriginRestock || originBuyCargo)
                         _orbitalQuestCommand = "+ship/leave";
                     else if (missingMinedOreOnly)
-                        _orbitalQuestCommand = "+tv/1 recover go";
+                        _orbitalQuestCommand = TacSimRecoverRig.Command;
                     if (_orbitalQuestText != null)
                         _orbitalQuestText.text = $"[QUEST] Dest: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{pfTag}{restockSuffix}";
                     if (_orbitalQuestBtnLbl != null)

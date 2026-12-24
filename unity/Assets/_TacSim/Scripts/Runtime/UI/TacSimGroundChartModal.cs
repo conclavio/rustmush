@@ -888,7 +888,7 @@ namespace TacSim.UI
             if (_questNeedsRigRecovery)
             {
                 SetOpen(false);
-                OnCommandRequested?.Invoke("+tv/1 recover go");
+                OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
                 return true;
             }
             if (!string.IsNullOrEmpty(_questRestockCmd))
@@ -1007,7 +1007,7 @@ namespace TacSim.UI
                     {
                         _questNeedsRigRecovery = true;
                         leadTag = "<color=#FF7766><b>[RECOVER RIG FIRST]</b></color>";
-                        extra = "  ·  <color=#FF7766>Recover rig (+tv/1 recover go) before returning to port</color>";
+                        extra = $"  ·  <color=#FF7766>Recover rig ({TacSimRecoverRig.Command}) before returning to port</color>";
                     }
                     else
                     {

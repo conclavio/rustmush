@@ -5,6 +5,7 @@
 import { exitCommand } from "../keys";
 import type { RoomView } from "../proto";
 import { plainText } from "../render";
+import { recoverRigCommand } from "../stores/quests.svelte";
 
 export interface Vec2 {
   x: number;
@@ -2698,6 +2699,8 @@ export interface QuickActionQuestContext {
   refitHoldBlocked?: boolean;
   wantsMiningLaunch?: boolean;
   needsRigRecovery?: boolean;
+  /** Brings that rig home. */
+  recoverCommand?: string;
   oreHoldReady?: boolean;
   needsOriginRestock?: boolean;
   dockedAtStationPort?: boolean;
@@ -2709,6 +2712,11 @@ export interface QuickActionQuestContext {
   dockedLocalCargoSellCr?: number;
   /** Live `sky.chart` supply deficit when aboard & docked at a station port without a quest override. */
   dockedRouteSupplyDeficit?: { kind: "fuel" | "stores"; addAmount: number } | null;
+}
+
+function recoverRigItem(questCtx: QuickActionQuestContext): QuickActionItem {
+  const action = questCtx.recoverCommand ?? recoverRigCommand(null);
+  return { label: `[!] Recover Rig ${/\d+/.exec(action)?.[0] ?? ""}`, action, accent: true, tone: "recover" };
 }
 
 function dockedCommercialStepAshoreAction(questCtx?: QuickActionQuestContext): QuickActionItem | null {
@@ -2837,12 +2845,7 @@ export function contextualQuickActions(
       { label: "Stand From Helm", action: "ui:stand_helm", accent: true },
     ];
     if (questCtx?.needsRigRecovery) {
-      actions.push({
-        label: "[!] Recover Rig 1",
-        action: "+tv/1 recover go",
-        accent: true,
-        tone: "recover",
-      });
+      actions.push(recoverRigItem(questCtx));
     } else if (questCtx?.needsOriginRestock) {
       actions.push({
         label: "[!] Step Ashore (Restock)",
@@ -2875,7 +2878,7 @@ export function contextualQuickActions(
     if (comp.includes("bridge")) {
       if (questCtx?.needsRigRecovery) {
         return [
-          { label: "[!] Recover Rig 1", action: "+tv/1 recover go", accent: true, tone: "recover" },
+          recoverRigItem(questCtx),
           { label: "Take Bridge Helm", action: "ui:sit_helm" },
           { label: "Sailing Plan", action: "ui:open_sailing" },
           { label: "Hold Manifest", action: "+ship/hold" },
@@ -2967,7 +2970,7 @@ export function contextualQuickActions(
     if (comp.includes("bay")) {
       if (questCtx?.needsRigRecovery) {
         return [
-          { label: "[!] Recover Rig 1", action: "+tv/1 recover go", accent: true, tone: "recover" },
+          recoverRigItem(questCtx),
           { label: "Rig Status", action: "+tv" },
           { label: "Back to Hold", action: "+tv/bay out" },
         ];
@@ -3129,7 +3132,7 @@ export function contextualQuickActions(
   ) {
     if (questCtx?.needsRigRecovery) {
       return [
-        { label: "[!] Recover Rig 1", action: "+tv/1 recover go", accent: true, tone: "recover" },
+        recoverRigItem(questCtx),
         { label: "Port Exchange", action: "ui:open_trade" },
         { label: "Sailing Plan", action: "ui:open_sailing" },
         { label: "Credits", action: "+credit" },

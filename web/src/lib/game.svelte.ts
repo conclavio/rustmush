@@ -1093,7 +1093,7 @@ export class GameApp {
           ts,
           undefined,
           isBoarding,
-          { step: trackedStep, recoverRig: needsRigRecovery && !isBoarding },
+          { step: trackedStep, recoverRig: needsRigRecovery && !isBoarding ? this.quests.recoverRigCommand : null },
         );
         tacsimAudio.play("ui_chime");
       } else if (
@@ -1105,7 +1105,7 @@ export class GameApp {
       ) {
         this.notifications.fromQuestArrival(view.name, false, ts, undefined, false, {
           step: trackedStep,
-          recoverRig: true,
+          recoverRig: this.quests.recoverRigCommand,
         });
         tacsimAudio.play("ui_chime");
       } else if (atlasEntry && !tracked) {
@@ -2409,7 +2409,7 @@ export class GameApp {
 
     // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first),
     // so ready-to-finish secondary quests are never hidden behind whichever quest is currently tracked.
-    // Guard Step 6 when mined ore is still unrecovered (0t stowed) -> surface +tv/1 recover go instead.
+    // Guard Step 6 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
     const orderedActives = [...this.quests.active].sort((a, b) => {
       const aRec = questNeedsRigRecovery(a);
       const bRec = questNeedsRigRecovery(b);
@@ -2431,9 +2431,9 @@ export class GameApp {
           questItems.push({
             kind: "step",
             key: aq.key,
-            command: "+tv/1 recover go",
+            command: this.quests.recoverRigCommand,
             title: `Recover Rig First [RECOVER RIG FIRST]${sfx}`,
-            detail: `+tv/1 recover go — Stow mined ${oreLabel} in ship hold before turning in`,
+            detail: `${this.quests.recoverRigCommand} — Stow mined ${oreLabel} in ship hold before turning in`,
             tone: "recover",
           });
         }
@@ -2588,7 +2588,7 @@ export class GameApp {
           !questNeedsRigRecovery(tracked) &&
           tracked.finishCmd.trim().toLowerCase() === sugLower;
         const dupCheck = tracked.canCheckNow && tracked.checkCmd.trim().toLowerCase() === sugLower;
-        const dupRecover = pushedRecoverRigCmd && sugLower === "+tv/1 recover go";
+        const dupRecover = pushedRecoverRigCmd && sugLower === this.quests.recoverRigCommand;
         if (sugLower !== routeCmdLower && !dupFinish && !dupCheck && !dupRecover) {
           pushedSuggestedCmd = sugLower;
           questItems.push({
@@ -2620,15 +2620,15 @@ export class GameApp {
         } else {
           const miningHold = formatQuestHoldReadinessSummary(tracked, liveStowage);
           if (miningHold?.tag === "[RECOVER RIG FIRST]") {
-            if (!pushedRecoverRigCmd && pushedSuggestedCmd !== "+tv/1 recover go") {
+            if (!pushedRecoverRigCmd && pushedSuggestedCmd !== this.quests.recoverRigCommand) {
               pushedRecoverRigCmd = true;
               const oreLabel = mining.targetOreSlug.replaceAll("_", " ");
               questItems.push({
                 kind: "step",
                 key: tracked.key,
-                command: "+tv/1 recover go",
+                command: this.quests.recoverRigCommand,
                 title: `Recover Rig First [RECOVER RIG FIRST]${trackedStepSfx}`,
-                detail: `+tv/1 recover go — Stow mined ${oreLabel} in ship hold before returning to port`,
+                detail: `${this.quests.recoverRigCommand} — Stow mined ${oreLabel} in ship hold before returning to port`,
                 tone: "recover",
               });
             }

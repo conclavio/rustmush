@@ -263,7 +263,7 @@
       return { label: "Under Way", reason: "Ship is already under way" };
     }
     if (questMiningHoldState === "recover") {
-      return { label: "Recover Rig First", reason: "Recover surface rig (+tv/1 recover go) before undocking" };
+      return { label: "Recover Rig First", reason: `Recover surface rig (${app.quests.recoverRigCommand}) before undocking` };
     }
     return null;
   });
@@ -659,7 +659,7 @@
 
   const quarryActionBarFocus = $derived.by((): { text: string; tone: "default" | "ready" | "warn" | "quest" | "recover" } => {
     if (questMiningHoldState === "recover") {
-      return { text: "Hopper Loaded · Recover Rig (+tv/1 recover go)", tone: "recover" };
+      return { text: `Hopper Loaded · Recover Rig (${app.quests.recoverRigCommand})`, tone: "recover" };
     }
     if (questMiningHoldState === "stowed" && questReturnDest) {
       if (quarryPlanBlock) {

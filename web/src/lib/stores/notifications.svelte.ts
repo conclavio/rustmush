@@ -132,7 +132,7 @@ export class NotificationStore {
             ? `Quest Completed${stepTag}: ${label} · ${nextStepHint}`
             : `Quest Completed${stepTag}: ${label}`
         : kind === "recover_rig"
-          ? `Recover Rig First [!]${stepTag}: ${label} (${detail || "+tv/1 recover go"})`
+          ? `Recover Rig First [!]${stepTag}: ${label} (${detail})`
           : kind === "ready"
             ? turnInHint
               ? `Ready to Turn In [?]${stepTag}: ${label} → ${turnInHint}`
@@ -152,7 +152,7 @@ export class NotificationStore {
       kind === "completed" && opts?.tourAllDone
         ? { label: "Jobs Board", prefill: "+market/jobs" }
         : kind === "recover_rig"
-          ? { label: "Recover Rig", prefill: "+tv/1 recover go" }
+          ? { label: "Recover Rig", prefill: detail }
           : { label: "Quests", prefill: "/quests" };
     return this.add({
       serverId: this.#nextQuestNoticeId--,
@@ -171,14 +171,15 @@ export class NotificationStore {
     ts: number,
     nextGuided?: { step: number; giverLabel: string },
     isBoarding = false,
-    opts?: { step?: number; recoverRig?: boolean },
+    /** `recoverRig` is the command that brings the rig home, when that comes first. */
+    opts?: { step?: number; recoverRig?: string | null },
   ): Notification | null {
     const label = roomName.trim() || "Objective Room";
     const stepTag = opts?.step && opts.step > 0 ? ` [Step ${opts.step}/7]` : "";
     const text = nextGuided
       ? `Next Guided Step (${nextGuided.step}/7) [!]: Speak with ${nextGuided.giverLabel} in ${label}`
       : opts?.recoverRig
-        ? `Recover Rig Here${stepTag}: ${label} (+tv/1 recover go)`
+        ? `Recover Rig Here${stepTag}: ${label} (${opts.recoverRig})`
         : isBoarding
           ? `Board Ship Here${stepTag}: ${label} (+ship/board)`
           : isTurnIn
@@ -190,7 +191,7 @@ export class NotificationStore {
       category: "quest",
       text: [{ text, tag: null }],
       action: opts?.recoverRig
-        ? { label: "Recover Rig", prefill: "+tv/1 recover go" }
+        ? { label: "Recover Rig", prefill: opts.recoverRig }
         : isBoarding
           ? { label: "Board Ship", prefill: "+ship/board" }
           : { label: "Quests", prefill: "/quests" },

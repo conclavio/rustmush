@@ -2462,7 +2462,7 @@ namespace TacSim.UI
                 }
                 else if (showRecoverRig)
                 {
-                    _industryQuestCommand = "+tv/1 recover go";
+                    _industryQuestCommand = TacSimRecoverRig.Command;
                     _industryQuestClosesTradeModal = true;
                     if (_industryQuestLabel != null)
                         _industryQuestLabel.text = $"{recoverRigSummary.Trim()}{stepSuffix}";
@@ -2507,7 +2507,7 @@ namespace TacSim.UI
                 _jobsQuestBanner.SetActive(showJobs);
                 if (jobsRecoverRig)
                 {
-                    _jobsQuestReadyCommand = "+tv/1 recover go";
+                    _jobsQuestReadyCommand = TacSimRecoverRig.Command;
                     _jobsQuestClosesTradeModal = true;
                     if (_jobsQuestLabel != null)
                         _jobsQuestLabel.text = $"{recoverRigSummary.Trim()}{stepSuffix}";

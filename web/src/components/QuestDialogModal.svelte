@@ -482,7 +482,7 @@
                 {activeHoldSummary.primary.ready ? "✓" : "○"} {activeHoldSummary.primary.label}: {activeHoldSummary.primary.currentQty}/{activeHoldSummary.primary.targetQty} {activeHoldSummary.primary.unit}
               </span>
               {#if activeHoldSummary.tag === "[RECOVER RIG FIRST]"}
-                <span class="muted">· recover rig (+tv/1 recover go)</span>
+                <span class="muted">· recover rig ({app.quests.recoverRigCommand})</span>
               {/if}
               {#each activeHoldSummary.secondary ?? [] as extra (extra.commoditySlug)}
                 <span class="muted" class:ok={extra.ready}>
@@ -952,7 +952,7 @@
                       {itemHoldSummary.primary.ready ? "✓" : "○"} {itemHoldSummary.primary.label}: {itemHoldSummary.primary.currentQty}/{itemHoldSummary.primary.targetQty} {itemHoldSummary.primary.unit}
                     </span>
                     {#if itemHoldSummary.tag === "[RECOVER RIG FIRST]"}
-                      <span class="muted">· recover rig (+tv/1 recover go)</span>
+                      <span class="muted">· recover rig ({app.quests.recoverRigCommand})</span>
                     {/if}
                     {#each itemHoldSummary.secondary ?? [] as extra (extra.commoditySlug)}
                       <span class="muted" class:ok={extra.ready}>

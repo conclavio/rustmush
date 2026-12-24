@@ -918,7 +918,7 @@ namespace TacSim.UI
                 });
 
                 // 1. Surface immediate 1-click Finish / Verify actions across ALL active quests
-                //    (guarding Step 6 when 0t mined ore is stowed -> surface +tv/1 recover go instead)
+                //    (guarding Step 6 when 0t mined ore is stowed -> surface the recover command instead)
                 bool pushedRecoverRigCmd = false;
                 for (int i = 0; i < orderedActive.Count; i++)
                 {
@@ -935,9 +935,9 @@ namespace TacSim.UI
                             _allEntries.Add(new PaletteEntry(
                                 "QUEST STEP",
                                 $"Recover Rig First [RECOVER RIG FIRST]{stepSfx}",
-                                $"+tv/1 recover go — Stow mined {oreLabel} in ship hold before turning in",
-                                () => OnPrefillCommandRequested?.Invoke("+tv/1 recover go"),
-                                $"quest recover rig first {oreLabel} +tv/1 recover go mined ore {q.Title}"));
+                                $"{TacSimRecoverRig.Command} — Stow mined {oreLabel} in ship hold before turning in",
+                                () => OnPrefillCommandRequested?.Invoke(TacSimRecoverRig.Command),
+                                $"quest recover rig first {oreLabel} {TacSimRecoverRig.Command} mined ore {q.Title}"));
                         }
                     }
                     else if (q.CanFinishNow && !string.IsNullOrEmpty(q.FinishCmd))
@@ -1093,7 +1093,7 @@ namespace TacSim.UI
                         bool dupCheck = tracked.CanCheckNow &&
                                         string.Equals(sugTrimmed, (tracked.CheckCmd ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
                         bool dupRecover = pushedRecoverRigCmd &&
-                                          string.Equals(sugTrimmed, "+tv/1 recover go", StringComparison.OrdinalIgnoreCase);
+                                          string.Equals(sugTrimmed, TacSimRecoverRig.Command, StringComparison.OrdinalIgnoreCase);
                         if (!dupRoute && !dupFinish && !dupCheck && !dupRecover && !IsBlockedShipCommand(sugTrimmed))
                         {
                             pushedSuggestedCmd = sugTrimmed;
@@ -1130,15 +1130,15 @@ namespace TacSim.UI
                             bool hasMiningHold = _quests.TryGetQuestHoldReadinessSummary(tracked, out miningHold, out _);
                             if (hasMiningHold && miningHold.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal))
                             {
-                                if (!pushedRecoverRigCmd && !string.Equals(pushedSuggestedCmd, "+tv/1 recover go", StringComparison.OrdinalIgnoreCase))
+                                if (!pushedRecoverRigCmd && !string.Equals(pushedSuggestedCmd, TacSimRecoverRig.Command, StringComparison.OrdinalIgnoreCase))
                                 {
                                     string oreLabel = (mining.TargetOreSlug ?? "carbon_ore").Replace('_', ' ');
                                     _allEntries.Add(new PaletteEntry(
                                         "QUEST STEP",
                                         $"Recover Rig First [RECOVER RIG FIRST]{trackedStepSfx}",
-                                        $"+tv/1 recover go — Stow mined {oreLabel} in ship hold before returning to port",
-                                        () => OnPrefillCommandRequested?.Invoke("+tv/1 recover go"),
-                                        $"quest recover rig first {oreLabel} +tv/1 recover go mined ore"));
+                                        $"{TacSimRecoverRig.Command} — Stow mined {oreLabel} in ship hold before returning to port",
+                                        () => OnPrefillCommandRequested?.Invoke(TacSimRecoverRig.Command),
+                                        $"quest recover rig first {oreLabel} {TacSimRecoverRig.Command} mined ore"));
                                 }
                             }
                             else if (!tracked.CanFinishNow && !tracked.TurnInHere)

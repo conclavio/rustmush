@@ -1545,10 +1545,10 @@ namespace TacSim.Core
                             rawName,
                             $"Recover Rig First: {qTitle}{stepSuffix}{moreSuffix}",
                             inRange ? 1f : rangeFrac,
-                            "RECOVER RIG (+tv/1 recover go)",
+                            $"RECOVER RIG ({TacSimRecoverRig.Command})",
                             new Color(1.0f, 0.47f, 0.40f, 0.96f),
                             "RECOVER RIG",
-                            () => ExecutePlayerCommand("+tv/1 recover go"),
+                            () => ExecutePlayerCommand(TacSimRecoverRig.Command),
                             "TALK",
                             () => OpenNpcConversationModal(wi),
                             "LOOK",
@@ -3738,11 +3738,11 @@ namespace TacSim.Core
                                         }));
                                     }
                                     if (bayMining.RecoverRig)
-                                        bayActions.Add(("Recover Rig (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
+                                        bayActions.Add(($"Recover Rig ({TacSimRecoverRig.Command})", () => ExecutePlayerCommand(TacSimRecoverRig.Command)));
                                 }
                                 else
                                 {
-                                    bayActions.Add(("Recover Rig First (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
+                                    bayActions.Add(($"Recover Rig First ({TacSimRecoverRig.Command})", () => ExecutePlayerCommand(TacSimRecoverRig.Command)));
                                     bool bayPlanBlocked = SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive);
                                     if (!bayPlanBlocked && !string.IsNullOrEmpty(retPortId))
                                     {
@@ -3827,11 +3827,11 @@ namespace TacSim.Core
                 {
                     if (Hud.QuestJournal.IsQuestRigRecoveryRequired(activeForNpc))
                     {
-                        questStatusNote = "<color=#FF7766><b>[RECOVER RIG FIRST]</b> Stow mined ore (+tv/1 recover go) before turning in.</color>\n";
-                        topics.Add(("[!] Recover Rig (+tv/1 recover go)", () =>
+                        questStatusNote = $"<color=#FF7766><b>[RECOVER RIG FIRST]</b> Stow mined ore ({TacSimRecoverRig.Command}) before turning in.</color>\n";
+                        topics.Add(($"[!] Recover Rig ({TacSimRecoverRig.Command})", () =>
                         {
                             Hud.CloseDetailModal(cancelServerRequest: false);
-                            ExecutePlayerCommand("+tv/1 recover go");
+                            ExecutePlayerCommand(TacSimRecoverRig.Command);
                         }));
                     }
                     else
@@ -4271,8 +4271,8 @@ namespace TacSim.Core
                 command = "+tv/1 mine go";
                 return true;
             }
-            label = "[Q] Recover Rig (+tv/1 recover go)";
-            command = "+tv/1 recover go";
+            label = $"[Q] Recover Rig ({TacSimRecoverRig.Command})";
+            command = TacSimRecoverRig.Command;
             return true;
         }
 
@@ -4330,7 +4330,7 @@ namespace TacSim.Core
             string safeTitle = MushProtocol.EscapeUnityRichText(active.Title);
             if (needsRigRecovery)
             {
-                return $"<color=#FF7766><b>[RECOVER RIG FIRST]{stepTag} {safeTitle}</b></color> — Stow mined ore (+tv/1 recover go) before turning in\n\n";
+                return $"<color=#FF7766><b>[RECOVER RIG FIRST]{stepTag} {safeTitle}</b></color> — Stow mined ore ({TacSimRecoverRig.Command}) before turning in\n\n";
             }
             string safeNpc = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(active.TurnInName) ? "quest contact" : active.TurnInName);
             if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
@@ -4371,7 +4371,7 @@ namespace TacSim.Core
                     questBanner = FormatCoopReadyTurnInBannerMarkup(readyActive, needsRigRecovery);
                     if (needsRigRecovery)
                     {
-                        actions.Add(("Recover Rig (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
+                        actions.Add(($"Recover Rig ({TacSimRecoverRig.Command})", () => ExecutePlayerCommand(TacSimRecoverRig.Command)));
                     }
                     else if (readyActive.CanFinishNow && !string.IsNullOrEmpty(readyActive.FinishCmd))
                     {

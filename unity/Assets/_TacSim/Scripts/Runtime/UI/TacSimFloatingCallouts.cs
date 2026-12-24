@@ -98,7 +98,7 @@ namespace TacSim.UI
             switch (kind)
             {
                 case "recover_rig":
-                    return $"RECOVER RIG FIRST [!]{stepTag}: {label} (+tv/1 recover go)";
+                    return $"RECOVER RIG FIRST [!]{stepTag}: {label} ({TacSimRecoverRig.Command})";
                 case "ready":
                     return $"READY TO TURN IN [?]{stepTag}: {label}";
                 case "checkpoint":
@@ -126,7 +126,7 @@ namespace TacSim.UI
                 return $"NEXT GUIDED ({nextGuidedStep}/7) [!]: {nextGuidedGiver.Trim().ToUpperInvariant()} — {roomUpper}";
             string stepTag = guidedStep > 0 ? $" [STEP {guidedStep}/7]" : string.Empty;
             if (isRecoverRig)
-                return $"RECOVER RIG HERE{stepTag}: {roomUpper} (+tv/1 recover go)";
+                return $"RECOVER RIG HERE{stepTag}: {roomUpper} ({TacSimRecoverRig.Command})";
             if (isBoarding)
                 return $"BOARD SHIP FOR QUEST{stepTag}: {roomUpper} (+ship/board)";
             return isTurnIn ? $"QUEST TURN-IN{stepTag}: {roomUpper}" : $"QUEST OBJECTIVE{stepTag}: {roomUpper}";
