@@ -12,7 +12,7 @@
 //! `Hit.`, `Miss.` and `Target destroyed.` are the shooter's to read whether or not their
 //! sensors hold the target. What they are *not* told is whose side an unidentified target is
 //! on. So a round on one's own side is left out only when the shooter's own platform reads that
-//! contact as friendly ([`Arena::reads_friendly`]). Any other hit or kill is counted, for a
+//! contact as friendly (`Arena::reads_friendly`). Any other hit or kill is counted, for a
 //! count that stood still after `Hit.` would say that the target was a friend.
 //!
 //! **After the match** nothing is hidden: the replay counts off the whole tape and leaves every
