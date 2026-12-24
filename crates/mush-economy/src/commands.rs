@@ -4035,6 +4035,12 @@ fn asset_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         // indices never diverge or disclose a covert theft report.
         let visible_enc = visible_encumbrances(ctx.w, ctx.actor, &a);
         v.push(format!("  encumbrances: {}", visible_enc.len()));
+        // The number is the one that `@asset/release` takes.
+        if may_view_claims(ctx.w, ctx.actor, &a) {
+            for (i, e) in visible_enc.iter().enumerate() {
+                v.push(format!("    {}. {}", i + 1, render_encumbrance(ctx, e)));
+            }
+        }
         // E6b (B2): the theft report renders **behind its own visibility gate**, so
         // a covert claim is invisible to everyone but its reporter and staff — a
         // thief holding the object reads exactly what an unclaimed asset reads.
@@ -4061,9 +4067,6 @@ fn asset_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             }
             if let Some(m) = a.maintenance_account {
                 v.push(format!("  maintenance account #{m}"));
-            }
-            for (i, e) in a.encumbrances.iter().enumerate() {
-                v.push(format!("    {}. {}", i + 1, render_encumbrance(ctx, e)));
             }
             if let Some(acq) = a.acquisition {
                 v.push(format!(
