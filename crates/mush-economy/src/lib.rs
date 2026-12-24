@@ -353,8 +353,8 @@ pub use commands::{
     render_account_entry, render_org_listed, render_principal, resolve_org_visible,
 };
 pub use custody::{
-    ContainerProvider, CustodyError, CustodyProvider, CustodyTable, EndpointState, endpoint_state,
-    may_take_from_vault,
+    ContainerProvider, CustodyError, CustodyProvider, CustodyTable, EndpointState, VaultUse,
+    endpoint_state, may_take_from_vault,
 };
 pub use module::{
     CHECKPOINT_REVIEW_ENTRIES, CHECKPOINT_REVIEW_SECS, EconomyModule, EconomyScopeUse,

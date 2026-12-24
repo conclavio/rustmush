@@ -4,8 +4,8 @@
 //! same captain once she has left, `port_network_operator.json` for a reader who acts for the
 //! relays' operator, `port_network_faction.json` for the one faction that she names, and
 //! `port_operations_ticket.json` for the one ticket that a prospector names. The other files there
-//! are written by the feeds' own tests, and `port_operations_salvage.json` by `voyage`'s story of a
-//! hull under tow in space.
+//! are written by the feeds' own tests, `port_operations_salvage.json` by `voyage`'s story of a
+//! hull under tow in space, and `port_network_law.json` by `domain_economy`'s story of a private sale.
 //!
 //! One world with real business in it, and each feed's frame as the engine answers a client's
 //! query there, with every section named. A client is written against these files, so a key that the
@@ -244,6 +244,28 @@ fn posted_lot(rig: &mut Rig, captain: ObjId, hold: mush_economy::VaultId) -> Str
     format!("+market/withdraw {listing}")
 }
 
+/// A unit of a house's goods that the captain bought at Stickney, and the price of another that they
+/// asked and can still take.
+fn orders(rig: &mut Rig, captain: ObjId) {
+    let market = rig.tw.world().module_state::<mush_market::MarketStore>();
+    let mut listings = market.expect("the market").live_listings();
+    let ask = listings.find(|l| {
+        l.market.as_str() == "stickney" && matches!(l.source, mush_market::Supply::Stock { .. })
+    });
+    let ask = ask.expect("a house's ask").id;
+    drop(listings);
+    let quote = format!("+market/quote {ask}=1");
+    let asked = say(rig, captain, &quote);
+    let id = asked
+        .split_once("Quote #")
+        .and_then(|(_, rest)| rest.split_once(':'));
+    let (id, _) = id.unwrap_or_else(|| panic!("a price: {asked}"));
+    let out = say(rig, captain, &format!("+market/accept {id}"));
+    assert!(out.contains("Agreed. Contract #"), "{out}");
+    let asked = say(rig, captain, &quote);
+    assert!(asked.contains("Quote #"), "{asked}");
+}
+
 /// The first row of the list at `path`, which must have one: an empty list shows a client nothing.
 fn first<'a>(frame: &'a Value, path: &str) -> &'a Value {
     let row = frame.pointer(&format!("{path}/rows/0"));
@@ -267,6 +289,9 @@ fn port_feed_samples_match_the_live_frames() {
     });
     let out = say(&mut rig, digger, "+request Rig lamp=The mast lamp is out.");
     assert!(out.contains("Request filed"), "{out}");
+    let note = "+note me/route=Block C first, then home by way of Ceres.";
+    let out = run(&mut rig.tw, digger, note);
+    assert!(out.contains("Note 'route' set"), "{out}");
     ground_business(&mut rig, digger, ObjId(digger_row.hull));
     // One pulse after its start a drive is in the rig's telemetry, and not yet at its end.
     let (out, queued) = command(&mut rig, digger, "+tv/1 drive 132,124 go");
@@ -279,7 +304,7 @@ fn port_feed_samples_match_the_live_frames() {
         tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
         json!({ "sections": [
             "license", "rigs", "stations", "claims", "salvage", "open_fields", "active_fields",
-            "tickets",
+            "tickets", "notes",
         ] }),
     );
     let telemetry = &first(&operations, "/rigs")["telemetry"];
@@ -293,6 +318,7 @@ fn port_feed_samples_match_the_live_frames() {
         "salvage/custody",
         "open_fields",
         "tickets",
+        "notes",
     ] {
         let _ = first(&operations, &format!("/{list}"));
     }
@@ -348,7 +374,7 @@ fn port_feed_samples_match_the_live_frames() {
     let mate = network_business(&mut rig, captain);
 
     let every_network = json!({ "sections": [
-        "relays", "envelopes", "factions", "my_memberships", "regions", "stances",
+        "relays", "envelopes", "factions", "my_memberships", "regions", "stances", "law_receipts",
     ] });
     let mut pull = |feed, asked| support::pull_feed(&mut rig.tw, captain, feed, asked);
     let industry = pull(
@@ -363,6 +389,7 @@ fn port_feed_samples_match_the_live_frames() {
         tacsim::port_network_feed::PORT_NETWORK_FEED,
         json!({ "sections": ["factions"], "faction": "guild" }),
     );
+    orders(&mut rig, captain);
     // A region says where it lies as `+territory` does, and the prices of the relays are the board's.
     let at = &first(&network, "/regions")["footprint"];
     let word = |key: &str| at[key].as_str().expect("a word").to_owned();
@@ -393,8 +420,8 @@ fn port_feed_samples_match_the_live_frames() {
         captain,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
         json!({ "sections": [
-            "credit", "accounts", "coop", "obligations", "contracts", "market_history",
-            "order_depth",
+            "credit", "accounts", "coop", "obligations", "contracts", "my_listings", "my_orders",
+            "market_history", "order_depth",
         ] }),
     );
     let _ = say(&mut rig, captain, &withdraw);
@@ -406,10 +433,22 @@ fn port_feed_samples_match_the_live_frames() {
     let _ = first(&industry, "/recipes/works");
     let _ = first(&industry, "/bay");
 
-    for list in ["accounts", "obligations", "contracts", "market_history"] {
+    for list in [
+        "accounts",
+        "obligations",
+        "contracts",
+        "my_listings",
+        "my_orders",
+        "market_history",
+    ] {
         let _ = first(&finance, &format!("/{list}"));
     }
     assert_eq!(finance["coop"]["status"], "active");
+    assert_eq!(finance["coop"]["in_force"], true);
+    let states = finance["my_orders"]["rows"].as_array().expect("the orders");
+    let states: Vec<&Value> = states.iter().map(|order| &order["state"]).collect();
+    assert_eq!(states[0], "open", "{states:?}");
+    assert_eq!(states.len(), 2, "{states:?}");
     let debt = first(&finance, "/obligations");
     assert!(debt["counterparty"].is_object() && debt["due"].is_object());
     let book = finance["order_depth"]["rows"].as_array().expect("the book");

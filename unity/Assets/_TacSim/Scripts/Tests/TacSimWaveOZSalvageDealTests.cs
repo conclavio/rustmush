@@ -11,7 +11,7 @@ namespace TacSim.Tests
     /// <summary>
     /// Wave OZ: Facility Capacity & Work-Order Margin Router + Salvage Claims & Restored Hull Deal Advisor.
     /// </summary>
-    public sealed class TacSimWaveOZFacilityRouterAndSalvageDealTests
+    public sealed class TacSimWaveOZSalvageDealTests
     {
         private static TacSimTradeAndShipState BuildTradeFixture()
         {
@@ -35,18 +35,6 @@ namespace TacSim.Tests
             return trade;
         }
 
-        private static readonly string[] FacilityEchoLines =
-        {
-            "Facility #41: 4 slots (0 available)",
-            "Facility #41: customers public, margin 20 per mille; policy revision 1.",
-            "Facility #42: 6 slots (3 available)",
-            "Facility #42: customers public, margin 80 per mille; policy revision 2.",
-            "Facility #43: 4 slots (2 available)",
-            "Facility #43: customers public, margin 35 per mille; policy revision 1.",
-            "wo#1111222233334444: AwaitingDelivery at facility #43, quantity 2.",
-            "wo#5555666677778888: Draft at facility #42, quantity 1."
-        };
-
         private static readonly string[] SalvageEchoLines =
         {
             "#901 the Prospector Alpha — recovered at Kerwan, in the Phoenix's bay; unfiled; salvor.",
@@ -55,23 +43,6 @@ namespace TacSim.Tests
             "#950 Dray Freighter, restored by Ceres Recovery at Ceres: 50,000.00cr.",
             "#951 Escort Mk1, restored by Ceres Recovery at Ceres: 2,500.00cr."
         };
-
-        [Test]
-        public void BuildFacilityWorkOrderRouter_RanksOpenLowestMarginFacilityAndDeliverPriority()
-        {
-            var desk = TacSimEconomyParsers.ParseFacilityWorkOrderLines(FacilityEchoLines);
-            var plan = TacSimEconomyParsers.BuildFacilityWorkOrderRouter(desk);
-
-            Assert.AreEqual(3, plan.FacilityCount);
-            Assert.AreEqual(14, plan.TotalSlots);
-            Assert.AreEqual(5, plan.AvailableSlots);
-            Assert.AreEqual("43", plan.BestFacilityId);
-            Assert.AreEqual(35, plan.BestFacilityMarginPermille);
-            Assert.AreEqual(1, plan.ReadyWorkOrderCount);
-            Assert.AreEqual(1, plan.DraftWorkOrderCount);
-            Assert.AreEqual("@wo/deliver wo#1111222233334444", plan.PriorityActionCommand);
-            Assert.IsFalse(plan.PriorityRequiresConfirm);
-        }
 
         [Test]
         public void BuildSalvagePortfolioAdvisor_PrioritizesUnfiledClaimsAndIdentifiesBargainRestoredHulls()
@@ -100,7 +71,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EconomyPanels_WaveOZAdvisorEmitsFacilityAndSalvageActionsWithTwoClickBuyGuard()
+        public void EconomyPanels_WaveOZAdvisorEmitsSalvageActionsWithTwoClickBuyGuard()
         {
             var root = new GameObject("WaveOZRoot");
             try
@@ -114,26 +85,11 @@ namespace TacSim.Tests
 
                 var panels = hud.EconomyPanels;
                 panels.IngestTabEchoLines(TradeTerminalTab.Jobs, SalvageEchoLines);
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, FacilityEchoLines);
                 panels.SetProfitAdvisorOpen(true);
 
-                Assert.IsNotNull(panels.LatestFacilityWorkOrderRouter);
-                Assert.AreEqual("43", panels.LatestFacilityWorkOrderRouter.BestFacilityId);
                 Assert.IsNotNull(panels.LatestSalvagePortfolioAdvisor);
                 Assert.AreEqual(1, panels.LatestSalvagePortfolioAdvisor.UnfiledClaimCount);
                 Assert.AreEqual(2, panels.LatestSalvagePortfolioAdvisor.ForSaleCount);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fac_list", string.Empty));
-                Assert.AreEqual("@facility/list", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("wo_list", string.Empty));
-                Assert.AreEqual("@wo/list", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fac_priority", string.Empty));
-                Assert.AreEqual("@wo/deliver wo#1111222233334444", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fac_show", "43"));
-                Assert.AreEqual("@facility/show 43", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("salvage_claim_file", "#901"));
                 Assert.AreEqual("+salvage/claim #901", emitted[emitted.Count - 1]);

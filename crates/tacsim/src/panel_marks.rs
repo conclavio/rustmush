@@ -383,8 +383,9 @@ mod tests {
             .map(|(section, _)| section.to_string())
             .filter(|section| section.starts_with("port."))
             .collect();
-        let feeds: [(&str, &[&str]); 7] = [
+        let feeds: [(&str, &[&str]); 8] = [
             ("port.trade", &crate::port_trade_feed::TRADE_SECTIONS),
+            ("port.trade", &crate::port_trade_feed::NAMED_SECTIONS),
             ("port.industry", &crate::port_industry_feed::SECTIONS),
             ("port.finance", &crate::port_finance_feed::SECTIONS),
             ("port.fleet", &crate::port_fleet_feed::SECTIONS),

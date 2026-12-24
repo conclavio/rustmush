@@ -3,13 +3,12 @@
 //! [`Registrar::query_handler`](mush_core::Registrar::query_handler) and
 //! invoked by the engine's `Inbound::Query` handling.
 //!
-//! **Reading mail is deliberately NOT a query.** Queries are read-only by
-//! contract, and reading a message *mutates*: it marks the entry Read (and
-//! stamps `read_at`), which must write through with command atomicity. The
-//! web client therefore reads a message by submitting the ordinary
-//! `Line("@mail <n>")` command — same parser, same semantics as SSH — and
-//! only *lists* through this handler.
+//! **Asking for a letter does not mark it as read.** Queries are read-only by
+//! contract, and marking an entry Read (with its `read_at`) must write through
+//! with command atomicity. So a client that shows the letter it asked for also
+//! submits the ordinary `Line("@mail id:<n>")` command.
 
+use mush_core::output::primary_name;
 use mush_core::{ObjId, QueryHandler, Role, World, perm};
 use mush_proto::{OutputEvent, PanelFrameKind, RichText};
 use smol_str::SmolStr;
@@ -22,22 +21,50 @@ fn err(msg: impl Into<String>) -> RichText {
     RichText::tag("error", msg)
 }
 
+fn person(w: &World, id: ObjId) -> serde_json::Value {
+    let name = w
+        .get(id)
+        .map_or("(vanished)", |object| primary_name(&object.name));
+    serde_json::json!({ "id": id.to_string(), "name": name })
+}
+
+/// One letter in `owner`'s own box, with what `@mail id:<n>` prints of it.
+fn letter(w: &World, st: &MailState, owner: ObjId, id: u64) -> Option<serde_json::Value> {
+    let (m, _) = st.letter(owner, id)?;
+    Some(serde_json::json!({
+        "id": m.id,
+        "from": person(w, m.from),
+        "to": m.to.iter().map(|&to| person(w, to)).collect::<Vec<_>>(),
+        "sent_utc": m.sent_at,
+        "subject": m.subject,
+        "body": m.body,
+        "reply_to": m.reply_to,
+        "delivery_text": st.delivery_text(owner, id),
+    }))
+}
+
 /// `"mail.list"` — the mail panel keyframe: every folder with its
 /// message/unread counts, plus the entries of one folder.
 ///
-/// Params: `{ "folder": <name | null> }` (mirrors
-/// [`Query::MailList`](mush_proto::Query::MailList); `null` lists the
-/// inbox). The hidden `trash` folder may be requested explicitly (so
-/// mis-deletes can be recovered from the panel) but is never included in
-/// the folder summaries, matching `@mail/folder`.
+/// Params: `{ "folder": <name | null>, "message_id": <id | null> }`
+/// ([`Query::MailList`](mush_proto::Query::MailList) carries the folder alone,
+/// and a subscribe to `mail` carries both). `null` lists the inbox. The
+/// hidden `trash` folder may be requested explicitly (so mis-deletes can be
+/// recovered from the panel) but is never included in the folder summaries,
+/// matching `@mail/folder`.
 ///
 /// Reply payload: `Panel { feed: "mail", kind: Keyframe, data: {
 ///   "folder": <listed folder>,
 ///   "folders": [ { name, count, unread } ],
 ///   "entries": [ { index, id, from: { id, name }, subject, status,
 ///                  sent_at, reply_to } ],
-///   "quota": { used, max } | null   // null for quota-exempt staff
+///   "quota": { used, max } | null,  // null for quota-exempt staff
+///   "message": { id, from, to: [ { id, name } ], sent_utc, subject, body,
+///                reply_to, delivery_text } | null
 /// } }`.
+///
+/// `message` is there only when `message_id` was asked for. It is the letter
+/// with that id in the actor's own box, in any folder, or null.
 ///
 /// `index` is the 1-based position `@mail <n>` resolves in the player's
 /// **current** folder, which can be another one than the folder listed here.
@@ -116,13 +143,10 @@ impl QueryHandler for ListQuery {
                     MailStatus::Unread => "unread",
                     MailStatus::Read => "read",
                 };
-                let from = w
-                    .get(m.from)
-                    .map_or_else(|| "(vanished)".to_string(), |o| o.name.clone());
                 Some(serde_json::json!({
                     "index": i + 1,
                     "id": m.id,
-                    "from": { "id": m.from.to_string(), "name": from },
+                    "from": person(w, m.from),
                     "subject": m.subject,
                     "status": status,
                     "sent_at": m.sent_at,
@@ -140,19 +164,25 @@ impl QueryHandler for ListQuery {
             serde_json::json!({ "used": st.entry_count(actor), "max": st.quota() })
         };
 
+        let mut data = serde_json::json!({
+            "folder": folder,
+            "folders": folders,
+            "entries": entries,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": has_more,
+            "quota": quota,
+        });
+        if let Some(id) = params.get("message_id").filter(|id| !id.is_null()) {
+            let message = id.as_u64().and_then(|id| letter(w, st, actor, id));
+            data["message"] = serde_json::json!(message);
+        }
+
         Ok(OutputEvent::Panel {
             feed: SmolStr::new_static("mail"),
             kind: PanelFrameKind::Keyframe,
-            data: serde_json::json!({
-                "folder": folder,
-                "folders": folders,
-                "entries": entries,
-                "total": total,
-                "offset": offset,
-                "limit": limit,
-                "has_more": has_more,
-                "quota": quota,
-            }),
+            data,
         })
     }
 }

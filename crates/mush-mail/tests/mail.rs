@@ -1061,6 +1061,7 @@ fn mail_list_query_reports_folders_and_entries() {
     assert_eq!(entries[1]["status"], "urgent");
     // Mortals see their quota.
     assert_eq!(data["quota"]["used"], 2);
+    assert!(data.get("message").is_none(), "no letter was asked for");
 
     // Listing is read-only: nothing was marked read by the query.
     let st = mail(&engine);
@@ -1092,6 +1093,100 @@ fn mail_list_query_reports_folders_and_entries() {
         panic!("expected Sys refusal, got {ev:?}");
     };
     assert!(t.to_plain_text().contains("No folder named nope"));
+}
+
+/// One letter by its id (CL.51), or null.
+fn letter(
+    engine: &mut Engine,
+    actor: ObjId,
+    id: impl Into<serde_json::Value>,
+) -> serde_json::Value {
+    let args = serde_json::json!({ "message_id": id.into() });
+    let OutputEvent::Panel { data, .. } = web_query(engine, actor, "mail.list", args) else {
+        panic!("expected the mail panel");
+    };
+    assert_eq!(data["folder"], "inbox", "the list stays beside the letter");
+    data.get("message")
+        .expect("the letter was asked for")
+        .clone()
+}
+
+/// A letter is read by those who hold it in a box of their own, and by nobody
+/// else: not by a stranger, not by staff, not by the addressee before it arrives
+/// or after they purged it. A letter of somebody else is told as one that nobody has.
+#[test]
+fn a_letter_is_sent_only_from_the_readers_own_box() {
+    let (mut engine, alice, bob) = setup();
+    let carol = engine
+        .world
+        .create(ObjKind::Player, "Carol", GOD, Some(LIMBO))
+        .unwrap();
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    engine.step(
+        Inbound::Cmd {
+            conn: 1,
+            actor: alice,
+            line: "@mail/quick Bob=Lunch/Meet at noon?".into(),
+        },
+        &mut out,
+        &mut fx,
+    );
+    assert_eq!(letter(&mut engine, bob, 1), serde_json::Value::Null);
+    assert_eq!(
+        letter(&mut engine, alice, 1)["delivery_text"],
+        format!("{bob}: queued / awaiting confirmation")
+    );
+
+    run(&mut engine, bob, "@mail");
+    let held = letter(&mut engine, bob, 1);
+    assert_eq!(
+        held,
+        serde_json::json!({
+            "id": 1,
+            "from": { "id": alice.to_string(), "name": "Alice" },
+            "to": [{ "id": bob.to_string(), "name": "Bob" }],
+            "sent_utc": NOW,
+            "subject": "Lunch",
+            "body": "Meet at noon?",
+            "reply_to": null,
+            "delivery_text": null,
+        }),
+        "what became of the copies is for the sender alone"
+    );
+    assert_eq!(
+        letter(&mut engine, alice, 1)["delivery_text"],
+        format!("{bob}: delivered")
+    );
+    for reader in [carol, GOD] {
+        assert_eq!(letter(&mut engine, reader, 1), serde_json::Value::Null);
+        assert_eq!(letter(&mut engine, reader, 9), serde_json::Value::Null);
+    }
+    assert_eq!(letter(&mut engine, bob, "1"), serde_json::Value::Null);
+
+    // The trash is still the reader's box, and a purge takes the letter out of it.
+    run(&mut engine, bob, "@mail/delete id:1");
+    assert_eq!(letter(&mut engine, bob, 1), held);
+    run(&mut engine, bob, "@mail/purge");
+    assert_eq!(letter(&mut engine, bob, 1), serde_json::Value::Null);
+    assert_eq!(letter(&mut engine, alice, 1)["body"], "Meet at noon?");
+}
+
+/// Asking for a letter leaves it unread; `@mail id:<n>` marks it.
+#[test]
+fn a_letter_that_was_asked_for_stays_unread() {
+    let (mut engine, alice, bob) = setup();
+    run(&mut engine, alice, "@mail/quick/urgent Bob=Now/really");
+    let _ = engine.take_module_ops();
+    assert_eq!(letter(&mut engine, bob, 1)["body"], "really");
+    let entry = mail(&engine).entry(bob, 1).unwrap();
+    assert_eq!((entry.status, entry.read_at), (MailStatus::Urgent, None));
+    assert!(
+        engine.take_module_ops().is_empty(),
+        "a query writes nothing"
+    );
+    run(&mut engine, bob, "@mail id:1");
+    let entry = mail(&engine).entry(bob, 1).unwrap();
+    assert_eq!(entry.status, MailStatus::Read);
 }
 
 // ----------------------------------------------------------------------

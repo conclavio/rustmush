@@ -1,16 +1,17 @@
 //! **Structured port network, relay topology, faction standings, territory
-//! control, stances, and light-speed envelope feed** (`port.network`).
+//! control, stances, light-speed envelopes, and receipts of private sales feed** (`port.network`).
 //!
 //! Pull-only panel feed for graphical and TUI clients (Web, Unity URP, SSH TUI),
 //! served exclusively over authenticated `PanelSubscribe` queries so clients can
 //! render discoverable relay links and schedules, active communication principal
 //! representation, personal private carriage grants, visible factions, public
 //! standings, own faction memberships, territory control records, declared
-//! stances, and light-speed-safe envelope status without regex-scraping
-//! `+relay`, `+faction`, `+territory`, or `+order`.
+//! stances, light-speed-safe envelope status, and the reader's receipts of
+//! private sales without regex-scraping `+relay`, `+faction`, `+territory`,
+//! `+order`, or `+law`.
 //!
 //! **What a player reads here is never more than `+orders`, `+relay`,
-//! `+faction` and `+territory` show them.** Where a command already decides who
+//! `+faction`, `+territory` and `+law` show them.** Where a command already decides who
 //! may see a fact, the feed calls that rule. A withheld field is `null`. Staff are
 //! whom the command calls staff: `mush_sim::commands::is_admin` for links and
 //! orders, `mush_faction::is_admin` for factions, territory and stances.
@@ -44,6 +45,9 @@
 //! - Faction ids and stance keys go only to staff. They are handed out in order, so
 //!   a gap would tell of a hidden faction. A player's rows go by name, as the
 //!   commands do, and a player asks for one with the `faction` parameter.
+//! - Receipts of private sales are the reader's own copies. Who the other party was, and whether they
+//!   lacked the papers, is what `crate::port::law_report::report_terms` tells the reader, which
+//!   `+law/report` asks too.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
@@ -51,6 +55,7 @@
 
 mod envelopes;
 mod factions;
+pub(crate) mod law_receipts;
 mod my_memberships;
 mod regions;
 mod relays;
@@ -67,6 +72,7 @@ use serde_json::Value;
 
 use self::envelopes::build_envelopes_json;
 use self::factions::build_factions_json;
+use self::law_receipts::build_law_receipts_json;
 use self::my_memberships::build_memberships_section;
 use self::regions::build_regions_json;
 use self::relays::build_relays_section;
@@ -82,13 +88,14 @@ pub const PORT_NETWORK_FEED: &str = "port.network";
 pub const PORT_NETWORK_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 6] = [
+pub(crate) const SECTIONS: [&str; 7] = [
     "relays",
     "envelopes",
     "factions",
     "my_memberships",
     "regions",
     "stances",
+    "law_receipts",
 ];
 
 #[derive(Debug, Default, Deserialize)]
@@ -114,6 +121,7 @@ struct PortNetworkParams {
 ///
 /// [`ModError`] if the feed or query handler name is already taken.
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
+    law_receipts::register(reg)?;
     drop(reg.panel_feed(PORT_NETWORK_FEED)?);
     reg.query_handler(PORT_NETWORK_FEED, Arc::new(PortNetworkQuery))?;
     Ok(())
@@ -174,6 +182,7 @@ fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams)
         build_regions_json(w, state, actor, is_staff, params.region_id)
     });
     frame.section("stances", || build_stances_json(w, state, actor, is_staff));
+    frame.section("law_receipts", || build_law_receipts_json(w, actor));
     frame.finish()
 }
 

@@ -58,7 +58,6 @@ namespace TacSim.Tests
             Assert.AreEqual(15, plan.TenderServiceReachMeters);
             Assert.AreEqual("ceres_full_support_ready", plan.Status);
             Assert.AreEqual("+sortie/crew", plan.CheckCrewCommand);
-            Assert.AreEqual("+sortie/plans", plan.CheckPlansCommand);
             Assert.AreEqual("+tv", plan.CheckTvCommand);
 
             var lowPlan = TacSimEconomyParsers.BuildSortieCrewAndSupportAdvisor(BuildWavePWTradeFixture("ceres", 300000L));
@@ -133,14 +132,13 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("sortie_crew_terms", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("sortie_crew_plans", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("sortie_crew_tv", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("port_svc_bay", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("port_svc_locker", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("port_svc_plan", string.Empty));
 
                 CollectionAssert.AreEqual(
-                    new[] { "+sortie/crew", "+sortie/plans", "+tv", "+bay ship", "+locker", "+ship/plan stickney" },
+                    new[] { "+sortie/crew", "+tv", "+bay ship", "+locker", "+ship/plan stickney" },
                     emitted);
 
                 panels.ResetSessionState();

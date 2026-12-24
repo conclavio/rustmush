@@ -368,7 +368,7 @@ namespace TacSim.Tests
                 // Every part is missing: there is nothing to order.
                 coord.Hud.AppendModalResponseLine(head);
                 StringAssert.Contains("Full service leaves out 1 without a part in the stores", Part(hud, "BaySummaryCard").GetComponentInChildren<Text>().text);
-                foreach (string label in new[] { "FULL SVC", "FLIGHT (0)", "COMBAT (0)", "ALL (0)" })
+                foreach (string label in new[] { "FULL SVC", "ALL (0)" })
                     Assert.IsFalse(Part(hud, "IndustryOrderCardsPanel").GetComponentsInChildren<Button>(true).Single(b => Label(b) == label).interactable, label);
                 sent.Clear();
                 Click(hud, "Full Repair");

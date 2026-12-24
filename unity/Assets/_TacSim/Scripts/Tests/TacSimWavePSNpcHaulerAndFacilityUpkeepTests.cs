@@ -75,8 +75,6 @@ namespace TacSim.Tests
             Assert.AreEqual(12287L, upkeep.LowestUpkeepFacility.IdleDailyCostMinor);
             Assert.AreEqual(86009L, upkeep.LowestUpkeepFacility.ReopenReserve7dMinor);
             Assert.AreEqual(3, upkeep.CashCoversReopenCount);
-            Assert.AreEqual("@facility/list", upkeep.ListFacilitiesCommand);
-            Assert.AreEqual("@wo/list", upkeep.ListWorkOrdersCommand);
             Assert.AreEqual("@account/list", upkeep.ListAccountsCommand);
         }
 
@@ -104,15 +102,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hauler_radar_market", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hauler_radar_chart", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hauler_radar_plan", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fac_upkeep_list", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fac_upkeep_orders", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fac_upkeep_accounts", string.Empty));
 
                 Assert.Contains("+market", emitted);
                 Assert.Contains("+chart", emitted);
                 Assert.Contains("+ship/plan luna", emitted);
-                Assert.Contains("@facility/list", emitted);
-                Assert.Contains("@wo/list", emitted);
                 Assert.Contains("@account/list", emitted);
 
                 panels.ResetSessionState();

@@ -1925,6 +1925,42 @@ describe("QuestsStore", () => {
     expect(resolveQuestPreflightDestination(store.trackedQuest, "ceres", false)).toBeNull();
   });
 
+  it("sends a captain home to record a passage that is done and paid (B-568)", () => {
+    const store = new QuestsStore();
+    store.applyFrame({
+      schema: 1,
+      room_markers: [],
+      active: [
+        {
+          key: "tacsim.quests.safe_passage/quest.ma_safe_passage",
+          title: "See her safely there",
+          next_step: "Record this step at The Slack Line, Ceres Freeport (+quest/check)",
+          next_room_entry: "room.c10_slack_line",
+          next_room_name: "The Slack Line",
+          checkpoints: [
+            {
+              id: "paid_arrival",
+              title: "Bring Nadia to Stickney and settle the fare",
+              instructions: "Read +ship/plan stickney and prepare your ship. Then return to Ma in the Slack Line.",
+              room_entry: "room.c10_slack_line",
+              checked: false,
+              live_ready: true,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    expect(store.activeDestinationPort?.portId).toBe("ceres");
+    expect(extractQuestSuggestedAction(store.trackedQuest, null, "stickney")).toEqual({
+      label: "Plan Ceres Freeport",
+      command: "+ship/plan ceres",
+    });
+    expect(resolveQuestShipTargetCompartment(store.active, null, "stickney")).toBe("bridge");
+    expect(resolveQuestShipTargetCompartment(store.active, null, "ceres")).toBe("airlock");
+  });
+
   it("parses and sorts passenger ($) and crew_hire (#) room markers below quest markers", () => {
     const store = new QuestsStore();
     store.applyFrame({

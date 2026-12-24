@@ -916,7 +916,7 @@
                     </span>
                   </span>
                 </div>
-                <p class="next-line">Next: {item.nextStep}{#if item.nextRoomName} · <em>{item.nextRoomName}</em>{/if}</p>
+                <p class="next-line">Next: {item.nextStep}{#if item.nextRoomName && !item.nextStep.includes(item.nextRoomName)} · <em>{item.nextRoomName}</em>{/if}</p>
                 <div class="qcard-steps">
                   {#each item.checkpoints as cp (cp.id)}
                     {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage)}

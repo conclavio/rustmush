@@ -495,7 +495,7 @@ namespace TacSim.UI
                             ? (b.IsDerelict ? "LOCK HULK" : (b.IsFriendly ? "LOCK ALLY" : "LOCK"))
                             : (b.IsRock ? "ORE" : (b.IsDerelict ? "HULK" : (b.IsHostile ? "HOST" : (b.IsFriendly ? "ALLY" : "SHIP"))));
                         string rawDisp = string.IsNullOrEmpty(b.Label) ? b.Id : b.Label;
-                        bool isTowedHulk = b.IsDerelict && IsIdMatchingTowTarget(b.Id, _space.ActiveTowTargetId);
+                        bool isTowedHulk = b.IsDerelict && _space.IsTowedContact(b.Id);
                         if (isTowedHulk)
                             rawDisp = $"{rawDisp} [TOWED]";
                         float sortKey;
@@ -858,8 +858,6 @@ namespace TacSim.UI
             bool spaceDryDv = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
             bool spaceBeamBlocked = stage == TacSimActiveStage.ShipHelmSeated && _space != null &&
                 TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked;
-            string activeTowId = stage == TacSimActiveStage.ShipHelmSeated && _space != null ? (_space.ActiveTowTargetId ?? string.Empty) : string.Empty;
-            bool spaceHasActiveTow = !string.IsNullOrEmpty(activeTowId);
 
             for (int i = 0; i < _rowPool.Count; i++)
             {
@@ -891,7 +889,7 @@ namespace TacSim.UI
                         if (secOk && stage == TacSimActiveStage.ShipHelmSeated)
                         {
                             if (e.IsRock) secOk = !spaceDryDv;
-                            else if (e.IsDerelict) secOk = !spaceHasActiveTow;
+                            else if (e.IsDerelict) secOk = _space != null && _space.CanTowContact(e.Id);
                             else if (!e.IsFriendly && !e.IsNeutral) secOk = !spaceBeamBlocked;
                         }
                         row.ActBtn.interactable = secOk;
@@ -905,7 +903,7 @@ namespace TacSim.UI
                                 : (e.IsRock
                                     ? "MATCH"
                                     : (e.IsDerelict
-                                        ? (IsIdMatchingTowTarget(e.Id, activeTowId) ? "TOWED" : "TOW")
+                                        ? (_space != null && _space.IsTowedContact(e.Id) ? "TOWED" : "TOW")
                                         : (e.IsFriendly || e.IsNeutral ? "HAIL" : "BEAM"))));
                     }
                     row.Root.SetActive(true);
@@ -976,7 +974,7 @@ namespace TacSim.UI
                 if (!e.IsRock && !e.IsDerelict && _space != null && TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked) return;
                 if (e.IsDerelict)
                 {
-                    if (_space != null && !string.IsNullOrEmpty(_space.ActiveTowTargetId))
+                    if (_space == null || !_space.CanTowContact(e.Id))
                         return;
                     if (OnSpaceDerelictTowClicked != null)
                         OnSpaceDerelictTowClicked.Invoke(e.Id);
@@ -1016,13 +1014,6 @@ namespace TacSim.UI
                 return string.Empty;
             }
             return !string.IsNullOrEmpty(contactId) ? contactId : activeId;
-        }
-
-        private static bool IsIdMatchingTowTarget(string contactId, string activeTowId)
-        {
-            string a = TacSim.Space.TacSimSpaceCombatTactics.NormalizeSpaceHullToken(contactId);
-            string b = TacSim.Space.TacSimSpaceCombatTactics.NormalizeSpaceHullToken(activeTowId);
-            return !string.IsNullOrEmpty(a) && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
 
         private void RefreshFilterVisuals()

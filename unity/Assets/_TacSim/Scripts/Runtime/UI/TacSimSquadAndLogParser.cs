@@ -39,16 +39,6 @@ namespace TacSim.UI
         public bool Reported;
     }
 
-    public sealed class BlackBoxTripEntry
-    {
-        public string Timestamp = string.Empty;
-        public string Direction = string.Empty; // "out" | "in"
-        public string Headline = string.Empty;
-        public string SealDetail = string.Empty;
-        public bool HasNoSeal;
-        public bool Ungoverned;
-    }
-
     public sealed class CharacterNoteEntry
     {
         public string Category = string.Empty;
@@ -68,17 +58,13 @@ namespace TacSim.UI
         public string PendingReportPreviewQuote = string.Empty;
         public string PendingReportPreviewText = string.Empty;
 
-        public readonly List<BlackBoxTripEntry> BlackBoxTrips = new List<BlackBoxTripEntry>();
-        public string BlackBoxFooter = string.Empty;
-        public string BlackBoxNotice = string.Empty;
-
         public readonly List<CharacterNoteEntry> Notes = new List<CharacterNoteEntry>();
         public string NotesNotice = string.Empty;
     }
 
     /// <summary>
-    /// Wave P: Pure, headless-testable parser and command builder for `+party`, `+law`,
-    /// `+hull/box`, and `+notes` / `+note`.
+    /// Wave P: Pure, headless-testable parser and command builder for `+party`, `+law`, and `+notes` / `+note`.
+    /// A hull's black box (`+hull/box`) is only read, so the window shows the server's words.
     /// </summary>
     public sealed class TacSimSquadAndLogState
     {
@@ -112,15 +98,6 @@ namespace TacSim.UI
             @"^Report\s+.+?\s+for\s+that\s+sale\..*?\+law/report\s+(?<quote>\d+|<quote>)\s+go",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-        // Review B-15: server `ic_stamp` emits `"MM-DD HH:MM"` (`crates/tacsim/src/port/licence.rs:466-476`).
-        private static readonly Regex RxBoxOut = new Regex(
-            @"^(?<ts>(?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}[^\u00b7]*?)\s+out\s+·\s+(?<rest>.+)$",
-            RegexOptions.Compiled);
-
-        private static readonly Regex RxBoxIn = new Regex(
-            @"^(?<ts>(?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}[^\u00b7]*?)\s+in\s+·\s+(?<rest>.+)$",
-            RegexOptions.Compiled);
-
         private static readonly Regex RxNoteRow = new Regex(
             @"^(?<cat>[A-Za-z0-9_.-]{1,32})\s+(?<tags>(?:\[(?:staff-only|approved|unapproved)\]\s*)+)\s+(?<text>.+)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -144,7 +121,6 @@ namespace TacSim.UI
         private readonly SquadAndLogSnapshot _snapshot = new SquadAndLogSnapshot();
         private StreamMode _stream = StreamMode.None;
         private PartyRecordEntry _currentParty;
-        private bool _expectingFreshBox;
         private string _pendingReportDraftQuote = string.Empty;
 
         public SquadAndLogSnapshot Snapshot => _snapshot;
@@ -158,14 +134,10 @@ namespace TacSim.UI
             _snapshot.LawNotice = string.Empty;
             _snapshot.PendingReportPreviewQuote = string.Empty;
             _snapshot.PendingReportPreviewText = string.Empty;
-            _snapshot.BlackBoxTrips.Clear();
-            _snapshot.BlackBoxFooter = string.Empty;
-            _snapshot.BlackBoxNotice = string.Empty;
             _snapshot.Notes.Clear();
             _snapshot.NotesNotice = string.Empty;
             _stream = StreamMode.None;
             _currentParty = null;
-            _expectingFreshBox = false;
             _pendingReportDraftQuote = string.Empty;
         }
 
@@ -178,14 +150,6 @@ namespace TacSim.UI
         public void PrepareLawReportPreview(string quoteId)
         {
             _pendingReportDraftQuote = StripNumericId(quoteId);
-        }
-
-        public void PrepareFreshBlackBoxQuery()
-        {
-            _expectingFreshBox = true;
-            _snapshot.BlackBoxTrips.Clear();
-            _snapshot.BlackBoxFooter = string.Empty;
-            _snapshot.BlackBoxNotice = string.Empty;
         }
 
         public static string StripNumericId(string raw)
@@ -429,80 +393,6 @@ namespace TacSim.UI
                 _snapshot.PendingReportPreviewQuote = string.Empty;
                 _snapshot.PendingReportPreviewText = string.Empty;
                 _snapshot.LawNotice = trimmed;
-                return true;
-            }
-
-            // --- Hull Black Box lines ---
-            if (string.Equals(trimmed, "That hull has no box you can read.", StringComparison.Ordinal) ||
-                trimmed.StartsWith("The box is dark;", StringComparison.Ordinal))
-            {
-                _snapshot.BlackBoxTrips.Clear();
-                _snapshot.BlackBoxFooter = string.Empty;
-                _snapshot.BlackBoxNotice = trimmed;
-                _expectingFreshBox = false;
-                return true;
-            }
-            var bo = RxBoxOut.Match(trimmed);
-            if (!indented2 && bo.Success)
-            {
-                if (_expectingFreshBox)
-                {
-                    _snapshot.BlackBoxTrips.Clear();
-                    _snapshot.BlackBoxFooter = string.Empty;
-                    _snapshot.BlackBoxNotice = string.Empty;
-                    _expectingFreshBox = false;
-                }
-                string rest = bo.Groups["rest"].Value.Trim();
-                _snapshot.BlackBoxTrips.Add(new BlackBoxTripEntry
-                {
-                    Timestamp = bo.Groups["ts"].Value.Trim(),
-                    Direction = "out",
-                    Headline = rest,
-                    HasNoSeal = rest.IndexOf("no seal", StringComparison.OrdinalIgnoreCase) >= 0
-                });
-                _stream = StreamMode.None;
-                return true;
-            }
-            var bi = RxBoxIn.Match(trimmed);
-            if (!indented2 && bi.Success)
-            {
-                if (_expectingFreshBox)
-                {
-                    _snapshot.BlackBoxTrips.Clear();
-                    _snapshot.BlackBoxFooter = string.Empty;
-                    _snapshot.BlackBoxNotice = string.Empty;
-                    _expectingFreshBox = false;
-                }
-                _snapshot.BlackBoxTrips.Add(new BlackBoxTripEntry
-                {
-                    Timestamp = bi.Groups["ts"].Value.Trim(),
-                    Direction = "in",
-                    Headline = bi.Groups["rest"].Value.Trim()
-                });
-                _stream = StreamMode.None;
-                return true;
-            }
-            if (indented2 && _stream == StreamMode.None && _snapshot.BlackBoxTrips.Count > 0 &&
-                trimmed.IndexOf(" · seal ", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                var last = _snapshot.BlackBoxTrips[_snapshot.BlackBoxTrips.Count - 1];
-                if (string.Equals(last.Direction, "out", StringComparison.Ordinal) && string.IsNullOrEmpty(last.SealDetail))
-                {
-                    last.SealDetail = trimmed;
-                    last.Ungoverned = trimmed.IndexOf("ungoverned", StringComparison.OrdinalIgnoreCase) >= 0;
-                    return true;
-                }
-            }
-            if (trimmed.StartsWith("… and ", StringComparison.Ordinal) && trimmed.IndexOf("sealed in the box", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                _snapshot.BlackBoxFooter = trimmed;
-                return true;
-            }
-            if (trimmed.IndexOf("in the box could not be read.", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                _snapshot.BlackBoxFooter = string.IsNullOrEmpty(_snapshot.BlackBoxFooter)
-                    ? trimmed
-                    : _snapshot.BlackBoxFooter + " " + trimmed;
                 return true;
             }
 

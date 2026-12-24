@@ -364,6 +364,11 @@
     "total": 15,
     "truncated": false
   },
+  "law_receipts": {
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
   "my_memberships": {
     "rows": [
       {
@@ -389,7 +394,8 @@
       "factions",
       "my_memberships",
       "regions",
-      "stances"
+      "stances",
+      "law_receipts"
     ]
   },
   "port": "stickney_port",
@@ -764,6 +770,7 @@
   "revisions": {
     "port.network/envelopes": 0,
     "port.network/factions": 0,
+    "port.network/law_receipts": 0,
     "port.network/my_memberships": 0,
     "port.network/regions": 0,
     "port.network/relays": 0,

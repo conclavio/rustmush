@@ -1016,6 +1016,21 @@ function getOrBuildProceduralTextures(): SharedPbrTextures {
   return cachedTextures;
 }
 
+/** White at v = 0, black at v = 1. */
+function buildPlumeFadeTexture(): THREE.DataTexture {
+  const steps = 64;
+  const data = new Uint8Array(steps * 4);
+  for (let i = 0; i < steps; i++) {
+    const lum = Math.round(255 * (1 - i / (steps - 1)));
+    data.set([lum, lum, lum, 255], i * 4);
+  }
+  const tex = new THREE.DataTexture(data, 1, steps, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function cloneRepeatTex(base: THREE.DataTexture, rx: number, ry: number): THREE.DataTexture {
   const c = base.clone();
   c.wrapS = THREE.RepeatWrapping;
@@ -2689,17 +2704,28 @@ export class TacsimStage3D {
       metalness: 0.32,
     });
 
+    // The walls end 5 cm inside the slab of a floor above: level with its top they would flicker through it.
+    const floorAbove = [...pack.rooms.values()].some(
+      (o) =>
+        o.floorIndex === room.floorIndex + 1 &&
+        (room.minX + room.maxX) * 0.5 >= o.minX &&
+        (room.minX + room.maxX) * 0.5 <= o.maxX &&
+        (room.minY + room.maxY) * 0.5 >= o.minY &&
+        (room.minY + room.maxY) * 0.5 <= o.maxY,
+    );
+    const wallTop = floorAbove ? height - 0.05 : height;
+
     // North wall (maxY -> roomMinZ) & South wall (minY -> roomMaxZ)
-    this.buildHorizontalWall(room, room.maxY, elev, height, wallMat, hDoors);
+    this.buildHorizontalWall(room, room.maxY, elev, wallTop, wallMat, hDoors);
     if (isGallery) {
       this.buildGalleryViewportWall(room, elev, height);
     } else {
-      this.buildHorizontalWall(room, room.minY, elev, height, wallMat, hDoors);
+      this.buildHorizontalWall(room, room.minY, elev, wallTop, wallMat, hDoors);
     }
 
     // West wall (minX) & East wall (maxX)
-    this.buildVerticalWall(room, room.minX, elev, height, wallMat, vDoors);
-    this.buildVerticalWall(room, room.maxX, elev, height, wallMat, vDoors);
+    this.buildVerticalWall(room, room.minX, elev, wallTop, wallMat, vDoors);
+    this.buildVerticalWall(room, room.maxX, elev, wallTop, wallMat, vDoors);
 
     // Recessed ceiling luminaire + room point light
     const lightHex = room.lighting === "warm" ? 0xffd2a0 : isGallery ? 0xaad8ff : 0xdbeeff;
@@ -4568,12 +4594,15 @@ export class TacsimStage3D {
     stbdLight.position.set(3.45, 0.5, 4.5);
     ship.add(stbdLight);
 
-    // Animated fusion drive plume
+    // Animated fusion drive plume: it adds light, and its map runs from white at the nozzle to black at the tip,
+    // so it fades out. The Unity client does the same.
     const plumeGeo = new THREE.ConeGeometry(1.35, 8.6, 14, 1, true);
     const plumeMat = new THREE.MeshBasicMaterial({
       color: 0x48ccff,
       transparent: true,
       opacity: 0.72,
+      map: buildPlumeFadeTexture(),
+      blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
     });

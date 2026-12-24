@@ -1002,6 +1002,9 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     for actor in crew_refresh {
         links::refresh_actor_links(ctx.w, actor);
     }
+    for unit in actor_seats {
+        journey::helm_changed(ctx, unit);
+    }
     if let Some(d) = retired_hosted {
         let _ = domain::release_activation(ctx, d);
     }

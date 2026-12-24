@@ -72,7 +72,7 @@ describe("the bay desk", () => {
 
   it("offers no order and no preset when every part is missing", async () => {
     await openDesk([HEAD, NO_SIGHT, ALL]);
-    for (const name of ["Full Repair", /^Full Service/, "Rebuild & Replace", /^Flight-Ready/, /^Combat-Ready/, /^All \(0 ·/])
+    for (const name of ["Full Repair", /^Full Service/, "Rebuild & Replace", /^All \(0 ·/])
       expect(button(name).disabled, String(name)).toBe(true);
   });
 

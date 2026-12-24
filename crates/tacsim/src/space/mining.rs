@@ -2132,6 +2132,7 @@ pub fn step_clusters_on_tick(ctx: &mut Ctx<'_>, now: ClockStamp) {
                 burn_remaining_ic_s: None,
                 guidance: super::tick::FreeFlightGuidanceMode::Manual,
                 braking_flipped: false,
+                roll_deg: 0,
                 decoupled_at_ic_s: now.at,
                 last_ic_s: now.at,
                 cluster_arrival_ic_s: None,

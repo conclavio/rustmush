@@ -82,20 +82,20 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void BuildRefitCashflowSequencer_PrioritizesFlightCriticalSkipsMissingPartsAndCapsAtCash()
+        public void BuildRefitCashflowSequencer_FitsTheCheapestFirstSkipsMissingPartsAndCapsAtCash()
         {
             var bay = TacSimEconomyParsers.ParseBayLines(MultiJobBayLines);
             var seq = TacSimEconomyParsers.BuildRefitCashflowSequencer(bay, 80000L, "#77"); // 800.00cr
 
             Assert.AreEqual(5, seq.TotalJobCount);
-            Assert.AreEqual(2, seq.AffordableJobCount);
+            Assert.AreEqual(3, seq.AffordableJobCount);
             Assert.AreEqual(1, seq.BlockedByPartCount);
-            Assert.AreEqual(2, seq.UnaffordableJobCount);
+            Assert.AreEqual(1, seq.UnaffordableJobCount);
             Assert.AreEqual(70000L, seq.AffordableBatchCostMinor);
             Assert.AreEqual(10000L, seq.RemainingCashAfterAffordableMinor);
             Assert.AreEqual("partial_funded", seq.Status);
-            StringAssert.Contains("autocannon", seq.FirstLiquidityBreakJob);
-            Assert.AreEqual("+bay/order #77=drive,hull", seq.MaxAffordableOrderCommand);
+            StringAssert.Contains("hull", seq.FirstLiquidityBreakJob);
+            Assert.AreEqual("+bay/order #77=paint,autocannon,drive", seq.MaxAffordableOrderCommand);
         }
 
         [Test]
@@ -125,12 +125,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("net_worth_accounts", string.Empty));
                 Assert.AreEqual("@account/list", emitted[emitted.Count - 1]);
 
-                // 2-click confirm guard on max-affordable priority repair batch
+                // 2-click confirm guard on max-affordable repair batch
                 int beforeOrder = emitted.Count;
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refit_cashflow_order", string.Empty));
                 Assert.AreEqual(beforeOrder, emitted.Count, "First click on ORDER must arm confirm only.");
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refit_cashflow_order", string.Empty));
-                Assert.AreEqual("+bay/order #77=drive,hull", emitted[emitted.Count - 1]);
+                Assert.AreEqual("+bay/order #77=paint,autocannon,drive", emitted[emitted.Count - 1]);
             }
             finally
             {

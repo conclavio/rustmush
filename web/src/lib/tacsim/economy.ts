@@ -62,8 +62,6 @@ import {
   BAY_STORE_PART_NONE_RE,
   BAY_STORE_PART_PRICE_RE,
   CAMPAIGN_FORCES_OPS_NOTICE_RE,
-  CLAIM_PLEDGED_RE,
-  CLAIM_SHOW_ROW_RE,
   cleanSingleLineToken,
   COOP_CASH_RE,
   COOP_CHARTER_RE,
@@ -87,14 +85,6 @@ import {
   CORE_SHOP_RE,
   CORE_SHOP_WIRE_RE,
   CORE_WORKING_RE,
-  CORRIDOR_CHORD_RE,
-  CORRIDOR_CLOCK_NOTICE_RE,
-  CORRIDOR_DOMAIN_HEAD_RE,
-  CORRIDOR_DOMAIN_LEG_RE,
-  CORRIDOR_RULES_HEAD_RE,
-  CORRIDOR_RULES_LEG_RE,
-  CORRIDOR_SHOW_HEAD_RE,
-  CORRIDOR_SHOW_LEG_RE,
   CREW_BOARD_CMD_RE,
   CREW_CONTRACT_HEAD_RE,
   CREW_EXTRACT_TAKEN_RE,
@@ -109,10 +99,6 @@ import {
   CREW_TREAT_BEGUN_RE,
   CREW_WAGE_LINE_RE,
   DEBT_ROW_RE,
-  DEPOSIT_MORE_RE,
-  DEPOSIT_ROW_RE,
-  DEPOSIT_SURVEY_BAND_RE,
-  DEPOSIT_SURVEY_INLINE_RE,
   DEPTH_HEAD_RE,
   DEPTH_LINE_RE,
   DEPTH_TAPE_RE,
@@ -123,13 +109,7 @@ import {
   END_USER_SUSPENDED_RE,
   END_USER_UNLISTED_RE,
   ESCORT_ROW_RE,
-  EXTRACTION_NOTICE_RE,
   FACILITY_HEAD_RE,
-  FACILITY_LIST_RE,
-  FACILITY_MORE_RE,
-  FACILITY_SHOW_RE,
-  FACILITY_TERMS_RE,
-  FACILITY_WO_NOTICE_RE,
   FINE_ROW_RE,
   FLEET_ASSET_ASSIGNED_RE,
   FLEET_ASSET_ENC_RE,
@@ -143,10 +123,6 @@ import {
   FLEET_VAULT_HOLDS_RE,
   FLEET_VAULT_ROW_RE,
   FLEET_VAULT_SHOW_HEAD_RE,
-  FORMATION_CREATED_RE,
-  FORMATION_MUTATION_RE,
-  FORMATION_QUAL_ROW_RE,
-  FORMATION_SHOW_ROW_RE,
   HAUL_ROW_RE,
   INDUSTRY_QUOTE_RE,
   INV_CONT_RES_RE,
@@ -167,9 +143,7 @@ import {
   isValidHullDbref,
   JOB_LINE_RE,
   JOB_TAKE_RE,
-  LICENSE_STATUS_RE,
   MARKET_SHOW_SUPPLY_RE,
-  MARKET_VENDOR_ROW_RE,
   type MarketHistorySource,
   matchBayReasonHead,
   MIND_CHARTER_ACCEPT_HOW_RE,
@@ -207,10 +181,6 @@ import {
   OP_STATE_ROW_RE,
   OPEN_QUOTE_ROW_RE,
   ORDER_LINE_RE,
-  PACK_LIST_ROW_RE,
-  PACK_SHOW_ENTRY_RE,
-  PACK_SHOW_HEAD_RE,
-  PACK_SHOW_MORE_RE,
   parseCreditsMinor,
   type ParsedClaimsPortfolio,
   type ParsedJourneyAndMindWorkshopDesk,
@@ -219,19 +189,6 @@ import {
   PASSAGE_ROW_RE,
   PERSONAL_MARKET_NOTICE_RE,
   PRIVATE_ASK_LISTED_RE,
-  PROP_ENVELOPE_ROW_RE,
-  PROP_OLDER_HIDDEN_RE,
-  RECOVERY_ACTIVE_LOANER_RE,
-  RECOVERY_APP_QUEUED_RE,
-  RECOVERY_APP_STATE_RE,
-  RECOVERY_APPLIED_RECEIPT_RE,
-  RECOVERY_CONTACTS_NOTICE_RE,
-  RECOVERY_COOLDOWN_RE,
-  RECOVERY_ELIGIBLE_RE,
-  RECOVERY_INELIGIBLE_RE,
-  RECOVERY_RETURNED_LAST_RE,
-  RECOVERY_RETURNED_RECEIPT_RE,
-  RECOVERY_SUMMARY_RE,
   resolveGroundSiteVenueKey,
   RETRIEVAL_ROW_RE,
   SAILING_HEADER_RE,
@@ -246,7 +203,6 @@ import {
   SALVAGE_NO_CLAIMS_RE,
   SALVAGE_NONE_FORSALE_RE,
   SALVAGE_NOTICE_RE,
-  SENSOR_CONTACT_ROW_RE,
   SHIP_MIND_ABOARD_RE,
   SHIP_MIND_ADMITTING_RE,
   SHIP_MIND_CLOSING_RE,
@@ -257,41 +213,9 @@ import {
   SHIP_MIND_SEALED_RE,
   SHIP_MIND_UNFIT_RE,
   SHIP_MIND_UNSEALED_RE,
-  SORTIE_ACTIVE_HEAD_RE,
-  SORTIE_ACTIVE_SLOT_RE,
-  SORTIE_BERTH_BAD_RE,
-  SORTIE_BERTH_OK_RE,
-  SORTIE_CHAT_HINT_RE,
-  SORTIE_CREW_AUTH_RE,
-  SORTIE_DEACTIVATE_HINT_RE,
-  SORTIE_DEP_BLOCKED_RE,
-  SORTIE_DEPLOY_AUTH_RE,
-  SORTIE_DISCARD_HINT_RE,
-  SORTIE_DRAFT_RE,
-  SORTIE_DRAFT_ROW_RE,
-  SORTIE_FENCE_CMD_RE,
-  SORTIE_NPC_PERS_RE,
-  SORTIE_OP_HEAD_RE,
-  SORTIE_OP_SLOT_NONE_RE,
-  SORTIE_OP_SLOT_RE,
-  SORTIE_PLAN_ACTIVE_HEAD_RE,
-  SORTIE_PLAN_ACTIVE_SLOT_RE,
-  SORTIE_PLAYER_PERS_RE,
-  SORTIE_PREFLIGHT_HEAD_RE,
-  SORTIE_PREFLIGHT_HINT_RE,
-  SORTIE_PREFLIGHT_SLOT_RE,
-  SORTIE_PRESET_ROW_RE,
-  SORTIE_RES_OK_RE,
-  SORTIE_SEAT_CMD_RE,
-  SORTIE_SEAT_HINT_RE,
-  SORTIE_STATION_NOTICE_RE,
-  SORTIE_UNIT_ABOARD_RE,
-  SORTIE_UNIT_COND_RE,
-  SORTIE_WORKPOINT_RE,
-  SORTIE_WP_NAMED_RE,
-  SORTIE_WP_NONE_RE,
   STATION_BILLET_ROW_RE,
   STATION_DRIVING_RE,
+  STATION_NOTICE_RE,
   SURVEY_ROW_RE,
   TREASURY_ACCOUNT_ROW_RE,
   TREASURY_APPROVAL_ROW_RE,
@@ -300,14 +224,6 @@ import {
   TREASURY_EMPTY_OR_NOTICE_RE,
   TREASURY_HOLD_ROW_RE,
   TREASURY_OBLIGATION_ROW_RE,
-  VENDOR_CUSTODY_OFFER_RE,
-  WO_LIST_RE,
-  WO_MORE_RE,
-  WO_QUOTE_RE,
-  WO_SHOW_RE,
-  WORLD_TIME_FROZEN_RE,
-  WORLD_TIME_HEAD_RE,
-  WORLD_TIME_POLICY_RE,
   WRECK_LEDGER_NOTICE_RE,
   WRECK_SITE_RE,
   WRECK_TRUNC_RE,
@@ -784,10 +700,9 @@ export function formatJobCommand(verb: string, jobId: string, go: boolean): stri
   return go ? `${verb} ${id} go` : `${verb} ${id}`;
 }
 
-export function formatMarketHistoryCommand(goodCode: string, venueId?: string | null): string {
-  const clean = goodCode.trim().replace(/^tacsim:/i, "") || "volatiles";
-  const ven = (venueId ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
-  return ven ? `+market/history tacsim:${clean} market=${ven}` : `+market/history tacsim:${clean}`;
+/** Past prices are read at the port here alone: of another the server tells only its daily bulletin (Q-53-10). */
+export function formatMarketHistoryCommand(goodCode: string): string {
+  return `+market/history tacsim:${goodCode.trim().replace(/^tacsim:/i, "") || "volatiles"}`;
 }
 
 export function formatMarketDepthCommand(goodCode: string, venueId?: string | null): string {
@@ -3468,24 +3383,14 @@ export interface ParsedListingShowDetail {
   supplyText: string;
 }
 
-export interface ParsedMarketVendorRow {
-  vendorId: string;
-  name: string;
-  venue: string;
-}
-
 export interface ParsedMarketDirectoryView {
   listingDetail: ParsedListingShowDetail | null;
-  vendors: ParsedMarketVendorRow[];
-  emptyVendors: boolean;
   notice: string | null;
 }
 
 export function parseMarketDirectoryLines(lines: readonly string[]): ParsedMarketDirectoryView {
   let listingDetail: ParsedListingShowDetail | null = null;
   let pendingShow: ParsedListingShowDetail | null = null;
-  const vendorsById = new Map<string, ParsedMarketVendorRow>();
-  let emptyVendors = false;
   let notice: string | null = null;
 
   for (const rawBlock of lines) {
@@ -3493,11 +3398,6 @@ export function parseMarketDirectoryLines(lines: readonly string[]): ParsedMarke
       const line = rawLine.trim();
       if (!line) continue;
 
-      if (/^Nobody is trading\.?$/i.test(line)) {
-        emptyVendors = true;
-        vendorsById.clear();
-        continue;
-      }
       if (/^No such listing\.?$/i.test(line)) {
         notice = line;
         pendingShow = null;
@@ -3541,24 +3441,12 @@ export function parseMarketDirectoryLines(lines: readonly string[]): ParsedMarke
           isPrivate: /\(private offer\)/i.test(tail),
           supplyText: "",
         };
-        continue;
-      }
-      const vm = MARKET_VENDOR_ROW_RE.exec(line);
-      if (vm && vm[1] && vm[2] && vm[3]) {
-        vendorsById.set(vm[1], {
-          vendorId: vm[1],
-          name: vm[2].trim(),
-          venue: vm[3].trim(),
-        });
-        emptyVendors = false;
       }
     }
   }
 
   return {
     listingDetail,
-    vendors: [...vendorsById.values()],
-    emptyVendors: emptyVendors && vendorsById.size === 0,
     notice,
   };
 }
@@ -4834,398 +4722,7 @@ export function parseCoreLines(lines: readonly string[]): ParsedCoreDesk {
   return desk;
 }
 
-// ── Wave K: Visual Sortie Roster & Launch Board (`+sortie`) + Pilot Medical & Condition Strip ──
-
-export type SortieDuty = "mining" | "combat" | "recovery";
-
-export interface ParsedSortieDraft {
-  draftId: number;
-  revision: number;
-  organizerId: number;
-  inspectCommand: string;
-  activeCommand: string;
-  /**
-   * These act on the player's own drafts, by number, so an invitation to another organizer's draft
-   * has none (B-035).
-   */
-  own: {
-    discardCommand: string;
-    activateMiningCommand: string;
-    activateCombatCommand: string;
-    activateRecoveryCommand: string;
-  } | null;
-}
-
-export interface ParsedSortieSlot {
-  slot: number;
-  unitId: string;
-  controllerKind: "player" | "npc" | "unknown";
-  controllerId: string;
-  needsNpcSeat: boolean;
-  seatCommand: string | null;
-  launchCommand: string | null;
-  recoverCommand: string | null;
-  cancelLaunchCommand: string | null;
-  aboardOk: boolean | null;
-  deployOk: boolean | null;
-  operateOk: boolean | null;
-  unitCondition: string | null;
-  unitReady: boolean | null;
-  personnelStatus: string | null;
-  personnelOk: boolean | null;
-  flightPhase: string | null;
-  historyRef: string | null;
-}
-
-export interface ParsedSortieBoard {
-  hasData: boolean;
-  drafts: ParsedSortieDraft[];
-  workPointText: string | null;
-  activeDraftId: number | null;
-  activationRev: number | null;
-  sourceDraftRev: number | null;
-  activeState: "prepared" | "closed" | "open_op" | "ended_op" | null;
-  dutyLabel: string | null;
-  reservationsOk: boolean | null;
-  berthSummary: string | null;
-  berthReady: boolean | null;
-  departureBlocked: boolean;
-  slots: ParsedSortieSlot[];
-  preflightCommand: string | null;
-  launchAllCommand: string | null;
-  operationCommand: string | null;
-  deactivateCommand: string | null;
-  endOperationCommand: string | null;
-}
-
-/**
- * Wave K: Parses verbatim `+sortie/*` server lines into a visual Sortie Roster & Launch Board model.
- */
-export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoard {
-  const board: ParsedSortieBoard = {
-    hasData: false,
-    drafts: [],
-    workPointText: null,
-    activeDraftId: null,
-    activationRev: null,
-    sourceDraftRev: null,
-    activeState: null,
-    dutyLabel: null,
-    reservationsOk: null,
-    berthSummary: null,
-    berthReady: null,
-    departureBlocked: false,
-    slots: [],
-    preflightCommand: null,
-    launchAllCommand: null,
-    operationCommand: null,
-    deactivateCommand: null,
-    endOperationCommand: null,
-  };
-
-  const draftMap = new Map<string, ParsedSortieDraft>();
-  let lastDraft: ParsedSortieDraft | null = null;
-  // The server prints the discard line of a draft to its organizer alone.
-  let ownOrganizerId: number | null = null;
-  // Whose detachment is shown. A slot holder may read another organizer's roster, whose first line
-  // names no organizer; the release line goes to the organizer alone. An operation names its organizer.
-  let rosterOwn = false;
-  let opOrganizerId: number | null = null;
-  const slotMap = new Map<number, ParsedSortieSlot>();
-  let currentSlotNum: number | null = null;
-
-  const getOrCreateSlot = (slotNum: number, unitId: string): ParsedSortieSlot => {
-    let slot = slotMap.get(slotNum);
-    if (!slot) {
-      slot = {
-        slot: slotNum,
-        unitId,
-        controllerKind: "unknown",
-        controllerId: "",
-        needsNpcSeat: false,
-        seatCommand: null,
-        launchCommand: null,
-        recoverCommand: null,
-        cancelLaunchCommand: null,
-        aboardOk: null,
-        deployOk: null,
-        operateOk: null,
-        unitCondition: null,
-        unitReady: null,
-        personnelStatus: null,
-        personnelOk: null,
-        flightPhase: null,
-        historyRef: null,
-      };
-      slotMap.set(slotNum, slot);
-    } else if (unitId) {
-      slot.unitId = unitId;
-    }
-    return slot;
-  };
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      const dm = SORTIE_DRAFT_RE.exec(line);
-      if (dm && dm[1] && dm[2] && dm[3]) {
-        board.hasData = true;
-        const draftId = Number.parseInt(dm[1], 10) || 0;
-        const revision = Number.parseInt(dm[2], 10) || 0;
-        const organizerId = Number.parseInt(dm[3], 10) || 0;
-        lastDraft = {
-          draftId,
-          revision,
-          organizerId,
-          inspectCommand: `+sortie/plan ${organizerId}:${draftId}`,
-          activeCommand: `+sortie/active ${organizerId}:${draftId}`,
-          own: null,
-        };
-        draftMap.set(`${organizerId}:${draftId}`, lastDraft);
-        continue;
-      }
-
-      const discard = SORTIE_DISCARD_HINT_RE.exec(line);
-      if (discard) {
-        if (lastDraft && discard[1] === `${lastDraft.draftId}:${lastDraft.revision}`) {
-          ownOrganizerId = lastDraft.organizerId;
-        }
-        continue;
-      }
-
-      const wpm = SORTIE_WP_NAMED_RE.exec(line);
-      if (wpm && wpm[1] && wpm[2]) {
-        board.hasData = true;
-        board.workPointText = `Cell ${wpm[1]},${wpm[2]}`;
-        continue;
-      }
-      if (SORTIE_WP_NONE_RE.test(line)) {
-        board.hasData = true;
-        board.workPointText = "Default (6 cells off ramp)";
-        continue;
-      }
-
-      const ah = SORTIE_ACTIVE_HEAD_RE.exec(line);
-      if (ah && ah[1] && ah[2] && ah[3] && ah[4] && ah[5]) {
-        board.hasData = true;
-        board.activeState = ah[1].toLowerCase() === "prepared" ? "prepared" : "closed";
-        board.activeDraftId = Number.parseInt(ah[2], 10) || null;
-        board.activationRev = Number.parseInt(ah[3], 10) || null;
-        board.sourceDraftRev = Number.parseInt(ah[4], 10) || null;
-        board.dutyLabel = ah[5].trim();
-        rosterOwn = false;
-        opOrganizerId = null;
-        currentSlotNum = null;
-        continue;
-      }
-
-      const release = SORTIE_DEACTIVATE_HINT_RE.exec(line);
-      if (release) {
-        rosterOwn = release[1] === `+sortie/deactivate ${board.activeDraftId}:${board.activationRev}`;
-        continue;
-      }
-
-      const ph = SORTIE_PREFLIGHT_HEAD_RE.exec(line);
-      if (ph && ph[1] && ph[2] && ph[3] && ph[4]) {
-        board.hasData = true;
-        board.activeState = board.activeState ?? "prepared";
-        board.activeDraftId = Number.parseInt(ph[1], 10) || null;
-        board.activationRev = Number.parseInt(ph[2], 10) || null;
-        board.sourceDraftRev = Number.parseInt(ph[3], 10) || null;
-        board.dutyLabel = ph[4].trim();
-        // The server runs the preflight of the player's own roster only.
-        rosterOwn = true;
-        opOrganizerId = null;
-        currentSlotNum = null;
-        continue;
-      }
-
-      const oh = SORTIE_OP_HEAD_RE.exec(line);
-      if (oh && oh[1] && oh[2] && oh[3] && oh[4] && oh[5]) {
-        board.hasData = true;
-        board.activeState = oh[1].toLowerCase() === "open" ? "open_op" : "ended_op";
-        board.activeDraftId = Number.parseInt(oh[3], 10) || null;
-        board.activationRev = Number.parseInt(oh[4], 10) || null;
-        board.sourceDraftRev = Number.parseInt(oh[5], 10) || null;
-        opOrganizerId = Number.parseInt(oh[2], 10) || null;
-        currentSlotNum = null;
-        continue;
-      }
-
-      const resM = SORTIE_RES_OK_RE.exec(line);
-      if (resM && resM[1]) {
-        board.hasData = true;
-        board.reservationsOk = resM[1].toLowerCase() === "yes";
-        continue;
-      }
-
-      const bOk = SORTIE_BERTH_OK_RE.exec(line);
-      if (bOk && bOk[1]) {
-        board.hasData = true;
-        board.berthReady = true;
-        board.berthSummary = bOk[1].trim();
-        continue;
-      }
-
-      const bBad = SORTIE_BERTH_BAD_RE.exec(line);
-      if (bBad && bBad[1]) {
-        board.hasData = true;
-        board.berthReady = false;
-        board.berthSummary = bBad[1].trim();
-        continue;
-      }
-
-      if (SORTIE_DEP_BLOCKED_RE.test(line)) {
-        board.hasData = true;
-        board.departureBlocked = true;
-        continue;
-      }
-
-      const asM = SORTIE_ACTIVE_SLOT_RE.exec(line);
-      if (asM && asM[1] && asM[2] && asM[3] && asM[4]) {
-        board.hasData = true;
-        const sNum = Number.parseInt(asM[1], 10) || 1;
-        const s = getOrCreateSlot(sNum, asM[2]);
-        s.controllerKind = asM[3].toLowerCase() === "npc" ? "npc" : "player";
-        s.controllerId = asM[4];
-        currentSlotNum = sNum;
-        continue;
-      }
-
-      const seatM = SORTIE_SEAT_CMD_RE.exec(line);
-      if (seatM && seatM[1] && seatM[2] && seatM[3]) {
-        board.hasData = true;
-        const sNum = Number.parseInt(seatM[3], 10) || 1;
-        const s = getOrCreateSlot(sNum, "");
-        s.needsNpcSeat = true;
-        s.seatCommand = `+sortie/seat ${seatM[1]}:${seatM[2]}=${sNum}`;
-        continue;
-      }
-
-      const psM = SORTIE_PREFLIGHT_SLOT_RE.exec(line);
-      if (psM && psM[1] && psM[2] && psM[3]) {
-        board.hasData = true;
-        const sNum = Number.parseInt(psM[1], 10) || 1;
-        const s = getOrCreateSlot(sNum, psM[2]);
-        if (!s.controllerId) s.controllerId = psM[3];
-        currentSlotNum = sNum;
-        continue;
-      }
-
-      const opSM = SORTIE_OP_SLOT_RE.exec(line);
-      if (opSM && opSM[1] && opSM[2] && opSM[3] && opSM[4]) {
-        board.hasData = true;
-        const sNum = Number.parseInt(opSM[1], 10) || 1;
-        const s = getOrCreateSlot(sNum, opSM[2]);
-        s.flightPhase = opSM[3].trim();
-        s.historyRef = opSM[4].trim();
-        currentSlotNum = sNum;
-        continue;
-      }
-
-      const opNone = SORTIE_OP_SLOT_NONE_RE.exec(line);
-      if (opNone && opNone[1] && opNone[2]) {
-        board.hasData = true;
-        const sNum = Number.parseInt(opNone[1], 10) || 1;
-        const s = getOrCreateSlot(sNum, opNone[2]);
-        s.flightPhase = "unlaunched";
-        currentSlotNum = sNum;
-        continue;
-      }
-
-      if (currentSlotNum !== null) {
-        const slot = slotMap.get(currentSlotNum);
-        if (!slot) continue;
-        const ua = SORTIE_UNIT_ABOARD_RE.exec(line);
-        if (ua && ua[1]) {
-          slot.aboardOk = ua[1].toLowerCase() === "yes";
-          continue;
-        }
-        const da = SORTIE_DEPLOY_AUTH_RE.exec(line);
-        if (da && da[1]) {
-          slot.deployOk = da[1].toLowerCase().includes("allowed");
-          continue;
-        }
-        const ca = SORTIE_CREW_AUTH_RE.exec(line);
-        if (ca && ca[1]) {
-          slot.operateOk = ca[1].toLowerCase().includes("allowed");
-          continue;
-        }
-        const uc = SORTIE_UNIT_COND_RE.exec(line);
-        if (uc && uc[1] && uc[2] && uc[3] && uc[4] && uc[5]) {
-          slot.unitCondition = uc[1].trim();
-          slot.unitReady =
-            uc[2].toLowerCase() === "yes" &&
-            uc[3].toLowerCase() === "yes" &&
-            uc[4].toLowerCase() === "yes";
-          continue;
-        }
-        const np = SORTIE_NPC_PERS_RE.exec(line);
-        if (np && np[1]) {
-          slot.controllerKind = "npc";
-          slot.personnelStatus = np[1].trim();
-          slot.personnelOk = np[1].toLowerCase().includes("aboard now");
-          continue;
-        }
-        const pp = SORTIE_PLAYER_PERS_RE.exec(line);
-        if (pp && pp[1] && pp[2]) {
-          slot.controllerKind = "player";
-          const aboard = pp[1].toLowerCase() === "yes";
-          const helm = pp[2].toLowerCase() === "yes";
-          slot.personnelOk = aboard && helm;
-          slot.personnelStatus = aboard
-            ? helm
-              ? "Aboard · helm station ready"
-              : "Aboard · helm station missing"
-            : "Not aboard carrier";
-        }
-      }
-    }
-  }
-
-  board.drafts = [...draftMap.values()].sort((a, b) => a.draftId - b.draftId);
-  for (const draft of board.drafts) {
-    if (draft.organizerId !== ownOrganizerId) continue;
-    const ref = `${draft.draftId}:${draft.revision}`;
-    draft.own = {
-      discardCommand: `+sortie/discard ${ref}`,
-      activateMiningCommand: `+sortie/activate ${ref}=mining`,
-      activateCombatCommand: `+sortie/activate ${ref}=combat`,
-      activateRecoveryCommand: `+sortie/activate ${ref}=recovery`,
-    };
-  }
-  if (board.activeDraftId !== null && board.activationRev !== null) {
-    // The server reads a reference with no organizer as the player's own.
-    const ownRef = `${board.activeDraftId}:${board.activationRev}`;
-    const isOp = opOrganizerId !== null;
-    const fence = isOp ? `${opOrganizerId}:${ownRef}` : ownRef;
-    const own = isOp ? ownOrganizerId === null || ownOrganizerId === opOrganizerId : rosterOwn;
-    if (own) {
-      board.preflightCommand = `+sortie/preflight ${ownRef}`;
-      board.launchAllCommand = `+sortie/launch ${fence}=all`;
-      board.deactivateCommand = `+sortie/deactivate ${ownRef}`;
-      board.endOperationCommand = `+sortie/end ${fence}`;
-    }
-    // A closed roster has no release line; reading its operation changes nothing.
-    if (own || isOp || board.activeState === "closed") {
-      board.operationCommand = `+sortie/operation ${fence}`;
-    }
-    for (const s of slotMap.values()) {
-      if (!own) s.seatCommand = null;
-      else if (s.controllerKind === "npc" && !s.seatCommand) {
-        s.seatCommand = `+sortie/seat ${fence}=${s.slot}`;
-      }
-      s.launchCommand = own ? `+sortie/launch ${fence}=${s.slot}` : null;
-      s.cancelLaunchCommand = own ? `+sortie/cancel-launch ${fence}=${s.slot}` : null;
-      // A slot's operator may recover it too.
-      s.recoverCommand = own || isOp ? `+sortie/recover ${fence}=${s.slot}` : null;
-    }
-  }
-  board.slots = [...slotMap.values()].sort((a, b) => a.slot - b.slot);
-  return board;
-}
+// ── Wave K: Pilot Medical & Condition Strip ──
 
 export type PilotMedicalSeverity =
   | "fit"
@@ -6705,659 +6202,6 @@ export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCus
   };
 }
 
-// ---- Wave OG: Industrial Facility Management & Custom Work-Order Workbench ----
-
-export type FacilityCustomerPolicy = "public" | "owner";
-
-const CANONICAL_INDUSTRY_SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
-const WORK_ORDER_ID_RE = /^(?:wo#)?([0-9a-f]{16})$/i;
-const INDUSTRY_BENEFICIARY_RE = /^(?:obj:[1-9]\d*|org:[1-9]\d*|sys:[A-Za-z0-9_.-]+)$/;
-
-export function normalizeWorkOrderId(raw: string | null | undefined): string {
-  const m = WORK_ORDER_ID_RE.exec((raw ?? "").trim());
-  return m && m[1] ? `wo#${m[1].toLowerCase()}` : "";
-}
-
-export function formatFacilityListCommand(afterId?: string | number | null): string {
-  const after = normalizeNumericIdToken(afterId);
-  return after ? `@facility/list =${after}` : "@facility/list";
-}
-
-export function formatFacilityShowCommand(facilityId: string | number | null | undefined): string | null {
-  // Server `cmd_facility` parses bare `u32` (no `#` prefix).
-  const id = normalizeNumericIdToken(facilityId);
-  return id ? `@facility/show ${id}` : null;
-}
-
-export function formatFacilityTermsCommand(
-  facilityId: string | number | null | undefined,
-  customers: FacilityCustomerPolicy,
-  marginPermille?: number | null,
-): string | null {
-  const id = normalizeNumericIdToken(facilityId);
-  if (!id || (customers !== "public" && customers !== "owner")) return null;
-  if (typeof marginPermille === "number" && Number.isFinite(marginPermille) && marginPermille >= 0) {
-    const clamped = Math.max(0, Math.min(10000, Math.trunc(marginPermille)));
-    return `@facility/terms ${id}=${customers} margin=${clamped}`;
-  }
-  return `@facility/terms ${id}=${customers}`;
-}
-
-export function formatWorkOrderListCommand(afterCursor?: string | null): string {
-  const cur = (afterCursor ?? "").trim();
-  if (!cur) return "@wo/list";
-  const wo = normalizeWorkOrderId(cur);
-  return wo ? `@wo/list =${wo}` : `@wo/list =${cur.replace(/\s+/g, "")}`;
-}
-
-export function formatWorkOrderShowCommand(orderId: string | null | undefined): string | null {
-  const id = normalizeWorkOrderId(orderId);
-  return id ? `@wo/show ${id}` : null;
-}
-
-export function formatWorkOrderQuoteCommand(orderId: string | null | undefined): string | null {
-  const id = normalizeWorkOrderId(orderId);
-  return id ? `@wo/quote ${id}` : null;
-}
-
-export function formatWorkOrderDraftCommand(opts: {
-  pack: string;
-  recipe: string;
-  version?: number | null;
-  facilityId: string | number | null | undefined;
-  quantity: number;
-  accountId: string | number | null | undefined;
-  sourceVaultId?: string | number | null;
-  destVaultId: string | number | null | undefined;
-  beneficiary?: string | null;
-}): string | null {
-  const pack = (opts.pack ?? "").trim();
-  const recipe = (opts.recipe ?? "").trim();
-  const fac = normalizeNumericIdToken(opts.facilityId);
-  const acct = normalizeNumericIdToken(opts.accountId);
-  const dest = normalizeNumericIdToken(opts.destVaultId);
-  const qty = Number.isFinite(opts.quantity) ? Math.trunc(opts.quantity) : 0;
-  const ver =
-    typeof opts.version === "number" && Number.isFinite(opts.version) && Math.trunc(opts.version) > 0
-      ? Math.trunc(opts.version)
-      : 1;
-  if (
-    !CANONICAL_INDUSTRY_SLUG_RE.test(pack) ||
-    !CANONICAL_INDUSTRY_SLUG_RE.test(recipe) ||
-    !fac ||
-    !acct ||
-    !dest ||
-    qty <= 0
-  ) {
-    return null;
-  }
-  const srcRaw = String(opts.sourceVaultId ?? "").trim().replace(/^#/, "");
-  const src = /^\d+$/.test(srcRaw) ? srcRaw : "0";
-  let cmd = `@wo/draft ${pack}/${recipe}/${ver}=${fac} ${qty} ${acct} ${src} ${dest}`;
-  const ben = (opts.beneficiary ?? "").trim();
-  if (ben && INDUSTRY_BENEFICIARY_RE.test(ben)) {
-    cmd += ` ${ben}`;
-  }
-  return cmd;
-}
-
-export function formatWorkOrderSubmitCommand(orderId: string | null | undefined): string | null {
-  const id = normalizeWorkOrderId(orderId);
-  return id ? `@wo/submit ${id}` : null;
-}
-
-export function formatWorkOrderDeliverCommand(orderId: string | null | undefined): string | null {
-  const id = normalizeWorkOrderId(orderId);
-  return id ? `@wo/deliver ${id}` : null;
-}
-
-export function formatWorkOrderCancelCommand(orderId: string | null | undefined): string | null {
-  const id = normalizeWorkOrderId(orderId);
-  return id ? `@wo/cancel ${id}` : null;
-}
-
-export function formatWorkOrderRestampCommand(
-  orderId: string | null | undefined,
-  policy: string | null | undefined,
-): string | null {
-  const id = normalizeWorkOrderId(orderId);
-  const pol = (policy ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 64);
-  if (!id || !pol) return null;
-  return `@wo/restamp ${id}=${pol}`;
-}
-
-export function formatWorkOrderReclaimCommand(facilityId: string | number | null | undefined): string | null {
-  const id = normalizeNumericIdToken(facilityId);
-  return id ? `@wo/reclaim ${id}` : null;
-}
-
-export interface ParsedIndustryFacilityRow {
-  id: string;
-  maxSlots: number;
-  availableSlots: number;
-  owner: string | null;
-  capabilities: string[];
-  customersText: string | null;
-  marginPermille: number | null;
-  showCommand: string;
-  reclaimCommand: string;
-}
-
-export interface ParsedWorkOrderRow {
-  id: string;
-  state: string;
-  facilityId: string | null;
-  quantity: number | null;
-  quoteSummary: string | null;
-  isDraft: boolean;
-  isInterrupted: boolean;
-  /** The output is made and waits. A running order may be delivered too, once its last work is done. */
-  isAwaitingDelivery: boolean;
-  isDeliverable: boolean;
-  isCancelable: boolean;
-  isTerminal: boolean;
-  showCommand: string;
-  quoteCommand: string;
-  submitCommand: string;
-  deliverCommand: string;
-  cancelCommand: string;
-}
-
-export interface ParsedFacilityWorkOrderDesk {
-  facilities: ParsedIndustryFacilityRow[];
-  facilitiesNextAfter: string | null;
-  workOrders: ParsedWorkOrderRow[];
-  workOrdersNextAfter: string | null;
-  latestNotice: string | null;
-  hasData: boolean;
-}
-
-function makeWorkOrderRow(
-  id: string,
-  state: string,
-  prev?: ParsedWorkOrderRow,
-): ParsedWorkOrderRow {
-  const cleanState = state.trim();
-  // The name of a `WorkOrderState` in `mush-industry/src/workorder.rs`; some carry fields after it.
-  const name = /^[A-Za-z]*/.exec(cleanState)![0];
-  const isAwaitingDelivery = name === "AwaitingDelivery";
-  const isTerminal = name === "Completed" || name === "Cancelled" || name === "Failed";
-  return {
-    id,
-    state: cleanState,
-    facilityId: prev?.facilityId ?? null,
-    quantity: prev?.quantity ?? null,
-    quoteSummary: prev?.quoteSummary ?? null,
-    isDraft: name === "Draft",
-    isInterrupted: name === "Interrupted",
-    isAwaitingDelivery,
-    isDeliverable: isAwaitingDelivery || name === "Running",
-    isCancelable: !isTerminal && !isAwaitingDelivery,
-    isTerminal,
-    showCommand: `@wo/show ${id}`,
-    quoteCommand: `@wo/quote ${id}`,
-    submitCommand: `@wo/submit ${id}`,
-    deliverCommand: `@wo/deliver ${id}`,
-    cancelCommand: `@wo/cancel ${id}`,
-  };
-}
-
-export function parseFacilityWorkOrderLines(
-  lines: readonly string[],
-): ParsedFacilityWorkOrderDesk {
-  const facById = new Map<string, ParsedIndustryFacilityRow>();
-  const woById = new Map<string, ParsedWorkOrderRow>();
-  let facilitiesNextAfter: string | null = null;
-  let workOrdersNextAfter: string | null = null;
-  let latestNotice: string | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    if (/^\(no facilities\)$/i.test(s)) {
-      facById.clear();
-      facilitiesNextAfter = null;
-      latestNotice = s;
-      continue;
-    }
-    if (/^\(no work orders\)$/i.test(s)) {
-      woById.clear();
-      workOrdersNextAfter = null;
-      latestNotice = s;
-      continue;
-    }
-
-    const mFacMore = s.match(FACILITY_MORE_RE);
-    if (mFacMore) {
-      facilitiesNextAfter = mFacMore[1]!;
-      continue;
-    }
-
-    const mWoMore = s.match(WO_MORE_RE);
-    if (mWoMore) {
-      workOrdersNextAfter = mWoMore[1]!;
-      continue;
-    }
-
-    const mFacShow = s.match(FACILITY_SHOW_RE);
-    if (mFacShow) {
-      const id = mFacShow[1]!;
-      const prev = facById.get(id);
-      const caps = mFacShow[5]!
-        .split(",")
-        .map((c) => c.trim())
-        .filter((c) => c.length > 0);
-      facById.set(id, {
-        id,
-        maxSlots: Number.parseInt(mFacShow[2]!, 10) || 0,
-        availableSlots: Number.parseInt(mFacShow[3]!, 10) || 0,
-        owner: mFacShow[4]!.trim(),
-        capabilities: caps,
-        customersText: prev?.customersText ?? null,
-        marginPermille: prev?.marginPermille ?? null,
-        showCommand: `@facility/show ${id}`,
-        reclaimCommand: `@wo/reclaim ${id}`,
-      });
-      continue;
-    }
-
-    const mFacList = s.match(FACILITY_LIST_RE);
-    if (mFacList) {
-      const id = mFacList[1]!;
-      const prev = facById.get(id);
-      facById.set(id, {
-        id,
-        maxSlots: Number.parseInt(mFacList[2]!, 10) || 0,
-        availableSlots: Number.parseInt(mFacList[3]!, 10) || 0,
-        owner: prev?.owner ?? null,
-        capabilities: prev?.capabilities ?? [],
-        customersText: prev?.customersText ?? null,
-        marginPermille: prev?.marginPermille ?? null,
-        showCommand: `@facility/show ${id}`,
-        reclaimCommand: `@wo/reclaim ${id}`,
-      });
-      continue;
-    }
-
-    const mFacTerms = s.match(FACILITY_TERMS_RE);
-    if (mFacTerms) {
-      const id = mFacTerms[1]!;
-      const prev = facById.get(id);
-      const margin = mFacTerms[3] ? Number.parseInt(mFacTerms[3], 10) : prev?.marginPermille ?? null;
-      facById.set(id, {
-        id,
-        maxSlots: prev?.maxSlots ?? 0,
-        availableSlots: prev?.availableSlots ?? 0,
-        owner: prev?.owner ?? null,
-        capabilities: prev?.capabilities ?? [],
-        customersText: mFacTerms[2]!.toLowerCase(),
-        marginPermille: margin,
-        showCommand: `@facility/show ${id}`,
-        reclaimCommand: `@wo/reclaim ${id}`,
-      });
-      latestNotice = s;
-      continue;
-    }
-
-    const mWoShow = s.match(WO_SHOW_RE);
-    if (mWoShow) {
-      const id = mWoShow[1]!.toLowerCase();
-      const row = makeWorkOrderRow(id, mWoShow[2]!, woById.get(id));
-      row.facilityId = mWoShow[3]!;
-      row.quantity = Number.parseInt(mWoShow[4]!, 10) || 0;
-      woById.set(id, row);
-      continue;
-    }
-
-    const mWoQuote = s.match(WO_QUOTE_RE);
-    if (mWoQuote) {
-      const id = mWoQuote[1]!.toLowerCase();
-      const prev = woById.get(id);
-      const row = makeWorkOrderRow(id, prev?.state ?? "Draft", prev);
-      row.quoteSummary = mWoQuote[2]!.trim();
-      woById.set(id, row);
-      continue;
-    }
-
-    const mWoList = s.match(WO_LIST_RE);
-    if (mWoList) {
-      const id = mWoList[1]!.toLowerCase();
-      woById.set(id, makeWorkOrderRow(id, mWoList[2]!, woById.get(id)));
-      continue;
-    }
-
-    if (FACILITY_WO_NOTICE_RE.test(s)) {
-      latestNotice = s;
-    }
-  }
-
-  const facilities = [...facById.values()];
-  const workOrders = [...woById.values()];
-  const hasData = facilities.length > 0 || workOrders.length > 0 || latestNotice !== null;
-
-  return {
-    facilities,
-    facilitiesNextAfter,
-    workOrders,
-    workOrdersNextAfter,
-    latestNotice,
-    hasData,
-  };
-}
-
-// ---- Wave OH: Ore Deposits, Surveys, Claim Trading & Collateral Pledging, Extraction & License Desk ----
-
-const ORE_DEPOSIT_ID_RE = /^(?:deposit#)?([0-9a-f]{16})$/i;
-const INDUSTRY_CLAIM_ID_RE = /^(?:claim#)?([0-9a-f]{16})$/i;
-
-export type IndustryClaimExclusivity = "exclusive" | "shared";
-export type IndustryClaimTransferability = "transferable" | "bound";
-export type IndustryClaimEnforceAction = "contest" | "release" | "suspend" | "seize";
-
-export function normalizeOreDepositId(raw: string | null | undefined): string {
-  const m = ORE_DEPOSIT_ID_RE.exec((raw ?? "").trim());
-  return m && m[1] ? `deposit#${m[1].toLowerCase()}` : "";
-}
-
-export function normalizeIndustryClaimId(raw: string | null | undefined): string {
-  const m = INDUSTRY_CLAIM_ID_RE.exec((raw ?? "").trim());
-  return m && m[1] ? `claim#${m[1].toLowerCase()}` : "";
-}
-
-export function formatDepositListCommand(
-  placeId?: string | number | null,
-  afterDepositId?: string | null,
-): string {
-  const place = normalizeNumericIdToken(placeId);
-  const after = normalizeOreDepositId(afterDepositId);
-  if (place && after) return `@deposit/list #${place}=${after}`;
-  if (place) return `@deposit/list #${place}`;
-  if (after) return `@deposit/list =${after}`;
-  return "@deposit/list";
-}
-
-export function formatDepositShowCommand(depositId: string | null | undefined): string | null {
-  const id = normalizeOreDepositId(depositId);
-  return id ? `@deposit/show ${id}` : null;
-}
-
-export function formatDepositSurveyCommand(depositId: string | null | undefined): string | null {
-  const id = normalizeOreDepositId(depositId);
-  return id ? `@survey ${id}` : null;
-}
-
-export function formatLicenseShowCommand(principal?: string | null): string {
-  const p = (principal ?? "").trim();
-  return p && INDUSTRY_BENEFICIARY_RE.test(p) ? `@license/show ${p}` : "@license/show";
-}
-
-export function formatExtractStartCommand(
-  depositId: string | null | undefined,
-  endpointVaultId: string | number | null | undefined,
-): string | null {
-  const id = normalizeOreDepositId(depositId);
-  const ep = normalizeNumericIdToken(endpointVaultId);
-  if (!id || !ep) return null;
-  return `@extract/start ${id}=${ep}`;
-}
-
-export function formatExtractCycleCommand(depositId: string | null | undefined): string | null {
-  const id = normalizeOreDepositId(depositId);
-  return id ? `@extract/cycle ${id}` : null;
-}
-
-export function formatExtractStopCommand(depositId: string | null | undefined): string | null {
-  const id = normalizeOreDepositId(depositId);
-  return id ? `@extract/stop ${id}` : null;
-}
-
-export function formatIndustryClaimShowCommand(claimId: string | null | undefined): string | null {
-  const id = normalizeIndustryClaimId(claimId);
-  return id ? `@claim/show ${id}` : null;
-}
-
-export function formatIndustryClaimFileCommand(opts: {
-  subject: string;
-  issuer: string;
-  holder: string;
-  exclusivity: IndustryClaimExclusivity;
-  priority: number;
-  termSecs: number;
-  transferability: IndustryClaimTransferability;
-}): string | null {
-  const rawSub = (opts.subject ?? "").trim();
-  const depSub = normalizeOreDepositId(rawSub);
-  const placeNum = normalizeNumericIdToken(rawSub);
-  const subject = depSub || (placeNum ? `#${placeNum}` : "");
-  const issuer = (opts.issuer ?? "").trim();
-  const holder = (opts.holder ?? "").trim();
-  const prio = Number.isFinite(opts.priority) ? Math.trunc(opts.priority) : -1;
-  const term = Number.isFinite(opts.termSecs) ? Math.trunc(opts.termSecs) : 0;
-  if (
-    !subject ||
-    !INDUSTRY_BENEFICIARY_RE.test(issuer) ||
-    !INDUSTRY_BENEFICIARY_RE.test(holder) ||
-    (opts.exclusivity !== "exclusive" && opts.exclusivity !== "shared") ||
-    (opts.transferability !== "transferable" && opts.transferability !== "bound") ||
-    prio < 0 ||
-    term <= 0
-  ) {
-    return null;
-  }
-  return `@claim/file ${subject}=${issuer}/${holder}/${opts.exclusivity}/${prio}/${term}/${opts.transferability}`;
-}
-
-export function formatIndustryClaimTransferCommand(
-  claimId: string | null | undefined,
-  toPrincipal: string | null | undefined,
-): string | null {
-  const id = normalizeIndustryClaimId(claimId);
-  const to = (toPrincipal ?? "").trim();
-  if (!id || !INDUSTRY_BENEFICIARY_RE.test(to)) return null;
-  return `@claim/transfer ${id}=${to}`;
-}
-
-export function formatIndustryClaimPledgeCommand(
-  claimId: string | null | undefined,
-  contractId: string | number | null | undefined,
-): string | null {
-  const id = normalizeIndustryClaimId(claimId);
-  const con = normalizeNumericIdToken(contractId);
-  if (!id || !con) return null;
-  return `@claim/pledge ${id}=${con}`;
-}
-
-export function formatIndustryClaimEnforceCommand(
-  claimId: string | null | undefined,
-  action: IndustryClaimEnforceAction,
-  contractId?: string | number | null,
-): string | null {
-  const id = normalizeIndustryClaimId(claimId);
-  if (
-    !id ||
-    (action !== "contest" && action !== "release" && action !== "suspend" && action !== "seize")
-  ) {
-    return null;
-  }
-  const con = normalizeNumericIdToken(contractId);
-  return con ? `@claim/${action} ${id}=${con}` : `@claim/${action} ${id}`;
-}
-
-export interface ParsedOreDepositRow {
-  id: string;
-  commodity: string;
-  placeId: string;
-  gradeBand: string | null;
-  reserveBand: string | null;
-  showCommand: string;
-  surveyCommand: string;
-  cycleCommand: string;
-  stopCommand: string;
-}
-
-export interface ParsedIndustryClaimRow {
-  id: string;
-  subject: string;
-  issuer: string;
-  holder: string;
-  priority: number;
-  contestState: string;
-  isPledged: boolean;
-  showCommand: string;
-}
-
-export interface ParsedExtractionDesk {
-  deposits: ParsedOreDepositRow[];
-  depositsNextAfter: string | null;
-  claims: ParsedIndustryClaimRow[];
-  licenseStatus: string | null;
-  latestNotice: string | null;
-  hasData: boolean;
-}
-
-export function parseExtractionDeskLines(lines: readonly string[]): ParsedExtractionDesk {
-  const depById = new Map<string, ParsedOreDepositRow>();
-  const claimById = new Map<string, ParsedIndustryClaimRow>();
-  let activeDepositId: string | null = null;
-  let depositsNextAfter: string | null = null;
-  let licenseStatus: string | null = null;
-  let latestNotice: string | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    if (/^\(nothing here\)$/i.test(s)) {
-      depById.clear();
-      activeDepositId = null;
-      depositsNextAfter = null;
-      latestNotice = s;
-      continue;
-    }
-
-    if (LICENSE_STATUS_RE.test(s)) {
-      licenseStatus = s;
-      latestNotice = s;
-      continue;
-    }
-
-    const mMore = s.match(DEPOSIT_MORE_RE);
-    if (mMore) {
-      depositsNextAfter = mMore[1]!;
-      continue;
-    }
-
-    const mDep = s.match(DEPOSIT_ROW_RE);
-    if (mDep) {
-      const id = mDep[1]!.toLowerCase();
-      const prev = depById.get(id);
-      depById.set(id, {
-        id,
-        commodity: mDep[2]!.trim(),
-        placeId: mDep[3]!,
-        gradeBand: prev?.gradeBand ?? null,
-        reserveBand: prev?.reserveBand ?? null,
-        showCommand: `@deposit/show ${id}`,
-        surveyCommand: `@survey ${id}`,
-        cycleCommand: `@extract/cycle ${id}`,
-        stopCommand: `@extract/stop ${id}`,
-      });
-      activeDepositId = id;
-      continue;
-    }
-
-    const mInlineSurvey = s.match(DEPOSIT_SURVEY_INLINE_RE);
-    if (mInlineSurvey) {
-      const id = mInlineSurvey[1]!.toLowerCase();
-      const prev = depById.get(id);
-      depById.set(id, {
-        id,
-        commodity: prev?.commodity ?? "ore body",
-        placeId: prev?.placeId ?? "",
-        gradeBand: mInlineSurvey[2]!.trim(),
-        reserveBand: mInlineSurvey[3]!.trim(),
-        showCommand: `@deposit/show ${id}`,
-        surveyCommand: `@survey ${id}`,
-        cycleCommand: `@extract/cycle ${id}`,
-        stopCommand: `@extract/stop ${id}`,
-      });
-      activeDepositId = id;
-      continue;
-    }
-
-    const mBand = s.match(DEPOSIT_SURVEY_BAND_RE);
-    if (mBand && activeDepositId) {
-      const target = depById.get(activeDepositId);
-      if (target) {
-        target.gradeBand = mBand[1]!.trim();
-        target.reserveBand = mBand[2]!.trim();
-      }
-      continue;
-    }
-
-    const mClaim = s.match(CLAIM_SHOW_ROW_RE);
-    if (mClaim) {
-      const id = mClaim[1]!.toLowerCase();
-      const prev = claimById.get(id);
-      claimById.set(id, {
-        id,
-        subject: mClaim[2]!.trim(),
-        issuer: mClaim[3]!.trim(),
-        holder: mClaim[4]!.trim(),
-        priority: Number.parseInt(mClaim[5]!, 10) || 0,
-        contestState: mClaim[6]!.trim().toLowerCase(),
-        isPledged: prev?.isPledged ?? false,
-        showCommand: `@claim/show ${id}`,
-      });
-      continue;
-    }
-
-    const mPledge = s.match(CLAIM_PLEDGED_RE);
-    if (mPledge) {
-      const id = mPledge[1]!.toLowerCase();
-      const prev = claimById.get(id);
-      if (prev) {
-        prev.isPledged = true;
-      } else {
-        claimById.set(id, {
-          id,
-          subject: "an ore body",
-          issuer: "—",
-          holder: "—",
-          priority: 0,
-          contestState: "uncontested",
-          isPledged: true,
-          showCommand: `@claim/show ${id}`,
-        });
-      }
-      latestNotice = s;
-      continue;
-    }
-
-    if (EXTRACTION_NOTICE_RE.test(s)) {
-      latestNotice = s;
-    }
-  }
-
-  const deposits = [...depById.values()];
-  const claims = [...claimById.values()];
-  const hasData =
-    deposits.length > 0 ||
-    claims.length > 0 ||
-    licenseStatus !== null ||
-    latestNotice !== null;
-
-  return {
-    deposits,
-    depositsNextAfter,
-    claims,
-    licenseStatus,
-    latestNotice,
-    hasData,
-  };
-}
-
 // ---- Wave OI: Wreck Stranded-Lot Salvage Recovery, Inv Reservations/Pool Ledger & Ship-Mind Berth Sealing ----
 
 const INV_LOT_ID_RE = /^(?:lot#)?([0-9a-f]{16})$/i;
@@ -8076,10 +6920,8 @@ export function parseAutonomyAndCaptivesLines(
 }
 
 // ---------------------------------------------------------------------------
-// Wave OK: Corridor Hazard, Interdiction & Domain Promotion Atlas
-// (`@corridor/show|rules|domain <route>`), Direct Physical Asset Custody Sale
-// (`+market/sell <obj>=<vendor>`), and World Time Rate & Public Rules Pack
-// Inspector (`@tacsim/time show`, `@tacsim/pack list|show`).
+// Reading matter of the corridor (`@corridor/show|rules|domain <route>`, `@tacsim/time show`,
+// `@tacsim/pack list|show`): the dialog shows the reply as it came.
 // ---------------------------------------------------------------------------
 
 export interface ShippedCorridorPreset {
@@ -8103,8 +6945,6 @@ export const SHIPPED_CORRIDOR_PRESETS: readonly ShippedCorridorPreset[] = [
 
 const CORRIDOR_ROUTE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,63}$/;
 const PACK_ID_REF_RE = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,63}$/;
-const CUSTODY_OBJ_NAME_RE = /^[A-Za-z0-9#][A-Za-z0-9_ .:#-]{0,47}$/;
-const VENDOR_NAME_RE = /^[A-Za-z0-9#][A-Za-z0-9_ .:#-]{0,47}$/;
 
 export function formatCorridorShowCommand(routeId: string): string | null {
   const clean = (routeId ?? "").trim();
@@ -8124,20 +6964,6 @@ export function formatCorridorDomainCommand(routeId: string): string | null {
   return `@corridor/domain ${clean}`;
 }
 
-/**
- * Direct physical asset custody sale (`+market/sell <obj>=<vendor>`).
- * Rejects bare digits on LHS so it never collides with numeric listing-id bid sales
- * (`+market/sell <listing>=<qty>`): objects passed as digits are prefixed with `#`.
- */
-export function formatVendorCustodySellCommand(objectRef: string, vendorRef: string): string | null {
-  const rawObj = (objectRef ?? "").trim();
-  const rawVendor = (vendorRef ?? "").trim();
-  if (!rawObj || !rawVendor || /[\r\n=]/.test(rawObj) || /[\r\n=]/.test(rawVendor)) return null;
-  if (!CUSTODY_OBJ_NAME_RE.test(rawObj) || !VENDOR_NAME_RE.test(rawVendor)) return null;
-  const objToken = /^\d+$/.test(rawObj) ? `#${rawObj}` : rawObj;
-  return `+market/sell ${objToken}=${rawVendor}`;
-}
-
 export function formatWorldTimeShowCommand(): string {
   return "@tacsim/time show";
 }
@@ -8155,311 +6981,6 @@ export function formatRulesPackShowCommand(
   const cur = (cursor ?? "").trim();
   if (cur && !PACK_ID_REF_RE.test(cur)) return null;
   return cur ? `@tacsim/pack show ${clean} ${cur}` : `@tacsim/pack show ${clean}`;
-}
-
-export interface ParsedCorridorLegInfo {
-  legNumber: number;
-  toPlaceId: string | null;
-  unladenSeconds: number | null;
-  bodySpanText: string | null;
-  hazard: number | null;
-  interdiction: number | null;
-  raisesInterception: boolean;
-  domainStatus: "promotes" | "host_uninterdicted" | "no_domain" | null;
-  domainNote: string | null;
-}
-
-export interface ParsedVendorCustodyOffer {
-  contractId: string;
-  acceptCommand: string;
-  showCommand: string;
-  summaryText: string;
-}
-
-export interface ParsedWorldTimePolicyRow {
-  subsystem: string;
-  policy: string;
-}
-
-export interface ParsedWorldTimeSnapshot {
-  generation: number | null;
-  icSecondsPerRealSecond: number | null;
-  icAnchor: string | null;
-  frozenText: string | null;
-  policies: ParsedWorldTimePolicyRow[];
-  summaryText: string | null;
-}
-
-export interface ParsedRulesPackSummary {
-  packRef: string;
-  kind: string;
-  entryCount: number;
-  digestShort: string;
-  showCommand: string;
-}
-
-export interface ParsedCorridorAtlasAndClockDesk {
-  corridorId: string | null;
-  fromPlaceId: string | null;
-  toPlaceId: string | null;
-  legCount: number;
-  driveClass: string | null;
-  propellant: number | null;
-  controller: string | null;
-  directChordText: string | null;
-  interdictedVerdict: "interdicted" | "clear" | null;
-  legs: ParsedCorridorLegInfo[];
-  vendorCustodyOffer: ParsedVendorCustodyOffer | null;
-  worldTime: ParsedWorldTimeSnapshot;
-  packs: ParsedRulesPackSummary[];
-  packShowHeader: string | null;
-  packEntries: string[];
-  packNextShowCommand: string | null;
-  latestNotice: string | null;
-  hasData: boolean;
-}
-
-export function parseCorridorAtlasAndClockLines(
-  lines: readonly string[],
-): ParsedCorridorAtlasAndClockDesk {
-  let corridorId: string | null = null;
-  let fromPlaceId: string | null = null;
-  let toPlaceId: string | null = null;
-  let legCount = 0;
-  let driveClass: string | null = null;
-  let propellant: number | null = null;
-  let controller: string | null = null;
-  let directChordText: string | null = null;
-  let interdictedVerdict: "interdicted" | "clear" | null = null;
-  const legMap = new Map<number, ParsedCorridorLegInfo>();
-  let vendorCustodyOffer: ParsedVendorCustodyOffer | null = null;
-  const worldTime: ParsedWorldTimeSnapshot = {
-    generation: null,
-    icSecondsPerRealSecond: null,
-    icAnchor: null,
-    frozenText: null,
-    policies: [],
-    summaryText: null,
-  };
-  const policyMap = new Map<string, string>();
-  const packMap = new Map<string, ParsedRulesPackSummary>();
-  let packShowHeader: string | null = null;
-  const packEntries: string[] = [];
-  let packNextShowCommand: string | null = null;
-  let latestNotice: string | null = null;
-
-  const ensureLeg = (n: number): ParsedCorridorLegInfo => {
-    let cur = legMap.get(n);
-    if (!cur) {
-      cur = {
-        legNumber: n,
-        toPlaceId: null,
-        unladenSeconds: null,
-        bodySpanText: null,
-        hazard: null,
-        interdiction: null,
-        raisesInterception: false,
-        domainStatus: null,
-        domainNote: null,
-      };
-      legMap.set(n, cur);
-    }
-    return cur;
-  };
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    const mShowHead = s.match(CORRIDOR_SHOW_HEAD_RE);
-    if (mShowHead) {
-      const nextCid = mShowHead[1]!;
-      if (corridorId && corridorId.toLowerCase() !== nextCid.toLowerCase()) {
-        legMap.clear();
-        directChordText = null;
-        interdictedVerdict = null;
-      }
-      corridorId = nextCid;
-      fromPlaceId = mShowHead[2]!;
-      toPlaceId = mShowHead[3]!;
-      legCount = Number.parseInt(mShowHead[4]!, 10);
-      driveClass = mShowHead[5]!.trim();
-      propellant = Number.parseInt(mShowHead[6]!, 10);
-      controller = mShowHead[7]!.trim();
-      continue;
-    }
-
-    const mChord = s.match(CORRIDOR_CHORD_RE);
-    if (mChord) {
-      directChordText = mChord[1]!.trim();
-      continue;
-    }
-
-    const mShowLeg = s.match(CORRIDOR_SHOW_LEG_RE);
-    if (mShowLeg) {
-      const leg = ensureLeg(Number.parseInt(mShowLeg[1]!, 10));
-      leg.toPlaceId = mShowLeg[2]!;
-      leg.unladenSeconds = Number.parseInt(mShowLeg[3]!, 10);
-      if (mShowLeg[4]) leg.bodySpanText = mShowLeg[4].trim();
-      continue;
-    }
-
-    const mRulesHead = s.match(CORRIDOR_RULES_HEAD_RE);
-    if (mRulesHead) {
-      const nextCid = mRulesHead[1]!;
-      if (corridorId && corridorId.toLowerCase() !== nextCid.toLowerCase()) {
-        legMap.clear();
-        directChordText = null;
-        fromPlaceId = null;
-        toPlaceId = null;
-      }
-      corridorId = nextCid;
-      interdictedVerdict =
-        mRulesHead[2]!.toLowerCase() === "interdicted" ? "interdicted" : "clear";
-      continue;
-    }
-
-    const mRulesLeg = s.match(CORRIDOR_RULES_LEG_RE);
-    if (mRulesLeg) {
-      const leg = ensureLeg(Number.parseInt(mRulesLeg[1]!, 10));
-      leg.hazard = Number.parseInt(mRulesLeg[2]!, 10);
-      leg.interdiction = Number.parseInt(mRulesLeg[3]!, 10);
-      leg.raisesInterception = Boolean(mRulesLeg[4]);
-      continue;
-    }
-
-    const mDomHead = s.match(CORRIDOR_DOMAIN_HEAD_RE);
-    if (mDomHead) {
-      const nextCid = mDomHead[1]!;
-      if (corridorId && corridorId.toLowerCase() !== nextCid.toLowerCase()) {
-        legMap.clear();
-        directChordText = null;
-        interdictedVerdict = null;
-      }
-      corridorId = nextCid;
-      legCount = Number.parseInt(mDomHead[2]!, 10);
-      continue;
-    }
-
-    const mDomLeg = s.match(CORRIDOR_DOMAIN_LEG_RE);
-    if (mDomLeg) {
-      const leg = ensureLeg(Number.parseInt(mDomLeg[1]!, 10));
-      leg.toPlaceId = mDomLeg[2]!;
-      const note = mDomLeg[3]!;
-      leg.domainNote = note;
-      if (note.toLowerCase().includes("can promote")) leg.domainStatus = "promotes";
-      else if (note.toLowerCase().includes("not interdicted")) leg.domainStatus = "host_uninterdicted";
-      else leg.domainStatus = "no_domain";
-      continue;
-    }
-
-    const mCustody = s.match(VENDOR_CUSTODY_OFFER_RE);
-    if (mCustody) {
-      const cid = mCustody[1]!;
-      vendorCustodyOffer = {
-        contractId: cid,
-        acceptCommand: `@contract/accept #${cid}`,
-        showCommand: `@contract/show #${cid}`,
-        summaryText: s,
-      };
-      latestNotice = s;
-      continue;
-    }
-
-    const mTime = s.match(WORLD_TIME_HEAD_RE);
-    if (mTime) {
-      worldTime.generation = Number.parseInt(mTime[1]!, 10);
-      worldTime.icSecondsPerRealSecond = Number.parseInt(mTime[2]!, 10);
-      worldTime.icAnchor = mTime[3]!;
-      worldTime.frozenText = null;
-      worldTime.summaryText = `Gen ${worldTime.generation} · ${worldTime.icSecondsPerRealSecond}× IC rate`;
-      continue;
-    }
-
-    const mFrozen = s.match(WORLD_TIME_FROZEN_RE);
-    if (mFrozen) {
-      worldTime.frozenText = mFrozen[1]!.trim();
-      continue;
-    }
-
-    const mPol = s.match(WORLD_TIME_POLICY_RE);
-    if (mPol) {
-      policyMap.set(mPol[1]!.toLowerCase(), mPol[2]!.trim());
-      continue;
-    }
-
-    const mPackRow = s.match(PACK_LIST_ROW_RE);
-    if (mPackRow) {
-      const ref = mPackRow[1]!;
-      packMap.set(ref, {
-        packRef: ref,
-        kind: mPackRow[2]!.trim(),
-        entryCount: Number.parseInt(mPackRow[3]!, 10),
-        digestShort: mPackRow[4]!,
-        showCommand: `@tacsim/pack show ${ref}`,
-      });
-      continue;
-    }
-
-    const mPackShowHead = s.match(PACK_SHOW_HEAD_RE);
-    if (mPackShowHead) {
-      packShowHeader = `${mPackShowHead[1]} [${mPackShowHead[2]}]`;
-      packEntries.length = 0;
-      packNextShowCommand = null;
-      continue;
-    }
-
-    const mPackMore = s.match(PACK_SHOW_MORE_RE);
-    if (mPackMore) {
-      packNextShowCommand = mPackMore[2]!.trim();
-      continue;
-    }
-
-    if (packShowHeader && PACK_SHOW_ENTRY_RE.test(s)) {
-      if (packEntries.length < 32) packEntries.push(s);
-      continue;
-    }
-
-    if (CORRIDOR_CLOCK_NOTICE_RE.test(s)) {
-      latestNotice = s;
-    }
-  }
-
-  worldTime.policies = [...policyMap.entries()].map(([subsystem, policy]) => ({
-    subsystem,
-    policy,
-  }));
-  const legs = [...legMap.values()].sort((a, b) => a.legNumber - b.legNumber);
-  const packs = [...packMap.values()];
-  const hasData =
-    corridorId !== null ||
-    legs.length > 0 ||
-    vendorCustodyOffer !== null ||
-    worldTime.generation !== null ||
-    packs.length > 0 ||
-    packShowHeader !== null ||
-    latestNotice !== null;
-
-  return {
-    corridorId,
-    fromPlaceId,
-    toPlaceId,
-    legCount: legCount || legs.length,
-    driveClass,
-    propellant,
-    controller,
-    directChordText,
-    interdictedVerdict,
-    legs,
-    vendorCustodyOffer,
-    worldTime,
-    packs,
-    packShowHeader,
-    packEntries,
-    packNextShowCommand,
-    latestNotice,
-    hasData,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -9030,114 +7551,8 @@ export function parseMindMarketLines(lines: readonly string[]): ParsedMindMarket
 }
 
 // ---------------------------------------------------------------------------
-// Wave OM: Sortie Planning, Presets, Consent Fences, Workpoints, Operations
-// & Station Billet/Lease Control (`+sortie/plans|invitations|plan|load|save|
-// drop-preset|discard|workpoint|accept|ready|decline|activate|deactivate|
-// active|preflight|seat|launch|recover|cancel-launch|operation|history|end|
-// command-grants`, `+stations`, `@station/show|release|cancel`).
+// Wave OM: Station Billet & Lease Control (`+stations`, `@station/show|release|cancel`).
 // ---------------------------------------------------------------------------
-
-export type SortieDutyWord = "mining" | "combat" | "recovery";
-
-const SORTIE_DRAFT_REF_RE = /^#?(\d+)(?::(\d+))?$/;
-const SORTIE_REV_REF_RE = /^(\d+):(\d+)$/;
-const SORTIE_OP_REF_RE = /^(?:#?(\d+):)?(\d+):(\d+)$/;
-const SORTIE_PRESET_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_ .-]{0,47}$/;
-
-export function formatSortiePlansCommand(): string {
-  return "+sortie/plans";
-}
-
-export function formatSortieInvitationsCommand(): string {
-  return "+sortie/invitations";
-}
-
-export function formatSortiePlanInspectCommand(draftRef: string): string | null {
-  const m = (draftRef ?? "").trim().match(SORTIE_DRAFT_REF_RE);
-  if (!m) return null;
-  return m[2] ? `+sortie/plan ${m[1]}:${m[2]}` : `+sortie/plan ${m[1]}`;
-}
-
-export function formatSortieActiveCommand(draftRef: string): string | null {
-  const m = (draftRef ?? "").trim().match(SORTIE_DRAFT_REF_RE);
-  if (!m) return null;
-  return m[2] ? `+sortie/active ${m[1]}:${m[2]}` : `+sortie/active ${m[1]}`;
-}
-
-export function formatSortieWorkpointCommand(
-  draftRevRef: string,
-  xCoord: number | string | null,
-  yCoord: number | string | null,
-  clear = false,
-): string | null {
-  const m = (draftRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
-  if (!m) return null;
-  if (clear) return `+sortie/workpoint ${m[1]}:${m[2]}=none`;
-  const x = Number.parseInt(String(xCoord ?? "").trim(), 10);
-  const y = Number.parseInt(String(yCoord ?? "").trim(), 10);
-  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 511 || y < 0 || y > 511) {
-    return null;
-  }
-  return `+sortie/workpoint ${m[1]}:${m[2]}=${x},${y}`;
-}
-
-export function formatSortieSavePresetCommand(draftRevRef: string, presetName: string): string | null {
-  const m = (draftRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
-  const name = (presetName ?? "").trim();
-  if (!m || !name || name.includes("=") || !SORTIE_PRESET_NAME_RE.test(name)) return null;
-  return `+sortie/save ${m[1]}:${m[2]}=${name}`;
-}
-
-export function formatSortieDiscardDraftCommand(draftRevRef: string): string | null {
-  const m = (draftRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
-  return m ? `+sortie/discard ${m[1]}:${m[2]}` : null;
-}
-
-export function formatSortieActivateCommand(
-  draftRevRef: string,
-  duty: SortieDutyWord,
-): string | null {
-  const m = (draftRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
-  if (!m || (duty !== "mining" && duty !== "combat" && duty !== "recovery")) return null;
-  return `+sortie/activate ${m[1]}:${m[2]}=${duty}`;
-}
-
-export function formatSortieDeactivateCommand(draftActRevRef: string): string | null {
-  const m = (draftActRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
-  return m ? `+sortie/deactivate ${m[1]}:${m[2]}` : null;
-}
-
-export function formatSortiePreflightCommand(draftActRevRef: string): string | null {
-  const m = (draftActRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
-  return m ? `+sortie/preflight ${m[1]}:${m[2]}` : null;
-}
-
-export function formatSortieOperationCommand(
-  opRef: string,
-  action: "operation" | "command-grants" | "end" | "refresh" = "operation",
-): string | null {
-  const m = (opRef ?? "").trim().match(SORTIE_OP_REF_RE);
-  if (!m) return null;
-  const clean = m[1] ? `${m[1]}:${m[2]}:${m[3]}` : `${m[2]}:${m[3]}`;
-  return `+sortie/${action} ${clean}`;
-}
-
-export function formatSortieSlotActionCommand(
-  opRef: string,
-  action: "launch" | "recover" | "cancel-launch" | "seat",
-  slotOrAll: number | "all",
-): string | null {
-  const m = (opRef ?? "").trim().match(SORTIE_OP_REF_RE);
-  if (!m) return null;
-  const clean = m[1] ? `${m[1]}:${m[2]}:${m[3]}` : `${m[2]}:${m[3]}`;
-  if (slotOrAll === "all") {
-    if (action !== "launch") return null;
-    return `+sortie/launch ${clean}=all`;
-  }
-  const slot = Math.trunc(slotOrAll);
-  if (!Number.isFinite(slot) || slot < 1 || slot > 6) return null;
-  return `+sortie/${action} ${clean}=${slot}`;
-}
 
 export function formatStationsListCommand(): string {
   return "+stations";
@@ -9153,47 +7568,6 @@ export const formatStationReleaseCommand = (unit: string, station: string): stri
 export const formatStationCancelCommand = (unit: string, station: string): string | null =>
   buildStationCommand("@station/cancel", unit, station);
 
-export interface ParsedSortiePresetRow {
-  id: string;
-  name: string;
-  revision: string;
-  loadCommand: string;
-  dropCommand: string;
-}
-
-export interface ParsedSortieDraftRow {
-  id: string;
-  revision: string;
-  organizerId: string;
-  planCommand: string;
-  activeCommand: string;
-}
-
-export interface ParsedSortieConsentFences {
-  acceptCommand: string | null;
-  readyCommand: string | null;
-  declineCommand: string | null;
-}
-
-export interface ParsedSortieActiveSlot {
-  slot: number;
-  unitId: string;
-  controllerLabel: string;
-  seatCommand: string | null;
-}
-
-export interface ParsedSortieActiveRoster {
-  status: "Prepared" | "Closed";
-  draftId: string;
-  activationRev: string;
-  sourceRev: string;
-  duty: string;
-  preflightCommand: string | null;
-  deactivateCommand: string | null;
-  chatCommand: string | null;
-  slots: ParsedSortieActiveSlot[];
-}
-
 export interface ParsedStationBilletRow {
   unitLabel: string;
   station: string;
@@ -9204,17 +7578,7 @@ export interface ParsedStationBilletRow {
   cancelCommand: string | null;
 }
 
-export interface ParsedSortiePlanningAndStationDesk {
-  presets: ParsedSortiePresetRow[];
-  drafts: ParsedSortieDraftRow[];
-  plansEmpty: boolean;
-  invitationsEmpty: boolean;
-  workPointText: string | null;
-  editableDraftRev: string | null;
-  consentFences: ParsedSortieConsentFences;
-  /** The draft the consent commands answer for: the one the server showed last. */
-  consentDraft: { id: string; revision: string; organizerId: string } | null;
-  activeRoster: ParsedSortieActiveRoster | null;
+export interface ParsedStationDesk {
   billets: ParsedStationBilletRow[];
   billetsEmpty: boolean;
   drivingStatusText: string | null;
@@ -9225,22 +7589,7 @@ export interface ParsedSortiePlanningAndStationDesk {
   hasData: boolean;
 }
 
-export function parseSortiePlanningAndStationLines(
-  lines: readonly string[],
-): ParsedSortiePlanningAndStationDesk {
-  const presetMap = new Map<string, ParsedSortiePresetRow>();
-  const draftMap = new Map<string, ParsedSortieDraftRow>();
-  let plansEmpty = false;
-  let invitationsEmpty = false;
-  let workPointText: string | null = null;
-  let editableDraftRev: string | null = null;
-  let consentFences: ParsedSortieConsentFences = {
-    acceptCommand: null,
-    readyCommand: null,
-    declineCommand: null,
-  };
-  let consentDraft: ParsedSortiePlanningAndStationDesk["consentDraft"] = null;
-  let activeRoster: ParsedSortieActiveRoster | null = null;
+export function parseStationLines(lines: readonly string[]): ParsedStationDesk {
   const billetMap = new Map<string, ParsedStationBilletRow>();
   let billetsEmpty = false;
   let drivingStatusText: string | null = null;
@@ -9251,127 +7600,6 @@ export function parseSortiePlanningAndStationLines(
   for (const raw of lines) {
     const s = (raw ?? "").trim();
     if (!s) continue;
-
-    if (/^No saved plans\./i.test(s)) {
-      presetMap.clear();
-      draftMap.clear();
-      plansEmpty = true;
-      latestNotice = s;
-      continue;
-    }
-    if (/^No current sortie invitations\.$/i.test(s)) {
-      invitationsEmpty = true;
-      latestNotice = s;
-      continue;
-    }
-
-    const mPreset = s.match(SORTIE_PRESET_ROW_RE);
-    if (mPreset) {
-      plansEmpty = false;
-      presetMap.set(mPreset[1]!, {
-        id: mPreset[1]!,
-        name: mPreset[2]!.trim(),
-        revision: mPreset[3]!,
-        loadCommand: `+sortie/load ${mPreset[4]}`,
-        dropCommand: `+sortie/drop-preset ${mPreset[5]}`,
-      });
-      continue;
-    }
-
-    const mDraft = s.match(SORTIE_DRAFT_ROW_RE);
-    if (mDraft) {
-      plansEmpty = false;
-      invitationsEmpty = false;
-      // The lines after a draft's own row are that draft's: its work point, the organizer's hints
-      // and the player's consent. What an earlier draft left behind would act on the wrong one.
-      workPointText = null;
-      editableDraftRev = null;
-      consentFences = { acceptCommand: null, readyCommand: null, declineCommand: null };
-      consentDraft = null;
-      const key = `${mDraft[3]}:${mDraft[1]}`;
-      draftMap.set(key, {
-        id: mDraft[1]!,
-        revision: mDraft[2]!,
-        organizerId: mDraft[3]!,
-        planCommand: `+sortie/plan ${mDraft[4]}`,
-        activeCommand: `+sortie/active ${mDraft[4]}`,
-      });
-      continue;
-    }
-
-    const mWp = s.match(SORTIE_WORKPOINT_RE);
-    if (mWp && !s.startsWith("Work point: +sortie/")) {
-      workPointText = mWp[1]!.trim();
-      continue;
-    }
-
-    const mDiscard = s.match(SORTIE_DISCARD_HINT_RE);
-    if (mDiscard) {
-      editableDraftRev = mDiscard[1]!;
-      continue;
-    }
-
-    const mFence = s.match(SORTIE_FENCE_CMD_RE);
-    if (mFence) {
-      const verb = mFence[1]!.toLowerCase();
-      const [organizerId, id, revision] = mFence[2]!.split(":");
-      consentDraft = { id: id!, revision: revision!, organizerId: organizerId! };
-      if (verb === "accept") consentFences.acceptCommand = `+sortie/accept ${mFence[2]}`;
-      else if (verb === "ready") consentFences.readyCommand = `+sortie/ready ${mFence[2]}`;
-      else if (verb === "decline") consentFences.declineCommand = `+sortie/decline ${mFence[2]}`;
-      continue;
-    }
-
-    const mActHead = s.match(SORTIE_PLAN_ACTIVE_HEAD_RE);
-    if (mActHead) {
-      activeRoster = {
-        status: mActHead[1]!.toLowerCase() === "prepared" ? "Prepared" : "Closed",
-        draftId: mActHead[2]!,
-        activationRev: mActHead[3]!,
-        sourceRev: mActHead[4]!,
-        duty: mActHead[5]!.trim(),
-        preflightCommand: null,
-        deactivateCommand: null,
-        chatCommand: null,
-        slots: [],
-      };
-      continue;
-    }
-
-    const mActSlot = s.match(SORTIE_PLAN_ACTIVE_SLOT_RE);
-    if (mActSlot && activeRoster) {
-      activeRoster.slots.push({
-        slot: Number.parseInt(mActSlot[1]!, 10),
-        unitId: mActSlot[2]!,
-        controllerLabel: mActSlot[3]!.trim(),
-        seatCommand: null,
-      });
-      continue;
-    }
-
-    const mSeat = s.match(SORTIE_SEAT_HINT_RE);
-    if (mSeat && activeRoster && activeRoster.slots.length > 0) {
-      activeRoster.slots[activeRoster.slots.length - 1]!.seatCommand = mSeat[1]!.trim();
-      continue;
-    }
-
-    const mPre = s.match(SORTIE_PREFLIGHT_HINT_RE);
-    if (mPre && activeRoster) {
-      activeRoster.preflightCommand = mPre[1]!.trim();
-      continue;
-    }
-
-    const mDeact = s.match(SORTIE_DEACTIVATE_HINT_RE);
-    if (mDeact && activeRoster) {
-      activeRoster.deactivateCommand = mDeact[1]!.trim();
-      continue;
-    }
-
-    const mChat = s.match(SORTIE_CHAT_HINT_RE);
-    if (mChat && activeRoster) {
-      activeRoster.chatCommand = mChat[1]!.trim();
-      continue;
-    }
 
     if (/^You hold no billets\.$/i.test(s)) {
       billetMap.clear();
@@ -9414,37 +7642,19 @@ export function parseSortiePlanningAndStationLines(
       continue;
     }
 
-    if (SORTIE_STATION_NOTICE_RE.test(s)) {
+    if (STATION_NOTICE_RE.test(s)) {
       latestNotice = s;
     }
   }
 
-  const presets = [...presetMap.values()];
-  const drafts = [...draftMap.values()];
   const billets = [...billetMap.values()];
   const hasData =
-    presets.length > 0 ||
-    drafts.length > 0 ||
-    plansEmpty ||
-    invitationsEmpty ||
-    workPointText !== null ||
-    consentFences.acceptCommand !== null ||
-    activeRoster !== null ||
     billets.length > 0 ||
     billetsEmpty ||
     drivingStatusText !== null ||
     latestNotice !== null;
 
   return {
-    presets,
-    drafts,
-    plansEmpty,
-    invitationsEmpty,
-    workPointText,
-    editableDraftRev,
-    consentFences,
-    consentDraft,
-    activeRoster,
     billets,
     billetsEmpty,
     drivingStatusText,
@@ -9698,80 +7908,8 @@ export function formatMindForgetCommand(runId: string | number): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// Wave OO: Loss Recovery Loaner Program (@recovery/*) & Sensor Contacts / Traffic (+contacts, +contact, +order/report, @prop/envelopes)
+// Wave OO: Sensor Contacts (+contact, +order/report)
 // ---------------------------------------------------------------------------
-
-export interface ParsedRecoveryLoaner {
-  loanerId: string;
-  tier: string;
-  contractId: string;
-  returnCommand: string;
-  contractShowCommand: string;
-}
-
-export interface ParsedSensorContactRow {
-  id: string;
-  generation: number;
-  revision: number;
-  state: "held" | "lost";
-  age: string;
-  band: string;
-  source: string;
-  inspectCommand: string;
-}
-
-export interface ParsedPropEnvelopeRow {
-  id: string;
-  revision: number;
-  state: string;
-  hopsText: string | null;
-  age: string;
-  from: string;
-  payload: string | null;
-  ackCommand: string | null;
-}
-
-export interface ParsedRecoveryAndContactsDesk {
-  waitingCount: number | null;
-  loanersOut: number | null;
-  tiers: string[];
-  applicationTier: string | null;
-  applicationState: string | null;
-  queuePosition: number | null;
-  activeLoaner: ParsedRecoveryLoaner | null;
-  lastReturnedLoanerId: string | null;
-  lossCovered: boolean;
-  coverVoided: boolean;
-  eligible: boolean | null;
-  accessibleAssets: number | null;
-  eligibilityText: string | null;
-  cooldownUntilIc: string | null;
-  contacts: ParsedSensorContactRow[];
-  contactsEmpty: boolean;
-  envelopes: ParsedPropEnvelopeRow[];
-  envelopesEmpty: boolean;
-  olderEnvelopesHidden: number;
-  latestNotice: string | null;
-  hasData: boolean;
-}
-
-export function formatRecoveryStatusCommand(): string {
-  return "@recovery/status";
-}
-
-export function formatRecoveryApplyCommand(tier?: string | null): string {
-  const t = cleanSingleLineToken(tier, 48);
-  if (!t || /\s|[=]/.test(t)) return "@recovery/apply";
-  return `@recovery/apply ${t}`;
-}
-
-export function formatRecoveryReturnCommand(): string {
-  return "@recovery/return";
-}
-
-export function formatContactsListCommand(): string {
-  return "+contacts";
-}
 
 export function formatContactInspectCommand(contactIdPrefix: string): string | null {
   const clean = (contactIdPrefix ?? "").trim().toLowerCase();
@@ -9789,257 +7927,8 @@ export function formatOrderReportCommand(
   return `+order/report ${rcpt}=${cid}`;
 }
 
-export function formatPropEnvelopesCommand(subject = "me"): string | null {
-  const subj = cleanSingleLineToken(subject || "me", 64);
-  if (!subj || /[=]/.test(subj)) return null;
-  return `@prop/envelopes ${subj}`;
-}
-
-export function parseRecoveryAndContactsLines(
-  lines: readonly string[],
-): ParsedRecoveryAndContactsDesk {
-  let waitingCount: number | null = null;
-  let loanersOut: number | null = null;
-  let tiers: string[] = [];
-  let applicationTier: string | null = null;
-  let applicationState: string | null = null;
-  let queuePosition: number | null = null;
-  let activeLoaner: ParsedRecoveryLoaner | null = null;
-  let lastReturnedLoanerId: string | null = null;
-  let lossCovered = false;
-  let coverVoided = false;
-  let eligible: boolean | null = null;
-  let accessibleAssets: number | null = null;
-  let eligibilityText: string | null = null;
-  let cooldownUntilIc: string | null = null;
-  const contactMap = new Map<string, ParsedSensorContactRow>();
-  let contactsEmpty = false;
-  const envMap = new Map<string, ParsedPropEnvelopeRow>();
-  let envelopesEmpty = false;
-  let olderEnvelopesHidden = 0;
-  let latestNotice: string | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    const mSum = s.match(RECOVERY_SUMMARY_RE);
-    if (mSum) {
-      waitingCount = Number.parseInt(mSum[1]!, 10) || 0;
-      loanersOut = Number.parseInt(mSum[2]!, 10) || 0;
-      tiers = mSum[3]!
-        .split(",")
-        .map((t) => t.trim())
-        .filter((t) => t.length > 0);
-      lossCovered = false;
-      coverVoided = false;
-      eligible = null;
-      accessibleAssets = null;
-      eligibilityText = null;
-      cooldownUntilIc = null;
-      continue;
-    }
-
-    const mAppQ = s.match(RECOVERY_APP_QUEUED_RE);
-    if (mAppQ) {
-      applicationTier = mAppQ[1]!.trim();
-      queuePosition = Number.parseInt(mAppQ[2]!, 10) || 0;
-      applicationState = "queued";
-      continue;
-    }
-
-    const mAppS = s.match(RECOVERY_APP_STATE_RE);
-    if (mAppS) {
-      applicationTier = mAppS[1]!.trim();
-      applicationState = mAppS[2]!.trim();
-      queuePosition = null;
-      continue;
-    }
-
-    if (/^You have no application\.$/i.test(s)) {
-      applicationTier = null;
-      applicationState = "none";
-      queuePosition = null;
-      continue;
-    }
-
-    const mLoan = s.match(RECOVERY_ACTIVE_LOANER_RE);
-    if (mLoan) {
-      const loanerId = mLoan[1]!;
-      const contractId = mLoan[3]!;
-      activeLoaner = {
-        loanerId,
-        tier: mLoan[2]!.trim(),
-        contractId,
-        returnCommand: "@recovery/return",
-        contractShowCommand: `@contract/show ${contractId}`,
-      };
-      continue;
-    }
-
-    const mLast = s.match(RECOVERY_RETURNED_LAST_RE);
-    if (mLast) {
-      lastReturnedLoanerId = mLast[1]!;
-      activeLoaner = null;
-      continue;
-    }
-
-    if (/^That loss was recorded as an approved-operation loss/i.test(s)) {
-      lossCovered = true;
-      continue;
-    }
-
-    if (/^Tycho cover voided:/i.test(s)) {
-      coverVoided = true;
-      latestNotice = s;
-      continue;
-    }
-
-    const mElig = s.match(RECOVERY_ELIGIBLE_RE);
-    if (mElig) {
-      eligible = true;
-      accessibleAssets = Number.parseInt(mElig[1]!, 10) || 0;
-      eligibilityText = s;
-      continue;
-    }
-
-    if (RECOVERY_INELIGIBLE_RE.test(s)) {
-      eligible = false;
-      accessibleAssets = null;
-      eligibilityText = s;
-      continue;
-    }
-
-    const mCd = s.match(RECOVERY_COOLDOWN_RE);
-    if (mCd) {
-      cooldownUntilIc = mCd[1]!;
-      continue;
-    }
-
-    const mAppRec = s.match(RECOVERY_APPLIED_RECEIPT_RE);
-    if (mAppRec) {
-      applicationTier = mAppRec[1]!.trim();
-      queuePosition = Number.parseInt(mAppRec[2]!, 10) || 0;
-      applicationState = "queued";
-      latestNotice = s;
-      continue;
-    }
-
-    const mRetRec = s.match(RECOVERY_RETURNED_RECEIPT_RE);
-    if (mRetRec) {
-      lastReturnedLoanerId = mRetRec[1]!;
-      activeLoaner = null;
-      latestNotice = s;
-      continue;
-    }
-
-    if (/^You hold no contacts\.$/i.test(s)) {
-      contactMap.clear();
-      contactsEmpty = true;
-      latestNotice = s;
-      continue;
-    }
-
-    if (/^\d+\s+contact\(s\):$/i.test(s)) {
-      contactMap.clear();
-      contactsEmpty = false;
-      continue;
-    }
-
-    const mContact = s.match(SENSOR_CONTACT_ROW_RE);
-    if (mContact) {
-      contactsEmpty = false;
-      const id = mContact[1]!.toLowerCase();
-      contactMap.set(id, {
-        id,
-        generation: Number.parseInt(mContact[2]!, 10) || 0,
-        revision: Number.parseInt(mContact[3]!, 10) || 0,
-        state: mContact[4]!.toLowerCase() === "held" ? "held" : "lost",
-        age: mContact[5]!,
-        band: mContact[6]!,
-        source: mContact[7]!.trim(),
-        inspectCommand: `+contact ${id}`,
-      });
-      continue;
-    }
-
-    if (/^No such traffic\.$/i.test(s)) {
-      envMap.clear();
-      envelopesEmpty = true;
-      olderEnvelopesHidden = 0;
-      latestNotice = s;
-      continue;
-    }
-
-    const mEnv = s.match(PROP_ENVELOPE_ROW_RE);
-    if (mEnv) {
-      envelopesEmpty = false;
-      const id = mEnv[1]!;
-      const state = mEnv[3]!;
-      envMap.set(id, {
-        id,
-        revision: Number.parseInt(mEnv[2]!, 10) || 0,
-        state,
-        hopsText: mEnv[4] ?? null,
-        age: mEnv[5]!,
-        from: mEnv[6]!.trim(),
-        payload: mEnv[7] ?? null,
-        ackCommand: /^delivered$/i.test(state) ? `+orders/ack ${id}` : null,
-      });
-      continue;
-    }
-
-    const mOld = s.match(PROP_OLDER_HIDDEN_RE);
-    if (mOld) {
-      olderEnvelopesHidden = Number.parseInt(mOld[1]!, 10) || 0;
-      continue;
-    }
-
-    if (RECOVERY_CONTACTS_NOTICE_RE.test(s)) latestNotice = s;
-  }
-
-  const contacts = [...contactMap.values()];
-  const envelopes = [...envMap.values()];
-  const hasData =
-    waitingCount !== null ||
-    applicationState !== null ||
-    activeLoaner !== null ||
-    lastReturnedLoanerId !== null ||
-    eligibilityText !== null ||
-    cooldownUntilIc !== null ||
-    contacts.length > 0 ||
-    contactsEmpty ||
-    envelopes.length > 0 ||
-    envelopesEmpty ||
-    latestNotice !== null;
-
-  return {
-    waitingCount,
-    loanersOut,
-    tiers,
-    applicationTier,
-    applicationState,
-    queuePosition,
-    activeLoaner,
-    lastReturnedLoanerId,
-    lossCovered,
-    coverVoided,
-    eligible,
-    accessibleAssets,
-    eligibilityText,
-    cooldownUntilIc,
-    contacts,
-    contactsEmpty,
-    envelopes,
-    envelopesEmpty,
-    olderEnvelopesHidden,
-    latestNotice,
-    hasData,
-  };
-}
-
 // ---------------------------------------------------------------------------
-// Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*)
+// Wave OP: Declared Operations (@op/*)
 // ---------------------------------------------------------------------------
 
 export type OperationTermField =
@@ -10079,17 +7968,6 @@ export const OPERATION_TERM_FIELDS: readonly OperationTermField[] = [
   "window",
 ];
 
-export interface ParsedFormationRow {
-  id: string;
-  kind: string;
-  scopeId: string;
-  memberCount: number;
-  parentId: string | null;
-  qualifications: Array<{ scope: string; status: string }>;
-  showCommand: string;
-  detachCommand: string | null;
-}
-
 export interface ParsedCampaignOperationRow {
   id: string;
   declaredBy: string | null;
@@ -10110,23 +7988,11 @@ export interface ParsedCampaignOperationRow {
 }
 
 export interface ParsedCampaignForcesAndOpsDesk {
-  formations: ParsedFormationRow[];
-  formationsEmpty: boolean;
   operations: ParsedCampaignOperationRow[];
   operationsEmpty: boolean;
-  latestCreatedFormationId: string | null;
   latestDeclaredOpId: string | null;
   latestNotice: string | null;
   hasData: boolean;
-}
-
-function normalizeFormationId(raw: string | number | null | undefined): string | null {
-  const s = String(raw ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/^fm/, "")
-    .replace(/^#/, "");
-  return /^[1-9]\d*$/.test(s) ? `fm${s}` : null;
 }
 
 function normalizeOperationId(raw: string | number | null | undefined): string | null {
@@ -10136,51 +8002,6 @@ function normalizeOperationId(raw: string | number | null | undefined): string |
     .replace(/^op/, "")
     .replace(/^#/, "");
   return /^[1-9]\d*$/.test(s) ? `op${s}` : null;
-}
-
-export function formatFormationListCommand(): string {
-  return "@formation/list";
-}
-
-export function formatFormationShowCommand(formationId: string | number): string | null {
-  const fm = normalizeFormationId(formationId);
-  return fm ? `@formation/show ${fm}` : null;
-}
-
-export function formatForceCreateCommand(
-  kind: string,
-  scopeId: string | number,
-): string | null {
-  const k = cleanSingleLineToken(kind, 48);
-  const sc = cleanPositiveIntStr(scopeId);
-  if (!k || !sc || /[=\s]/.test(k)) return null;
-  return `@force/create ${k}=${sc}`;
-}
-
-export function formatForceAttachCommand(
-  childFormationId: string | number,
-  parentFormationId: string | number,
-): string | null {
-  const child = normalizeFormationId(childFormationId);
-  const parent = normalizeFormationId(parentFormationId);
-  if (!child || !parent || child === parent) return null;
-  return `@force/attach ${child}=${parent}`;
-}
-
-export function formatForceDetachCommand(formationId: string | number): string | null {
-  const fm = normalizeFormationId(formationId);
-  return fm ? `@force/detach ${fm}` : null;
-}
-
-export function formatForceAssignCommand(
-  formationId: string | number,
-  unitId: string | number,
-  remove = false,
-): string | null {
-  const fm = normalizeFormationId(formationId);
-  const u = cleanPositiveIntStr(unitId);
-  if (!fm || !u) return null;
-  return remove ? `@force/assign ${fm}=-#${u}` : `@force/assign ${fm}=#${u}`;
 }
 
 export function formatOpListCommand(): string {
@@ -10222,16 +8043,12 @@ export function formatOpActivateCommand(opId: string | number): string | null {
 
 export function formatOpJoinCommand(
   opId: string | number,
-  unitOrFormation: string,
+  unitId: string,
 ): string | null {
   const op = normalizeOperationId(opId);
-  const raw = (unitOrFormation ?? "").trim();
-  if (!op || !raw) return null;
-  if (/^fm[1-9]\d*$/i.test(raw)) {
-    return `@op/join ${op}=${raw.toLowerCase()}`;
-  }
-  const u = cleanPositiveIntStr(raw);
-  return u ? `@op/join ${op}=#${u}` : null;
+  const u = cleanPositiveIntStr(unitId);
+  if (!op || !u) return null;
+  return `@op/join ${op}=#${u}`;
 }
 
 export function formatOpWithdrawCommand(
@@ -10252,27 +8069,15 @@ export function formatOpConcedeFailureCommand(opId: string | number): string | n
 export function parseCampaignForcesAndOpsLines(
   lines: readonly string[],
 ): ParsedCampaignForcesAndOpsDesk {
-  const fmMap = new Map<string, ParsedFormationRow>();
-  let formationsEmpty = false;
-  let activeFm: ParsedFormationRow | null = null;
   const opMap = new Map<string, ParsedCampaignOperationRow>();
   let operationsEmpty = false;
   let activeOp: ParsedCampaignOperationRow | null = null;
-  let latestCreatedFormationId: string | null = null;
   let latestDeclaredOpId: string | null = null;
   let latestNotice: string | null = null;
 
   for (const raw of lines) {
     const s = (raw ?? "").trim();
     if (!s) continue;
-
-    if (/^No formations exist\.$/i.test(s)) {
-      fmMap.clear();
-      formationsEmpty = true;
-      activeFm = null;
-      latestNotice = s;
-      continue;
-    }
 
     if (/^No operations are declared\.$/i.test(s)) {
       opMap.clear();
@@ -10282,55 +8087,9 @@ export function parseCampaignForcesAndOpsLines(
       continue;
     }
 
-    const mFm = s.match(FORMATION_SHOW_ROW_RE);
-    if (mFm) {
-      formationsEmpty = false;
-      activeOp = null;
-      const id = mFm[1]!.toLowerCase();
-      const parentRaw = mFm[5]?.toLowerCase() ?? null;
-      const parentId = parentRaw && parentRaw !== "none" ? parentRaw : null;
-      const existing = fmMap.get(id);
-      const row: ParsedFormationRow = {
-        id,
-        kind: mFm[2]!,
-        scopeId: mFm[3]!,
-        memberCount: Number.parseInt(mFm[4]!, 10) || 0,
-        parentId: mFm[5] !== undefined ? parentId : (existing?.parentId ?? null),
-        qualifications: mFm[5] !== undefined ? [] : (existing?.qualifications ?? []),
-        showCommand: `@formation/show ${id}`,
-        detachCommand:
-          (mFm[5] !== undefined ? parentId : existing?.parentId) ? `@force/detach ${id}` : null,
-      };
-      fmMap.set(id, row);
-      activeFm = row;
-      continue;
-    }
-
-    const mQual = s.match(FORMATION_QUAL_ROW_RE);
-    if (mQual && activeFm) {
-      activeFm.qualifications.push({
-        scope: mQual[1]!.toLowerCase(),
-        status: mQual[2]!.trim(),
-      });
-      continue;
-    }
-
-    const mFmCreate = s.match(FORMATION_CREATED_RE);
-    if (mFmCreate) {
-      latestCreatedFormationId = mFmCreate[1]!.toLowerCase();
-      latestNotice = s;
-      continue;
-    }
-
-    if (FORMATION_MUTATION_RE.test(s)) {
-      latestNotice = s;
-      continue;
-    }
-
     const mOpHead = s.match(OP_HEAD_ROW_RE);
     if (mOpHead) {
       operationsEmpty = false;
-      activeFm = null;
       const id = mOpHead[1]!.toLowerCase();
       const existing = opMap.get(id);
       const row: ParsedCampaignOperationRow = {
@@ -10424,23 +8183,16 @@ export function parseCampaignForcesAndOpsLines(
     }
   }
 
-  const formations = [...fmMap.values()];
   const operations = [...opMap.values()];
   const hasData =
-    formations.length > 0 ||
-    formationsEmpty ||
     operations.length > 0 ||
     operationsEmpty ||
-    latestCreatedFormationId !== null ||
     latestDeclaredOpId !== null ||
     latestNotice !== null;
 
   return {
-    formations,
-    formationsEmpty,
     operations,
     operationsEmpty,
-    latestCreatedFormationId,
     latestDeclaredOpId,
     latestNotice,
     hasData,
@@ -10901,10 +8653,8 @@ export function analyzeRefiningMargins(
   return rows;
 }
 
-export type BayTriagePresetKind = "flight_ready" | "combat_ready" | "full_overhaul";
-
 export interface BayTriageBucketSummary {
-  kind: BayTriagePresetKind | "selected";
+  kind: "full_overhaul" | "selected";
   label: string;
   tokens: string[];
   jobCount: number;
@@ -10915,7 +8665,7 @@ export interface BayTriageBucketSummary {
   missingStorePartsCount: number;
   /** Parts in the stores that wait for a later order: an order fits one. */
   laterStorePartsCount: number;
-  /** What a preset does not order, in words. Empty for the player's own selection. */
+  /** What an order for all the work leaves out, in words. Empty for the player's own selection. */
   leftOut: string;
   affordable: boolean;
   shortfallMinor: number;
@@ -10924,16 +8674,10 @@ export interface BayTriageBucketSummary {
 
 export interface BayTriagePlan {
   hullRef: string | null;
-  flightReady: BayTriageBucketSummary;
-  combatReady: BayTriageBucketSummary;
   fullOverhaul: BayTriageBucketSummary;
   selected: BayTriageBucketSummary;
 }
 
-const BAY_FLIGHT_CRITICAL_RE =
-  /\b(?:hull|chassis|frame|drive|thruster|engine|plant|reactor|power|fuel|propellant|cockpit|bridge|helm|leg|track|wheel|rotor|life|armor|structure)\b/i;
-const BAY_COMBAT_READY_RE =
-  /\b(?:gun|cannon|autocannon|laser|beam|missile|rack|torp|pdc|mount|turret|weapon|ammo|mag|round|sensor|radar|sight|thermal|visual|ecm|eccm|core)\b/i;
 
 export function parseBayQuoteCreditsMinor(costText: string | null | undefined): number {
   const s = (costText ?? "").trim().toLowerCase();
@@ -10978,7 +8722,7 @@ function bayJobCostMinor(job: ParsedBayQuotedJob): number {
 }
 
 function summarizeBayBucket(
-  kind: BayTriagePresetKind | "selected",
+  kind: BayTriageBucketSummary["kind"],
   label: string,
   jobs: readonly ParsedBayQuotedJob[],
   hullRef: string | null,
@@ -10989,7 +8733,7 @@ function summarizeBayBucket(
   let minutes = 0;
   const missingParts = jobs.filter((job) => job.storePartUnavailable).length;
   const laterParts = Math.max(0, jobs.filter((job) => job.storePartCostText).length - 1);
-  // A preset picks, counts and prices what one order can take. The player's own selection stays as it is,
+  // An order for all the work picks, counts and prices what one order can take. The player's own selection stays as it is,
   // with a warning.
   const inOrder = kind === "selected" ? jobs : jobsOneOrderTakes(jobs);
   const leftOut: string[] = [];
@@ -11029,28 +8773,11 @@ export function buildBayTriagePlan(
   const hullRef = bay.hullRef || fallbackHullRef || null;
   const jobs = bay.quotedJobs ?? [];
 
-  const flightJobs = jobs.filter((j) => {
-    const k = j.kind.toLowerCase();
-    return k === "rebuild" || k === "armor" || BAY_FLIGHT_CRITICAL_RE.test(`${j.target} ${j.description}`);
-  });
-
-  const combatJobs = jobs.filter((j) => {
-    const k = j.kind.toLowerCase();
-    return (
-      k === "unjam" ||
-      k === "rearm" ||
-      k === "recharge" ||
-      BAY_COMBAT_READY_RE.test(`${j.target} ${j.description}`)
-    );
-  });
-
   const selSet = new Set(selectedTokens.map((t) => t.toLowerCase()));
   const selectedJobs = jobs.filter((j) => selSet.has(j.orderToken.toLowerCase()));
 
   return {
     hullRef,
-    flightReady: summarizeBayBucket("flight_ready", "Flight-Ready", flightJobs, hullRef, creditsMinor),
-    combatReady: summarizeBayBucket("combat_ready", "Combat-Ready", combatJobs, hullRef, creditsMinor),
     fullOverhaul: summarizeBayBucket("full_overhaul", "All Work", jobs, hullRef, creditsMinor),
     selected: summarizeBayBucket("selected", "Selected", selectedJobs, hullRef, creditsMinor),
   };
@@ -12537,11 +10264,6 @@ export interface MiningOreYieldRow {
   fullHoldRefinedValueMinor: number | null;
   stowedTonnes: number;
   stowedRawValueMinor: number;
-  matchingDepositCount: number;
-  topDepositId: string | null;
-  topDepositGradeBand: string | null;
-  surveyCommand: string | null;
-  cycleCommand: string | null;
   worksQuoteCommand: string | null;
 }
 
@@ -12568,7 +10290,6 @@ export interface MiningYieldAdvisorPlan {
 
 export function buildMiningYieldAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  extractionDesk?: ParsedExtractionDesk | null,
   miningClaims?: ParsedClaimsPortfolio | null,
 ): MiningYieldAdvisorPlan {
   const stowed = collectStowedQuantities(trade);
@@ -12607,12 +10328,6 @@ export function buildMiningYieldAdvisor(
       worksQuoteCommand = `+works/quote ${def.refineRecipeId} ${qBatches}`;
     }
 
-    const matchingDeposits = (extractionDesk?.deposits ?? []).filter((d) => {
-      const c = normalizeGoodSlug(d.commodity);
-      return c === def.oreGood || c.includes(def.oreGood.replace("_ore", ""));
-    });
-    const topDep = matchingDeposits[0] ?? null;
-
     ores.push({
       oreGood: def.oreGood,
       label: def.label,
@@ -12625,11 +10340,6 @@ export function buildMiningYieldAdvisor(
       fullHoldRefinedValueMinor,
       stowedTonnes,
       stowedRawValueMinor,
-      matchingDepositCount: matchingDeposits.length,
-      topDepositId: topDep?.id ?? null,
-      topDepositGradeBand: topDep?.gradeBand ?? null,
-      surveyCommand: topDep?.surveyCommand ?? null,
-      cycleCommand: topDep?.cycleCommand ?? null,
       worksQuoteCommand,
     });
   }
@@ -14109,138 +11819,6 @@ export function buildJobAndTradeStackPlan(
 
 // ── Wave OZ: Facility Capacity & Work-Order Margin Router + Salvage & Restored Hull Deal Advisor ──
 
-export interface RankedFacilitySlotRow {
-  id: string;
-  maxSlots: number;
-  availableSlots: number;
-  utilizationPct: number;
-  marginPermille: number | null;
-  customersText: string | null;
-  owner: string | null;
-  capabilities: string[];
-  hasOpenSlot: boolean;
-  showCommand: string;
-}
-
-export interface FacilityWorkOrderRouterPlan {
-  facilityCount: number;
-  totalSlots: number;
-  availableSlots: number;
-  saturationPct: number;
-  bestFacilityId: string | null;
-  bestFacilityMarginPermille: number | null;
-  activeWorkOrderCount: number;
-  draftWorkOrderCount: number;
-  interruptedWorkOrderCount: number;
-  readyWorkOrderCount: number;
-  priorityActionLabel: string | null;
-  priorityActionCommand: string | null;
-  priorityRequiresConfirm: boolean;
-  rankedFacilities: RankedFacilitySlotRow[];
-  refreshFacilitiesCommand: string;
-  refreshWorkOrdersCommand: string;
-}
-
-export function buildFacilityWorkOrderRouter(
-  desk: ParsedFacilityWorkOrderDesk | null | undefined,
-): FacilityWorkOrderRouterPlan {
-  const facilities = desk?.facilities ?? [];
-  const workOrders = desk?.workOrders ?? [];
-
-  let totalSlots = 0;
-  let availableSlots = 0;
-  const ranked: RankedFacilitySlotRow[] = [];
-
-  for (const f of facilities) {
-    const maxS = Math.max(0, Math.trunc(f.maxSlots || 0));
-    const availS = Math.max(0, Math.min(maxS, Math.trunc(f.availableSlots || 0)));
-    totalSlots += maxS;
-    availableSlots += availS;
-    const usedS = Math.max(0, maxS - availS);
-    ranked.push({
-      id: f.id,
-      maxSlots: maxS,
-      availableSlots: availS,
-      utilizationPct: maxS > 0 ? Math.min(100, Math.round((usedS * 100) / maxS)) : 0,
-      marginPermille: f.marginPermille,
-      customersText: f.customersText,
-      owner: f.owner,
-      capabilities: [...(f.capabilities ?? [])],
-      hasOpenSlot: availS > 0,
-      showCommand: f.showCommand,
-    });
-  }
-
-  // Open slots first, then lowest margin fee permille, then most available slots.
-  ranked.sort((a, b) => {
-    if (a.hasOpenSlot !== b.hasOpenSlot) return a.hasOpenSlot ? -1 : 1;
-    const aM = a.marginPermille ?? Number.MAX_SAFE_INTEGER;
-    const bM = b.marginPermille ?? Number.MAX_SAFE_INTEGER;
-    if (aM !== bM) return aM - bM;
-    return b.availableSlots - a.availableSlots;
-  });
-
-  let activeWorkOrderCount = 0;
-  let draftWorkOrderCount = 0;
-  let interruptedWorkOrderCount = 0;
-  let readyWorkOrderCount = 0;
-  let readyWo: ParsedWorkOrderRow | null = null;
-  let draftWo: ParsedWorkOrderRow | null = null;
-
-  for (const wo of workOrders) {
-    if (wo.isTerminal) continue;
-    activeWorkOrderCount += 1;
-    if (wo.isAwaitingDelivery) {
-      readyWorkOrderCount += 1;
-      if (!readyWo) readyWo = wo;
-    }
-    if (wo.isDraft) {
-      draftWorkOrderCount += 1;
-      if (!draftWo) draftWo = wo;
-    }
-    if (wo.isInterrupted) interruptedWorkOrderCount += 1;
-  }
-
-  let priorityActionLabel: string | null = null;
-  let priorityActionCommand: string | null = null;
-  let priorityRequiresConfirm = false;
-
-  if (readyWo?.deliverCommand) {
-    priorityActionLabel = `Deliver ${readyWo.id}`;
-    priorityActionCommand = readyWo.deliverCommand;
-    priorityRequiresConfirm = false;
-  } else if (draftWo?.submitCommand && draftWo.quoteSummary) {
-    priorityActionLabel = `Submit ${draftWo.id}`;
-    priorityActionCommand = draftWo.submitCommand;
-    priorityRequiresConfirm = true;
-  } else if (draftWo?.quoteCommand) {
-    priorityActionLabel = `Quote ${draftWo.id}`;
-    priorityActionCommand = draftWo.quoteCommand;
-    priorityRequiresConfirm = false;
-  }
-
-  const bestOpen = ranked.find((r) => r.hasOpenSlot) ?? ranked[0] ?? null;
-  const usedTotal = Math.max(0, totalSlots - availableSlots);
-  return {
-    facilityCount: ranked.length,
-    totalSlots,
-    availableSlots,
-    saturationPct: totalSlots > 0 ? Math.min(100, Math.round((usedTotal * 100) / totalSlots)) : 0,
-    bestFacilityId: bestOpen?.id ?? null,
-    bestFacilityMarginPermille: bestOpen?.marginPermille ?? null,
-    activeWorkOrderCount,
-    draftWorkOrderCount,
-    interruptedWorkOrderCount,
-    readyWorkOrderCount,
-    priorityActionLabel,
-    priorityActionCommand,
-    priorityRequiresConfirm,
-    rankedFacilities: ranked,
-    refreshFacilitiesCommand: "@facility/list",
-    refreshWorkOrdersCommand: "@wo/list",
-  };
-}
-
 export interface RestoredHullDealRow {
   hullId: string;
   hullRef: string;
@@ -14819,7 +12397,7 @@ export function buildHistoryPriceSignalAdvisor(
       loadLockerQty: 0,
       loadLockerCommand: null,
       depthCommand: goodId ? formatMarketDepthCommand(goodId, at) : null,
-      refreshHistoryCommand: goodId ? formatMarketHistoryCommand(goodId, at) : null,
+      refreshHistoryCommand: goodId ? formatMarketHistoryCommand(goodId) : null,
       quickScanGoods,
     };
   }
@@ -15238,9 +12816,6 @@ export interface MiningRigOreCycleRow {
   carrierCapacityTonnes: number;
   tripsToFillCarrier: number;
   carrierFillRevenueMinor: number;
-  matchingDepositId: string | null;
-  surveyCommand: string | null;
-  cycleCommand: string | null;
 }
 
 export interface MiningRigCyclePlannerPlan {
@@ -15254,14 +12829,12 @@ export interface MiningRigCyclePlannerPlan {
   bestOreLabel: string;
   bestRigTripRevenueMinor: number;
   bayAccessOutCommand: string;
-  refreshDepositsCommand: string;
   refreshClaimsCommand: string;
   ores: MiningRigOreCycleRow[];
 }
 
 export function buildMiningRigCyclePlanner(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  extractionDesk?: ParsedExtractionDesk | null,
   autonomyDesk?: ParsedAutonomyAndCaptivesDesk | null,
 ): MiningRigCyclePlannerPlan {
   const freeKg = Math.max(
@@ -15274,7 +12847,6 @@ export function buildMiningRigCyclePlanner(
     Math.trunc((trade?.stowage?.cargoMaxL ?? 120_000) - (trade?.stowage?.cargoL ?? 0)),
   );
 
-  const deposits = extractionDesk?.deposits ?? [];
   const ores: MiningRigOreCycleRow[] = [];
 
   for (const spec of SHIPPED_MINING_ORES) {
@@ -15296,9 +12868,6 @@ export function buildMiningRigCyclePlanner(
       bestSaleForGood(trade, spec.oreGood, rigHopperTonnes)?.valueMinor ?? rigHopperTonnes * spec.referenceMinor;
     const carrierFillRevenueMinor = liveQuote?.valueMinor ?? carrierCapacityTonnes * spec.referenceMinor;
 
-    const matchDep =
-      deposits.find((d) => normalizeGoodSlug(d.commodity) === spec.oreGood) ?? null;
-
     ores.push({
       oreGood: spec.oreGood,
       label: spec.label,
@@ -15312,9 +12881,6 @@ export function buildMiningRigCyclePlanner(
       carrierCapacityTonnes,
       tripsToFillCarrier,
       carrierFillRevenueMinor,
-      matchingDepositId: matchDep?.id ?? null,
-      surveyCommand: matchDep ? `@survey ${matchDep.id}` : null,
-      cycleCommand: matchDep ? `@extract/cycle ${matchDep.id}` : null,
     });
   }
 
@@ -15341,7 +12907,6 @@ export function buildMiningRigCyclePlanner(
     bestOreLabel: best.label,
     bestRigTripRevenueMinor: best.rigTripRevenueMinor,
     bayAccessOutCommand: "+tv/bay out",
-    refreshDepositsCommand: "@deposit/list",
     refreshClaimsCommand: "+claim/list",
     ores,
   };
@@ -15366,7 +12931,6 @@ export interface FleetBayReadinessPlan {
   pendingBayJobCount: number;
   shipMindSealed: boolean;
   shipMindSummary: string;
-  activeRecoveryLoanerId: string | null;
   /** Null until a bay report is read: a hull that nobody inspected is not a ready one (53a B-098). */
   readinessScorePct: number | null;
   verdict: FleetBayReadinessVerdict;
@@ -15377,7 +12941,6 @@ export interface FleetBayReadinessPlan {
   checkMindCommand: string;
   unsealMindPreviewCommand: string | null;
   unsealMindConfirmCommand: string | null;
-  returnLoanerCommand: string | null;
   rearmBayCommand: string | null;
 }
 
@@ -15385,7 +12948,6 @@ export function buildFleetBayReadinessAdvisor(
   custodyDesk: ParsedFleetCustodyDesk | null | undefined,
   bayReport: ParsedBayReport | null | undefined,
   wreckDesk: ParsedWreckAndLedgerDesk | null | undefined,
-  recoveryDesk: ParsedRecoveryAndContactsDesk | null | undefined,
   fallbackHullRef = "ship",
 ): FleetBayReadinessPlan {
   const hullRef = bayReport?.hullRef?.trim() || (fallbackHullRef ?? "").trim() || "ship";
@@ -15408,8 +12970,6 @@ export function buildFleetBayReadinessAdvisor(
   const shipMindSummary =
     shipMind && shipMind.state !== "unknown" ? shipMind.summaryText : "Mind berth not checked";
 
-  const activeRecoveryLoanerId = recoveryDesk?.activeLoaner?.loanerId ?? null;
-
   let score = 100;
   const blockers: string[] = [];
   if (frozenAssetCount > 0) {
@@ -15419,10 +12979,6 @@ export function buildFleetBayReadinessAdvisor(
   if (shipMindSealed) {
     score -= 25;
     blockers.push("Ship mind sealed (blocks hull refit)");
-  }
-  if (activeRecoveryLoanerId) {
-    score -= 20;
-    blockers.push(`Active recovery loaner #${activeRecoveryLoanerId} (blocks fleet assignment)`);
   }
   if (hullDamaged) {
     score -= 35;
@@ -15439,9 +12995,9 @@ export function buildFleetBayReadinessAdvisor(
   if (frozenAssetCount > 0) {
     verdict = "asset_frozen";
     verdictLabel = "Asset Frozen";
-  } else if (shipMindSealed || activeRecoveryLoanerId) {
+  } else if (shipMindSealed) {
     verdict = "refit_locked";
-    verdictLabel = "Refit / Loaner Lock";
+    verdictLabel = "Refit Lock";
   } else if (hullDamaged || ordnanceShort) {
     verdict = "needs_maintenance";
     verdictLabel = "Bay Work Needed";
@@ -15459,7 +13015,6 @@ export function buildFleetBayReadinessAdvisor(
     pendingBayJobCount,
     shipMindSealed,
     shipMindSummary,
-    activeRecoveryLoanerId,
     readinessScorePct,
     verdict,
     verdictLabel,
@@ -15469,7 +13024,6 @@ export function buildFleetBayReadinessAdvisor(
     checkMindCommand: "+ship/mind",
     unsealMindPreviewCommand: shipMindSealed ? "+ship/mind off" : null,
     unsealMindConfirmCommand: shipMindSealed ? "+ship/mind off go" : null,
-    returnLoanerCommand: activeRecoveryLoanerId ? "@recovery/return" : null,
     rearmBayCommand: buildQuotedBayOrder(bayReport, ["rearm"]),
   };
 }
@@ -15852,7 +13406,7 @@ export function buildMindLicenseEconomicsAdvisor(
   };
 }
 
-export type ContractPortfolioRiskStatus = "unescorted_interdicted" | "active_commitments" | "clear";
+export type ContractPortfolioRiskStatus = "active_commitments" | "clear";
 
 export interface ActiveContractPortfolioPlan {
   totalActiveCount: number;
@@ -15861,9 +13415,6 @@ export interface ActiveContractPortfolioPlan {
   surveyCount: number;
   retrievalCount: number;
   urgentCount: number;
-  corridorInterdicted: boolean;
-  corridorId: string | null;
-  unescortedHaulRisk: boolean;
   status: ContractPortfolioRiskStatus;
   statusLabel: string;
   advisoryNote: string;
@@ -15872,12 +13423,10 @@ export interface ActiveContractPortfolioPlan {
   refreshHaulsCommand: string;
   refreshEscortsCommand: string;
   findEscortsCommand: string;
-  inspectCorridorRulesCommand: string | null;
 }
 
 export function buildActiveContractPortfolioAdvisor(
   portfolio: ParsedActiveContractsPortfolio | null | undefined,
-  corridorDesk?: ParsedCorridorAtlasAndClockDesk | null,
 ): ActiveContractPortfolioPlan {
   const contracts = portfolio?.contracts ?? [];
   let haulCount = 0;
@@ -15899,21 +13448,11 @@ export function buildActiveContractPortfolioAdvisor(
     }
   }
 
-  const corridorId = corridorDesk?.corridorId ?? null;
-  const corridorInterdicted =
-    corridorDesk?.interdictedVerdict === "interdicted" ||
-    Boolean(corridorDesk?.legs?.some((l) => l.raisesInterception || l.domainStatus === "promotes"));
-  const unescortedHaulRisk = haulCount > 0 && escortCount === 0 && corridorInterdicted;
-
   let status: ContractPortfolioRiskStatus = "clear";
   let statusLabel = "No Active Contracts";
   let advisoryNote = "No open haul, escort, survey, or retrieval obligations loaded.";
 
-  if (unescortedHaulRisk) {
-    status = "unescorted_interdicted";
-    statusLabel = "Unescorted Haul Risk";
-    advisoryNote = `${haulCount} active haul(s) with no escort while corridor ${corridorId || "lane"} is interdicted — hire escort cover or check corridor rules.`;
-  } else if (contracts.length > 0) {
+  if (contracts.length > 0) {
     status = "active_commitments";
     statusLabel = `${contracts.length} Active Contract(s)`;
     advisoryNote = `Tracking ${haulCount} haul · ${escortCount} escort · ${surveyCount} survey · ${retrievalCount} retrieval commitment(s).`;
@@ -15926,9 +13465,6 @@ export function buildActiveContractPortfolioAdvisor(
     surveyCount,
     retrievalCount,
     urgentCount,
-    corridorInterdicted,
-    corridorId,
-    unescortedHaulRisk,
     status,
     statusLabel,
     advisoryNote,
@@ -15937,7 +13473,6 @@ export function buildActiveContractPortfolioAdvisor(
     refreshHaulsCommand: "+haul",
     refreshEscortsCommand: "+escort",
     findEscortsCommand: "+market/jobs escort",
-    inspectCorridorRulesCommand: corridorId ? `@corridor/rules ${corridorId}` : null,
   };
 }
 
@@ -16696,13 +14231,8 @@ export function buildSupplyChainBottleneckAdvisor(
       coverageLabel = `${localFillQty > 0 ? `${localFillQty}t Local, ` : ""}${isRawOre ? "Mine Ore" : "Check Depth"}`;
       shortfallMaterialCount += 1;
       totalLocalProcurementMinor += localFillMinor;
-      if (isRawOre) {
-        actionLabel = "Scan Deposits";
-        actionCommand = "@deposit/list";
-      } else {
-        actionLabel = "Market Depth";
-        actionCommand = `+market/depth tacsim:${slug}`;
-      }
+      actionLabel = "Market Depth";
+      actionCommand = `+market/depth tacsim:${slug}`;
     }
 
     materials.push({
@@ -17267,14 +14797,10 @@ export function buildNetWorthAllocationAdvisor(
   };
 }
 
-export type RefitCashflowTier = "flight_critical" | "combat_sensors" | "utility";
-
 export interface RefitCashflowStep {
   orderToken: string;
   description: string;
   kind: string;
-  tier: RefitCashflowTier;
-  tierLabel: string;
   jobCostMinor: number;
   minutes: number;
   cumulativeCostMinor: number;
@@ -17312,27 +14838,6 @@ export interface RefitCashflowSequencePlan {
   maxAffordableOrderCommand: string | null;
 }
 
-function classifyRefitCashflowTier(j: ParsedBayQuotedJob): {
-  tier: RefitCashflowTier;
-  rank: number;
-  label: string;
-} {
-  const k = (j.kind || "").toLowerCase();
-  const hay = `${j.target} ${j.description}`;
-  if (k === "rebuild" || k === "armor" || BAY_FLIGHT_CRITICAL_RE.test(hay)) {
-    return { tier: "flight_critical", rank: 0, label: "Flight Critical" };
-  }
-  if (
-    k === "unjam" ||
-    k === "rearm" ||
-    k === "recharge" ||
-    BAY_COMBAT_READY_RE.test(hay)
-  ) {
-    return { tier: "combat_sensors", rank: 1, label: "Combat/Sensors" };
-  }
-  return { tier: "utility", rank: 2, label: "Utility" };
-}
-
 export function buildRefitCashflowSequencer(
   bayReport: ParsedBayReport | null | undefined,
   creditsMinor: number,
@@ -17343,18 +14848,16 @@ export function buildRefitCashflowSequencer(
   const rawJobs = bayReport?.quotedJobs ?? [];
 
   const decorated = rawJobs.map((j) => {
-    const t = classifyRefitCashflowTier(j);
     const cost =
       parseBayQuoteCreditsMinor(j.costText) +
       (j.storePartCostText ? parseBayQuoteCreditsMinor(j.storePartCostText) : 0);
     const mins = parseBayQuoteMinutes(j.hoursText);
     const blocked = Boolean(j.storePartUnavailable);
-    return { job: j, tier: t.tier, rank: t.rank, tierLabel: t.label, cost, mins, blocked };
+    return { job: j, cost, mins, blocked };
   });
 
-  // Sort: Flight Critical -> Combat/Sensors -> Utility; unblocked before part-blocked; cheapest first
+  // What waits for a part comes last, and the cheapest job comes first.
   decorated.sort((a, b) => {
-    if (a.rank !== b.rank) return a.rank - b.rank;
     if (a.blocked !== b.blocked) return a.blocked ? 1 : -1;
     if (a.cost !== b.cost) return a.cost - b.cost;
     return a.job.orderToken.localeCompare(b.job.orderToken);
@@ -17397,8 +14900,6 @@ export function buildRefitCashflowSequencer(
       orderToken: d.job.orderToken,
       description: d.job.description,
       kind: d.job.kind,
-      tier: d.tier,
-      tierLabel: d.tierLabel,
       jobCostMinor: d.cost,
       minutes: d.mins,
       cumulativeCostMinor: cumulativeForRow,
@@ -17432,7 +14933,7 @@ export function buildRefitCashflowSequencer(
     } else if (affordableJobCount > 0) {
       status = "partial_funded";
       statusLabel = `Fund ${affordableJobCount}/${totalJobCount} Now`;
-      advisoryNote = `Execute top ${affordableJobCount} priority repair(s) now (${formatMinorCreditsCompact(affordableBatchCostMinor)})${blockedByPartCount > 0 ? `; ${blockedByPartCount} waiting for a workshop part` : ""}${firstLiquidityBreakJob ? `; cash breaks at "${firstLiquidityBreakJob}"` : ""}.`;
+      advisoryNote = `${affordableJobCount} repair(s) fit now, cheapest first (${formatMinorCreditsCompact(affordableBatchCostMinor)})${blockedByPartCount > 0 ? `; ${blockedByPartCount} waiting for a workshop part` : ""}${firstLiquidityBreakJob ? `; cash breaks at "${firstLiquidityBreakJob}"` : ""}.`;
     } else if (blockedByPartCount === totalJobCount) {
       status = "parts_blocked";
       statusLabel = "Missing Parts";
@@ -17440,7 +14941,7 @@ export function buildRefitCashflowSequencer(
     } else {
       status = "cash_blocked";
       statusLabel = `Short ${formatMinorCreditsCompact(totalShortfallMinor)}`;
-      advisoryNote = `Cash (${formatMinorCreditsCompact(cashMinor)}) cannot cover even the highest-priority repair${firstLiquidityBreakJob ? ` ("${firstLiquidityBreakJob}")` : ""} — short ${formatMinorCreditsCompact(totalShortfallMinor)} overall.`;
+      advisoryNote = `Cash (${formatMinorCreditsCompact(cashMinor)}) cannot cover even the cheapest repair${firstLiquidityBreakJob ? ` ("${firstLiquidityBreakJob}")` : ""} — short ${formatMinorCreditsCompact(totalShortfallMinor)} overall.`;
     }
   }
 
@@ -18654,8 +16155,6 @@ export interface RelayManufacturingPlan {
   status: "ready_to_craft" | "buy_inputs" | "negative_spread";
   statusLabel: string;
   advisoryNote: string;
-  listFacilitiesCommand: string;
-  listWorkOrdersCommand: string;
   relayBlankDepthCommand: string;
 }
 
@@ -18737,8 +16236,6 @@ export function buildRelayManufacturingAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    listFacilitiesCommand: "@facility/list",
-    listWorkOrdersCommand: "@wo/list",
     relayBlankDepthCommand: "+market/depth tacsim:relay_blank",
   };
 }
@@ -20826,8 +18323,6 @@ export interface FacilityUpkeepOwnershipPlan {
   status: "reserve_funded" | "build_reserve";
   statusLabel: string;
   advisoryNote: string;
-  listFacilitiesCommand: string;
-  listWorkOrdersCommand: string;
   listAccountsCommand: string;
 }
 
@@ -20893,8 +18388,6 @@ export function buildFacilityUpkeepOwnershipAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    listFacilitiesCommand: "@facility/list",
-    listWorkOrdersCommand: "@wo/list",
     listAccountsCommand: "@account/list",
   };
 }
@@ -21963,7 +19456,6 @@ export interface SortieCrewAndSupportPlan {
   statusLabel: string;
   advisoryNote: string;
   checkCrewCommand: string;
-  checkPlansCommand: string;
   checkTvCommand: string;
 }
 
@@ -22041,7 +19533,6 @@ export function buildSortieCrewAndSupportAdvisor(
     statusLabel,
     advisoryNote,
     checkCrewCommand: "+sortie/crew",
-    checkPlansCommand: "+sortie/plans",
     checkTvCommand: "+tv",
   };
 }
@@ -25753,7 +23244,6 @@ export interface SlackLineCrewDirectoryPlan {
   statusLabel: string;
   advisoryNote: string;
   checkSortieCrewCommand: string;
-  checkSortiePlansCommand: string;
   checkTvCommand: string;
 }
 
@@ -25818,7 +23308,6 @@ export function buildSlackLineCrewDirectory(
       ? "Walk to the Slack Line (c10) and run +sortie/crew to hire persistent crew at 0cr upfront wage: Ilya Mendes (mining/recovery operator), Sana Okonkwo (mining/recovery detachment commander), and Rook Adeyemi (combat escort gunner ONLY — refuses mining). Board hired crew with +sortie/board before launch."
       : "Three persistent crew await at Ceres Freeport Slack Line (c10, 0cr upfront wage): Ilya Mendes (mining/recovery operator), Sana Okonkwo (mining/recovery detachment commander), and Rook Adeyemi (combat escort gunner for tv_escort). Persistent contracts survive reboots.",
     checkSortieCrewCommand: "+sortie/crew",
-    checkSortiePlansCommand: "+sortie/plans",
     checkTvCommand: "+tv",
   };
 }

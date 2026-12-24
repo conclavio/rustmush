@@ -137,6 +137,8 @@ namespace TacSim.World
         }
 
         private readonly Dictionary<string, StationCounterFootprint> _roomCounters = new Dictionary<string, StationCounterFootprint>(StringComparer.Ordinal);
+        private string _questDeskRoom = string.Empty;
+        private GameObject _questDeskMark;
         private readonly List<(int floor, float yWall, float centerX, AtlasExitDef exit)> _builtHorizontalDoors = new List<(int, float, float, AtlasExitDef)>();
         private readonly List<(int floor, float xWall, float centerY, AtlasExitDef exit)> _builtVerticalDoors = new List<(int, float, float, AtlasExitDef)>();
 
@@ -644,12 +646,16 @@ namespace TacSim.World
 
             BuildPortalTriggers(horizontalDoors, verticalDoors, interFloorExits, nonAdjacentExits);
             BuildCountersAndServiceDesks(horizontalDoors, verticalDoors);
+            MarkQuestDesk(_questDeskRoom);
             BuildOocSimulatorCentreProps();
             if (LoadedPackId != "neighborhood.ooc_area")
             {
                 BuildExteriorBerthCradles();
             }
         }
+
+        /// <summary>How far below the floor above the walls of a room end. The slab is 0.28 m thick, so no gap shows.</summary>
+        private const float FloorAboveClearanceM = 0.05f;
 
         private void BuildRoomGeometry(
             AtlasRoomDef room,
@@ -696,9 +702,16 @@ namespace TacSim.World
                 CreateTexturedFloorSlab(root, "Floor", room.EntryId, room.MinX, room.MinY, room.MaxX, room.MaxY, elev);
             }
 
+            // The beams and walls end inside the slab of a floor above: level with its top they would flicker through it.
+            bool floorAbove = HasUpperFloorSlabCovering(room);
+            float wallTop = floorAbove ? height - FloorAboveClearanceM : height;
+
             // Overhead ceiling beams (kept open enough for 3rd-person camera comfort while framing the architecture)
-            CreateBox(root, "CeilingRim_N", AtlasToUnity(center2d.x, elev + height - 0.15f, room.MaxY - 0.3f), new Vector3(size2d.x, 0.3f, 0.6f), trimMat, false);
-            CreateBox(root, "CeilingRim_S", AtlasToUnity(center2d.x, elev + height - 0.15f, room.MinY + 0.3f), new Vector3(size2d.x, 0.3f, 0.6f), trimMat, false);
+            float rimBottom = height - 0.3f;
+            float rimMid = elev + (rimBottom + wallTop) * 0.5f;
+            var rimSize = new Vector3(size2d.x, wallTop - rimBottom, 0.6f);
+            CreateBox(root, "CeilingRim_N", AtlasToUnity(center2d.x, rimMid, room.MaxY - 0.3f), rimSize, trimMat, false);
+            CreateBox(root, "CeilingRim_S", AtlasToUnity(center2d.x, rimMid, room.MinY + 0.3f), rimSize, trimMat, false);
 
             // Berth Gallery in any port has panoramic framed armourglass overlooking floodlit cradles & the dark!
             bool isBerthGallery = room.EntryId.IndexOf("berth_gallery", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -738,15 +751,15 @@ namespace TacSim.World
             }
             else
             {
-                BuildHorizontalWallIfCanonical(root, room, room.MinY, isSouthOfRoom: true, elev, height, wallTint, isStickneyOrRock, hDoors);
+                BuildHorizontalWallIfCanonical(root, room, room.MinY, isSouthOfRoom: true, elev, wallTop, wallTint, isStickneyOrRock, hDoors);
             }
 
-            BuildHorizontalWallIfCanonical(root, room, room.MaxY, isSouthOfRoom: false, elev, height, wallTint, isStickneyOrRock, hDoors);
-            BuildVerticalWallIfCanonical(root, room, room.MinX, isWestOfRoom: true, elev, height, wallTint, isStickneyOrRock, vDoors);
-            BuildVerticalWallIfCanonical(root, room, room.MaxX, isWestOfRoom: false, elev, height, wallTint, isStickneyOrRock, vDoors);
+            BuildHorizontalWallIfCanonical(root, room, room.MaxY, isSouthOfRoom: false, elev, wallTop, wallTint, isStickneyOrRock, hDoors);
+            BuildVerticalWallIfCanonical(root, room, room.MinX, isWestOfRoom: true, elev, wallTop, wallTint, isStickneyOrRock, vDoors);
+            BuildVerticalWallIfCanonical(root, room, room.MaxX, isWestOfRoom: false, elev, wallTop, wallTint, isStickneyOrRock, vDoors);
 
             // Overhead matte coffered ceiling when no upper-deck floor slab sits directly above this room
-            if (!HasUpperFloorSlabCovering(room))
+            if (!floorAbove)
             {
                 Vector2 ceilTiling = new Vector2(Mathf.Max(1f, Mathf.Round(size2d.x / 4.0f)), Mathf.Max(1f, Mathf.Round(size2d.y / 4.0f)));
                 Material ceilMat = UrpMaterialFactory.GetStationCeilingMaterial($"Roof_{room.EntryId}", wallTint, ceilTiling);
@@ -1019,7 +1032,7 @@ namespace TacSim.World
                 float pwx = room.MaxX - 1.4f;
                 float pwy = room.MaxY - 0.7f;
                 if (IsPointClearOfRoomDoors(room.FloorIndex, pwx, pwy, hDoors, vDoors, 2.8f))
-                    PrefabFittingHelper.SpawnGrounded(Catalog.stationPowerConsoleProp, root, "WallPowerUnit", AtlasToUnity(pwx, elev, pwy), Quaternion.Euler(0f, 180f, 0f), 2.0f, 2.2f, false);
+                    SpawnWallAlignedConsoleProp(Catalog.stationPowerConsoleProp, root, "WallPowerUnit", AtlasToUnity(pwx, elev, pwy), inwardYawDeg: 180f, targetHeightM: 2.0f, maxDimensionM: 2.2f);
             }
 
             // 4. Room-specific commercial set dressing
@@ -1876,6 +1889,29 @@ namespace TacSim.World
                 wi.customTargetRingWorldPos = AtlasToUnity(cf.CenterAtlasX, elev, ringAtlasY);
             }
             wi.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
+        }
+
+        /// <summary>
+        /// Hangs a gold ◆ over the desk of the room that a quest needs, and takes it off any other. It is a plate
+        /// and no letter, because the font of the signs has no such letter.
+        /// </summary>
+        public void MarkQuestDesk(string roomEntryId)
+        {
+            _questDeskRoom = roomEntryId;
+            if (_questDeskMark != null)
+            {
+                if (Application.isPlaying) Destroy(_questDeskMark);
+                else DestroyImmediate(_questDeskMark);
+                _questDeskMark = null;
+            }
+            if (!TryGetRoomCounterFootprint(roomEntryId, out var desk)) return;
+            _questDeskMark = new GameObject("QuestDeskMark");
+            _questDeskMark.transform.SetParent(transform, false);
+            _questDeskMark.transform.position = AtlasToUnity(desk.CenterAtlasX, desk.TopWorldY + 1.15f, desk.CenterAtlasY);
+            _questDeskMark.AddComponent<WorldBillboard>();
+            Material gold = UrpMaterialFactory.GetEmissive("QuestDeskMark", new Color(0.60f, 0.48f, 0.08f), new Color(1.0f, 0.84f, 0.16f) * 1.4f);
+            var plate = CreateBox(_questDeskMark.transform, "Plate", _questDeskMark.transform.position, new Vector3(0.34f, 0.34f, 0.05f), gold, false);
+            plate.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
         }
 
         private void BuildOocSimulatorCentreProps()
@@ -3521,7 +3557,8 @@ namespace TacSim.World
             return false;
         }
 
-        private static GameObject SpawnWallAlignedConsoleProp(
+        /// <summary>Stands a console so that its screen looks along <paramref name="inwardYawDeg"/>, at a station and aboard a ship.</summary>
+        internal static GameObject SpawnWallAlignedConsoleProp(
             GameObject prefab,
             Transform parent,
             string instanceName,
