@@ -3,6 +3,8 @@
 //! too. Every section of the file has a reader here. An answer of the studio that no rule of the
 //! server decides is advice, and is in `web/src/lib/fixtures/studio_advice_parity.json`.
 
+#![cfg(test)]
+
 use mush_atlas::TerrainClass;
 use mush_atlas::physics::{Opacity, props};
 use mush_economy::core_integration::CoreClass;

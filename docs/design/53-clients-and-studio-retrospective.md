@@ -1932,7 +1932,7 @@ winner of the same name.
 - **62 sections are advice** that no rule of the server decides, and each held the only test of some function of one
   client or of both. They are in `web/src/lib/fixtures/studio_advice_parity.json`. That file holds the web and Unity to
   the same answer, and does not show that the answer is right. **Open:** by the letter of Q-53-5 they would be
-  dropped too, and about 150 functions would then have no test.
+  dropped too, and about 125 functions would then have no test.
 - **The presets of the components go through the server's Check** (`studio_presets/component_presets.json`), as those of
   the encounter tools did before.
 - **Faults found by the new readers, and mended:** both clients said that rubble dims a sight, and on the server it
