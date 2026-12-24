@@ -1487,7 +1487,11 @@ pub(crate) fn watch_gate(st: &AtlasState, w: &World, who: ObjId) -> Result<(), S
     if is_under_way(st, w, who) {
         return Err("You are under way; you cannot watch a road from the road.".to_string());
     }
-    if st.travel.watches.contains_key(&who) {
+    // Somebody who stands at a checkpoint watches it, whether or not they staked it out.
+    let here = w.get(who).and_then(|o| o.location);
+    if st.travel.watches.contains_key(&who)
+        || here.is_some_and(|here| st.travel.patch_at(here).is_some())
+    {
         return Err("You are already staking a checkpoint out (+stakeout/end first).".to_string());
     }
     Ok(())

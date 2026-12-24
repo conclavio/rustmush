@@ -2170,6 +2170,26 @@ fn the_feed_tells_each_reader_what_is_theirs() {
     assert_eq!(feed(tw, t.zed)["watch"]["holding"], list(json!([])));
 }
 
+/// **Whoever steps off a held bus watches there, and cannot go and watch from there.** The feed said
+/// both, and the first `+stakeout/end` after a `+stakeout` left them standing at the checkpoint.
+#[test]
+fn a_passenger_at_a_checkpoint_already_watches_it() {
+    let mut t = tour();
+    let tw = &mut t.tw;
+    let _ = run(tw, t.rider, "out");
+    let watch = feed(tw, t.rider)["watch"].clone();
+    assert_eq!(watch["watching"]["checkpoint"], "Water Tower");
+    let already = "You are already staking a checkpoint out (+stakeout/end first).";
+    for row in watch["checkpoints"]["rows"].as_array().expect("a list") {
+        assert_eq!(row["can_watch"], false);
+        assert_eq!(row["watch_blocked_text"], already);
+        let name = row["name"].as_str().expect("a name");
+        assert_eq!(run(tw, t.rider, &format!("+stakeout {name}")), already);
+    }
+    let _ = run(tw, t.rider, "+stakeout/end");
+    assert_eq!(feed(tw, t.rider)["watch"]["watching"], Value::Null);
+}
+
 /// One's own journey on foot: where it goes, whether stopping turns back, a hold with its end, and
 /// where one is stranded.
 #[test]
