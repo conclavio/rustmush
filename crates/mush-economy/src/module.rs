@@ -2976,6 +2976,7 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     };
     for a in &accounts {
         crate::api::persist_account(ctx.out, a);
+        crate::observer::written(ctx.w, crate::observer::Written::Account(a));
     }
     for a in &assets {
         crate::api::persist_asset(ctx.out, a);

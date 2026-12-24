@@ -535,7 +535,7 @@ pub fn render_principal(ctx: &impl Asks, p: &PrincipalId) -> String {
 /// member, or a grantee — the same two rosters
 /// [`crate::principal_holders`] walks, without the capability filter, because
 /// "may know it exists" is a wider question than "may spend its money".
-fn may_see_org(ctx: &impl Asks, org: mush_org::OrgId) -> bool {
+pub(crate) fn may_see_org(ctx: &impl Asks, org: mush_org::OrgId) -> bool {
     if api::is_staff(ctx.world(), ctx.asker()) {
         return true;
     }
@@ -750,26 +750,9 @@ pub fn may_view_hold(w: &World, actor: ObjId, id: HoldId) -> bool {
     if api::is_staff(w, actor) {
         return true;
     }
-    let (placed_by, beneficiary, account) = {
-        let Some(store) = w.module_state::<EconomyStore>() else {
-            return false;
-        };
-        let Some(h) = store.snapshot().hold(id) else {
-            return false;
-        };
-        (h.placed_by.clone(), h.beneficiary.clone(), h.account)
-    };
-    let me = PrincipalId::Object(actor);
-    if placed_by == me {
-        return true;
-    }
-    let auth = api::WorldAuth { w };
-    if let Some(b) = &beneficiary
-        && auth.acts_for(&me, b)
-    {
-        return true;
-    }
-    may_view_account(w, actor, account)
+    let store = w.module_state::<EconomyStore>();
+    let hold = store.and_then(|store| store.snapshot().hold(id));
+    hold.is_some_and(|hold| crate::gates::may_view_hold_by_right(w, actor, hold))
 }
 
 /// §4.5 view standing over an **obligation**: staff, anyone who **acts for** either
@@ -4914,7 +4897,8 @@ fn refuse_engine_reservation(ctx: &impl Asks, id: HoldId, verb: &str) -> Result<
     match kind {
         None => Ok(()),
         Some(kind) => Err(format!(
-            "Hold #{id} is a `{kind}` reservation: it is {verb} by that system's own settlement              and by nothing else."
+            "Hold #{id} is a `{kind}` reservation: it is {verb} by that system's own settlement \
+             and by nothing else."
         )
         .into()),
     }
@@ -4937,7 +4921,7 @@ fn refuse_engine_reservation(ctx: &impl Asks, id: HoldId, verb: &str) -> Result<
 /// One story, one predicate: when the hold is a contract's escrow and the viewer is
 /// not staff and is not inside that contract's disclosure class, the *reservation* is
 /// rendered and the *contract* is not.
-fn escrow_contract_hidden(ctx: &impl Asks, h: &crate::record::Hold) -> bool {
+pub(crate) fn escrow_contract_hidden(ctx: &impl Asks, h: &crate::record::Hold) -> bool {
     let HoldPurpose::Escrow { contract } = &h.purpose else {
         return false;
     };
@@ -5129,7 +5113,7 @@ fn cmd_obligation(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 /// Fetch an obligation the actor may see, or the nonexistent-id text (§4.5).
-fn obligation_of(ctx: &impl Asks, s: &str) -> Result<Obligation, CmdError> {
+pub(crate) fn obligation_of(ctx: &impl Asks, s: &str) -> Result<Obligation, CmdError> {
     let unknown = || CmdError::msg("No such obligation.");
     let id = parse_obligation_id(s).ok_or_else(unknown)?;
     if !may_view_obligation(ctx.world(), ctx.asker(), id) {

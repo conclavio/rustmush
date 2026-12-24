@@ -1014,6 +1014,34 @@ pub struct ApprovalRequest {
     pub status: ApprovalStatus,
     /// Staleness stamp.
     pub revision: u64,
+    /// What the plan takes from each of the `accounts`. Empty in a request that is older than this.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub debits: Vec<ApprovalDebit>,
+    /// Who or what the plan pays, or reserves the money for. Empty in one that is older than this, and
+    /// for a reservation for nobody in particular.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub payees: Vec<ApprovalPayee>,
+}
+
+/// What a plan that waits for an approval takes from one account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalDebit {
+    /// The account whose rule fired.
+    pub account: AccountId,
+    /// How much, above zero.
+    pub amount: Amount,
+}
+
+/// Who or what gets the money of a plan that waits for an approval, **as the plan names it**. The
+/// owner of an account is not said here: the one who asked may not know them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ApprovalPayee {
+    /// An account.
+    Account(AccountId),
+    /// The one that a reservation is made for.
+    Principal(PrincipalId),
+    /// A contract, which holds the money until it ends.
+    Contract(ContractId),
 }
 
 /// One recorded approval.

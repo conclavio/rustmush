@@ -30,10 +30,13 @@
 
 use std::sync::Arc;
 
-use mush_core::Ctx;
+use mush_core::{Ctx, World};
+use mush_org::PrincipalId;
 
+use crate::contract::EconomicContract;
 use crate::module::EconomyStore;
-use crate::record::EconomicEvent;
+use crate::obligation::Obligation;
+use crate::record::{Account, ApprovalRequest, EconomicEvent, Hold};
 
 /// How deep a chain of observer-driven economy events may run before the emission
 /// is dropped and logged. Four is well past every legitimate chain (a settlement
@@ -50,6 +53,48 @@ pub trait EconomyObserver: Send + Sync + std::fmt::Debug {
     /// Handle one event. **Never panics** (the sweep drives the same emissions from
     /// a tick handler) and never assumes the event is the whole story.
     fn on_economic_event(&self, ctx: &mut Ctx<'_>, ev: &EconomicEvent);
+
+    /// Hear of **every write of a record**, also of one that an event is too much for: a charge
+    /// that is taken once more, an acceptance, a balance. It is for whoever tells a reader that
+    /// what they see has changed. It gets no `Ctx`, so nothing can be posted from it.
+    fn on_written(&self, w: &mut World, record: Written<'_>) {
+        let _ = (w, record);
+    }
+}
+
+/// One record of the economy as it was just written.
+#[derive(Clone, Copy, Debug)]
+pub enum Written<'a> {
+    /// An account: its balance, what is held on it, its status or its rule.
+    Account(&'a Account),
+    /// A hold.
+    Hold(&'a Hold),
+    /// A debt.
+    Obligation {
+        /// The debt as it is now.
+        debt: &'a Obligation,
+        /// Its two sides before.
+        before: &'a [PrincipalId],
+    },
+    /// A contract.
+    Contract {
+        /// The contract as it is now.
+        contract: &'a EconomicContract,
+        /// Its parties before.
+        before: &'a [PrincipalId],
+    },
+    /// A request for an approval.
+    Approval(&'a ApprovalRequest),
+}
+
+/// Tell every wired observer of one write.
+pub(crate) fn written(w: &mut World, record: Written<'_>) {
+    let observers = w
+        .module_state::<EconomyStore>()
+        .map(EconomyStore::observers);
+    for observer in observers.iter().flat_map(|table| table.iter()) {
+        observer.on_written(w, record);
+    }
 }
 
 /// The wiring-frozen observer table.

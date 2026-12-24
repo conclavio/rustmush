@@ -492,6 +492,8 @@ mod tests {
             expires_at: i64::MAX,
             status: mush_economy::ApprovalStatus::Pending,
             revision: 1,
+            debits: Vec::new(),
+            payees: Vec::new(),
         };
 
         let ids = |tw: &mut mush_testkit::TestWorld,

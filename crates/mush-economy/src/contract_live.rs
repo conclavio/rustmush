@@ -74,6 +74,9 @@ use crate::record::{
     MAX_EXTERNAL_REF_ID_BYTES,
 };
 
+/// What a condition reads as whose fact is not for the reader.
+pub(crate) const RESTRICTED_FACT: &str = "a restricted external fact";
+
 /// The refusal text every unviewable contract renders as (§4.5's existence hiding):
 /// "denied" and "there is no such contract" must be one message.
 const NO_SUCH: &str = "No such contract.";
@@ -206,7 +209,7 @@ fn attestor_can_view(w: &World, actor: ObjId, set: &AttestorSet) -> bool {
 }
 
 /// Fetch a contract the actor may see, or the nonexistent-id text.
-fn contract_of(ctx: &impl Asks, s: &str) -> Result<EconomicContract, CmdError> {
+pub(crate) fn contract_of(ctx: &impl Asks, s: &str) -> Result<EconomicContract, CmdError> {
     let unknown = || CmdError::msg(NO_SUCH);
     let id = parse_contract_id(s).ok_or_else(unknown)?;
     if !may_view_contract(ctx.world(), ctx.asker(), id) {
@@ -2293,6 +2296,22 @@ fn check_accept(ctx: &impl Asks, c: &EconomicContract) -> Result<PrincipalId, St
     acting_party(ctx, c, "contract.accept").ok_or_else(|| NO_SUCH.to_owned())
 }
 
+/// **Whether `@contract/accept` would accept `c`**, the money that it escrows and all. An account
+/// that needs an approval first is no refusal: the command then asks for one.
+pub(crate) fn would_accept(ctx: &impl Asks, c: &EconomicContract) -> Result<(), Refusal> {
+    let party = check_accept(ctx, c)?;
+    let actor = PrincipalId::Object(ctx.asker());
+    let asked = check_acceptance(ctx, c, &party, &actor).and_then(|()| {
+        let ops = escrow_ops(c, &considerations_of(c, &party));
+        if ops.is_empty() {
+            return Ok(());
+        }
+        let plan = escrow_plan(ctx, c, actor, 0, ops);
+        api::would_post(ctx, &plan).map_err(ContractError::Refused)
+    });
+    asked.map_err(|e| accept_refusal(ctx, c, &e))
+}
+
 /// Why `@contract/accept` refused, once [`check_accept`] has passed.
 fn accept_refusal(ctx: &impl Asks, c: &EconomicContract, e: &ContractError) -> Refusal {
     let id = c.id;
@@ -3256,6 +3275,12 @@ fn check_attest(ctx: &impl Asks, c: &EconomicContract, n: usize) -> Result<Attes
         }
     }
     Ok(by.clone())
+}
+
+/// **Whether `@contract/attest` would record condition `n` of `c`.**
+pub(crate) fn would_attest(ctx: &impl Asks, c: &EconomicContract, n: usize) -> Result<(), String> {
+    check_attestable(c)?;
+    check_attest(ctx, c, n).map(drop)
 }
 
 fn contract_attest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -5271,7 +5296,7 @@ fn contract_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         if let TypedCondition::Fact { fact } = cond
             && !scoped::permitted(ctx, &c, fact, scoped::FactPurpose::Read)
         {
-            lines.push(format!("  condition {i}: a restricted external fact"));
+            lines.push(format!("  condition {i}: {RESTRICTED_FACT}"));
             continue;
         }
         let mark = match c.satisfied.get(i).and_then(|s| s.as_ref()) {
@@ -5510,7 +5535,7 @@ fn render_deliverable(ctx: &Ctx<'_>, d: &Deliverable) -> String {
     }
 }
 
-fn render_condition_for_contract(
+pub(crate) fn render_condition_for_contract(
     ctx: &impl Asks,
     contract: &EconomicContract,
     c: &TypedCondition,
