@@ -12,6 +12,7 @@ use mush_proto::{
 };
 use serde_json::{Map, Value, json};
 
+use super::passage::PASSAGE_FEED;
 use super::pixel::FRAME_INTERVAL;
 use super::port_feeds::{GATHER, PANEL_CHANGED_FEED, PortRequest};
 use super::{TuiApp, frame_text};
@@ -68,6 +69,7 @@ impl RecordedServer {
         for name in ["scenes", "intel", "party", "home", "campaign"] {
             frames.insert(name.to_owned(), sample(&format!("{name}.json")));
         }
+        frames.insert(PASSAGE_FEED.to_owned(), sample("port_passage.json"));
         frames.insert("atlas.travel".to_owned(), sample("atlas_travel.json"));
         // The sample has one proposal whole. In a list the server leaves these out.
         let mut build = sample("build.json");
@@ -92,8 +94,10 @@ impl RecordedServer {
             utf8: true,
             structured: false,
         };
+        let mut app = TuiApp::new(caps);
+        app.passages_from_the_server();
         RecordedServer {
-            app: TuiApp::new(caps),
+            app,
             commands: Vec::new(),
             asked: Vec::new(),
             queries: Vec::new(),
@@ -194,6 +198,14 @@ impl RecordedServer {
         let Value::Object(frame) = frame else {
             panic!("{feed} has no frame");
         };
+        if feed == PASSAGE_FEED && self.refusal.is_none() {
+            let mut frame = frame.clone();
+            frame.insert("params".to_owned(), request.params.clone());
+            if request.params.get("to").is_none() {
+                frame.insert("passage".to_owned(), Value::Null);
+            }
+            return panel(feed, Value::Object(frame));
+        }
         let names = |params: &Value| -> Vec<String> {
             serde_json::from_value(params["sections"].clone()).expect(feed)
         };

@@ -14,6 +14,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use serde_json::Value;
 
 use super::keys::Key;
+use super::passage::{Passage, Passages, departure_line, departure_style};
 use super::port_walk::QuestExitBreadcrumb;
 use super::render::clean;
 
@@ -132,9 +133,24 @@ pub struct QuestStowageTelemetry {
     pub propellant_kg: i64,
     pub provisions_days: i64,
     pub cargo_lots: Vec<(String, String, i64)>,
+    /// What the server says of the voyages that the quests ask for.
+    pub passages: Passages,
 }
 
 impl QuestStowageTelemetry {
+    fn aboard(&self) -> (i64, i64) {
+        (
+            self.propellant_kg.max(0) / 1000,
+            self.provisions_days.max(0),
+        )
+    }
+
+    /// Whether there is enough fuel, and enough provisions, for the voyage to this port.
+    pub(super) fn has_for(&self, passage: &Passage) -> (bool, bool) {
+        let (tank, stores) = self.aboard();
+        passage.has(tank, stores)
+    }
+
     #[must_use]
     pub fn commodity_qty(&self, slug: &str) -> i64 {
         let needle = slug.trim().to_ascii_lowercase();
@@ -860,6 +876,13 @@ const KNOWN_TRADE_COMMODITIES: [(&str, &[&str]); 10] = [
     ("silicates", &["silicates"]),
     ("metals", &["metals"]),
 ];
+
+/// The name of a port by its venue word.
+#[must_use]
+pub(super) fn port_label(venue: &str) -> Option<&'static str> {
+    let port = KNOWN_DESTINATIONS.iter().find(|(id, ..)| *id == venue);
+    port.map(|(_, name, _)| *name)
+}
 
 pub(super) const KNOWN_DESTINATIONS: [(&str, &str, &[&str]); 13] = [
     (
@@ -1851,17 +1874,19 @@ impl QuestsSnapshot {
             active: vec![q.clone()],
             ..Default::default()
         };
-        if let Some(mining) = single.surface_mining_status(Some(&q.key)) {
+        let passage = if let Some(mining) = single.surface_mining_status(Some(&q.key)) {
             // Post-mine expeditions never interrupt return/turn-in at Ceres.
             if mining.mine_done {
                 return None;
             }
+            stowage.passages.to("commons")
         } else {
             let dest = single.active_destination_port(Some(&q.key))?;
             if dest.port_id.eq_ignore_ascii_case(port_slug) {
                 return None;
             }
-        }
+            stowage.passages.to(&dest.port_id)
+        };
         if let Some(need) = single.active_trade_need(Some(&q.key))
             && need.commodity_slug != "propellant"
             && need.commodity_slug != "provisions"
@@ -1869,7 +1894,8 @@ impl QuestsSnapshot {
         {
             return None;
         }
-        if stowage.provisions_days <= 0 {
+        let (has_fuel, has_provisions) = stowage.has_for(&passage);
+        if !has_provisions {
             let (room_entry, room_name) = if port_slug == "stickney" {
                 ("room.p09_commissary", "Yard Commissary")
             } else {
@@ -1879,14 +1905,14 @@ impl QuestsSnapshot {
                 quest_title: q.title.clone(),
                 checkpoint_title: "Stock provisions before undocking".into(),
                 commodity_slug: "provisions".into(),
-                target_quantity: 10,
+                target_quantity: passage.stores_needed.unwrap_or(0).max(10),
                 wants_buy: true,
                 wants_sell: false,
                 room_entry: room_entry.into(),
                 room_name: room_name.into(),
             });
         }
-        if stowage.propellant_kg <= 0 {
+        if !has_fuel {
             let (room_entry, room_name) = if port_slug == "stickney" {
                 ("room.p08_exchange", "Materials Exchange")
             } else {
@@ -1896,7 +1922,7 @@ impl QuestsSnapshot {
                 quest_title: q.title.clone(),
                 checkpoint_title: "Stock propellant before undocking".into(),
                 commodity_slug: "propellant".into(),
-                target_quantity: 5,
+                target_quantity: passage.tank_needed.unwrap_or(0).max(5),
                 wants_buy: true,
                 wants_sell: false,
                 room_entry: room_entry.into(),
@@ -1919,7 +1945,9 @@ impl QuestsSnapshot {
         }
         let port_slug = Self::normalize_origin_restock_port(current_port)?;
         let dest = self.next_guided_offer_destination(Some(port_slug))?;
-        if stowage.provisions_days <= 0 {
+        let passage = stowage.passages.to(&dest.port_id);
+        let (has_fuel, has_provisions) = stowage.has_for(&passage);
+        if !has_provisions {
             let (room_entry, room_name) = if port_slug == "stickney" {
                 ("room.p09_commissary", "Yard Commissary")
             } else {
@@ -1929,14 +1957,14 @@ impl QuestsSnapshot {
                 quest_title: dest.quest_title,
                 checkpoint_title: "Stock provisions before undocking".into(),
                 commodity_slug: "provisions".into(),
-                target_quantity: 10,
+                target_quantity: passage.stores_needed.unwrap_or(0).max(10),
                 wants_buy: true,
                 wants_sell: false,
                 room_entry: room_entry.into(),
                 room_name: room_name.into(),
             });
         }
-        if stowage.propellant_kg <= 0 {
+        if !has_fuel {
             let (room_entry, room_name) = if port_slug == "stickney" {
                 ("room.p08_exchange", "Materials Exchange")
             } else {
@@ -1946,7 +1974,7 @@ impl QuestsSnapshot {
                 quest_title: dest.quest_title,
                 checkpoint_title: "Stock propellant before undocking".into(),
                 commodity_slug: "propellant".into(),
-                target_quantity: 5,
+                target_quantity: passage.tank_needed.unwrap_or(0).max(5),
                 wants_buy: true,
                 wants_sell: false,
                 room_entry: room_entry.into(),
@@ -1968,7 +1996,7 @@ impl QuestsSnapshot {
         }
         let dest = self.next_guided_offer_destination(current_port)?;
         let restock = current_port.and_then(|p| self.next_guided_offer_restock_need(stowage, p));
-        Some(departure_check(stowage, "", &dest.port_label, restock))
+        Some(departure_check(stowage, "", &dest, restock))
     }
 
     /// Live-stowage and current-port aware variant of [`Self::suggested_action_for`]:
@@ -2312,14 +2340,13 @@ impl QuestsSnapshot {
         Self::preflight_readiness_line_for_port(q, stowage, None)
     }
 
-    /// Port-aware pre-flight readiness line (Steps 3, 4, 7 cross-port hauls plus pre-mine Step 6
-    /// when at a station port `ceres`/`stickney`). Appends the local restock desk when blocked.
+    /// The port of the departure that the quest asks for next, with the player at `current_port`.
     #[must_use]
-    pub fn preflight_readiness_line_for_port(
+    pub fn departure_port(
         q: &ActiveQuest,
         stowage: &QuestStowageTelemetry,
         current_port: Option<&str>,
-    ) -> Option<(String, bool)> {
+    ) -> Option<QuestDestinationHint> {
         let single = QuestsSnapshot {
             active: vec![q.clone()],
             ..Default::default()
@@ -2329,7 +2356,7 @@ impl QuestsSnapshot {
         {
             return None;
         }
-        let dest_label = if let Some(dest) = single.active_destination_port(Some(&q.key)) {
+        if let Some(dest) = single.active_destination_port(Some(&q.key)) {
             let is_surface_mining = single.surface_mining_status(Some(&q.key)).is_some();
             let wants_sell = single
                 .active_trade_need(Some(&q.key))
@@ -2340,7 +2367,7 @@ impl QuestsSnapshot {
             if !is_surface_mining && wants_sell && at_dest {
                 return None;
             }
-            dest.port_label
+            Some(dest)
         } else if !q.ready_to_finish
             && !q.can_finish_now
             && single
@@ -2348,9 +2375,28 @@ impl QuestsSnapshot {
                 .is_some_and(|m| !m.mine_done)
             && current_port.is_some_and(|p| Self::normalize_origin_restock_port(p).is_some())
         {
-            "Ceres Landing Site".to_string()
+            Some(QuestDestinationHint {
+                quest_title: String::new(),
+                port_id: "commons".to_owned(),
+                port_label: "Ceres Landing Site".to_owned(),
+            })
         } else {
-            return None;
+            None
+        }
+    }
+
+    /// Port-aware pre-flight readiness line (Steps 3, 4, 7 cross-port hauls plus pre-mine Step 6
+    /// when at a station port `ceres`/`stickney`). Appends the local restock desk when blocked.
+    #[must_use]
+    pub fn preflight_readiness_line_for_port(
+        q: &ActiveQuest,
+        stowage: &QuestStowageTelemetry,
+        current_port: Option<&str>,
+    ) -> Option<(String, bool)> {
+        let dest = Self::departure_port(q, stowage, current_port)?;
+        let single = QuestsSnapshot {
+            active: vec![q.clone()],
+            ..Default::default()
         };
         let cargo_req = single
             .active_trade_need(Some(&q.key))
@@ -2362,11 +2408,11 @@ impl QuestsSnapshot {
                 String::new()
             } else {
                 let label = need.commodity_slug.replace('_', " ");
-                format!(" | {label} {have}/{target}!")
+                format!("{label} {have}/{target}")
             }
         });
         let restock = current_port.and_then(|p| Self::origin_port_restock_need(q, stowage, p));
-        Some(departure_check(stowage, &cargo_gap, &dest_label, restock))
+        Some(departure_check(stowage, &cargo_gap, &dest, restock))
     }
 
     /// Live per-checkpoint stowage/refit badge for an unchecked checkpoint row in the
@@ -3428,7 +3474,7 @@ pub fn render_quest_tracker_lines_full(
             && let Some((pf_txt, _)) =
                 QuestsSnapshot::preflight_readiness_line_for_port(q, st, current_port)
         {
-            lines.push(Line::from(Span::styled(pf_txt, PREFLIGHT_STYLE)));
+            lines.push(Line::styled(pf_txt.clone(), departure_style(&pf_txt)));
         }
         if ((!q.can_finish_now && !q.ready_to_finish) || needs_rig_recovery)
             && let Some(mine) = snap
@@ -3620,7 +3666,7 @@ pub fn render_quest_tracker_lines_full(
             if let Some(st) = stowage
                 && let Some((pf_line, _)) = snap.next_guided_offer_preflight_line(st, current_port)
             {
-                lines.push(Line::from(Span::styled(pf_line, PREFLIGHT_STYLE)));
+                lines.push(Line::styled(pf_line.clone(), departure_style(&pf_line)));
             }
             lines.push(Line::from(vec![
                 Span::styled(
@@ -3665,70 +3711,37 @@ pub fn render_quest_sheet_lines(
     render_quest_sheet_lines_with_stowage(snap, tracked_key, None)
 }
 
-/// The badge on every departure check. It can only find a lack, never clear a departure: no figure
-/// the terminal holds is the burn at this ship's load, so a stocked ship is sent to `+ship/plan`,
-/// which prints it (53a B-027, B-576).
-#[must_use]
-pub(super) const fn preflight_tag(stocked: bool) -> &'static str {
-    if stocked {
-        "[RUN +SHIP/PLAN]"
-    } else {
-        "[CHECK BEFORE UNDOCK]"
-    }
-}
-
-/// The style of every departure check. It is never green, because green reads as a clearance.
-pub(super) const PREFLIGHT_STYLE: Style = Style::new()
-    .fg(Color::LightYellow)
-    .add_modifier(Modifier::BOLD);
-
-/// Asserts that `buf` shows the badge of a stocked ship, and that no part of any is green.
+/// Asserts that `buf` shows the badge of a ship that the server lets go.
 #[cfg(test)]
-pub(super) fn assert_preflight_never_green(buf: &ratatui::buffer::Buffer) {
-    let badge = preflight_tag(true);
-    let mut found = 0;
-    for cells in buf.content.windows(badge.len()) {
-        if cells
-            .iter()
-            .map(|c| c.symbol())
-            .eq(badge.split("").filter(|s| !s.is_empty()))
-        {
-            found += 1;
-            assert!(
-                cells
-                    .iter()
-                    .all(|c| c.fg != Color::Green && c.fg != Color::LightGreen),
-                "a stocked ship wears a green {badge}"
-            );
-        }
-    }
-    assert!(found > 0, "no {badge} on the screen");
+pub(super) fn assert_ready_to_leave(buf: &ratatui::buffer::Buffer) {
+    let text: String = buf.content.iter().map(|cell| cell.symbol()).collect();
+    assert!(
+        text.contains("[READY TO LEAVE]"),
+        "no ship can leave:\n{text}"
+    );
 }
 
-/// The departure check of a voyage to `dest_label`, and whether nothing is known to be missing.
-/// `cargo_gap` names the quest cargo that is still short, and is empty when there is none.
+/// The departure check of a voyage to `dest`, and whether nothing is known to be missing. `cargo_gap` names the
+/// quest cargo that is still short, and is empty when there is none.
 fn departure_check(
     stowage: &QuestStowageTelemetry,
     cargo_gap: &str,
-    dest_label: &str,
+    dest: &QuestDestinationHint,
     restock: Option<QuestTradeNeed>,
 ) -> (String, bool) {
-    let fuel_t = stowage.propellant_kg.max(0) / 1000;
-    let prov_d = stowage.provisions_days.max(0);
-    let stocked = fuel_t > 0 && prov_d > 0 && cargo_gap.is_empty();
-    let lack = |n: i64| if n > 0 { "" } else { "!" };
-    let restock = restock
-        .map(|r| format!(" | Restock {} at {}", r.commodity_slug, r.room_name))
+    let passage = stowage.passages.to(&dest.port_id);
+    let desk = restock
+        .map(|r| format!("Restock {} at {}", r.commodity_slug, r.room_name))
         .unwrap_or_default();
-    (
-        format!(
-            "{} Fuel {fuel_t}t{} | Provisions {prov_d}d{}{cargo_gap} -> {dest_label}{restock}",
-            preflight_tag(stocked),
-            lack(fuel_t),
-            lack(prov_d),
-        ),
-        stocked,
-    )
+    let stocked = cargo_gap.is_empty() && stowage.has_for(&passage) == (true, true);
+    let line = departure_line(
+        &passage,
+        stowage.aboard(),
+        cargo_gap,
+        &dest.port_label,
+        &desk,
+    );
+    (line, stocked)
 }
 
 fn hold_readiness_style(hold_txt: &str, ready: bool) -> Style {
@@ -3848,7 +3861,7 @@ pub fn render_quest_sheet_lines_full(
         {
             lines.push(Line::from(Span::styled(
                 format!("  {pf_txt}"),
-                PREFLIGHT_STYLE,
+                departure_style(&pf_txt),
             )));
         }
         if let Some(st) = stowage {
@@ -3979,7 +3992,7 @@ pub fn render_quest_sheet_lines_full(
             {
                 lines.push(Line::from(Span::styled(
                     format!("  {pf_line}"),
-                    PREFLIGHT_STYLE,
+                    departure_style(&pf_line),
                 )));
             }
             lines.push(Line::from(vec![
@@ -4438,7 +4451,7 @@ pub fn render_quest_overlay_full(
                     && let Some((pf_line, _)) =
                         QuestsSnapshot::preflight_readiness_line_for_port(q, st, current_port)
                 {
-                    detail_lines.push(Line::from(Span::styled(pf_line, PREFLIGHT_STYLE)));
+                    detail_lines.push(Line::styled(pf_line.clone(), departure_style(&pf_line)));
                 }
                 if let Some(st) = stowage {
                     let cargo_t = st.cargo_kg.max(0) as f64 / 1000.0;
@@ -4500,7 +4513,7 @@ pub fn render_quest_overlay_full(
                         && let Some((pf_line, _)) =
                             snap.next_guided_offer_preflight_line(st, current_port)
                     {
-                        detail_lines.push(Line::from(Span::styled(pf_line, PREFLIGHT_STYLE)));
+                        detail_lines.push(Line::styled(pf_line.clone(), departure_style(&pf_line)));
                     }
                     detail_lines.push(Line::from(vec![
                         Span::styled(
@@ -4765,8 +4778,8 @@ mod tests {
         snap
     }
 
-    /// The quest rail and the sheet of a stocked ship show its badge, and not in green.
-    fn assert_rail_and_sheet_never_green(snap: &QuestsSnapshot, stowage: &QuestStowageTelemetry) {
+    /// The quest rail and the sheet say of a stocked ship that she can leave.
+    fn assert_rail_and_sheet_ready(snap: &QuestsSnapshot, stowage: &QuestStowageTelemetry) {
         let port = Some("ceres");
         for lines in [
             render_quest_tracker_lines_full(snap, None, None, Some(stowage), port),
@@ -4776,7 +4789,7 @@ mod tests {
             let mut term = ratatui::Terminal::new(backend).expect("terminal");
             term.draw(|f| f.render_widget(Paragraph::new(lines), f.area()))
                 .expect("draw");
-            assert_preflight_never_green(term.backend().buffer());
+            assert_ready_to_leave(term.backend().buffer());
         }
     }
 
@@ -5770,6 +5783,7 @@ mod tests {
             cargo_kg: 2000,
             propellant_kg: 10000,
             provisions_days: 8,
+            passages: Passages::hops(10000, 8),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
         };
         let (txt, ready) = QuestsSnapshot::hold_readiness_line_for(&trade_snap.active[0], &partial)
@@ -5781,6 +5795,7 @@ mod tests {
             cargo_kg: 5000,
             propellant_kg: 10000,
             provisions_days: 8,
+            passages: Passages::hops(10000, 8),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 5)],
         };
         let (txt_ok, ready_ok) =
@@ -5814,6 +5829,7 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 6000,
             provisions_days: 8,
+            passages: Passages::hops(6000, 8),
             cargo_lots: Vec::new(),
         };
         let (refit_ok, refit_ok_flag) =
@@ -5989,6 +6005,7 @@ mod tests {
                 cargo_kg: 0,
                 propellant_kg: 0,
                 provisions_days: 10,
+                passages: Passages::hops(0, 10),
                 cargo_lots: Vec::new(),
             },
         )
@@ -6044,6 +6061,7 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 2000,
             provisions_days: 10,
+            passages: Passages::hops(2000, 10),
             cargo_lots: Vec::new(),
         };
 
@@ -6082,6 +6100,7 @@ mod tests {
             cargo_kg: 2000,
             propellant_kg: 2000,
             provisions_days: 10,
+            passages: Passages::hops(2000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
         };
         let step5_blocked_lines = render_quest_tracker_lines_with_route_and_stowage(
@@ -6973,6 +6992,7 @@ mod tests {
             cargo_kg: 2000,
             propellant_kg: 12_000,
             provisions_days: 0,
+            passages: Passages::hops(12_000, 0),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 2)],
         };
         let (ore_txt, ore_ready) =
@@ -7020,7 +7040,7 @@ mod tests {
 
         let txt_missing = render_with(&step7, &stow_missing_stores);
         assert!(
-            txt_missing.contains("[CHECK BEFORE UNDOCK] Fuel 12t | Provisions 0d!"),
+            txt_missing.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d"),
             "expected Step 7 missing provisions warning in overlay:\n{txt_missing}"
         );
         assert!(
@@ -7030,11 +7050,12 @@ mod tests {
 
         let stow_ready = QuestStowageTelemetry {
             provisions_days: 15,
+            passages: Passages::hops(12_000, 15),
             ..stow_missing_stores
         };
         let txt_ok = render_with(&step7, &stow_ready);
         assert!(
-            txt_ok.contains("[RUN +SHIP/PLAN] Fuel 12t | Provisions 15d"),
+            txt_ok.contains("[READY TO LEAVE] Fuel 12/1 t · Provisions 15/1 d"),
             "expected Step 7 pre-flight line in overlay:\n{txt_ok}"
         );
 
@@ -7043,8 +7064,8 @@ mod tests {
         let ready = Some(&stow_ready);
         term.draw(|f| render_quest_overlay_with_stowage(f, f.area(), &st, &step7, ready))
             .expect("draw");
-        assert_preflight_never_green(term.backend().buffer());
-        assert_rail_and_sheet_never_green(&step7, &stow_ready);
+        assert_ready_to_leave(term.backend().buffer());
+        assert_rail_and_sheet_ready(&step7, &stow_ready);
     }
 
     #[test]
@@ -7069,6 +7090,7 @@ mod tests {
             cargo_kg: 2000,
             propellant_kg: 12_000,
             provisions_days: 0,
+            passages: Passages::hops(12_000, 0),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 2)],
         };
         let lines =
@@ -7079,7 +7101,9 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            joined.contains("[CHECK BEFORE UNDOCK] Fuel 12t | Provisions 0d! -> Stickney Yards"),
+            joined.contains(
+                "[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short) → Stickney Yards"
+            ),
             "expected tracker pre-flight warning:\n{joined}"
         );
 
@@ -7134,6 +7158,7 @@ mod tests {
             cargo_kg: 2000,
             propellant_kg: 12_000,
             provisions_days: 0,
+            passages: Passages::hops(12_000, 0),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 2)],
         };
         let sheet_lines = render_quest_sheet_lines_with_stowage(&step7, None, Some(&stow_missing));
@@ -7147,7 +7172,9 @@ mod tests {
             "expected hold readiness on sheet:\n{joined}"
         );
         assert!(
-            joined.contains("[CHECK BEFORE UNDOCK] Fuel 12t | Provisions 0d! -> Stickney Yards"),
+            joined.contains(
+                "[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short) → Stickney Yards"
+            ),
             "expected pre-flight readiness on sheet:\n{joined}"
         );
 
@@ -7467,6 +7494,7 @@ mod tests {
             cargo_kg: 2000,
             propellant_kg: 15_000,
             provisions_days: 8,
+            passages: Passages::hops(15_000, 8),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
         };
         assert_eq!(
@@ -7477,6 +7505,7 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 15_000,
             provisions_days: 0,
+            passages: Passages::hops(15_000, 0),
             cargo_lots: vec![],
         };
         assert_eq!(
@@ -7534,6 +7563,7 @@ mod tests {
             cargo_kg: 1000,
             propellant_kg: 10_000,
             provisions_days: 6,
+            passages: Passages::hops(10_000, 6),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
         let (ore_line, ore_ok) =
@@ -7561,6 +7591,7 @@ mod tests {
             cargo_kg: 2000,
             propellant_kg: 12_000,
             provisions_days: 0,
+            passages: Passages::hops(12_000, 0),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 2)],
         };
         assert_eq!(
@@ -7569,6 +7600,7 @@ mod tests {
         );
         let s7_ok = QuestStowageTelemetry {
             provisions_days: 15,
+            passages: Passages::hops(12_000, 15),
             ..s7_dry
         };
         assert_eq!(
@@ -7625,6 +7657,7 @@ mod tests {
             cargo_kg: 2000,
             propellant_kg: 5000,
             provisions_days: 10,
+            passages: Passages::hops(5000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
         };
         assert_eq!(
@@ -7636,6 +7669,7 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 5000,
             provisions_days: 6,
+            passages: Passages::hops(5000, 6),
             cargo_lots: vec![],
         };
         assert_eq!(
@@ -7647,6 +7681,7 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 5000,
             provisions_days: 0,
+            passages: Passages::hops(5000, 0),
             cargo_lots: vec![],
         };
         assert_eq!(
@@ -7696,6 +7731,7 @@ mod tests {
 
         let prov_done = QuestStowageTelemetry {
             provisions_days: 10,
+            passages: Passages::hops(0, 10),
             propellant_kg: 0,
             ..Default::default()
         };
@@ -7706,6 +7742,7 @@ mod tests {
 
         let both_done = QuestStowageTelemetry {
             provisions_days: 10,
+            passages: Passages::hops(5_000, 10),
             propellant_kg: 5_000,
             ..Default::default()
         };
@@ -7856,6 +7893,7 @@ mod tests {
             cargo_kg: 2_000,
             propellant_kg: 2_000,
             provisions_days: 10,
+            passages: Passages::hops(2_000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
         };
         let tracker_lines = render_quest_tracker_lines_with_route_and_stowage(
@@ -7890,6 +7928,7 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 8_000,
             provisions_days: 10,
+            passages: Passages::hops(8_000, 10),
             cargo_lots: vec![],
         };
         let ov_step5_clear = render_overlay(&st, &snap, &stow_clear);
@@ -7944,24 +7983,28 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 8_000,
             provisions_days: 10,
+            passages: Passages::hops(8_000, 10),
             cargo_lots: vec![],
         };
         let loaded_metals = QuestStowageTelemetry {
             cargo_kg: 5_000,
             propellant_kg: 8_000,
             provisions_days: 10,
+            passages: Passages::hops(8_000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 5)],
         };
         let clear_refit = QuestStowageTelemetry {
             cargo_kg: 0,
             propellant_kg: 8_000,
             provisions_days: 0,
+            passages: Passages::hops(8_000, 0),
             cargo_lots: vec![],
         };
         let stowed_ore = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 8_000,
             provisions_days: 10,
+            passages: Passages::hops(8_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
 
@@ -8124,7 +8167,7 @@ mod tests {
                 .join("\n")
         };
 
-        // 1. Step 3 with fuel & provisions OK but 0/5 metals -> [CHECK BEFORE UNDOCK] + Buy Cargo (+market/list)
+        // 1. Step 3 with fuel & provisions OK but 0/5 metals -> [CARGO MISSING] + Buy Cargo (+market/list)
         let step3 = parse_frame(&json!({
             "schema": 1,
             "completed": [
@@ -8149,6 +8192,7 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
         };
         let txt_empty = join(render_quest_sheet_lines_with_stowage(
@@ -8156,18 +8200,19 @@ mod tests {
             None,
             Some(&stow_empty),
         ));
-        assert!(txt_empty.contains("[CHECK BEFORE UNDOCK]"), "{txt_empty}");
-        assert!(txt_empty.contains("metals 0/5!"), "{txt_empty}");
+        assert!(txt_empty.contains("[CARGO MISSING]"), "{txt_empty}");
+        assert!(txt_empty.contains("✗ metals 0/5"), "{txt_empty}");
         assert!(
             txt_empty.contains("Next Cmd: Buy Cargo (+market/list) [F11 -> p]"),
             "{txt_empty}"
         );
 
-        // 2. Step 3 with 5t metals loaded -> [RUN +SHIP/PLAN] + Plan Stickney Yards (+ship/plan stickney)
+        // 2. Step 3 with 5t metals loaded -> [READY TO LEAVE] + Plan Stickney Yards (+ship/plan stickney)
         let stow_loaded = QuestStowageTelemetry {
             cargo_kg: 5_000,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 5)],
         };
         let txt_loaded = join(render_quest_sheet_lines_with_stowage(
@@ -8175,7 +8220,7 @@ mod tests {
             None,
             Some(&stow_loaded),
         ));
-        assert!(txt_loaded.contains("[RUN +SHIP/PLAN]"), "{txt_loaded}");
+        assert!(txt_loaded.contains("[READY TO LEAVE]"), "{txt_loaded}");
         assert!(
             txt_loaded.contains("Next Cmd: Plan Stickney Yards (+ship/plan stickney) [F11 -> p]"),
             "{txt_loaded}"
@@ -8229,7 +8274,7 @@ mod tests {
             "{txt_s6_recover}"
         );
         assert!(
-            !txt_s6_recover.contains("[RUN +SHIP/PLAN]"),
+            !txt_s6_recover.contains("[READY TO LEAVE]"),
             "{txt_s6_recover}"
         );
         assert!(
@@ -8237,11 +8282,12 @@ mod tests {
             "{txt_s6_recover}"
         );
 
-        // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [RUN +SHIP/PLAN] + Plan Ceres Freeport
+        // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [READY TO LEAVE] + Plan Ceres Freeport
         let stow_ore = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
         let txt_s6_ready = join(render_quest_sheet_lines_with_stowage(
@@ -8257,7 +8303,7 @@ mod tests {
             txt_s6_ready.contains("Ship Hold: 1.0t cargo | 10t propellant | 10d provisions"),
             "{txt_s6_ready}"
         );
-        assert!(txt_s6_ready.contains("[RUN +SHIP/PLAN]"), "{txt_s6_ready}");
+        assert!(txt_s6_ready.contains("[READY TO LEAVE]"), "{txt_s6_ready}");
         assert!(
             txt_s6_ready.contains("Next Cmd: Plan Ceres Freeport (+ship/plan ceres) [F11 -> p]"),
             "{txt_s6_ready}"
@@ -8339,12 +8385,14 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
         };
         let stow_stowed = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
 
@@ -8374,7 +8422,7 @@ mod tests {
                 .join("\n")
         };
 
-        // 1. Post-mine with 0t ore stowed -> suppresses premature [?] & [RUN +SHIP/PLAN], keeps [!] + [RECOVER RIG FIRST] + Prep: +tv/1 recover go + live Ship Hold
+        // 1. Post-mine with 0t ore stowed -> suppresses premature [?] & [READY TO LEAVE], keeps [!] + [RECOVER RIG FIRST] + Prep: +tv/1 recover go + live Ship Hold
         assert!(
             QuestsSnapshot::preflight_readiness_line_for(&snap.active[0], &stow_unrecovered)
                 .is_none()
@@ -8389,7 +8437,7 @@ mod tests {
         assert!(trk_rec.contains("[!] Scan, Sound, and Mine"), "{trk_rec}");
         assert!(!trk_rec.contains("[?] Scan, Sound, and Mine"), "{trk_rec}");
         assert!(trk_rec.contains("[RECOVER RIG FIRST]"), "{trk_rec}");
-        assert!(!trk_rec.contains("[RUN +SHIP/PLAN]"), "{trk_rec}");
+        assert!(!trk_rec.contains("[READY TO LEAVE]"), "{trk_rec}");
         assert!(trk_rec.contains("+tv/1 recover go"), "{trk_rec}");
 
         let ov_rec = render_overlay(&stow_unrecovered);
@@ -8399,10 +8447,10 @@ mod tests {
             ov_rec.contains("Ship Hold: 0.0t cargo | 10t propellant | 10d provisions"),
             "{ov_rec}"
         );
-        assert!(!ov_rec.contains("[RUN +SHIP/PLAN]"), "{ov_rec}");
+        assert!(!ov_rec.contains("[READY TO LEAVE]"), "{ov_rec}");
         assert!(ov_rec.contains("[PROSPECTING]"), "{ov_rec}");
 
-        // 2. Rig recovered (1t carbon_ore stowed) -> flips to [?] + [ORE HOLD READY] + [RUN +SHIP/PLAN] -> Ceres Freeport + updated Ship Hold and hides redundant Recover Rig prep
+        // 2. Rig recovered (1t carbon_ore stowed) -> flips to [?] + [ORE HOLD READY] + [READY TO LEAVE] -> Ceres Freeport + updated Ship Hold and hides redundant Recover Rig prep
         let trk_ready = join_lines(render_quest_tracker_lines_full(
             &snap,
             None,
@@ -8415,14 +8463,14 @@ mod tests {
             "{trk_ready}"
         );
         assert!(trk_ready.contains("[ORE HOLD READY]"), "{trk_ready}");
-        assert!(trk_ready.contains("[RUN +SHIP/PLAN]"), "{trk_ready}");
+        assert!(trk_ready.contains("[READY TO LEAVE]"), "{trk_ready}");
         assert!(trk_ready.contains("Ceres Freeport"), "{trk_ready}");
         assert!(!trk_ready.contains("Prep:"), "{trk_ready}");
 
         let ov_ready = render_overlay(&stow_stowed);
         assert!(ov_ready.contains("[?] Scan, Sound"), "{ov_ready}");
         assert!(ov_ready.contains("[ORE HOLD READY]"), "{ov_ready}");
-        assert!(ov_ready.contains("[RUN +SHIP/PLAN]"), "{ov_ready}");
+        assert!(ov_ready.contains("[READY TO LEAVE]"), "{ov_ready}");
         assert!(
             ov_ready.contains("Ship Hold: 1.0t cargo | 10t propellant | 10d provisions"),
             "{ov_ready}"
@@ -8451,12 +8499,14 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
         };
         let ore_hold = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
         assert_eq!(
@@ -8509,12 +8559,14 @@ mod tests {
             cargo_kg: 2_000,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
         };
         let full_metals = QuestStowageTelemetry {
             cargo_kg: 5_000,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 5)],
         };
         assert_eq!(
@@ -8573,12 +8625,14 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
         };
         let ore_hold = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
 
@@ -8608,8 +8662,8 @@ mod tests {
             "must suppress premature Ready to turn in here:\n{blocked_txt}"
         );
         assert!(
-            !blocked_txt.contains("[RUN +SHIP/PLAN]"),
-            "must suppress premature [RUN +SHIP/PLAN]:\n{blocked_txt}"
+            !blocked_txt.contains("[READY TO LEAVE]"),
+            "must suppress premature [READY TO LEAVE]:\n{blocked_txt}"
         );
         assert!(
             blocked_lines
@@ -8647,12 +8701,14 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
         };
         let ore_hold = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
         let pre_mine = parse_frame(&json!({
@@ -8777,12 +8833,14 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
         };
         let ore_hold = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
         let join = |lines: Vec<Line<'static>>| -> String {
@@ -8903,12 +8961,14 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
         };
         let ore_hold = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
 
@@ -8957,18 +9017,21 @@ mod tests {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
             provisions_days: 0,
+            passages: Passages::hops(10_000, 0),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
         let no_fuel = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 0,
             provisions_days: 10,
+            passages: Passages::hops(0, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
         let stocked = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
             provisions_days: 10,
+            passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
 
@@ -9093,18 +9156,21 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 12_000,
             provisions_days: 0,
+            passages: Passages::hops(12_000, 0),
             cargo_lots: vec![],
         };
         let dry_fuel = QuestStowageTelemetry {
             cargo_kg: 0,
             propellant_kg: 0,
             provisions_days: 10,
+            passages: Passages::hops(0, 10),
             cargo_lots: vec![],
         };
         let stocked = QuestStowageTelemetry {
             cargo_kg: 0,
             propellant_kg: 12_000,
             provisions_days: 10,
+            passages: Passages::hops(12_000, 10),
             cargo_lots: vec![],
         };
 
@@ -9192,14 +9258,14 @@ mod tests {
             Some("bridge")
         );
 
-        // 5. Tracker, Sheet, and port-aware preflight line surface [CHECK BEFORE UNDOCK] + Co-op Chandlery at Ceres
+        // 5. Tracker, Sheet, and port-aware preflight line surface [PROVISIONS SHORT] + Co-op Chandlery at Ceres
         let (pf_dry, ok_dry) =
             QuestsSnapshot::preflight_readiness_line_for_port(q, &dry_stores, Some("ceres"))
                 .expect("step 6 dry preflight line");
         assert!(!ok_dry);
         assert!(
-            pf_dry.contains("[CHECK BEFORE UNDOCK]")
-                && pf_dry.contains("-> Ceres Landing Site")
+            pf_dry.contains("[PROVISIONS SHORT]")
+                && pf_dry.contains("→ Ceres Landing Site")
                 && pf_dry.contains("Restock provisions at Co-op Chandlery"),
             "unexpected dry preflight line: {pf_dry}"
         );
@@ -9213,7 +9279,7 @@ mod tests {
                 .expect("step 6 stocked preflight line");
         assert!(ok_stocked);
         assert!(
-            pf_ok.contains("[RUN +SHIP/PLAN]") && pf_ok.contains("-> Ceres Landing Site"),
+            pf_ok.contains("[READY TO LEAVE]") && pf_ok.contains("→ Ceres Landing Site"),
             "unexpected stocked preflight line: {pf_ok}"
         );
         let sheet_txt: String =
@@ -9244,18 +9310,21 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 12_000,
             provisions_days: 0,
+            passages: Passages::hops(12_000, 0),
             cargo_lots: vec![],
         };
         let dry_fuel = QuestStowageTelemetry {
             cargo_kg: 0,
             propellant_kg: 0,
             provisions_days: 10,
+            passages: Passages::hops(0, 10),
             cargo_lots: vec![],
         };
         let stocked = QuestStowageTelemetry {
             cargo_kg: 0,
             propellant_kg: 12_000,
             provisions_days: 10,
+            passages: Passages::hops(12_000, 10),
             cargo_lots: vec![],
         };
 
@@ -9280,8 +9349,8 @@ mod tests {
             .expect("between-steps dry preflight");
         assert!(!ok_dry);
         assert!(
-            pf_dry.contains("[CHECK BEFORE UNDOCK]")
-                && pf_dry.contains("-> Stickney Yards")
+            pf_dry.contains("[PROVISIONS SHORT]")
+                && pf_dry.contains("→ Stickney Yards")
                 && pf_dry.contains("Restock provisions at Co-op Chandlery"),
             "unexpected dry between-steps preflight: {pf_dry}"
         );
@@ -9339,13 +9408,13 @@ mod tests {
             Some("airlock")
         );
 
-        // 4. Stocked at Ceres -> [RUN +SHIP/PLAN] & routes cleanly to bridge
+        // 4. Stocked at Ceres -> [READY TO LEAVE] & routes cleanly to bridge
         let (pf_ok, ok_stocked) = snap
             .next_guided_offer_preflight_line(&stocked, Some("ceres"))
             .expect("between-steps stocked preflight");
         assert!(ok_stocked);
-        assert!(pf_ok.contains("[RUN +SHIP/PLAN]") && pf_ok.contains("-> Stickney Yards"));
-        assert_rail_and_sheet_never_green(&snap, &stocked);
+        assert!(pf_ok.contains("[READY TO LEAVE]") && pf_ok.contains("→ Stickney Yards"));
+        assert_rail_and_sheet_ready(&snap, &stocked);
         assert_eq!(
             snap.active_ship_target_compartment_for_location_with_stowage(
                 None,
@@ -9380,12 +9449,14 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 12_000,
             provisions_days: 10,
+            passages: Passages::hops(12_000, 10),
             cargo_lots: vec![],
         };
         let stowed = QuestStowageTelemetry {
             cargo_kg: 1000,
             propellant_kg: 12_000,
             provisions_days: 10,
+            passages: Passages::hops(12_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
 
@@ -9428,6 +9499,7 @@ mod tests {
             cargo_kg: 0,
             propellant_kg: 10_000,
             provisions_days: 0,
+            passages: Passages::hops(10_000, 0),
             cargo_lots: vec![],
         };
         assert!(
@@ -9465,6 +9537,7 @@ mod tests {
             cargo_kg: 5_000,
             propellant_kg: 2_000,
             provisions_days: 0,
+            passages: Passages::hops(2_000, 0),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 5)],
         };
         // Origin (Ceres) with 0d provisions -> Stock Provisions + preflight warning
@@ -9516,6 +9589,7 @@ mod tests {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
             provisions_days: 5,
+            passages: Passages::hops(10_000, 5),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
         let s7_dest = QuestsSnapshot::suggested_action_for_with_stowage_and_port(

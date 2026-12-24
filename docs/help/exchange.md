@@ -103,8 +103,10 @@ is handed over, what must happen first, and by when (`help @contract`). Acceptin
 puts your share into escrow at once, and nobody can take it out by hand. If the
 writer changes the terms, everyone else's acceptance is void and their escrow goes
 back. A dispute freezes the escrow until every party agrees to settle or refund, or
-staff decide. A draft nobody finishes is deleted after 7 real days, and you may have
-16 contracts open at once.
+staff decide. If you act for more than one party, name the one you mean:
+`@contract/accept <id> as=org:<name>`, and the same after `@contract/agree`. A draft
+nobody finishes is deleted after 7 real days, and you may have 16 contracts open at
+once.
 
 ## Taking it down
 

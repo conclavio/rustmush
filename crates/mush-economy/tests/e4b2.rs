@@ -8723,3 +8723,77 @@ fn cl28c_who_may_spend_from_an_account_is_who_may_pay_from_it() {
     freeze(&mut tw, true);
     assert_eq!(asks(&mut tw), [false; 4]);
 }
+
+/// **One who speaks for two parties accepts for each of them, and agrees for each** (review of
+/// 2026-12-24). They say for whom with `as=`, and without it they always act for the same one. Of a
+/// party that is not theirs, one that is no party and one that there is not, the answer is the same.
+#[test]
+fn one_who_speaks_for_two_parties_says_for_whom() {
+    let mut tw = boot();
+    let o = org_rig(&mut tw);
+    ok(&mut tw, GOD, "@org/create Black Kite");
+    ok(&mut tw, GOD, "@org/create Stranger");
+    ok(&mut tw, GOD, &format!("@account/open #{}=gold", o.member.0));
+    let kite = {
+        let orgs = tw.world().module_state::<OrgStore>().expect("org store");
+        let mut orgs = orgs.state().orgs();
+        orgs.find(|org| org.name == "Black Kite").expect("one").id
+    };
+    let post = |org: &str| format!("@org/grant #{}={org} economy.account.post", o.member.0);
+    ok(&mut tw, GOD, &post("Ironhold"));
+    ok(&mut tw, GOD, &post(&format!("#{kite}")));
+    ok(&mut tw, o.member, "@contract/draft Joint");
+    let id = only_contract(&tw);
+    for line in [
+        format!("@contract/party {id}=org:Ironhold"),
+        format!("@contract/party {id}=org:Black Kite"),
+        format!("@contract/party {id}=#{}", o.payee.0),
+        format!("@contract/remainder {id}={}", account_of(&tw, o.member)),
+        format!("@contract/condition {id}=attest staff"),
+        format!("@contract/offer {id}"),
+    ] {
+        ok(&mut tw, o.member, &line);
+    }
+    let accept = format!("@contract/accept {id}");
+    for not_theirs in [
+        format!("#{}", o.payee.0),
+        "org:Stranger".to_owned(),
+        "org:Nobody".to_owned(),
+        String::new(),
+    ] {
+        let said = err(&mut tw, o.member, &format!("{accept} as={not_theirs}"));
+        let all = format!("You do not act for that party of contract #{id}.");
+        assert_eq!(said.trim(), all, "{not_theirs}");
+    }
+    let said = err(&mut tw, o.member, &format!("{accept}=org:Ironhold"));
+    assert!(said.contains("Usage: @contract/accept"), "{said}");
+    let said = err(&mut tw, o.payee, &format!("{accept} as=org:Ironhold"));
+    assert!(said.contains("You do not act for that party"), "{said}");
+    assert!(contract(&tw, id).acceptances.is_empty());
+
+    ok(&mut tw, o.member, &format!("{accept} as=org:Black Kite"));
+    ok(&mut tw, o.member, &accept);
+    let said = err(&mut tw, o.member, &accept);
+    assert!(
+        said.contains(&format!("{accept} as=org:#{}", o.org)),
+        "{said}"
+    );
+    ok(&mut tw, o.member, &format!("{accept} AS=org:#{}", o.org));
+    let said = err(&mut tw, o.member, &accept);
+    let all = format!("Contract #{id} is already accepted on your behalf.");
+    assert_eq!(said.trim(), all, "nobody of theirs is left");
+    ok(&mut tw, o.payee, &accept);
+    assert_eq!(state(&tw, id), ContractState::Active);
+
+    ok(&mut tw, o.member, &format!("@contract/dispute {id}"));
+    let agree = format!("@contract/agree {id}=refund");
+    let said = err(&mut tw, o.member, &format!("{agree} as=org:Stranger"));
+    assert!(said.contains("You do not act for that party"), "{said}");
+    ok(&mut tw, o.payee, &agree);
+    ok(&mut tw, o.member, &agree);
+    ok(&mut tw, o.member, &agree);
+    assert_eq!(state(&tw, id), ContractState::Disputed);
+    ok(&mut tw, o.member, &format!("{agree} as=org:Ironhold"));
+    ok(&mut tw, o.member, &format!("{agree} as=org:Black Kite"));
+    assert_eq!(state(&tw, id), ContractState::Cancelled);
+}
