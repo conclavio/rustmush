@@ -1,9 +1,11 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
@@ -163,6 +165,25 @@ namespace TacSim.Tests
             Assert.IsFalse(listings[1].IsPrivate);
             Assert.AreEqual("+market/show 901", listings[0].InspectCommand);
             Assert.AreEqual("House Kestrel", listings[1].OrgLabel);
+        }
+
+        [Test]
+        public void BuyBid_ShowsTheListingFee_AndTheBalanceMustCoverItToo()
+        {
+            _panels.SetPersonalBidDraftForTests("metal_ore", 10, 80m);
+            StringAssert.Contains("ESCROW: 800.00cr into vault#202 · LISTING FEE: 10.00cr · [AFFORDABLE]", _panels.BidEscrowHintSnapshot);
+            Assert.IsTrue(_panels.TriggerPersonalBidSubmitForTests());
+            Assert.IsTrue(
+                _root.GetComponentsInChildren<Text>(true).Any(t => t.text.Contains("holds 800.00cr for the bid, and pays a listing fee of 10.00cr")),
+                "The first press names both sums.");
+            Assert.AreEqual(0, _dispatched.Count(c => c.StartsWith("+market/bid")));
+
+            // The balance is 5,000.00cr. The first bid takes 4,999.50cr with its fee, and the second takes 5,050.00cr.
+            _panels.SetPersonalBidDraftForTests("metal_ore", 45, 110m);
+            StringAssert.Contains("LISTING FEE: 49.50cr · [AFFORDABLE]", _panels.BidEscrowHintSnapshot);
+            _panels.SetPersonalBidDraftForTests("metal_ore", 50, 100m);
+            StringAssert.Contains("LISTING FEE: 50.00cr · [INSUFFICIENT CREDITS]", _panels.BidEscrowHintSnapshot);
+            Assert.IsFalse(_panels.TriggerPersonalBidSubmitForTests());
         }
 
         [Test]

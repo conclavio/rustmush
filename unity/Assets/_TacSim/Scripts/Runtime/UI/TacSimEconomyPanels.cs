@@ -2692,6 +2692,16 @@ namespace TacSim.UI
             return _crystallizeUseLockerVault ? (lk > 0UL ? lk : hold) : (hold > 0UL ? hold : lk);
         }
 
+        /// <summary>What the drafted bid holds until it is filled or withdrawn. Zero without a quantity and a price.</summary>
+        private long BidEscrowMinor()
+        {
+            int qty = _bidQtyInput != null && int.TryParse(_bidQtyInput.text.Trim(), out int q) ? Math.Max(0, q) : 0;
+            decimal priceCr = 0m;
+            if (_bidPriceInput != null)
+                decimal.TryParse(_bidPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out priceCr);
+            return (qty > 0 && priceCr > 0m) ? (long)Math.Round(qty * priceCr * 100m, MidpointRounding.AwayFromZero) : 0L;
+        }
+
         public void RefreshPersonalBidEscrowPreview()
         {
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
@@ -2702,12 +2712,10 @@ namespace TacSim.UI
             if (_bidVaultLbl != null)
                 _bidVaultLbl.text = vaultId > 0UL ? $"Into: Locker #{vaultId}" : lockerUnread ? "Into: Not Known" : "Into: No Locker";
             string wordProblem = BidWordProblem();
-            int qty = _bidQtyInput != null && int.TryParse(_bidQtyInput.text.Trim(), out int q) ? Math.Max(0, q) : 0;
-            decimal priceCr = 0m;
-            if (_bidPriceInput != null)
-                decimal.TryParse(_bidPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out priceCr);
-            long escrowMinor = (qty > 0 && priceCr > 0m) ? (long)Math.Round(qty * priceCr * 100m, MidpointRounding.AwayFromZero) : 0L;
-            bool affordable = escrowMinor <= 0L || trade == null || !trade.HasCreditBalance || escrowMinor <= trade.CreditsMinor;
+            long escrowMinor = BidEscrowMinor();
+            // The server takes the listing fee in the same post as the escrow (`post_bid` in `seller.rs`).
+            long feeMinor = TacSimTradeAndShipState.PersonalListingFeeMinor(escrowMinor);
+            bool affordable = escrowMinor <= 0L || trade == null || !trade.HasCreditBalance || escrowMinor + feeMinor <= trade.CreditsMinor;
             if (_bidEscrowHintText != null)
             {
                 if (vaultId == 0UL)
@@ -2721,9 +2729,10 @@ namespace TacSim.UI
                     string status = affordable ? "AFFORDABLE" : "INSUFFICIENT CREDITS";
                     _bidEscrowHintText.text = string.Format(
                         CultureInfo.InvariantCulture,
-                        "ESCROW: {0:0.00}cr into vault#{1} · [{2}]",
+                        "ESCROW: {0:0.00}cr into vault#{1} · LISTING FEE: {2:0.00}cr · [{3}]",
                         escrowMinor / 100m,
                         vaultId,
+                        feeMinor / 100m,
                         status);
                 }
                 else
@@ -4936,8 +4945,13 @@ namespace TacSim.UI
                 new Color(0.16f, 0.50f, 0.58f),
                 onFirstClickPreview: () =>
                 {
+                    long escrowMinor = BidEscrowMinor();
                     if (_historyOutputText != null)
-                        _historyOutputText.text = "<color=#FFCC66>Click CONFIRM BID to escrow credits and post your buy bid (+market/bid).</color>";
+                        _historyOutputText.text = string.Format(
+                            CultureInfo.InvariantCulture,
+                            "<color=#FFCC66>Click CONFIRM BID to post your buy bid (+market/bid): it holds {0:0.00}cr for the bid, and pays a listing fee of {1:0.00}cr.</color>",
+                            escrowMinor / 100m,
+                            TacSimTradeAndShipState.PersonalListingFeeMinor(escrowMinor) / 100m);
                 },
                 sends: () =>
                 {
