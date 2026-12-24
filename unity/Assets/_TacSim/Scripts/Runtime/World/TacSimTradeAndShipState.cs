@@ -27,6 +27,8 @@ namespace TacSim.World
         public bool IsFunded = true;
         /// <summary>The server sells this lot only whole (`is_exact_lot`).</summary>
         public bool SoldWhole;
+        /// <summary>What a unit sold into a bid is worth to the seller, after the port's part and a duty, but before the Co-op's share.</summary>
+        public long? NetUnitMinor;
         /// <summary>The server did not say how much there is. That is not "sold out".</summary>
         public bool QuantityUnknown;
     }
@@ -246,51 +248,11 @@ namespace TacSim.World
     /// Authoritative client trade, credit, hold-gauge, and sailing-plan state for the
     /// Visual Commodity Exchange, Dual Mass/Volume Hold Bars, and Sailing Plan Builder.
     /// Consumes structured `port.trade` panel keyframes (with post-spread pricing, pagination,
-    /// hold, locker and berth). The voyage, the sailing plan, the statement, the license, the pilot's condition and the
+    /// hold, locker, berth and voyage). The statement, the license, the pilot's condition and the
     /// claims still come from the text of a line, until their own units move them.
     /// </summary>
     public sealed class TacSimTradeAndShipState
     {
-
-        // The server's own lines on a hull, each from its first word to its last (`tacsim/src/port/ship.rs`,
-        // `voyage.rs`). A name, a note or an invitation that only holds such words moves no hull.
-        // A hull's name is as the Registry admits it (`port/coop.rs`, `name_shape_ok`).
-        private const string HullName = @"(?<hull>[A-Za-z][A-Za-z0-9 '.-]{0,31})";
-        // A port's name, or a cluster's with its id: `Ceres Halo (ceres_halo)` (`voyage.rs`, `venue_name`).
-        private const string Destination = @"[^.,;()]+(?: \([a-z0-9_.]+\))?";
-        private const string Departs = @"(?:; departs \d\d:\d\d UTC \(in [^()]+\))?\.\r?$";
-
-        private static readonly Regex ShipUnderWayRegex = new Regex(
-            "^" + HullName + @" \([^()]+\): under way for (" + Destination + @"), leg (\d+) of (\d+); arrives in ([0-9.]+) IC days(?:, about ([^.]+))?\.\r?$",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
-
-        private static readonly Regex ClearanceGrantedUnderWayRegex = new Regex(
-            @"^Clearance granted\. .+ crew-days committed; the " + HullName + @" is under way for (" + Destination + @"), arrival in ([0-9.]+) IC days\.\r?$",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
-
-        private static readonly Regex ShipClearedRegex = new Regex(
-            "^(?:" + HullName + @" \([^()]+\): |Aboard the " + HullName + @" \([^()]+\), |The " + HullName +
-            @" is )cleared for (" + Destination + @")(?:; the lock is sealing|; nothing leaves the bay)?\.\r?$",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
-
-        private static readonly Regex ShipAtPortRegex = new Regex(
-            "^(?:" + HullName + @" docks at (?<port>[^.,;()]+)\.\r?$" +
-            @"|\d\d:\d\d UTC " + HullName + @" (?:docked|settled on the pad) at (?<port>[^.,;()]+)[^.;()]*\." +
-            "|" + HullName + @" \([^()]+\): (?:docked|settled on the pad at) (?<port>[^.,;()]+)[^.;()]*" + Departs +
-            "|Aboard the " + HullName + @" \([^()]+\), (?:docked|settled on the pad) at (?<port>[^.,;()]+)" + Departs + ")",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
-
-        /// <summary>Whether this is the server's own word that the hull stands at a port or on a pad.</summary>
-        public static bool IsHullAtPortLine(string line, string ownHull = "") =>
-            line != null && IsOfHull(ShipAtPortRegex.Match(line), ownHull);
-
-        /// <summary>
-        /// Whether the line matched and names this hull. A player may own several, and `+ship` lists them all.
-        /// With no name known, any hull will do.
-        /// </summary>
-        private static bool IsOfHull(Match match, string ownHull) =>
-            match.Success && (string.IsNullOrEmpty(ownHull) ||
-                string.Equals(match.Groups["hull"].Value, ownHull, StringComparison.OrdinalIgnoreCase));
 
         private static readonly Regex OrbitalPingHeaderRegex = new Regex(
             @"^Prospecting\s+ping\s+in\s+(.+?)\s*\((Core|Frontier)\s+zone\):?$",
@@ -404,10 +366,6 @@ namespace TacSim.World
         public long BulletinAgeIcHours { get; private set; }
         public string BulletinCadence { get; private set; } = "daily";
         public bool HasMarketBulletin => BulletinByGood.Count > 0;
-        public List<string> SailingOrderLines { get; } = new List<string>();
-        public List<string> SailingPlanMetaLines { get; } = new List<string>();
-        /// <summary>Whether the server has shown the plan, or its absence, since login.</summary>
-        public bool SailingPlanRead { get; private set; }
         public List<string> CoopStatementLines { get; } = new List<string>();
         public List<string> AccountStandingLines { get; } = new List<string>();
         public List<string> PilotConditionLines { get; } = new List<string>();
@@ -424,10 +382,14 @@ namespace TacSim.World
         public int SelectedTradeQuantity { get; set; } = 1;
         public bool SelectedSellAll { get; set; }
         public string SelectedDestinationPort { get; set; } = "stickney";
-        public bool PreferViaKirkwood { get; set; }
+        /// <summary>A place on the way that the player picked, from `via_options` of `port.passage`. It holds where a route calls there.</summary>
+        public string PreferredVia { get; set; }
+
+        private TacSimPassages _passages;
+        /// <summary>What a voyage takes for her as she is, and the ports that she can clear for.</summary>
+        public TacSimPassages Passages => _passages ??= new TacSimPassages(this);
 
         /// <summary>`CLEARED_INFLIGHT` in `crates/tacsim/src/port/orders.rs`.</summary>
-        private static readonly Regex RxClearedInflight = new Regex(@" Order (\d+), being carried out, stays\.$", RegexOptions.Compiled);
 
         public string ActiveVenue { get; private set; } = string.Empty;
         private string _portName = string.Empty;
@@ -632,17 +594,32 @@ namespace TacSim.World
         public string ShipHullClass { get; private set; } = string.Empty;
         public string ShipUnitId { get; private set; } = string.Empty;
 
-        // Active voyage / passage ETA (hydrated from structured `port.trade` `ship.voyage` or `+ship` lines)
+        /// <summary>Where the ship is, in the feed's own word: `docked`, `settled`, `under_way`, `free_flight` or `elsewhere`. Empty when nobody has said.</summary>
+        public string BerthState { get; private set; } = string.Empty;
+        /// <summary>The port or the pad where she lies, as people call it.</summary>
+        public string ShipPortName { get; private set; } = string.Empty;
+        /// <summary>Whether she lies at a port or on a pad.</summary>
+        public bool AtBerth { get; private set; } = true;
+        /// <summary>Her clearance is filed and the passage cannot begin. Null when the server did not say.</summary>
+        public bool? IsLaunchHeld { get; private set; }
+
+        // The voyage, from `ship.voyage`.
         public bool IsVoyageUnderWay { get; private set; }
         public bool IsVoyageDeparting { get; private set; }
         public bool HasActiveVoyage => IsVoyageUnderWay || IsVoyageDeparting;
+        /// <summary>Whether she is cleared for a passage or on one. Off the lanes the feed still names the passage that she left.</summary>
+        public bool HasPassage => HasActiveVoyage && BerthState != "free_flight";
+        /// <summary>Whether she is on her passage.</summary>
+        public bool IsOnPassage => IsVoyageUnderWay && BerthState == "under_way";
+        /// <summary>Whether the strip tells of more than the berth where she lies.</summary>
+        public bool IsAwayOrCleared => HasPassage || (BerthState.Length > 0 && !AtBerth);
+        /// <summary>The strip that says where she is, in the words that all three clients have for it.</summary>
+        public string VoyageLine => TacSimVoyageStrip.Line(this, Time.unscaledTime);
         public string VoyageOrigin { get; private set; } = string.Empty;
         public string VoyageDestination { get; private set; } = string.Empty;
         public int VoyageLeg { get; private set; }
         public int VoyageTotalLegs { get; private set; }
         public string VoyageEtaIcDays { get; private set; } = string.Empty;
-        public string VoyageEtaUtc { get; private set; } = string.Empty;
-        public string VoyageSummary { get; private set; } = string.Empty;
         public long VoyageEtaRealSeconds { get; private set; } = -1;
         public int VoyageProgressPermille { get; private set; }
         public float VoyageCapturedAtUnscaledTime { get; private set; } = -1f;
@@ -889,20 +866,17 @@ namespace TacSim.World
 
             grossMinor = unitMinor * sellQty;
             long refMinor = ResolveGoodReferencePriceMinor(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName, unitMinor);
-            var proceeds = ComputeSaleNetProceeds(
-                unitMinor,
-                sellQty,
-                referenceMinor: refMinor,
-                charterLocked: ShipHoldCharterLocked,
-                isPersonal: row.IsPersonal);
+            long coopShare = ComputeSaleNetProceeds(unitMinor, sellQty, referenceMinor: refMinor, charterLocked: ShipHoldCharterLocked).CoopShareMinor;
+            // What the port and a duty take is the server's to say (53a B-336). An answer without it shows the price as it is.
+            long netProceeds = Math.Max(0L, (row.NetUnitMinor ?? unitMinor) * sellQty - coopShare);
             if (TryGetHoldCostBasis(row.GoodCode, out long avgBasis, out string src) ||
                 TryGetHoldCostBasis(row.ItemName, out avgBasis, out src))
             {
                 hasBasis = true;
                 costSource = src;
                 netProfitMinor = string.Equals(src, "mined", StringComparison.OrdinalIgnoreCase)
-                    ? proceeds.NetProceedsMinor
-                    : proceeds.NetProceedsMinor - avgBasis * sellQty;
+                    ? netProceeds
+                    : netProceeds - avgBasis * sellQty;
             }
             return true;
         }
@@ -998,33 +972,9 @@ namespace TacSim.World
                 : $"→ {name} (~{bid / 100L}cr bid ref)";
         }
 
-        /// <summary>
-        /// Wave 170: True when planning between Ceres and Stickney, where players may choose
-        /// either the default Wave 168 direct torch corridor or the regulated Kirkwood Depot route.
-        /// </summary>
-        public static bool SupportsKirkwoodViaOption(string originPort, string destPort)
-        {
-            if (string.IsNullOrWhiteSpace(destPort)) return false;
-            string dest = destPort.Trim().ToLowerInvariant();
-            string origin = (originPort ?? string.Empty).Trim().ToLowerInvariant();
-            bool destStickney = dest == "stickney" || dest.Contains("stickney") || dest == "phobos";
-            bool destCeres = dest == "ceres" || dest.Contains("ceres") || dest.Contains("freeport");
-            if (string.IsNullOrEmpty(origin)) return destStickney || destCeres;
-            bool origCeres = origin == "ceres" || origin.Contains("ceres") || origin.Contains("freeport");
-            bool origStickney = origin == "stickney" || origin.Contains("stickney") || origin == "phobos";
-            return (origCeres && destStickney) || (origStickney && destCeres);
-        }
-
-        /// <summary>
-        /// Wave 170: Formats `+ship/plan`, `+ship/undock`, or `+ship/order depart` with optional
-        /// `via=kirkwood` when enabled for an eligible Ceres &lt;-&gt; Stickney corridor pair.
-        /// </summary>
-        public static string FormatCorridorSailCommand(string verb, string destPort, bool viaKirkwood, string originPort)
-        {
-            string cleanDest = string.IsNullOrWhiteSpace(destPort) ? "stickney" : destPort.Trim();
-            string suffix = viaKirkwood && SupportsKirkwoodViaOption(originPort, cleanDest) ? " via=kirkwood" : string.Empty;
-            return $"{verb} {cleanDest}{suffix}";
-        }
+        /// <summary>`+ship/undock ceres via=kirkwood_depot throttle=520`: the voyage as it is on the sailing desk.</summary>
+        public static string FormatCorridorSailCommand(string verb, string destPort, string via = null, int throttle = 1000) =>
+            $"{verb} {destPort.Trim()}{(string.IsNullOrEmpty(via) ? string.Empty : $" via={via}")}{(throttle < 1000 ? $" throttle={throttle}" : string.Empty)}";
 
         /// <summary>
         /// Wave 170: Formats IC transit seconds into compact wall-clock duration at the given IC ratio (default 24:1).
@@ -1386,13 +1336,13 @@ namespace TacSim.World
         /// The passages of the sky chart in view, by venue: how long each takes, and the days of stores for each person aboard.
         /// None while the chart is of another port.
         /// </summary>
-        public IReadOnlyDictionary<string, (double Seconds, int SoloDays)> Passages =>
+        public IReadOnlyDictionary<string, (double Seconds, int SoloDays)> ChartTimes =>
             _chartPort.Length > 0 && _chartPort == PlanningPort ? _chartPassages : NoPassages;
         private static readonly Dictionary<string, (double Seconds, int SoloDays)> NoPassages = new Dictionary<string, (double Seconds, int SoloDays)>();
 
         /// <summary>The passage from one port to another, or null where the chart in view does not show it: only the server knows how long one takes.</summary>
         public (double Seconds, int SoloDays)? PassageInView(string from, string to) =>
-            _chartPort == from && Passages.TryGetValue(to, out var passage) ? passage : ((double Seconds, int SoloDays)?)null;
+            _chartPort == from && ChartTimes.TryGetValue(to, out var passage) ? passage : ((double Seconds, int SoloDays)?)null;
 
         /// <summary>Reads the port that the sky chart is of, the ports that one clears for, and the passages there.</summary>
         public void ObserveSkyChart(TacSim.Space.TacSimSolarChartFrame chart)
@@ -2397,7 +2347,7 @@ namespace TacSim.World
             public int HoldLoadQty;
             public long EstLoadProfitMinor;
             // Wave NY: Route & refining-adjusted arbitrage metrics
-            // Null when the chart in view does not have the route.
+            // Null when no passage of the run was asked for.
             public double? RouteDays;
             public double? EstBurnTonnes;
             public long? EstTripCostMinor;
@@ -2419,18 +2369,29 @@ namespace TacSim.World
             }
         }
 
-        /// <summary>What the chart in view says of the passage, or null: a passage's time and fuel change with the day, and the client has no other source of them.</summary>
-        public static (double days, double burnTonnes)? EstimateCorridorTransitEconomics(
-            string buyPortId,
-            string sellPortId,
-            Func<string, string, (double days, double burnTonnes)?> liveChartLookup = null)
+        /// <summary>The time and the burn of a run from the port where she lies, or null for one that starts elsewhere.</summary>
+        private (int days, int burnTonnes)? CorridorTransit(string buyPortId, string sellPortId)
         {
-            string a = (buyPortId ?? string.Empty).Trim().ToLowerInvariant();
-            string b = (sellPortId ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) || a == b || liveChartLookup == null) return null;
-            var live = liveChartLookup(a, b);
-            if (!live.HasValue || live.Value.days <= 0.0) return null;
-            return (Math.Max(0.5, live.Value.days), Math.Max(0.0, live.Value.burnTonnes));
+            if (!string.Equals(Passages.From, buyPortId, StringComparison.OrdinalIgnoreCase) || !_spreadPorts.Contains(sellPortId)) return null;
+            var passage = Passages.To(sellPortId);
+            return passage.BurnT.HasValue && passage.CrewDays.HasValue ? (passage.CrewDays.Value, passage.BurnT.Value) : ((int, int)?)null;
+        }
+
+        /// <summary>
+        /// The ports whose passages the list of runs reads. A player gets eight passages at once, so no more than four, and it
+        /// asks for none before the list is on the screen.
+        /// </summary>
+        private readonly HashSet<string> _spreadPorts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Which ports the runs from here go to, for the list of runs. Call it before the list is worked out.</summary>
+        public void ReadPassagesOfRuns(bool onScreen)
+        {
+            _spreadPorts.Clear();
+            if (!onScreen) return;
+            foreach (var run in ComputeBulletinSpreadMatrix(onlyFromCurrentPort: true))
+            {
+                if (_spreadPorts.Count < 4 && Passages.CanClearFor(run.SellPortId)) _spreadPorts.Add(run.SellPortId);
+            }
         }
 
         private long LookupBulletinConsumableMinor(string slug, string portId)
@@ -2476,8 +2437,7 @@ namespace TacSim.World
         public List<BulletinCommoditySpreadRow> ComputeBulletinSpreadMatrix(
             string searchQuery = null,
             bool onlyFromCurrentPort = false,
-            bool sortByNetPerDay = false,
-            Func<string, string, (double days, double burnTonnes)?> liveChartLookup = null)
+            bool sortByNetPerDay = false)
         {
             var results = new List<BulletinCommoditySpreadRow>();
             if (BulletinByGood == null || BulletinByGood.Count == 0)
@@ -2542,11 +2502,11 @@ namespace TacSim.World
                         float roi = RoundHalfUpInt(spreadMinor * 100.0 / askMinor);
                         string normBuy = buyPortId.Trim().ToLowerInvariant();
                         string normSell = sellPortId.Trim().ToLowerInvariant();
-                        var transit = EstimateCorridorTransitEconomics(normBuy, normSell, liveChartLookup);
+                        var transit = CorridorTransit(normBuy, normSell);
                         long fuelPriceMinor = LookupBulletinConsumableMinor("propellant", normBuy);
                         long storesPriceMinor = LookupBulletinConsumableMinor("provisions", normBuy);
                         long? estTripCostMinor = transit.HasValue
-                            ? (long)Math.Ceiling(transit.Value.burnTonnes) * fuelPriceMinor + (long)Math.Ceiling(transit.Value.days) * storesPriceMinor
+                            ? (long)transit.Value.burnTonnes * fuelPriceMinor + (long)transit.Value.days * storesPriceMinor
                             : (long?)null;
                         long? estNetLoadProfitMinor = estProfit - estTripCostMinor;
                         long? netPerDayMinor = transit.HasValue
@@ -3113,9 +3073,6 @@ namespace TacSim.World
         {
             public int NeedFuelTonnes;
             public int NeedStoresDays;
-            public int RoundTripFuelTonnes;
-            public bool RoundTripFuelReady;
-            public int RoundTripFuelDeficit;
             public long FuelBurnCostMinor;
             public long StoresBurnCostMinor;
             public long TotalBurnCostMinor;
@@ -3160,15 +3117,13 @@ namespace TacSim.World
 
         /// <summary>
         /// Wave MB: Evaluates fuel &amp; provisions trip burn cost (using local asks, bulletin asks, or
-        /// corridor reference rates), round-trip fuel reserve sufficiency, and burn-adjusted net trip
+        /// corridor reference rates), and burn-adjusted net trip
         /// profit for a planned passage to <paramref name="destPort"/>.
         /// </summary>
         public SailingTripEconomics EvaluateSailingTripEconomics(string destPort, int needFuelTonnes, int needStoresDays)
         {
             int safeFuel = Math.Max(0, needFuelTonnes);
             int safeStores = Math.Max(0, needStoresDays);
-            int rtFuel = safeFuel * 2;
-            int haveFuel = Math.Max(0, TankTonnes);
             long fuelUnitMinor = safeFuel > 0 ? ResolveBestConsumableAskUnitMinor("propellant", Ref.GoodPrice("propellant")) : 0L;
             long storesUnitMinor = safeStores > 0 ? ResolveBestConsumableAskUnitMinor("provisions", Ref.GoodPrice("provisions")) : 0L;
             long fuelCost = safeFuel * fuelUnitMinor;
@@ -3184,9 +3139,6 @@ namespace TacSim.World
             {
                 NeedFuelTonnes = safeFuel,
                 NeedStoresDays = safeStores,
-                RoundTripFuelTonnes = rtFuel,
-                RoundTripFuelReady = safeFuel <= 0 || haveFuel >= rtFuel,
-                RoundTripFuelDeficit = Math.Max(0, rtFuel - haveFuel),
                 FuelBurnCostMinor = fuelCost,
                 StoresBurnCostMinor = storesCost,
                 TotalBurnCostMinor = totalBurn,
@@ -5430,40 +5382,6 @@ namespace TacSim.World
             return true;
         }
 
-        public struct SailingOrderLegInput
-        {
-            public string Summary;
-            public string PortLabel;
-            public bool IsTerminal;
-        }
-
-        public struct SailingPlanPnlSummary
-        {
-            public int RemainingLegs;
-            public int BuyLegs;
-            public int SellLegs;
-            public int DepartLegs;
-            public long EstBuyOutlayMinor;
-            public long EstSellRevenueMinor;
-            public long EstNetMarginMinor;
-            public string SummaryText;
-        }
-
-        // Review B-65: Server renders `buy {label}, {qty} {unit}` / `sell {label}, all` (`crates/tacsim/src/port/orders.rs:910-931`),
-        // where `{label}` may contain commas (e.g. `yard fittings, crated, 10 t`), and `depart for {venue_name} now|at ...`.
-        private static readonly Regex RxOrderBuySellComma = new Regex(
-            @"^\s*(buy|sell)\s+(.+?),\s*(all|fill|\d+(?:\s+[a-z][a-z0-9_./-]*)?)(?:\s*,|$)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOrderBuySellQtyFirst = new Regex(
-            @"^\s*(buy|sell)\s+(\d+|all|fill)\s+([a-z0-9_:]+)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOrderBuySellGoodFirst = new Regex(
-            @"^\s*(buy|sell)\s+([a-z0-9_:]+)\s+(\d+|all|fill)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOrderDepartPort = new Regex(
-            @"^\s*depart\s+(?:for\s+)?(.+?)(?:\s+(?:now|daily\s+at\b|at\b|until\b|via\b|throttle\b)|,|$)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
         private PricedUnits ResolveOrderPortAsk(string portId, string slug)
         {
             string canon = ResolveCanonicalVenuePortId(portId);
@@ -5498,168 +5416,56 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Review B-64: Resolves the canonical port where the ship will end up after all non-terminal
-        /// legs in the currently filed `+ship/orders` plan (falling back to current port).
+        /// What the buys and sales of a filed plan cost and bring, from what each step is and not from its words. The server's
+        /// forecast counts where there is one. Behind the next departure it is the daily bulletin. The twin is `planProfit`
+        /// in `sailingPlan.ts`.
         /// </summary>
-        public static string ResolveSailingPlanTerminalPortId(
-            IReadOnlyList<SailingOrderLegInput> orders,
-            string currentPort)
+        public bool TryPlanProfit(IReadOnlyList<UI.TacSimSailingStep> steps, out long spentMinor, out long earnedMinor, out string text)
         {
-            string port = ResolveCanonicalVenuePortId(currentPort);
-            if (orders == null) return port;
-            for (int i = 0; i < orders.Count; i++)
-            {
-                var leg = orders[i];
-                if (leg.IsTerminal || string.IsNullOrWhiteSpace(leg.Summary)) continue;
-                var dm = RxOrderDepartPort.Match(leg.Summary);
-                if (dm.Success)
-                {
-                    string next = ResolveCanonicalVenuePortId(dm.Groups[1].Value);
-                    if (!string.IsNullOrEmpty(next)) port = next;
-                }
-            }
-            return port;
-        }
-
-        /// <summary>
-        /// Wave ML / Review B-65: Simulates remaining non-terminal legs in a filed `+ship/orders` plan
-        /// across ports (tracking `depart for <Port> now` transitions and server `buy/sell <label>, <qty> <unit>`
-        /// rows) and estimates buy outlay, sell revenue, and net automated loop margin.
-        /// </summary>
-        public bool TryEvaluateSailingPlanPnl(
-            IReadOnlyList<SailingOrderLegInput> orders,
-            out SailingPlanPnlSummary summary)
-        {
-            summary = default;
-            if (orders == null || orders.Count == 0) return false;
-
-            string simPort = ResolveCanonicalVenuePortId(
-                !string.IsNullOrWhiteSpace(ActiveVenue) ? ActiveVenue : ShipDockedPort);
-
+            string port = ResolveCanonicalVenuePortId(!string.IsNullOrWhiteSpace(ActiveVenue) ? ActiveVenue : ShipDockedPort);
             // One hold through the whole plan: a buy adds to it and a sale takes from it (53a B-333).
             var aboard = new Dictionary<string, int>(StringComparer.Ordinal);
-            int remainingLegs = 0;
-            int buyLegs = 0;
-            int sellLegs = 0;
-            int departLegs = 0;
-            long totalBuyMinor = 0L;
-            long totalSellMinor = 0L;
-
-            for (int i = 0; i < orders.Count; i++)
+            int buys = 0, sells = 0;
+            spentMinor = earnedMinor = 0L;
+            text = string.Empty;
+            foreach (var step in steps)
             {
-                var leg = orders[i];
-                if (leg.IsTerminal || string.IsNullOrWhiteSpace(leg.Summary)) continue;
-                remainingLegs++;
-
-                if (!string.IsNullOrWhiteSpace(leg.PortLabel))
-                    simPort = ResolveCanonicalVenuePortId(leg.PortLabel);
-
-                var dm = RxOrderDepartPort.Match(leg.Summary);
-                if (dm.Success)
+                string kind = step.What.Str("kind");
+                if (step.Venue != null) port = ResolveCanonicalVenuePortId(step.Venue);
+                if (kind == "depart") port = ResolveCanonicalVenuePortId(step.What["to"].Str("venue"));
+                if (kind != "buy" && kind != "sell") continue;
+                string good = CanonicalCargoGoodSlug(step.What.Str("good"));
+                if (string.IsNullOrEmpty(good) || good == "propellant" || good == "provisions") continue;
+                if (!aboard.TryGetValue(good, out int held)) held = GetHoldQuantityForSlug(good);
+                int wanted = step.What["qty"].IsNumber ? step.What.Int("qty", 0) : step.What.Str("qty") == "all" ? held : 0;
+                if (wanted <= 0) continue;
+                bool isBuy = kind == "buy";
+                var board = isBuy ? ResolveOrderPortAsk(port, good) : ResolveOrderPortBid(port, good, wanted);
+                var limit = step.What[isBuy ? "max_unit_price_minor" : "min_unit_price_minor"];
+                bool refused = limit.IsNumber && (isBuy ? board.UnitMinor > limit.AsLong() : board.UnitMinor < limit.AsLong());
+                long unitMinor = step.Told.HasValue ? step.Told.Value.UnitMinor : refused ? 0L : board.UnitMinor;
+                if (unitMinor <= 0L) continue;
+                int units = step.Told.HasValue ? step.Told.Value.Quantity : Math.Min(Math.Min(wanted, board.Quantity), isBuy ? wanted : held);
+                if (isBuy)
                 {
-                    departLegs++;
-                    simPort = ResolveCanonicalVenuePortId(dm.Groups[1].Value);
-                    continue;
-                }
-
-                string action = string.Empty;
-                string goodTok = string.Empty;
-                string qtyTok = string.Empty;
-                var mc = RxOrderBuySellComma.Match(leg.Summary);
-                if (mc.Success)
-                {
-                    action = mc.Groups[1].Value.ToLowerInvariant();
-                    goodTok = mc.Groups[2].Value.Trim();
-                    string rawAmt = mc.Groups[3].Value.Trim().ToLowerInvariant();
-                    var numM = Regex.Match(rawAmt, @"^(\d+)");
-                    qtyTok = numM.Success ? numM.Groups[1].Value : rawAmt;
+                    buys++;
+                    spentMinor += unitMinor * units;
                 }
                 else
                 {
-                    var m1 = RxOrderBuySellQtyFirst.Match(leg.Summary);
-                    if (m1.Success)
-                    {
-                        action = m1.Groups[1].Value.ToLowerInvariant();
-                        qtyTok = m1.Groups[2].Value.ToLowerInvariant();
-                        goodTok = m1.Groups[3].Value;
-                    }
-                    else
-                    {
-                        var m2 = RxOrderBuySellGoodFirst.Match(leg.Summary);
-                        if (m2.Success)
-                        {
-                            action = m2.Groups[1].Value.ToLowerInvariant();
-                            goodTok = m2.Groups[2].Value;
-                            qtyTok = m2.Groups[3].Value.ToLowerInvariant();
-                        }
-                    }
+                    sells++;
+                    earnedMinor += unitMinor * units;
                 }
-                if (string.IsNullOrEmpty(action)) continue;
-
-                string slug = CanonicalCargoGoodSlug(goodTok);
-                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
-
-                if (!aboard.TryGetValue(slug, out int aboardQty)) aboardQty = GetHoldQuantityForSlug(slug);
-                int qty = 0;
-                if (int.TryParse(qtyTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedQty) && parsedQty > 0)
-                    qty = parsedQty;
-                else if (qtyTok == "all")
-                    qty = aboardQty;
-                if (qty <= 0) continue;
-
-                if (action == "buy")
-                {
-                    var ask = ResolveOrderPortAsk(simPort, slug);
-                    if (ask.UnitMinor > 0L)
-                    {
-                        buyLegs++;
-                        int bought = Math.Min(qty, ask.Quantity);
-                        totalBuyMinor += ask.UnitMinor * bought;
-                        aboard[slug] = aboardQty + bought;
-                    }
-                }
-                else if (action == "sell")
-                {
-                    var bid = ResolveOrderPortBid(simPort, slug, qty);
-                    if (bid.UnitMinor > 0L)
-                    {
-                        sellLegs++;
-                        int sold = Math.Min(qty, Math.Min(aboardQty, bid.Quantity));
-                        totalSellMinor += bid.UnitMinor * sold;
-                        aboard[slug] = aboardQty - sold;
-                    }
-                }
+                aboard[good] = isBuy ? held + units : Math.Max(0, held - units);
             }
-
-            if (buyLegs == 0 && sellLegs == 0) return false;
-            long netMinor = totalSellMinor - totalBuyMinor;
-            string legWord = remainingLegs == 1 ? "leg" : "legs";
-            string txt;
-            if (buyLegs > 0 && sellLegs > 0)
-            {
-                string sign = netMinor >= 0L ? "+" : "-";
-                txt = $"Plan Forecast: Buy ~{RoundHalfUp(totalBuyMinor / 100.0):0}cr -> Sell ~{RoundHalfUp(totalSellMinor / 100.0):0}cr (Est. {sign}{RoundHalfUp(Math.Abs(netMinor) / 100.0):0}cr net across {remainingLegs} {legWord})";
-            }
-            else if (sellLegs > 0)
-            {
-                txt = $"Plan Forecast: Est. Sell Revenue ~{RoundHalfUp(totalSellMinor / 100.0):0}cr ({remainingLegs} {legWord})";
-            }
-            else
-            {
-                txt = $"Plan Forecast: Est. Buy Outlay ~{RoundHalfUp(totalBuyMinor / 100.0):0}cr ({remainingLegs} {legWord})";
-            }
-
-            summary = new SailingPlanPnlSummary
-            {
-                RemainingLegs = remainingLegs,
-                BuyLegs = buyLegs,
-                SellLegs = sellLegs,
-                DepartLegs = departLegs,
-                EstBuyOutlayMinor = totalBuyMinor,
-                EstSellRevenueMinor = totalSellMinor,
-                EstNetMarginMinor = netMinor,
-                SummaryText = txt
-            };
+            if (buys + sells == 0) return false;
+            string Credits(long minor) => $"{RoundHalfUp(minor / 100.0)}cr";
+            var parts = new List<string>();
+            if (buys > 0) parts.Add($"buys for about {Credits(spentMinor)}");
+            if (sells > 0) parts.Add($"sells for about {Credits(earnedMinor)}");
+            long net = earnedMinor - spentMinor;
+            string netPart = parts.Count == 2 ? $", {(net < 0L ? "-" : "+")}{Credits(Math.Abs(net))} before fuel, stores and duty" : string.Empty;
+            text = $"The plan {string.Join(" and ", parts)}{netPart}.";
             return true;
         }
 
@@ -5702,7 +5508,7 @@ namespace TacSim.World
         public string FormatFlipBurnCountdown(float currentUnscaledTimeS = -1f)
         {
             if (!IsVoyageUnderWay) return string.Empty;
-            float p = GetVoyageProgress01();
+            float p = currentUnscaledTimeS >= 0f ? GetVoyageProgress01(currentUnscaledTimeS) : GetVoyageProgress01();
             if (p < 0.47f)
             {
                 long liveSecs = currentUnscaledTimeS >= 0f ? GetRemainingRealSeconds(currentUnscaledTimeS) : VoyageEtaRealSeconds;
@@ -5719,104 +5525,100 @@ namespace TacSim.World
             return "Final Approach";
         }
 
-        public float GetVoyageProgress01()
+        /// <summary>How much of the passage is behind her now. The answer may be hours old.</summary>
+        public float GetVoyageProgress01() => GetVoyageProgress01(Time.unscaledTime);
+
+        public float GetVoyageProgress01(float unscaledTimeS)
         {
-            if (!IsVoyageUnderWay) return 0f;
-            if (VoyageProgressPermille > 0)
-                return Mathf.Clamp01(VoyageProgressPermille / 1000f);
+            if (!IsVoyageUnderWay || BerthState == "free_flight") return 0f;
+            float told = Mathf.Clamp01(VoyageProgressPermille / 1000f);
+            if (VoyageEtaRealSeconds > 0)
+                told = 1f - (1f - told) * (GetRemainingRealSeconds(unscaledTimeS) / (float)VoyageEtaRealSeconds);
+            if (told > 0f)
+                return told;
             if (VoyageTotalLegs > 1 && VoyageLeg > 1)
                 return Mathf.Clamp01((VoyageLeg - 1f) / VoyageTotalLegs);
             return 0.04f;
-        }
-
-        public string FormatCompactVoyageSubtitle()
-        {
-            if (IsVoyageUnderWay)
-            {
-                string dest = string.IsNullOrEmpty(VoyageDestination) ? "Corridor" : VoyageDestination;
-                return VoyageTotalLegs > 0
-                    ? $"→ {dest} (Leg {VoyageLeg}/{VoyageTotalLegs})"
-                    : $"→ {dest} (Under Way)";
-            }
-            if (IsVoyageDeparting)
-            {
-                string dest = string.IsNullOrEmpty(VoyageDestination) ? "Corridor" : VoyageDestination;
-                return $"Cleared → {dest}";
-            }
-            return string.Empty;
-        }
-
-        public string FormatCompactVoyageEta(float currentUnscaledTimeS = -1f)
-        {
-            if (IsVoyageUnderWay)
-            {
-                long liveSecs = currentUnscaledTimeS >= 0f ? GetRemainingRealSeconds(currentUnscaledTimeS) : VoyageEtaRealSeconds;
-                string liveClock = liveSecs >= 0 ? FormatRealCountdown(liveSecs) : string.Empty;
-                if (!string.IsNullOrEmpty(VoyageEtaIcDays) && !string.IsNullOrEmpty(liveClock))
-                    return $"ETA {VoyageEtaIcDays}d · {liveClock} real";
-                if (!string.IsNullOrEmpty(VoyageEtaIcDays) && !string.IsNullOrEmpty(VoyageEtaUtc))
-                    return $"ETA {VoyageEtaIcDays}d · ~{VoyageEtaUtc}";
-                if (!string.IsNullOrEmpty(VoyageEtaIcDays))
-                    return $"ETA {VoyageEtaIcDays} IC days";
-                if (!string.IsNullOrEmpty(VoyageSummary))
-                    return VoyageSummary;
-                return "UNDER WAY";
-            }
-            if (IsVoyageDeparting)
-                return "DEPARTING";
-            return string.Empty;
         }
 
         private void ClearVoyageState()
         {
             IsVoyageUnderWay = false;
             IsVoyageDeparting = false;
+            IsLaunchHeld = null;
             VoyageOrigin = string.Empty;
             VoyageDestination = string.Empty;
             VoyageLeg = 0;
             VoyageTotalLegs = 0;
             VoyageEtaIcDays = string.Empty;
-            VoyageEtaUtc = string.Empty;
-            VoyageSummary = string.Empty;
             VoyageEtaRealSeconds = -1;
             VoyageProgressPermille = 0;
             VoyageCapturedAtUnscaledTime = -1f;
         }
 
-        /// <summary>
-        /// Reconciles stale client-side `IsVoyageUnderWay` state when an authoritative server `room`
-        /// frame reports that the ship is already docked at a berth or settled on a pad (e.g., after
-        /// arriving while offline or reconnecting). Returns true if stale voyage state was cleared.
-        /// </summary>
-        public bool ReconcileAuthoritativeDocked(string dockedPortHint, bool isSettledPad)
-        {
-            if (!string.IsNullOrWhiteSpace(dockedPortHint))
-            {
-                string trimmedPort = dockedPortHint.Trim();
-                AboardDockedPortHint = trimmedPort;
-                if (!isSettledPad)
-                    ShipDockedPort = trimmedPort;
-            }
-            // Note: A ship with a freshly filed clearance (`IsVoyageDeparting == true`) stays
-            // docked briefly until the lock seals; only an `IsVoyageUnderWay` flag contradicts
-            // an authoritative docked room frame.
-            if (!IsVoyageUnderWay)
-                return false;
+        /// <summary>Whether the player stands aboard a ship.</summary>
+        public bool IsAboard { get; private set; }
+        /// <summary>That ship, and what her room says of her.</summary>
+        private string _aboardHullId = string.Empty;
+        private (bool Docked, bool Settled, string Port) _roomPlace;
 
-            if (!isSettledPad)
+        /// <summary>
+        /// The player stands in a room of this ship. The room says whether she lies at a berth, and of one that is at none it
+        /// says no more. What is held of another ship is not of her. True when they were aboard her before.
+        /// </summary>
+        public bool StandAboard(string hullId, bool docked, bool settledPad, string port)
+        {
+            string hull = NormalizeHullRef(hullId);
+            bool wasAboard = IsAboard && hull == _aboardHullId;
+            IsAboard = true;
+            _aboardHullId = hull;
+            _roomPlace = (docked, settledPad, (port ?? string.Empty).Trim());
+            if (_roomPlace.Port.Length > 0) AboardDockedPortHint = _roomPlace.Port;
+            bool atBerth = docked || settledPad;
+            if (IsOfOtherShip)
             {
-                string rawPort = !string.IsNullOrWhiteSpace(dockedPortHint) ? dockedPortHint : AboardDockedPortHint;
-                if (string.IsNullOrWhiteSpace(rawPort)) rawPort = VoyageDestination;
-                if (string.IsNullOrWhiteSpace(rawPort)) rawPort = ActiveVenue;
-                RecentArrivalPort = FormatArrivalPortDisplayName(rawPort);
+                ClearVoyageState();
+                TakeRoomPlace();
             }
-            ClearVoyageState();
+            else if (atBerth != AtBerth || BerthState.Length == 0)
+            {
+                bool arrived = wasAboard && !AtBerth && atBerth;
+                TakeRoomPlace();
+                if (atBerth && IsVoyageUnderWay) ClearVoyageState();
+                if (arrived) NoteArrival();
+            }
             OnStateChanged?.Invoke();
-            return true;
+            return wasAboard;
+        }
+
+        public void StandAshore()
+        {
+            IsAboard = false;
+            _aboardHullId = string.Empty;
+            RecentArrivalPort = string.Empty;
+        }
+
+        /// <summary>An answer that was asked for ashore is of the ship that the player commands.</summary>
+        private bool IsOfOtherShip => IsAboard && _aboardHullId.Length > 0 && ShipHullId.Length > 0 && ShipHullId != _aboardHullId;
+
+        private void TakeRoomPlace()
+        {
+            AtBerth = _roomPlace.Docked || _roomPlace.Settled;
+            BerthState = _roomPlace.Settled ? "settled" : _roomPlace.Docked ? "docked" : string.Empty;
+            ShipPortName = AtBerth ? FormatArrivalPortDisplayName(_roomPlace.Port) : string.Empty;
+            ShipDockedPort = AtBerth && _roomPlace.Port.Length > 0 ? _roomPlace.Port : AtBerth ? ShipDockedPort : string.Empty;
+        }
+
+        /// <summary>The arrival card. A pad is no port to trade in, and a ship that stopped on the way has not arrived.</summary>
+        private void NoteArrival()
+        {
+            if (BerthState == "settled") return;
+            RecentArrivalPort = ShipPortName.Length > 0 ? ShipPortName : FormatArrivalPortDisplayName(ShipDockedPort);
         }
 
         private bool _hasHydratedPortTradeBaseline;
         private bool _hasShipBaseline;
+        private bool _askedAtArrival;
 
         // The bars at the top and the buttons of a room show the money, the hold, and what a cargo brings here and at the
         // port that the ship is bound for. They are on every screen.
@@ -5871,9 +5673,6 @@ namespace TacSim.World
             BulletinPublishedIcSecs = 0;
             BulletinAgeIcHours = 0;
             BulletinCadence = "daily";
-            SailingOrderLines.Clear();
-            SailingPlanMetaLines.Clear();
-            SailingPlanRead = false;
             CoopStatementLines.Clear();
             AccountStandingLines.Clear();
             PilotConditionLines.Clear();
@@ -5913,6 +5712,11 @@ namespace TacSim.World
             ShipHullClass = string.Empty;
             ShipUnitId = string.Empty;
             RecentArrivalPort = string.Empty;
+            BerthState = string.Empty;
+            ShipPortName = string.Empty;
+            AtBerth = true;
+            IsAboard = false;
+            _aboardHullId = string.Empty;
             ClearVoyageState();
             _hasHydratedPortTradeBaseline = false;
             _hasShipBaseline = false;
@@ -5935,6 +5739,14 @@ namespace TacSim.World
             _barFeed.Follow(true, store);
             _deskFeed.Follow(desks, store);
             _berthFeed.Follow(gallery, store);
+            Passages.Follow(store);
+            // Nothing tells that something on the way holds her. So when the time of her arrival has passed, she is asked for once.
+            if (!_askedAtArrival && IsOnPassage && VoyageEtaRealSeconds > 0 &&
+                Time.unscaledTime > VoyageCapturedAtUnscaledTime + VoyageEtaRealSeconds + 1f)
+            {
+                _askedAtArrival = true;
+                store?.Refresh("port.trade", "ship");
+            }
             if (desks) return;
             foreach (var page in _pages) page.Feed.Close();
             _pages.Clear();
@@ -5946,6 +5758,14 @@ namespace TacSim.World
             _barFeed.Refresh();
             _deskFeed.Refresh();
             _berthFeed.Refresh();
+        }
+
+        /// <summary>Has every window drawn again when an answer about a passage has come.</summary>
+        public bool ReadPassages()
+        {
+            if (!Passages.TakeNews()) return false;
+            OnStateChanged?.Invoke();
+            return true;
         }
 
         /// <summary>No hint tells of a locker that was opened.</summary>
@@ -6248,6 +6068,7 @@ namespace TacSim.World
                         Venue = data.Str("venue", ActiveVenue),
                         VendorName = vendor,
                         IsPersonal = l.Bool("is_personal", false),
+                        NetUnitMinor = l["net_unit_minor"].IsNumber ? l.Long("net_unit_minor") : (long?)null,
                         IsWantedBid = isBid,
                         IsFunded = funded,
                         SoldWhole = l.Bool("is_exact_lot", false),
@@ -6492,8 +6313,8 @@ namespace TacSim.World
 
         private void ReadShip(JsonNode shipObj)
         {
-            bool prevActiveVoyage = HasActiveVoyage;
-            string prevVoyageDest = VoyageDestination;
+            bool wasAtBerth = AtBerth;
+            _askedAtArrival = false;
             ShipHullId = shipObj.IsObject ? NormalizeHullRef(shipObj.Str("hull_id", string.Empty)) : string.Empty;
             ShipHullName = shipObj.IsObject ? shipObj.Str("hull_name", string.Empty).Trim() : string.Empty;
             ShipHullClass = shipObj.IsObject ? shipObj.Str("class", shipObj.Str("hull_class", string.Empty)).Trim() : string.Empty;
@@ -6501,21 +6322,26 @@ namespace TacSim.World
             ShipDockedPort = (shipObj.IsObject && shipObj.Bool("docked", false))
                 ? shipObj.Str("port", string.Empty).Trim()
                 : string.Empty;
-            if (shipObj.IsObject && shipObj["voyage"].IsObject)
+            ShipPortName = shipObj.IsObject ? shipObj.Str("port_name", string.Empty).Trim() : string.Empty;
+            BerthState = shipObj.IsObject ? TacSimVoyageStrip.KnownBerthState(shipObj.Str("berth_state", string.Empty)) : string.Empty;
+            if (shipObj.IsObject) AtBerth = shipObj.Bool("docked", AtBerth);
+            if (IsOfOtherShip)
+            {
+                ClearVoyageState();
+                TakeRoomPlace();
+            }
+            else if (shipObj.IsObject && shipObj["voyage"].IsObject)
             {
                 var v = shipObj["voyage"];
                 string vStatus = v.Str("status", string.Empty);
                 IsVoyageUnderWay = string.Equals(vStatus, "under_way", StringComparison.OrdinalIgnoreCase);
                 IsVoyageDeparting = string.Equals(vStatus, "departing", StringComparison.OrdinalIgnoreCase);
-                if (IsVoyageUnderWay || IsVoyageDeparting)
-                    RecentArrivalPort = string.Empty;
+                IsLaunchHeld = v["is_held"].Kind == JsonKind.Bool ? v.Bool("is_held", false) : (bool?)null;
                 VoyageOrigin = v.Str("origin", string.Empty);
                 VoyageDestination = v.Str("destination", string.Empty);
                 VoyageLeg = v.Int("leg", 0);
                 VoyageTotalLegs = v.Int("legs", 0);
                 VoyageEtaIcDays = v.Str("eta_ic_days", string.Empty);
-                VoyageEtaUtc = v.Str("eta_utc", string.Empty);
-                VoyageSummary = v.Str("summary", string.Empty);
                 var etaRealNode = v["eta_real_seconds"];
                 VoyageEtaRealSeconds = (etaRealNode != null && !etaRealNode.IsNull)
                     ? etaRealNode.AsLong(-1)
@@ -6523,29 +6349,12 @@ namespace TacSim.World
                 VoyageProgressPermille = Mathf.Clamp(v.Int("progress_permille", 0), 0, 1000);
                 VoyageCapturedAtUnscaledTime = Time.unscaledTime;
             }
-            else if (shipObj.IsObject && shipObj.Bool("docked", false))
+            else if (!shipObj.IsObject || shipObj.Bool("docked", false) || (shipObj.ContainsKey("voyage") && shipObj["voyage"].IsNull))
             {
-                if (prevActiveVoyage)
-                {
-                    string rawPort = shipObj.Str("port", string.Empty);
-                    if (string.IsNullOrEmpty(rawPort)) rawPort = AboardDockedPortHint;
-                    if (string.IsNullOrEmpty(rawPort)) rawPort = prevVoyageDest;
-                    if (string.IsNullOrEmpty(rawPort)) rawPort = ActiveVenue;
-                    RecentArrivalPort = FormatArrivalPortDisplayName(rawPort);
-                }
                 ClearVoyageState();
             }
-            else if (shipObj.IsObject && shipObj.ContainsKey("voyage") && shipObj["voyage"].IsNull)
-            {
-                if (prevActiveVoyage)
-                {
-                    string rawPort = shipObj.Str("port", string.Empty);
-                    if (string.IsNullOrEmpty(rawPort)) rawPort = AboardDockedPortHint;
-                    if (string.IsNullOrEmpty(rawPort)) rawPort = prevVoyageDest;
-                    RecentArrivalPort = FormatArrivalPortDisplayName(rawPort);
-                }
-                ClearVoyageState();
-            }
+            if (!AtBerth) RecentArrivalPort = string.Empty;
+            else if (IsAboard && !wasAtBerth) NoteArrival();
             if (shipObj.IsObject && shipObj["stowage"].IsObject)
             {
                 var st = shipObj["stowage"];
@@ -6937,27 +6746,23 @@ namespace TacSim.World
         {
             return IngestServerLineScoped(
                 rawLine,
-                allowShipAndSailing: true,
                 allowCoopCredit: true,
                 allowMiningClaims: true,
-                out _, out _, out _);
+                out _, out _);
         }
 
         /// <summary>
-        /// Review B-163 (B-01/B-25 Unity parity): Scopes query-driven sailing-plan,
+        /// Review B-163 (B-01/B-25 Unity parity): Scopes query-driven
         /// co-op and license, and mining/claims text parsers to active outbound reply windows while
-        /// always admitting unsolicited server voyage, docking, contract, and condition pushes.
+        /// always admitting unsolicited server contract and condition pushes.
         /// </summary>
         public bool IngestServerLineScoped(
             string rawLine,
-            bool allowShipAndSailing,
             bool allowCoopCredit,
             bool allowMiningClaims,
-            out bool consumedShipAndSailing,
             out bool consumedCoopCredit,
             out bool consumedMiningClaims)
         {
-            consumedShipAndSailing = false;
             consumedCoopCredit = false;
             consumedMiningClaims = false;
             if (string.IsNullOrWhiteSpace(rawLine))
@@ -6965,124 +6770,6 @@ namespace TacSim.World
 
             string line = rawLine.Trim();
             bool mutated = false;
-
-            Match uwm = ShipUnderWayRegex.Match(line);
-            if (IsOfHull(uwm, ShipHullName))
-            {
-                IsVoyageUnderWay = true;
-                IsVoyageDeparting = false;
-                VoyageDestination = uwm.Groups[1].Value.Trim();
-                VoyageLeg = ParseIntSafe(uwm.Groups[2].Value, 1);
-                VoyageTotalLegs = ParseIntSafe(uwm.Groups[3].Value, 1);
-                VoyageEtaIcDays = uwm.Groups[4].Value.Trim();
-                VoyageEtaUtc = uwm.Groups[5].Success ? uwm.Groups[5].Value.Trim() : string.Empty;
-                VoyageSummary = string.IsNullOrEmpty(VoyageEtaUtc)
-                    ? $"→ {VoyageDestination} (leg {VoyageLeg}/{VoyageTotalLegs}) · ETA {VoyageEtaIcDays}d"
-                    : $"→ {VoyageDestination} (leg {VoyageLeg}/{VoyageTotalLegs}) · ETA {VoyageEtaIcDays}d (~{VoyageEtaUtc})";
-                mutated = true;
-            }
-            else if (IsOfHull(ClearanceGrantedUnderWayRegex.Match(line), ShipHullName))
-            {
-                Match cgm = ClearanceGrantedUnderWayRegex.Match(line);
-                IsVoyageUnderWay = true;
-                IsVoyageDeparting = false;
-                VoyageDestination = cgm.Groups[1].Value.Trim();
-                if (VoyageLeg <= 0) VoyageLeg = 1;
-                VoyageEtaIcDays = cgm.Groups[2].Value.Trim();
-                VoyageSummary = $"→ {VoyageDestination} · ETA {VoyageEtaIcDays}d";
-                mutated = true;
-            }
-            else if (IsOfHull(ShipClearedRegex.Match(line), ShipHullName))
-            {
-                Match cm2 = ShipClearedRegex.Match(line);
-                if (cm2.Success)
-                {
-                    IsVoyageUnderWay = false;
-                    IsVoyageDeparting = true;
-                    VoyageDestination = cm2.Groups[1].Value.Trim();
-                    VoyageLeg = 0;
-                    VoyageTotalLegs = 0;
-                    VoyageEtaIcDays = string.Empty;
-                    VoyageEtaUtc = string.Empty;
-                    VoyageSummary = $"Cleared for {VoyageDestination} — departing";
-                    mutated = true;
-                }
-            }
-            else if (HasActiveVoyage && IsHullAtPortLine(line, ShipHullName))
-            {
-                if (line.IndexOf("settled", StringComparison.OrdinalIgnoreCase) < 0)
-                {
-                    RecentArrivalPort = FormatArrivalPortDisplayName(ShipAtPortRegex.Match(line).Groups["port"].Value.Trim());
-                }
-                ClearVoyageState();
-                mutated = true;
-            }
-
-            if (allowShipAndSailing)
-            {
-                Match struckMatch = Regex.Match(line, @"^Order\s+(\d+)\s+is\s+struck\s+from\s+the\s+sailing\s+plan", RegexOptions.IgnoreCase);
-                if (struckMatch.Success)
-                {
-                    string idToken = struckMatch.Groups[1].Value;
-                    int removed = SailingOrderLines.RemoveAll(s =>
-                        Regex.IsMatch(s, @"^\s*" + Regex.Escape(idToken) + @"[.:]\s") ||
-                        s.StartsWith($"Order {idToken} ", StringComparison.OrdinalIgnoreCase));
-                    consumedShipAndSailing = true;
-                    if (removed > 0)
-                        mutated = true;
-                }
-                else if ((line.IndexOf("sailing plan (", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                          line.IndexOf("revision ", StringComparison.OrdinalIgnoreCase) >= 0) ||
-                         line.StartsWith("The sailing plan from order ", StringComparison.OrdinalIgnoreCase))
-                {
-                    // Fresh `+ship/orders` or `+ship/plan` header resets previous cached order rows
-                    SailingOrderLines.Clear();
-                    SailingPlanMetaLines.Clear();
-                    SailingPlanMetaLines.Add(line);
-                    // The other header lists only what is left of the plan from one order on.
-                    if (line.IndexOf("sailing plan (", StringComparison.OrdinalIgnoreCase) >= 0) SailingPlanRead = true;
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-                else if (line.StartsWith("Next due:", StringComparison.OrdinalIgnoreCase) ||
-                         line.StartsWith("Waiting:", StringComparison.OrdinalIgnoreCase) ||
-                         line.StartsWith("Held:", StringComparison.OrdinalIgnoreCase) ||
-                         line.StartsWith("The sailing plan is paused", StringComparison.OrdinalIgnoreCase) ||
-                         line.StartsWith("The sailing plan is resumed", StringComparison.OrdinalIgnoreCase) ||
-                         line.StartsWith("The sailing plan runs again", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (SailingPlanMetaLines.Count >= 12) SailingPlanMetaLines.RemoveAt(0);
-                    SailingPlanMetaLines.Add(line);
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-                else if (Regex.IsMatch(line, @"^\s*\d+[.:]\s*(?:buy|sell|depart|stop|await)\b", RegexOptions.IgnoreCase) ||
-                         Regex.IsMatch(line, @"^\s*\d+\.\s+.+\s+—\s+", RegexOptions.IgnoreCase) ||
-                         (line.StartsWith("Order ", StringComparison.OrdinalIgnoreCase) && line.IndexOf(" filed:", StringComparison.OrdinalIgnoreCase) > 0))
-                {
-                    if (SailingOrderLines.Count >= 16) SailingOrderLines.RemoveAt(0);
-                    SailingOrderLines.Add(line);
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-                else if (line.IndexOf("sailing plan is cleared", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.IndexOf("Sailing plan cleared", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.StartsWith("No sailing plan is filed for", StringComparison.OrdinalIgnoreCase) ||
-                         line.IndexOf("no sailing plan", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.IndexOf("nothing left to do", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.IndexOf("holds no orders", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.IndexOf("has no orders", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.IndexOf("No orders are filed", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    var inflight = RxClearedInflight.Match(line);
-                    SailingOrderLines.RemoveAll(row => !inflight.Success ||
-                        !Regex.IsMatch(row, $@"^\s*(?:Order\s+)?{inflight.Groups[1].Value}(?:[.:]\s|\s+filed:)", RegexOptions.IgnoreCase));
-                    SailingPlanMetaLines.Clear();
-                    SailingPlanRead = true;
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-            }
 
             if (allowCoopCredit)
             {

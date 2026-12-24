@@ -132,7 +132,8 @@ From either mode:
   Ctrl-T       On the scene screen, open or close the drawer for the port
                service where you stand: the market, a locker, a sailing plan.
                `e` on its Trade tab opens the Exchange desk (see "The desks"
-               below). `H` on its Sim tab lists the last matches and their
+               below), and `o` on its Sailing tab opens it on the steps of your
+               sailing plan. `H` on its Sim tab lists the last matches and their
                replays (`help simulator`).
   F10          The mind workshop.
   F11          Your quests.
@@ -156,7 +157,9 @@ confirm with Enter. The exceptions:
   the price has not gone up. A buy from the arbitrage list shows the most that it may
   cost. `u` on the Trade tab and `w` on the Sailing tab fill the tank and the stores
   at the port's price. None of them buys again until the game has answered. Undocking
-  and clearing a sailing plan ask for a second press too;
+  and clearing a sailing plan ask for a second press too. The Sailing tab lists the ports
+  that your ship can clear for. For the one that you are on it says whether she can leave
+  now, what the voyage takes of her fuel and provisions, and why she cannot;
 - the station picture (Ctrl-G on the scene screen): walking moves you from room to
   room, `e` uses what is in front of you (it can take the helm or leave the ship),
   and `f` does the quest action shown at the bottom;
@@ -282,9 +285,15 @@ run out:
   of the goods. Enter on an open one takes its price.
 - **Debts & Credit**: what you can spend, and the debts of the Compliance tab.
   Enter on a debt pays it.
+- **Sailing Plan**: the plan that you filed for your ship: what it does next, and
+  for each step the port where it runs, why it waits and what a buy or a sale
+  would do as things stand. Enter on a step shows the rows that move, skip or
+  strike it. Below the steps are the rows that pause, resume or clear the plan. A
+  row that is not open to you says why. `o` on the drawer's Sailing tab opens it.
 
 `+market/history`, `+market/depth`, `+market/mine`, `+market/orders`, `+debts`
-and `+credit` print the same in the scrollback (`help exchange`).
+and `+credit` print the same in the scrollback (`help exchange`), and
+`+ship/orders` prints the plan with its log (`help orders`).
 
 Paying, withdrawing, taking a price, acknowledging, reporting, deleting and all
 that a row of the Squad desk sends take a second Enter: the first one says what

@@ -4,6 +4,7 @@
 // collapsible HUD tracker state, and NPC quest dialog state.
 
 import type { RoomView } from "../proto";
+import type { Passage } from "../tacsim/passage";
 
 export const QUESTS_FEED = "tacsim.quests";
 /** Who has something for the player where they stand. The server pushes it when it changes. */
@@ -481,7 +482,13 @@ export function findSecondaryReadyTurnIn(
   return findAllSecondaryReadyTurnIns(active, trackedKey, stowage)[0] ?? null;
 }
 
-export interface QuestSailingPreflightReadiness {
+/** What a card says of a departure: the server's answer for the ship (unit CL.34), and the cargo that the quest wants. */
+export interface DepartureCheck {
+  /** `[CARGO MISSING]`, or the tag of the passage. */
+  tag: string;
+  /** `Fuel 42/59 t (17 t short) · Provisions 146/10 d`, or what is aboard while the passage is not known. */
+  supplies: string;
+  passage: Passage;
   propellantTonnes: number;
   propellantOk: boolean;
   provisionsDays: number;
@@ -492,20 +499,11 @@ export interface QuestSailingPreflightReadiness {
   cargoQty: number;
   cargoTarget: number;
   cargoOk: boolean;
-  /** Nothing is known to be missing. It never says the supplies cover the passage. */
+  /** Nothing is known to be missing. Whether she can leave is `passage.canDepart`. */
   stocked: boolean;
 }
 
-/**
- * The badge on every departure check. It can only find a lack, never clear a departure: no figure
- * the client holds is the burn at this ship's load (the sky chart plans an empty hull), so a stocked
- * ship is sent to `+ship/plan`, which prints it (53a B-027).
- */
-export function preflightTag(stocked: boolean): "[RUN +SHIP/PLAN]" | "[CHECK BEFORE UNDOCK]" {
-  return stocked ? "[RUN +SHIP/PLAN]" : "[CHECK BEFORE UNDOCK]";
-}
-
-export function evaluateSailingPreflightReadiness(
+export function departureCheck(
   dest: QuestDestinationHint | null,
   need: QuestTradeNeed | null,
   stowage:
@@ -516,12 +514,13 @@ export function evaluateSailingPreflightReadiness(
       }
     | null
     | undefined,
-): QuestSailingPreflightReadiness | null {
+  passage: Passage,
+): DepartureCheck | null {
   if (!dest || !stowage) return null;
-  const propellantTonnes = Math.floor(Math.max(0, stowage.propellantKg) / 1000);
-  const propellantOk = stowage.propellantKg > 0;
-  const provisionsDays = Math.floor(Math.max(0, stowage.provisionsCrewDays));
-  const provisionsOk = stowage.provisionsCrewDays > 0;
+  const propellantTonnes = passage.tankT ?? Math.floor(Math.max(0, stowage.propellantKg) / 1000);
+  const propellantOk = passage.tankShortT === null ? stowage.propellantKg > 0 : passage.tankShortT === 0;
+  const provisionsDays = passage.storesDays ?? Math.floor(Math.max(0, stowage.provisionsCrewDays));
+  const provisionsOk = passage.storesShortDays === null ? stowage.provisionsCrewDays > 0 : passage.storesShortDays === 0;
 
   let cargoRequired = false;
   let cargoNeedsBuy = false;
@@ -546,6 +545,9 @@ export function evaluateSailingPreflightReadiness(
   }
 
   return {
+    tag: cargoOk ? passage.tag : "[CARGO MISSING]",
+    supplies: passage.supplies || `Fuel ${propellantTonnes} t · Provisions ${provisionsDays} d`,
+    passage,
     propellantTonnes,
     propellantOk,
     provisionsDays,
@@ -715,6 +717,7 @@ export function resolveNextGuidedOfferRestockNeed(
     | null
     | undefined,
   currentPort: string | null | undefined,
+  passage: Passage | null = null,
 ): QuestTradeNeed | null {
   if (!nextOffer || !stowage) return null;
   const portSlug = normalizeOriginRestockPort(currentPort);
@@ -724,24 +727,24 @@ export function resolveNextGuidedOfferRestockNeed(
   const dest = resolveNextGuidedOfferDestination(nextOffer, portSlug);
   if (!dest) return null;
 
-  if (stowage.provisionsCrewDays <= 0) {
+  if (stowage.provisionsCrewDays <= 0 || (passage?.storesShortDays ?? 0) > 0) {
     return {
       questTitle: dest.questTitle,
       checkpointTitle: "Stock provisions before undocking",
       commoditySlug: "provisions",
-      targetQuantity: 10,
+      targetQuantity: Math.max(10, passage?.storesNeededDays ?? 0),
       wantsBuy: true,
       wantsSell: false,
       roomEntry: desks.provisions.roomEntry,
       roomName: desks.provisions.roomName,
     };
   }
-  if (stowage.propellantKg <= 0) {
+  if (stowage.propellantKg <= 0 || (passage?.tankShortT ?? 0) > 0) {
     return {
       questTitle: dest.questTitle,
       checkpointTitle: "Stock propellant before undocking",
       commoditySlug: "propellant",
-      targetQuantity: 5,
+      targetQuantity: Math.max(5, passage?.tankNeededT ?? 0),
       wantsBuy: true,
       wantsSell: false,
       roomEntry: desks.propellant.roomEntry,
@@ -764,10 +767,12 @@ export function resolveOriginPortRestockNeed(
     | undefined,
   currentPort: string | null | undefined,
   nextGuidedOffer: GuidedTourRoadmapStep | null = null,
+  /** The voyage that she is about to make: what it is short of is bought first. */
+  passage: Passage | null = null,
 ): QuestTradeNeed | null {
   if (!stowage) return null;
   if (active.length === 0 && nextGuidedOffer) {
-    return resolveNextGuidedOfferRestockNeed(nextGuidedOffer, stowage, currentPort);
+    return resolveNextGuidedOfferRestockNeed(nextGuidedOffer, stowage, currentPort, passage);
   }
   const portSlug = normalizeOriginRestockPort(currentPort);
   if (!portSlug) return null;
@@ -802,24 +807,24 @@ export function resolveOriginPortRestockNeed(
     if (cargoReady && !cargoReady.ready) return null;
   }
 
-  if (stowage.provisionsCrewDays <= 0) {
+  if (stowage.provisionsCrewDays <= 0 || (passage?.storesShortDays ?? 0) > 0) {
     return {
       questTitle: tracked.title,
       checkpointTitle: "Stock provisions before undocking",
       commoditySlug: "provisions",
-      targetQuantity: 10,
+      targetQuantity: Math.max(10, passage?.storesNeededDays ?? 0),
       wantsBuy: true,
       wantsSell: false,
       roomEntry: desks.provisions.roomEntry,
       roomName: desks.provisions.roomName,
     };
   }
-  if (stowage.propellantKg <= 0) {
+  if (stowage.propellantKg <= 0 || (passage?.tankShortT ?? 0) > 0) {
     return {
       questTitle: tracked.title,
       checkpointTitle: "Stock propellant before undocking",
       commoditySlug: "propellant",
-      targetQuantity: 5,
+      targetQuantity: Math.max(5, passage?.tankNeededT ?? 0),
       wantsBuy: true,
       wantsSell: false,
       roomEntry: desks.propellant.roomEntry,

@@ -123,26 +123,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheSailingPlan_IsReadAgainAfterASkip_AndKeepsTheOrderBeingCarriedOut()
-        {
-            string cleared = One("tacsim/src/port/orders.rs", @"pub const CLEARED: &str = ""([^""]+)""");
-            string inflight = One("tacsim/src/port/orders.rs", @"pub const CLEARED_INFLIGHT: &str = ""([^""]+)""").Replace("{n}", "1");
-            var trade = Trade();
-            void Say(string line) => trade.IngestServerLine(line);
-            Open(TradeTerminalTab.Sailing, trade);
-            foreach (string line in new[] { "The Lark's sailing plan (DR-01), revision 3: running.", "  1. sell metals all — pending", "  12. stop — pending" }) Say(line);
-            _hud.RefreshTradeTerminal();
-            _sent.Clear();
-            Press("SKIP");
-            CollectionAssert.AreEqual(new[] { "+ship/order skip 1", "+ship/orders" }, _sent, "B-250");
-
-            Say(cleared + inflight);
-            Assert.AreEqual("1. sell metals all — pending", trade.SailingOrderLines.Single().Trim(), "B-250");
-            Say(cleared);
-            Assert.AreEqual(0, trade.SailingOrderLines.Count);
-        }
-
-        [Test]
         public void ARunOfCollects_GoesOnAfterAnEmptyEscrow()
         {
             string empty = One("tacsim/src/port/works.rs", @"""(Order \{\} is closed; its escrow was empty\.)""").Replace("{}", "5");
