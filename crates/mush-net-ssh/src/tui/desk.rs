@@ -35,7 +35,7 @@ const ANSWER_ROWS: usize = 4;
 /// Stands in place of an act that went out, until its list has been read again.
 const SENT: &str = "Sent, waiting for the game.";
 /// How many seconds a first press waits for the second one, as on the web.
-const SECOND_PRESS_SECS: i64 = 8;
+pub(super) const SECOND_PRESS_SECS: i64 = 8;
 /// How far Page Up and Page Down go.
 const PAGE: usize = 5;
 /// In the title of the pane that they scroll.

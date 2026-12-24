@@ -1143,8 +1143,8 @@ pub struct PortWalkState {
 
     // Interactive Ratatui Drawer
     drawer: Option<PortDrawerKind>,
-    /// Armed destructive/expensive drawer action awaiting a second keypress confirmation (B-64, B-85).
-    armed_drawer_action: Option<String>,
+    /// Armed destructive/expensive drawer action awaiting a second keypress confirmation (B-64, B-85), and since when.
+    armed_drawer_action: Option<(String, Instant)>,
     trade_subtab: usize, // 0 = Buy Asks, 1 = Sell Bids, 2 = Hold/Locker, 3 = Arbitrage
     trade_filter: super::trade_desk::TradeFilterKind,
     inv_category: super::trade_desk::InventoryCategoryFilter,
@@ -6504,12 +6504,11 @@ impl PortWalkState {
                 Key::Char('u') => {
                     if let Some((dest_id, _, _)) = CORRIDORS.get(self.corridor_idx) {
                         let arm_key = format!("sailing:undock:{dest_id}");
-                        if self.armed_drawer_action.as_deref() == Some(arm_key.as_str()) {
-                            self.armed_drawer_action = None;
+                        if self.is_second(&arm_key, now) {
                             out.commands.push(format!("+ship/undock {dest_id}"));
                             self.push_drawer_log(format!("> +ship/undock {dest_id}"));
                         } else {
-                            self.armed_drawer_action = Some(arm_key);
+                            self.armed_drawer_action = Some((arm_key, now));
                             self.push_drawer_log(format!(
                                 "[Confirm] Press u again to run +ship/undock {dest_id} (any other key cancels)."
                             ));
@@ -6530,12 +6529,11 @@ impl PortWalkState {
                 }
                 Key::Char('x') => {
                     const ARM_KEY: &str = "sailing:clear";
-                    if self.armed_drawer_action.as_deref() == Some(ARM_KEY) {
-                        self.armed_drawer_action = None;
+                    if self.is_second(ARM_KEY, now) {
                         out.commands.push("+ship/order clear".to_string());
                         self.push_drawer_log("> +ship/order clear".to_string());
                     } else {
-                        self.armed_drawer_action = Some(ARM_KEY.to_string());
+                        self.armed_drawer_action = Some((ARM_KEY.to_string(), now));
                         self.push_drawer_log(
                             "[Confirm] Press x again to run +ship/order clear (any other key cancels)."
                                 .to_string(),
