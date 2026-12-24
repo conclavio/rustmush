@@ -6,17 +6,18 @@
 //!   Each is found by the thing it belongs to, whether it is open or closed, so its owner could
 //!   never have another.
 //! - **Goods on their way** keep any vault open, for staff too: a purchase or a sale that has not
-//!   moved yet, a bid that buys into the vault, a haul to or from it, a goods move that the works or
-//!   the workshop owes, and an order, drafted or in work, or an extraction run that delivers into
-//!   it.
+//!   moved yet, a listing that sells out of the vault, a bid that buys into it, a haul to or from it,
+//!   a goods move that the works or the workshop owes, and an order, drafted or in work, or an
+//!   extraction run that delivers into it.
 
 use std::sync::Arc;
 
 use mush_core::{HookReadContext, World};
-use mush_economy::{Vault, VaultId, VaultUse};
+use mush_economy::{EconomyStore, Vault, VaultId, VaultUse};
 use mush_industry::WorkOrderState;
 use mush_industry::provider::cancel_cutoff;
 use mush_inventory::EndpointRef;
+use mush_market::{LotMatter, MarketStore, PaidKind};
 use mush_org::PrincipalId;
 
 use crate::port::bay_work::BayHullState;
@@ -157,14 +158,45 @@ fn part_of(w: &World, vault: VaultId) -> Option<String> {
         .map(|facility| CLOSE_STORES.replace("{name}", &name_of(w, facility)))
 }
 
+/// A purchase whose goods are still to be drawn from `vault`, or a listing that is sold by drawing
+/// from it: a house's storefront, which sells on when its shelf is empty for now. No ship's hold is
+/// one, so [`goods_pending_aboard`] does not look for these.
+fn drawn_from(w: &World, vault: VaultId) -> Option<Pending> {
+    let market = w.module_state::<MarketStore>()?;
+    let economy = w.module_state::<EconomyStore>()?.snapshot();
+    let stands = |contract| {
+        let contract = economy.contract(contract);
+        contract.is_some_and(|contract| !contract.state.is_terminal())
+    };
+    let sold = market.quotes().find(|quote| {
+        let drawn = quote.lot.as_ref().filter(|lot| lot.kind == PaidKind::Draw);
+        drawn.is_some_and(|lot| lot.source.vault() == vault)
+            && quote.activated
+            && quote.settled.is_none()
+            && quote.drawn_at.is_none()
+            && quote.contract.is_some_and(stands)
+    });
+    let listed = || {
+        market.live_listings().find(|listing| {
+            matches!(
+                market.lot_matter(listing),
+                Some(LotMatter::Draw { source, .. }) if source.vault() == vault
+            )
+        })
+    };
+    sold.map(|quote| Pending::Sale(quote.id))
+        .or_else(|| Some(Pending::Listing(listed()?.id)))
+}
+
 /// Goods promised into or out of `vault` that have not moved yet, as the refusal.
 fn on_its_way(w: &World, vault: VaultId) -> Option<String> {
+    let line = |pending| match pending {
+        Pending::Quote(quote) => CLOSE_COMING.replace("{quote}", &quote.to_string()),
+        Pending::Sale(quote) => CLOSE_LEAVING.replace("{quote}", &quote.to_string()),
+        Pending::Listing(listing) => CLOSE_LISTING.replace("{listing}", &listing.to_string()),
+    };
     if let Some(pending) = goods_pending_aboard(w, EndpointRef(vault)) {
-        return Some(match pending {
-            Pending::Quote(quote) => CLOSE_COMING.replace("{quote}", &quote.to_string()),
-            Pending::Sale(quote) => CLOSE_LEAVING.replace("{quote}", &quote.to_string()),
-            Pending::Listing(listing) => CLOSE_LISTING.replace("{listing}", &listing.to_string()),
-        });
+        return Some(line(pending));
     }
     if let Some(job) = crate::services::haul::live_hauls(w).find(|job| {
         job.stage != HaulStage::Delivered && (job.source == vault.0 || job.drop == vault.0)
@@ -174,7 +206,11 @@ fn on_its_way(w: &World, vault: VaultId) -> Option<String> {
     if crate::port::buyout::open_bid_into(w, vault) {
         return Some(CLOSE_BID.to_owned());
     }
+    if let Some(pending) = drawn_from(w, vault) {
+        return Some(line(pending));
+    }
     let store = w.module_state::<TacsimStore>()?;
+    // A closed one owes nothing.
     let works = store
         .open_works_contracts()
         .filter_map(|contract| contract.owed.as_ref())
@@ -188,4 +224,3 @@ fn on_its_way(w: &World, vault: VaultId) -> Option<String> {
     });
     (works || workshop).then(|| CLOSE_OWED.to_owned())
 }
-    // A closed one owes nothing.
