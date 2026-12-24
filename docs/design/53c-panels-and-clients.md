@@ -1892,7 +1892,10 @@ Two parts, as in CL.55, and for the same reason.
 - A typed name stays in the box until the watch has it, because the server can refuse it. A vehicle counts by a part of its
   name, as the command takes it. In the terminal the line comes back with Up.
 - Watch sends the whole name of the checkpoint. The builder cut a name at 64 characters.
-- "No vehicle stands here" says that Refresh looks again, because no hint tells that the bus came (§4).
+- **Two changes have no hint,** so a line on the card says that Refresh looks again. The bus comes and leaves by the
+  clock (§4): "No vehicle stands here" has the line, and so has the card of a vehicle that stands here. A press on Hold
+  Vehicle after it has left is an order to wait for it, in place of the order before. A ship docks (§3.15): the card of
+  a ship under way has the line. When she leaves port, "You are not traveling." stays until a Refresh.
 - **The family `travelSeatsOrders` is left for CL.58,** with the seats alone in it. Its files still have the commands of a
   journey, a watch and an order to wait. `refreshTravelSeatsOrders` of the web's store keeps its name, because the test of
   the World window calls it.

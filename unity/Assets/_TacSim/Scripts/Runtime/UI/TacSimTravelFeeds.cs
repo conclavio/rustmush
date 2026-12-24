@@ -58,6 +58,7 @@ namespace TacSim.UI
                 case "ship":
                     title = $"Aboard the {Of(row, "vehicle")}, under way";
                     lines.Add("+travel/status says where she is bound and when she arrives.");
+                    lines.Add("She may have docked since. REFRESH looks again.");
                     break;
                 case "stranded":
                     title = named ? $"Stopped on the {way}" : "Stopped on the way";
@@ -135,7 +136,7 @@ namespace TacSim.UI
             var vehicle = watch["vehicle_here"];
             if (!watch.ContainsKey("vehicle_here")) cards.Add(Card($"A vehicle here: {Unknown}"));
             else if (vehicle.IsNull) cards.Add(Card("No vehicle stands here", "REFRESH looks again."));
-            else cards.Add(Card($"{Of(vehicle, "name")} stands here", new[] { "Board it and it will take you." },
+            else cards.Add(Card($"{Of(vehicle, "name")} stands here", new[] { "Board it and it will take you.", "It may have left since. REFRESH looks again." },
                 TacSimAct.From("HOLD VEHICLE", PortGateButton.From(vehicle, "can_hold"), TacSimTravelSeatsOrdersState.BuildInterceptCommand(Number(vehicle)))));
 
             var other = watch["waiting_for"];

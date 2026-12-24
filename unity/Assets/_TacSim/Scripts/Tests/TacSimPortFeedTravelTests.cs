@@ -46,7 +46,7 @@ namespace TacSim.Tests
             Assert.AreEqual("You are not traveling.", Journey.Trim());
             StringAssert.Contains("<b>You watch Water Tower</b>\nOn the Studio Tour.\nWhatever comes along stops in front of you.", Watch);
             StringAssert.Contains("<b>Security Gate</b>\nOn the Studio Tour.\n<color=#FFCC66>WATCH: You are already staking a checkpoint out (+stakeout/end first).</color>", Watch);
-            StringAssert.Contains("<b>Studio Tour Bus stands here</b>\nBoard it and it will take you.\n<color=#FFCC66>HOLD VEHICLE: The Studio Tour Bus is already stopped here.</color>", Watch);
+            StringAssert.Contains("<b>Studio Tour Bus stands here</b>\nBoard it and it will take you.\nIt may have left since. REFRESH looks again.\n<color=#FFCC66>HOLD VEHICLE: The Studio Tour Bus is already stopped here.</color>", Watch);
             StringAssert.Contains("<b>You wait for Ann</b>\nIf they come to where you are, you stop them.", Watch);
             StringAssert.Contains("<b>You hold Studio Tour Bus at Water Tower</b>\nIt lasts as long as somebody stays at the checkpoint.", Watch);
             Assert.IsTrue(Squad.WatchRowsForTests.Buttons("WATCH").Concat(Squad.WatchRowsForTests.Buttons("HOLD VEHICLE")).All(b => !b.interactable));
@@ -108,7 +108,7 @@ namespace TacSim.Tests
             OpenTravel();
             foreach (var (key, json, says) in new[]
             {
-                ("vehicle", @"""Phoenix""", "<b>Aboard the Phoenix, under way</b>\n+travel/status says where she is bound and when she arrives."),
+                ("vehicle", @"""Phoenix""", "<b>Aboard the Phoenix, under way</b>\n+travel/status says where she is bound and when she arrives.\nShe may have docked since. REFRESH looks again."),
                 ("kind", @"""stranded""", "<b>Stopped on the North Ridge Road</b>\nAt Depot.\n+travel lists the ends of the road that you can go to."),
                 // A restart forgets where they were.
                 ("at", "null", "<b>Stopped on the North Ridge Road</b>\nWhere on the road is not known any more."),

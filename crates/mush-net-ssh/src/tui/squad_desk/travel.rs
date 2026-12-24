@@ -100,7 +100,10 @@ fn journey<'a>(row_of: &Value, clock: &Clock) -> DeskLine<'a> {
     let (title, mut detail) = match row_of["kind"].as_str() {
         Some("ship") => (
             format!("Aboard the {vehicle}, under way"),
-            vec!["+travel/status says where she is bound and when she arrives.".to_owned()],
+            vec![
+                "+travel/status says where she is bound and when she arrives.".to_owned(),
+                "She may have docked since. r: refresh looks again.".to_owned(),
+            ],
         ),
         Some("stranded") => {
             let at = match row_of.get("at") {
@@ -277,8 +280,11 @@ fn vehicle<'a>(watch: &Value) -> DeskLine<'a> {
                 format!("Hold {name}"),
                 number(here).map(|id| format!("+intercept {id}")),
             );
-            let board = "Board it and it will take you.".to_owned();
-            row(key, format!("{name} stands here"), act, vec![board])
+            let board = vec![
+                "Board it and it will take you.".to_owned(),
+                "It may have left since. r: refresh looks again.".to_owned(),
+            ];
+            row(key, format!("{name} stands here"), act, board)
         }
     }
 }

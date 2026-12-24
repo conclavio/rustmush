@@ -68,7 +68,7 @@ describe("a journey", () => {
     const at = (values: Row) => journeyCard({ ...walker, can_cancel: false, ...values }, frame, 0);
     expect(at({ kind: "ship", vehicle: "Phoenix" })).toEqual({
       title: "Aboard the Phoenix, under way",
-      lines: ["+travel/status says where she is bound and when she arrives."],
+      lines: ["+travel/status says where she is bound and when she arrives.", "She may have docked since. Refresh looks again."],
       act: null,
     });
     const ends = "+travel lists the ends of the road that you can go to.";
@@ -122,7 +122,11 @@ describe("whom the player stops", () => {
 
   it("goes by number, and a hold says when it ends", () => {
     expect(cards({}).map(({ title, lines, act }) => [title, lines, act?.command ?? act?.reason])).toEqual([
-      ["Studio Tour Bus stands here", ["Board it and it will take you."], "The Studio Tour Bus is already stopped here."],
+      [
+        "Studio Tour Bus stands here",
+        ["Board it and it will take you.", "It may have left since. Refresh looks again."],
+        "The Studio Tour Bus is already stopped here.",
+      ],
       ["You wait for Ann", ["If they come to where you are, you stop them."], "+intercept/release #92"],
       ["You hold Studio Tour Bus at Water Tower", ["It lasts as long as somebody stays at the checkpoint."], "+intercept/release #2"],
     ]);

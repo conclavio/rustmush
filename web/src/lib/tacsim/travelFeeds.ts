@@ -56,7 +56,7 @@ export function journeyCard(journey: unknown, frame: Row, passed: number): Trave
   switch (row["kind"]) {
     case "ship": {
       const more = "+travel/status says where she is bound and when she arrives.";
-      return { title: `Aboard the ${vehicle}, under way`, lines: [more], act };
+      return { title: `Aboard the ${vehicle}, under way`, lines: [more, "She may have docked since. Refresh looks again."], act };
     }
     case "stranded": {
       const at = row["at"] === null ? "Where on the road is not known any more." : `At ${said(row["at"])}.`;
@@ -164,7 +164,7 @@ export function stopCards(watch: unknown, frame: Row, passed: number): TravelCar
     const here = asRow(vehicle);
     cards.push({
       title: `${said(here["name"], UNKNOWN)} stands here`,
-      lines: ["Board it and it will take you."],
+      lines: ["Board it and it will take you.", "It may have left since. Refresh looks again."],
       act: actOf("Hold Vehicle", gateButton(here, "can_hold"), buildInterceptCommand(numberOf(here))),
     });
   }

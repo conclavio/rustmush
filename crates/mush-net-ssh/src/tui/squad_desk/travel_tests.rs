@@ -185,20 +185,23 @@ fn a_ship_and_a_road_that_somebody_is_stranded_on_have_no_act() {
         (
             json!({ "kind": "ship", "vehicle": "Phoenix" }),
             "Aboard the Phoenix, under way",
-            "+travel/status says where she is bound and when she arrives.",
+            &[
+                "+travel/status says where she is bound and when she arrives.",
+                "She may have docked since. r: refresh looks again.",
+            ][..],
         ),
         (
             json!({ "kind": "stranded" }),
             "Stopped on the North Ridge Road",
-            "At Depot.",
+            &["At Depot."],
         ),
         // A restart forgets where they were.
         (
             json!({ "kind": "stranded", "at": null }),
             "Stopped on the North Ridge Road",
-            "Where on the road is not known any more.",
+            &["Where on the road is not known any more."],
         ),
-        (json!({ "way": null }), "On the way", "Past Depot."),
+        (json!({ "way": null }), "On the way", &["Past Depot."]),
     ] {
         let mut server = RecordedServer::new();
         let journey = walk(&mut server);
@@ -209,7 +212,7 @@ fn a_ship_and_a_road_that_somebody_is_stranded_on_have_no_act() {
         }
         desk(&mut server);
         go_to(&mut server, title);
-        shows(&mut server, &[says]);
+        shows(&mut server, says);
         hides(&mut server, &["│Enter: ", "You are not traveling."]);
     }
 }
@@ -239,17 +242,20 @@ fn a_hold_counts_down_and_a_vehicle_and_a_checkpoint_are_taken_from_their_gates(
     for (row, detail, sends) in [
         (
             "Watch Gate",
-            "On the Ridge Road, the Rim Way.",
+            &["On the Ridge Road, the Rim Way."][..],
             "+stakeout Gate",
         ),
         (
             "Studio Tour Bus stands here",
-            "Board it and it will take you.",
+            &[
+                "Board it and it will take you.",
+                "It may have left since. r: refresh looks again.",
+            ],
             "+intercept #2",
         ),
     ] {
         go_to(&mut server, row);
-        shows(&mut server, &[detail]);
+        shows(&mut server, detail);
         server.press(b"\r\r");
         assert_eq!(server.commands, [sends]);
         server.pass(ANSWERED);
