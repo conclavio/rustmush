@@ -143,6 +143,7 @@ fn cause_word(cause: &ObligationCause) -> &'static str {
             (crate::port::berth::LOCKER_NS_PREFIX, "locker"),
             (crate::detachment::crew::wages::WAGE_NS_PREFIX, "wage"),
             (crate::relay_billing::OWNER, "relay"),
+            (crate::surface::retrieval::FINE_NAMESPACE, "port_fine"),
             (crate::surface::retrieval::DEBT_NAMESPACE, "charge"),
         ]
         .into_iter()
@@ -374,6 +375,19 @@ pub(super) mod tests {
                 contract(1_001),
                 daily(EconomicClock::WorldIc, 9_000, day),
             ),
+            // A port's fine, and one from before it had a name of its own.
+            (
+                11,
+                other.clone(),
+                ruleset(crate::surface::retrieval::FINE_NAMESPACE),
+                daily(EconomicClock::WorldIc, 9_000, None),
+            ),
+            (
+                12,
+                other.clone(),
+                ruleset("tacsim.debt"),
+                daily(EconomicClock::WorldIc, 9_000, None),
+            ),
         ]
         .into_iter()
         .map(|(id, creditor, cause, schedule)| Obligation {
@@ -473,6 +487,14 @@ pub(super) mod tests {
                 10,
                 json!([bobs, "contract", null, true, 86_400, null, 0, stopped(10)]),
             ),
+            (
+                11,
+                json!([bobs, "port_fine", due("ic"), false, null, null, 0, short]),
+            ),
+            (
+                12,
+                json!([bobs, "charge", due("ic"), false, null, null, 0, short]),
+            ),
         ] {
             let row = hers.get(&id).ok_or(format!("debt {id}"))?;
             let said: Vec<&Value> = [
@@ -489,12 +511,15 @@ pub(super) mod tests {
             .map(|key| &row[key])
             .collect();
             check_eq!((id, json!(said)), (id, told));
-            check_eq!((id, &row["in_debts"]), (id, &json!(id == 5)));
+            check_eq!(
+                (id, &row["in_debts"]),
+                (id, &json!([5, 11, 12].contains(&id)))
+            );
             check_eq!((id, &row["role"]), (id, &json!("debtor")));
             check_eq!((id, &row["is_personal"]), (id, &json!(true)));
             check_eq!((id, &row["organization_id"]), (id, &Value::Null));
         }
-        check_eq!(hers.len(), 9);
+        check_eq!(hers.len(), 11);
 
         // The one who is owed reads who owes it where a contract between them says so.
         let his = debts(bob)?;
