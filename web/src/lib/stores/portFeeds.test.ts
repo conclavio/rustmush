@@ -586,6 +586,7 @@ describe("a desk that has moved", () => {
     ["sim", [], [{ feed: "port.trade", params: { sections: ["simulator", "simulator_history"] } }], []],
     ["sim", ["Refresh"], [{ feed: "port.trade", params: { sections: ["simulator_history"] } }], []],
     ["squad", [], [{ feed: "party", params: { sections: ["parties", "invitations"] } }], []],
+    ["squad", [/^Quarters/], [{ feed: "home", params: { sections: ["homes", "guest_of"] } }], []],
     ["squad", [/^Billets/], [{ feed: "port.operations", params: { sections: ["stations"] } }], []],
     ["squad", [/^Field/], [{ feed: "port.operations", params: { sections: ["active_fields", "open_fields", "rigs"] } }], []],
     ["squad", [/^Customs/], [network("law_receipts")], []],

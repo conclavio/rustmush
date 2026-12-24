@@ -128,12 +128,6 @@ import {
   type WorldAffairsState,
 } from "../tacsim/worldAffairs";
 import {
-  emptyQuartersAndRelayState,
-  foldQuartersAndRelayOutput,
-  prepareFreshHome,
-  type QuartersAndRelayState,
-} from "../tacsim/quartersAndRelay";
-import {
   emptyComplianceAndTicketsState,
   foldComplianceAndTicketsOutput,
   type ComplianceAndTicketsState,
@@ -216,7 +210,6 @@ export type PendingSysParserFamily =
   | "miningClaims"
   | "orbitalAssay"
   | "worldAffairs"
-  | "quartersAndRelay"
   | "complianceAndTickets"
   | "travelSeatsOrders"
   | "relayFoundryAndMuster"
@@ -412,8 +405,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head.startsWith("+registry/")
   ) out.push("miningClaims", "orbitalAssay");
   else if (head === "+operation" || head.startsWith("+operation/")) out.push("worldAffairs");
-  // Review B-161: Include `+guest`/`+guest/*`.
-  else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/")) out.push("quartersAndRelay");
   else if (head === "+stations") out.push("stations");
   else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
   // Review B-161: Include `+intercept`/`+intercept/*`, `+crewcall`/`+crewcall/*`.
@@ -538,8 +529,6 @@ export class TacsimPortStore {
   miningClaimLines = $state<string[]>([]);
   /** Wave O: The Isidis operation (+operation). */
   worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
-  /** Wave Q: Structured Quarters/Guests (+home). */
-  quartersAndRelay = $state<QuartersAndRelayState>(emptyQuartersAndRelayState());
   /** Wave R: Class III End-User Registry (+enduser). */
   complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
   /** Wave S: Structured Atlas Travel (+travel/+stakeout/+intercept) and Proxy Seats (+seat/*). */
@@ -828,7 +817,6 @@ export class TacsimPortStore {
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
     this.worldAffairs = emptyWorldAffairsState();
-    this.quartersAndRelay = emptyQuartersAndRelayState();
     this.complianceAndTickets = emptyComplianceAndTicketsState();
     this.travelSeatsOrders = emptyTravelSeatsOrdersState();
     this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
@@ -1504,12 +1492,6 @@ export class TacsimPortStore {
       this.worldAffairs = nextWorld.next;
       if (nextWorld.changed) markConsumed(pWorld);
     }
-    const pQuarters = pending("quartersAndRelay");
-    if (pQuarters) {
-      const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
-      this.quartersAndRelay = nextQuarters.next;
-      if (nextQuarters.changed) markConsumed(pQuarters);
-    }
     const pComp = pending("complianceAndTickets");
     if (pComp) {
       const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
@@ -2013,16 +1995,9 @@ export class TacsimPortStore {
     }
   }
 
-  refreshQuartersAndRelay(scope: "all" | "quarters" | "relay", force = false): void {
-    if (scope === "all" || scope === "quarters") {
-      if (this.#dispatchUiQuery("+home", force)) {
-        this.quartersAndRelay = prepareFreshHome(this.quartersAndRelay);
-      }
-    }
-    if (scope === "all" || scope === "relay") {
-      this.#dispatchUiQuery("+relaypair", force);
-      this.#dispatchUiQuery("+relayfleet", force);
-    }
+  refreshRelayFoundry(force = false): void {
+    this.#dispatchUiQuery("+relaypair", force);
+    this.#dispatchUiQuery("+relayfleet", force);
   }
 
   inspectOperationMuster(opId: string): void {

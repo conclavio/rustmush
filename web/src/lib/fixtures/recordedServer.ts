@@ -52,6 +52,7 @@ export class RecordedServer implements WebSocketLike {
       params: { sections: TRADE_SECTIONS },
     },
     party: sample("party.json"),
+    home: sample("home.json"),
     scenes: sample("scenes.json"),
     intel: sample("intel.json"),
     "tactics.contacts": sample("tactics_contacts.json"),

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The parties, the fields, the rigs and the billets of the Squad window on their feeds (doc 53 unit CL.38a), against the
-// server's own samples.
+// The parties, the fields, the rigs and the billets (doc 53 unit CL.38a) and the homes (CL.56) of the Squad window on
+// their feeds, against the server's own samples.
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -167,8 +167,8 @@ it("keeps a void offer open through the tabs, and opens on it", async () => {
   expect(server.commands).toEqual(["+field/void"]);
   expect(screen.queryByRole("button", { name: "Void Friendly Fire" })).toBeNull();
   // Nothing waits any more, so the desks that still read text ask again.
-  await press(/^Quarters/);
-  expect(server.commands).toEqual(["+field/void", "+home"]);
+  await press(/^Seats/);
+  expect(server.commands).toEqual(["+field/void", "+seat/list"]);
 });
 
 it("marks the parties of the field from their gates, and opens none from inside one", async () => {
@@ -259,4 +259,69 @@ it("takes, hands off and gives up a station from its gates", async () => {
   await press("Confirm Give Up Control");
   expect(server.commands.at(-1)).toBe("@station/release #564/pilot");
   expect(server.asked).toEqual([asks("stations"), asks("stations")]);
+});
+
+const home = (at: number) => rowsOf(server.frames["home"]!["homes"])[at]!;
+const asksHomes = { feed: "home", params: { sections: ["homes"] } };
+
+it("shows the homes and the places that let the player in, and asks again on a hint", async () => {
+  await open(/^Quarters/);
+  expect(squad()).toContain("Loft (#0) active Tenants: Pat, RexFunding: exact, contract #0, rent obligation #0");
+  expect(squad()).toContain("The Flat (#1) eviction pending Tenants: Pat, QuinnFunding: abstract, unknownInspection: Ironhold (while delinquent)Staff were asked to decide.");
+  expect(squad()).toContain("Attic (#3) under review Staff have to repair the records of this home.");
+  expect(squad()).toContain("Garden: you are a guest here.");
+  // Nothing can be done in the home that is under review.
+  expect(screen.getAllByRole("button", { name: "Move Out" })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: "Admit" })).toHaveLength(2);
+
+  (server.frames["home"]!["guest_of"] as Row)["rows"] = [];
+  server.change("home/guest_of");
+  await pass();
+  expect(server.asked).toEqual([{ feed: "home", params: { sections: ["guest_of"] } }]);
+  expect(squad()).toContain("You have no standing invitation.");
+  expect(server.commands).toEqual([]);
+});
+
+it("moves out on the second press, which says when it ends the home for everybody, and once", async () => {
+  await open(/^Quarters/);
+  const leave = (at: number) => screen.getAllByRole<HTMLButtonElement>("button", { name: /Move Out$|^Sent/ })[at]!;
+  await fireEvent.click(leave(1));
+  expect(squad()).toContain("Press again to send: moves you out of The Flat (#1) for good +home/leave #1");
+  // Another home is another act.
+  await fireEvent.click(leave(0));
+  expect(server.commands).toEqual([]);
+  expect(squad()).toContain("Press again to send: moves you out of Loft (#0) for good and ends the home for everybody +home/leave #0");
+  await fireEvent.click(leave(0));
+  await fireEvent.click(leave(0));
+  expect([server.commands, leave(0).disabled, leave(1).disabled]).toEqual([["+home/leave #0"], true, true]);
+  await pass();
+  expect(server.asked).toEqual([asksHomes]);
+  expect(leave(0).disabled).toBe(false);
+});
+
+it("sends a guest away by number, also one who is gone, and keeps a name until the home has it", async () => {
+  home(1)["guests"] = [{ id: "#11", name: null }];
+  await open(/^Quarters/);
+  expect(squad()).toContain("Guests: 1 of 16 somebody who has left the game Send Away");
+  await press("Send Away");
+  expect(server.commands).toEqual(["+guest remove #11 home=#1"]);
+  expect(server.asked).toEqual([asksHomes]);
+
+  const whom = screen.getByLabelText<HTMLInputElement>("Admit a guest to home 0");
+  const admit = () => screen.getAllByRole<HTMLButtonElement>("button", { name: "Admit" })[0]!;
+  await fireEvent.input(whom, { target: { value: "gil" } });
+  await fireEvent.click(admit());
+  expect([server.commands.at(-1), admit().disabled]).toEqual(["+guest add gil home=#0", true]);
+  server.deliver("sys", [{ text: "No such player." }]);
+  await pass();
+  expect([whom.value, admit().disabled]).toEqual(["gil", false]);
+  home(0)["guests"] = [{ id: "#9", name: "Gil" }];
+  await fireEvent.click(admit());
+  await pass();
+  expect(whom.value).toBe("");
+
+  Object.assign(home(0), { can_admit_guest: false, admit_guest_blocked_text: "too many: guests per tenancy" });
+  await press("Refresh");
+  expect(admit().disabled).toBe(true);
+  expect(squad()).toContain("Admit: too many: guests per tenancy");
 });

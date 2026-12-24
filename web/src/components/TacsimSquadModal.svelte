@@ -1,8 +1,8 @@
 <script lang="ts">
   // The Squad window. The relay board, the orders and reports and the receipts of private sales come from
-  // `port.network`, the notes, the fields, the rigs and the billets from `port.operations`, and the parties from
-  // `party` (doc 53 units CL.40 and CL.38a). The other desks still read printed text. A hull's black box (+hull/box) and the relay
-  // receipts are only read, so the server's words show below the window.
+  // `port.network`, the notes, the fields, the rigs and the billets from `port.operations`, the parties from
+  // `party` and the homes from `home` (doc 53 units CL.40, CL.38a and CL.56). The other desks still read printed text.
+  // A hull's black box (+hull/box) and the relay receipts are only read, so the server's words show below the window.
 
   import { untrack } from "svelte";
   import PortSection from "./PortSection.svelte";
@@ -13,6 +13,7 @@
   import { SENT, sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
     type Act,
+    admittedGuests,
     bayLine,
     billetCards,
     createdParties,
@@ -21,6 +22,10 @@
     fieldCards,
     givenRoles,
     GIVE_UP_CONTROL,
+    guestPlaces,
+    HOME_FEED,
+    type HomeCard,
+    homeCards,
     invitationCards,
     invitationTimes,
     invitedPeople,
@@ -49,11 +54,7 @@
     buildPartyInviteCommand,
     buildPartyRoleCommand,
   } from "$lib/tacsim/squadAndLog";
-  import {
-    buildGuestAddCommand,
-    buildGuestRemoveCommand,
-    buildHomeLeaveCommand,
-  } from "$lib/tacsim/quartersAndRelay";
+  import { buildGuestAddCommand } from "$lib/tacsim/quartersAndRelay";
   import {
     buildInterceptCommand,
     buildInterceptReleaseCommand,
@@ -149,13 +150,13 @@
   const twice = secondPress(() => app);
   let actionHint = $state("");
 
-  const qr = $derived(app.tacsim.quartersAndRelay);
   const tso = $derived(app.tacsim.travelSeatsOrders);
   const rfm = $derived(app.tacsim.relayFoundryAndMuster);
 
   /** What a tab reads from the feeds. Its other desks still ask with a command. */
   const TAB_SECTIONS: Partial<Record<SquadTab, readonly Shown[]>> = {
     party: [[PARTY_FEED, ["parties", "invitations"]]],
+    quarters: [[HOME_FEED, ["homes", "guest_of"]]],
     billets: [[OPERATIONS_FEED, ["stations"]]],
     field: [[OPERATIONS_FEED, ["active_fields", "open_fields", "rigs"]]],
     relay: [[NETWORK_FEED, ["relays"]]],
@@ -197,6 +198,10 @@
     const timer = setTimeout(() => app.portFeeds.refresh(PARTY_FEED, ["parties", "invitations"]), wait);
     return () => clearTimeout(timer);
   });
+  const homesView = $derived(app.portFeeds.view(HOME_FEED, "homes"));
+  const homes = $derived(homesView.state === "data" ? homeCards(homesView.data) : []);
+  const placesView = $derived(app.portFeeds.view(HOME_FEED, "guest_of"));
+  const places = $derived(placesView.state === "data" ? guestPlaces(placesView.data) : []);
   const billetsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "stations"));
   const billets = $derived(billetsView.state === "data" ? billetCards(billetsView.data) : []);
   const fieldsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "active_fields"));
@@ -232,8 +237,8 @@
 
   function refreshCurrentTab(tab: SquadTab, force = false): void {
     if (force) app.portFeeds.refreshAll(TAB_SECTIONS[tab] ?? []);
-    if (tab === "quarters" || tab === "relay") {
-      app.tacsim.refreshQuartersAndRelay(tab, force);
+    if (tab === "relay") {
+      app.tacsim.refreshRelayFoundry(force);
     } else if (tab === "travel" || tab === "command") {
       app.tacsim.refreshTravelSeatsOrders(tab, force);
     }
@@ -277,14 +282,15 @@
 
   /** The acts that end or spend something. Each goes out once, and waits for its list to be read again. */
   const endings = {
-    [PARTY_FEED]: { section: "parties", sent: sentWords(() => partiesView, () => []) },
-    rigs: { section: "rigs", sent: sentWords(() => rigsView, () => []) },
-    stations: { section: "stations", sent: sentWords(() => billetsView, () => []) },
+    [PARTY_FEED]: { feed: PARTY_FEED, section: "parties", sent: sentWords(() => partiesView, () => []) },
+    [HOME_FEED]: { feed: HOME_FEED, section: "homes", sent: sentWords(() => homesView, () => []) },
+    rigs: { feed: OPERATIONS_FEED, section: "rigs", sent: sentWords(() => rigsView, () => []) },
+    stations: { feed: OPERATIONS_FEED, section: "stations", sent: sentWords(() => billetsView, () => []) },
   };
   function sendEnding(of: keyof typeof endings, ends: Act, names: string): void {
-    const { section, sent } = endings[of];
+    const { feed, section, sent } = endings[of];
     if (!ends.command || sent.out || !twice.press(ends.command, names)) return;
-    act(ends.command, of === PARTY_FEED ? PARTY_FEED : OPERATIONS_FEED, section);
+    act(ends.command, feed, section);
     sent.send(ends.command, () => {});
   }
 
@@ -345,15 +351,21 @@
     setTimeout(() => refreshCurrentTab(scope, true), 350);
   }
 
-  function handleAddGuest(tenancyId: string): void {
-    const cmd = buildGuestAddCommand(guestDraft, tenancyId);
+  function handleAdmit(home: HomeCard): void {
+    const whom = guestDraft.trim();
+    const cmd = buildGuestAddCommand(whom, home.id);
+    if (admitting.out) return;
     if (!cmd) {
-      actionHint = "Enter a valid character name or dbref to invite into your quarters.";
+      actionHint = "Enter a valid character name or dbref to let into your home.";
       return;
     }
-    guestDraft = "";
-    runAndRefresh(cmd, "quarters", "");
+    act(cmd, HOME_FEED, "homes");
+    admitting.send(`${home.id} ${whom}`, () => {
+      if (guestDraft.trim() === whom) guestDraft = "";
+    });
   }
+  // The server can refuse somebody who is not found, or who lives there.
+  const admitting = sentWords(() => homesView, admittedGuests);
 
   function handleCreateParty(ev: SubmitEvent): void {
     ev.preventDefault();
@@ -515,8 +527,8 @@
       onclick={() => selectTab("quarters")}
     >
       Quarters
-      {#if qr.tenancies.length > 0}
-        <span class="sq-pill">{qr.tenancies.length}</span>
+      {#if homes.length + places.length > 0}
+        <span class="sq-pill">{homes.length + places.length}</span>
       {/if}
     </button>
     <button
@@ -771,91 +783,74 @@
       </section>
     {:else if activeTab === "quarters"}
       <section class="sq-section">
-        <div class="sq-section-title">Residence &amp; Guest Access</div>
-        {#if qr.tenancies.length === 0}
-          <div class="sq-empty">
-            {qr.homeNotice || "You have no home and no standing guest invitation."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each qr.tenancies as home, idx (`${home.tenancyId}-${home.propertyName}-${idx}`)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      {home.propertyName}
-                      {#if home.isGuestOnly}
-                        <span class="sq-badge">Guest Access</span>
-                      {:else}
-                        <span class="sq-badge accent">Tenancy #{home.tenancyId} · {home.status}</span>
-                      {/if}
+        <div class="sq-section-title">Your Homes</div>
+        <PortSection view={homesView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if homes.length === 0}
+              <div class="sq-empty">{emptyLine(list, "You have no home.")}</div>
+            {/if}
+            <div class="sq-list">
+              {#each homes as home, i (i)}
+                <div class="sq-card">
+                  <div class="sq-card-row">
+                    <div>
+                      <div class="sq-card-name">
+                        {home.property} (#{home.id})
+                        <span class="sq-badge accent">{home.status}</span>
+                      </div>
+                      {#each home.lines as line (line)}<div class="sq-sub">{line}</div>{/each}
                     </div>
-                    {#if !home.isGuestOnly && home.tenants.length > 0}
-                      <div class="sq-sub">Tenants: {home.tenants.join(", ")}</div>
-                    {/if}
+                    {#if home.leave}{@render endButton(HOME_FEED, home.leave, home.leaveNames)}{/if}
                   </div>
-                  {#if !home.isGuestOnly}
-                    {@const leaveNames = `moves out of ${home.propertyName} (#${home.tenancyId}) for good`}
-                    <button
-                      type="button"
-                      class="sq-btn danger"
-                      onclick={() => runTwice(buildHomeLeaveCommand(home.tenancyId), leaveNames, "quarters", "")}
-                    >
-                      {twice.armed(buildHomeLeaveCommand(home.tenancyId), leaveNames) ? "Confirm Move Out" : "Move Out"}
-                    </button>
-                  {/if}
-                </div>
-
-                {#if home.pendingNotice}
-                  <div class="sq-prose">Notice: {home.pendingNotice}</div>
-                {/if}
-
-                {#if !home.isGuestOnly}
-                  <div class="sq-chip-row">
-                    {#if home.guests.length === 0}
-                      <span class="sq-sub">No guests admitted.</span>
-                    {:else}
-                      {#each home.guests as guestName (guestName)}
+                  {#if home.guestsLine}<div class="sq-sub">{home.guestsLine}</div>{/if}
+                  {#if home.guests.length > 0}
+                    <div class="sq-chip-row">
+                      {#each home.guests as guest, gi (gi)}
                         <span class="sq-chip">
-                          {guestName}
-                          <button
-                            type="button"
-                            class="sq-chip-x"
-                            title={`Remove guest ${guestName}`}
-                            onclick={() =>
-                              runAndRefresh(
-                                buildGuestRemoveCommand(guestName, home.tenancyId),
-                                "quarters",
-                                "Invalid guest name.",
-                              )}
-                          >
-                            ×
-                          </button>
+                          {guest.name}
+                          {@render actButton(guest.sendAway, HOME_FEED, "homes")}
                         </span>
                       {/each}
-                    {/if}
-                  </div>
-                  <div class="sq-inline-group">
-                    <input
-                      type="text"
-                      class="sq-input compact"
-                      aria-label={`Admit guest to tenancy ${home.tenancyId}`}
-                      placeholder="Admit guest by name..."
-                      bind:value={guestDraft}
-                    />
-                    <button
-                      type="button"
-                      class="sq-btn accent"
-                      onclick={() => handleAddGuest(home.tenancyId)}
-                    >
-                      Admit Guest
-                    </button>
-                  </div>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
+                    </div>
+                  {/if}
+                  {#if home.admit}
+                    <div class="sq-inline-group">
+                      <input
+                        type="text"
+                        class="sq-input compact"
+                        aria-label={`Admit a guest to home ${home.id}`}
+                        placeholder="Admit guest by name..."
+                        bind:value={guestDraft}
+                      />
+                      <button
+                        type="button"
+                        class="sq-btn accent"
+                        disabled={home.admit.disabled || admitting.out}
+                        onclick={() => handleAdmit(home)}
+                      >
+                        {home.admit.label}
+                      </button>
+                    </div>
+                  {/if}
+                  {@render reasons(home.reasons)}
+                </div>
+              {/each}
+            </div>
+            {@render cut(list)}
+          {/snippet}
+        </PortSection>
+      </section>
+      <section class="sq-section">
+        <div class="sq-section-title">Guest Access</div>
+        <PortSection view={placesView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if places.length === 0}
+              <div class="sq-empty">{emptyLine(list, "You have no standing invitation.")}</div>
+            {/if}
+            {#each places as place, i (i)}<div class="sq-sub">{place}: you are a guest here.</div>{/each}
+            {@render cut(list)}
+          {/snippet}
+        </PortSection>
       </section>
     {:else if activeTab === "billets"}
       <section class="sq-section">
@@ -2126,16 +2121,6 @@
     font-size: 0.72rem;
     font-weight: 700;
     color: #7eece2;
-  }
-
-  .sq-chip-x {
-    border: none;
-    background: transparent;
-    color: #ff98a0;
-    font-weight: 800;
-    cursor: pointer;
-    padding: 0 2px;
-    line-height: 1;
   }
 
   .sq-inline-controls {

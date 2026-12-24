@@ -1,4 +1,5 @@
-// What the Squad window makes of `party` and `port.operations` (doc 53 unit CL.38a), read from the server's own samples.
+// What the Squad window makes of `party` and `port.operations` (doc 53 unit CL.38a) and of `home` (CL.56), read from the
+// server's own samples.
 // The window itself is tested in `TacsimSquadDesks.test.ts`.
 import { describe, expect, it } from "vitest";
 
@@ -6,12 +7,15 @@ import { sample } from "../fixtures/recordedServer";
 import type { SectionView } from "../stores/portFeeds.svelte";
 import {
   type Act,
+  admittedGuests,
   bayLine,
   billetCards,
   createParty,
   fieldCards,
   FIELD_UNKNOWN,
   givenRoles,
+  guestPlaces,
+  homeCards,
   IN_FIELD,
   invitationCards,
   invitationTimes,
@@ -32,6 +36,7 @@ const party = sample("party.json");
 const cab = sample("port_operations_cab.json");
 const field = sample("port_operations_field.json");
 const live = sample("port_operations.json");
+const home = sample("home.json");
 const rowsOf = (list: unknown): Row[] => (list as { rows: Row[] }).rows;
 /** A list with one row, with other values. A value of `undefined` takes the field away. */
 const one = (row: Row, values: Row = {}): Row => {
@@ -300,5 +305,39 @@ describe("billets", () => {
     const bare = billetCards({ rows: [{}] })[0]!;
     expect(bare).toMatchObject({ title: "unknown · unknown", detail: "Role: unknown", isFocused: false });
     expect([...bare.acts, bare.giveUp!].every(({ disabled }) => disabled)).toBe(true);
+  });
+});
+
+describe("homes", () => {
+  const [paid, , review] = rowsOf(home["homes"]) as [Row, Row, Row];
+  const card = (values: Row) => homeCards(one(paid, values))[0]!;
+
+  it("tells what the server tells, and of a home under review nothing but that", () => {
+    const [loft, flat, attic] = homeCards(home["homes"]);
+    expect(sends([loft!.admit!, loft!.leave!])).toEqual([["Admit", "+home/leave #0"], ["Move Out", "+home/leave #0"]]);
+    expect([loft!.guestsLine, loft!.leaveNames]).toEqual(["Guests: 0 of 16", "moves you out of Loft (#0) for good and ends the home for everybody"]);
+    expect(flat!.guests.map(({ name, sendAway }) => [name, sendAway.command])).toEqual([["Gale", "+guest remove #11 home=#1"]]);
+    expect(flat!.leaveNames).toBe("moves you out of The Flat (#1) for good");
+    expect(attic).toMatchObject({ property: "Attic", status: "under review", guestsLine: "", guests: [], admit: null, leave: null });
+    expect(homeCards(one(review))[0]!.lines).toHaveLength(1);
+    expect(guestPlaces(home["guest_of"])).toEqual(["Garden"]);
+  });
+
+  it("says that what is not there is unknown, and lets nobody move out blind", () => {
+    const bare = homeCards({ rows: [{}] })[0]!;
+    expect(bare).toMatchObject({ id: "unknown", property: "unknown", status: "unknown", guestsLine: "Guests: unknown" });
+    expect(bare.lines).toEqual(["Tenants: unknown", "Funding: unknown", "Inspection: unknown", "Whether staff were asked to decide: unknown"]);
+    expect([bare.admit!.command, bare.leave!.command]).toEqual([null, null]);
+
+    const blind = card({ leaving_ends_it_for_all: undefined });
+    expect(blind.leave!.disabled).toBe(true);
+    expect(blind.reasons).toEqual(["Move Out: The server did not say whether it ends the home for everybody."]);
+    expect(card({ tenancy_id: undefined }).reasons).toEqual(["Admit, Move Out: The server did not say which one it is."]);
+    expect(card({ guests: [{ name: "Gale" }] }).guests[0]!.sendAway.command).toBeNull();
+    expect(card({ funding: { kind: "exact", contract_id: 4, obligation_id: null } }).lines).toContain("Funding: exact, contract #4, rent obligation none yet");
+  });
+
+  it("finds whom the player let in by name or number, in that home alone", () => {
+    expect(["1 gale", "1 #11", "0 Gale", "1 Gal"].map((words) => admittedGuests(words, home["homes"]))).toEqual([["#11"], ["#11"], [], []]);
   });
 });
