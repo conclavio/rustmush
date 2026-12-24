@@ -441,6 +441,16 @@
     if (twice.press(cmd, names)) onCmd(cmd!);
     else if (cmd && termsCmd) sendCmd(termsCmd);
   }
+  /** Sells on the second press. The server refuses it while a run goes out, and the run would take that refusal for its own. */
+  function sellTwice(cmd: string | null): void {
+    if (!app.tacsim.batchOut) sendTwice(cmd);
+  }
+  /** Loads goods from the locker for a sale from the hold, and waits for a run in the same way. */
+  function loadToSell(cmd: string): void {
+    if (app.tacsim.batchOut) return;
+    onCmd(cmd);
+    app.tacsim.requestPortTrade();
+  }
   /** Posts a job. The board has no hint, so it is asked for again. */
   function postJob(cmd: string): void {
     onCmd(cmd);
@@ -7045,7 +7055,8 @@
                             <button
                               type="button"
                               class={twice.armed(cr.sellLocalCommand) ? "sellbtn sm" : "ghost sm"}
-                              onclick={() => sendTwice(cr.sellLocalCommand)}
+                              disabled={app.tacsim.batchOut}
+                              onclick={() => sellTwice(cr.sellLocalCommand)}
                             >
                               {twice.armed(cr.sellLocalCommand) ? `Confirm Sell ×${cr.localSellQty}` : `Sell Local ×${cr.localSellQty}`}
                             </button>
@@ -7054,7 +7065,8 @@
                             <button
                               type="button"
                               class={twice.armed(cr.sellLockerCommand) ? "sellbtn sm" : "ghost sm"}
-                              onclick={() => sendTwice(cr.sellLockerCommand)}
+                              disabled={app.tacsim.batchOut}
+                              onclick={() => sellTwice(cr.sellLockerCommand)}
                             >
                               {twice.armed(cr.sellLockerCommand) ? `Confirm Sell Locker ×${cr.lockerSellQty}` : `Sell Locker ×${cr.lockerSellQty}`}
                             </button>
@@ -7064,10 +7076,8 @@
                               type="button"
                               class="ghost sm"
                               title={HOUSE_NEEDS_HOLD_HINT}
-                              onclick={() => {
-                                onCmd(cr.loadLockerCommand!);
-                                app.tacsim.requestPortTrade();
-                              }}
+                              disabled={app.tacsim.batchOut}
+                              onclick={() => loadToSell(cr.loadLockerCommand!)}
                             >
                               Load ×{cr.loadLockerQty} to Sell
                             </button>
@@ -7425,7 +7435,8 @@
                       <button
                         type="button"
                         class={twice.armed(liveHistoryPriceSignal.sellPeakCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveHistoryPriceSignal.sellPeakCommand)}
+                        disabled={app.tacsim.batchOut}
+                        onclick={() => sellTwice(liveHistoryPriceSignal.sellPeakCommand)}
                       >
                         {twice.armed(liveHistoryPriceSignal.sellPeakCommand)
                           ? `Confirm Sell Peak x${liveHistoryPriceSignal.recommendedSellQty}`
@@ -7436,7 +7447,8 @@
                       <button
                         type="button"
                         class={twice.armed(liveHistoryPriceSignal.sellLockerCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveHistoryPriceSignal.sellLockerCommand)}
+                        disabled={app.tacsim.batchOut}
+                        onclick={() => sellTwice(liveHistoryPriceSignal.sellLockerCommand)}
                       >
                         {twice.armed(liveHistoryPriceSignal.sellLockerCommand)
                           ? `Confirm Sell Locker x${liveHistoryPriceSignal.lockerSellQty}`
@@ -7448,10 +7460,8 @@
                         type="button"
                         class="buybtn sm"
                         title={HOUSE_NEEDS_HOLD_HINT}
-                        onclick={() => {
-                          onCmd(liveHistoryPriceSignal.loadLockerCommand!);
-                          app.tacsim.requestPortTrade();
-                        }}
+                        disabled={app.tacsim.batchOut}
+                        onclick={() => loadToSell(liveHistoryPriceSignal.loadLockerCommand!)}
                       >
                         Load x{liveHistoryPriceSignal.loadLockerQty} to Sell
                       </button>
