@@ -37534,14 +37534,14 @@ namespace TacSim.Tests
                 var sentCmds = new List<string>();
                 coord.OnCommandDispatched += sentCmds.Add;
 
-                // 1. Space [T] Tactical Overview secondary BEAM click emits targeted `+tac/beam <id>`
+                // 1. Space [T] Tactical Overview secondary BEAM click on the lock emits targeted `+tac/beam <id>`
                 coord.Player.IsSeatedAtHelm = true;
                 coord.SyncStageDirectorForTests(isAboardShip: true);
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100,
                     ""contacts"": [
                         { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
-                        { ""id"": ""raider_im"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
+                        { ""id"": ""raider_im"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{

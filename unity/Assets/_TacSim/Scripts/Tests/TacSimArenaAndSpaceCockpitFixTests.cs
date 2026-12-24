@@ -1080,7 +1080,7 @@ namespace TacSim.Tests
             {
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
                     { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
-                    { ""id"": """ + id + @""", ""kind"": ""ship"", ""relation"": """ + relation + @""", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 } ] }"));
+                    { ""id"": """ + id + @""", ""kind"": ""ship"", ""locked"": true, ""relation"": """ + relation + @""", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 } ] }"));
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500,
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""ready"", ""ready_in_ms"": 0, ""mode"": ""offense"" }] } }"));
                 overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, false, forceImmediate: true);

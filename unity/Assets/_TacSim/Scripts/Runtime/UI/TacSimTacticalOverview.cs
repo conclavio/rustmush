@@ -882,7 +882,7 @@ namespace TacSim.UI
                                     ? "MATCH"
                                     : (e.IsDerelict
                                         ? (_space != null && _space.IsTowedContact(e.Id) ? "TOWED" : "TOW")
-                                        : (e.IsFriendly || e.IsNeutral ? "HAIL" : "BEAM"))));
+                                        : (e.IsFriendly || e.IsNeutral ? "HAIL" : (e.IsLocked ? "BEAM" : "LOCK")))));
                     }
                     row.Root.SetActive(true);
                 }
@@ -895,10 +895,13 @@ namespace TacSim.UI
 
         private static string PrimaryOrder(OverviewRowEntry e) => (e.IsRock ? "+helm/approach " : "+tac/lock ") + e.Id;
 
-        /// <summary>The button of a contact: match a rock, tow a derelict, hail a ship that is no enemy, fire on one that is.</summary>
+        /// <summary>
+        /// The button of a contact: match a rock, tow a derelict, hail a ship that is no enemy. An enemy is locked, and
+        /// then fired on: the row of `+tac/beam` judges the lock and no other contact.
+        /// </summary>
         private PortGateButton SecondaryGate(OverviewRowEntry e)
         {
-            string line = e.IsRock ? "+helm/match" : e.IsDerelict ? "+helm/tow" : e.IsFriendly || e.IsNeutral ? "+tac/hail" : "+tac/beam";
+            string line = e.IsRock ? "+helm/match" : e.IsDerelict ? "+helm/tow" : e.IsFriendly || e.IsNeutral ? "+tac/hail" : e.IsLocked ? "+tac/beam" : "+tac/lock";
             return _space == null ? TacSimSpaceOrders.Gate(null, line)
                 : e.IsDerelict && !e.IsRock ? _space.TowGate(e.Id)
                 : _space.OrderGate(line);
@@ -966,6 +969,10 @@ namespace TacSim.UI
                         OnSpaceDerelictTowClicked.Invoke(e.Id);
                     else
                         OnSpaceRowSecondaryAct?.Invoke(e.Id, false);
+                }
+                else if (!e.IsRock && !e.IsLocked)
+                {
+                    OnSpaceRowClicked?.Invoke(e.Id, false);
                 }
                 else
                 {

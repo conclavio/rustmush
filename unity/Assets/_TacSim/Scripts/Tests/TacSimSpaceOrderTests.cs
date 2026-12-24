@@ -177,6 +177,46 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void CL8e_AnEnemyThatIsNotTheLockIsLockedAndNotJudgedByTheRowOfTheBeam()
+        {
+            var coord = Bridge(out var sent);
+            var overview = coord.Hud.TacticalOverview;
+            const string NoLock = "Specify a target contact or acquire a +tac/lock first.", Friend = "Cannot fire on a friendly contact.";
+            void Draw(string lockId, string beam)
+            {
+                string Contact(string id, string relation, int km) => @"{ ""id"": """ + id + @""", ""kind"": ""ship"", ""relation"": """ + relation +
+                    @""", ""locked"": " + (id == lockId ? "true" : "false") + @", ""x_km"": " + km + @", ""y_km"": 0, ""z_km"": 0 }";
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
+                    { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }, " +
+                    Contact("near", "hostile", 5) + ", " + Contact("far", "hostile", 9) + ", " + Contact("ally", "friendly", 20) + " ] }"));
+                var frame = JsonNode.Parse(@"{ ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 90, ""delta_v_mps"": 500,
+                    ""fire"": { ""lock_id"": " + (lockId == null ? "null" : "\"" + lockId + "\"") + @", ""lock"": null, ""mounts"": [] } }");
+                coord.SpaceStage.ApplyCockpitFeed(beam == null ? frame.WithOrders() : frame.WithOrders(("+tac/beam", beam)));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+                sent.Clear();
+            }
+            int Row(string id) => Enumerable.Range(0, overview.VisibleRowCount).First(i => overview.GetRowLabelSnapshotForTests(i).Contains(id));
+            void Presses(string id, string label, string line)
+            {
+                Assert.AreEqual(label, overview.GetRowActionLabelForTests(Row(id)), id);
+                Assert.AreEqual(line != null, overview.GetRowSecondaryInteractableForTests(Row(id)), id);
+                overview.ClickRowSecondaryByIndex(Row(id));
+                CollectionAssert.AreEqual(line == null ? new string[0] : new[] { line }, sent, id);
+            }
+
+            Draw(null, NoLock);
+            Presses("near", "LOCK", "+tac/lock near");
+            Draw("ally", Friend);
+            Presses("far", "LOCK", "+tac/lock far");
+            Draw("near", null);
+            Presses("far", "LOCK", "+tac/lock far");
+            Draw("near", null);
+            Presses("near", "BEAM", "+tac/beam near");
+            Draw("near", "No laser fired: cycling, ready in 4 s.");
+            Presses("near", "BEAM", null);
+        }
+
+        [Test]
         public void CL8e_AClickOnAButtonThatIsOffGivesTheReason()
         {
             var coord = Bridge(out _);
