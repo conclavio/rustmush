@@ -540,7 +540,7 @@ pub(crate) fn markers_line(held: Option<usize>, max: usize) -> ReadinessLine {
 /// authored order; then (doc 20 cut SM.12b) per site with a yard, its one `Dispatch` line right
 /// after that port's last line. Pools, receipts, mill and dispatch ledgers are typed state,
 /// readable only through a module context, which is why this takes `ctx`;
-/// `@tacsim/port status` prints it. `+coop/enrol`'s gate asks [`desk_readiness`].
+/// `@tacsim/port status` prints it. `+coop/enrol`'s gate asks `desk_readiness`.
 #[must_use]
 pub fn readiness_in(ctx: &mush_core::Ctx<'_>) -> Readiness {
     let mut report = desk_readiness(ctx);
