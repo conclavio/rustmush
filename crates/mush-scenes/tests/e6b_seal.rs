@@ -1553,7 +1553,7 @@ fn staff_in_the_room_are_told_of_each_change_to_a_scene_they_are_not_in() {
     assert_eq!(sent(&next, zed)["turn"], 1);
     let ended = run(&mut r.engine, zed, "+timestop/end");
     assert_eq!(sent(&ended, zed)["status"], "closed");
-    let (who, id, _) = requests(&ended)[0].clone();
+    let (who, id, _) = requests(&ended)[0];
     let vote = respond(&mut r.engine, who, id, RespondChoice::Confirm(true));
     assert_eq!(sent(&vote, zed)["votes"][0]["choice"], "agree");
     for out in [&started, &next, &ended, &vote] {
