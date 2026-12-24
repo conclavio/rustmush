@@ -2,7 +2,8 @@
 // The exchange, the history tab and the credit line of the trade window (doc 53 unit CL.31), against
 // the recorded server: what they show comes from its frames, a hint renews it, and no command reads it.
 
-import { render, screen, within } from "@testing-library/svelte";
+import { cleanup, render, screen, within } from "@testing-library/svelte";
+import { readFileSync } from "node:fs";
 import { tick } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -10,6 +11,7 @@ import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
 import { list, ownDebt, ownListing, ownOrder } from "$lib/fixtures/heldFeeds";
 import { ANSWER_MS, GATHER_MS } from "$lib/stores/portFeeds.svelte";
 import { SECOND_PRESS_MS } from "$lib/tacsim/secondPress.svelte";
+import ChartScreen from "./ChartScreen.svelte";
 import SceneScreen from "./SceneScreen.svelte";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 
@@ -36,7 +38,7 @@ const trade = () => server.frames["port.trade"]!;
 const finance = () => server.frames["port.finance"]!;
 const text = () => document.body.textContent!;
 
-async function open(kind: "trade" | "coop", tab?: string) {
+async function open(kind: "trade" | "coop" | "inventory", tab?: string) {
   server.app.tacsim.openModal(kind);
   render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
   if (tab) await press(tab);
@@ -268,4 +270,134 @@ it("asks for the berths while the player stands in the gallery, and for them aga
   await pass();
   expect(trades().at(-1)).toEqual({ sections: ["berth"] });
   expect(server.app.tacsim.berthDockedHulls.at(-1)!.name).toBe("Late Arrival");
+});
+
+const locker = () => trade()["locker"] as Json;
+const sectionsAsked = (feed: string) =>
+  server.asked.filter((ask) => ask.feed === feed).flatMap(({ params }) => params["sections"] as string[]);
+
+it("shows a locker as open after it was opened, though no hint tells of it", async () => {
+  finance()["my_listings"] = { ...list(ownListing({ id: 5 })), open_listing_count: 1, max_listings: 32 };
+  await open("trade");
+  Object.assign(locker(), { open: true, vault_id: 77 });
+  await press("Open Locker");
+  await pass();
+  expect(server.commands).toEqual(["+locker/open"]);
+  expect(server.app.tacsim.trade.locker?.open).toBe(true);
+  await press("Check Locker");
+  expect(screen.queryByRole("button", { name: "Open Port Locker" })).toBeNull();
+  expect(text()).toContain("Rent 0.00cr/day");
+});
+
+it("reads the board again with the listings after a withdrawal", async () => {
+  finance()["my_listings"] = { ...list(ownListing({ id: 5 })), open_listing_count: 1, max_listings: 32 };
+  await open("trade");
+  await press("Withdraw");
+  await press("Confirm Withdraw");
+  expect(server.commands).toEqual(["+market/withdraw 5"]);
+  await pass();
+  expect(sectionsAsked("port.trade")).toContain("listings");
+  expect(sectionsAsked("port.finance")).toContain("my_listings");
+});
+
+it("buys fuel and stores in the hold's window on the second press, and once, however long the run takes", async () => {
+  await open("inventory");
+  const bar = () => within(screen.getByLabelText("docked turnaround bar"));
+  const pressIn = async (name: RegExp) => {
+    bar().getByRole<HTMLButtonElement>("button", { name }).click();
+    await tick();
+  };
+  const buttons = () => bar().getAllByRole<HTMLButtonElement>("button").filter((node) => node.classList.contains("turn-btn"));
+  await pressIn(/^Top Up Fuel/);
+  expect(server.commands).toEqual([]);
+  expect(text()).toContain("Press again to send: pays ");
+  await pressIn(/^Turnaround All/);
+  expect(server.commands).toEqual([]);
+  await pressIn(/^Confirm Turnaround All/);
+  expect(server.commands).toHaveLength(1);
+  // The second line has not gone out yet, and the board may be read again meanwhile.
+  await pass(2_000);
+  expect(buttons().map((node) => node.disabled)).toEqual([true, true, true]);
+  expect(buttons()[2]!.textContent!.trim()).toBe("Sent — waiting for the game");
+  server.deliver("sys", [{ text: "Queued." }]);
+  server.deliver("sys", [{ text: "Done." }]);
+  await tick();
+  expect(server.commands).toHaveLength(2);
+  expect(buttons()[0]!.disabled).toBe(true);
+  server.deliver("sys", [{ text: "Queued." }]);
+  server.deliver("sys", [{ text: "Done." }]);
+  await tick();
+  // The run is over, and what is on the screen is still from before it.
+  expect(buttons()[2]!.disabled).toBe(true);
+  await pass();
+  expect(buttons().map((node) => node.disabled)).toEqual([false, false, false]);
+  expect(server.commands).toHaveLength(2);
+});
+
+it("gives the buttons back when the run of a purchase stops", async () => {
+  await open("inventory");
+  await press(/^Turnaround All/);
+  await press(/^Confirm Turnaround All/);
+  // No answer to the first line within its time ends the run.
+  await pass(8_000);
+  await pass();
+  expect(button(/^Turnaround All/).disabled).toBe(false);
+  expect(server.commands).toHaveLength(1);
+});
+
+it("does not show a hold that was not read as an empty one", async () => {
+  server.silent = true;
+  await open("inventory");
+  const crates = () => screen.getByLabelText("visual hold bay crates").textContent!;
+  const turnaround = () => screen.getByLabelText("docked turnaround bar").textContent!;
+  expect(crates()).toContain("unknown");
+  expect(crates()).not.toMatch(/0\.0|Empty hold bay/);
+  expect(turnaround()).toContain("Docked Turnaround: unknown");
+  expect(turnaround()).not.toContain("Open Exchange");
+  expect(text()).not.toContain("No stowed items in this category.");
+  await pass(2 * ANSWER_MS);
+  expect(screen.getAllByRole("alert").map((node) => node.textContent).join()).toContain("No answer from the game.");
+  server.silent = false;
+  await press("Ask again");
+  await pass();
+  expect(crates()).toContain("0.0 / 100 t");
+  expect(turnaround()).toContain("Top Up Fuel");
+});
+
+it("asks for the debts again a minute after a charge fell due, and once", async () => {
+  const charge = ownDebt({ id: 51, repeats: true, in_debts: false, due: { clock: "ic", at: Number(finance()["now_ic"]) + 2_400 } });
+  finance()["obligations"] = list(charge, ownDebt({ id: 14 }));
+  await open("trade", "24-Week History");
+  await pass(150_000);
+  expect(server.asked).toEqual([]);
+  finance()["now_ic"] = Number(finance()["now_ic"]) + 160 * 24;
+  finance()["obligations"] = list({ ...charge, due: null }, ownDebt({ id: 14, amount_text: "400.00cr" }));
+  await pass(11_000);
+  await pass();
+  expect(server.asked).toEqual([{ feed: "port.finance", params: { sections: ["obligations"] } }]);
+  expect(button("Pay Now (400.00cr)")).toBeTruthy();
+  await pass(600_000);
+  expect(server.asked).toHaveLength(1);
+});
+
+it("reads the board of the port for the sky chart, and keeps none of another port", async () => {
+  await open("trade");
+  expect(server.app.tacsim.trade.asks.length).toBeGreaterThan(0);
+  await press("Load More Listings");
+  await pass();
+  expect(server.app.tacsim.tradePage).not.toBeNull();
+  Object.assign(trade(), { venue: "stickney", port_name: "Stickney Yards", listings: [] });
+  server.change("port.trade/ship");
+  await pass();
+  expect(server.app.tacsim.trade).toMatchObject({ venueId: "stickney", asks: [], bids: [] });
+  expect(server.app.tacsim.tradePage).toBeNull();
+
+  cleanup();
+  server.asked.length = 0;
+  server.app.chart.applyKeyframe(JSON.parse(readFileSync("src/lib/fixtures/chart/sky_chart.json", "utf8")));
+  render(ChartScreen, { props: { app: server.app } });
+  await pass();
+  expect(server.asked).toEqual([
+    { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship"] } },
+  ]);
 });

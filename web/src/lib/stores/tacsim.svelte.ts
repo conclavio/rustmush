@@ -535,7 +535,9 @@ export class TacsimPortStore {
   /** Wave OP: Latest `@op/*` lines. */
   campaignForcesOpsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
-  batchDispatcher = new SequentialBatchDispatcher();
+  batchDispatcher = new SequentialBatchDispatcher(undefined, (busy) => (this.batchOut = busy));
+  /** Whether a run of commands is going out, each after the server's answer to the one before. */
+  batchOut = $state(false);
   batchReceiptSeq = $state(0);
 
   notifyBatchReceipt(line?: string, isError = false): boolean {
@@ -2411,8 +2413,9 @@ export class TacsimPortStore {
   /**
    * Review B-154: Commit-paced batch buy for multi-item Top Up All (fuel + stores),
    * dispatching item 0 immediately and holding items 1..N-1 until each server `"Done."` receipt.
+   * `onEnd` runs when the last one is through or the run has stopped, after the board was asked for again.
    */
-  buyListingsAtomicBatch(items: ReadonlyArray<{ ask: PortListingRow; qty: number }>): void {
+  buyListingsAtomicBatch(items: ReadonlyArray<{ ask: PortListingRow; qty: number }>, onEnd: () => void): void {
     const clean: Array<{ cmd: string; ask: PortListingRow; qty: number }> = [];
     for (const item of items) {
       const cmd = formatOneClickAtomicBuyCommand(item.ask, item.qty);
@@ -2421,6 +2424,7 @@ export class TacsimPortStore {
     if (clean.length === 0) return;
     if (clean.length === 1) {
       this.buyListingAtomic(clean[0]!.ask, clean[0]!.qty);
+      onEnd();
       return;
     }
     const byCmd = new Map<string, { ask: PortListingRow; qty: number }>();
@@ -2438,10 +2442,14 @@ export class TacsimPortStore {
         tacsimAudio.playMarketFillChime();
         this.#hooks.sendCommand(cmd);
       },
-      () => this.requestPortTrade(),
+      () => {
+        this.requestPortTrade();
+        onEnd();
+      },
       (reason, dropped) => {
         this.logStoppedBatch(reason, dropped);
         this.requestPortTrade();
+        onEnd();
       },
     );
   }

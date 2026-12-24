@@ -5,7 +5,7 @@
 
 import { fmtDuration } from "../render";
 import { gateButton, type FeedParams, type GateButton, type SectionView } from "../stores/portFeeds.svelte";
-import { formatMinorCredits, type MarketBulletinSnapshot } from "./trade";
+import { formatMinorCredits, IC_RATE, type MarketBulletinSnapshot } from "./trade";
 import { asRow, cutLine, isCut, listOf, numberIn, payOf, said, UNKNOWN, type Row } from "./worldFeeds";
 
 /** What the desks of the trade window read of `port.trade`. The balance is in the header of every answer. */
@@ -378,7 +378,10 @@ export function myOrders(section: unknown, frame: Row): MyOrder[] | null {
 /** The seconds until the next of these runs out, or null when none will. */
 export function nextExpiry(rows: readonly { expiresUtc: number | null }[], frame: Row): number | null {
   const now = numberIn(frame["now_utc"]);
-  const left = rows.flatMap(({ expiresUtc }) => (now === null || expiresUtc === null ? [] : [expiresUtc - now]));
+  return soonest(rows.flatMap(({ expiresUtc }) => (now === null || expiresUtc === null ? [] : [expiresUtc - now])));
+}
+
+function soonest(left: readonly number[]): number | null {
   const next = Math.min(...left.filter((secs) => secs > 0));
   return Number.isFinite(next) ? next : null;
 }
@@ -415,6 +418,22 @@ export function debtCards(obligations: unknown): DebtCard[] | null {
           pay,
         };
       }) ?? null
+  );
+}
+
+/** The server takes what is due every half minute, so the answer is new one minute after the date. */
+const CHARGE_TAKEN_SECS = 60;
+
+/** The real seconds until the next charge of these has been taken or missed, or null when none will be. */
+export function nextCharge(obligations: unknown, frame: Row): number | null {
+  return soonest(
+    (listOf(obligations) ?? []).flatMap((debt) => {
+      const due = asRow(debt["due"]);
+      const at = numberIn(due["at"]);
+      const [now, rate] = due["clock"] === "ic" ? [frame["now_ic"], IC_RATE] : [frame["now_utc"], 1];
+      const known = due["clock"] === "ic" || due["clock"] === "utc";
+      return known && at !== null && typeof now === "number" ? [(at - now) / rate + CHARGE_TAKEN_SECS] : [];
+    }),
   );
 }
 

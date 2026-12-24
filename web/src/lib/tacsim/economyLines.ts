@@ -1187,9 +1187,12 @@ export class SequentialBatchDispatcher {
   #onAbortFn: ((reason: string, droppedCount: number) => void) | null = null;
   #watchdog: ReturnType<typeof setTimeout> | null = null;
   #stepTimeoutMs: number;
+  #onBusy: (busy: boolean) => void;
 
-  constructor(stepTimeoutMs = 8_000) {
+  /** `onBusy` hears when a run begins to go out, and when it is over: sent, stopped or dropped. */
+  constructor(stepTimeoutMs = 8_000, onBusy: (busy: boolean) => void = () => {}) {
     this.#stepTimeoutMs = Math.max(0, Math.trunc(stepTimeoutMs));
+    this.#onBusy = onBusy;
   }
 
   get pendingCount(): number {
@@ -1220,6 +1223,7 @@ export class SequentialBatchDispatcher {
     if (onComplete) this.#onCompleteQueue.push(onComplete);
     if (onAbort) this.#onAbortFn = onAbort;
     this.#queue.push(...clean);
+    this.#onBusy(true);
     if (!this.#inFlight) {
       this.#dispatchNext();
     }
@@ -1269,6 +1273,7 @@ export class SequentialBatchDispatcher {
   clear(): number {
     this.#clearWatchdog();
     const dropped = this.#queue.splice(0).length;
+    this.#onBusy(false);
     this.#inFlight = false;
     this.#currentCmd = "";
     this.#currentIsAuthoritative = false;
@@ -1291,6 +1296,7 @@ export class SequentialBatchDispatcher {
     this.#clearWatchdog();
     const dropped = this.#queue.length;
     const onAbort = this.#onAbortFn;
+    this.#onBusy(false);
     this.#queue.length = 0;
     this.#inFlight = false;
     this.#currentCmd = "";
@@ -1327,6 +1333,7 @@ export class SequentialBatchDispatcher {
   #dispatchNext(): boolean {
     if (this.#queue.length === 0) {
       const callbacks = this.#onCompleteQueue.splice(0, this.#onCompleteQueue.length);
+      this.#onBusy(false);
       this.#onAbortFn = null;
       for (const done of callbacks) {
         done();

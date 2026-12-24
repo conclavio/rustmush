@@ -4255,11 +4255,18 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const turnBar = screen.getByLabelText("docked turnaround bar");
     expect(turnBar.textContent).toContain("Top Up Fuel (+60t");
     expect(turnBar.textContent).toContain("Top Up Stores (+28d");
+    const buyListingsAtomicBatch = vi.fn();
+    Object.assign(app.tacsim, { buyListingsAtomicBatch });
     await fireEvent.click(screen.getByRole("button", { name: /Turnaround All/i }));
-    expect(onCmd).toHaveBeenCalledTimes(1);
-    expect(onCmd).toHaveBeenCalledWith("+market/buy #501=60 go max=72000");
-    app.tacsim.notifyBatchReceipt();
-    expect(onCmd).toHaveBeenCalledWith("+market/buy #502=28 go max=42000");
+    expect(buyListingsAtomicBatch).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Turnaround All (1140.00cr)" }));
+    expect(buyListingsAtomicBatch).toHaveBeenCalledWith(
+      [
+        { ask: expect.objectContaining({ listingId: 501 }), qty: 60 },
+        { ask: expect.objectContaining({ listingId: 502 }), qty: 28 },
+      ],
+      expect.any(Function),
+    );
 
     // 3. Ship Systems quick jump opens Works & Shipyard and silently queries +works
     await fireEvent.click(screen.getByRole("button", { name: "Works & Shipyard" }));
@@ -4541,8 +4548,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     // Visual Post Listing drawer converts credits to minor units
     await fireEvent.click(screen.getByRole("button", { name: "Post Listing" }));
+    vi.mocked(app.tacsim.requestPortTrade).mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Post Ask" }));
     expect(onCmd).toHaveBeenCalledWith("+market/post #99 price=25000 days=7");
+    // No hint renews the board, so it is asked for again with the listings.
+    expect(app.tacsim.requestPortTrade).toHaveBeenCalledTimes(1);
 
     // 2. Active Contracts Portfolio inside Jobs & Crew tab
     onCmd.mockClear();
@@ -5976,10 +5986,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const emptyPrompt = screen.getByLabelText("empty hold outbound trade prompt");
     expect(emptyPrompt.textContent).toContain("Metal Concentrate");
     expect(emptyPrompt.textContent).toContain("+100cr/t, est. +500cr for 5t");
+    const buyListingAtomic = vi.fn();
+    Object.assign(app.tacsim, { buyListingAtomic });
     await fireEvent.click(within(emptyPrompt).getByRole("button", { name: "Load 5t Metal Concentrate" }));
-    expect(onCmd).not.toHaveBeenCalledWith("+market/buy #903=5 go max=100000");
+    expect(buyListingAtomic).not.toHaveBeenCalled();
     await fireEvent.click(within(emptyPrompt).getByRole("button", { name: "Confirm Buy 5t (1000cr)" }));
-    expect(onCmd).toHaveBeenCalledWith("+market/buy #903=5 go max=100000");
+    expect(buyListingAtomic).toHaveBeenCalledWith(expect.objectContaining({ listingId: 903 }), 5);
     r2.unmount();
 
     // 3. Wrecked hull hides empty-hold outbound load prompt
@@ -8293,7 +8305,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.input(screen.getByLabelText("buy bid private seller"), { target: { value: "Sera" } });
     await fireEvent.input(screen.getByLabelText("buy bid venue"), { target: { value: "ceres" } });
     onCmd.mockClear();
+    vi.mocked(app.tacsim.requestPortTrade).mockClear();
     await fireEvent.click(within(bidBox).getByRole("button", { name: "Post Buy Bid" }));
+    expect(app.tacsim.requestPortTrade).toHaveBeenCalledTimes(1);
     expect(onCmd).toHaveBeenCalledWith(
       "+market/bid tacsim:metal_ore qty=10 price=8000 into=202 days=5 to=Sera market=ceres",
     );

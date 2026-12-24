@@ -460,6 +460,7 @@
     listingPlaces,
     myListings,
     myOrders,
+    nextCharge,
     nextExpiry,
     ofGood,
     priceHistory,
@@ -537,18 +538,36 @@
   /** Spends on the second press, with the total on the first (Q-53-7). It goes out once, and waits for the board. */
   function buy(ask: PortListingRow, qty: number): void {
     const cmd = formatOneClickAtomicBuyCommand(ask, qty);
-    if (cmd === null || buying.out || !twice.press(cmd, buyNames(ask, qty))) return;
+    if (cmd === null || buyOut || !twice.press(cmd, buyNames(ask, qty))) return;
     app.tacsim.buyListingAtomic(ask, qty);
     buying.send(cmd, () => {});
   }
-  const buyNames = (ask: PortListingRow, qty: number): string => `pays ${formatMinorCredits(ask.unitPriceMinor * qty)}`;
-  function buyAll(items: readonly { ask: PortListingRow; qty: number }[]): void {
-    const cmds = items.map((item) => formatOneClickAtomicBuyCommand(item.ask, item.qty) ?? "");
-    const total = items.reduce((sum, item) => sum + item.ask.unitPriceMinor * item.qty, 0);
-    if (buying.out || !twice.press(cmds, `pays ${formatMinorCredits(total)}`)) return;
-    app.tacsim.buyListingsAtomicBatch(items);
+  const buyNames = (ask: PortListingRow, qty: number): string => totalOf([{ ask, qty }]);
+  type Purchase = { readonly ask: PortListingRow; readonly qty: number };
+  const totalOf = (items: readonly Purchase[]): string =>
+    `pays ${formatMinorCredits(items.reduce((sum, item) => sum + item.ask.unitPriceMinor * item.qty, 0))}`;
+  const buyLines = (items: readonly Purchase[]): string[] =>
+    items.flatMap((item) => formatOneClickAtomicBuyCommand(item.ask, item.qty) ?? []);
+  function buyAll(items: readonly Purchase[]): void {
+    if (items.length === 1) return buy(items[0]!.ask, items[0]!.qty);
+    const cmds = buyLines(items);
+    if (buyOut || !twice.press(cmds, totalOf(items))) return;
+    const words = cmds.join("\n");
+    buyingRun = words;
+    app.tacsim.buyListingsAtomicBatch(items, () => {
+      buyingRun = null;
+      buying.send(words, () => {});
+    });
   }
   const buying = sentWords(() => app.portFeeds.view(PORT_TRADE_FEED, "listings"), () => []);
+  /** The lines of a purchase of several that goes out one by one. */
+  let buyingRun = $state<string | null>(null);
+  /** Nothing more is bought while a purchase is on its way, or a run of commands that go out one by one. */
+  const buyOut = $derived(buying.out || app.tacsim.batchOut);
+  function openLocker(): void {
+    onCmd("+locker/open");
+    app.tacsim.requestPortTrade();
+  }
   /** A page waits in the input line for its words. */
   function writePage(cmd: string): void {
     app.tacsim.closeModal();
@@ -977,6 +996,12 @@
   const boardRead = $derived(app.portFeeds.view(PORT_TRADE_FEED, "listings").state === "data");
   /** Asks again for these, whatever the good. */
   const askFinance = (...sections: string[]): void => app.portFeeds.refresh(FINANCE_FEED, sections);
+  /** Asks for this once after `secs`, for a time on the screen that passes then. */
+  function askAfter(secs: number | null, ...sections: string[]): (() => void) | undefined {
+    if (secs === null || secs > 86_400) return undefined;
+    const timer = setTimeout(() => askFinance(...sections), secs * 1_000);
+    return () => clearTimeout(timer);
+  }
   function showHistory(good: string): void {
     historyGood = good;
     openTrade("history");
@@ -1127,9 +1152,12 @@
       [...(ownListings ?? []), ...(ownOrders ?? [])],
       Number(one["now_utc"]) > Number(other["now_utc"]) ? one : other,
     );
-    if (left === null || left > 86_400) return;
-    const timer = setTimeout(() => askFinance("my_listings", "my_orders"), (left + 1) * 1_000);
-    return () => clearTimeout(timer);
+    return askAfter(left === null ? null : left + 1, "my_listings", "my_orders");
+  });
+  // Nothing tells that a charge was taken or missed once more, so its due date asks again.
+  $effect(() => {
+    if (!showsHistory || debtsView.state !== "data") return;
+    return askAfter(nextCharge(debtsView.data, debtsView.frame), "obligations");
   });
   const personalListingAudits = $derived.by(() => {
     const out = new Map<string, ReturnType<typeof evaluatePersonalListingBookAudit>>();
@@ -1173,7 +1201,7 @@
   function handleWithdrawSingleListing(withdrawCmd: string): void {
     if (withdrawing.out || !twice.press(withdrawCmd, FORFEITS_LISTING_FEE)) return;
     onCmd(withdrawCmd);
-    askFinance("my_listings");
+    app.tacsim.requestPortTrade();
     withdrawing.send(withdrawCmd, () => {});
   }
   const withdrawAllStaleCmds = $derived(stalePersonalListings.map((item) => item.withdrawCommand));
@@ -1181,7 +1209,7 @@
     if (stalePersonalListings.length < 2) return;
     if (!twice.press(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)) return;
     // Review B-86: Pace multi-command withdrawals one per server receipt (server holds 1 pending action per actor).
-    dispatchPacedBatch(withdrawAllStaleCmds, () => askFinance("my_listings"));
+    dispatchPacedBatch(withdrawAllStaleCmds, () => app.tacsim.requestPortTrade());
   }
   const openQuotesAudit = $derived.by(() => {
     // A price that the server did not tell cannot be taken up.
@@ -2933,10 +2961,10 @@
     }),
   );
 
-  function executeTurnaroundCommands(cmds: string[]): void {
-    // Review B-154: Pace multi-item turnaround buys (fuel + stores) sequentially on server commit.
-    dispatchPacedBatch(cmds, () => app.tacsim.requestPortTrade?.());
-  }
+  const purchaseOf = ({ ask, buyQty }: { ask: PortListingRow | null; buyQty: number }): Purchase[] =>
+    ask !== null && buyQty > 0 ? [{ ask, qty: buyQty }] : [];
+  const turnaroundFuel = $derived(purchaseOf(inventoryTurnaroundPlan.fuel));
+  const turnaroundStores = $derived(purchaseOf(inventoryTurnaroundPlan.stores));
 
   function findLocalFundedBidForItem(item: CargoLine): PortListingRow | null {
     const want = normalizeGoodSlug(item.good) || normalizeGoodSlug(item.label);
@@ -3050,7 +3078,6 @@
   {#if count}<p class="muted">{count} more not shown.</p>{/if}
 {/snippet}
 
-<!-- What the server answered. Every dialog draws it, since it covers the scrollback. -->
 {#snippet payButton(debt: DebtCard | DebtPaydownItem, label: string)}
   {#if debt.pay.offered}
     {@const armed = twice.armed(debt.payCommand, debtNames(debt))}
@@ -3067,6 +3094,25 @@
   {/if}
 {/snippet}
 
+{#snippet buyButton(items: readonly Purchase[], label: string, look = "buybtn")}
+  {@const lines = buyLines(items)}
+  {@const words = lines.join("\n")}
+  {@const armed = twice.armed(lines, totalOf(items))}
+  {@const sent = buyOut && (buying.words === words || buyingRun === words)}
+  <button type="button" class={look} class:armed disabled={buyOut} onclick={() => buyAll(items)}>
+    {sent ? SENT : armed ? `Confirm ${label}` : label}
+  </button>
+{/snippet}
+
+{#snippet tradeTroubleLine()}
+  {#if tradeTrouble}
+    <PortSection view={tradeTrouble} onRefresh={() => app.tacsim.requestPortTrade()}>
+      {#snippet children()}{/snippet}
+    </PortSection>
+  {/if}
+{/snippet}
+
+<!-- What the server answered. Every dialog draws it, since it covers the scrollback. -->
 {#snippet serverLines()}
   {#if app.tacsim.modalLog.length > 0}
     <div class="modal-log" aria-label="terminal output" use:followTail={app.tacsim.modalLog}>
@@ -3234,11 +3280,7 @@
             <pre>{app.tacsim.helpPage.body}</pre>
           </section>
         {/if}
-        {#if tradeTrouble}
-          <PortSection view={tradeTrouble} onRefresh={() => app.tacsim.requestPortTrade()}>
-            {#snippet children()}{/snippet}
-          </PortSection>
-        {/if}
+        {@render tradeTroubleLine()}
 
         <div class="gauges">
           <div
@@ -3563,25 +3605,10 @@
               </div>
               <div class="act-row">
                 {#if routeSupplyTopUpPlan.canBuyAll}
-                  <button
-                    type="button"
-                    class="qbtn-gold"
-                    onclick={() => {
-                      // Review B-154: Pace Fuel + Stores Top Up All buys sequentially on server commit.
-                      buyAll(routeSupplyTopUpPlan.items);
-                    }}
-                  >
-                    Top Up All ({routeSupplyTopUpPlan.totalCostText})
-                  </button>
+                  {@render buyButton(routeSupplyTopUpPlan.items, `Top Up All (${routeSupplyTopUpPlan.totalCostText})`, "qbtn-gold")}
                 {/if}
                 {#each routeSupplyTopUpPlan.items as tu (tu.slug)}
-                  <button
-                    type="button"
-                    class="buybtn"
-                    onclick={() => buy(tu.ask, tu.qty)}
-                  >
-                    {tu.label} ({tu.costText})
-                  </button>
+                  {@render buyButton([tu], `${tu.label} (${tu.costText})`)}
                 {/each}
               </div>
             </div>
@@ -3693,14 +3720,10 @@
                   </span>
                 </div>
                 <div class="act-row">
-                  <button
-                    type="button"
-                    class="buybtn"
-                    onclick={() =>
-                      buy(profitableCorridorLoad.ask, profitableCorridorLoad.qty)}
-                  >
-                    Load {profitableCorridorLoad.qty} {profitableCorridorLoad.ask.itemName} ({(profitableCorridorLoad.totalCostMinor / 100).toFixed(2)}cr)
-                  </button>
+                  {@render buyButton(
+                    [profitableCorridorLoad],
+                    `Load ${profitableCorridorLoad.qty} ${profitableCorridorLoad.ask.itemName} (${(profitableCorridorLoad.totalCostMinor / 100).toFixed(2)}cr)`,
+                  )}
                   <button
                     type="button"
                     class="ghost sm"
@@ -3753,13 +3776,7 @@
                         </span>
                       </span>
                       <span class="act-row">
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() => buy(alt.ask, alt.qty)}
-                        >
-                          Buy {alt.qty} ({(alt.totalCostMinor / 100).toFixed(0)}cr)
-                        </button>
+                        {@render buyButton([alt], `Buy ${alt.qty} (${(alt.totalCostMinor / 100).toFixed(0)}cr)`, "buybtn sm")}
                         <button
                           type="button"
                           class="ghost sm"
@@ -3837,7 +3854,7 @@
                 {lotInspectorOpen ? "Hide Lots" : "Inspect Lots"}
               </button>
               <button type="button" class="ghost sm" onclick={showLocker}>Check Locker</button>
-              <button type="button" class="ghost sm" onclick={() => onCmd("+locker/open")}>Open Locker</button>
+              <button type="button" class="ghost sm" onclick={openLocker}>Open Locker</button>
               <button type="button" class="ghost sm" onclick={() => openTrade("history")}>Arrears & Debts</button>
             </div>
           </div>
@@ -3916,7 +3933,7 @@
                     onclick={() => {
                       if (personalPostPreviewCmd) {
                         onCmd(personalPostPreviewCmd);
-                        askFinance("my_listings");
+                        app.tacsim.requestPortTrade();
                       }
                     }}
                   >
@@ -4168,7 +4185,7 @@
                       onclick={() => {
                         if (personalBidPreviewCmd && personalBidAffordable) {
                           onCmd(personalBidPreviewCmd);
-                          askFinance("my_listings");
+                          app.tacsim.requestPortTrade();
                         }
                       }}
                     >
@@ -4990,20 +5007,13 @@
                               row.quantity,
                               Math.max(1, questTradeNeed.targetQuantity - heldNow),
                             )}
-                            <button
-                              type="button"
-                              class="buybtn"
-                              title="One-click atomic purchase for your active quest"
-                              onclick={() => buy(row, questRemQty)}
-                            >
-                              Buy {questRemQty} {row.unit} (Quest)
-                            </button>
+                            {@render buyButton([{ ask: row, qty: questRemQty }], `Buy ${questRemQty} ${row.unit} (Quest)`)}
                           {/if}
                           <button
                             type="button"
                             class="buybtn"
                             class:armed={buyArmed}
-                            disabled={qty <= 0 || row.quantity <= 0 || buying.out}
+                            disabled={qty <= 0 || row.quantity <= 0 || buyOut}
                             title={lineTotalMinor > 0 ? `Buy ${qty} ${row.unit} for ${formatMinorCredits(lineTotalMinor)}` : "One-click atomic purchase"}
                             onclick={() => buy(row, qty)}
                           >
@@ -9445,7 +9455,7 @@
                       Check Locker
                     </button>
                     {#if liveLockerEconomics.openLockerCommand}
-                      <button type="button" class="buybtn sm" onclick={() => onCmd(liveLockerEconomics.openLockerCommand!)}>
+                      <button type="button" class="buybtn sm" onclick={openLocker}>
                         Open Locker
                       </button>
                     {/if}
@@ -14134,11 +14144,11 @@
                   {/if}
                 {:else if selectedRouteEmptyHoldArb}
                   {@const arb = selectedRouteEmptyHoldArb}
+                  {@const arbAsk = trade.asks.find((ask) => ask.listingId === arb.listingId)}
                   <span class="trip-empty-arb" aria-label="empty hold outbound trade prompt">
                     Empty Hold: Load <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
-                    {#if !app.tacsim.isAboardShip && arb.buyCommand && arb.loadableQty > 0}
-                      {@const arbNames = `spends ${Math.floor(arb.totalCostMinor / 100)}cr`}
-                      {@const arbArmed = twice.armed(arb.buyCommand, arbNames)}
+                    {#if !app.tacsim.isAboardShip && arbAsk && arb.loadableQty > 0}
+                      {@const arbArmed = twice.armed(arb.buyCommand, buyNames(arbAsk, arb.loadableQty))}
                       <button
                         type="button"
                         class="buybtn sm"
@@ -14146,11 +14156,14 @@
                         title={arbArmed
                           ? `Confirm spending ${Math.floor(arb.totalCostMinor / 100)}cr (${arb.buyCommand})`
                           : `Click twice to buy ${arb.loadableQty}t for ${Math.floor(arb.totalCostMinor / 100)}cr`}
-                        onclick={() => sendTwice(arb.buyCommand, arbNames)}
+                        disabled={buyOut}
+                        onclick={() => buy(arbAsk, arb.loadableQty)}
                       >
-                        {arbArmed
-                          ? `Confirm Buy ${arb.loadableQty}t (${Math.floor(arb.totalCostMinor / 100)}cr)`
-                          : `Load ${arb.loadableQty}t ${arb.itemLabel}`}
+                        {buying.words !== null && buying.words === arb.buyCommand
+                          ? SENT
+                          : arbArmed
+                            ? `Confirm Buy ${arb.loadableQty}t (${Math.floor(arb.totalCostMinor / 100)}cr)`
+                            : `Load ${arb.loadableQty}t ${arb.itemLabel}`}
                       </button>
                     {:else if !app.tacsim.isAboardShip}
                       <button
@@ -14184,25 +14197,10 @@
                   {:else}
                     {#if selectedRouteTopUpPlan && selectedRouteTopUpPlan.items.length > 0}
                       {#if selectedRouteTopUpPlan.canBuyAll}
-                        <button
-                          type="button"
-                          class="buybtn"
-                          onclick={() => {
-                            // Review B-154: Pace Fuel + Stores Top Up All buys sequentially on server commit.
-                            buyAll(selectedRouteTopUpPlan.items);
-                          }}
-                        >
-                          Top Up All ({selectedRouteTopUpPlan.totalCostText})
-                        </button>
+                        {@render buyButton(selectedRouteTopUpPlan.items, `Top Up All (${selectedRouteTopUpPlan.totalCostText})`)}
                       {:else}
                         {#each selectedRouteTopUpPlan.items as tu (tu.slug)}
-                          <button
-                            type="button"
-                            class="buybtn"
-                            onclick={() => buy(tu.ask, tu.qty)}
-                          >
-                            {tu.label} ({tu.costText})
-                          </button>
+                          {@render buyButton([tu], `${tu.label} (${tu.costText})`)}
                         {/each}
                       {/if}
                     {/if}
@@ -15917,13 +15915,7 @@
                 creditsMinor: trade.creditsMinor,
               })}
               {#if vPlan.qty > 0}
-                <button
-                  type="button"
-                  class="buybtn"
-                  onclick={() => buy(vendorQuickAsk, vPlan.qty)}
-                >
-                  {vPlan.buttonLabel}
-                </button>
+                {@render buyButton([{ ask: vendorQuickAsk, qty: vPlan.qty }], vPlan.buttonLabel)}
               {:else if vPlan.capacityFull}
                 <span class="muted" role="status" aria-label="vendor capacity full">
                   {vSlug === "propellant" ? "Fuel tank full" : vSlug === "provisions" ? "Provisions locker full" : "Cargo hold full"}
@@ -17102,6 +17094,8 @@
           </div>
         </header>
 
+        {@render tradeTroubleLine()}
+
         <div class="gauges" aria-label="inventory capacity gauges">
           <div class="gauge">
             <div class="gtop">
@@ -17137,12 +17131,16 @@
           <div class="hold-crate-head">
             <strong>Visual Hold Bay</strong>
             <span class="muted">
-              {(st.cargoKg / 1000).toFixed(1)} / {(st.cargoMaxKg / 1000).toFixed(0)} t ({massPct}% full · {holdCrateSegments.length} {holdCrateSegments.length === 1 ? "cargo lot" : "cargo lots"} · Free: {Math.max(0, (st.cargoMaxKg - st.cargoKg) / 1000).toFixed(1)} t)
+              {#if noHold !== null}
+                {noHold}
+              {:else}
+                {(st.cargoKg / 1000).toFixed(1)} / {(st.cargoMaxKg / 1000).toFixed(0)} t ({massPct}% full · {holdCrateSegments.length} {holdCrateSegments.length === 1 ? "cargo lot" : "cargo lots"} · Free: {Math.max(0, (st.cargoMaxKg - st.cargoKg) / 1000).toFixed(1)} t)
+              {/if}
             </span>
           </div>
           <div class="hold-crate-track">
             {#if holdCrateSegments.length === 0}
-              <span class="hold-crate-empty">Empty hold bay — buy commodities or mine ore to fill crates</span>
+              <span class="hold-crate-empty">{noHold ?? "Empty hold bay — buy commodities or mine ore to fill crates"}</span>
             {:else}
               {#each holdCrateSegments as seg (`crate-${seg.lot.good}`)}
                 <button
@@ -17172,19 +17170,19 @@
               <span class="turn-label">Docking Active — turnaround unavailable</span>
             {:else if portUnderWay}
               <span class="turn-label">Under Way — turnaround unavailable</span>
+            {:else if noHold !== null}
+              <span class="turn-label">Docked Turnaround: {noHold}</span>
             {:else if inventoryTurnaroundPlan.bothReady}
               <span class="turn-ready-pill">✓ Fuel &amp; Stores Topped Up</span>
             {:else}
               <span class="turn-label">Docked Turnaround:</span>
               {#if inventoryTurnaroundPlan.fuel.missingQty > 0}
-                {#if inventoryTurnaroundPlan.fuel.buyCommand}
-                  <button
-                    type="button"
-                    class="turn-btn fuel"
-                    onclick={() => executeTurnaroundCommands([inventoryTurnaroundPlan.fuel.buyCommand!])}
-                  >
-                    Top Up Fuel (+{inventoryTurnaroundPlan.fuel.buyQty}t · {inventoryTurnaroundPlan.fuel.costText})
-                  </button>
+                {#if turnaroundFuel.length > 0}
+                  {@render buyButton(
+                    turnaroundFuel,
+                    `Top Up Fuel (+${inventoryTurnaroundPlan.fuel.buyQty}t · ${inventoryTurnaroundPlan.fuel.costText})`,
+                    "turn-btn fuel",
+                  )}
                 {:else}
                   <button
                     type="button"
@@ -17198,14 +17196,12 @@
                 {/if}
               {/if}
               {#if inventoryTurnaroundPlan.stores.missingQty > 0}
-                {#if inventoryTurnaroundPlan.stores.buyCommand}
-                  <button
-                    type="button"
-                    class="turn-btn stores"
-                    onclick={() => executeTurnaroundCommands([inventoryTurnaroundPlan.stores.buyCommand!])}
-                  >
-                    Top Up Stores (+{inventoryTurnaroundPlan.stores.buyQty}d · {inventoryTurnaroundPlan.stores.costText})
-                  </button>
+                {#if turnaroundStores.length > 0}
+                  {@render buyButton(
+                    turnaroundStores,
+                    `Top Up Stores (+${inventoryTurnaroundPlan.stores.buyQty}d · ${inventoryTurnaroundPlan.stores.costText})`,
+                    "turn-btn stores",
+                  )}
                 {:else}
                   <button
                     type="button"
@@ -17219,17 +17215,11 @@
                 {/if}
               {/if}
               {#if inventoryTurnaroundPlan.canBuyAll}
-                <button
-                  type="button"
-                  class="turn-btn all"
-                  onclick={() =>
-                    executeTurnaroundCommands([
-                      inventoryTurnaroundPlan.fuel.buyCommand!,
-                      inventoryTurnaroundPlan.stores.buyCommand!,
-                    ])}
-                >
-                  Turnaround All ({inventoryTurnaroundPlan.totalCostText})
-                </button>
+                {@render buyButton(
+                  [...turnaroundFuel, ...turnaroundStores],
+                  `Turnaround All (${inventoryTurnaroundPlan.totalCostText})`,
+                  "turn-btn all",
+                )}
               {/if}
             {/if}
           </div>
@@ -17345,10 +17335,7 @@
                   <button
                     type="button"
                     class="buybtn"
-                    onclick={() => {
-                      onCmd("+locker/open");
-                      app.tacsim.requestPortTrade();
-                    }}
+                    onclick={openLocker}
                   >
                     Open Port Locker
                   </button>
@@ -17667,7 +17654,7 @@
           <section class="inv-list-pane" aria-label="stowed inventory list">
             {#if filteredInventoryItems.length === 0}
               <div class="inv-empty">
-                <p class="muted">No stowed items in this category.</p>
+                <p class="muted">{noHold ?? "No stowed items in this category."}</p>
                 <button
                   type="button"
                   class="buybtn"
