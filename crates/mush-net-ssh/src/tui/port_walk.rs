@@ -8474,8 +8474,17 @@ impl PortWalkState {
             .border_type(border_type)
             .border_style(Style::default().fg(Color::Cyan))
             .title(Line::from(title_spans));
-        if active == PortDrawerKind::Trade {
-            block = block.title_bottom(" e: prices, depth, your listings, orders and debts ");
+        let own_key = match active {
+            PortDrawerKind::Trade => " e: prices, depth, your listings, orders and debts ",
+            PortDrawerKind::Sim if self.matches.open => "",
+            PortDrawerKind::Sim if self.simulator.as_ref().is_some_and(|sim| sim.is_ship_sim) => {
+                " H: the last runs "
+            }
+            PortDrawerKind::Sim => " H: the last matches and their replays ",
+            _ => "",
+        };
+        if !own_key.is_empty() {
+            block = block.title_bottom(own_key);
         }
         let inner = block.inner(area);
         frame.render_widget(block, area);
@@ -10063,7 +10072,7 @@ impl PortWalkState {
                 };
                 let builder_line = if is_ship_sim {
                     format!(
-                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | H:runs",
+                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{}",
                         self.sim_ai_count, self.sim_ai_count,
                     )
                 } else {
@@ -10072,7 +10081,7 @@ impl PortWalkState {
                     let profiles = super::ground_tactics::SIM_DOCTRINE_PROFILES;
                     let doc_lbl = profiles[self.sim_doctrine_idx % profiles.len()];
                     format!(
-                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | d:{tier_lbl} | p:{doc_lbl} | H:matches & replays",
+                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | d:{tier_lbl} | p:{doc_lbl}",
                         self.sim_ai_count, self.sim_ai_count,
                     )
                 };

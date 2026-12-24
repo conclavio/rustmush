@@ -173,6 +173,56 @@ fn enter_replays_the_match_under_the_cursor_and_a_shut_one_says_why() {
     assert!(!server.app.port_walk.drawer_open());
 }
 
+/// Under the station walk the drawer has three fifths of the 120-column floor, which is less than a row.
+#[test]
+fn the_docked_drawer_shows_the_key_and_the_chosen_row_and_its_reason_whole() {
+    use ratatui::{Terminal, backend::TestBackend};
+    /// The drawer's own rows, without its frame, as one text.
+    fn docked(server: &mut RecordedServer) -> String {
+        server.screen();
+        let mut term = Terminal::new(TestBackend::new(120, 9)).unwrap();
+        let walk = &server.app.port_walk;
+        term.draw(|f| walk.draw_bottom_panel(f, f.area(), true, &|_| {}))
+            .unwrap();
+        let cells: Vec<_> = term.backend().buffer().content().to_vec();
+        let rows = cells.chunks(120).map(|row| {
+            let row: String = row[..71]
+                .iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect();
+            row.trim_matches(['║', ' ']).to_owned()
+        });
+        rows.collect::<Vec<_>>().join(" ")
+    }
+    let mut server = sim_tab();
+    let trade = server.frames.get_mut(PORT_TRADE_FEED).unwrap();
+    let rows = trade["simulator_history"]["matches"].as_array_mut();
+    let rows = rows.unwrap();
+    // The last row, so that a line too many would cut the end off it.
+    rows.swap(2, 4);
+    let row = rows.last_mut().unwrap();
+    row["ended_utc"] = json!(1_790_258_520);
+    let long = "The ground of match 21 is not the ground loaded on this server.";
+    row["can_replay"] = json!(false);
+    row["replay_blocked_text"] = json!(long);
+    let screen = docked(&mut server);
+    let hint = " H: the last matches and their replays ";
+    assert!(screen.contains(hint), "{screen}");
+
+    server.press(b"H");
+    server.pass(ANSWERED);
+    server.screen();
+    server.press(b"jjjj");
+    let screen = docked(&mut server);
+    assert!(!screen.contains(hint), "{screen}");
+    let row = "> #21 · blue won (blue held the key spot) [hold] · 1 s · 1 v 1 · 2026-09-24 14:02 UTC · you flew";
+    assert!(screen.contains(row), "{screen}");
+    let why = format!("Watch the replay: {long}");
+    assert!(screen.contains(&why), "{screen}");
+    // The rows beside it have what is left.
+    assert!(screen.contains("#1 · aborted"), "{screen}");
+}
+
 /// The bay of a ship keeps no replay, so Enter does nothing there.
 #[test]
 fn a_ships_runs_offer_no_replay() {

@@ -3,7 +3,7 @@
 //! a replay. The twins are `simHistory` in `tradeFeeds.ts` and Unity's `TacSimSimHistory`, and all three
 //! say the same.
 
-use super::super::desk::{UNKNOWN, UNKNOWN_LIST, note, word};
+use super::super::desk::{UNKNOWN, UNKNOWN_LIST, note, word, wrapped};
 use super::super::port_feeds::{Gate, SectionView, section_lines};
 use super::*;
 
@@ -166,7 +166,8 @@ impl MatchList {
             .unwrap_or_default()
     }
 
-    /// The heading, what Enter does on the row at `cursor`, and as many rows as fit into `height`.
+    /// The heading, what Enter does on the row at `cursor`, and as many rows as fit into `height`. The
+    /// docked drawer is narrower than most rows: the one at `cursor` and every note stand whole.
     pub(super) fn lines(&self, cursor: usize, width: usize, height: usize) -> Vec<Line<'static>> {
         let last = self.history();
         let title = last.as_ref().map_or("Last matches", |last| last.title);
@@ -176,7 +177,8 @@ impl MatchList {
                 .fg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
         )];
-        lines.extend(section_lines(&self.view, "r", |_| Vec::new()));
+        let notes = section_lines(&self.view, "r", |_| Vec::new());
+        lines.extend(notes.iter().flat_map(|note| wrapped(note, width)));
         let Some(last) = last else {
             return lines;
         };
@@ -187,18 +189,25 @@ impl MatchList {
         }
         let cursor = cursor.min(rows.len() - 1);
         let gate = rows.get(cursor).and_then(|row| row.replay.as_ref());
-        lines.extend(gate.and_then(|gate| gate.line("Enter", "Watch the replay")));
-        let room = height.saturating_sub(lines.len()).max(1);
+        let gate = gate.and_then(|gate| gate.line("Enter", "Watch the replay"));
+        lines.extend(gate.iter().flat_map(|gate| wrapped(gate, width)));
+        let text_width = width.saturating_sub(2);
+        let whole = |row: &MatchRow| wrapped(&Line::raw(row.line.clone()), text_width);
+        let chosen = rows.get(cursor).map(whole).unwrap_or_default();
+        let taken = lines.len() + chosen.len();
+        let room = 1 + height.saturating_sub(taken);
         for at in visible_window(rows.len(), cursor, room) {
-            let Some(row) = rows.get(at) else { continue };
-            let (mark, style) = if at == cursor {
+            if at == cursor {
                 let style = Style::default().fg(Color::Green);
-                ("> ", style.add_modifier(Modifier::BOLD))
-            } else {
-                ("  ", Style::default().fg(Color::Gray))
-            };
-            let text = truncate_str(&format!("{mark}{}", row.line), width);
-            lines.push(Line::styled(text, style));
+                for (part, text) in chosen.iter().enumerate() {
+                    let mark = if part == 0 { "> " } else { "  " };
+                    let style = style.add_modifier(Modifier::BOLD);
+                    lines.push(Line::styled(format!("{mark}{text}"), style));
+                }
+            } else if let Some(row) = rows.get(at) {
+                let text = truncate_str(&format!("  {}", row.line), width);
+                lines.push(Line::styled(text, Style::default().fg(Color::Gray)));
+            }
         }
         lines
     }
