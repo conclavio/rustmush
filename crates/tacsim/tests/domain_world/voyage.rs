@@ -1688,7 +1688,9 @@ fn assert_the_guest_reads_the_voyage(rig: &mut Rig, guest: ObjId, pilot: ObjId) 
 
 /// B-540: where `port.fleet` says the reader's one ship is, and whether it shows a passage. Its line
 /// for people names one only then, and so does the line of the room that the reader stands in, aboard.
-/// `port.trade` has the same place, and the moment of her arrival while she is on the lanes.
+/// `port.trade` has the same place, and the moment of her arrival while she is on the lanes, and
+/// `+travel/status` names where she is bound for only then. Whoever answers for the travel interface
+/// says the same.
 fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
     let frame = support::pull_feed(
         &mut rig.tw,
@@ -1712,6 +1714,21 @@ fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
     let mut status = look.lines().filter(|line| line.starts_with("Aboard the "));
     let line = status.next().expect("the line of a room aboard");
     assert_eq!(line.contains(", leg "), passage, "{line}");
+    let status = run(&mut rig.tw, who, "+travel/status");
+    assert_eq!(status.contains(", bound for "), passage, "{status}");
+    let aboard = status.starts_with("You are aboard the ");
+    assert_eq!(aboard, berth != "docked", "{status}");
+    let provider = rig.tw.engine().registry.interface_provider("travel");
+    let provider = provider.expect("the travel interface");
+    let asked = mush_core::AbilityCall {
+        npc: GOD,
+        asker: who,
+    };
+    let none = serde_json::json!({});
+    let told = support::with_ctx(&mut rig.tw, |ctx| {
+        provider.invoke(ctx, asked, "travel.status", &none)
+    });
+    assert_eq!(told.expect("an answer").text, status.trim());
     (berth, passage)
 }
 
