@@ -743,6 +743,32 @@ It differs from the table above in this:
 - **Every signature that counts, and every gate, is asked again at each pull.** A pull reads no hold, request or debt that
   is over.
 
+**Part d as built.** The rules for a client are in
+[the feed page](../interface/08-panel-feeds.md#the-goods-in-the-vaults). It differs from the table above in this:
+
+- **A lot is the word that the commands take,** in `lot`, as in the bay.
+- **Who reads what** is `may_view_vault_by_right` of the economy, which `@inv/show`, `@inv/lots` and `@vault/show` ask
+  too (`may_view_vault`). Staff may look into every vault, and have in their list what is theirs by right. `+locker`
+  tells only of the asker's own.
+- **The lots come by the index of CL.18 alone.** Where a walk would be needed, because the index is behind, the list
+  says that a record does not read.
+- **The gates are one function with the commands,** `check_lot_act` in `crates/mush-inventory/src/commands.rs`. The
+  commands asked before whether the lot is in reach and divides. They now ask also whether somebody holds it, whether
+  something would be left of it, and whether it was split and merged too often, and say so at once. They found that out
+  only when the act was prepared, with the same words. What only the preparation can see is not in the gate: the room of
+  a pool, a vault that is full of lots, and what the industry's own refit and core protocols have reserved.
+- **`can_merge` is null for a lot without another to merge it with.**
+- **A command on a lot can name the first 64 vaults that its actor may take from,** and staff may take from all. So a
+  gate of theirs says no in a vault of their own that comes later, as the command does. For anybody else the feed asks
+  only the vaults that it lists.
+- **The inventory tells whose lots changed** (`LotWatch`), and not `ActionStateChanged` as §4 has it: the index knows
+  where a lot lay before the commit and where it lies after. So the keys that a feed read need no keeping for this
+  section. A pool that changes alone is told to nobody yet.
+- **That a vault changes hands or its status is not told.** CL.48a adds the event for it, and has to mark `lots` with
+  `vaults`.
+- **Not in it:** `can_recover`, which is CL.48a's. A list of more than 192 lots is cut, and `@inv/lots` pages through
+  the rest.
+
 ### 3.12 CL.29 — `port.network`, the ticket and the scene
 
 | Section | Field | Who knows it | Note |
@@ -1129,7 +1155,8 @@ changed for this reader.
 |---|---|---|
 | `port.fleet/hulls` | `put_voyage:3229` in `T/store.rs`, which every stage of a clearance and a launch goes through; `boundary:96` and `arrived:176` in `T/composition/sim_routes.rs`; each place in `T/space/` that puts her into `free_flights` or takes her out; `launch_hold:4432` in `voyage.rs`, which writes no record | whoever may see the hull |
 | `port.trade/ship`, for the voyage | the same places | everybody aboard, and whoever has her as their `ship` |
-| `port.trade/ship`, for the hold; `/locker`; `port.finance/lots` | `ActionStateChanged` for `inventory_pools` and `inventory_lot_tally` | who may view her stowage; the locker's owner; who may view the vault |
+| `port.trade/ship`, for the hold; `/locker` | `ActionStateChanged` for `inventory_pools` and `inventory_lot_tally` | who may view her stowage; the locker's owner |
+| `port.finance/lots` | the index of the lots by place, `LotWatch` in `crates/mush-inventory/src/places.rs` | who may view the vault |
 | `port.trade/berth` | `put_voyage` and `arrived` | those who stand in the gallery |
 | `port.trade/balance`, which is in the header and so in every answer; `port.finance/credit`, `/accounts`, `/holds` | `TransactionPosted` and `HoldChanged` | who may view the account |
 | `port.trade/open_quotes`; `port.finance/my_orders`, `/my_listings`, `/contracts`, `/obligations` | `ContractChanged` and `ObligationChanged` | the buyer; the seller; the parties |

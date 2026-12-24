@@ -101,7 +101,7 @@ place of their text, and [the last one](#the-bridge-in-spacecockpit) describes t
 | Feed | Sections |
 | --- | --- |
 | `port.industry` | `facilities`, `recipes`, `orders`, `bay` |
-| `port.finance` | `credit`, `accounts`, `approvals`, `holds`, `coop`, `coop_offer`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
+| `port.finance` | `credit`, `accounts`, `approvals`, `holds`, `lots`, `coop`, `coop_offer`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `captives`, `crew_status` |
 | `port.operations` | `license`, `rigs`, `stations`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets`, `notes` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `law_receipts` |
@@ -118,7 +118,7 @@ Every other parameter changes only the sections named here. The other sections s
 | `port.finance` | `good` | `market_history`, `order_depth` | Only this good, by its code (`metals`) or as the commands take it (`tacsim:metals`). A word that names no good gets the fixed line |
 | | `include_closed_accounts` | `accounts` | Adds closed accounts |
 | | `include_terminal_contracts` | `contracts` | Adds finished contracts |
-| | `include_every_organization` | `accounts`, `approvals`, `holds`, `obligations`, `contracts`, `my_listings` | Adds the business of every organization. Staff only |
+| | `include_every_organization` | `accounts`, `approvals`, `holds`, `lots`, `obligations`, `contracts`, `my_listings` | Adds the business of every organization. Staff only |
 | `port.fleet` | `hull_id` | `hulls`, `passengers` | Only this hull, if the player may see it, and only the passengers booked on her |
 | | `include_completed_orders` | `hulls` | Adds the finished steps of each sailing plan |
 | | `include_completed_passengers` | `passengers` | Adds finished bookings |
@@ -166,6 +166,7 @@ feeds will carry it too.
 | `port.finance/accounts` | The same of an account in the list, and when one is opened, closed or frozen or gets another rule. Also when a payment begins or ends to wait for the player's signature |
 | `port.finance/approvals` | A payment that waits for the player's signature was asked for, signed by somebody, denied or made |
 | `port.finance/holds` | Money was set aside on an account of theirs, by them or for them, or it was taken or given back |
+| `port.finance/lots` | A lot came into a vault of theirs, or one that they may look into, or left it. Also when one was split, merged or dissolved there, or began or ceased to be held, as for a listing |
 | `port.finance/contracts` | Anything in a contract of theirs, or of an organization they act for, was written: its terms, somebody's acceptance, a condition that is met, its state |
 | `port.finance/obligations` | A debt that the player or an organization they act for owes or is owed was made, paid or ended. Of a charge that repeats, also each time that it is taken or missed, and when its rate changes |
 | `port.finance/coop` | The Co-op's books of the player were written: they signed, sold something under the charter, filed or finished a buyout, or the charter ended. Also when another character of their account signs in their place, and when the ship's lease changes its state, which `in_force` goes by |
@@ -195,7 +196,8 @@ In `port.finance` a gate is told only with its own row. `can_pay` and `can_accep
 the account, and what a player may do for an organization with the rights that they are given or lose: ask
 for the section when the player opens the desk. A request for a signature lapses without a hint, at its
 `expires_utc`. An offer to renew a mind's license is told to `contracts` when it is paid, and not when the
-game makes or closes it.
+game makes or closes it. A vault that is opened, closed, frozen or handed to somebody else, as the hold of a
+ship that is sold, changes `lots` without a hint: ask for it when the player opens the desk.
 
 `can_buy_out` and `can_release` of `coop` move with where the ship and the player are, and with her hold.
 `can_buy_out` and `buyout_gap_minor` move with the money too. None of that is told: ask when `credit` changes, and
@@ -644,7 +646,7 @@ several.
 Three places need a rule of their own:
 
 - **A list can carry the flag**: `orders` in `port.industry`, `hulls`, `passengers`, `captives`, `rigs`, `claims`,
-  `known_salvage`, `custody`, `open_fields`, `active_fields` and the four of `port.jobs`. When it is true,
+  `known_salvage`, `custody`, `open_fields`, `active_fields`, `lots` and the four of `port.jobs`. When it is true,
   `total` is null
   and rows may be missing, so do not say how many there are. The rows that were sent are good. With
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
@@ -708,7 +710,8 @@ the reason, in the words of the command. Where the table names no feed it is `po
 | | `can_delete` | `delete_blocked_text` | `+note me/<category>=` |
 
 [The treasury](#the-treasury) has the flags of contracts, accounts, signatures, held money and what a
-creditor can do, and [the Co-op](#the-co-op) those of its desk.
+creditor can do, [the vaults](#the-goods-in-the-vaults) those of a lot, and [the Co-op](#the-co-op) those of its
+desk.
 
 `recipes` is what the `works` and the `yard` of `facilities` make, under the same two keys. It is long
 and almost never changes, so ask for it once at each port. A recipe's `max_order_qty` is the most that
@@ -915,6 +918,35 @@ nothing is paid yet: the one who asked gives the command again.
 The three acts on a debt are the creditor's. A debtor's row has them too, always false: do not offer them
 there.
 
+## The goods in the vaults
+
+Most goods lie in a vault as a mere quantity: the `stowage` and `locker` of `port.trade` have those. Some
+lie there as a **lot** of its own, with a grade: a part, or what was bought or set apart as one.
+**`lots`** in `port.finance` has a row for each of them, in every vault of the player's that is not closed (a
+ship's hold, a locker, the escrow of an order), wherever they stand, and in those of an organization that
+lets them look into its vaults.
+
+| Key | Meaning |
+| --- | --- |
+| `lot` | The word that the commands take, as [below](#ids) |
+| `good`, `good_label`, `quantity`, `grade` | What it is, how much of it, and how good |
+| `vault_id`, `vault_name` | Where it lies. `@inv/lots <vault_id>` prints the same rows |
+| `is_listed` | Whether it is held for a listing that sells it. Nothing else can be done with it until the listing is taken down. Null when that cannot be read |
+| `is_personal`, `organization_id`, `organization_name` | Whose vault it is, as in a row of `contracts` |
+
+| Flag | Reason | The command |
+| --- | --- | --- |
+| `can_split` | `split_blocked_text` | `@inv/split <lot>=<n>`. It is asked for one unit, so a lot of one cannot be split |
+| `can_merge` | `merge_blocked_text` | `@inv/merge <lot>,<lot>`, with 16 lots at most |
+| `can_dissolve` | `dissolve_blocked_text` | `@inv/dissolve <lot>`. It is a mere quantity after that |
+
+Two lots can be merged when both say `can_merge` and they agree in `vault_id`, `good` and `grade`. The flag is
+null when no other row could be merged with this one, so offer no button there.
+
+One who may look into a vault and take nothing out of it reads `There is no such lot.` beside each flag, as
+the command answers them. A command can still be refused when it is carried out: when the vault can take no more
+lots, or when a hold is over its limit already and a lot is to be dissolved in it.
+
 ## The player's own listings and orders
 
 `my_listings` in `port.finance` has every listing and bid of the player's own and of the organizations they
@@ -1086,6 +1118,7 @@ cap is cut only when the frame is too large.
 | `port.finance` `accounts` | 32 | Open before closed, own, lowest number |
 | `approvals` | 32 | Not signed by the player before signed, own, then the one that lapses first |
 | `holds` | 48 | Own, then newest |
+| `lots` | 192 | Own, then by vault, good and grade, so that two that can be merged stand together |
 | `conditions` of a contract | none | By number |
 | `obligations` | 48 | Own, then in grace or delinquent, then newest |
 | `contracts` | 48 | Live before finished, own, newest |
