@@ -19,13 +19,17 @@ you want to sell first:
 
 `@inv/split <lot>=<n>` leaves a lot of n units beside the rest.
 
-`+market/post <lot> price=<n> [to=<player>] [market=<venue>] [days=<n>]`
+`+market/post <lot> price=<n> [to=<player>] [market=<venue>] [days=<n>] [as=<org>]`
 
 lists the lot at a price per unit, in minor units of the venue's currency (a
 price of 700 is 7.00cr). From that moment the lot is held for the listing, so
 you cannot also use it or list it twice. A listing stands for 14 days unless
 you name `days=`, and up to 90. These are real days, for bids too: 14 of them
 are 336 IC days at the live clock.
+
+A lot is sold for the owner of the vault it lies in, who is paid. For one in an
+organization's vault, when you act for it, add `as=<org>`; for one in your own,
+leave that out.
 
 A buyer quotes it with `+market/quote`, and takes it up with `+market/accept`
 into a vault of their own. A lot is sold whole: a quote names all of it, and

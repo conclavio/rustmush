@@ -611,6 +611,8 @@ pub mod exchange {
     pub const NO_SUCH_VAULT: &str = "No such vault.";
     /// `mush_market::seller::LOT_HELD`.
     pub const LOT_HELD: &str = "That lot is held for something else";
+    /// `mush_market::seller::NOT_SELLERS_LOT`'s head: the lot is another party's.
+    pub const NOT_SELLERS_LOT: &str = "Only its owner sells that lot";
     /// `mush_market::seller::NOT_A_LOT_GOOD`.
     pub const NOT_A_LOT_GOOD: &str = "This market does not list that good";
     /// `mush_market::seller::LOT_TOO_BIG`.
@@ -1390,6 +1392,7 @@ mod tests {
             NO_SUCH_LOT,
             NO_SUCH_VAULT,
             LOT_HELD,
+            NOT_SELLERS_LOT,
             NOT_A_LOT_GOOD,
             LOT_TOO_BIG,
             SELLER_FULL,

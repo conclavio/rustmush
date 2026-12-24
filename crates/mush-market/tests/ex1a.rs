@@ -386,12 +386,17 @@ fn rig_at(ic_ratio: u32) -> Rig {
         .world_mut()
         .create(ObjKind::Thing, "Ares strongbox", GOD, None)
         .expect("a container");
+    let root = tw
+        .world()
+        .module_state::<mush_org::OrgStore>()
+        .and_then(|orgs| orgs.state().org(VENDOR_ORG).map(|org| org.root_scope))
+        .expect("Ares' root scope");
     ok(
         &mut tw,
         GOD,
         &format!(
-            "@vault/create Ares=container:#{} owner=org:#{}",
-            strongbox.0, VENDOR_ORG.0
+            "@vault/create Ares=container:#{} owner=org:#{} scope=#{}",
+            strongbox.0, VENDOR_ORG.0, root.0
         ),
     );
     let shop_vault = economy(&tw)
@@ -2286,6 +2291,73 @@ fn g18_a_post_while_the_last_is_landing_is_refused() {
     );
 }
 
+/// Make `who` an officer of Ares, who sells for it and draws on its vault: the vault.
+fn officer_of_ares(tw: &mut TestWorld, who: ObjId) -> EndpointRef {
+    for capability in ["economy.account.post", "vault.withdraw"] {
+        ok(tw, GOD, &format!("@org/grant #{}=Ares {capability}", who.0));
+    }
+    let ares = PrincipalId::Organization(VENDOR_ORG);
+    let vaults = economy(tw).snapshot();
+    let vault = vaults.vaults().find(|v| v.owner == ares);
+    EndpointRef(vault.expect("the Ares vault").id)
+}
+
+/// **A lot is sold only by its owner.** Sal may draw on Ares' vault. She posts Ares' lot in her
+/// own name, and her own lot `as=Ares`: each is refused with the way out, and nothing is listed,
+/// held or charged. As the owner sells them, both list. Before the fix each was listed, and paid
+/// the wrong party. Whoever may not take the lot reads no more than that there is none.
+#[test]
+fn a_lot_is_sold_only_by_the_owner_of_its_vault() {
+    use mush_market::seller::{NO_SUCH_LOT, NOT_FOR_ORG, NOT_SELLERS_LOT};
+    let mut r = rig();
+    let (sal, bea, cy) = (r.sal, r.bea, r.cy);
+    let ares = officer_of_ares(&mut r.tw, sal.who);
+    // Cy speaks for Ares and may not take from its vault.
+    ok(
+        &mut r.tw,
+        GOD,
+        &format!("@org/grant #{}=Ares economy.account.post", cy.who.0),
+    );
+    let (theirs, own) = (LotId(0xe0), LotId(0xe1));
+    mint_lot(&mut r.tw, &r.families, ares, "iron", 4, theirs);
+    mint_lot(&mut r.tw, &r.families, sal.vault, "iron", 4, own);
+    let post = |lot: LotId, more: &str| format!("+market/post {lot} price=100 market=luna{more}");
+    let shop = PrincipalId::Organization(VENDOR_ORG);
+    let accounts = [sal.account, account_of(&r.tw, &shop)];
+    let money = accounts.map(|account| posted(&r.tw, account));
+
+    for line in [post(theirs, ""), post(own, " as=Ares")] {
+        let refused = err(&mut r.tw, sal.who, &line);
+        assert!(refused.contains(NOT_SELLERS_LOT), "{line}: {refused}");
+    }
+    for (who, line, says) in [
+        (bea.who, post(theirs, ""), NO_SUCH_LOT),
+        (bea.who, post(theirs, " as=Ares"), NOT_FOR_ORG),
+        (cy.who, post(theirs, ""), NO_SUCH_LOT),
+        (cy.who, post(theirs, " as=Ares"), NO_SUCH_LOT),
+    ] {
+        let refused = err(&mut r.tw, who, &line);
+        assert!(refused.contains(says), "{line}: {refused}");
+        assert!(!refused.contains(NOT_SELLERS_LOT), "{line}: {refused}");
+    }
+    assert_eq!(market(&r.tw).listing_count(), 0, "nothing was listed");
+    assert!(
+        r.tw.engine_mut().take_authoritative_submit().is_none(),
+        "no lot is held"
+    );
+    assert_eq!(money, accounts.map(|account| posted(&r.tw, account)));
+
+    for (token, line, seller) in [
+        (0xe2, post(theirs, " as=Ares"), shop),
+        (0xe3, post(own, ""), PrincipalId::Object(sal.who)),
+    ] {
+        let id = listed_id(&ok(&mut r.tw, sal.who, &line), "Listed for sale as #");
+        land(&mut r.tw, token);
+        let listing = market(&r.tw).listing(id).expect("it is listed");
+        assert_eq!(listing.seller, seller, "{line}");
+    }
+}
+
 /// **Doc 48e, exchange G29 (48d H-27): `+market/mine` shows what the actor listed for an
 /// organization.** Sal, granted Ares' posting right, lists a lot `as=Ares`: her page shows it
 /// under "Listed as". Before the fix the page said she had nothing listed.
@@ -2293,12 +2365,8 @@ fn g18_a_post_while_the_last_is_landing_is_refused() {
 fn g29_mine_shows_an_orgs_listing_the_actor_posted() {
     let mut r = rig();
     let sal = r.sal;
-    ok(
-        &mut r.tw,
-        GOD,
-        &format!("@org/grant #{}=Ares economy.account.post", sal.who.0),
-    );
-    mint_lot(&mut r.tw, &r.families, sal.vault, "iron", 4, LotId(0xda));
+    let ares = officer_of_ares(&mut r.tw, sal.who);
+    mint_lot(&mut r.tw, &r.families, ares, "iron", 4, LotId(0xda));
     let said = ok(
         &mut r.tw,
         sal.who,
