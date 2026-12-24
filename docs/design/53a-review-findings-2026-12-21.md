@@ -49,7 +49,8 @@ B-149.
 §10 at `42fa47325`. They will drift. "Studio" is the web Content Studio.
 
 **What "Unity" means on a studio entry.** It means that the C# copy holds the same fault. It does not
-always mean that a Unity user can reach it.
+always mean that a Unity user can reach it. The list is that of 2026-12-21. Since CS.10b (2026-12-23) a Unity user
+reaches every method that is left ([doc 53 §7.1](53-clients-and-studio-retrospective.md#71-the-units)).
 - **No Unity control reaches these.** The faults are latent there: the heals and rebalance tools in
   B-009, B-010, B-011, B-012, B-056, B-150, B-157, B-164, B-165, B-175, B-181, B-186, B-190, B-191, B-193
   and B-393, the cloner in B-182, and the wizards in B-019, B-020, B-021, B-022 and B-023.

@@ -1134,7 +1134,8 @@ publish and send a pull request.
 **Most of the richer tools have no control.** A name scan of the runtime sources found 330 of 462 public
 methods on the window and its six views that no other runtime code names. Following calls from the
 window, at least 39,000 of 93,000 method lines in the studio files are never reached. The count is a
-floor, because the scan treats any mention of a name as a call. Unity has no path to:
+floor, because the scan treats any mention of a name as a call. **Since CS.10b (2026-12-23) every public method has a
+control or is gone** (§7.1). At the time of the survey Unity had no path to:
 - Heal All, the release pipeline and the executive matrix (`TacSimWorkspaceQualityRollupModel.cs:984`,
   `:2202`);
 - the staged catalog overlay, the pack cloner, global search and the release dossier;
@@ -1793,7 +1794,7 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CS.7** | The workspace stops losing work (53a §2, batch 4) | `StationLayoutStudio.svelte`; `station-layout-editor.ts`; `workspace-pr.ts`; `ContentStudio.svelte` | — | An edit in one tab survives every other tab, a reload and a slow reply |
 | **CS.8** | Check judges the set; Publish says what it did | `content_studio.rs`, split into registry, audit, check and publish; `crates/tacsim/src/field/raiders.rs`; the studio types in `invoke.rs` | Q-53-20, Q-53-21, Q-53-22; CS.6 | A station the atlas command would refuse is refused at Check. An edited mind passes with its manifest. Each document's Publish names one of four outcomes, and a test reads the running game back. Healers change only what Q-53-21 allows, and show it first. No input panics |
 | **CS.9** | The way to the repository | `content_pr.rs` or its successor; `workspace-pr.ts`; `docs/ops.md` | Q-53-23, Q-53-25; CS.7 | A one-price edit gives a one-line diff. A stale base is refused. The change names its author. A studio pull request passes the tests with no Rust edit |
-| **CS.10** | One editor for each kind, and a Unity studio that can reach all it holds | the editors under `web/src/components/`; `TacSimContentStudioModal.cs` and its models | Q-53-24, Q-53-26; CS.8 | Each file kind has one editor on each client. Every Unity studio method is reached from its window or deleted. A control is added only once the fault behind it is mended (53a §1). **The web half (CS.10a) was built 2026-12-23:** the table below the units says which editor stays |
+| **CS.10** | One editor for each kind, and a Unity studio that can reach all it holds | the editors under `web/src/components/`; `TacSimContentStudioModal.cs` and its models | Q-53-24, Q-53-26; CS.8 | Each file kind has one editor on each client. Every Unity studio method is reached from its window or deleted. A control is added only once the fault behind it is mended (53a §1). **The web half (CS.10a) was built 2026-12-23:** the table below the units says which editor stays. **The Unity half (CS.10b) was built 2026-12-23** |
 | **CL.5** | Rules text goes home | `docs/help/`; then `economy.ts`, `TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`, `TacSimEconomyPanels.cs` | Q-53-3, Q-53-4; CL.2 | Every card has a row in the sorting list. No builder ignores all its arguments. A help link opens the right page on both clients |
 | **CL.6** | Generated reference data, and golden files that Rust reads | a new Rust test and JSON file; the tables in `economy.ts`, `trade.ts` and `TacSimEconomyParsers.cs` | Q-53-5; CL.5 | Changing a goods row fails CI until the file is written again |
 | **CL.7** | Server figures for passages, and a plan filed whole | `client_sync.rs`; `port/chart_panel.rs`; `port/orders.rs`; the planners | Q-53-1, Q-53-8; CL.5 | The clients hold no route table. The preflight agrees with the departure check for every destination. The autopilot returns |
@@ -1839,7 +1840,39 @@ recipes, relays, regions, outer bodies, raiders, scenarios and pickets. The raw 
   leaves out, with a warning, each registry version that is below the shipped one or has another text. A registry
   version above the shipped one still takes its place.
 - **The draft that the Unit Designer kept in a browser** is staged as the two files of a design, when the studio opens.
-- **Unity** keeps its own editors. Its half of this unit is still open.
+
+**Which editor a file has in Unity (CS.10b).** Unity had one editor for each kind already, and each is the web's
+winner of the same name.
+
+| Files | Editor in the window | Beside the web's |
+|---|---|---|
+| Units | Ships & Units | the same. Designs came with this unit: start one, set its version, publish it to the registry |
+| Looks | Looks & Dolls | no picture, and no check of a look against its units: Unity has no picture module |
+| Arenas | the arena view on the Components tab | the arena's file only. Unity has no Terrain & Arena Studio, so ground drafts are made on the web |
+| Minds | Components, for `minds/**` | the same. A house mind is read only |
+| Cast and lane | NPCs & Cast, and Corridor; the Stations map | the same: the map works on the same staged files |
+
+- **Every public method is reached or gone.** Before, a call from the running client reached 1,222 of the studio's
+  1,940 methods. Of the 570 public ones that only tests called, 528 now have a control, 39 are deleted, and two that
+  only tests need are internal. The last is the avatar preview's, which is no part of this studio.
+  `TacSimStudioReachTests` holds that.
+- **The controls are one panel, `Tools`.** It lists the tools of the open tab, file and entry, with a box for each
+  value. A repair lists its changes at the first press, and applies them at the second.
+- **Deleted, with their tests:**
+  - the heals of guns, ship fits, space mounts and a unit's loadout, and the full heal of a unit that runs the last.
+    They put a stock name in place of an unknown one, or move a part, which Q-53-21 does not allow. The web still
+    has them, with the changes shown first ([doc 34](34-content-studio.md) names the gap);
+  - the region and goods repairs, which the web withdrew;
+  - the corridor and raider wizards, whose files the game would never read;
+  - functions that the web has no control for, or whose work another tool does.
+- **An edit no longer drops a field that the editor does not know.** It did in a look and its sprites, in another sight
+  for a unit, in the inputs of a chip, in the coverage of a relay, and in the presets of a ship fit, a sensor, a tool,
+  the workshop tariff and the convoy. A test plants such a field in every shipped file.
+- **Faults found on the way, and mended:**
+  - The trade lane opened as a region, so its map of ports and routes was never seen.
+  - Reconcile Drift, Sync Pins and Prepare changed the workspace and not the open file, so the next edit lost the change.
+  - A new file came back into a cleared workspace with its next edit.
+  - The relay service opened on the Corridor tab, which cannot edit it.
 
 ### 7.2 Waves and chains
 

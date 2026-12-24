@@ -64,12 +64,13 @@
 >     tool; `Assign N Uncovered Unit(s)` of the cab templates; `Prune Dead Functions` of a mind script; `Add
 >     Emergency Escape Hatch` and `Link Bypass Corridor` of a station; `Harden Redundancy Ring` of the relay
 >     network; `Qualify Bare Prereqs` and `Auto-Wire Rooms` of a quest; and `Sync Commands` of an NPC. In
->     Unity no button reaches these.
+>     Unity these are in the `Tools` panel, which lists the changes first too.
 >   - **Gap:** five buttons of the web for the whole workspace still change the staged packs at once:
 >     `Auto-Fix Ready Issues`, `Sync Cross-Pack Refs`, `Reconcile Staged Drift`, `Prepare PR` and `Prepare PR
 >     Workspace`. The last two raise the version of a changed pack, move the pins that name it, and drop the
 >     files that nobody changed. The tools of a panel that draw or size something at the author's word, such as
 >     `Auto-Tidy Deck`, `Auto-Size Tank & Provisions`, `Auto-Fit Doll` and `Boost Contrast`, apply at once too.
+>     In Unity the tools for the whole workspace list their changes first, and one Undo takes them back.
 >   - **No repair of a station writes a room, or the text of one.** It cuts a text that is over the server's
 >     limit. The author writes an empty description, replaces a banned word, and adds the first room of a station
 >     (`Add Room`). A room that the port names and the station lacks has its own button, `Add room.<id>`,

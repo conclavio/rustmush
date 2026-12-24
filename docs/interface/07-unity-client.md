@@ -124,6 +124,20 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
   Both ask for a second press. A file that is back at its baseline leaves the workspace by itself. The
   files that a check staged only because they require this one leave with it. One that you also edited
   stays, and must be signed again.
+- **`Tools`** opens a panel over the editor with everything that has no button of its own. The list is that of
+  the open tab, file and entry. Pick a tool, fill its boxes and press `Run`. `Next` beside a box goes through
+  what it can take.
+  - The result is shown below, and `Copy Result` copies all of it.
+  - A repair, and a tool that changes many files, lists its changes first. The second press applies them, and one
+    Undo takes them back. The tools for the whole workspace, such as `Heal All`, `Sync References`, `Prepare
+    Pull Request` and `Find and Replace`, are on the Workspace tab.
+  - `Search`, `Who Uses It`, `Open Unit`, `Open This Port` and the like are on every tab. `Clone Pack` is on
+    every tab but the Workspace.
+  - The first tool for the people or the shops of a station reads the cast and the trade lane. Press `Run` again
+    when they are read.
+- **A design of the world's registry** starts on the Units tab with `New Design from This Unit`. `Publish Live`
+  sends it with its look, and the game fields it after the next restart. This client has no picture module, so it
+  does not check the look against its units, as the web does. The server checks the look by itself first.
 - **`3D`** shows a preview at the lower left on the Stations and Units tabs. It goes off when you open
   another tab, close the studio or lose the session.
 - **`Form View`** (`Form` on the Corridor tab) hides the graph or the map, and `Graph View` or
@@ -133,16 +147,19 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
 - **A picket's doctrine pins** are compared with the staged scripts, and `Heal` puts the right digest in.
   A pin whose script is not staged reads "digest not checked".
 
-**What it lacks today.** The code for these exists in the `*Model.cs` files, but no control in the window
-reaches it:
-- Heal All, the mend for a quest pack, and the release reports;
-- the pack cloner and the global search;
-- the sprite editor of a look, and the tools that shift, flip or resize its doll or change its legend;
-- the workspace snapshot and the batch rebalance;
-- the switch that keeps the old text of a live pack as a `-vN` copy, and clearing the whole workspace;
-- the check against the repository before a pull request.
+**Every public method of the studio is reached from the window.** `TacSimStudioReachTests` follows the calls in the
+compiled client and fails for a method that only tests call. Give such a method a control, or delete it.
+
+**What it lacks beside the web:**
+- the ground of an arena. The Components tab edits the arena's own file; drafts of the ground are made on the web;
+- a repair for guns, ship fits, space mounts and a unit's loadout. The web's put a stock name in place of one that
+  the server does not know, or move a part whose section they do not know. They come here when that is mended;
+- the check of a look against its units by the game's picture module.
 
 The corridor and encounter wizards are off on both clients, because the server refuses what they make.
+
+An edit keeps each field of a file that the editor does not know. `TacSimStudioToolsTests` puts such a field into
+every shipped file and runs every tool over it.
 
 Most `*Model.cs` files are hand-written copies of a module in `web/src/lib/content`, named in the file's
 header. A change to one needs the same change in the other.
