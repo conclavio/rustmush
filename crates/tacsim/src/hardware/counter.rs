@@ -707,7 +707,9 @@ fn fits_chassis(w: &World, hull: ObjId) -> bool {
 /// the shop.
 pub(crate) fn hulls_at_shop(w: &World, shop: &Shop, actor: ObjId) -> Vec<ObjId> {
     let here = w.get(actor).and_then(|o| o.location);
-    [here, Some(shop.factory)]
+    // Staff can stand inside the shop: those beside them are those inside it.
+    let inside = (here != Some(shop.factory)).then_some(shop.factory);
+    [here, inside]
         .into_iter()
         .flatten()
         .filter_map(|place| w.get(place))

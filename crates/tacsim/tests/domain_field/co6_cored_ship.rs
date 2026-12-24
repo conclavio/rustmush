@@ -358,6 +358,12 @@ fn sampled(world: &mut M8World, core: ObjId) {
     stand(world, desk);
     let shop = shop_agrees(world, captain);
     assert_eq!(shop["fit"]["hulls"], serde_json::json!([]), "{shop}");
+    // With both of them inside the shop she is told of once (R1-02-04).
+    let inside = world.deployment.hardware.factory;
+    stand(world, inside);
+    let shop = shop_agrees(world, captain);
+    let hulls = shop["fit"]["hulls"].as_array().expect("the hulls");
+    assert_eq!(hulls.len(), 1, "{shop}");
     stand(world, gallery);
 
     let buyer = world.rig.tw.spawn_player("Core Buyer");
