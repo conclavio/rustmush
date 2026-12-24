@@ -94,6 +94,8 @@ export function nextDeskTime(section: unknown, frame: Row): number | null {
       ...left(row["until_utc"], utc, 1),
       ...left(row["expires_ic"], ic, IC_RATE),
       ...left(row["lapses_ic"], ic, IC_RATE),
+      ...left(row["opens_ic"], ic, IC_RATE),
+      ...left(row["closes_ic"], ic, IC_RATE),
       ...[row["due"], row["expires"], row["deadline"]].flatMap((deadline) => {
         const { clock, at } = asRow(deadline);
         return clock === "ic" ? left(at, ic, IC_RATE) : clock === "utc" ? left(at, utc, 1) : [];

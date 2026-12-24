@@ -114,7 +114,6 @@ import {
   BAY_STANDS_RE,
   BAY_STORE_PART_NONE_RE,
   BAY_STORE_PART_PRICE_RE,
-  CAMPAIGN_FORCES_OPS_NOTICE_RE,
   cleanSingleLineToken,
   CORE_BUY_PREVIEW_RE,
   CORE_BUY_QUEUED_RE,
@@ -180,16 +179,6 @@ import {
   MIND_YOUR_QUOTE_RE,
   NO_PASSAGE_RE,
   normalizeTvSlot,
-  OP_BOND_ROW_RE,
-  OP_DECLARED_RECEIPT_RE,
-  OP_HEAD_ROW_RE,
-  OP_LEGAL_TARGETS_ROW_RE,
-  OP_NOTICE_ONLY_RE,
-  OP_OBJECTIVE_ROW_RE,
-  OP_PARTICIPANTS_ROW_RE,
-  OP_RESOLVING_ROW_RE,
-  OP_STAKES_ROW_RE,
-  OP_STATE_ROW_RE,
   ORDER_LINE_RE,
   parseCreditsMinor,
   type ParsedClaimsPortfolio,
@@ -5774,32 +5763,8 @@ export const OPERATION_TERM_FIELDS: readonly OperationTermField[] = [
   "window",
 ];
 
-export interface ParsedCampaignOperationRow {
-  id: string;
-  declaredBy: string | null;
-  windowOpen: string;
-  windowClose: string;
-  noticeAt: string;
-  noticeOnly: boolean;
-  state: string | null;
-  objective: string | null;
-  participantsText: string | null;
-  legalTargetsText: string | null;
-  stakesCount: number | null;
-  bondText: string | null;
-  resolvingText: string | null;
-  showFullCommand: string;
-  activateCommand: string | null;
-  concedeCommand: string | null;
-}
-
-export interface ParsedCampaignForcesAndOpsDesk {
-  operations: ParsedCampaignOperationRow[];
-  operationsEmpty: boolean;
-  latestDeclaredOpId: string | null;
-  latestNotice: string | null;
-  hasData: boolean;
-}
+/** The longest objective that the server takes. */
+const OPERATION_WORDS_MAX = 240;
 
 function normalizeOperationId(raw: string | number | null | undefined): string | null {
   const s = String(raw ?? "")
@@ -5810,23 +5775,8 @@ function normalizeOperationId(raw: string | number | null | undefined): string |
   return /^[1-9]\d*$/.test(s) ? `op${s}` : null;
 }
 
-export function formatOpListCommand(): string {
-  return "@op/list";
-}
-
-export function formatOpShowCommand(
-  opId: string | number,
-  verbosity: "brief" | "normal" | "full" = "full",
-): string | null {
-  const op = normalizeOperationId(opId);
-  if (!op) return null;
-  if (verbosity === "brief") return `@op/brief ${op}`;
-  if (verbosity === "normal") return `@op/show ${op}`;
-  return `@op/full ${op}`;
-}
-
 export function formatOpDeclareCommand(objectiveSummary: string): string | null {
-  const obj = cleanSingleLineToken(objectiveSummary, 160);
+  const obj = cleanSingleLineToken(objectiveSummary, OPERATION_WORDS_MAX);
   if (!obj || /[=]/.test(obj)) return null;
   return `@op/declare ${obj}`;
 }
@@ -5837,7 +5787,7 @@ export function formatOpTermsCommand(
   value: string,
 ): string | null {
   const op = normalizeOperationId(opId);
-  const val = cleanSingleLineToken(value, 160);
+  const val = cleanSingleLineToken(value, OPERATION_WORDS_MAX);
   if (!op || !val || !OPERATION_TERM_FIELDS.includes(field)) return null;
   return `@op/terms ${op}/${field}=${val}`;
 }
@@ -5872,137 +5822,10 @@ export function formatOpConcedeFailureCommand(opId: string | number): string | n
   return op ? `@op/resolve ${op}=failure` : null;
 }
 
-export function parseCampaignForcesAndOpsLines(
-  lines: readonly string[],
-): ParsedCampaignForcesAndOpsDesk {
-  const opMap = new Map<string, ParsedCampaignOperationRow>();
-  let operationsEmpty = false;
-  let activeOp: ParsedCampaignOperationRow | null = null;
-  let latestDeclaredOpId: string | null = null;
-  let latestNotice: string | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    if (/^No operations are declared\.$/i.test(s)) {
-      opMap.clear();
-      operationsEmpty = true;
-      activeOp = null;
-      latestNotice = s;
-      continue;
-    }
-
-    const mOpHead = s.match(OP_HEAD_ROW_RE);
-    if (mOpHead) {
-      operationsEmpty = false;
-      const id = mOpHead[1]!.toLowerCase();
-      const existing = opMap.get(id);
-      const row: ParsedCampaignOperationRow = {
-        id,
-        declaredBy: mOpHead[2] ?? existing?.declaredBy ?? null,
-        windowOpen: mOpHead[3]!,
-        windowClose: mOpHead[4]!,
-        noticeAt: mOpHead[5]!,
-        noticeOnly: false,
-        state: existing?.state ?? null,
-        objective: existing?.objective ?? null,
-        participantsText: existing?.participantsText ?? null,
-        legalTargetsText: existing?.legalTargetsText ?? null,
-        stakesCount: existing?.stakesCount ?? null,
-        bondText: existing?.bondText ?? null,
-        resolvingText: existing?.resolvingText ?? null,
-        showFullCommand: `@op/full ${id}`,
-        activateCommand:
-          existing?.state && /^declared$/i.test(existing.state) ? `@op/activate ${id}` : null,
-        concedeCommand:
-          existing?.state && /^(?:activated|running)$/i.test(existing.state)
-            ? `@op/resolve ${id}=failure`
-            : null,
-      };
-      opMap.set(id, row);
-      activeOp = row;
-      continue;
-    }
-
-    const mOpDecl = s.match(OP_DECLARED_RECEIPT_RE);
-    if (mOpDecl) {
-      latestDeclaredOpId = mOpDecl[1]!.toLowerCase();
-      latestNotice = s;
-      continue;
-    }
-
-    if (OP_NOTICE_ONLY_RE.test(s) && activeOp) {
-      activeOp.noticeOnly = true;
-      continue;
-    }
-
-    const mOpState = s.match(OP_STATE_ROW_RE);
-    if (mOpState && activeOp) {
-      const st = mOpState[1]!.trim();
-      activeOp.state = st;
-      activeOp.activateCommand = /^declared\b/i.test(st) ? `@op/activate ${activeOp.id}` : null;
-      activeOp.concedeCommand = /^(?:activated|running)\b/i.test(st)
-        ? `@op/resolve ${activeOp.id}=failure`
-        : null;
-      continue;
-    }
-
-    const mOpObj = s.match(OP_OBJECTIVE_ROW_RE);
-    if (mOpObj && activeOp) {
-      activeOp.objective = mOpObj[1]!.trim();
-      continue;
-    }
-
-    const mOpPart = s.match(OP_PARTICIPANTS_ROW_RE);
-    if (mOpPart && activeOp) {
-      activeOp.participantsText = mOpPart[1]!.trim();
-      continue;
-    }
-
-    const mOpTgt = s.match(OP_LEGAL_TARGETS_ROW_RE);
-    if (mOpTgt && activeOp) {
-      activeOp.legalTargetsText = mOpTgt[1]!.trim();
-      continue;
-    }
-
-    const mOpStakes = s.match(OP_STAKES_ROW_RE);
-    if (mOpStakes && activeOp) {
-      activeOp.stakesCount = Number.parseInt(mOpStakes[1]!, 10) || 0;
-      continue;
-    }
-
-    const mOpBond = s.match(OP_BOND_ROW_RE);
-    if (mOpBond && activeOp) {
-      activeOp.bondText = mOpBond[1]!.trim();
-      continue;
-    }
-
-    const mOpRes = s.match(OP_RESOLVING_ROW_RE);
-    if (mOpRes && activeOp) {
-      activeOp.resolvingText = mOpRes[1]!.trim();
-      continue;
-    }
-
-    if (CAMPAIGN_FORCES_OPS_NOTICE_RE.test(s)) {
-      latestNotice = s;
-    }
-  }
-
-  const operations = [...opMap.values()];
-  const hasData =
-    operations.length > 0 ||
-    operationsEmpty ||
-    latestDeclaredOpId !== null ||
-    latestNotice !== null;
-
-  return {
-    operations,
-    operationsEmpty,
-    latestDeclaredOpId,
-    latestNotice,
-    hasData,
-  };
+/** To call one off. Its declarer can until it is activated. */
+export function formatOpDropCommand(opId: string | number): string | null {
+  const op = normalizeOperationId(opId);
+  return op ? `@op/resolve ${op}=abort` : null;
 }
 
 // ---------------------------------------------------------------------------

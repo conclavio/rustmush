@@ -15,6 +15,7 @@
     twice,
     sent,
     send,
+    taken = () => {},
     more,
   }: {
     /** Null when the server did not say what is in the list. */
@@ -27,6 +28,8 @@
     sent: SentWords;
     /** Sends a command and asks again for what it changes. */
     send: (command: string) => void;
+    /** The feed has what went out, so the box that it was typed into can be emptied. */
+    taken?: () => void;
     /** What the window itself has to say or to offer beside a row. */
     more?: Snippet<[DeskCard]>;
   } = $props();
@@ -35,7 +38,7 @@
     if (act.command === null || act.disabled || sent.out) return;
     if (act.names !== "" && !twice.press(act.command, act.names)) return;
     send(act.command);
-    sent.send(act.command, () => {});
+    sent.send(act.command, taken);
   }
 </script>
 

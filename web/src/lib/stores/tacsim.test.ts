@@ -179,7 +179,6 @@ describe("the desk that a reply feeds", () => {
     mindMarket: ["+minds", "+minds/mine", "@mind/publish"],
     stations: ["@station/show", "+stations"],
     journeyWorkshop: ["@journey", "@mind", "@mind/show 1"],
-    campaignForcesOps: ["@op", "@op/full op1"],
     bayReport: ["+bay", "+bay/order #1=all"],
     coreDesk: ["+core", "+core/offers", "+enduser", "+enduser/show", "+enduser/apply"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],

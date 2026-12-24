@@ -47,7 +47,6 @@ import {
   MIND_JOB_QUEUED_RE,
   MIND_SAVED_RE,
   parseJourneyAndMindWorkshopLines,
-  foldCampaignForcesAndOpsLines,
   deskListOf,
   isValidHullDbref,
   SequentialBatchDispatcher,
@@ -171,7 +170,6 @@ export type PendingSysParserFamily =
   | "mindMarket"
   | "stations"
   | "journeyWorkshop"
-  | "campaignForcesOps"
   | "bayReport"
   | "coreDesk"
   | "pilotCondition"
@@ -307,7 +305,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("journeyWorkshop");
   }
-  else if (head === "@op" || head.startsWith("@op/")) out.push("campaignForcesOps");
   else if (head === "+bay" || head.startsWith("+bay/")) {
     out.push("bayReport");
     out.push("wreckAndLedger");
@@ -407,8 +404,6 @@ export class TacsimPortStore {
   /** The draft that the check reports on the desk are of. The server's own lines do not name it (53a B-248). */
   mindCheckedDraft = $state("");
   #mindJobDraft = "";
-  /** Wave OP: Latest `@op/*` lines. */
-  campaignForcesOpsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher(undefined, (busy) => (this.batchOut = busy));
   /** Whether a run of commands is going out, each after the server's answer to the one before. */
@@ -707,7 +702,6 @@ export class TacsimPortStore {
     this.stationLines = [];
     this.journeyWorkshopLines = [];
     this.mindCheckedDraft = "";
-    this.campaignForcesOpsLines = [];
     this.batchDispatcher.clear();
     this.bayReportLines = [];
     this.coreDeskLines = [];
@@ -790,13 +784,6 @@ export class TacsimPortStore {
     const deskAsked = silent && !inLog;
     if (!silent && !inLog) this.#readInLog = null;
     this.#askedInLog = null;
-    // `@force` fills no desk, but its "Permission denied." reads like an answer to `@op`. So a waiting question of
-    // that desk is silent no more, and the refusal shows in the log.
-    const waitingOps = this.#pendingQueryEntry("campaignForcesOps", nowMs);
-    if (waitingOps && /^@force(?:[/\s]|$)/i.test(rawCmd.trim())) {
-      waitingOps.silent = false;
-      waitingOps.deskAsked = false;
-    }
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
     const list = deskListOf(rawCmd);
@@ -1274,14 +1261,6 @@ export class TacsimPortStore {
         if (MIND_JOB_QUEUED_RE.test(trimmed)) this.mindCheckedDraft = this.#mindJobDraft;
         this.journeyWorkshopLines = jw;
         markConsumed(pJourneyWorkshop);
-      }
-    }
-    const pCampaignOps = pending("campaignForcesOps");
-    if (pCampaignOps) {
-      const co = foldCampaignForcesAndOpsLines(this.#answerStart("campaignForcesOps", this.campaignForcesOpsLines, line), line);
-      if (co !== null) {
-        this.campaignForcesOpsLines = co;
-        markConsumed(pCampaignOps);
       }
     }
     const pBay = pending("bayReport");

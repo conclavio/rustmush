@@ -149,14 +149,9 @@ describe("TacsimPortModals desk buttons and lists", () => {
     await press("Smelt & Route Advisor");
     for (const name of ["Facilities", "Work Orders", "Ore Deposits", /Sortie Plans/, /Loaners/]) expect(screen.queryByRole("button", { name })).toBeNull();
 
-    // No vendor buys one object, and nobody can make a formation. Declared operations stay.
+    // No vendor buys one object, and nobody can make a formation.
     expect(desk.queryByRole("button", { name: /Custody/ })).toBeNull();
-    onCmd.mockClear();
-    await press("Declared Operations");
-    expect(onCmd.mock.calls).toEqual([["@op/list"]]);
-    const ops = screen.getByLabelText("declared operations desk");
-    expect(ops.textContent).not.toMatch(/formation|order of battle/i);
-    expect(within(ops).queryAllByPlaceholderText(/fm\d|formation/i)).toEqual([]);
+    expect(screen.queryByRole("button", { name: /formation/i })).toBeNull();
   });
 
   it("reads the plan again after a skip (B-250)", async () => {

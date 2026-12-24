@@ -20,6 +20,7 @@
   import TacsimTreasury from "./TacsimTreasury.svelte";
   import TacsimVaults from "./TacsimVaults.svelte";
   import TacsimAssets from "./TacsimAssets.svelte";
+  import TacsimOperations from "./TacsimOperations.svelte";
   import ChoiceBox from "./ChoiceBox.svelte";
   import {
     charterCard,
@@ -205,17 +206,6 @@
     type MindProvingScenario,
     formatContactInspectCommand,
     formatOrderReportCommand,
-    OPERATION_TERM_FIELDS,
-    formatOpActivateCommand,
-    formatOpConcedeFailureCommand,
-    formatOpDeclareCommand,
-    formatOpJoinCommand,
-    formatOpListCommand,
-    formatOpShowCommand,
-    formatOpTermsCommand,
-    formatOpWithdrawCommand,
-    parseCampaignForcesAndOpsLines,
-    type OperationTermField,
     analyzeRefiningMargins,
     buildActiveContractPortfolioAdvisor,
     bayPartsNeeded,
@@ -663,14 +653,7 @@
   let contactsDeskOpen = $state<boolean>(false);
   let contactInspectDraft = $state<string>("");
   let contactReportRecipientDraft = $state<string>("");
-  // Wave OP: Declared Operations (@op/*)
   let campaignOpsOpen = $state<boolean>(false);
-  let opDeclareObjectiveDraft = $state<string>("");
-  let opIdDraft = $state<string>("");
-  let opTermFieldDraft = $state<OperationTermField>("visibility");
-  let opTermValueDraft = $state<string>("public");
-  let opJoinTargetDraft = $state<string>("");
-  let opWithdrawUnitDraft = $state<string>("");
   // Wave OQ: Live Refining Margins, Corridor Hazard Trade Advisor & Bay Triage Presets
   let profitAdvisorOpen = $state<boolean>(false);
   // Wave OR: Multi-Stage Ore Haul Pipeline & Shipyard/Refit BOM Procurement Readiness Calculator
@@ -1361,15 +1344,6 @@
     sendNow(cmd);
     askEnvelopes();
   }
-  const parsedCampaignOps = $derived(
-    parseCampaignForcesAndOpsLines(app.tacsim.campaignForcesOpsLines ?? []),
-  );
-  const effectiveOpId = $derived(
-    opIdDraft.trim() ||
-      parsedCampaignOps.latestDeclaredOpId ||
-      parsedCampaignOps.operations[0]?.id ||
-      "",
-  );
   const liveRefiningMargins = $derived(analyzeRefiningMargins(app.tacsim.trade));
   const liveCorridorTradeOpps = $derived(
     rankCorridorTradeOpportunities(app.tacsim.trade, 6, app.tacsim.goodsById),
@@ -6759,10 +6733,7 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => {
-                  campaignOpsOpen = true;
-                  runQuery(formatOpListCommand());
-                }}
+                onclick={() => (campaignOpsOpen = true)}
               >
                 Declared Operations
               </button>
@@ -8269,191 +8240,8 @@
               </section>
             {/if}
 
-            {#if campaignOpsOpen || (parsedCampaignOps.hasData && !hiddenLines.has(app.tacsim.campaignForcesOpsLines))}
-              <section class="card-section bay-panel" aria-label="declared operations desk">
-                <div class="card-section-head">
-                  <h3>Declared Operations (@op/declare · /terms · /activate · /join · /withdraw)</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatOpListCommand())}>
-                      List Operations
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => { campaignOpsOpen = false; hideLines(app.tacsim.campaignForcesOpsLines); }}>Hide</button>
-                  </div>
-                </div>
-
-                {#if parsedCampaignOps.latestNotice}
-                  <div class="bay-alert muted">{parsedCampaignOps.latestNotice}</div>
-                {/if}
-
-                <div class="act-row" aria-label="declare operation controls">
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Objective summary"
-                    bind:value={opDeclareObjectiveDraft}
-                  />
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!formatOpDeclareCommand(opDeclareObjectiveDraft)}
-                    onclick={() =>
-                      sendNow(formatOpDeclareCommand(opDeclareObjectiveDraft))}
-                  >
-                    Declare Op
-                  </button>
-                  <input type="text" class="mini-input" placeholder="Op id (op1)" bind:value={opIdDraft} />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatOpShowCommand(effectiveOpId, "full")}
-                    onclick={() => {
-                      const c = formatOpShowCommand(effectiveOpId, "full");
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Inspect Full
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!formatOpActivateCommand(effectiveOpId)}
-                    onclick={() =>
-                      sendTwice(formatOpActivateCommand(effectiveOpId))}
-                  >
-                    {twice.armed(formatOpActivateCommand(effectiveOpId)) ? "Confirm Freeze & Bond" : "Activate Op"}
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    disabled={!formatOpConcedeFailureCommand(effectiveOpId)}
-                    onclick={() =>
-                      sendTwice(formatOpConcedeFailureCommand(effectiveOpId))}
-                  >
-                    {twice.armed(formatOpConcedeFailureCommand(effectiveOpId)) ? "Confirm Concede" : "Concede Failure"}
-                  </button>
-                </div>
-
-                <div class="act-row" aria-label="operation terms and roster controls">
-                  <select class="mini-input" aria-label="operation term field" bind:value={opTermFieldDraft}>
-                    {#each OPERATION_TERM_FIELDS as fld (fld)}
-                      <option value={fld}>Term: {fld}</option>
-                    {/each}
-                  </select>
-                  <input type="text" class="mini-input" placeholder="Term value" bind:value={opTermValueDraft} />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatOpTermsCommand(effectiveOpId, opTermFieldDraft, opTermValueDraft)}
-                    onclick={() => {
-                      const c = formatOpTermsCommand(effectiveOpId, opTermFieldDraft, opTermValueDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Set Term
-                  </button>
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Join #unit"
-                    bind:value={opJoinTargetDraft}
-                  />
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!formatOpJoinCommand(effectiveOpId, opJoinTargetDraft)}
-                    onclick={() => {
-                      const c = formatOpJoinCommand(effectiveOpId, opJoinTargetDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Join Op
-                  </button>
-                  <input type="text" class="mini-input" placeholder="Withdraw #unit" bind:value={opWithdrawUnitDraft} />
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    disabled={!formatOpWithdrawCommand(effectiveOpId, opWithdrawUnitDraft)}
-                    onclick={() =>
-                      sendTwice(formatOpWithdrawCommand(effectiveOpId, opWithdrawUnitDraft))}
-                  >
-                    {twice.armed(formatOpWithdrawCommand(effectiveOpId, opWithdrawUnitDraft))
-                      ? "Confirm Withdraw"
-                      : "Withdraw Unit"}
-                  </button>
-                </div>
-
-                {#if parsedCampaignOps.operations.length > 0}
-                  <div class="order-cards" aria-label="declared operations list">
-                    {#each parsedCampaignOps.operations as op (`op-${op.id}`)}
-                      <div class="order-card">
-                        <div class="order-card-head">
-                          <strong>{op.id}</strong>
-                          {#if op.state}
-                            <span class="badge">{op.state}</span>
-                          {:else if op.noticeOnly}
-                            <span class="badge">Defender Notice</span>
-                          {/if}
-                          <span class="muted">
-                            window {op.windowOpen}–{op.windowClose} · notice {op.noticeAt}{#if op.declaredBy} · by{" "}
-                              {op.declaredBy}{/if}
-                          </span>
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => {
-                              opIdDraft = op.id;
-                              runQuery(op.showFullCommand);
-                            }}
-                          >
-                            Full Plan
-                          </button>
-                          {#if op.activateCommand}
-                            <button
-                              type="button"
-                              class="buybtn sm"
-                              onclick={() =>
-                                sendTwice(op.activateCommand)}
-                            >
-                              {twice.armed(op.activateCommand) ? "Confirm Activate" : "Activate"}
-                            </button>
-                          {/if}
-                          {#if op.concedeCommand}
-                            <button
-                              type="button"
-                              class="sellbtn sm"
-                              onclick={() =>
-                                sendTwice(op.concedeCommand)}
-                            >
-                              {twice.armed(op.concedeCommand) ? "Confirm Concede" : "Concede"}
-                            </button>
-                          {/if}
-                        </div>
-                        {#if op.objective}
-                          <div><strong>Objective:</strong> {op.objective}</div>
-                        {/if}
-                        {#if op.participantsText || op.bondText || op.legalTargetsText}
-                          <div class="muted">
-                            {#if op.participantsText}Participants: {op.participantsText}{/if}
-                            {#if op.stakesCount !== null}{" "}· Stakes: {op.stakesCount}{/if}
-                            {#if op.bondText}{" "}· Bond: {op.bondText}{/if}
-                            {#if op.legalTargetsText}{" "}· Targets: {op.legalTargetsText}{/if}
-                          </div>
-                        {/if}
-                        {#if op.resolvingText}
-                          <div class="muted">Resolving: {op.resolvingText}</div>
-                        {/if}
-                        {#if op.noticeOnly}
-                          <div class="muted">
-                            You are entitled to defend within that window. No further detail is disclosed.
-                          </div>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedCampaignOps.operationsEmpty}
-                  <p class="muted">No declared operations visible.</p>
-                {/if}
-              </section>
+            {#if campaignOpsOpen}
+              <TacsimOperations {app} {twice} {onCmd} onHide={() => (campaignOpsOpen = false)} />
             {/if}
 
             {#if profitAdvisorOpen}

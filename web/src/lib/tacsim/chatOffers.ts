@@ -373,10 +373,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "@mind/list",
   "@mind/info",
   "@mind/check",
-  "@op/list",
-  "@op/show",
-  "@op/brief",
-  "@op/full",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([

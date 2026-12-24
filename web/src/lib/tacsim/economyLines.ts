@@ -1871,54 +1871,12 @@ export function parseJourneyAndMindWorkshopLines(
   };
 }
 
-export const OP_HEAD_ROW_RE =
-  /^Operation\s+(op\d+)(?:\s+declared by\s+(\S+))?:\s+window\s+(-?\d+)-(-?\d+),\s+notice\s+(-?\d+)\.$/i;
-export const OP_DECLARED_RECEIPT_RE =
-  /^Operation\s+(op\d+)\s+declared\.\s+Set its terms with\s+\x60@op\/terms\s+op\d+\/<field>=<value>\x60\.$/i;
-export const OP_STATE_ROW_RE = /^State:\s+(.+?)\.$/i;
-export const OP_OBJECTIVE_ROW_RE = /^Objective:\s+(.+?)\.$/i;
-export const OP_PARTICIPANTS_ROW_RE = /^Participants:\s+(.+?)\.$/i;
-export const OP_LEGAL_TARGETS_ROW_RE = /^Legal targets:\s+(.+?)\.$/i;
-export const OP_STAKES_ROW_RE = /^Stakes:\s+(\d+)\.$/i;
-export const OP_BOND_ROW_RE = /^Bond:\s+(.+?)\.$/i;
-export const OP_RESOLVING_ROW_RE = /^Resolving:\s+(.+?)\.$/i;
-export const OP_NOTICE_ONLY_RE =
-  /^You are entitled to defend within that window\. No further detail is disclosed\.$/i;
-
-export const CAMPAIGN_FORCES_OPS_NOTICE_RE =
-  /^(?:No operations are declared\.|No such operation\.|Operation op\d+:\s+.+\.|Operation op\d+ activated;|Operation op\d+ is resolving as |Notice runs from now:|Those terms froze when the operation was activated|That operation is already activated\.|That operation is already resolved\.|That operation has not been activated yet|That operation is no longer taking units\.|That account cannot fund the bond|That unit is not committed to it\.|#\d+ is already committed|Permission denied\.)/i;
-
-export function foldCampaignForcesAndOpsLines(
-  prev: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!s) return null;
-  const matched =
-    OP_HEAD_ROW_RE.test(s) ||
-    OP_DECLARED_RECEIPT_RE.test(s) ||
-    OP_STATE_ROW_RE.test(s) ||
-    OP_OBJECTIVE_ROW_RE.test(s) ||
-    OP_PARTICIPANTS_ROW_RE.test(s) ||
-    OP_LEGAL_TARGETS_ROW_RE.test(s) ||
-    OP_STAKES_ROW_RE.test(s) ||
-    OP_BOND_ROW_RE.test(s) ||
-    OP_RESOLVING_ROW_RE.test(s) ||
-    OP_NOTICE_ONLY_RE.test(s) ||
-    CAMPAIGN_FORCES_OPS_NOTICE_RE.test(s);
-  if (!matched) return null;
-  const next = prev.slice(-119);
-  next.push(rawLine);
-  return next;
-}
-
 /**
  * The desk lists whose answer starts with no line of its own. A desk keeps the lines of many answers, so the
  * first line of a new answer drops the old one: its rows and its empty word (53a B-081).
  */
 const DESK_LISTS: readonly { desk: string; command: string; rows: readonly RegExp[] }[] = [
   { desk: "autonomyAndCaptives", command: "+ship/captives", rows: [AUTONOMY_CAPTIVE_ROW_RE, AUTONOMY_NO_CAPTIVES_RE] },
-  { desk: "campaignForcesOps", command: "@op/list", rows: [OP_HEAD_ROW_RE, /^No operations are declared\.$/i] },
 ];
 
 /** The list a command asks for, if its answer needs `startDeskList`. */

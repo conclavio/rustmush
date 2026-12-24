@@ -111,16 +111,13 @@ import {
   parseJourneyAndMindWorkshopLines,
   formatContactInspectCommand,
   formatOrderReportCommand,
-  foldCampaignForcesAndOpsLines,
   formatOpActivateCommand,
   formatOpConcedeFailureCommand,
   formatOpDeclareCommand,
+  formatOpDropCommand,
   formatOpJoinCommand,
-  formatOpListCommand,
-  formatOpShowCommand,
   formatOpTermsCommand,
   formatOpWithdrawCommand,
-  parseCampaignForcesAndOpsLines,
   analyzeRefiningMargins,
   buildActiveContractPortfolioAdvisor,
   buildBayTriagePlan,
@@ -2120,9 +2117,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatOrderReportCommand("#55", "a1b2c3d4e5f6")).toBe("+order/report #55=a1b2c3d4e5f6");
   });
 
-  it("Wave OP: formats @op commands and parses operation replies", () => {
-    expect(formatOpListCommand()).toBe("@op/list");
-    expect(formatOpShowCommand("4", "full")).toBe("@op/full op4");
+  it("Wave OP: formats @op commands", () => {
     expect(formatOpDeclareCommand("Secure Kirkwood Relay")).toBe("@op/declare Secure Kirkwood Relay");
     expect(formatOpTermsCommand("op4", "bond", "12:50000")).toBe("@op/terms op4/bond=12:50000");
     expect(formatOpActivateCommand("4")).toBe("@op/activate op4");
@@ -2130,33 +2125,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatOpJoinCommand("op4", "fm7")).toBeNull();
     expect(formatOpWithdrawCommand("op4", "88")).toBe("@op/withdraw op4=#88");
     expect(formatOpConcedeFailureCommand("op4")).toBe("@op/resolve op4=failure");
-
-    const rawLines = [
-      "Operation op4 declared by #42: window 1000-2000, notice 500.",
-      "State: Declared.",
-      "Objective: Secure Kirkwood Relay.",
-      "Participants: 2 of 32.",
-      "Legal targets: relay, escort.",
-      "Stakes: 1.",
-      "Bond: reserved on account #12 (not yet placed).",
-      "Operation op5: window 3000-4000, notice 2500.",
-      "You are entitled to defend within that window. No further detail is disclosed.",
-    ];
-    let folded: string[] = [];
-    for (const line of rawLines) {
-      const next = foldCampaignForcesAndOpsLines(folded, line);
-      expect(next).not.toBeNull();
-      folded = next!;
-    }
-    expect(foldCampaignForcesAndOpsLines(folded, "Random room chatter")).toBeNull();
-
-    const desk = parseCampaignForcesAndOpsLines(folded);
-    expect(desk.hasData).toBe(true);
-    expect(desk.operations).toHaveLength(2);
-    expect(desk.operations[0]?.activateCommand).toBe("@op/activate op4");
-    expect(desk.operations[0]?.concedeCommand).toBeNull();
-    expect(desk.operations[0]?.bondText).toContain("account #12");
-    expect(desk.operations[1]?.noticeOnly).toBe(true);
+    expect(formatOpDropCommand("op4")).toBe("@op/resolve op4=abort");
+    // The server takes an objective of 240 bytes.
+    expect(formatOpDeclareCommand("x".repeat(240))).toBe(`@op/declare ${"x".repeat(240)}`);
   });
 
   it("Wave OQ: computes refining margins, corridor hazard trade opportunities, and the player's own pick of bay jobs", () => {

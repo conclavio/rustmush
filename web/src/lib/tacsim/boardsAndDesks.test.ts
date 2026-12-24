@@ -281,13 +281,13 @@ describe("the desks", () => {
 
   it("drop a list's old rows when the new answer starts (B-081)", () => {
     const { port } = store();
-    const op = (id: number) => `Operation op${id}: window 10-20, notice 5.`;
-    answer(port, "@op/list", op(1), op(2));
-    expect(port.campaignForcesOpsLines).toEqual([op(1), op(2)]);
-    answer(port, "@op/list", op(3));
-    expect(port.campaignForcesOpsLines).toEqual([op(3)]);
-    answer(port, "@op/list", "No operations are declared.");
-    expect(port.campaignForcesOpsLines).toEqual(["No operations are declared."]);
+    const held = (id: number) => `Vale Oru (#${id}): held aboard the Moth, fit, for 3 IC h.`;
+    answer(port, "+ship/captives", held(1), held(2));
+    expect(port.autonomyAndCaptivesLines).toEqual([held(1), held(2)]);
+    answer(port, "+ship/captives", held(3));
+    expect(port.autonomyAndCaptivesLines).toEqual([held(3)]);
+    answer(port, "+ship/captives", "You hold nobody aboard.");
+    expect(port.autonomyAndCaptivesLines).toEqual(["You hold nobody aboard."]);
   });
 });
 
