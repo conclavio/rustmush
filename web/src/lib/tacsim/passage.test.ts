@@ -110,4 +110,82 @@ describe("asking for a passage", () => {
     expect(asked()).toHaveLength(3);
     expect(passageFor(server.app.portFeeds, { to: "ceres" }).tag).toBe("[FUEL SHORT]");
   });
+
+  const view = () => server.app.portFeeds.view(PASSAGE_FEED, WHOLE, { to: "ceres" });
+  /** The server says to wait for so long, and the function takes that back. */
+  function toldToWait(secs: number): () => void {
+    const held = server.frames[PASSAGE_FEED]!;
+    server.frames[PASSAGE_FEED] = { ...held, passage: null, refused_text: "You ask too often.", ask_again_utc: Number(held["now_utc"]) + secs };
+    return () => void (server.frames[PASSAGE_FEED] = held);
+  }
+
+  // The three clients have this story and the next two.
+  it("shows an older answer after a newer request was told to wait, and says that it is old", () => {
+    server.latencyMs = 4 * GATHER_MS;
+    showPassages(server.app.portFeeds, ["ceres"]);
+    vi.advanceTimersByTime(GATHER_MS);
+    server.latencyMs = LATENCY_MS;
+    const letAgain = toldToWait(5);
+    server.change("port.trade/ship");
+    vi.advanceTimersByTime(ANSWERED);
+    expect(passageFor(server.app.portFeeds, { to: "ceres" }).reason).toBe("You ask too often.");
+    vi.advanceTimersByTime(4 * GATHER_MS);
+    expect(passageFor(server.app.portFeeds, { to: "ceres" }).tag).toBe("[READY TO LEAVE]");
+    expect(view()).toMatchObject({ old: true, trouble: null });
+    // It has the number of the newer request still, so a hint for something else asks nothing.
+    server.change("port.finance/credit");
+    vi.advanceTimersByTime(ANSWERED);
+    expect(asked()).toHaveLength(2);
+    letAgain();
+    vi.advanceTimersByTime(5_000);
+    expect(asked()).toHaveLength(3);
+    expect(view()).toMatchObject({ old: false, trouble: null });
+  });
+
+  it("takes no word to wait for a trouble, and none at all after a newer request", () => {
+    showPassages(server.app.portFeeds, ["ceres"]);
+    vi.advanceTimersByTime(ANSWERED);
+    const ask = () => server.app.portFeeds.refresh(PASSAGE_FEED, [WHOLE]);
+    server.refusal = "Not now.";
+    ask();
+    vi.advanceTimersByTime(ANSWERED);
+    const trouble = { state: "refused", text: "Not now." };
+    expect(view()).toMatchObject({ old: true, trouble });
+    server.refusal = null;
+    let letAgain = toldToWait(600);
+    ask();
+    vi.advanceTimersByTime(ANSWERED);
+    expect(view()).toMatchObject({ old: true, trouble: null });
+    letAgain();
+    for (const refusal of ["Not now.", null]) {
+      server.refusal = null;
+      letAgain = toldToWait(1);
+      server.latencyMs = 4 * GATHER_MS;
+      ask();
+      vi.advanceTimersByTime(GATHER_MS);
+      letAgain();
+      server.latencyMs = LATENCY_MS;
+      server.refusal = refusal;
+      ask();
+      for (const wait of [ANSWERED, 4 * GATHER_MS]) {
+        vi.advanceTimersByTime(wait);
+        expect(view()).toMatchObject(refusal === null ? { old: false, trouble: null } : { old: true, trouble });
+      }
+    }
+    vi.advanceTimersByTime(60_000);
+    expect(asked()).toHaveLength(7);
+  });
+
+  it("compares a passage from before the first hint by the start that it tells", () => {
+    showPassages(server.app.portFeeds, ["ceres"]);
+    vi.advanceTimersByTime(ANSWERED);
+    // The server was restarted, and the numbers agree.
+    server.startedUtc += 60;
+    for (const old of [true, false]) {
+      server.change();
+      expect(view()).toMatchObject({ old });
+      vi.advanceTimersByTime(ANSWERED);
+      expect(asked()).toHaveLength(2);
+    }
+  });
 });

@@ -152,6 +152,106 @@ namespace TacSim.Tests
             Assert.AreEqual(3, Asked.Count);
         }
 
+        private PortSectionView View => _server.Client.PortFeeds.View(Feed, PortFeedStore.WholeFrame, JsonNode.Parse(@"{ ""to"": ""ceres"" }"));
+
+        private JsonNode ToldToWait(int secs)
+        {
+            var wait = _server.Frames[Feed].Clone();
+            wait["passage"] = JsonNode.Parse("null");
+            wait["refused_text"] = JsonNode.FromString("You ask too often.");
+            wait["ask_again_utc"] = JsonNode.FromLong(wait.Long("now_utc") + secs);
+            return wait;
+        }
+
+        private void AnswersWith(JsonNode frame, int latencyMs)
+        {
+            _server.Frames[Feed] = frame;
+            _server.LatencyMs = latencyMs;
+        }
+
+        // The three clients have this story and the next two.
+        [Test]
+        public void ShowsAnOlderAnswer_AfterANewerRequestWasToldToWait_AndSaysThatItIsOld()
+        {
+            const int Late = 4 * PortFeedStore.GatherMs;
+            var passage = _server.Frames[Feed];
+            _trade.Passages.Follow(_server.Client.PortFeeds);
+            _trade.Passages.To("ceres");
+            _server.LatencyMs = Late;
+            Pass(PortFeedStore.GatherMs);
+            AnswersWith(ToldToWait(5), RecordedPortServer.UsualLatencyMs);
+            _server.Change("port.trade/ship");
+            Pass(300);
+            Assert.AreEqual("You ask too often.", _trade.Passages.To("ceres").Reason);
+            Pass(Late);
+            Assert.AreEqual("[READY TO LEAVE]", _trade.Passages.To("ceres").Tag);
+            Assert.AreEqual((true, (string)null), (View.Old, View.Trouble));
+            // It has the number of the newer request still, so a hint for something else asks nothing.
+            _server.Change("port.finance/credit");
+            Pass(300);
+            Assert.AreEqual(2, Asked.Count);
+            AnswersWith(passage, RecordedPortServer.UsualLatencyMs);
+            Pass(5_000);
+            Assert.AreEqual(3, Asked.Count);
+            Assert.AreEqual((false, (string)null), (View.Old, View.Trouble));
+        }
+
+        [Test]
+        public void TakesNoWordToWaitForATrouble_AndNoneAtAllAfterANewerRequest()
+        {
+            const int Late = 4 * PortFeedStore.GatherMs;
+            var passage = _server.Frames[Feed];
+            var wait = ToldToWait(600);
+            _trade.Passages.Follow(_server.Client.PortFeeds);
+            _trade.Passages.To("ceres");
+            Pass(300);
+            _server.Refusal = "Not now.";
+            _trade.Passages.Refresh();
+            Pass(300);
+            Assert.AreEqual((true, "Not now."), (View.Old, View.Trouble));
+            _server.Refusal = null;
+            AnswersWith(wait, RecordedPortServer.UsualLatencyMs);
+            _trade.Passages.Refresh();
+            Pass(300);
+            Assert.AreEqual((true, (string)null), (View.Old, View.Trouble));
+            _server.Frames[Feed] = passage;
+            wait = ToldToWait(1);
+            foreach (string refusal in new[] { "Not now.", null })
+            {
+                _server.Refusal = null;
+                AnswersWith(wait, Late);
+                _trade.Passages.Refresh();
+                Pass(PortFeedStore.GatherMs);
+                AnswersWith(passage, RecordedPortServer.UsualLatencyMs);
+                _server.Refusal = refusal;
+                _trade.Passages.Refresh();
+                foreach (int time in new[] { 300, Late })
+                {
+                    Pass(time);
+                    Assert.AreEqual((refusal != null, refusal), (View.Old, View.Trouble));
+                }
+            }
+            Pass(60_000);
+            Assert.AreEqual(7, Asked.Count);
+        }
+
+        [Test]
+        public void ComparesAPassageFromBeforeTheFirstHint_ByTheStartThatItTells()
+        {
+            _trade.Passages.Follow(_server.Client.PortFeeds);
+            _trade.Passages.To("ceres");
+            Pass(300);
+            // The server was restarted, and the numbers agree.
+            _server.StartedUtc += 60;
+            foreach (bool old in new[] { true, false })
+            {
+                _server.Change();
+                Assert.AreEqual(old, View.Old);
+                Pass(300);
+                Assert.AreEqual(2, Asked.Count);
+            }
+        }
+
         /// <summary>53a B-336: the port's part of a sale and a duty are in `net_unit_minor`, and only the server knows them.</summary>
         [Test]
         public void WhatASaleBringsIsWhatTheServerSays()

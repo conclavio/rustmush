@@ -304,6 +304,8 @@ fn act(
         gate,
         act: named.unwrap_or_else(|| label.clone()),
         command,
+        // `names` has every figure.
+        terms: String::new(),
     };
     Some(Act { label, does })
 }

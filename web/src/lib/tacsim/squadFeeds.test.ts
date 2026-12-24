@@ -12,6 +12,7 @@ import {
   billetCards,
   createParty,
   fieldCards,
+  FIELD_OLD,
   FIELD_UNKNOWN,
   givenRoles,
   guestPlaces,
@@ -19,6 +20,7 @@ import {
   IN_FIELD,
   invitationCards,
   invitationTimes,
+  rigTermTimes,
   invitedPeople,
   leaseOffers,
   noContactAct,
@@ -111,8 +113,10 @@ describe("fields", () => {
   const [row] = rowsOf(fields) as [Row];
   const [own, other] = row["parties"] as [Row, Row];
 
+  const view = (data: unknown, old = false): SectionView => ({ state: "data", data, frame: field, old, trouble: null });
+
   it("gives the leader the marks of the others, each from its gate", () => {
-    const [card] = fieldCards(fields);
+    const [card] = fieldCards(view(fields));
     expect(card).toMatchObject({
       title: "Field #1 is open on Occator Rim",
       detail: "Your party is A; 2 parties are on the ground.",
@@ -121,34 +125,42 @@ describe("fields", () => {
     });
     expect(card!.parties!.map(({ letter, mark, tone }) => [letter, mark, tone])).toEqual([["B", "hostile", "hostile"]]);
     expect(sends(card!.parties![0]!.acts)).toEqual([
-      ["Hostile", "+field/mark B=hostile"],
-      ["Friendly", "+field/mark B=friendly"],
-      ["Clear Mark", "+field/mark B=clear"],
+      ["Hostile", "+field/mark occator_port#1/B=hostile"],
+      ["Friendly", "+field/mark occator_port#1/B=friendly"],
+      ["Clear Mark", "+field/mark occator_port#1/B=clear"],
     ]);
+    const old = fieldCards(view(fields, true))[0]!;
+    expect(old.parties![0]!.acts.map(({ command }) => command)).toEqual([null, null, null]);
+    expect(old.reasons).toEqual([`Hostile, Friendly, Clear Mark: ${FIELD_OLD}`]);
+    for (const lost of [{ site: undefined }, { ordinal: undefined }]) {
+      const reasons = ["Hostile, Friendly, Clear Mark: The server did not say which one it is."];
+      expect(fieldCards(view(one(row, lost)))[0]!.reasons).toEqual(reasons);
+    }
     const elsewhere = { ...other, can_mark: false, mark_blocked_text: "+field/mark reaches the field on Ahuna Flank." };
-    const shut = fieldCards(one(row, { parties: [own, elsewhere] }))[0]!;
+    const shut = fieldCards(view(one(row, { parties: [own, elsewhere] })))[0]!;
     expect(shut.parties![0]!.acts.map(({ command }) => command)).toEqual([null, null, null]);
     expect(shut.reasons).toEqual(["Hostile, Friendly, Clear Mark: +field/mark reaches the field on Ahuna Flank."]);
   });
 
   it("tells a mark of the stance, no mark and one that is not there apart", () => {
-    const mark = (values: Row) => fieldCards(one(row, { parties: [{ ...other, ...values }] }))[0]!.parties![0]!.mark;
+    const mark = (values: Row) => fieldCards(view(one(row, { parties: [{ ...other, ...values }] })))[0]!.parties![0]!.mark;
     expect(mark({ mark: null })).toBe("no mark");
     expect(mark({ is_hostile_by_stance: true })).toBe("hostile, which an organization of yours declared");
     const { mark: _, ...bare } = other;
-    expect(fieldCards(one(row, { parties: [bare] }))[0]!.parties![0]!.mark).toBe("unknown");
+    expect(fieldCards(view(one(row, { parties: [bare] })))[0]!.parties![0]!.mark).toBe("unknown");
     // Its pilots and crew mark nobody.
-    expect(fieldCards(one(row, { parties: null }))[0]).toMatchObject({
+    expect(fieldCards(view(one(row, { parties: null })))[0]).toMatchObject({
       parties: null, partiesLine: "The leader of your party marks the others.",
     });
-    expect(fieldCards(one(row, { parties: undefined }))[0]!.partiesLine).toBe("The other parties: unknown");
+    expect(fieldCards(view(one(row, { parties: undefined })))[0]!.partiesLine).toBe("The other parties: unknown");
   });
 
   it("opens no field while the player is in one, or nobody knows", () => {
-    const view = (data: unknown): SectionView => ({ state: "data", data, frame: field, old: false, trouble: null });
     expect(noContactAct(view(fields))).toBe(IN_FIELD);
     expect(noContactAct(view(live["active_fields"]))).toBeNull();
     expect(noContactAct({ state: "loading" })).toBe(FIELD_UNKNOWN);
+    expect(noContactAct(view(live["active_fields"], true))).toBe(FIELD_UNKNOWN);
+    expect(noContactAct(view(fields, true))).toBe(FIELD_UNKNOWN);
     expect(noContactAct(view({}))).toBe(FIELD_UNKNOWN);
     // Nobody can tell whose field it was that does not read.
     const unread = { ...(live["active_fields"] as Row), record_unreadable: true };
@@ -241,6 +253,21 @@ describe("rigs", () => {
         command: null, reason: "The server did not say what the return costs.",
       });
     }
+  });
+
+  it("knows when the next term of each rig ends, and for a late one the term after that", () => {
+    const [lease] = rowsOf(live["rigs"]) as [Row];
+    const [ends, term] = [Number(lease["term_ends_ic"]), Number(lease["term_ends_ic"]) - Number(lease["leased_at_ic"])];
+    const at = (ic: number) => [{ expiresUtc: Number(live["now_utc"]) + (ic - Number(live["now_ic"])) / 24 }];
+    const times = (patch: Row) => rigTermTimes({ rows: [{ ...lease, ...patch }] }, live);
+    expect(times({})).toEqual(at(ends));
+    expect(times({ past_term: true, terms_due: 2 })).toEqual(at(ends + 2 * term));
+    // After a renewal the lease has two paid terms behind it.
+    expect(times({ past_term: true, terms_due: 1, terms_paid: 2, leased_at_ic: ends - 2 * term })).toEqual(at(ends + term));
+    for (const over of [{ lease_ended: true }, { status: "forfeit" }, { past_term: null }, { past_term: undefined }]) {
+      expect(times(over)).toEqual([]);
+    }
+    expect(times({ term_ends_ic: undefined })).toEqual([{ expiresUtc: null }]);
   });
 
   it("names what is owed for rigs past their term before a lease and a return", () => {

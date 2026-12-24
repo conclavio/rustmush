@@ -1,7 +1,7 @@
 <script lang="ts">
   // The declared operations (doc 53 unit CL.55a), from `operations` of `campaign`.
   import type { GameApp } from "$lib/game.svelte";
-  import { askWhenPassed } from "$lib/tacsim/askWhenPassed.svelte";
+  import { askWhenDeskTimePast } from "$lib/tacsim/askWhenPast.svelte";
   import { CAMPAIGN_FEED, FLEET_FEED } from "$lib/tacsim/campaignFeeds";
   import {
     changeable,
@@ -15,7 +15,7 @@
     type ChangeForm,
   } from "$lib/tacsim/operationsDesk";
   import type { SecondPress } from "$lib/tacsim/secondPress.svelte";
-  import { sentWords } from "$lib/tacsim/sentWords.svelte";
+  import { deskSent, sentWords } from "$lib/tacsim/sentWords.svelte";
   import { FINANCE_FEED } from "$lib/tacsim/worldFeeds";
   import ChoiceBox from "./ChoiceBox.svelte";
   import PortSection from "./PortSection.svelte";
@@ -45,7 +45,7 @@
   $effect(() => {
     if (isMoved) ask();
   });
-  askWhenPassed(() => operations, ask);
+  askWhenDeskTimePast(() => app.portFeeds, CAMPAIGN_FEED, "operations");
 
   let objective = $state("");
   let form = $state<ChangeForm>({ operation: "", field: "", value: "", unit: "" });
@@ -54,7 +54,7 @@
   const operation = $derived(mine.rows.some((row) => row.value === form.operation) ? form.operation : "");
 
   const declaring = sentWords(() => operations, declaredAs);
-  const sent = sentWords(() => operations, () => []);
+  const sent = deskSent(() => app, CAMPAIGN_FEED, "operations");
   function send(command: string): void {
     onCmd(command);
     ask();

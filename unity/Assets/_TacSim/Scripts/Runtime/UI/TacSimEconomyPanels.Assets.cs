@@ -82,7 +82,7 @@ namespace TacSim.UI
 
             var rows = NewDeskScroll(_assetsPanel.transform, "AssetRowsScroll", -104f);
             _assetRows = NewDeskRows(NewDeskSection(rows, "Assets", "Assets"), SendAssetAct, () => _titlesFeed.View("assets"));
-            _assetRows.OnePressWaits = true;
+            _assetRows.OnePressWaits = () => _titlesFeed.Awaits("assets");
             _lendRows = NewDeskRows(NewDeskSection(rows, "Lend", "Unit Grants"), SendGrantAct, () => _grantsFeed.View("unit_grants"));
             _grantRows = NewDeskRows(NewDeskSection(rows, "UnitGrants", null), SendGrantAct, () => _grantsFeed.View("unit_grants"));
             _loanToInput.onValueChanged.AddListener(_ => DrawAssets());

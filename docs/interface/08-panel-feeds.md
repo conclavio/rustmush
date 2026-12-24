@@ -363,7 +363,15 @@ into another room: from ashore `can_depart` is always false, and no number tells
 - **While the server cannot write its store, no frame comes.** After a new login or a refused resume,
   take what you hold for old until the first frame has come.
 - **An answer from before the first frame has a `started_utc` of its own.** When that frame brings
-  another one, the server was restarted in between, and the answer is old too.
+  another one, the server was restarted in between, and the answer is old too. An answer of `party` has
+  none, so nobody can tell.
+- **Answers can come in another order than their requests.** A refusal can come at once while the server still
+  works on an earlier request. When an answer comes after the refusal or the loss of a newer request, show it,
+  but as old and with that line. When it comes after the answer to a newer request, drop it.
+  An answer of `port.passage` with `ask_again_utc` is no refusal and has no voyage: what you hold stays, as old but
+  without a line, and so does the answer to an earlier request that comes after it.
+- **One answer starts one timer.** Where a section says to ask again when a time in it has passed, ask once.
+  A refusal of that request starts no other one: show its line and a Refresh button.
 - **An answer is at least as new as the frame that you ask on,** even when you ask at once.
 - **At most one frame comes in a second.** Apart from the first frame of a new connection, which goes
   to the player's other connections too, none comes when nothing has changed.
@@ -711,7 +719,9 @@ Every line with `go` can be sent without it first. It then says what the act wou
   settled at the counter, before the next lease or return of any rig, for every row with `past_term`. The
   price in `lease_offers` and `return_terms` do not have it, so name it beside them before the player
   agrees. Do not add it to the price. It is taken only when the account can pay all that is owed for that rig.
-  Otherwise nothing is taken from the account for it, and Occator keeps its deposit.
+  Otherwise nothing is taken from the account for it, and Occator keeps its deposit. **No hint says that a term
+  has ended.** Ask again when `term_ends_ic` passes, and for a rig that is late at the end of each further term,
+  `(term_ends_ic - leased_at_ic) / terms_paid` long. Offer no lease and no return until that answer is there.
 - **`return_terms`** is what a return would come to now, and null while it is refused:
   `restoration_minor` is what Occator charges for the damage, `deposit_released_minor` what of the
   deposit comes back, and `debt_minor` what is owed beyond it. `restoration_minor` is null for a rig past
@@ -770,7 +780,7 @@ These rules are for `port.operations` too. The flags are as they are for the rig
 | A row of `custody` in `salvage` | `can_file`, for the custodian | `+salvage/claim <hull_id> go` |
 | | `can_contest`, for anybody else with a row | `+salvage/contest <hull_id> go` |
 | A row of `used_hulls` | `can_buy` | `+salvage/buy <hull_id> go` |
-| A row of `parties` in `active_fields` | `can_mark` | `+field/mark <party>=hostile`, `=friendly` or `=clear` |
+| A row of `parties` in `active_fields` | `can_mark` | `+field/mark <site>#<ordinal>/<party>=hostile`, `=friendly` or `=clear` |
 | `void_offer` in `active_fields` | `can_void` | `+field/void` |
 
 Those with `go` show what they would do when it is left out. The other two act at once.
@@ -791,8 +801,12 @@ Those with `go` show what they would do when it is left out. The other two act a
   be hostile, because it fired. The other side's marks are never told. `is_hostile_by_stance` says that
   `=clear` returns the mark to `"hostile"`, because an organization of theirs declared it.
 - **`+field/mark` marks in one field only**, the first in which the player leads a party. For the parties
-  of another one `can_mark` is false, and the text names the field that the command would reach. Do not send
-  it: it would mark a party with the same letter there.
+  of another one `can_mark` is false, and the text names the field that the command would reach.
+- **Send the form of `+field/mark` that has one meaning.** A party goes with the `site` and the `ordinal` of its
+  row, because each site counts its own fields. A contact on open ground goes as
+  `+field/mark bearing <bearing> [<band>]=hostile`. The server refuses either one where it does not fit. The
+  short forms are for people who type: `E` is a party inside a field and a bearing outside, and it names no field.
+  Offer neither mark while the list is old or its last read failed.
 - **`void_offer`** is there after a field in which the player's party fired on a friend, and null otherwise.
   Only the leader who may take it has it. **It ends with the next command that the player types, whatever
   that is,** or at `until_ic`. To ask for a feed is no command, so asking leaves it open. While it is there,

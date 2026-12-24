@@ -2046,6 +2046,8 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   an account of the player's own counts once: it was in the cash and in the treasury.
 - `@econ/history`, `@inv/lot` and `+coop` are only read, on a press, and their answer shows in the log. `+license` and
   the ten commands of the treasury and the statement are hidden no more.
+- **The wait after an act** ends with the read that belongs to it. An older read that failed does not end it, and neither
+  does a change of the tab. In the terminal a first press runs out after eight seconds, on the desk and on the Co-op tab.
 - **Left:** the tick box "approval rule" of an account is gone, because `accounts` does not say it. `approvals` says how
   many signatures each account needs. Recovering a lot from a lost ship came with CL.54a.
 
@@ -2192,7 +2194,9 @@ against `port_finance_lost_ship.json`. They stand in `vaults.ts` and `TacSimVaul
   is only lent to the player, given up or frozen is not offered.
 - **What an ask sells says who sells it.** A lot or a ship of an organization goes out with `as=` and its number, so the
   field for the organization is gone from the ask. An organization's thing is offered to those who act for it, which are
-  those to whom the server names the claims on it. The first press names the thing and whose it is.
+  those to whom the server names the claims on it. The first press names the thing and whose it is, and the listing fee.
+  The fee is reckoned from the size of the lot in the feed, and a ship or a facility counts as one piece. When the thing
+  or the fee changes, the press asks anew.
 - **A choice that is gone** from its list is no choice any more. The field no longer begins with the number of the player's
   ship, so nobody offers her by mistake.
 - **The family `wreckAndLedger` stays,** with what `+ship/mind` prints and nothing else. It is of CL.36 alone now. The card

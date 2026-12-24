@@ -13,11 +13,12 @@ function normBand(raw: string | null | undefined): string | null {
   return VALID_BANDS.has(t) ? t : null;
 }
 
+/** It says that it is a bearing, so inside a field it marks nobody: there a lone N, E, S or W is a party. */
 export function buildFieldMarkContactCommand(bearing: string, band?: string | null): string | null {
   const b = normBearing(bearing);
   if (!b) return null;
   const bd = normBand(band);
-  return bd ? `+field/mark ${b} ${bd}=hostile` : `+field/mark ${b}=hostile`;
+  return bd ? `+field/mark bearing ${b} ${bd}=hostile` : `+field/mark bearing ${b}=hostile`;
 }
 
 export function buildFieldFireContactCommand(bearing: string, band?: string | null): string | null {
@@ -27,13 +28,16 @@ export function buildFieldFireContactCommand(bearing: string, band?: string | nu
   return bd ? `+field/fire ${b} ${bd}` : `+field/fire ${b}`;
 }
 
+/** It names the field, by its site and its number there, so it marks nobody anywhere else. */
 export function buildFieldMarkPartyCommand(
+  site: unknown,
+  ordinal: unknown,
   partyLetter: string,
   mark: "hostile" | "friendly" | "clear",
 ): string | null {
   const p = (partyLetter ?? "").trim().toUpperCase();
-  if (!/^[A-Z]$/.test(p)) return null;
-  return `+field/mark ${p}=${mark}`;
+  if (!/^[A-Z]$/.test(p) || typeof site !== "string" || !/^[a-z0-9_.]+$/.test(site) || !Number.isInteger(ordinal)) return null;
+  return `+field/mark ${site}#${ordinal}/${p}=${mark}`;
 }
 
 export function buildFieldVoidCommand(): string {

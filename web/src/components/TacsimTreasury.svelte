@@ -2,10 +2,10 @@
   // The treasury (doc 53 unit CL.39): the accounts, approvals, holds, debts and contracts of `port.finance`, and the two
   // forms that pay and set money aside.
   import type { GameApp } from "$lib/game.svelte";
-  import { askWhenPassed } from "$lib/tacsim/askWhenPassed.svelte";
+  import { askWhenDeskTimePast } from "$lib/tacsim/askWhenPast.svelte";
   import { creditsToMinorInt, formatEconPayCommand, formatHoldPlaceCommand } from "$lib/tacsim/economy";
   import type { SecondPress } from "$lib/tacsim/secondPress.svelte";
-  import { sentWords } from "$lib/tacsim/sentWords.svelte";
+  import { deskSent } from "$lib/tacsim/sentWords.svelte";
   import { formatMinorCredits } from "$lib/tacsim/trade";
   import { deskAct, historyOf, offDesk, payFrom, TREASURY, TREASURY_WORDS, treasuryCards, type DeskCard } from "$lib/tacsim/treasury";
   import { asRow, FINANCE_FEED, listOf } from "$lib/tacsim/worldFeeds";
@@ -38,11 +38,11 @@
   });
   const refresh = (): void => app.portFeeds.refresh(FINANCE_FEED, TREASURY);
   const sent = {
-    accounts: sentWords(() => viewOf("accounts"), () => []),
-    approvals: sentWords(() => viewOf("approvals"), () => []),
-    holds: sentWords(() => viewOf("holds"), () => []),
-    obligations: sentWords(() => viewOf("obligations"), () => []),
-    contracts: sentWords(() => viewOf("contracts"), () => []),
+    accounts: deskSent(() => app, FINANCE_FEED, "accounts"),
+    approvals: deskSent(() => app, FINANCE_FEED, "approvals"),
+    holds: deskSent(() => app, FINANCE_FEED, "holds"),
+    obligations: deskSent(() => app, FINANCE_FEED, "obligations"),
+    contracts: deskSent(() => app, FINANCE_FEED, "contracts"),
   };
   /** An act changes more than its own list: a hold that is released is money on an account. */
   function send(command: string): void {
@@ -50,7 +50,7 @@
     refresh();
   }
   // A time on the screen that no hint tells of asks once when it has passed.
-  for (const list of TREASURY) askWhenPassed(() => viewOf(list), refresh);
+  for (const list of TREASURY) askWhenDeskTimePast(() => app.portFeeds, FINANCE_FEED, list, TREASURY);
 
   const amount = $derived(formatMinorCredits(creditsToMinorInt(credits)));
   const noteIsAsset = $derived(/^\s*#?\d+\s*$/.test(note));

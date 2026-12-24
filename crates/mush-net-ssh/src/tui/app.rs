@@ -2708,12 +2708,17 @@ impl TuiApp {
         over.extend(self.treasury_desk.run_out(feeds));
         over.extend(self.squad_desk.run_out(feeds));
         over.extend(self.world_desk.run_out(feeds));
+        let disarmed = self.exchange_desk.disarm(feeds)
+            | self.treasury_desk.disarm(feeds)
+            | self.squad_desk.disarm(feeds)
+            | self.world_desk.disarm(feeds)
+            | self.port_walk.disarm_sign_on(now);
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
         let counts = self.follow_voyage(now);
         let (requests, lost) = self.port_feeds.tick(now);
-        (requests, lost || counts || !over.is_empty())
+        (requests, lost || disarmed || counts || !over.is_empty())
     }
 
     #[cfg(test)]

@@ -1478,6 +1478,13 @@ namespace TacSim.UI
         public const string PlayerWordHint = "the player's name or their #id";
         public const string VenueWordHint = "the port's id, such as stickney";
 
+        /// <summary>
+        /// The price of one unit in whole minor units, as the command sends it. Every total is made of this, for the server
+        /// multiplies the price that it was sent. Zero when there is no price, or less than half a minor unit.
+        /// </summary>
+        public static long UnitPriceMinor(decimal priceCredits) =>
+            priceCredits <= 0m ? 0L : (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
+
         public static string FormatPersonalPostCommand(
             string targetLotOrHull,
             decimal priceCredits,
@@ -1487,9 +1494,8 @@ namespace TacSim.UI
             string marketVenue = null)
         {
             string cleanTarget = (targetLotOrHull ?? string.Empty).Trim();
-            if (!IsValidPersonalPostTarget(cleanTarget) || priceCredits <= 0m) return string.Empty;
-            long minor = (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
-            if (minor <= 0) return string.Empty;
+            long minor = UnitPriceMinor(priceCredits);
+            if (!IsValidPersonalPostTarget(cleanTarget) || minor <= 0L) return string.Empty;
             var sb = new System.Text.StringBuilder(96);
             sb.Append("+market/post ").Append(cleanTarget).Append(" price=").Append(minor);
             if (days > 0) sb.Append(" days=").Append(days);
@@ -1519,9 +1525,8 @@ namespace TacSim.UI
             string cleanGood = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
             if (cleanGood.StartsWith("tacsim:", StringComparison.Ordinal)) cleanGood = cleanGood.Substring("tacsim:".Length);
             if (string.IsNullOrEmpty(cleanGood) || !Regex.IsMatch(cleanGood, @"^[a-z0-9_]+$")) return string.Empty;
-            if (quantity < 1 || priceCredits <= 0m || intoVaultId == 0UL) return string.Empty;
-            long minor = (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
-            if (minor <= 0L) return string.Empty;
+            long minor = UnitPriceMinor(priceCredits);
+            if (quantity < 1 || minor <= 0L || intoVaultId == 0UL) return string.Empty;
             var sb = new System.Text.StringBuilder(96);
             sb.Append("+market/bid tacsim:").Append(cleanGood)
               .Append(" qty=").Append(quantity)

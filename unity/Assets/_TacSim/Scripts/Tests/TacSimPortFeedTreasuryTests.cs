@@ -526,6 +526,27 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ADoublePressOnALotGoesOutOnce_AlsoWhenAnEarlierReadHadFailed()
+        {
+            OpenTrade(TradeTerminalTab.History);
+            Press("Lots");
+            Follow();
+            _server.Refusal = "Busy.";
+            Hint("lots");
+            void Twice()
+            {
+                Desk.LotButtons("MERGE WITH 1 ALIKE")[0].onClick.Invoke();
+                Desk.LotButtons("MERGE WITH 1 ALIKE")[0].onClick.Invoke();
+            }
+            Twice();
+            Assert.AreEqual(1, _sent.Count);
+            // The read that belongs to it fails too. Nobody waits any more.
+            Follow();
+            Twice();
+            Assert.AreEqual(2, _sent.Count);
+        }
+
+        [Test]
         public void ALotThatAListingHoldsSaysWhyNothingCanBeDoneWithIt()
         {
             var held = RowWith("lots", "is_listed", true);

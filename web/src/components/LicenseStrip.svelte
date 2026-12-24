@@ -2,9 +2,9 @@
   // The prospecting license beside another desk (doc 53 unit CL.39): whether the player has one, and the button that buys
   // one. The words, the figures and the reason are those of the Co-op's desk.
   import type { GameApp } from "$lib/game.svelte";
-  import { askWhenPassed } from "$lib/tacsim/askWhenPassed.svelte";
+  import { askWhenDeskTimePast } from "$lib/tacsim/askWhenPast.svelte";
   import type { SecondPress } from "$lib/tacsim/secondPress.svelte";
-  import { SENT, sentWords } from "$lib/tacsim/sentWords.svelte";
+  import { deskSent, SENT } from "$lib/tacsim/sentWords.svelte";
   import { licenseCard } from "$lib/tacsim/treasury";
   import { OPERATIONS_FEED } from "$lib/tacsim/worldFeeds";
 
@@ -26,11 +26,11 @@
   $effect(() => app.portFeeds?.show(OPERATIONS_FEED, ["license"]));
   const view = $derived(app.portFeeds?.view(OPERATIONS_FEED, "license") ?? ({ state: "loading" } as const));
   const ask = (): void => app.portFeeds.refresh(OPERATIONS_FEED, ["license"]);
-  askWhenPassed(() => view, ask);
+  askWhenDeskTimePast(() => app.portFeeds, OPERATIONS_FEED, "license");
   const card = $derived(view.state === "data" ? licenseCard(view.data) : null);
   const act = $derived(card?.acts[0]);
   const armed = $derived(Boolean(act?.command) && twice.armed(act!.command, act!.names));
-  const sent = sentWords(() => view, () => []);
+  const sent = deskSent(() => app, OPERATIONS_FEED, "license");
   const words = $derived(
     card?.words ?? (view.state === "loading" ? "not read yet" : view.state === "refused" ? view.text : "no answer from the game"),
   );

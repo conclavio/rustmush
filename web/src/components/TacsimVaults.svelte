@@ -3,7 +3,7 @@
   import type { GameApp } from "$lib/game.svelte";
   import { formatInvReservationsCommand, formatInvShowCommand } from "$lib/tacsim/economy";
   import type { SecondPress } from "$lib/tacsim/secondPress.svelte";
-  import { sentWords } from "$lib/tacsim/sentWords.svelte";
+  import { deskSent } from "$lib/tacsim/sentWords.svelte";
   import type { DeskCard } from "$lib/tacsim/treasury";
   import { lostCargoCards, NO_LOST_CARGO, NO_VAULTS, VAULT_LISTS, vaultCards } from "$lib/tacsim/vaults";
   import { FINANCE_FEED, listOf } from "$lib/tacsim/worldFeeds";
@@ -35,7 +35,7 @@
     void placeId;
     refresh();
   });
-  const sent = { vaults: sentWords(() => vaultsView, () => []), lots: sentWords(() => lotsView, () => []) };
+  const sent = { vaults: deskSent(() => app, FINANCE_FEED, "vaults"), lots: deskSent(() => app, FINANCE_FEED, "lots") };
   function send(command: string): void {
     onCmd(command);
     refresh();

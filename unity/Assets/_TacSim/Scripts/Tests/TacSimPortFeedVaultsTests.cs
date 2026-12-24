@@ -258,12 +258,11 @@ namespace TacSim.Tests
             OpenTrade(TradeTerminalTab.History);
             Press("Post Ask");
             Follow();
-            Button("PostAskInputsRow", "Post Ask").onClick.Invoke();
-            StringAssert.Contains("Cannot post: choose what to sell.", Words("HistoryViewport"));
+            Assert.IsFalse(Button("PostAskInputsRow", "Post Ask").interactable, "nothing is chosen");
             Desk.PostTarget.Choose(Cargo.Str("lot"));
             Button("PostAskInputsRow", "Post Ask").onClick.Invoke();
             CollectionAssert.IsEmpty(_sent);
-            StringAssert.Contains($"it sells {What(Cargo)}, in {Cargo.Str("vault_name")}, of Kestrel.", Words("HistoryViewport"));
+            StringAssert.Contains($"it sells {What(Cargo)}, in {Cargo.Str("vault_name")}, of Kestrel, and pays a listing fee of ", Words("HistoryViewport"));
             Button("PostAskInputsRow", "CONFIRM POST").onClick.Invoke();
             CollectionAssert.AreEqual(new[] { $"+market/post {Cargo.Str("lot")} price=25000 days=7 as=#4" }, _sent);
         }

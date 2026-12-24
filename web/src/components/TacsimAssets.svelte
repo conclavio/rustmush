@@ -2,7 +2,7 @@
   // The assets and the unit grants (doc 53 unit CL.54b), from `assets` of `port.finance` and `unit_grants` of `port.fleet`.
   import type { GameApp } from "$lib/game.svelte";
   import type { SectionView } from "$lib/stores/portFeeds.svelte";
-  import { askWhenPassed } from "$lib/tacsim/askWhenPassed.svelte";
+  import { askWhenDeskTimePast } from "$lib/tacsim/askWhenPast.svelte";
   import {
     assetCards,
     CHECK_USES,
@@ -21,7 +21,7 @@
     type LoanDraft,
   } from "$lib/tacsim/assets";
   import type { SecondPress } from "$lib/tacsim/secondPress.svelte";
-  import { sentWords } from "$lib/tacsim/sentWords.svelte";
+  import { deskSent } from "$lib/tacsim/sentWords.svelte";
   import type { DeskCard } from "$lib/tacsim/treasury";
   import type { Choices } from "$lib/tacsim/vaults";
   import { FINANCE_FEED, listOf } from "$lib/tacsim/worldFeeds";
@@ -67,9 +67,9 @@
   $effect(() => {
     if (isMoved) askAssets();
   });
-  askWhenPassed(() => grants, askGrants);
+  askWhenDeskTimePast(() => app.portFeeds, FLEET_FEED, "unit_grants");
 
-  const sent = { assets: sentWords(() => assets, () => []), grants: sentWords(() => grants, () => []) };
+  const sent = { assets: deskSent(() => app, FINANCE_FEED, "assets"), grants: deskSent(() => app, FLEET_FEED, "unit_grants") };
   function sendAsset(command: string): void {
     onCmd(command);
     app.portFeeds.refresh(FINANCE_FEED, ["assets", "vaults"]);

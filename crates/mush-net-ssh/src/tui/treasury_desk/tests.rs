@@ -219,6 +219,49 @@ fn the_buyout_asks_twice_asks_anew_for_another_price_and_goes_out_once() {
 }
 
 #[test]
+fn a_first_press_runs_out_after_eight_seconds() {
+    let mut server = at_the_sample();
+    finance(&mut server)["coop"]["can_buy_out"] = json!(true);
+    desk(&mut server, b"1");
+    go_to(&mut server, "Buy Her Out");
+    server.press(b"\r");
+    let asks = "Press Enter again to pay";
+    server.app.set_clock(|| 292_872);
+    server.pass(ANSWERED);
+    shows(&mut server, &[asks]);
+    // No key is pressed, and it leaves the screen.
+    server.app.set_clock(|| 292_873);
+    server.pass(ANSWERED);
+    hides(&mut server, &[asks]);
+    server.press(b"\r");
+    assert_eq!(server.commands, [""; 0]);
+    server.press(b"\r");
+    assert_eq!(server.commands, ["+coop/buyout"]);
+}
+
+#[test]
+fn an_older_failure_or_another_tab_is_no_answer_to_a_payment() {
+    let mut server = at_the_sample();
+    finance(&mut server)["coop"]["can_buy_out"] = json!(true);
+    desk(&mut server, b"1");
+    go_to(&mut server, "Buy Her Out");
+    server.refusal = Some("Busy.");
+    server.press(b"r");
+    server.pass(ANSWERED);
+    server.press(b"\r\r\r\r2");
+    assert_eq!(server.commands, ["+coop/buyout"]);
+    server.pass(ANSWERED);
+    server.press(b"1");
+    go_to(&mut server, "Buy Her Out");
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["+coop/buyout"]);
+    // The read that belongs to it fails too. Nobody waits any more.
+    server.pass(ANSWERED);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["+coop/buyout"; 2]);
+}
+
+#[test]
 fn handing_her_back_names_what_is_given_up_and_is_off_where_nobody_can_read_it() {
     let mut server = at_the_sample();
     let coop = &mut finance(&mut server)["coop"];

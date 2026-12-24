@@ -370,10 +370,10 @@
 
   const twice = secondPress(() => app);
 
-  // The offers of the drawer need the board of this port, the bulletin and the ship's hold.
+  // The offers of the drawer need the board of this port, the bulletin, the ship's hold and the player's money.
   const hasChart = $derived(chart !== null);
   $effect(() =>
-    hasChart ? app.portFeeds?.show(PORT_TRADE_FEED, ["listings", "market_bulletins", "ship"]) : undefined,
+    hasChart ? app.portFeeds?.show(PORT_TRADE_FEED, ["listings", "market_bulletins", "ship", "balance"]) : undefined,
   );
   const buying = sentWords(() => app.portFeeds?.view(PORT_TRADE_FEED, "listings") ?? { state: "not_here" }, () => []);
   /** Nothing more is bought while a purchase is on its way, or a run of commands that go out one by one. */

@@ -78,6 +78,61 @@ fn a_captain_signs_on_with_the_servers_terms_on_the_second_press_and_once() {
 }
 
 #[test]
+fn the_terms_leave_the_screen_after_eight_seconds() {
+    let (mut server, _) = tab(true);
+    let asks = "Press Enter again to send:";
+    server.press(b"\r");
+    server.pass(Duration::from_secs(5));
+    assert!(screen(&mut server).contains(asks));
+    server.pass(Duration::from_secs(4));
+    let said = screen(&mut server);
+    assert!(!said.contains(asks), "{said}");
+    server.press(b"\r");
+    assert!(screen(&mut server).contains(asks));
+    assert_eq!(server.commands, [""; 0]);
+
+    // The clock can stand between two ticks.
+    let (mut state, offer) = under_a_picture();
+    let (command, _) = sign_on(&offer, &state.custom_hull_input).unwrap();
+    let mut out = WalkKeyOutcome::default();
+    let first = Instant::now();
+    for secs in [0, 8] {
+        state.press_sign_on(first + Duration::from_secs(secs), &mut out);
+        assert!(panel(&state, 30).contains(asks), "{secs}");
+        assert_eq!(out.commands, [""; 0]);
+    }
+    state.press_sign_on(first + Duration::from_secs(15), &mut out);
+    assert_eq!(out.commands, [command]);
+}
+
+/// The trouble of an earlier read says nothing of the one that follows the act, and neither does another tab.
+#[test]
+fn only_the_read_after_signing_on_ends_the_wait() {
+    let (mut server, _) = tab(true);
+    server.refusal = Some("Busy.");
+    server.change(&["port.finance/coop_offer"]);
+    server.pass(ANSWERED);
+    let signs = |server: &mut RecordedServer| {
+        for _ in 0..2 {
+            server.press(b"\r");
+            server.screen();
+            std::thread::sleep(Duration::from_millis(600));
+        }
+        server.commands.len()
+    };
+    assert_eq!(signs(&mut server), 1);
+    // Another tab before the offer is asked for, and back.
+    server.press(b"\t");
+    server.pass(ANSWERED);
+    server.press(b"\x1b[Z");
+    assert_eq!(signs(&mut server), 1);
+    assert!(screen(&mut server).contains("Sent, waiting for the game."));
+    server.pass(ANSWERED);
+    server.screen();
+    assert_eq!(signs(&mut server), 2);
+}
+
+#[test]
 fn terms_that_the_server_did_not_give_sign_nobody_on() {
     let row = |without: &str| {
         let mut offer =

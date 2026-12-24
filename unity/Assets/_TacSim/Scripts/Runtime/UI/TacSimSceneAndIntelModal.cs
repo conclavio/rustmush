@@ -228,6 +228,12 @@ namespace TacSim.UI
         private string _roomId;
         private TacSimActRows _fieldRows;
         private TacSimActRows _rigRows;
+        /// <summary>The answer that the two times below belong to.</summary>
+        private JsonNode _rigsOf;
+        /// <summary>When the next term of a rig ends, and a second later, when the rigs are asked for again.</summary>
+        private float _rigTermEndsAt = float.MaxValue;
+        private float _askRigsAt = float.MaxValue;
+        private bool _rigTermEnded;
         private string _selectedBearing = "n";
         private Text _fieldSelectionText;
         private Button _rigBayOutBtn;
@@ -1449,6 +1455,16 @@ namespace TacSim.UI
                 _askOperationAt = float.MaxValue;
                 _operationFeed.Refresh();
             }
+            if (!_rigTermEnded && Time.unscaledTime >= _rigTermEndsAt)
+            {
+                _rigTermEnded = true;
+                RefreshFieldRigsUi();
+            }
+            if (Time.unscaledTime >= _askRigsAt)
+            {
+                _askRigsAt = float.MaxValue;
+                _rigsFeed.Refresh();
+            }
             if (IsOpen && IsArenaSignalModeActive && Time.unscaledTime >= _nextArenaIntelRefreshAt)
             {
                 _nextArenaIntelRefreshAt = Time.unscaledTime + 0.25f;
@@ -1760,7 +1776,7 @@ namespace TacSim.UI
             var fields = _fieldsFeed.View("active_fields");
             var cards = new List<TacSimActCard>();
             if (_voidOffer?.Offer != null) cards.Add(TacSimSquadFeeds.VoidCard(_voidOffer.Offer));
-            cards.AddRange(TacSimSquadFeeds.FieldCards(fields.Data));
+            cards.AddRange(TacSimSquadFeeds.FieldCards(fields));
             string line = TacSimSquadFeeds.ListLine(fields, "No field holds a party of yours.");
             if (line != null) cards.Add(new TacSimActCard(MushProtocol.EscapeUnityRichText(line)));
             cards.Add(new TacSimActCard(TacSimSquadFeeds.OpenFieldsLine(_fieldsFeed.View("open_fields"))));
@@ -1772,12 +1788,21 @@ namespace TacSim.UI
             _fieldOpenFireBtn.interactable = why == null;
 
             var rigs = _rigsFeed.View("rigs");
+            if (!ReferenceEquals(rigs.Frame, _rigsOf))
+            {
+                _rigsOf = rigs.Frame;
+                // No hint says that a term has ended, and whoever hands back or leases a rig then pays for the next one too.
+                double? asks = rigs.Data == null ? null : TacSimSquadFeeds.NextTermEnd(rigs);
+                _askRigsAt = asks.HasValue ? Time.unscaledTime + (float)asks.Value : float.MaxValue;
+                _rigTermEndsAt = asks.HasValue ? _askRigsAt - 1f : float.MaxValue;
+                _rigTermEnded = false;
+            }
             var bay = new List<TacSimActCard>();
             line = TacSimSquadFeeds.ListLine(rigs, "You have no rig.");
             if (rigs.Data != null) bay.Add(TacSimSquadFeeds.BayCard(rigs.Data));
-            bay.AddRange(TacSimSquadFeeds.RigCards(rigs.Data));
+            bay.AddRange(TacSimSquadFeeds.RigCards(rigs.Data, _rigTermEnded));
             if (line != null) bay.Add(new TacSimActCard(MushProtocol.EscapeUnityRichText(line)));
-            if (rigs.Data != null) bay.AddRange(TacSimSquadFeeds.LeaseCards(rigs.Data));
+            if (rigs.Data != null) bay.AddRange(TacSimSquadFeeds.LeaseCards(rigs.Data, _rigTermEnded));
             _rigRows.Draw(bay, null);
         }
 

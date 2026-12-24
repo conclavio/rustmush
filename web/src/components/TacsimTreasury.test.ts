@@ -329,8 +329,32 @@ describe("the treasury", () => {
     await open();
     await pass(100_000);
     expect(server.asked).toEqual([]);
+    // One answer starts one timer, also when the read fails.
+    server.refusal = "Busy.";
     await pass(61_000);
+    await pass(600_000);
     expect(server.asked.filter((ask) => ask.feed === "port.finance")).toHaveLength(1);
+  });
+
+  it("waits for the read after an act, whatever failed before it and also after another tab", async () => {
+    const debt = { ...row("obligations"), role: "creditor", can_cancel: true, cancel_blocked_text: null };
+    finance()["obligations"] = { rows: [debt], total: 1, truncated: false };
+    await open();
+    server.refusal = "Busy.";
+    await change("obligations");
+    const theirs = () => card(`Debt #${debt["id" as keyof typeof debt]}`);
+    await press(theirs(), "Forgive");
+    await press(theirs(), "Confirm Forgive");
+    expect(server.commands).toHaveLength(1);
+    // The player leaves before the list is asked for, and comes back.
+    server.app.tacsim.openModal("trade");
+    await pass();
+    server.app.tacsim.openModal("coop");
+    await tick();
+    expect(within(theirs()).getByRole<HTMLButtonElement>("button", { name: /^Sent/ }).disabled).toBe(true);
+    // The read that belongs to it fails too. Nobody waits any more.
+    await pass();
+    expect(button(theirs(), "Forgive").disabled).toBe(false);
   });
 });
 
@@ -348,7 +372,7 @@ describe("the license beside another desk", () => {
     const asked = () => server.asked.filter((ask) => ask.feed === "port.operations");
     await pass(secs * 1_000);
     expect(asked()).toEqual([]);
-    await pass(61_000);
+    await pass(62_000);
     expect(asked()).toHaveLength(1);
   });
 });

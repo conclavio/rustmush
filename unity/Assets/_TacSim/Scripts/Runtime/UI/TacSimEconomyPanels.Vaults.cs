@@ -79,9 +79,8 @@ namespace TacSim.UI
         {
             // The pool ledger and the reservations are only read, and their answer shows in the log.
             bool reads = command.StartsWith("@inv/", StringComparison.Ordinal);
-            var view = _vaultsFeed.View("vaults");
             // A thing is taken out on one press, and not again before the list says what is left.
-            if (command.StartsWith("@vault/withdraw", StringComparison.Ordinal) && view.Old && view.Trouble == null) return;
+            if (command.StartsWith("@vault/withdraw", StringComparison.Ordinal) && _vaultsFeed.Awaits("vaults")) return;
             SendInTurn(command);
             if (!reads) RefreshVaults();
         }
@@ -108,8 +107,8 @@ namespace TacSim.UI
             RefreshPersonalPostPricingAssistant();
         }
 
-        /// <summary>The price of a lot is compared with that of its good. Null for a thing that is no lot.</summary>
-        private string GoodOfLot(string lot) => TacSimFeedWords.Rows(_lotsFeed.View("lots").Data).Find(one => one.Str("lot") == lot)?.Str("good");
+        /// <summary>The row of a lot, for its good and its size. Null for a thing that is no lot.</summary>
+        private JsonNode LotRow(string lot) => TacSimFeedWords.Rows(_lotsFeed.View("lots").Data).Find(one => one.Str("lot") == lot);
 
         /// <summary>Another character plays.</summary>
         private void ForgetVaults()

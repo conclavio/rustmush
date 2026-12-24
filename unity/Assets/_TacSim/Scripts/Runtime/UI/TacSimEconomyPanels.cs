@@ -277,6 +277,7 @@ namespace TacSim.UI
         private Text _bidVaultLbl;
         private Text _bidEscrowHintText;
         private Button _bidSubmitBtn;
+        private Button _postSubmitBtn;
         private GameObject _lotInspectorPanel;
         private InputField _crystallizeGoodInput;
         private InputField _crystallizeQtyInput;
@@ -1619,15 +1620,35 @@ namespace TacSim.UI
         /// <summary>The part of a cargo's quantity that no bid wants, to stand after its value.</summary>
         private static string Unsold(int qty) => qty > 0 ? $" ({qty} unsold)" : string.Empty;
 
+        /// <summary>The credits that the player typed. Zero when the box holds no number.</summary>
+        private static decimal CreditsIn(InputField box) =>
+            box != null && decimal.TryParse(box.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal credits) ? credits : 0m;
+
+        /// <summary>
+        /// What the drafted ask pays to be listed. A ship or a facility is one piece. The size of a lot is what the feed says.
+        /// </summary>
+        private string PostFeeText()
+        {
+            string target = _postTarget.Value;
+            var size = LotRow(target)?["quantity"];
+            long? pieces = target.StartsWith("#", StringComparison.Ordinal) ? 1L : size?.IsNumber == true ? size.AsLong() : (long?)null;
+            return pieces.HasValue
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0.00}cr",
+                    TacSimTradeAndShipState.PersonalListingFeeMinor(pieces.Value * TacSimEconomyParsers.UnitPriceMinor(CreditsIn(_postPriceInput))) / 100m)
+                : string.Format(CultureInfo.InvariantCulture, "{0:0.#}%, at least {1:0.00}cr",
+                    TacSimTradeAndShipState.PersonalListingFeePermille / 10m, TacSimTradeAndShipState.PersonalListingFeeFloorMinor / 100m);
+        }
+
+        /// <summary>What the first press names and the second one confirms, in the words of the web.</summary>
+        private string PostNames() => $"sells {_postTarget.Chosen.Label}, and pays a listing fee of {PostFeeText()}";
+
         private string PersonalPostCommand()
         {
             if (_postTarget == null || _postPriceInput == null) return string.Empty;
-            if (!decimal.TryParse(_postPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal priceCr) || priceCr <= 0m)
-                return string.Empty;
             int days = _postDaysInput != null && int.TryParse(_postDaysInput.text.Trim(), out int d) && d > 0 ? d : 7;
             string to = _postPrivateToInput != null ? _postPrivateToInput.text : string.Empty;
             string venue = _postMarketVenueInput != null ? _postMarketVenueInput.text : string.Empty;
-            return TacSimEconomyParsers.FormatPersonalPostCommand(_postTarget.Value, priceCr, days, to, _postTarget.Chosen.Seller, venue);
+            return TacSimEconomyParsers.FormatPersonalPostCommand(_postTarget.Value, CreditsIn(_postPriceInput), days, to, _postTarget.Chosen.Seller, venue);
         }
 
         public void SetPersonalBidOpen(bool open)
@@ -2318,10 +2339,7 @@ namespace TacSim.UI
         private long BidEscrowMinor()
         {
             int qty = _bidQtyInput != null && int.TryParse(_bidQtyInput.text.Trim(), out int q) ? Math.Max(0, q) : 0;
-            decimal priceCr = 0m;
-            if (_bidPriceInput != null)
-                decimal.TryParse(_bidPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out priceCr);
-            return (qty > 0 && priceCr > 0m) ? (long)Math.Round(qty * priceCr * 100m, MidpointRounding.AwayFromZero) : 0L;
+            return qty * TacSimEconomyParsers.UnitPriceMinor(CreditsIn(_bidPriceInput));
         }
 
         public void RefreshPersonalBidEscrowPreview()
@@ -3812,10 +3830,11 @@ namespace TacSim.UI
 
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
             string target = _postTarget?.Value ?? string.Empty;
-            string pricingRef = target.Length > 0 ? GoodOfLot(target) ?? target : SelectedHistoryGood;
-            decimal draftCr = 0m;
-            if (_postPriceInput != null)
-                decimal.TryParse(_postPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out draftCr);
+            string pricingRef = target.Length > 0 ? LotRow(target)?.Str("good") ?? target : SelectedHistoryGood;
+            decimal draftCr = CreditsIn(_postPriceInput);
+            bool hasPrice = TacSimEconomyParsers.UnitPriceMinor(draftCr) > 0L;
+            bool hasTarget = target.Length > 0;
+            if (_postSubmitBtn != null) _postSubmitBtn.interactable = hasTarget && hasPrice;
 
             if (trade != null && trade.TryEvaluatePersonalPostPricing(pricingRef, draftCr, out var hint))
             {
@@ -3834,7 +3853,13 @@ namespace TacSim.UI
             }
             else
             {
-                _postPricingHintText.text = "Choose what to sell, and give a price (+market/post).";
+                _postPricingHintText.text = hasTarget ? string.Empty : "Choose what to sell, and give a price (+market/post).";
+            }
+            if (hasTarget)
+            {
+                string fee = hasPrice ? $"LISTING FEE: {PostFeeText()}" : "Enter a price of 0.01cr or more.";
+                string book = _postPricingHintText.text;
+                _postPricingHintText.text = book.Length > 0 ? $"{fee} · {book}" : fee;
             }
 
             if (_postUndercutBtn != null) _postUndercutBtn.interactable = _cachedPostUndercutCr > 0;
@@ -4213,8 +4238,11 @@ namespace TacSim.UI
             Color bg,
             Action onFirstClickPreview,
             Func<string> sends,
-            Action onSent = null)
+            Action onSent = null,
+            Func<string> names = null)
         {
+            // What the second press confirms beside the command. A change of it asks again.
+            string Names() => names != null ? names() : label;
             Text lblRef = null;
             bool onCard = (_jobCardsRoot != null && parent.IsChildOf(_jobCardsRoot)) ||
                           (_industryOrderCardsRoot != null && parent.IsChildOf(_industryOrderCardsRoot));
@@ -4225,7 +4253,7 @@ namespace TacSim.UI
             var btn = CreateButton(parent, label, bg, () =>
             {
                 string cmd = sends();
-                if (_twice.Press(cmd, label, Show))
+                if (_twice.Press(cmd, Names(), Show))
                 {
                     SendInTurn(cmd);
                     onSent?.Invoke();
@@ -4241,7 +4269,7 @@ namespace TacSim.UI
                     ShowConfirmText($"Press again to send: {cmd.Replace("\n", ", ")}");
             });
             lblRef = btn.GetComponentInChildren<Text>();
-            if (_twice.Waits) _twice.Redrawn(sends(), label, Show);
+            if (_twice.Waits) _twice.Redrawn(sends(), Names(), Show);
             return btn;
         }
 
@@ -4373,25 +4401,27 @@ namespace TacSim.UI
             _postMatchAskBtnLbl = _postMatchAskBtn.GetComponentInChildren<Text>();
             _postMatchBidBtn = CreateButton(postInputsRow, "MATCH BID", new Color(0.46f, 0.34f, 0.14f), () => ApplyPersonalPostPresetForTests("match_bid"));
             _postMatchBidBtnLbl = _postMatchBidBtn.GetComponentInChildren<Text>();
-            CreateConfirmButton(
+            _postSubmitBtn = CreateConfirmButton(
                 postInputsRow,
                 "Post Ask",
                 "CONFIRM POST",
                 new Color(0.16f, 0.54f, 0.42f),
                 onFirstClickPreview: () =>
                 {
-                    string problem = _postTarget.Value.Length > 0 ? PostWordProblem() : "choose what to sell.";
+                    string problem = PostWordProblem();
                     if (_historyOutputText != null)
                         _historyOutputText.text = problem.Length > 0
                             ? $"<color=#FFAA55>Cannot post: {problem}</color>"
-                            : $"<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post): it sells {MushProtocol.EscapeUnityRichText(_postTarget.Shown)}.</color>";
+                            : $"<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post): it {MushProtocol.EscapeUnityRichText(PostNames())}.</color>";
                 },
                 sends: PersonalPostCommand,
-                onSent: () => OnBoardRefreshRequested?.Invoke());
+                onSent: () => OnBoardRefreshRequested?.Invoke(),
+                names: PostNames);
             var postOtcRow = CreateRow(_postAskPanel.transform, "PostAskOtcRow", -96f, -68f);
             _postPrivateToInput = CreateMiniInput(postOtcRow, "Private to=", string.Empty);
             _postMarketVenueInput = CreateMiniInput(postOtcRow, "Venue market=", string.Empty);
             _postPricingHintText = CreateText(_postAskPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.94f, 0.98f));
+            FitWords(_postPricingHintText);
             SetRect(_postPricingHintText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 4f), new Vector2(-10f, 28f));
             _postAskPanel.SetActive(false);
 
@@ -4430,11 +4460,10 @@ namespace TacSim.UI
                     ulong vid = ResolveBidLockerVaultId();
                     if (vid == 0UL) return null;
                     if (_bidQtyInput == null || !int.TryParse(_bidQtyInput.text.Trim(), out int q) || q < 1) return null;
-                    if (_bidPriceInput == null || !decimal.TryParse(_bidPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal p) || p <= 0m) return null;
                     int d = _bidDaysInput != null && int.TryParse(_bidDaysInput.text.Trim(), out int pd) && pd > 0 ? pd : 7;
                     string to = _bidPrivateToInput != null ? _bidPrivateToInput.text : string.Empty;
                     string venue = _bidVenueInput != null ? _bidVenueInput.text : string.Empty;
-                    string cmd = TacSimEconomyParsers.FormatPersonalBidCommand(BidCommodityGoods[_selectedBidGoodIndex].code, q, p, vid, d, to, venue);
+                    string cmd = TacSimEconomyParsers.FormatPersonalBidCommand(BidCommodityGoods[_selectedBidGoodIndex].code, q, CreditsIn(_bidPriceInput), vid, d, to, venue);
                     return cmd;
                 },
                 onSent: () => OnBoardRefreshRequested?.Invoke());
@@ -5986,7 +6015,8 @@ namespace TacSim.UI
                 SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-144f, -4f));
                 _listingShowButtons[capListingId] = showBtn;
                 if (!l.Withdraw.Offered) continue;
-                var btn = CreateBookButton(card.transform, "my_listings", "WITHDRAW", "CONFIRM WITHDRAW", new Color(0.46f, 0.20f, 0.22f), null, wCmd);
+                var btn = CreateBookButton(card.transform, "my_listings", "WITHDRAW", "CONFIRM WITHDRAW", new Color(0.46f, 0.20f, 0.22f),
+                    $"Click CONFIRM WITHDRAW to send {wCmd}: it ends the listing and forfeits its fee.", wCmd);
                 if (!l.Withdraw.Interactable) btn.interactable = false;
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-140f, 4f), new Vector2(-8f, -4f));
             }

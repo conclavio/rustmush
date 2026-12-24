@@ -59,16 +59,11 @@ impl CoopTab {
             view => why(view),
         };
         self.offer = match offer {
-            SectionView::Data(section) => {
-                self.sent &= section.old && section.trouble.is_none();
-                Some(section.data().clone())
-            }
-            SectionView::Loading => None,
-            SectionView::NotHere | SectionView::Failed(_) => {
-                self.sent = false;
-                None
-            }
+            SectionView::Data(section) => Some(section.data().clone()),
+            SectionView::Loading | SectionView::NotHere | SectionView::Failed(_) => None,
         };
+        // An older trouble is no answer to the command.
+        self.sent &= feeds.is_asking(FINANCE_FEED, "coop_offer", &Params::new());
     }
 }
 
@@ -97,8 +92,22 @@ impl PortWalkState {
 
     /// The terms that the first press on Sign On has shown, until the second one or another key.
     pub(super) fn armed_sign_on(&self) -> Option<&str> {
-        let (command, terms) = self.armed_drawer_action.as_deref()?.split_once('\n')?;
+        let (armed, _) = self.armed_drawer_action.as_ref()?;
+        let (command, terms) = armed.split_once('\n')?;
         command.starts_with("+coop/enroll ").then_some(terms)
+    }
+
+    /// Takes the terms off the screen when the time for the second press is over. True when the drawer has to be painted
+    /// again.
+    pub fn disarm_sign_on(&mut self, now: Instant) -> bool {
+        let Some((armed, _)) = &self.armed_drawer_action else {
+            return false;
+        };
+        let over = self.armed_sign_on().is_some() && !self.is_armed(armed, now);
+        if over {
+            self.armed_drawer_action = None;
+        }
+        over
     }
 
     /// The tab in this many rows, with the `banner` of a quest. Under a picture there are only five or six,
@@ -184,8 +193,7 @@ impl PortWalkState {
                 self.push_drawer_log(format!("[Co-op] Sign On: {why}"));
             }
             Ok((command, terms)) => {
-                let armed = self.armed_drawer_action.as_ref();
-                let second = armed == Some(&format!("{command}\n{terms}"));
+                let second = self.is_armed(&format!("{command}\n{terms}"), now);
                 if !self.coop.terms_shown.replace(false) && second {
                     self.armed_drawer_action = None;
                     self.push_drawer_log(format!("[Co-op] {NO_ROOM}"));

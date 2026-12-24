@@ -63,7 +63,7 @@ namespace TacSim.UI
             _declareRows = NewDeskRows(NewDeskSection(rows, "Declare", "Declared Operations"), SendDeclaration, () => _operationsFeed.View("operations"));
             _changeRows = NewDeskRows(NewDeskSection(rows, "Change", null), SendOperationAct, () => _operationsFeed.View("operations"));
             _operationRows = NewDeskRows(NewDeskSection(rows, "Operations", null), SendOperationAct, () => _operationsFeed.View("operations"));
-            foreach (var each in new[] { _declareRows, _changeRows, _operationRows }) each.OnePressWaits = true;
+            foreach (var each in new[] { _declareRows, _changeRows, _operationRows }) each.OnePressWaits = () => _operationsFeed.Awaits("operations");
             _objectiveInput.onValueChanged.AddListener(_ => DrawDeclaration());
             _termInput.onValueChanged.AddListener(_ => DrawChange());
             _operationUnitInput.onValueChanged.AddListener(_ => DrawChange());

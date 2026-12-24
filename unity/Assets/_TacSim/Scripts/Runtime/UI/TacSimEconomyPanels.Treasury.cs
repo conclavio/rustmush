@@ -96,9 +96,8 @@ namespace TacSim.UI
 
         private void SendLotAct(string command)
         {
-            var view = _lotsFeed.View("lots");
             // A part is split off once for each press, and not again before the list says what is left.
-            if (view.Old && view.Trouble == null) return;
+            if (_lotsFeed.Awaits("lots")) return;
             SendInTurn(command);
             _lotsFeed.Refresh();
         }
