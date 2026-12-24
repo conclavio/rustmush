@@ -80,6 +80,8 @@ pub const MAX_JOURNEYS_WORKED_PER_FIRE: usize = 16;
 /// The cap on a journey's recorded anomaly diagnosis (a bound, like every other
 /// stored string in the crate).
 pub const MAX_JOURNEY_ANOMALY_BYTES: usize = 240;
+/// What stands in an anomaly between why the journey stopped and what to do about it.
+const RECOMMENDED: &str = ". Recommended: ";
 /// How many carrier journeys one world may hold at once — the census §7 never
 /// declared (E7 cut 6 fold, B8), in the `MAX_STATION_FALLBACKS` shape: the
 /// `cjourney:` key space and the tick's per-fire walk are both bounded by it,
@@ -1760,7 +1762,7 @@ fn fail(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str) -> Step {
     // so it goes first, and the two staff commands stay for the **hull**, which is
     // still theirs to place.
     stopped.anomaly = Some(bounded_anomaly(format!(
-        "{why}. Recommended: its custodian recovers the cargo with @salvage/status then \
+        "{why}{RECOMMENDED}its custodian recovers the cargo with @salvage/status then \
          @salvage/recover; staff place the hull with @journey/divert #{} =<route id> <place>… \
          (or @spatial/place/domain #{} =<domain>).",
         root.0, root.0

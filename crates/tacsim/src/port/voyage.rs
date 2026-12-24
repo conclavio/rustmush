@@ -717,6 +717,12 @@ fn port_of_host(w: &World, host: ObjId) -> Option<(String, &PortMap)> {
     port_at_host(w, host).map(|(def, map)| (port_name(def), map))
 }
 
+/// How a passage names the `host` that it starts from or ends at: by the port there, else by its own
+/// name.
+fn endpoint_name(w: &World, host: ObjId) -> String {
+    port_of_host(w, host).map_or_else(|| name_of(w, host), |(name, _)| name)
+}
+
 /// The venue of the lane port `hull`'s journey ends at. [`passage_of`] has the port's name.
 pub(crate) fn journey_venue(w: &World, hull: ObjId) -> Option<CanonicalId> {
     let journey = w.module_state::<mush_sim::JourneyBook>()?.get(hull)?;
@@ -776,9 +782,7 @@ pub(crate) fn passage_of(w: &World, hull: ObjId) -> Option<Passage> {
         let m = legs.len();
         let cursor = usize::try_from(journey.cursor()).unwrap_or(usize::MAX);
         let n = cursor.saturating_add(1).min(m);
-        let destination = journey.route().endpoints().1;
-        let port =
-            port_of_host(w, destination).map_or_else(|| name_of(w, destination), |(name, _)| name);
+        let port = endpoint_name(w, journey.route().endpoints().1);
         let astern = cursor
             .checked_sub(1)
             .and_then(|last| legs.get(last))
@@ -856,9 +860,7 @@ pub(crate) fn passage_summary_json(w: &World, hull: ObjId) -> Option<serde_json:
                 .and_then(|book| book.get(hull))
                 .filter(|j| j.state().is_under_way())
                 .map_or((None, 0_u32), |journey| {
-                    let origin_id = journey.route().endpoints().0;
-                    let origin_name = port_of_host(w, origin_id)
-                        .map_or_else(|| name_of(w, origin_id), |(name, _)| name);
+                    let origin_name = endpoint_name(w, journey.route().endpoints().0);
                     let depart_ic = journey.departed().at;
                     let prog = match arrival_at {
                         Some(arr) if arr > depart_ic => {
