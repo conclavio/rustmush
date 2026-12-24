@@ -877,6 +877,29 @@ pushed. Functions are in `travel.rs` of that crate unless named.
 checkpoint and holds the bus, which has no end, a player who blocks the bus at its stop, which has one, and a stranger.
 And B waits for A, and A arrives somewhere else: the `watch` of B and its revision stay as they were.
 
+**Built, with these differences:**
+- **There is no `can_end` and no `can_release`.** `+stakeout/end` refuses nobody who watches, and
+  `+intercept/release` nobody who holds, so both flags would always be true, like `can_leave` of `home`. The page
+  says so.
+- **A hold is a row only while its maker stands there.** When they leave a checkpoint where somebody else stays, the
+  hold goes on in their name. A row, or a hint at its end, would tell them from afar when the other goes on.
+- **`vehicle_here` names the vehicles of public roads alone,** and to staff every one, as `+intercept` does. `+travel`
+  takes the same function now, so it no longer names the vehicle of a hidden road.
+- **`can_watch` does not say that too many watch already.** That is 256 for the whole world, and the frame of a stranger
+  would change with it. So it leaves this out besides the hooks.
+- **Blocking a vehicle spends the order to wait for it,** or the order would still stand when it is let go. And
+  `+intercept/release` finds whom one waits for when they have hidden since.
+- **`+intercept` says of a vehicle that is stopped on the road where one stands that it is already stopped.** It used to
+  wait for it, and `can_hold` would have had no command to agree with.
+- **Those aboard get a hint for `watch` too** with each change of the journey, because nobody can go and watch a
+  checkpoint while they are under way.
+- **That a ship leaves or docks gives no hint here.** `mush-sim` has no event for it, and `port.trade/ship` tells it.
+- There are two samples, `atlas_travel.json` and `atlas_travel_passenger.json`, because nobody rides and watches at
+  once. No shipped road can be walked, so the `road` and `stranded` rows are in the tests alone.
+- **Not repaired, because no pack has a road where it can happen:** whoever stops twice on one road is counted from
+  where they set out the second time, in `+travel/status` and in `at`. The description of a checkpoint's room names
+  every road that passes it, a hidden one too.
+
 ### 3.16 CL.45 — `campaign`
 
 New file `crates/mush-campaign/src/panel.rs`. The crate needs `mush-proto` as an ordinary dependency, and the comment
@@ -1147,7 +1170,7 @@ changed for this reader.
 | `port.network/law_receipts` | `put_book` in `T/port/law_report.rs`, which every write of a receipt goes through | the party whose book it is |
 | `party/parties`, `/invitations` | `put_party` in `crates/mush-party/src/module.rs`, which every write of a party goes through | members; the invited when their own row changes |
 | `home/homes`, `/guest_of` | `put_tenancy:662`, `put_assess` and `put_property` in `crates/mush-housing/src/module.rs`; `revalidate:259` in `quarantine.rs`, for a home that goes under review or comes back | the tenants, before and after, and a guest, each only when their own row changes |
-| `atlas.travel/journey`, `/watch` | `persist:947`, `abort:1997`, `retire:2089` and `on_moved:2916` in `crates/mush-atlas/src/travel.rs`. A watch, a hold and an order to wait are written in about ten places there and in `travel_cmd.rs`: they first get two functions that write and mark | the traveler, or the players aboard; the one who watches, holds or waits, and nobody else. **When a journey ends** (`abort`, `retire`), those who wait for its traveler get none: their order stays (§3.15) |
+| `atlas.travel/journey`, `/watch` | `persist:947`, `abort:1997`, `retire:2089` and `on_moved:2916` in `crates/mush-atlas/src/travel.rs`. A watch, a hold and an order to wait are written in about ten places there and in `travel_cmd.rs`: they first get two functions that write and mark | the traveler, or the players aboard; the one who watches, holds or waits, and nobody else. **When a journey ends** (`abort`, `retire`), those who wait for its traveler get none: their order stays (§3.15). Those aboard get both hints with a journey, and whoever moves gets those of the two that read differently in the new room |
 | `campaign/operations`, `/seats` | `put_operation:982`, `put_seat_offer:1046`, `put_seat_grant:1066`, `put_muster:1103` in `crates/mush-campaign/src/store.rs` | each connected player whose own row reads differently after the write (`connected:1097` in `crates/mush-core/src/world.rs`). The public gets none for a public operation |
 | `build/proposals`, `/standing` | `persist:742`, `del_proposal_keys:785` in `crates/mush-worldgen/src/proposal.rs`; `request:724`, `update_request:988`, `add_strike:547`, `set_cap:521` in `crates/mush-atlas/src/hydrate.rs` | the author. Planning ends minutes after the press, and today no client learns of it |
 | `port.finance/assets` | `AssetTitleChanged`, which `emit_post_events:4202` in `crates/mush-economy/src/api.rs` sends for every change of an asset, a theft report too. It says neither which change nor to whom the thing was assigned before, so it gets both. `set_asset_frozen:1154` there sends nothing today, and needs it too | those who act for the owner, whoever it is or was assigned to, and the officers who may see it, each only when their own row reads differently after the write. A covert theft report changes nothing that the assignee reads, neither when it is filed nor when it is lifted, so they get no hint |

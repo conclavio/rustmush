@@ -733,7 +733,7 @@ one object each, and `journey` is null when the player is on no journey. Staff t
 
 - **An order to wait says nothing about the other.** Do not show that they are on their way, near or late,
   and do not say so when the order ends. It ends when the player releases it, waits for another, leaves the
-  room or the game, or has them.
+  room or the game, or has them, and when the other is deleted from the game.
 - **The commands that end something have no flag,** because they refuse nobody who has the row:
   `+stakeout/end` while `watching` is not null, and `+intercept/release` for `waiting_for` and each row of
   `holding`.
@@ -741,8 +741,7 @@ one object each, and `journey` is null when the player is on no journey. Staff t
   the player where they are, and only so many can watch at once. The server then refuses with a line, so
   show it.
 - **`can_hold` is false for 5 seconds after a vehicle was let go,** and nothing tells when they are over.
-- **Hold and watch by the name and the `id` in the row.** `+stakeout` takes a whole name before a part of
-  another's.
+- **Send `+stakeout` the whole `name` of the row.** The command takes a whole name before a part of another's.
 
 ## Null, absent and unreadable
 
