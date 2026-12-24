@@ -94,16 +94,40 @@ impl DeskTab for ExchangeTab {
             }
         }
     }
+
+    fn ran_out(self, feeds: DeskFeeds<'_>) -> Option<i64> {
+        let open: fn(&Value) -> bool = match self {
+            Self::Listings => |row| row["is_open"] == true,
+            Self::Orders => |row| row["state"] == "open",
+            Self::History | Self::Depth | Self::Debts => return None,
+        };
+        let SectionView::Data(section) = finance(feeds, self.sections().first()?) else {
+            return None;
+        };
+        let rows = rows_of(section.data()).filter(|row| open(row) && is_over(row, feeds.now));
+        rows.filter_map(|row| row["expires_utc"].as_i64()).max()
+    }
 }
 
 fn finance<'a>(feeds: DeskFeeds<'a>, section: &str) -> &'a SectionView {
     feeds.port.view(FINANCE_FEED, section, &Params::new())
 }
 
-/// The row of a good, for a desk that opens on it.
-#[must_use]
-pub fn good_key(good: &str) -> String {
+fn good_key(good: &str) -> String {
     format!("good {good}")
+}
+
+/// For a desk that opens on a good: the key of its row, and what the list says without that row.
+#[must_use]
+pub fn row_of_good(good: &str) -> (String, String) {
+    let missing = format!("No house here has a price for {}.", good.replace('_', " "));
+    (good_key(good), missing)
+}
+
+/// Whether its time has passed. The server drops an order then and closes a listing, and says so only
+/// when it is asked.
+fn is_over(row: &Value, now: i64) -> bool {
+    row["expires_utc"].as_i64().is_some_and(|end| end <= now)
 }
 
 /// An amount that comes without its text: "none" when there is none.
@@ -304,6 +328,7 @@ fn listings(view: &SectionView, now: i64) -> Vec<DeskLine<'_>> {
                 _ => word(row, "side"),
             };
             let state = match row["is_open"].as_bool() {
+                Some(true) if is_over(row, now) => "closed".to_owned(),
                 Some(true) => format!("ends {}", left(row, "expires_utc", now)),
                 Some(false) => "closed".to_owned(),
                 None => UNKNOWN.to_owned(),
@@ -334,6 +359,10 @@ fn listings(view: &SectionView, now: i64) -> Vec<DeskLine<'_>> {
                         wares(row),
                         word(row, "price_text")
                     ))];
+                    if row["organization_name"].is_string() {
+                        let owner = word(row, "organization_name");
+                        lines.push(Line::raw(format!("Listed for: {owner}")));
+                    }
                     if !row["private_to"].is_null() {
                         let who = match row.get("private_to") {
                             Some(who) => word(who, "name"),
@@ -366,6 +395,7 @@ fn orders(view: &SectionView, now: i64) -> Vec<DeskLine<'_>> {
             let id = word(row, "id");
             let total = word(row, "total_text");
             let state = match row["state"].as_str() {
+                Some("open") if is_over(row, now) => "run out".to_owned(),
                 Some("open") => format!("open, ends {}", left(row, "expires_utc", now)),
                 Some("paid") => "paid, the goods are on their way".to_owned(),
                 _ => word(row, "state"),
@@ -373,6 +403,9 @@ fn orders(view: &SectionView, now: i64) -> Vec<DeskLine<'_>> {
             // Its price can be taken up while the order is open, and at no other time.
             let accept = |id: u64| RowAct::Send {
                 gate: match row.get("total_text") {
+                    Some(_) if is_over(row, now) => {
+                        Gate::Shut("This price has run out. Ask for a new one.".to_owned())
+                    }
                     Some(_) => Gate::Open,
                     None => Gate::Shut("The server did not say how much it is.".to_owned()),
                 },

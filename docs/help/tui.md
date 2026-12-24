@@ -209,12 +209,14 @@ message costs (`help relay`), and **Travel & Cmd** the orders and reports you
 sent or got. Enter on one that waits for you acknowledges it.
 
 The Exchange desk has the lists that go with the board of the port drawer. It
-asks for each by itself, and again when something of yours has changed:
+asks for each by itself, and again when something of yours has changed or has
+run out:
 
 - **Price History**: what the port's houses ask and bid for each good now, and
   a line of small bars for the last 24 IC weeks. "none" means that no house has
   that side on the board. Below are the prices week by week. The rows of the
-  drawer's Works tab open it on their own good.
+  drawer's Works tab open it on their own good, or it says that no house here
+  has a price for that one.
 - **Public Depth**: the order book of the port where you stand: the last trade,
   what is offered, what is sold only whole, and what the buyers can pay for.
 - **My Listings**: what you have for sale or want to buy at any port, and what

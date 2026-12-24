@@ -775,7 +775,7 @@ pub struct TuiApp {
     /// **Station & Ship Walk + Port Services Drawers** (Track 4 Phase 4B):
     /// spatial avatar state, BFS doorway sync, `port.trade` 1-click buy, and
     /// Bridge Helm flight visor handoff.
-    port_walk: PortWalkState,
+    pub(super) port_walk: PortWalkState,
     /// The sections of the port feeds that the open windows show (doc 53 unit CL.20c).
     pub(super) port_feeds: PortFeedStore,
     /// Wave 194: Last observed action-bar stance & triggered slot for focus/pulse feedback.
@@ -2615,7 +2615,17 @@ impl TuiApp {
             self.port_feeds
                 .show("Drawer", self.port_walk.drawer_shows());
         }
-        self.port_feeds.tick(now)
+        let feeds = DeskFeeds {
+            port: &self.port_feeds,
+            panels: &self.panels,
+            now: self.now(),
+        };
+        let over = self.exchange_desk.run_out(feeds);
+        for shown in &over {
+            self.port_feeds.refresh(shown.feed, shown.sections);
+        }
+        let (requests, lost) = self.port_feeds.tick(now);
+        (requests, lost || !over.is_empty())
     }
 
     /// Another character, or perhaps one: nothing that is held is theirs.
@@ -4284,8 +4294,11 @@ impl TuiApp {
             panels: &self.panels,
             now: self.now(),
         };
+        let mut trades = false;
         let out = if self.exchange_desk.open {
-            self.exchange_desk.handle_key(key, feeds)
+            let out = self.exchange_desk.handle_key(key, feeds);
+            trades = !out.commands.is_empty();
+            out
         } else if self.world_desk.open {
             if key == Key::F(12) {
                 self.world_desk.close();
@@ -4300,6 +4313,10 @@ impl TuiApp {
             self.squad_desk.handle_key(key, feeds)
         };
         self.desk_outcome(out, r);
+        if trades {
+            // The board and the wallet of the drawer behind the desk. No hint names the board.
+            self.refresh_port_trade();
+        }
     }
 
     /// What a key in the drawer or in the walk view asks for.
@@ -4313,7 +4330,7 @@ impl TuiApp {
             self.refresh_port_trade();
         }
         if let Some((tab, good)) = out.open_list {
-            let row = good.map(|good| exchange_desk::good_key(&good));
+            let row = good.map(|good| exchange_desk::row_of_good(&good));
             let out = self.exchange_desk.open_on_row(tab, row);
             self.desk_outcome(out, r);
         }

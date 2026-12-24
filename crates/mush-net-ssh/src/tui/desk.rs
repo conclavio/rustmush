@@ -128,6 +128,11 @@ pub trait DeskTab: Copy + std::fmt::Debug + Default + PartialEq + 'static {
     }
 
     fn lines<'a>(self, feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>>;
+
+    /// When the last row ran out that the tab still has as an open one.
+    fn ran_out(self, _feeds: DeskFeeds<'_>) -> Option<i64> {
+        None
+    }
 }
 
 /// What a key or the opening of a desk asks of the app.
@@ -151,6 +156,10 @@ pub struct DeskState<T> {
     /// Where the cursor stands among the lines that it can stand on, and on which.
     cursor: usize,
     at: Option<String>,
+    /// What the list says when it has no such row, until the cursor moves.
+    missing: Option<String>,
+    /// The last [`DeskTab::ran_out`] that the desk has asked about.
+    ran_out: Option<i64>,
     /// The command that a second Enter sends, and what it does.
     armed: Option<(String, String)>,
     /// The row that Enter has opened.
@@ -166,10 +175,11 @@ impl<T: DeskTab> DeskState<T> {
         self.enter_tab(tab)
     }
 
-    /// Open on `tab` with the cursor on the row with this key, once the list has it.
-    pub fn open_on_row(&mut self, tab: T, key: Option<String>) -> DeskOutcome {
+    /// Open on `tab` with the cursor on the row with this key, once the list has it. The text beside the
+    /// key is for a list that comes without that row.
+    pub fn open_on_row(&mut self, tab: T, row: Option<(String, String)>) -> DeskOutcome {
         let out = self.open_on(tab);
-        self.at = key;
+        (self.at, self.missing) = row.unzip();
         out
     }
 
@@ -186,6 +196,17 @@ impl<T: DeskTab> DeskState<T> {
         } else {
             Vec::new()
         }
+    }
+
+    /// The sections to ask for again because the time of a row has passed. Each such time asks once,
+    /// also where this clock and the server's differ.
+    pub fn run_out(&mut self, feeds: DeskFeeds<'_>) -> Vec<PortSections> {
+        let ran_out = self.open.then(|| self.tab.ran_out(feeds)).flatten();
+        if ran_out <= self.ran_out {
+            return Vec::new();
+        }
+        self.ran_out = ran_out;
+        self.shown()
     }
 
     /// Keep the game's lines while the desk is open: it shows them as they came and takes nothing from
@@ -213,6 +234,7 @@ impl<T: DeskTab> DeskState<T> {
         self.tab = tab;
         self.cursor = 0;
         self.at = None;
+        self.missing = None;
         self.armed = None;
         self.opened = None;
         self.detail_scroll = 0;
@@ -266,6 +288,14 @@ impl<T: DeskTab> DeskState<T> {
             .unwrap_or_else(|| self.cursor.min(stops.len().saturating_sub(1)))
     }
 
+    /// What to say while the row that the desk was opened on is not in the list, which has others. No
+    /// row has the cursor then.
+    fn missing_in(&self, stops: &[&DeskLine<'_>]) -> Option<&str> {
+        let is_own = |line: &&DeskLine<'_>| line.key() == self.at.as_deref();
+        let gone = !stops.is_empty() && !stops.iter().any(is_own);
+        self.missing.as_deref().filter(|_| gone)
+    }
+
     pub fn handle_key(&mut self, key: Key, feeds: DeskFeeds<'_>) -> DeskOutcome {
         // Every key but a second Enter disarms.
         let armed = self.armed.take();
@@ -308,12 +338,20 @@ impl<T: DeskTab> DeskState<T> {
     ) -> DeskOutcome {
         let lines = self.lines(feeds);
         let stops: Vec<&DeskLine<'_>> = lines.iter().filter(|line| line.key().is_some()).collect();
-        self.cursor = self.cursor_in(&stops);
         let last = stops.len().saturating_sub(1);
-        match key {
+        let nowhere = self.missing_in(&stops).is_some();
+        // The first press goes to the first row or to the last.
+        self.cursor = if nowhere {
+            last
+        } else {
+            self.cursor_in(&stops)
+        };
+        let moves = match key {
             Key::Up | Key::Char('k') => {
-                self.cursor = self.cursor.checked_sub(1).unwrap_or(last);
-                self.detail_scroll = 0;
+                if !nowhere {
+                    self.cursor = self.cursor.checked_sub(1).unwrap_or(last);
+                }
+                true
             }
             Key::Down | Key::Char('j') => {
                 self.cursor = if self.cursor >= last {
@@ -321,12 +359,22 @@ impl<T: DeskTab> DeskState<T> {
                 } else {
                     self.cursor + 1
                 };
-                self.detail_scroll = 0;
+                true
             }
-            _ => {}
+            _ => false,
+        };
+        if moves {
+            self.detail_scroll = 0;
         }
         let line = stops.get(self.cursor).copied();
-        self.at = line.and_then(DeskLine::key).map(str::to_owned);
+        let line = line.filter(|_| moves || !nowhere);
+        // While there is no row, the desk still waits for the one that it was opened on.
+        if let Some(key) = line.and_then(DeskLine::key) {
+            if moves {
+                self.missing = None;
+            }
+            self.at = Some(key.to_owned());
+        }
         match (key, line) {
             (Key::PgUp, Some(DeskLine::Row(_))) => {
                 self.detail_scroll = self.detail_scroll.saturating_sub(PAGE);
@@ -456,9 +504,15 @@ impl<T: DeskTab> DeskState<T> {
         let inner = block.inner(popup);
         frame.render_widget(block, popup);
 
-        let lines = self.lines(feeds);
+        let mut lines = self.lines(feeds);
         let stops: Vec<&DeskLine<'_>> = lines.iter().filter(|line| line.key().is_some()).collect();
-        let cursor = self.cursor_in(&stops);
+        let missing = self.missing_in(&stops).map(note);
+        let cursor = missing.is_none().then(|| self.cursor_in(&stops));
+        if let Some(missing) = missing {
+            // Under the heading.
+            lines.insert(1, DeskLine::Note(missing));
+        }
+        let stops: Vec<&DeskLine<'_>> = lines.iter().filter(|line| line.key().is_some()).collect();
         let (rows, at) = self.list(&lines, cursor);
         // The list gets half of the room at most, and what is below it the rest.
         let half = inner.height.saturating_sub(2) / 2;
@@ -483,7 +537,7 @@ impl<T: DeskTab> DeskState<T> {
         let rows: Vec<Line<'static>> = rows.into_iter().skip(top).take(height).collect();
         frame.render_widget(Paragraph::new(rows), list);
 
-        match stops.get(cursor).copied() {
+        match cursor.and_then(|at| stops.get(at)).copied() {
             Some(DeskLine::Row(row)) => {
                 let answers = u16::try_from(self.log_lines.len().clamp(1, ANSWER_ROWS));
                 let answers = Constraint::Length(1 + answers.unwrap_or(1));
@@ -529,7 +583,7 @@ impl<T: DeskTab> DeskState<T> {
     }
 
     /// The list as it is drawn, and which of its rows has the cursor.
-    fn list(&self, lines: &[DeskLine<'_>], cursor: usize) -> (Vec<Line<'static>>, usize) {
+    fn list(&self, lines: &[DeskLine<'_>], cursor: Option<usize>) -> (Vec<Line<'static>>, usize) {
         let mut rows = Vec::with_capacity(lines.len());
         let (mut at, mut stop) = (0, 0);
         for line in lines {
@@ -547,7 +601,7 @@ impl<T: DeskTab> DeskState<T> {
                 DeskLine::Row(row) => row.label.clone(),
                 DeskLine::Action(action) => self.action_text(action),
             };
-            let selected = stop == cursor;
+            let selected = Some(stop) == cursor;
             if selected {
                 at = rows.len();
             }

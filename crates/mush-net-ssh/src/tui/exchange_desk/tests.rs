@@ -11,6 +11,13 @@ use super::*;
 /// Ctrl-T opens the drawer on its Jobs tab, where a player begins, and Shift-Tab goes to Trade.
 const TRADE: &[u8] = b"\x14\x1b[Z";
 
+/// The server at the time of its sample, when nothing has run out.
+fn at_the_sample() -> RecordedServer {
+    let mut server = RecordedServer::new();
+    server.app.set_clock(|| 292_589);
+    server
+}
+
 /// The desk on tab `number`, with every answer there and nothing noted yet.
 fn desk(server: &mut RecordedServer, number: &[u8]) {
     server.press(TRADE);
@@ -56,7 +63,7 @@ fn hides(server: &mut RecordedServer, texts: &[&str]) {
 /// The done test of CL.31: a tab that has moved sends no command.
 #[test]
 fn opening_a_tab_sends_no_command_and_asks_for_its_sections_once() {
-    let mut server = RecordedServer::new();
+    let mut server = at_the_sample();
     server.press(TRADE);
     server.press(b"e");
     for (key, sections) in [
@@ -88,7 +95,7 @@ fn opening_a_tab_sends_no_command_and_asks_for_its_sections_once() {
 
 #[test]
 fn a_change_asks_again_only_for_what_the_tab_shows() {
-    let mut server = RecordedServer::new();
+    let mut server = at_the_sample();
     server.change(&[]);
     desk(&mut server, b"3");
     server.change(&["port.finance/my_orders", "port.finance/obligations"]);
@@ -111,7 +118,7 @@ fn a_lost_answer_is_no_empty_list() {
         "You owe nothing.",
     ];
     for (number, empty) in [b"1", b"2", b"3", b"4", b"5"].into_iter().zip(empty) {
-        let mut server = RecordedServer::new();
+        let mut server = at_the_sample();
         server.refusal = Some("You're doing that too fast.");
         desk(&mut server, number);
         shows(&mut server, &["too fast. Press r to ask again."]);
@@ -131,7 +138,7 @@ fn a_lost_answer_is_no_empty_list() {
 #[test]
 fn away_from_a_port_the_lists_of_the_port_say_so() {
     for number in [b"1", b"2"] {
-        let mut server = RecordedServer::new();
+        let mut server = at_the_sample();
         let frame = finance(&mut server);
         for key in ["port", "venue", "port_name"] {
             frame[key] = Value::Null;
@@ -159,7 +166,7 @@ fn another_room_asks_again_for_the_lists_of_the_port() {
         })
     };
     for (number, asks) in [(b"1", 1), (b"2", 1), (b"3", 0)] {
-        let mut server = RecordedServer::new();
+        let mut server = at_the_sample();
         desk(&mut server, number);
         server.deliver(&room("#1"));
         server.deliver(&room("#2"));
@@ -173,7 +180,7 @@ fn another_room_asks_again_for_the_lists_of_the_port() {
 /// B-500: a good whose bids stopped shows none, and not the price of a past week.
 #[test]
 fn the_latest_price_is_the_one_on_the_board() {
-    let mut server = RecordedServer::new();
+    let mut server = at_the_sample();
     finance(&mut server)["now_ic"] = json!(3 * 604_800 + 5);
     let week = |n: i64, ask: Value, bid: Value| json!({ "start_ic": n * 604_800, "ask_minor": ask, "bid_minor": bid });
     let metals = good(&mut server, "market_history", "metals");
@@ -210,7 +217,7 @@ fn the_latest_price_is_the_one_on_the_board() {
 
 #[test]
 fn a_terminal_without_utf8_gets_plain_bars() {
-    let mut server = RecordedServer::new();
+    let mut server = at_the_sample();
     let metals = good(&mut server, "market_history", "metals");
     metals["periods"] = json!([{ "ask_minor": 1 }, { "ask_minor": 2 }]);
     let mut caps = server.app.caps();
@@ -224,7 +231,7 @@ fn a_terminal_without_utf8_gets_plain_bars() {
 /// The rows of the Works tab and its quest key open the prices on their own good.
 #[test]
 fn the_desk_opens_on_a_good() {
-    let mut server = RecordedServer::new();
+    let mut server = at_the_sample();
     server.press(b"\x14\t");
     server.press(b"jjj\r");
     server.pass(ANSWERED);
@@ -245,7 +252,7 @@ fn the_desk_opens_on_a_good() {
 
 #[test]
 fn the_order_book_shows_each_side_what_is_sold_whole_and_what_the_seller_gets() {
-    let mut server = RecordedServer::new();
+    let mut server = at_the_sample();
     let alloys = good(&mut server, "order_depth", "structural_alloys");
     alloys["bids"]["rows"][0]["unfunded_qty"] = json!(5);
     alloys["bids"]["rows"][0]["net_unit_minor"] = json!(44_000);
@@ -285,7 +292,7 @@ fn the_order_book_shows_each_side_what_is_sold_whole_and_what_the_seller_gets() 
 /// Wherever the player stands: the sample is read at Stickney, and this listing is at another port.
 #[test]
 fn a_listing_is_withdrawn_from_its_gate_on_the_second_press() {
-    let mut server = RecordedServer::new();
+    let mut server = at_the_sample();
     finance(&mut server)["my_listings"]["rows"][0]["port_name"] = json!("Ceres Freeport");
     server.app.set_clock(|| 1_502_177 - 7_200);
     desk(&mut server, b"3");
@@ -315,7 +322,7 @@ fn a_listing_is_withdrawn_from_its_gate_on_the_second_press() {
 
 #[test]
 fn a_listing_with_a_shut_gate_says_why_and_whose_it_is() {
-    let mut server = RecordedServer::new();
+    let mut server = at_the_sample();
     let row = &mut finance(&mut server)["my_listings"]["rows"][0];
     row["can_withdraw"] = json!(false);
     row["withdraw_blocked_text"] = json!("Its goods are on their way to a buyer.");
@@ -357,7 +364,7 @@ fn a_listing_with_a_shut_gate_says_why_and_whose_it_is() {
 /// An order that is paid stays until its goods are in.
 #[test]
 fn an_open_order_is_taken_up_and_stays_until_its_goods_are_in() {
-    let mut server = RecordedServer::new();
+    let mut server = at_the_sample();
     server.app.set_clock(|| 296_141 - 60);
     desk(&mut server, b"4");
     shows(
@@ -391,10 +398,125 @@ fn an_open_order_is_taken_up_and_stays_until_its_goods_are_in() {
     assert_eq!(server.commands, [""; 0], "it is paid once");
 }
 
+/// The time that an offer has left passes with no hint, so the desk asks once when it is over. Until the
+/// answer is there, and when it is lost, nothing is taken up at a price that has run out.
+#[test]
+fn an_order_that_runs_out_on_the_screen_is_asked_for_once_and_not_taken_up() {
+    let mut server = at_the_sample();
+    server.app.set_clock(|| 296_140);
+    desk(&mut server, b"4");
+    server.pass(ANSWERED);
+    assert_eq!(asked(&mut server), [Value::Null; 0], "a second is left");
+    shows(&mut server, &["open, ends in 1s", "Accept for 450.00cr"]);
+
+    server.app.set_clock(|| 296_141);
+    server.silent = true;
+    server.pass(ANSWERED);
+    assert_eq!(asked(&mut server), [json!(["my_orders"])]);
+    let over = "Accept for 450.00cr: This price has run out. Ask for a new one.";
+    shows(&mut server, &["run out", over]);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, [""; 0]);
+
+    // A server whose clock is behind still sends it as open: that is no reason to ask for ever.
+    server.silent = false;
+    server.press(b"r");
+    server.pass(ANSWERED);
+    server.asked.clear();
+    for _ in 0..20 {
+        server.pass(ANSWERED);
+    }
+    assert_eq!(asked(&mut server), [Value::Null; 0]);
+}
+
+#[test]
+fn a_listing_that_runs_out_on_the_screen_is_closed_and_asked_for_once() {
+    let mut server = at_the_sample();
+    server.app.set_clock(|| 1_502_176);
+    desk(&mut server, b"3");
+    shows(&mut server, &["ends in 1s"]);
+    server.app.set_clock(|| 1_502_177);
+    shows(&mut server, &["closed"]);
+    for _ in 0..20 {
+        server.pass(ANSWERED);
+    }
+    assert_eq!(asked(&mut server), [json!(["my_listings"])]);
+    // It has no end when it does not run out by the clock of the wall.
+    finance(&mut server)["my_listings"]["rows"][0]["expires_utc"] = Value::Null;
+    server.press(b"r");
+    server.pass(ANSWERED);
+    shows(&mut server, &["ends none"]);
+}
+
+/// The drawer stays open behind the desk, and no hint names its board.
+#[test]
+fn an_act_in_the_desk_asks_for_the_board_behind_it_too() {
+    let mut server = at_the_sample();
+    desk(&mut server, b"3");
+    let board = |server: &mut RecordedServer| {
+        let trade = server.asked.drain(..).filter(|r| r.feed == "port.trade");
+        let sections: Vec<Value> = trade.map(|r| r.params["sections"].clone()).collect();
+        sections
+    };
+    server.press(b"\r");
+    server.pass(ANSWERED);
+    assert_eq!(board(&mut server), [Value::Null; 0], "it is only armed");
+    server.press(b"\r");
+    server.frames.get_mut("port.trade").unwrap()["listings"] = json!([]);
+    server.pass(ANSWERED);
+    let shown = json!(["listings", "ship", "open_quotes"]);
+    assert_eq!(board(&mut server), [shown]);
+    server.press(b"\x1b");
+    shows(&mut server, &["No asks loaded"]);
+}
+
+/// The column of the state has no room for a long name.
+#[test]
+fn an_open_listing_says_for_whom_it_is_in_full() {
+    let mut server = at_the_sample();
+    let row = &mut finance(&mut server)["my_listings"]["rows"][0];
+    row["organization_name"] = json!("Ceres Pilots' Mutual Cooperative");
+    desk(&mut server, b"3");
+    shows(
+        &mut server,
+        &["Listed for: Ceres Pilots' Mutual Cooperative"],
+    );
+}
+
+/// No house at Deimos or Titan trades metals.
+#[test]
+fn a_good_that_no_house_here_trades_is_said_to_be_missing() {
+    let open = |keys: &[u8]| {
+        let mut server = at_the_sample();
+        let rows = finance(&mut server)["market_history"]["rows"].as_array_mut();
+        rows.unwrap().retain(|row| row["good"] != "metals");
+        server.press(b"\x14\t");
+        server.press(b"jjj\r");
+        server.press(keys);
+        server.pass(ANSWERED);
+        server
+    };
+    let missing = "No house here has a price for metals.";
+    // A key while the list is on its way changes nothing.
+    for keys in [b"".as_slice(), b"\r", b"j"] {
+        let mut server = open(keys);
+        shows(&mut server, &[missing, "Select an action and press Enter"]);
+        hides(&mut server, &["> ", "On the board now"]);
+        server.press(b"\r");
+        shows(&mut server, &[missing]);
+    }
+    for (key, row) in [(b"j", "> 30 mm AP"), (b"k", "> water ice")] {
+        let mut server = open(b"");
+        server.press(key);
+        hides(&mut server, &[missing]);
+        shows(&mut server, &[row, "On the board now"]);
+    }
+}
+
 /// Q-53-7: nobody pays what they were not told.
 #[test]
 fn an_order_without_its_total_is_not_taken_up() {
-    let mut server = RecordedServer::new();
+    let mut server = at_the_sample();
     let row = &mut finance(&mut server)["my_orders"]["rows"][0];
     row.as_object_mut().unwrap().remove("total_text");
     desk(&mut server, b"4");
@@ -405,7 +527,7 @@ fn an_order_without_its_total_is_not_taken_up() {
 
 #[test]
 fn the_debts_stand_under_the_credit_line_and_are_paid_from_their_gate() {
-    let mut server = RecordedServer::new();
+    let mut server = at_the_sample();
     finance(&mut server)["obligations"]["rows"][0]["can_pay"] = json!(true);
     desk(&mut server, b"5");
     shows(
@@ -442,7 +564,7 @@ fn every_row_of_the_samples_is_drawn_with_no_unknown_field() {
         (b"4", "my_orders"),
         (b"5", "obligations"),
     ] {
-        let mut server = RecordedServer::new();
+        let mut server = at_the_sample();
         desk(&mut server, number);
         let rows = frame[list]["rows"].as_array().unwrap();
         assert!(!rows.is_empty(), "{list}");
