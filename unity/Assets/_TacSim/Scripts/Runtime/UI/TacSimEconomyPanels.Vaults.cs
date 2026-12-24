@@ -9,7 +9,7 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// The vaults and the cargo of a lost ship on the History tab, and the lists to choose a vault or a lot from (doc 53 unit
+    /// The vaults and the cargo of a lost ship on the History tab, and the list to choose a lot from (doc 53 unit
     /// CL.54a), from `port.finance`. <see cref="TacSimVaults"/> has their words.
     /// </summary>
     public sealed partial class TacSimEconomyPanels
@@ -19,11 +19,9 @@ namespace TacSim.UI
         private GameObject _vaultsPanel;
         private TacSimActRows _vaultRows;
         private TacSimActRows _lostCargoRows;
-        private TacSimChoiceList _depositInto;
         private TacSimChoiceList _postTarget;
         private string _roomId;
 
-        internal TacSimChoiceList DepositInto => _depositInto;
         internal TacSimChoiceList PostTarget => _postTarget;
         internal string VaultsShown => _vaultRows.Shown;
         internal string LostCargoShown => _lostCargoRows.Shown;
@@ -60,12 +58,13 @@ namespace TacSim.UI
             return list;
         }
 
-        /// <summary>Where cargo can be brought to goes by where the player stands, and no hint says that they came to another room.</summary>
+        /// <summary>Where cargo can be brought to, and where a thing can be put, goes by where the player stands, and no hint says that they came to another room.</summary>
         public void ApplyRoom(string roomId)
         {
             if (roomId == _roomId) return;
             _roomId = roomId;
             RefreshVaults();
+            _titlesFeed.Refresh();
         }
 
         private void RefreshVaults()
@@ -88,9 +87,8 @@ namespace TacSim.UI
         /// <summary>Asks for the sections while something on the screen needs them. It may run in every frame.</summary>
         private void FollowVaults(PortFeedStore feeds, bool history)
         {
-            _vaultsFeed.Follow(history && (IsVaultsOpen || IsFleetCustodyOpen), feeds);
+            _vaultsFeed.Follow(history && (IsVaultsOpen || IsAssetsOpen), feeds);
             _lotsFeed.Follow(history && (IsLotInspectorOpen || IsVaultsOpen || IsPersonalPostOpen), feeds);
-            _titlesFeed.Follow(history && IsPersonalPostOpen, feeds);
         }
 
         private void DrawVaults()
@@ -104,7 +102,6 @@ namespace TacSim.UI
             if (cargo.Count == 0 && lots.Notice == null && !lots.Data.Bool("record_unreadable") && TacSimFeedWords.Rows(lots.Data).Count > 0)
                 line = line == null ? TacSimVaults.NoLostCargo : $"{TacSimVaults.NoLostCargo} {line}";
             _lostCargoRows.Draw(cargo, line);
-            _depositInto.Draw(TacSimVaults.VaultChoices(vaults));
             _postTarget.Draw(TacSimVaults.SaleChoices(lots, _titlesFeed.View("assets")));
             RefreshPersonalPostPricingAssistant();
         }
@@ -117,7 +114,6 @@ namespace TacSim.UI
         {
             _vaultRows?.Forget();
             _lostCargoRows?.Forget();
-            _depositInto?.Choose(string.Empty);
             _postTarget?.Choose(string.Empty);
             if (_vaultsPanel != null) _vaultsPanel.SetActive(false);
         }

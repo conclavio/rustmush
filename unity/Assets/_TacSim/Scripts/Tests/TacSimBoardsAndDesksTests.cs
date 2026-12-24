@@ -436,24 +436,6 @@ namespace TacSim.Tests
                 "Phoenix (#77) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing."
             });
             StringAssert.Contains("[FLEET 100% · Fleet Ready]", Card(), "B-098");
-
-            // The asset list comes in either tab, and a frozen asset stays frozen at the next command.
-            StringAssert.Contains("Assets not read", Card(), "B-098");
-            string[] frozen = { "> @asset/list", "#412 M/V Kestrel — org:house_kestrel [Active] FROZEN" };
-            string[] free = { "> @asset/list", "#412 M/V Kestrel — org:house_kestrel [Active]" };
-            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
-            panels.IngestTabEchoLines(TradeTerminalTab.History, new[] { "> +debts" });
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            StringAssert.Contains("Asset Frozen", Card(), "B-098");
-            StringAssert.Contains("Assets 1 (1 frz), read just now", Card(), "B-098");
-            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, free);
-            StringAssert.Contains("Fleet Ready", Card(), "B-098");
-            // The other tab draws its old lines again when it is opened, and they are not the newest.
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            StringAssert.Contains("Assets 1 (0 frz)", Card(), "B-098");
             panels.ResetSessionState();
             panels.SetProfitAdvisorOpen(true);
             StringAssert.Contains("[FLEET Bay Not Inspected]", Card(), "B-098");

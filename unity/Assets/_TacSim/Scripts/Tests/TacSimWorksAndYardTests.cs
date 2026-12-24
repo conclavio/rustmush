@@ -163,7 +163,7 @@ namespace TacSim.Tests
                 {
                     TacSimEconomyParsers.BuildMunitionsRestockPlan(null, bay, "#7").BayRearmCommand,
                     TacSimEconomyParsers.BuildVoyagePreflightChecklist(null, "stickney", bay, "#7").RearmBayCommand,
-                    TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(null, bay, null, "#7").RearmBayCommand
+                    TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(bay, null, "#7").RearmBayCommand
                 };
             }
             var none = new[] { string.Empty, string.Empty, string.Empty };

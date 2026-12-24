@@ -62,10 +62,6 @@ namespace TacSim.UI
                 case "+stations":
                 case "+enduser":
                 case "+enduser/show":
-                case "@asset/list":
-                case "@asset/show":
-                case "@unitgrant/list":
-                case "@unitgrant/check":
                 case "+ship/captives":
                 case "+minds":
                 case "+minds/next":

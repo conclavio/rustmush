@@ -205,31 +205,6 @@ namespace TacSim.Tests
         // ---- Lists to choose from -----------------------------------------------------------------------
 
         [Test]
-        public void AVaultToPutAThingIntoIsChosen_AndForgottenWhenItIsGone()
-        {
-            LoseAShip();
-            var locker = VaultOf("locker");
-            OpenTrade(TradeTerminalTab.History);
-            Desk.SetFleetCustodyOpen(true);
-            Follow();
-            Assert.AreEqual("Choose a vault", Desk.DepositInto.Shown);
-            Press("Choose a vault");
-            Assert.IsTrue(Desk.DepositInto.IsOpen);
-            Desk.DepositInto.Buttons[1].onClick.Invoke();
-            Assert.IsFalse(Desk.DepositInto.IsOpen);
-            Assert.AreEqual((locker.Str("vault_id"), Named(locker)), (Desk.DepositInto.Value, Desk.DepositInto.Shown));
-            Desk.SetFleetCustodyInputsForTests("55", vaultId: Desk.DepositInto.Value);
-            Desk.TriggerFleetCustodyActionForTests("deposit");
-            CollectionAssert.AreEqual(new[] { $"@vault/deposit #55=#{locker.Long("vault_id")}" }, _sent);
-            Rows("vaults", VaultOf("lost_ship"));
-            Hint("vaults");
-            Assert.AreEqual(string.Empty, Desk.DepositInto.Value);
-            _sent.Clear();
-            Desk.TriggerFleetCustodyActionForTests("deposit");
-            CollectionAssert.IsEmpty(_sent);
-        }
-
-        [Test]
         public void ALotToSellIsChosen_AndOneThatAListingHoldsIsNoChoice()
         {
             var lots = Section(Finance, "lots")["rows"].AsArray();
@@ -331,31 +306,6 @@ namespace TacSim.Tests
                 Assert.AreEqual($"WITHDRAW {thing.Str("object_name")} ({id})", card.Acts.Single().Label);
             }
             Assert.AreEqual(1, Card("PostAskTargetRow").GetComponentsInChildren<Button>(true).Length);
-            Assert.AreEqual(2, Card("CustodyDepositRow").GetComponentsInChildren<Button>(true).Length);
-        }
-
-        [Test]
-        public void AListLeavesOutAFrozenVault_AndDoesNotCallAnUnreadOneEmpty()
-        {
-            LoseAShip();
-            Set(VaultOf("lost_ship"), @"{""status"":""frozen""}");
-            OpenVaults();
-            var view = Data(Finance, "vaults");
-            CollectionAssert.AreEqual(new[] { (VaultOf("locker").Str("vault_id"), Named(VaultOf("locker"))) }, TacSimVaults.VaultChoices(view).Rows.Select(row => (row.Value, row.Label)));
-            Assert.AreEqual("Not read yet", TacSimVaults.VaultChoices(PortSectionView.Loading).Hint);
-            string Hinted(string changes)
-            {
-                Rows("vaults");
-                Set(Section(Finance, "vaults"), changes);
-                Hint("vaults");
-                var choices = TacSimVaults.VaultChoices(Data(Finance, "vaults"));
-                return $"{choices.Hint}|{choices.More}";
-            }
-            Assert.AreEqual("You have no vault|", Hinted("{}"));
-            Assert.AreEqual("It could not be read|A record cannot be read, so there can be more.", Hinted(@"{""total"":null,""record_unreadable"":true}"));
-            Assert.AreEqual("It could not be read|3 more not shown.", Hinted(@"{""total"":3,""truncated"":true}"));
-            Assert.AreEqual("You have no vault", TacSimVaults.VaultChoices(new PortSectionView(PortSectionState.Data, BookFeed.List())).Hint);
-            Assert.AreEqual("It could not be read", TacSimVaults.VaultChoices(new PortSectionView(PortSectionState.NoAnswer)).Hint);
         }
     }
 }

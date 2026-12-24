@@ -189,7 +189,7 @@ namespace TacSim.Tests
         /// <summary>B-267: the buttons on the cards that spend or end something (Q-53-7), as the source writes their labels.</summary>
         private static readonly string[] AskAgain =
         {
-            @"""DISCHARGE""", @"$""RELEASE #{e}""", @"""FILE CLAIM""", @"""BOOK QUOTED""", @"""TAKE ASK""",
+            @"""DISCHARGE""", @"""FILE CLAIM""", @"""BOOK QUOTED""", @"""TAKE ASK""",
             @"""CANCEL BAY""", @"""REARM""", @"""BAY REARM""", @"""ARMOR""", @"""FULL SVC""", @"""RENEW""", @"$""MILL {qCnt}x""",
             @"$""BUY {sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}""", @"""FIT""", @"""FIT PART""", "payLbl", "cpLbl", "c.PrimaryLabel"
         };
@@ -267,15 +267,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ANumberBoxIsEmpty_AndEachClaimOnAnAssetHasItsButton()
+        public void ANumberBoxIsEmpty()
         {
-            Open(TradeTerminalTab.History, Trade(), "asset #412 — title #42 [Active]", "  encumbrances: 2");
-            Press("RELEASE #2");
-            Press("CONFIRM");
-            CollectionAssert.AreEqual(new[] { "@asset/release #412=2" }, _sent, "B-270");
-            Assert.IsNull(Find("RELEASE #3"));
-
-            _sent.Clear();
+            Open(TradeTerminalTab.History, Trade());
             foreach (string label in new[] { "Buy Works Bill", "Buy Yard Bill", "Commission Hull", "Collect Works" })
             {
                 Press(label);

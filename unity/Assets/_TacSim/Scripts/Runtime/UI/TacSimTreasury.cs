@@ -73,7 +73,7 @@ namespace TacSim.UI
         }
 
         /// <summary>Someone or something that a row names.</summary>
-        private static string Party(JsonNode who)
+        internal static string Party(JsonNode who)
         {
             switch (who.Str("kind"))
             {
@@ -88,7 +88,7 @@ namespace TacSim.UI
         }
 
         /// <summary>When a moment of the row comes, on its own clock.</summary>
-        private static string When(string clock, JsonNode at, JsonNode frame)
+        internal static string When(string clock, JsonNode at, JsonNode frame)
         {
             if (clock == "manual") return "when the one who is owed says so";
             var now = clock == "ic" ? frame["now_ic"] : clock == "utc" ? frame["now_utc"] : JsonNode.Null;
@@ -112,6 +112,7 @@ namespace TacSim.UI
             foreach (var row in Array(section["rows"]) ?? new List<JsonNode> { section })
             {
                 Add(row["expires_utc"], "utc");
+                Add(row["until_utc"], "utc");
                 Add(row["expires_ic"], "ic");
                 Add(row["lapses_ic"], "ic");
                 foreach (string key in new[] { "due", "expires", "deadline" }) Add(row[key]["at"], row[key].Str("clock"));

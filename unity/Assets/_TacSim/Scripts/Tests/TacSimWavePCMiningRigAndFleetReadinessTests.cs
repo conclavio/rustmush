@@ -9,7 +9,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave PC: Ground Mining Prospector Hopper Cycle Planner & Fleet Custody / Bay Readiness Advisor.
+    /// Wave PC: Ground Mining Prospector Hopper Cycle Planner & Bay Readiness Advisor.
     /// </summary>
     public sealed class TacSimWavePCMiningRigAndFleetReadinessTests
     {
@@ -42,13 +42,6 @@ namespace TacSim.Tests
             }"));
             return trade;
         }
-
-        private static readonly string[] CustodyEchoLines =
-        {
-            "#77 Phoenix — player [Active]",
-            "#88 Hauler B — player [Active] FROZEN",
-            "#501 Ceres Locker — owner player [Active]"
-        };
 
         private static readonly string[] IndustryEchoLines =
         {
@@ -94,21 +87,18 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void BuildFleetBayReadinessAdvisor_AggregatesCustodyBayAndMindBlockers()
+        public void BuildFleetBayReadinessAdvisor_AggregatesBayAndMindBlockers()
         {
-            var custody = TacSimEconomyParsers.ParseFleetCustodyLines(CustodyEchoLines);
             var bay = TacSimEconomyParsers.ParseBayLines(IndustryEchoLines);
             var wrk = TacSimEconomyParsers.ParseWreckAndLedgerLines(IndustryEchoLines);
 
-            var plan = TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(custody, bay, wrk, "#77");
+            var plan = TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(bay, wrk, "#77");
 
-            Assert.AreEqual(2, plan.TotalAssets);
-            Assert.AreEqual(1, plan.FrozenAssetCount);
             Assert.IsTrue(plan.HullDamaged);
             Assert.IsTrue(plan.OrdnanceShort);
             Assert.IsTrue(plan.ShipMindSealed);
-            Assert.AreEqual("asset_frozen", plan.Verdict);
-            Assert.AreEqual(0, plan.ReadinessScorePct);
+            Assert.AreEqual("refit_locked", plan.Verdict);
+            Assert.AreEqual(20, plan.ReadinessScorePct);
             Assert.AreEqual("+ship/mind off go", plan.UnsealMindConfirmCommand);
             Assert.AreEqual("+bay/order #77=rearm", plan.RearmBayCommand);
         }
@@ -127,14 +117,12 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.History, CustodyEchoLines);
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, IndustryEchoLines);
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestMiningRigCyclePlanner);
                 Assert.AreEqual("strategic_ore", panels.LatestMiningRigCyclePlanner.BestOreGood);
                 Assert.IsNotNull(panels.LatestFleetBayReadiness);
-                Assert.AreEqual(1, panels.LatestFleetBayReadiness.FrozenAssetCount);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("rig_cycle_bay_out", string.Empty));
                 Assert.AreEqual("+tv/bay out", emitted[emitted.Count - 1]);

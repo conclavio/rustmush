@@ -21,7 +21,7 @@ namespace TacSim.UI
         private const string Unknown = TacSimFeedWords.Unknown;
 
         /// <summary>The number of a thing or a vault as a command takes it, or null.</summary>
-        private static string IdOf(JsonNode row, string key) => row[key].IsNumber || IsText(row, key) ? Plain(row, key) : null;
+        internal static string IdOf(JsonNode row, string key) => row[key].IsNumber || IsText(row, key) ? Plain(row, key) : null;
 
         private static string Of(JsonNode row) => Whose(row, string.Empty, name => $", of {name}");
 
@@ -112,7 +112,7 @@ namespace TacSim.UI
 
         // ---- Lists to choose from -----------------------------------------------------------------------
 
-        private static TacSimChoices ChoicesOf(PortSectionView[] views, IEnumerable<TacSimChoice> rows, string prompt, string none)
+        internal static TacSimChoices ChoicesOf(PortSectionView[] views, IEnumerable<TacSimChoice> rows, string prompt, string none)
         {
             var found = rows.ToList();
             var more = views.Where(view => view.Data != null)
@@ -130,15 +130,13 @@ namespace TacSim.UI
             };
         }
 
-        /// <summary>The vaults that a thing can be put into. Nothing goes into a frozen one.</summary>
-        public static TacSimChoices VaultChoices(PortSectionView vaults) => ChoicesOf(new[] { vaults },
-            TacSimFeedWords.Rows(vaults.Data).Where(row => row["vault_id"].IsNumber && row.Str("status") != "frozen")
-                .Select(row => new TacSimChoice { Value = Plain(row, "vault_id"), Label = $"{Plain(row, "vault_name")} (#{Plain(row, "vault_id")}){Of(row)}" }),
-            "Choose a vault", "You have no vault");
-
         /// <summary>Who sells what belongs to an organization or, without one, to the player. Null for nobody.</summary>
         private static string SellerOf(JsonNode row, JsonNode organization) =>
             IsTrue(row, "is_personal") ? string.Empty : organization.IsNumber ? $"#{organization.AsLong()}" : null;
+
+        /// <summary>The owner of an asset that is not the player's.</summary>
+        internal static string OwnerOf(JsonNode row) =>
+            IsTrue(row, "is_personal") ? string.Empty : $", of {Plain(row["owner"], "name", "an owner who is hidden from you")}";
 
         /// <summary>
         /// Who sells a ship or a facility, or null. The list of `assets` has what is only lent to the player too. The server
@@ -165,8 +163,7 @@ namespace TacSim.UI
                     {
                         Value = row.Str("object_id"),
                         Seller = AssetSeller(row),
-                        Label = $"{Plain(row, "object_name")} ({Plain(row, "object_id")})" +
-                            (IsTrue(row, "is_personal") ? string.Empty : $", of {Plain(row["owner"], "name", "an owner who is hidden from you")}")
+                        Label = $"{Plain(row, "object_name")} ({Plain(row, "object_id")}){OwnerOf(row)}"
                     }))
                 .Where(choice => choice.Seller != null),
             "Choose what to sell", "You have nothing to sell");

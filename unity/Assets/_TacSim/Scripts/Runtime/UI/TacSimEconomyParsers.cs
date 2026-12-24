@@ -4902,54 +4902,20 @@ namespace TacSim.UI
             return cmd;
         }
 
-        // ── Wave OF: Fleet Asset Title/Custody & Hull Unit-Grants Console ──
+        // ── Wave OF: the commands on an asset and on a unit grant ──
 
         public static readonly (string id, string label)[] UnitGrantCapabilities =
         {
             ("operate_crew", "Operate Crew"),
             ("deploy", "Deploy Unit"),
-            ("command_assigned_ai", "Command AI"),
-            ("recover_load", "Recover/Load"),
-            ("maintain_refit", "Maintain/Refit"),
-            ("transfer_abandon_title", "Transfer Title")
+            ("command_assigned_ai", "Command Assigned AI"),
+            ("recover_load", "Recover & Load"),
+            ("maintain_refit", "Maintain & Refit")
         };
 
         private static readonly Regex RxSafePrincipalToken = new Regex(
             @"^(?:#[1-9]\d*|org:[A-Za-z0-9_.-]+|sys:[A-Za-z0-9_.-]+|[A-Za-z][A-Za-z0-9_.-]{0,47})$",
             RegexOptions.Compiled);
-
-        // A row of a typed `@vault/list` has `— owner `, and is no asset.
-        private static readonly Regex RxFleetAssetRow = new Regex(
-            @"^#(\d+)\s+(.+?)\s+[—-]\s+(?!owner\s+)(.+?)\s+\[([^\]]+)\](\s+FROZEN)?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxFleetAssetShowHead = new Regex(
-            @"^asset\s+#(\d+)\s+[—-]\s+title\s+(.+?)\s+\[([^\]]+)\]$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxFleetAssetAssigned = new Regex(
-            @"^assigned\s+to\s+(.+?)\s+\(([^)]*)\)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxFleetAssetEnc = new Regex(
-            @"^encumbrances:\s*(\d+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxFleetAssetStolen = new Regex(
-            @"^REPORTED\s+STOLEN\s+(.+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxFleetAssetMore = new Regex(
-            @"^\(more\s+[—-]\s+@asset/list\s+after=#(\d+)\)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxFleetGrantMore = new Regex(
-            @"^More:\s+@unitgrant/list\s+(\d+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxFleetCustodyNotice = new Regex(
-            @"^(?:No assets\.|No visible unit grants\.|Unit permission is (?:currently allowed|unavailable)\.|Title transferred\b|Assigned\b|Unassigned\b|Maintenance payer\b|Reported stolen\b|Written off\b|Asset #\d+|unassigned|\(\d+\s+more\))",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static string NormalizePrincipalToken(string raw)
         {
@@ -4970,33 +4936,6 @@ namespace TacSim.UI
             return string.Empty;
         }
 
-        public static string FormatAssetListCommand(string owner = null, string scope = null, string afterId = null)
-        {
-            var parts = new List<string>(4) { "@asset/list" };
-            string o = NormalizePrincipalToken(owner);
-            if (!string.IsNullOrEmpty(o)) parts.Add($"owner={o}");
-            string sc = NormalizePositiveNumericId(scope);
-            if (!string.IsNullOrEmpty(sc)) parts.Add($"scope={sc}");
-            string af = NormalizePositiveNumericId(afterId);
-            if (!string.IsNullOrEmpty(af)) parts.Add($"after=#{af}");
-            return string.Join(" ", parts);
-        }
-
-        public static string FormatAssetShowCommand(string objId)
-        {
-            string id = NormalizePositiveNumericId(objId);
-            return string.IsNullOrEmpty(id) ? string.Empty : $"@asset/show #{id}";
-        }
-
-        public static string FormatAssetTransferCommand(string objId, string principal, string scopeId = null)
-        {
-            string id = NormalizePositiveNumericId(objId);
-            string to = NormalizePrincipalToken(principal);
-            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(to)) return string.Empty;
-            string sc = NormalizePositiveNumericId(scopeId);
-            return string.IsNullOrEmpty(sc) ? $"@asset/transfer #{id}={to}" : $"@asset/transfer #{id}={to} scope={sc}";
-        }
-
         public static string FormatAssetAssignCommand(string objId, string principal, string purpose = null, long untilUnix = 0L)
         {
             string id = NormalizePositiveNumericId(objId);
@@ -5014,46 +4953,6 @@ namespace TacSim.UI
         {
             string id = NormalizePositiveNumericId(objId);
             return string.IsNullOrEmpty(id) ? string.Empty : $"@asset/unassign #{id}";
-        }
-
-        public static string FormatAssetMaintenanceCommand(string objId, string accountIdOrNone)
-        {
-            string id = NormalizePositiveNumericId(objId);
-            if (string.IsNullOrEmpty(id)) return string.Empty;
-            string raw = (accountIdOrNone ?? string.Empty).Trim();
-            if (string.Equals(raw, "none", StringComparison.OrdinalIgnoreCase))
-                return $"@asset/maintenance #{id}=none";
-            string acct = NormalizePositiveNumericId(raw);
-            return string.IsNullOrEmpty(acct) ? string.Empty : $"@asset/maintenance #{id}=#{acct}";
-        }
-
-        public static string FormatAssetStolenCommand(string objId, string visibility, string reason = null)
-        {
-            string id = NormalizePositiveNumericId(objId);
-            string vis = (visibility ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(id) || (vis != "public" && vis != "restricted" && vis != "covert"))
-                return string.Empty;
-            string cleanReason = Regex.Replace(reason ?? string.Empty, @"[\r\n]+", " ").Trim();
-            if (cleanReason.Length > 80) cleanReason = cleanReason.Substring(0, 80);
-            return string.IsNullOrEmpty(cleanReason)
-                ? $"@asset/stolen #{id}={vis}"
-                : $"@asset/stolen #{id}={vis} {cleanReason}";
-        }
-
-        public static string FormatAssetReleaseCommand(string objId, int encumbranceIndex)
-        {
-            string id = NormalizePositiveNumericId(objId);
-            if (string.IsNullOrEmpty(id) || encumbranceIndex <= 0) return string.Empty;
-            return $"@asset/release #{id}={encumbranceIndex.ToString(CultureInfo.InvariantCulture)}";
-        }
-
-        public static string FormatAssetWriteoffCommand(string objId, string reason)
-        {
-            string id = NormalizePositiveNumericId(objId);
-            string cleanReason = Regex.Replace(reason ?? string.Empty, @"[\r\n]+", " ").Trim();
-            if (cleanReason.Length > 80) cleanReason = cleanReason.Substring(0, 80);
-            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(cleanReason)) return string.Empty;
-            return $"@asset/writeoff #{id}={cleanReason}";
         }
 
         public static string FormatVaultDepositCommand(string objId, string vaultId)
@@ -5078,18 +4977,12 @@ namespace TacSim.UI
             return string.IsNullOrEmpty(v) ? string.Empty : $"@vault/close #{v}";
         }
 
-        public static string FormatUnitGrantListCommand(string afterId = null)
-        {
-            string after = NormalizePositiveNumericId(afterId);
-            return string.IsNullOrEmpty(after) ? "@unitgrant/list" : $"@unitgrant/list {after}";
-        }
-
-        public static string FormatUnitGrantCheckCommand(string unitId, string capability, bool delegateFlag = false)
+        public static string FormatUnitGrantCheckCommand(string unitId, string capability)
         {
             string unit = NormalizePositiveNumericId(unitId);
             string cap = NormalizeUnitCapability(capability);
             if (string.IsNullOrEmpty(unit) || string.IsNullOrEmpty(cap)) return string.Empty;
-            return delegateFlag ? $"@unitgrant/check #{unit}={cap} delegate" : $"@unitgrant/check #{unit}={cap}";
+            return $"@unitgrant/check #{unit}={cap}";
         }
 
         public static string FormatUnitGrantIssueCommand(
@@ -5119,250 +5012,6 @@ namespace TacSim.UI
         {
             string id = NormalizePositiveNumericId(grantId);
             return string.IsNullOrEmpty(id) ? string.Empty : $"@unitgrant/revoke {id}";
-        }
-
-        private static bool IsUnitGrantJsonLine(string s)
-        {
-            return s.Length > 12 &&
-                   s[0] == '{' &&
-                   s[s.Length - 1] == '}' &&
-                   s.IndexOf("\"capability\"", StringComparison.Ordinal) >= 0 &&
-                   s.IndexOf("\"grantor\"", StringComparison.Ordinal) >= 0 &&
-                   s.IndexOf("\"grantee\"", StringComparison.Ordinal) >= 0;
-        }
-
-        private static ParsedUnitGrantRow TryParseUnitGrantJson(string s)
-        {
-            if (!IsUnitGrantJsonLine(s)) return null;
-            try
-            {
-                var node = TacSim.Core.JsonNode.Parse(s);
-                if (node == null) return null;
-                long idVal = node["id"]?.AsLong(0L) ?? 0L;
-                string cap = node["capability"]?.AsString(string.Empty) ?? string.Empty;
-                if (idVal <= 0L || string.IsNullOrEmpty(cap)) return null;
-                string id = idVal.ToString(CultureInfo.InvariantCulture);
-                long grantorId = node["grantor"]?.AsLong(0L) ?? 0L;
-                string grantor = grantorId > 0L ? $"#{grantorId.ToString(CultureInfo.InvariantCulture)}" : "?";
-
-                string granteeLabel = "Unknown";
-                var gNode = node["grantee"];
-                if (gNode != null)
-                {
-                    if (gNode["Character"] != null)
-                    {
-                        granteeLabel = $"#{gNode["Character"].AsLong(0L).ToString(CultureInfo.InvariantCulture)}";
-                    }
-                    else if (gNode["Organization"] != null)
-                    {
-                        var orgN = gNode["Organization"];
-                        granteeLabel = $"org:{orgN["organization"]?.AsLong(0L).ToString(CultureInfo.InvariantCulture) ?? "?"} (scope {orgN["scope"]?.AsLong(0L).ToString(CultureInfo.InvariantCulture) ?? "?"})";
-                    }
-                    else if (gNode["CurrentLeader"] != null)
-                    {
-                        granteeLabel = $"Mission #{gNode["CurrentLeader"]["mission"]?.AsLong(0L).ToString(CultureInfo.InvariantCulture) ?? "?"} Leader";
-                    }
-                }
-
-                string scopeLabel = "Scope";
-                var scNode = node["scope"];
-                if (scNode != null)
-                {
-                    var unitsArr = scNode["Units"]?["units"]?.AsArray();
-                    if (unitsArr != null && unitsArr.Count > 0)
-                    {
-                        var unitIds = new List<string>(unitsArr.Count);
-                        for (int i = 0; i < unitsArr.Count; i++)
-                            unitIds.Add($"#{unitsArr[i].AsLong(0L).ToString(CultureInfo.InvariantCulture)}");
-                        scopeLabel = string.Join(", ", unitIds);
-                    }
-                    else if (scNode["OrganizationControlled"] != null)
-                    {
-                        scopeLabel = $"org-controlled:{scNode["OrganizationControlled"]["organization"]?.AsLong(0L).ToString(CultureInfo.InvariantCulture) ?? "?"}";
-                    }
-                }
-
-                string status = (node["status"]?.AsString("active") ?? "active").ToLowerInvariant();
-                bool delegable = node["delegable"]?.AsBool(false) ?? false;
-                bool returnOnly = string.Equals(node["recovery"]?.AsString(string.Empty), "return_only", StringComparison.OrdinalIgnoreCase);
-                long validUntil = node["valid_until"]?.AsLong(0L) ?? 0L;
-                return new ParsedUnitGrantRow
-                {
-                    Id = id,
-                    Grantor = grantor,
-                    GranteeLabel = granteeLabel,
-                    Capability = cap,
-                    ScopeLabel = scopeLabel,
-                    Delegable = delegable,
-                    ReturnOnly = returnOnly,
-                    ValidUntil = validUntil > 0L ? validUntil : (long?)null,
-                    Status = status,
-                    IsActive = status == "active",
-                    RevokeCommand = $"@unitgrant/revoke {id}"
-                };
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        public static bool IsFleetCustodyLine(string rawLine)
-        {
-            string s = TacSimEconomyPanels.StripRichTags(rawLine).Trim();
-            if (string.IsNullOrEmpty(s)) return false;
-            return IsUnitGrantJsonLine(s) ||
-                   RxFleetAssetRow.IsMatch(s) ||
-                   RxFleetAssetShowHead.IsMatch(s) ||
-                   RxFleetAssetAssigned.IsMatch(s) ||
-                   RxFleetAssetEnc.IsMatch(s) ||
-                   RxFleetAssetStolen.IsMatch(s) ||
-                   RxFleetAssetMore.IsMatch(s) ||
-                   RxFleetGrantMore.IsMatch(s) ||
-                   RxFleetCustodyNotice.IsMatch(s);
-        }
-
-        public static ParsedFleetCustodyDesk ParseFleetCustodyLines(IReadOnlyList<string> rawLines)
-        {
-            var desk = new ParsedFleetCustodyDesk();
-            if (rawLines == null || rawLines.Count == 0) return desk;
-
-            var assetMap = new Dictionary<string, ParsedFleetAssetRow>(StringComparer.Ordinal);
-            var assetOrder = new List<string>();
-            var grantMap = new Dictionary<string, ParsedUnitGrantRow>(StringComparer.Ordinal);
-            var grantOrder = new List<string>();
-
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string block = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(block)) continue;
-                string[] parts = block.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int p = 0; p < parts.Length; p++)
-                {
-                    string s = parts[p].Trim();
-                    if (string.IsNullOrEmpty(s)) continue;
-
-                    if (string.Equals(s, "No assets.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        assetMap.Clear();
-                        assetOrder.Clear();
-                        desk.AssetsRead = true;
-                        desk.AssetsNextAfter = string.Empty;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-                    if (string.Equals(s, "No visible unit grants.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        grantMap.Clear();
-                        grantOrder.Clear();
-                        desk.GrantsNextAfter = string.Empty;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-                    if (string.Equals(s, "Unit permission is currently allowed.", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(s, "Unit permission is unavailable.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        desk.PermissionCheckNotice = s;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    var grant = TryParseUnitGrantJson(s);
-                    if (grant != null)
-                    {
-                        if (!grantMap.ContainsKey(grant.Id)) grantOrder.Add(grant.Id);
-                        grantMap[grant.Id] = grant;
-                        continue;
-                    }
-
-                    var mGrantMore = RxFleetGrantMore.Match(s);
-                    if (mGrantMore.Success)
-                    {
-                        desk.GrantsNextAfter = mGrantMore.Groups[1].Value;
-                        continue;
-                    }
-
-                    var mAssetMore = RxFleetAssetMore.Match(s);
-                    if (mAssetMore.Success)
-                    {
-                        desk.AssetsNextAfter = mAssetMore.Groups[1].Value;
-                        continue;
-                    }
-
-                    var mAssetHead = RxFleetAssetShowHead.Match(s);
-                    if (mAssetHead.Success)
-                    {
-                        desk.AssetDetail = new ParsedFleetAssetDetail
-                        {
-                            Id = mAssetHead.Groups[1].Value,
-                            TitleOwner = mAssetHead.Groups[2].Value.Trim(),
-                            Lifecycle = mAssetHead.Groups[3].Value.Trim(),
-                            AssignmentText = "Unassigned"
-                        };
-                        continue;
-                    }
-                    if (desk.AssetDetail != null)
-                    {
-                        var mAssign = RxFleetAssetAssigned.Match(s);
-                        if (mAssign.Success)
-                        {
-                            string purpose = mAssign.Groups[2].Value.Trim();
-                            desk.AssetDetail.AssignmentText = string.IsNullOrEmpty(purpose)
-                                ? mAssign.Groups[1].Value.Trim()
-                                : $"{mAssign.Groups[1].Value.Trim()} ({purpose})";
-                            continue;
-                        }
-                        if (string.Equals(s, "unassigned", StringComparison.OrdinalIgnoreCase))
-                        {
-                            desk.AssetDetail.AssignmentText = "Unassigned";
-                            continue;
-                        }
-                        var mEnc = RxFleetAssetEnc.Match(s);
-                        if (mEnc.Success && int.TryParse(mEnc.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int encCount))
-                        {
-                            desk.AssetDetail.EncumbranceCount = encCount;
-                            continue;
-                        }
-                        var mStolen = RxFleetAssetStolen.Match(s);
-                        if (mStolen.Success)
-                        {
-                            desk.AssetDetail.StolenText = mStolen.Groups[1].Value.Trim();
-                            continue;
-                        }
-                    }
-
-                    var mAssetRow = RxFleetAssetRow.Match(s);
-                    if (mAssetRow.Success)
-                    {
-                        string id = mAssetRow.Groups[1].Value;
-                        if (!assetMap.ContainsKey(id)) assetOrder.Add(id);
-                        assetMap[id] = new ParsedFleetAssetRow
-                        {
-                            Id = id,
-                            Name = mAssetRow.Groups[2].Value.Trim(),
-                            Owner = mAssetRow.Groups[3].Value.Trim(),
-                            Lifecycle = mAssetRow.Groups[4].Value.Trim(),
-                            Frozen = mAssetRow.Groups[5].Success,
-                            ShowCommand = $"@asset/show #{id}",
-                            UnassignCommand = $"@asset/unassign #{id}"
-                        };
-                        continue;
-                    }
-
-                    if (RxFleetCustodyNotice.IsMatch(s))
-                        desk.LatestNotice = s;
-                }
-            }
-
-            for (int i = 0; i < assetOrder.Count; i++) desk.Assets.Add(assetMap[assetOrder[i]]);
-            desk.AssetsRead |= desk.Assets.Count > 0;
-            for (int i = 0; i < grantOrder.Count; i++) desk.UnitGrants.Add(grantMap[grantOrder[i]]);
-            desk.HasData = desk.Assets.Count > 0 ||
-                           desk.UnitGrants.Count > 0 ||
-                           desk.AssetDetail != null ||
-                           !string.IsNullOrEmpty(desk.PermissionCheckNotice) ||
-                           !string.IsNullOrEmpty(desk.LatestNotice);
-            return desk;
         }
 
         // ── Wave OI: the commands on a vault, and Ship-Mind Berth Sealing ──
@@ -11342,7 +10991,6 @@ namespace TacSim.UI
         }
 
         public static FleetBayReadinessPlan BuildFleetBayReadinessAdvisor(
-            ParsedFleetCustodyDesk custodyDesk,
             ParsedBayReport bayReport,
             ParsedWreckAndLedgerDesk wreckDesk,
             string fallbackHullRef = "ship")
@@ -11350,18 +10998,6 @@ namespace TacSim.UI
             string hullRef = (bayReport != null && !string.IsNullOrEmpty(bayReport.HullRef))
                 ? bayReport.HullRef
                 : (!string.IsNullOrWhiteSpace(fallbackHullRef) ? fallbackHullRef.Trim() : "ship");
-
-            int totalAssets = 0;
-            int frozenAssets = 0;
-            int activeGrants = 0;
-            if (custodyDesk != null)
-            {
-                totalAssets = custodyDesk.Assets.Count;
-                for (int i = 0; i < custodyDesk.Assets.Count; i++)
-                    if (custodyDesk.Assets[i].Frozen) frozenAssets++;
-                for (int i = 0; i < custodyDesk.UnitGrants.Count; i++)
-                    if (custodyDesk.UnitGrants[i].IsActive) activeGrants++;
-            }
 
             bool bayInspected = bayReport != null && bayReport.HasReport;
             bool hullDamaged = bayReport != null && bayReport.HasReport && bayReport.HasDamage;
@@ -11377,9 +11013,6 @@ namespace TacSim.UI
             var plan = new FleetBayReadinessPlan
             {
                 HullRef = hullRef,
-                TotalAssets = totalAssets,
-                FrozenAssetCount = frozenAssets,
-                ActiveGrantCount = activeGrants,
                 BayInspected = bayInspected,
                 HullDamaged = hullDamaged,
                 OrdnanceShort = ordnanceShort,
@@ -11393,18 +11026,12 @@ namespace TacSim.UI
             };
 
             int score = 100;
-            if (frozenAssets > 0) { score -= 20; plan.Blockers.Add($"{frozenAssets} frozen fleet asset(s)"); }
             if (mindSealed) { score -= 25; plan.Blockers.Add("Ship mind sealed (blocks hull refit)"); }
             if (hullDamaged) { score -= 35; plan.Blockers.Add("Hull/system battle damage in bay"); }
             if (ordnanceShort) { score -= 20; plan.Blockers.Add("Bay ordnance magazines below full load"); }
             if (bayInspected) plan.ReadinessScorePct = Math.Max(0, Math.Min(100, score));
 
-            if (frozenAssets > 0)
-            {
-                plan.Verdict = "asset_frozen";
-                plan.VerdictLabel = "Asset Frozen";
-            }
-            else if (mindSealed)
+            if (mindSealed)
             {
                 plan.Verdict = "refit_locked";
                 plan.VerdictLabel = "Refit Lock";
@@ -20693,9 +20320,6 @@ namespace TacSim.UI
     public sealed class FleetBayReadinessPlan
     {
         public string HullRef = string.Empty;
-        public int TotalAssets;
-        public int FrozenAssetCount;
-        public int ActiveGrantCount;
         public bool BayInspected;
         public bool HullDamaged;
         public bool OrdnanceShort;
@@ -20706,7 +20330,6 @@ namespace TacSim.UI
         public int? ReadinessScorePct;
         public string Verdict = "not_inspected";
         public string VerdictLabel = "Bay Not Inspected";
-        public string RefreshAssetsCommand = "@asset/list";
         public string InspectBayCommand = string.Empty;
         public string CheckMindCommand = "+ship/mind";
         public string UnsealMindPreviewCommand = string.Empty;
@@ -20869,56 +20492,6 @@ namespace TacSim.UI
         public string RefreshJourneysCommand = "@journey";
         public string ShowTopJourneyCommand = string.Empty;
         public string CommitDepartCommand = string.Empty;
-    }
-
-    public sealed class ParsedFleetAssetRow
-    {
-        public string Id = string.Empty;
-        public string Name = string.Empty;
-        public string Owner = string.Empty;
-        public string Lifecycle = string.Empty;
-        public bool Frozen;
-        public string ShowCommand = string.Empty;
-        public string UnassignCommand = string.Empty;
-    }
-
-    public sealed class ParsedFleetAssetDetail
-    {
-        public string Id = string.Empty;
-        public string TitleOwner = string.Empty;
-        public string Lifecycle = string.Empty;
-        public string AssignmentText = "Unassigned";
-        public int EncumbranceCount;
-        public string StolenText = string.Empty;
-    }
-
-    public sealed class ParsedUnitGrantRow
-    {
-        public string Id = string.Empty;
-        public string Grantor = string.Empty;
-        public string GranteeLabel = string.Empty;
-        public string Capability = string.Empty;
-        public string ScopeLabel = string.Empty;
-        public bool Delegable;
-        public bool ReturnOnly;
-        public long? ValidUntil;
-        public string Status = string.Empty;
-        public bool IsActive;
-        public string RevokeCommand = string.Empty;
-    }
-
-    public sealed class ParsedFleetCustodyDesk
-    {
-        public bool HasData;
-        /// <summary>Whether the asset list is among the lines. No row then means no asset.</summary>
-        public bool AssetsRead;
-        public string AssetsNextAfter = string.Empty;
-        public string GrantsNextAfter = string.Empty;
-        public string PermissionCheckNotice = string.Empty;
-        public string LatestNotice = string.Empty;
-        public ParsedFleetAssetDetail AssetDetail;
-        public List<ParsedFleetAssetRow> Assets { get; } = new List<ParsedFleetAssetRow>();
-        public List<ParsedUnitGrantRow> UnitGrants { get; } = new List<ParsedUnitGrantRow>();
     }
 
     public sealed class ParsedSalvageClaimRow
@@ -21806,7 +21379,6 @@ namespace TacSim.UI
         public string Status = "ready_to_price";
         public string StatusLabel = "Ready to List";
         public string AdvisoryNote = string.Empty;
-        public string ListAssetsCommand = "@asset/list";
         public string InspectBayCommand = "+bay ship";
         public string CheckCoreCommand = "+core";
     }

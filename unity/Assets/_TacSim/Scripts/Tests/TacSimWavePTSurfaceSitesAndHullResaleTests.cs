@@ -126,14 +126,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("surf_sites_claims", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("surf_sites_license", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("surf_sites_plan", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hull_resale_assets", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hull_resale_bay", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hull_resale_core", string.Empty));
 
                 Assert.Contains("+claim", emitted);
                 Assert.Contains("+license", emitted);
                 Assert.Contains("+ship/plan occator", emitted);
-                Assert.Contains("@asset/list", emitted);
                 Assert.Contains("+bay ship", emitted);
                 Assert.Contains("+core", emitted);
 

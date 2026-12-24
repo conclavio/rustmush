@@ -1246,11 +1246,6 @@ namespace TacSim.Core
                    trimmed.StartsWith("Obligation ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("(store [ECONOMY FROZEN])", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("... and ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("asset #", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Unit permission ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("More: @unitgrant/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(more — @asset/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("{\"id\":", StringComparison.Ordinal) ||
                    trimmed.StartsWith("#", StringComparison.Ordinal);
         }
 
