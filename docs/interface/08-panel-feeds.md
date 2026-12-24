@@ -101,7 +101,7 @@ place of their text, and [the last one](#the-bridge-in-spacecockpit) describes t
 | Feed | Sections |
 | --- | --- |
 | `port.industry` | `facilities`, `recipes`, `orders`, `bay` |
-| `port.finance` | `credit`, `accounts`, `approvals`, `holds`, `coop`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
+| `port.finance` | `credit`, `accounts`, `approvals`, `holds`, `coop`, `coop_offer`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `captives`, `crew_status` |
 | `port.operations` | `license`, `rigs`, `stations`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets`, `notes` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `law_receipts` |
@@ -168,6 +168,7 @@ feeds will carry it too.
 | `port.finance/holds` | Money was set aside on an account of theirs, by them or for them, or it was taken or given back |
 | `port.finance/contracts` | Anything in a contract of theirs, or of an organization they act for, was written: its terms, somebody's acceptance, a condition that is met, its state |
 | `port.finance/obligations` | A debt that the player or an organization they act for owes or is owed was made, paid or ended. Of a charge that repeats, also each time that it is taken or missed, and when its rate changes |
+| `port.finance/coop` | The Co-op's books of the player were written: they signed, sold something under the charter, filed or finished a buyout, or the charter ended. Also when another character of their account signs in their place, and when the ship's lease changes its state, which `in_force` goes by |
 | `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
 | `port.fleet/passengers` | A booking of the player's as captain is made, boarded, delivered or canceled, and when its fare is held, paid or given back. That the ship or the captain moved is not told, though `can_board` and `can_cancel` depend on it: ask when `hulls` changes too |
 | `port.fleet/captives` | Somebody is taken captive by the player or held aboard the ship that they command, is hurt or healed there, or is let go, handed over or lifted out. Also when the player is taken captive themselves, or is free again, and when the last crew record that could not be read is replaced. That a captive has asked for extraction is not told. Neither is that the ship docked, which can change `released_to`, nor that the player commands another ship now, or none, which changes who is in the list: ask when `hulls` changes too, and when `commanded_hull_id` is not the one that you hold |
@@ -194,7 +195,13 @@ In `port.finance` a gate is told only with its own row. `can_pay` and `can_accep
 the account, and what a player may do for an organization with the rights that they are given or lose: ask
 for the section when the player opens the desk. A request for a signature lapses without a hint, at its
 `expires_utc`. An offer to renew a mind's license is told to `contracts` when it is paid, and not when the
-game makes or closes it. Of `coop` no change is told yet.
+game makes or closes it.
+
+`can_buy_out` and `can_release` of `coop` move with where the ship and the player are, and with her hold.
+`can_buy_out` and `buyout_gap_minor` move with the money too. None of that is told: ask when `credit` changes, and
+when the player opens the desk. That a player sold the ship that they had bought out is not told either, though
+`title_is_own` goes by it. Of `coop_offer` no change is told, because the terms seldom move and the free ships
+are everybody's.
 
 The rules for a client:
 
@@ -701,7 +708,7 @@ the reason, in the words of the command. Where the table names no feed it is `po
 | | `can_delete` | `delete_blocked_text` | `+note me/<category>=` |
 
 [The treasury](#the-treasury) has the flags of contracts, accounts, signatures, held money and what a
-creditor can do.
+creditor can do, and [the Co-op](#the-co-op) those of its desk.
 
 `recipes` is what the `works` and the `yard` of `facilities` make, under the same two keys. It is long
 and almost never changes, so ask for it once at each port. A recipe's `max_order_qty` is the most that
@@ -819,12 +826,42 @@ placeholder rent that never falls due. It is no debt, and not in the list.
 
 `you_pay_minor` and `you_get_minor` are null while the terms of a draft do not add up.
 
+## The Co-op
+
+`coop` in `port.finance` is the player's own charter, and null for somebody who has none on the books.
+`coop_offer` is what the Co-op offers, the same as `+coop` tells anybody anywhere. It is null in a world
+without the program.
+
 `status` in `coop` is what the Co-op's books say, and `in_force` is whether the ship's lease stands. Only
 while it does can the pilot fly her under the charter: a disputed lease has `"active"` beside `false`.
+`title_is_own` is whether the ship is the player's now. A captain who bought her out may have sold her since,
+and then `"graduated"` stands beside `false`.
 
 `buyout_gap_minor` in `coop` is what the pilot still has to save, and zero when they have enough. It is
 null when there is nothing to save for, because the buyout is filed or done or the charter is not in
 force, and when the account that would pay cannot be read.
+
+`release_forfeits` in `coop` is what stays aboard when the pilot hands her back now: `reaction_mass_t` and
+`crew_days`. One that cannot be read is null. The whole is null when there is no charter in force to hand back.
+The stake stays the pilot's.
+
+| Key of `coop_offer` | Meaning |
+| --- | --- |
+| `stake_minor` | The working cash that the Co-op pays a new captain |
+| `pays_stake` | Whether it would pay it to this player. It stakes an account once, so it is false after the first charter of any of its characters. Null when the books of the account cannot be read |
+| `share_permille`, `share_words` | The Co-op's share of the trading margin, for one who signs now |
+| `buyout_minor` | The price of the ship, for one who signs now |
+| `free_ship_count`, `ship_count` | How many ships are free, and how many the program has |
+| `ship_class`, `cargo_limit_kg` | The class and the cargo hold of the ship that is next. Null when none is free |
+| `office_name`, and the keys of the port | Where one signs |
+
+A captain's own terms were frozen when they signed. Take them from `coop`, and never from `coop_offer`.
+
+| Object | Flag | Reason | The command |
+| --- | --- | --- | --- |
+| `coop` | `can_buy_out` | `buy_out_blocked_text` | `+coop/buyout` |
+| | `can_release` | `release_blocked_text` | `+coop/release`. She is gone with what `release_forfeits` names, so let the player confirm it |
+| `coop_offer` | `can_enroll` | `enroll_blocked_text` | `+coop/enroll <a name for the ship>`. The name is checked when it is typed |
 
 ## The treasury
 

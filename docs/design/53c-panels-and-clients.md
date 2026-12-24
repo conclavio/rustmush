@@ -695,6 +695,24 @@ this:
 - **Of part b,** `in_force` is in (B-532). **Of part c,** the contracts have their parties, who has accepted, the
   reader's money, the extended deadline and a party's own staff-only contract (B-533, B-536, B-537).
 
+**Part b as built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#the-co-op). It
+differs from the table above in this:
+
+- **The offer is for everybody,** as `+coop` is, and not only for one who never signed: a captain whose charter ended may
+  sign again. `pays_stake` says whether the reader would get the stake, which an account gets once.
+- **`can_enroll` asks what `+coop/enroll` asks of any name,** the debts of the reader first. The command checks the name
+  itself when it is typed.
+- **The class and the hold are those of the ship that is next,** which can be a refitted one. They are null when none is
+  free.
+- **What is forfeited** is the reaction mass and the crew-days aboard, `release_forfeits`. It is null once the charter
+  is over, because her hold is somebody else's then.
+- **`coop` is marked in `put_enrolment`,** and also when the lease changes its state, because a dispute writes nothing in
+  the books and `in_force` goes by it. A sale of a ship that was bought out is not told.
+- **The readiness report is in two:** `desk_readiness` has the lines that can close the desk, and a feed can ask it.
+  `readiness_in` adds the mills and the dispatchers, which never close it.
+- **Free ships are looked for among what the Trust owns.** They were looked for in the register of every ship that a
+  yard has built, so the offer cost more with the age of the world.
+
 **Part c as built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#the-treasury).
 It differs from the table above in this:
 
