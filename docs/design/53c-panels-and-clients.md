@@ -997,6 +997,32 @@ use `@gen`. Functions are in `proposal.rs` of that crate, or in `hydrate.rs` of 
 **Test:** `crates/mush-worldgen/tests/plan.rs`: a proposal that failed, one with a question that holds a dash, and one
 of another player.
 
+**Built 2026-12-24, with these differences:**
+- **`can_answer` is in the row of each question,** and not in that of the proposal. To answer again is a round of
+  feedback, and the first answer is none, so two questions of one proposal can have two answers.
+- **The list has no `pack`, `changes`, `findings`, `questions` or `feedback`,** which are null there. The rows of
+  `changes` say what each entry becomes, and leave out what stays.
+- **A place has an `id` too,** the word that `+build/place` takes for it. The command looks for a region, a locality and
+  then a neighborhood of the name, so a name alone can miss.
+- A request has `ticket_id` too, because the words of a reviewer who wants changes are in that ticket and nowhere else.
+  A proposal has `from_pack`, or what staff propose from a pack would have neither a kind nor a brief. `+build/status`
+  and `+build/show` print both.
+- **A proposal that nobody touched for a week does not count in `places`.** `+build/place` drops those of everybody
+  before it looks, and only a new proposal does that. With one site for the whole world, one forgotten proposal would
+  have kept the button off for all players for good.
+- The header has `max_brief_bytes` 4,096 and not the 8,192 of `MAX_BRIEF_BYTES`: each request of `+build/place` goes
+  through `mush-atlas`, which takes no more.
+- Staff read only their own here too. `+build/show` reads them everybody's.
+- The check that an old staff proposal is built by somebody who is still staff comes before the look at the ground now.
+  Somebody who may not build it could turn it from ready to "needs work" by trying.
+- An answer or a feedback that the proposal cannot take is refused for that before its length is looked at.
+- A request that leaves the list because 64 newer ones are over is told as well.
+- `gated`, which writes a flag and its reason, moved from the `campaign` feed to `panel_wire.rs`.
+- The table of gates in `crates/tacsim/` is owed five rows: `build/proposals/can_send_feedback`, `/can_build` and
+  `/can_withdraw`, `build/proposals/questions/can_answer` and `build/places/can_place`. All are held by
+  `every_build_gate_answers_as_its_command_does` in `mush-worldgen/tests/plan.rs`. That `can_build` says less than its
+  command is held by `can_build_does_not_look_at_the_ground_again` there.
+
 ### 3.18 CL.47 — `port.network`: the relay foundry, the relief cruiser, the Isidis operation
 
 Two parts. Both need `PortNetworkQuery:129` in `T/port_network_feed/` to take the read context, as `port.fleet`
