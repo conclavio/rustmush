@@ -2911,8 +2911,8 @@ namespace TacSim.UI
             else
             {
                 string badge = !string.IsNullOrEmpty(standing.LicenseBadgeLabel) ? standing.LicenseBadgeLabel : "No License";
-                OrbitalLicenseStatusSnapshot = $"License: {badge} (2,500cr)";
-                collarLicenseTag = $" · [{badge.ToUpperInvariant()} — 2,500cr]";
+                OrbitalLicenseStatusSnapshot = $"License: {badge} ({TacSim.World.TacSimReference.LicenseFee})";
+                collarLicenseTag = $" · [{badge.ToUpperInvariant()} — {TacSim.World.TacSimReference.LicenseFee}]";
                 _spaceLicenseCmd = "space:license_buy";
                 btnLabel = "BUY LICENSE";
                 btnCol = new Color(0.56f, 0.24f, 0.14f);
@@ -2923,7 +2923,7 @@ namespace TacSim.UI
             _spaceLicenseCurrentSig = $"{standing.HasLicense}:{standing.LicenseState}:{_spaceLicenseCmd}";
             if (isPaidBuy && IsSpaceLicenseArmed)
             {
-                btnLabel = _spaceLicenseIsGrace ? "CONFIRM RENEW (2500cr)" : "CONFIRM BUY (2500cr)";
+                btnLabel = _spaceLicenseIsGrace ? $"CONFIRM RENEW ({TacSim.World.TacSimReference.LicenseFee})" : $"CONFIRM BUY ({TacSim.World.TacSimReference.LicenseFee})";
                 btnCol = new Color(0.74f, 0.24f, 0.14f);
             }
 
@@ -3419,7 +3419,7 @@ namespace TacSim.UI
                 if (laserYield > 0 && !string.IsNullOrEmpty(laserFam) && _tradeState != null &&
                     _tradeState.TryResolveWashFamilyOreMarket(laserFam, out var lq) && lq.BestBidMinor > 0)
                 {
-                    long estCr = (long)Math.Round((lq.BestBidMinor * Math.Min(laserYield, lq.WantedQty)) / 100.0);
+                    long estCr = (long)Math.Round((lq.BestBidMinor * Math.Min(laserYield, lq.BestBidQty)) / 100.0);
                     string portPart = !string.IsNullOrEmpty(lq.BestPortLabel) ? $" @ {lq.BestPortLabel}" : string.Empty;
                     valPart = $" (~{estCr:0}cr{portPart})";
                 }
@@ -6704,7 +6704,7 @@ namespace TacSim.UI
             if (_tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(_surface.ActiveOreFamily, out var siteOreQ))
             {
                 siteBestBidMinor = siteOreQ.BestBidMinor;
-                siteWantedT = siteOreQ.WantedQty;
+                siteWantedT = siteOreQ.BestBidQty;
                 long crPerT = (long)Math.Round(siteOreQ.BestBidMinor / 100.0);
                 string hopperClause = string.Empty;
                 if (_surface.HopperLoadedTonnes > 0)

@@ -1730,7 +1730,9 @@ namespace TacSim.Tests
 
                 // 1. Light-delay relay lag calculation scales cleanly across corridor midpoint
                 int midLag = TacSimTradeAndShipState.ComputeCorridorLightLagSeconds("ceres", "stickney", 0.5f);
-                Assert.Greater(midLag, 250);
+                // The orbits are the server's (reference.json), and the web's test has the same two lags.
+                Assert.AreEqual(355, midLag);
+                Assert.AreEqual(118, TacSimTradeAndShipState.ComputeCorridorLightLagSeconds("Rheasilvia Commons", "Ceres Freeport", 0.5f));
                 StringAssert.Contains("m", TacSimTradeAndShipState.FormatLightLagText(midLag));
                 Assert.AreEqual("+42s lag", TacSimTradeAndShipState.FormatLightLagText(42));
 
@@ -4854,11 +4856,11 @@ namespace TacSim.Tests
                 trade.IngestServerLine("You hold no prospecting license. +license/buy takes one from the Freeport Registry.", 1f, out _);
                 hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
-                Assert.AreEqual("BUY LICENSE (2500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                Assert.AreEqual("BUY LICENSE (2,500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
                 int mapCountBefore = mapCmds.Count;
                 Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests());
                 Assert.IsTrue(hud.SolarMap.IsClusterLicenseArmed);
-                Assert.AreEqual("CONFIRM BUY (2500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                Assert.AreEqual("CONFIRM BUY (2,500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
                 Assert.AreEqual(mapCountBefore, mapCmds.Count);
                 Assert.IsTrue(hud.SolarMap.TriggerClusterLicenseForTests());
                 Assert.AreEqual("+license/buy go", mapCmds[mapCmds.Count - 1]);
@@ -4868,7 +4870,7 @@ namespace TacSim.Tests
                 int ovCountBefore = overlayCmds.Count;
                 Assert.IsFalse(hud.Overlays.TriggerSpaceLicenseForTests());
                 Assert.IsTrue(hud.Overlays.IsSpaceLicenseArmed);
-                Assert.AreEqual("CONFIRM BUY (2500cr)", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
+                Assert.AreEqual("CONFIRM BUY (2,500cr)", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
                 Assert.AreEqual(ovCountBefore, overlayCmds.Count);
                 Assert.IsTrue(hud.Overlays.TriggerSpaceLicenseForTests());
                 Assert.AreEqual("space:license_buy", overlayCmds[overlayCmds.Count - 1]);

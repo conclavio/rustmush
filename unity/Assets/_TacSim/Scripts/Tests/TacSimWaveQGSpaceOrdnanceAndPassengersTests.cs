@@ -55,13 +55,13 @@ namespace TacSim.Tests
         [Test]
         public void CorridorPassengerDirectoryAdvisor_HighlightsLocalTravelerAndNetMargins()
         {
-            var atCeres = TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(BuildWaveQGTradeFixture("ceres"));
+            var atCeres = TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(BuildWaveQGTradeFixture("ceres").Charted());
             Assert.AreEqual("local_traveler_available", atCeres.Status);
             Assert.IsNotNull(atCeres.LocalTraveler);
             Assert.AreEqual("Nadia Okafor-Sato", atCeres.LocalTraveler.Name);
-            Assert.AreEqual(18000L, atCeres.LocalTraveler.OpeningNetMarginMinor);
-            Assert.AreEqual(38000L, atCeres.LocalTraveler.MaxNetMarginMinor);
-            Assert.AreEqual(76000L, atCeres.RoundTripMaxNetMinor);
+            Assert.AreEqual(25000L, atCeres.LocalTraveler.OpeningNetMarginMinor);
+            Assert.AreEqual(45000L, atCeres.LocalTraveler.MaxNetMarginMinor);
+            Assert.AreEqual(100000L, atCeres.RoundTripMaxFareMinor);
             Assert.AreEqual("+ship/plan stickney", atCeres.PlanPassageLegCommand);
 
             var atStickney = TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(BuildWaveQGTradeFixture("stickney"));

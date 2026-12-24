@@ -180,11 +180,10 @@ namespace TacSim.Tests
         [Test]
         public void EachWholeDayBegunOfTheLegIsADayOfStores()
         {
-            long secs = Lane["ceres_stickney_direct"]["def"]["legs"].AsArray().Sum(leg => leg.Long("base_s"));
-            int days = (int)((secs + 86399L) / 86400L);
-            var card = TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(Trade());
-            Assert.AreEqual((days, days * 1000L), (card.DirectTransitDays, card.LocalTraveler.ProvisionsCostMinor), "B-234");
-            StringAssert.Contains($"{days}d provisions", card.AdvisoryNote, "B-234");
+            // The chart says 4.1 days, so 5 crew-days for each person aboard.
+            var card = TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(Trade().Charted());
+            Assert.AreEqual((5, 5000L), (card.DirectTransitDays, card.LocalTraveler.ProvisionsCostMinor), "B-234");
+            StringAssert.Contains("5d provisions", card.AdvisoryNote, "B-234");
         }
 
         [Test]
@@ -515,8 +514,8 @@ namespace TacSim.Tests
         [Test]
         public void OneCheapListingDoesNotPriceTheStoresOfAPassageOrTheCarbonOfAFittingsRun()
         {
-            var stores = Trade(listings: Listing(1, "ask", "provisions", 1, 100L) + "," + Listing(2, "ask", "provisions", 90, 1000L));
-            Assert.AreEqual(100L + 11L * 1000L, TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(stores).LocalTraveler.ProvisionsCostMinor, "B-041");
+            var stores = Trade(listings: Listing(1, "ask", "provisions", 1, 100L) + "," + Listing(2, "ask", "provisions", 90, 1000L)).Charted();
+            Assert.AreEqual(100L + 4L * 1000L, TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(stores).LocalTraveler.ProvisionsCostMinor, "B-041");
             var fare = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(stores).LocalTraveler;
             Assert.AreEqual(100L + (fare.EstTripDays - 1) * 1000L, fare.ExtraProvisionsCostMinor, "B-041");
             var crew = new[] { new ParsedActiveCrewCard(), new ParsedActiveCrewCard() };
@@ -554,12 +553,39 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AGoodThatNoPortBidsForHasNoPriceOnceABulletinIsRead()
+        {
+            const string bulletins = @"""metal_ore"": [{0}], ""structural_alloys"": [{1}], ""metals"": [{2}]";
+            string hold = string.Join(",", Lot("strategic_ore", 40), Lot("metals", 40), Lot("structural_alloys", 40));
+            var trade = Trade(hold: hold, bulletins: bulletins
+                .Replace("{0}", BidAt("ceres", 7000L, 240)).Replace("{1}", BidAt("deimos", 46000L, 9)).Replace("{2}", BidAt("stickney", 28000L, 0))).Charted();
+            var mills = TacSimEconomyParsers.BuildProcessMillFeedstockAdvisor(trade);
+            Assert.AreEqual((0, string.Empty, "No Mill Bids Now"), (mills.Rows.Count, mills.PlanBestMillCommand, mills.StatusLabel));
+            var sinks = TacSimEconomyParsers.BuildExportFaucetDemandSinkAdvisor(trade);
+            CollectionAssert.AreEqual(new[] { "deimos structural_alloys" }, sinks.Rows.Select(row => $"{row.PortId} {row.GoodSlug}"));
+            Assert.AreEqual(9L * 46000L, sinks.MatchedStowedSink.StowedSinkValueMinor);
+            Assert.IsFalse(trade.TryResolveWashFamilyOreMarket("strategic", out _));
+            Assert.IsTrue(trade.TryResolveWashFamilyOreMarket("metals", out _));
+            var ice = TacSimEconomyParsers.EvaluateOreRefiningChains(trade).Single(chain => chain.OreSlug == "ice_ore");
+            Assert.AreEqual(("Corridor Ref", false), (ice.Stages[0].BestPortName, ice.Stages[0].IsLiveBulletin));
+
+            // Before one is read, the posted bids stand in, each for no more than the house takes.
+            var before = Trade(hold: hold);
+            var bid = TacSimReference.PostedBid("stickney", "strategic_ore");
+            Assert.Less(bid.Cap, 40);
+            Assert.AreEqual(bid.Cap * bid.PriceMinor,
+                TacSimEconomyParsers.BuildProcessMillFeedstockAdvisor(before).Rows.Single(row => row.Id == "stickney_strategic").StowedRevenueMinor);
+            Assert.IsTrue(before.TryResolveWashFamilyOreMarket("strategic", out var ore));
+            Assert.AreEqual((bid.PriceMinor, bid.Cap), (ore.BestBidMinor, ore.BestBidQty));
+        }
+
+        [Test]
         public void OneCheapListingDoesNotPriceADaysTradeOrFillTheTank()
         {
-            var quotes = Trade("stickney", bulletins: $@"""metals"": [{AskAt("ceres", 100L, 1)}, {AskAt("luna", 20000L, 4000)}]");
+            var quotes = Trade("stickney", bulletins: $@"""metals"": [{AskAt("ceres", 100L, 1)}, {AskAt("luna", 20000L, 4000)}, {BidAt("stickney", 28000L, 40)}]");
             var mill = TacSimEconomyParsers.BuildProcessMillFeedstockAdvisor(quotes).Rows.Single(row => row.Id == "stickney_metals");
             Assert.AreEqual(TacSimTradeAndShipState.RoundHalfUp((100L + 39L * 20000L) / 40.0), mill.SourceAskMinor, "B-041");
-            var boards = Trade(bulletins: $@"""instrument_boards"": [{AskAt("stickney", 100L, 1)}, {AskAt("luna", 90000L, 4000)}]");
+            var boards = Trade(bulletins: $@"""instrument_boards"": [{AskAt("stickney", 100L, 1)}, {AskAt("luna", 90000L, 4000)}, {BidAt("deimos", 110000L, 26)}]");
             var sink = TacSimEconomyParsers.BuildExportFaucetDemandSinkAdvisor(boards).Rows
                 .Single(row => row.GoodSlug == "instrument_boards" && row.PortId == "deimos");
             Assert.AreEqual(TacSimTradeAndShipState.RoundHalfUp((100L + (sink.PerIcDay - 1) * 90000L) / (double)sink.PerIcDay), sink.CheapestAskMinor, "B-041");

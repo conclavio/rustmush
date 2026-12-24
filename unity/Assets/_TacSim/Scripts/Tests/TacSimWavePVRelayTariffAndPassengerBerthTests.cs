@@ -58,21 +58,28 @@ namespace TacSim.Tests
         [Test]
         public void BuildPassengerBerthEconomicsAdvisor_ComputesNetFareAndProvisionsTopUp()
         {
-            var paxShort = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("stickney", 10));
+            var paxShort = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("stickney", 8).Charted());
             Assert.AreEqual("top_up_provisions", paxShort.Status);
             Assert.IsNotNull(paxShort.LocalTraveler);
             Assert.AreEqual("leila", paxShort.LocalTraveler.Id);
             Assert.IsTrue(paxShort.LocalTraveler.HasFollowUpQuest);
-            Assert.AreEqual(18000L, paxShort.LocalTraveler.OpeningNetMarginMinor);
-            Assert.AreEqual(38000L, paxShort.LocalTraveler.MaxNetMarginMinor);
-            Assert.AreEqual(14, paxShort.MissingProvisionsDays); // two people for 12 days, and 10 aboard
-            Assert.AreEqual("+market/buy provisions 14", paxShort.BuyProvisionsPreviewCommand);
+            Assert.AreEqual(25000L, paxShort.LocalTraveler.OpeningNetMarginMinor);
+            Assert.AreEqual(45000L, paxShort.LocalTraveler.MaxNetMarginMinor);
+            Assert.AreEqual(2, paxShort.MissingProvisionsDays); // two people for 5 days, and 8 aboard
+            Assert.AreEqual("+market/buy provisions 2", paxShort.BuyProvisionsPreviewCommand);
 
-            var paxReady = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("ceres", 24));
+            var paxReady = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("ceres", 10).Charted());
             Assert.AreEqual("local_traveler_ready", paxReady.Status);
             Assert.AreEqual("nadia", paxReady.LocalTraveler.Id);
             Assert.AreEqual(0, paxReady.MissingProvisionsDays);
             Assert.AreEqual(string.Empty, paxReady.BuyProvisionsPreviewCommand);
+
+            // Before the chart of this port is read, nobody knows how long the passage takes: a fare, and no stores or order.
+            var unread = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("stickney", 0));
+            Assert.AreEqual(("passage_unknown", 0, string.Empty), (unread.Status, unread.MissingProvisionsDays, unread.BuyProvisionsPreviewCommand));
+            Assert.IsNull(unread.LocalTraveler.EstTripDays);
+            Assert.IsNull(unread.LocalTraveler.MaxNetMarginMinor);
+            StringAssert.DoesNotMatch(@"\d+d|net", unread.AdvisoryNote);
         }
 
         [Test]
@@ -81,7 +88,7 @@ namespace TacSim.Tests
             var root = new GameObject("WavePVRoot");
             try
             {
-                var trade = BuildWavePVTradeFixture("stickney", 10);
+                var trade = BuildWavePVTradeFixture("stickney", 8).Charted();
                 var hud = root.AddComponent<TacSimHudController>();
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
@@ -107,7 +114,7 @@ namespace TacSim.Tests
                 Assert.Contains("+relayfleet", emitted);
                 Assert.Contains("+passage", emitted);
                 Assert.Contains("+ship", emitted);
-                Assert.Contains("+market/buy provisions 14", emitted);
+                Assert.Contains("+market/buy provisions 2", emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestRelayServiceTariff);

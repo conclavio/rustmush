@@ -671,15 +671,21 @@ namespace TacSim.World
             OnStateChanged?.Invoke();
         }
 
+        /// <summary>
+        /// Of a port that a player or a line names in any way: its venue word, the first word of its name, or its body.
+        /// </summary>
         private static double ResolvePortOrbitalAu(string rawPort)
         {
-            if (string.IsNullOrWhiteSpace(rawPort)) return 2.77;
-            string s = rawPort.Trim().ToLowerInvariant();
-            if (s.Contains("luna") || s.Contains("aitken")) return 1.0;
-            if (s.Contains("mars") || s.Contains("phobos") || s.Contains("stickney") ||
-                s.Contains("deimos") || s.Contains("voltaire") || s.Contains("isidis")) return 1.52;
-            if (s.Contains("titan") || s.Contains("ligeia")) return 9.54;
-            return 2.77;
+            string s = (rawPort ?? string.Empty).Trim().ToLowerInvariant();
+            // Two ports are called Commons, so a whole name comes first.
+            foreach (string port in Ref.PortIds)
+                if (s == Ref.PortName(port).ToLowerInvariant()) return Ref.SolarAu(Ref.Text("ports", port, "body"));
+            foreach (string port in Ref.PortIds)
+            {
+                string body = Ref.Text("ports", port, "body");
+                if (s.Contains(port) || s.Contains(body) || s.Contains(Ref.PortName(port).Split(' ')[0].ToLowerInvariant())) return Ref.SolarAu(body);
+            }
+            return Ref.SolarAu(Ref.HasBody(s) ? s : "ceres");
         }
 
         /// <summary>
@@ -1381,6 +1387,7 @@ namespace TacSim.World
 
         private string _chartPort = string.Empty;
         private readonly List<string> _chartVenues = new List<string>();
+        private readonly Dictionary<string, (double Seconds, int SoloDays)> _chartPassages = new Dictionary<string, (double Seconds, int SoloDays)>();
         private string _chartAskedFor = string.Empty;
 
         /// <summary>The port where the ship is docked, or else the port here.</summary>
@@ -1391,12 +1398,31 @@ namespace TacSim.World
         /// </summary>
         public bool ClearsFor(string venue) => _chartPort.Length > 0 && _chartPort == PlanningPort && _chartVenues.Contains(venue);
 
-        /// <summary>Reads the port that the sky chart is of, and the ports that one clears for.</summary>
+        /// <summary>
+        /// The passages of the sky chart in view, by venue: how long each takes, and the days of stores for each person aboard.
+        /// None while the chart is of another port.
+        /// </summary>
+        public IReadOnlyDictionary<string, (double Seconds, int SoloDays)> Passages =>
+            _chartPort.Length > 0 && _chartPort == PlanningPort ? _chartPassages : NoPassages;
+        private static readonly Dictionary<string, (double Seconds, int SoloDays)> NoPassages = new Dictionary<string, (double Seconds, int SoloDays)>();
+
+        /// <summary>The passage from one port to another, or null where the chart in view does not show it: only the server knows how long one takes.</summary>
+        public (double Seconds, int SoloDays)? PassageInView(string from, string to) =>
+            _chartPort == from && Passages.TryGetValue(to, out var passage) ? passage : ((double Seconds, int SoloDays)?)null;
+
+        /// <summary>Reads the port that the sky chart is of, the ports that one clears for, and the passages there.</summary>
         public void ObserveSkyChart(TacSim.Space.TacSimSolarChartFrame chart)
         {
             _chartPort = VenueNamed(chart.Vantage.Port, out _);
             _chartVenues.Clear();
-            foreach (var route in chart.Routes) _chartVenues.Add(route.Venue);
+            _chartPassages.Clear();
+            foreach (var route in chart.Routes)
+            {
+                _chartVenues.Add(route.Venue);
+                var passage = route.Loaded ?? route.Empty;
+                // The server counts the stores of all aboard, each the same days.
+                if (passage != null) _chartPassages[route.Venue] = (passage.TotalSeconds, (int)(passage.CrewDays / Math.Max(1, chart.Vantage.Occupants)));
+            }
         }
 
         /// <summary>
@@ -2062,14 +2088,11 @@ namespace TacSim.World
             public bool IsLiveBulletin;
             public int FreeHoldTonnes;
             public long EstFullHoldMinor;
-
-            /// <summary>Units that sell at the bid: a reference price has no limit.</summary>
-            public int WantedQty => IsLiveBulletin ? BestBidQty : int.MaxValue;
         }
 
         /// <summary>
-        /// Wave LY: Resolves the best public market bid (preferring live Daily Port Bulletins, falling
-        /// back to corridor reference bids) and estimated full-hold payout for a planetary Ground Chart
+        /// Wave LY: Resolves the best public market bid (of the Daily Port Bulletin, or the posted one while no
+        /// bulletin is read; false when the bulletin has none) and estimated full-hold payout for a planetary Ground Chart
         /// mineral wash family (<c>carbon</c>, <c>metals</c>, <c>volatiles</c>, <c>strategic</c>). The port is
         /// the one that pays the most for <paramref name="loadTonnes"/>: the free hold, or 100 t without one.
         /// </summary>
@@ -2114,26 +2137,32 @@ namespace TacSim.World
                     return false;
             }
 
-            var posted = Ref.BestPostedBid(oreSlug, out string postedPort);
-            long bestBidMinor = posted?.PriceMinor ?? 0L;
-            int bestBidQty = 0;
-            string bestPort = posted != null ? Ref.PortName(postedPort) : string.Empty;
-            bool isLive = false;
             // Review B-143: Do not invent a 100t free hold before authoritative stowage arrives.
             int freeHold = HasAuthoritativeStowage
                 ? (int)Math.Max(0L, (HoldMassLimitKg - HoldMassKg) / 1000L)
                 : 0;
             int load = loadTonnes ?? (HasAuthoritativeStowage && HoldMassLimitKg > 0L ? Math.Max(1, freeHold) : 100);
-            if (TryGetBestBulletinBid(oreSlug, out var bQuote, excludeCurrentPort: false, qty: load) &&
-                bQuote.BestBidMinor.HasValue && bQuote.BestBidMinor.Value > 0)
+            long bestBidMinor;
+            int bestBidQty;
+            string bestPort;
+            bool isLive = TryGetBestBulletinBid(oreSlug, out var bQuote, excludeCurrentPort: false, qty: load) &&
+                bQuote.BestBidMinor.HasValue && bQuote.BestBidMinor.Value > 0 && bQuote.BidQuantity > 0;
+            if (isLive)
             {
                 bestBidMinor = bQuote.BestBidMinor.Value;
-                bestBidQty = bQuote.BidQuantity > 0 ? bQuote.BidQuantity : 0;
-                bestPort = !string.IsNullOrEmpty(bQuote.PortName) ? bQuote.PortName : bestPort;
-                isLive = true;
+                bestBidQty = bQuote.BidQuantity;
+                bestPort = !string.IsNullOrEmpty(bQuote.PortName) ? bQuote.PortName : FormatArrivalPortDisplayName(bQuote.PortId);
+            }
+            else
+            {
+                string postedPort = string.Empty;
+                var posted = HasMarketBulletin ? null : Ref.BestPostedBid(oreSlug, out postedPort);
+                if (posted == null) return false;
+                bestBidMinor = posted.PriceMinor;
+                bestBidQty = posted.Cap;
+                bestPort = Ref.PortName(postedPort);
             }
 
-            int sellableTonnes = bestBidQty > 0 ? Math.Min(freeHold, bestBidQty) : freeHold;
             quote = new WashFamilyOreMarketQuote
             {
                 OreSlug = oreSlug,
@@ -2143,7 +2172,7 @@ namespace TacSim.World
                 BestPortLabel = bestPort,
                 IsLiveBulletin = isLive,
                 FreeHoldTonnes = freeHold,
-                EstFullHoldMinor = sellableTonnes > 0 ? bestBidMinor * sellableTonnes : 0
+                EstFullHoldMinor = bestBidMinor * Math.Min(freeHold, bestBidQty)
             };
             return true;
         }
@@ -3493,7 +3522,7 @@ namespace TacSim.World
                 TopOreSlug = bestQuote.OreSlug,
                 TopOreLabel = bestQuote.OreLabel,
                 BestBidMinor = bestQuote.BestBidMinor,
-                WantedQty = bestQuote.WantedQty,
+                WantedQty = bestQuote.BestBidQty,
                 BestPortLabel = bestQuote.BestPortLabel,
                 IsLiveBulletin = bestQuote.IsLiveBulletin
             };
@@ -3946,7 +3975,7 @@ namespace TacSim.World
             // What `qty` units fetch at the port that pays the most for that many.
             long BestSaleValueMinor(string goodSlug, int qty)
             {
-                if (!HasMarketBulletin) return PostedBidMinor(goodSlug) * qty;
+                if (!HasMarketBulletin) return PostedBidMinor(goodSlug) * Math.Min(qty, Ref.BestPostedBid(goodSlug, out _)?.Cap ?? 0);
                 var quotes = GetBulletinQuotesForGood(goodSlug);
                 long best = 0L;
                 if (quotes != null)
@@ -4096,12 +4125,6 @@ namespace TacSim.World
                     else
                     {
                         unitBid = ResolveWorksOutputBestSellMinor(slug, lot.Quantity, out portName, out bidQtyCap);
-                        if (unitBid <= 0L && TryResolveWashFamilyOreMarket(slug, out var oreQ, lot.Quantity))
-                        {
-                            unitBid = oreQ.BestBidMinor;
-                            portName = oreQ.BestPortLabel;
-                            bidQtyCap = oreQ.WantedQty;
-                        }
                     }
                     if (unitBid <= 0L) continue;
 

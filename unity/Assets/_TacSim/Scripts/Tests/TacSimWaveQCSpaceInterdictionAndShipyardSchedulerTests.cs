@@ -53,7 +53,8 @@ namespace TacSim.Tests
 
             Assert.AreEqual("kirkwood_exposure", highRisk.Status);
             Assert.AreEqual(1080000L, highRisk.StowedCargoValueMinor);
-            Assert.AreEqual(145, highRisk.DirectTimeSavedHoursTenths);
+            // The chart gives one passage for a port, so the card says no time for the other.
+            StringAssert.DoesNotMatch(@"\d(d|h)\b", $"{highRisk.StatusLabel} {highRisk.AdvisoryNote}");
             Assert.AreEqual(3, highRisk.EncounterCast.Count);
             Assert.AreEqual("+ship/plan stickney", highRisk.PlanDirectCommand);
 
@@ -82,8 +83,6 @@ namespace TacSim.Tests
             // The cargo at risk is valued at the catalog price: 80 t at 250 cr.
             Assert.AreEqual(2000000L, TacSimEconomyParsers.BuildSpaceInterdictionThreatAdvisor(
                 BuildWaveQCTradeFixture("ceres", 500000L, laden)).StowedCargoValueMinor);
-            var viaKirkwood = TacSimEconomyParsers.BuildInterplanetaryCorridorMatrixPlanner(null).Rows.Find(r => r.RouteId == "ceres_stickney");
-            StringAssert.DoesNotContain("2%", viaKirkwood.Note);
         }
 
         [Test]

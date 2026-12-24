@@ -44,7 +44,7 @@ namespace TacSim.Tests
             Assert.IsNotNull(lunaDeimos);
             Assert.AreEqual(1160000L, lunaDeimos.GrossMarginMinor);
             Assert.AreEqual(220000L, lunaDeimos.MixBonusMinor);
-            Assert.AreEqual(137551L, lunaDeimos.MarginPerIcDayMinor);
+            Assert.AreEqual((41, 281172L), (lunaDeimos.TransitDaysTenths, lunaDeimos.MarginPerIcDayMinor));
 
             var lunaTitan = atLuna.Legs.Find(l => l.Id == "luna_titan_mixed");
             Assert.IsNotNull(lunaTitan);
@@ -54,6 +54,9 @@ namespace TacSim.Tests
             var titanDeimos = atLuna.Legs.Find(l => l.Id == "titan_deimos_mixed");
             Assert.IsNotNull(titanDeimos);
             Assert.AreEqual(1450000L, titanDeimos.GrossMarginMinor);
+            // The chart at Luna has no passage from Titan, so the card says no days for it.
+            Assert.IsNull(titanDeimos.TransitDaysTenths);
+            Assert.IsNull(titanDeimos.MarginPerIcDayMinor);
 
             Assert.AreEqual("+ship/plan deimos", atLuna.PlanTopRunCommand);
         }

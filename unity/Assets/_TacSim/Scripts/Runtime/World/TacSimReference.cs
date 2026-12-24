@@ -283,36 +283,19 @@ namespace TacSim.World
             throw new KeyNotFoundException($"{FileName} has no lease of a {word}.");
         }
 
-        // ── Routes ──
-
-        /// <summary>The authored seconds of a whole route. What a passage takes on a given day only the server knows.</summary>
-        public static int RouteSecs(string route)
-        {
-            int secs = 0;
-            foreach (var leg in At("routes", route, "secs").AsArray()) secs += leg.AsInt();
-            return secs;
-        }
-
-        public static string RouteDays(string route) =>
-            (RouteSecs(route) / 86400.0).ToString("0.0", CultureInfo.InvariantCulture);
-
-        /// <summary>The authored seconds of the quickest route from one port to another, or 0 when no route joins them.</summary>
-        public static int QuickestSecs(string from, string to)
-        {
-            int best = 0;
-            foreach (var route in At("routes").AsObject())
-            {
-                if (route.Value["from"].AsString() != from || route.Value["to"].AsString() != to) continue;
-                int secs = RouteSecs(route.Key);
-                if (best == 0 || secs < best) best = secs;
-            }
-            return best;
-        }
-
-        /// <summary>The crew-days of stores that one person takes on a passage: a day begun is a day eaten.</summary>
-        public static int StoresDays(int secs) => (secs + 86399) / 86400;
-
         /// <summary>Whole credits, with a comma between the thousands: `1,500cr`.</summary>
         public static string Credits(long minor) => (minor / 100L).ToString("N0", CultureInfo.InvariantCulture) + "cr";
+
+        /// <summary>What a prospecting license costs, and for how long it is.</summary>
+        public static string LicenseFee => Credits(Constant("license_fee_minor"));
+        public static string LicenseTerm => $"{Constant("license_term_ic_days")}d";
+
+        /// <summary>How far from the sun a body is, in AU: a moon as far as its planet.</summary>
+        public static double SolarAu(string body)
+        {
+            var row = At("bodies", body);
+            return row["parent"].IsNull ? row["orbit_au"].AsDouble() : SolarAu(row["parent"].AsString());
+        }
+        public static bool HasBody(string id) => At("bodies").ContainsKey(id);
     }
 }

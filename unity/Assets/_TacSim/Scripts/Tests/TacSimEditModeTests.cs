@@ -25237,7 +25237,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("Starter Dray Bulk Hauler", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("100t cargo hold", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("80t propellant tank", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("11 IC days Ceres ↔ Stickney", coord.Hud.DetailModalBodySnapshot);
+                // How long a passage takes is the chart's to say.
+                StringAssert.DoesNotMatch(@"IC days|~\d+h", coord.Hud.DetailModalBodySnapshot);
 
                 string initialName = coord.Hud.GetModalInputValue();
                 Assert.IsFalse(string.IsNullOrWhiteSpace(initialName));

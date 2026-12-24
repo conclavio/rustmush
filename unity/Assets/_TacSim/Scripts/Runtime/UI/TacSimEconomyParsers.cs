@@ -5374,9 +5374,10 @@ namespace TacSim.UI
                 }
             }
             if (bestMinor > 0L) return (bestMinor, bestPort, isLive);
-            // No live bid: the best that a house posts.
-            var posted = Ref.BestPostedBid(slug, out string port);
-            return posted != null ? (posted.PriceMinor, Ref.PortName(port), false) : (0L, "Corridor Ref", false);
+            // No live bid: the best that a house posts while no bulletin is read, and else the catalog's price, which names no port.
+            string port = string.Empty;
+            var posted = trade != null && trade.HasMarketBulletin ? null : Ref.BestPostedBid(slug, out port);
+            return posted != null ? (posted.PriceMinor, Ref.PortName(port), false) : (Ref.GoodPrice(slug), "Corridor Ref", false);
         }
 
         public static List<OreRefiningChainSummary> EvaluateOreRefiningChains(TacSimTradeAndShipState trade)
@@ -9336,7 +9337,7 @@ namespace TacSim.UI
         {
             { "ceres_stickney", $"hazard {Ref.Int("routes", "ceres_stickney", "hazard")} / interdict {Ref.Int("routes", "ceres_stickney", "interdiction")}" },
             { "ceres_stickney_direct", "direct" },
-            { "stickney_ceres", $"{Ref.At("routes", "stickney_ceres", "secs").Count} legs" },
+            { "stickney_ceres", $"{Ref.Int("routes", "stickney_ceres", "legs")} legs" },
             { "ceres_aitken", "Ceres -> Luna" },
             { "aitken_voltaire", "Luna -> Deimos" },
             { "aitken_ligeia", "Luna -> Titan (outer)" },
@@ -18109,6 +18110,23 @@ namespace TacSim.UI
             return sinks.ToArray();
         }
 
+        /// <summary>
+        /// What one port pays for a good, and for how much of it: the posted bid only while no bulletin is read, else null without a quote.
+        /// </summary>
+        private static PricedUnits? BidAtPort(TacSimTradeAndShipState trade, string portId, string goodSlug, PricedUnits posted)
+        {
+            if (trade == null || !trade.HasMarketBulletin) return posted;
+            var quotes = trade.GetBulletinQuotesForGood(goodSlug);
+            for (int i = 0; quotes != null && i < quotes.Count; i++)
+            {
+                var q = quotes[i];
+                if (string.Equals(NormalizeSpreadPortKey(q.PortId, q.PortName), portId, StringComparison.OrdinalIgnoreCase) &&
+                    q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L && q.BidQuantity > 0)
+                    return new PricedUnits(q.BestBidMinor.Value, q.BidQuantity);
+            }
+            return null;
+        }
+
         public static ExportFaucetDemandSinkPlan BuildExportFaucetDemandSinkAdvisor(TacSimTradeAndShipState trade)
         {
             var plan = new ExportFaucetDemandSinkPlan();
@@ -18140,28 +18158,12 @@ namespace TacSim.UI
                 }
             }
 
-            PricedUnits ResolveSinkLiveBid(string portId, string goodSlug, long authoredBid)
-            {
-                var quotes = trade != null ? trade.GetBulletinQuotesForGood(goodSlug) : null;
-                if (quotes != null)
-                {
-                    for (int i = 0; i < quotes.Count; i++)
-                    {
-                        var q = quotes[i];
-                        string pid = NormalizeSpreadPortKey(q.PortId, q.PortName);
-                        if (string.Equals(pid, portId, StringComparison.OrdinalIgnoreCase) && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L)
-                            return new PricedUnits(q.BestBidMinor.Value, q.BidQuantity);
-                    }
-                }
-                return new PricedUnits(authoredBid, int.MaxValue);
-            }
-
             long totalFaucet = 0L;
             for (int i = 0; i < WavePUExportSinks.Length; i++)
             {
                 var spec = WavePUExportSinks[i];
                 totalFaucet += spec.ExportMinorPerDay;
-                var sinkBid = ResolveSinkLiveBid(spec.PortId, spec.GoodSlug, spec.AuthoredBidMinor);
+                if (!(BidAtPort(trade, spec.PortId, spec.GoodSlug, new PricedUnits(spec.AuthoredBidMinor, spec.IntakeCap)) is PricedUnits sinkBid)) continue;
                 long effBid = sinkBid.UnitMinor;
                 long cheapAsk = SourceUnitMinor(trade, spec.GoodSlug, spec.PerIcDay) ?? Ref.GoodPrice(spec.GoodSlug);
                 long unitMargin = effBid - cheapAsk;
@@ -18222,7 +18224,9 @@ namespace TacSim.UI
             {
                 plan.Status = "faucet_routes_open";
                 plan.StatusLabel = $"Faucet {FormatMinorCreditsCompact(totalFaucet)}/day";
-                plan.AdvisoryNote = $"Top permanent export faucet: {(topSink?.OrgName ?? "Syrtis Bonded")} at {(topSink?.PortName ?? "Deimos")} consumes {(topSink?.PerIcDay ?? 26)}/d {(topSink?.GoodSlug ?? "instrument_boards")} ({FormatMinorCreditsCompact(topSink?.DailyMarginMinor ?? 0L)}/d margin; {FormatMinorCreditsCompact(totalFaucet)}/d system-wide credit inflow).";
+                plan.AdvisoryNote = topSink != null
+                    ? $"Top permanent export faucet: {topSink.OrgName} at {topSink.PortName} consumes {topSink.PerIcDay}/d {topSink.GoodSlug} ({FormatMinorCreditsCompact(topSink.DailyMarginMinor)}/d margin; {FormatMinorCreditsCompact(totalFaucet)}/d system-wide credit inflow)."
+                    : $"No house that uses up what it buys has a bid in the bulletin now. System faucet total: {FormatMinorCreditsCompact(totalFaucet)}/day.";
             }
 
             return plan;
@@ -18368,12 +18372,11 @@ namespace TacSim.UI
             public readonly string RoomLabel;
             public readonly long OpeningFareMinor;
             public readonly long MaxFareMinor;
-            public readonly int EstTripDays;
             public readonly bool HasFollowUpQuest;
 
             public CorridorPassengerSpec(
                 string id, string name, string originPort, string destPort, string roomLabel,
-                long openingFareMinor, long maxFareMinor, int estTripDays, bool hasFollowUpQuest)
+                long openingFareMinor, long maxFareMinor, bool hasFollowUpQuest)
             {
                 Id = id;
                 Name = name;
@@ -18382,7 +18385,6 @@ namespace TacSim.UI
                 RoomLabel = roomLabel;
                 OpeningFareMinor = openingFareMinor;
                 MaxFareMinor = maxFareMinor;
-                EstTripDays = estTripDays;
                 HasFollowUpQuest = hasFollowUpQuest;
             }
         }
@@ -18395,12 +18397,22 @@ namespace TacSim.UI
             string to = traveler["to"].AsString();
             return new CorridorPassengerSpec(
                 id, traveler["name"].AsString(), from, to, from == "ceres" ? "The Slack Line" : "The Shift Board",
-                traveler["opening_fare_minor"].AsLong(), traveler["max_fare_minor"].AsLong(), Ref.StoresDays(Ref.QuickestSecs(from, to)), id == "leila");
+                traveler["opening_fare_minor"].AsLong(), traveler["max_fare_minor"].AsLong(), id == "leila");
         }).ToArray();
 
         private static readonly int DrayTotalBerths = Ref.Hull("dray", "berths");
         private static readonly int DraySparePassengerBerths = DrayTotalBerths - 1;
         private static readonly int DrayOccupantAllowanceKg = Ref.Hull("dray", "occupant_kg");
+
+        /// <summary>The days of stores for one passenger and what they cost, or nulls for a passage that the chart in view does not show.</summary>
+        private static (int? Days, long? CostMinor) PassengerStores(TacSimTradeAndShipState trade, string from, string to)
+        {
+            var passage = trade?.PassageInView(from, to);
+            return passage.HasValue ? (passage.Value.SoloDays, CostOfNeed(trade, "provisions", passage.Value.SoloDays)) : ((int?)null, (long?)null);
+        }
+
+        /// <summary>What a fare card says of a passage that is not in view.</summary>
+        private const string StoresUnknown = "The chart shows no passage from here now, so the stores for the trip are not counted.";
 
         public static PassengerBerthEconomicsPlan BuildPassengerBerthEconomicsAdvisor(TacSimTradeAndShipState trade)
         {
@@ -18419,7 +18431,7 @@ namespace TacSim.UI
             for (int i = 0; i < WavePVCorridorPassengers.Length; i++)
             {
                 var p = WavePVCorridorPassengers[i];
-                long extraProv = CostOfNeed(trade, "provisions", p.EstTripDays);
+                var (tripDaysHere, extraProv) = PassengerStores(trade, p.OriginPort, p.DestPort);
                 bool isHere = string.Equals(localPortId, p.OriginPort, StringComparison.OrdinalIgnoreCase);
                 var row = new PassengerFareRow
                 {
@@ -18430,7 +18442,7 @@ namespace TacSim.UI
                     RoomLabel = p.RoomLabel,
                     OpeningFareMinor = p.OpeningFareMinor,
                     MaxFareMinor = p.MaxFareMinor,
-                    EstTripDays = p.EstTripDays,
+                    EstTripDays = tripDaysHere,
                     ExtraProvisionsCostMinor = extraProv,
                     OpeningNetMarginMinor = p.OpeningFareMinor - extraProv,
                     MaxNetMarginMinor = p.MaxFareMinor - extraProv,
@@ -18441,33 +18453,39 @@ namespace TacSim.UI
                 if (isHere && localTrav == null) localTrav = row;
             }
 
-            int tripDays = (localTrav ?? plan.Rows[0]).EstTripDays;
-            int reqTwoSoul = tripDays * DrayTotalBerths;
-            int missingProv = Math.Max(0, reqTwoSoul - storesAboard);
+            int? tripDays = localTrav?.EstTripDays;
+            int? reqTwoSoul = tripDays * DrayTotalBerths;
+            int missingProv = Math.Max(0, (reqTwoSoul ?? 0) - storesAboard);
 
             plan.LocalTraveler = localTrav;
             plan.RequiredTwoSoulDays = reqTwoSoul;
             plan.MissingProvisionsDays = missingProv;
             plan.BuyProvisionsPreviewCommand = missingProv > 0 ? $"+market/buy provisions {missingProv}" : string.Empty;
 
-            if (localTrav != null && missingProv > 0)
+            if (localTrav != null && !tripDays.HasValue)
+            {
+                plan.Status = "passage_unknown";
+                plan.StatusLabel = $"{localTrav.Name} ({FormatMinorCreditsCompact(localTrav.MaxFareMinor)} Max Fare)";
+                plan.AdvisoryNote = $"{localTrav.Name} at {localTrav.RoomLabel} seeks passage to {localTrav.DestPort}: negotiate {FormatMinorCreditsCompact(localTrav.OpeningFareMinor)}-{FormatMinorCreditsCompact(localTrav.MaxFareMinor)}. {StoresUnknown}";
+            }
+            else if (localTrav != null && missingProv > 0)
             {
                 plan.Status = "top_up_provisions";
                 plan.StatusLabel = $"Need +{missingProv}d Stores";
-                plan.AdvisoryNote = $"{localTrav.Name} ({localTrav.RoomLabel} -> {localTrav.DestPort}) pays {FormatMinorCreditsCompact(localTrav.OpeningFareMinor)}-{FormatMinorCreditsCompact(localTrav.MaxFareMinor)} ({FormatMinorCreditsCompact(localTrav.OpeningNetMarginMinor)}-{FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor)} net) — top up +{missingProv} crew-days of provisions before boarding.";
+                plan.AdvisoryNote = $"{localTrav.Name} ({localTrav.RoomLabel} -> {localTrav.DestPort}) pays {FormatMinorCreditsCompact(localTrav.OpeningFareMinor)}-{FormatMinorCreditsCompact(localTrav.MaxFareMinor)} ({FormatMinorCreditsCompact(localTrav.OpeningNetMarginMinor.Value)}-{FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor.Value)} net) — top up +{missingProv} crew-days of provisions before boarding.";
             }
             else if (localTrav != null)
             {
                 plan.Status = "local_traveler_ready";
-                plan.StatusLabel = $"{localTrav.Name} ({FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor)} Max Net)";
+                plan.StatusLabel = $"{localTrav.Name} ({FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor.Value)} Max Net)";
                 string questHint = localTrav.HasFollowUpQuest ? " Unlocks follow-up quest at Ceres." : string.Empty;
-                plan.AdvisoryNote = $"{localTrav.Name} at {localTrav.RoomLabel} seeks passage to {localTrav.DestPort}: negotiate {FormatMinorCreditsCompact(localTrav.OpeningFareMinor)}-{FormatMinorCreditsCompact(localTrav.MaxFareMinor)} ({FormatMinorCreditsCompact(localTrav.OpeningNetMarginMinor)}-{FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor)} net over {localTrav.EstTripDays}d stores; {storesAboard}d aboard ready).{questHint}";
+                plan.AdvisoryNote = $"{localTrav.Name} at {localTrav.RoomLabel} seeks passage to {localTrav.DestPort}: negotiate {FormatMinorCreditsCompact(localTrav.OpeningFareMinor)}-{FormatMinorCreditsCompact(localTrav.MaxFareMinor)} ({FormatMinorCreditsCompact(localTrav.OpeningNetMarginMinor.Value)}-{FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor.Value)} net over {localTrav.EstTripDays}d stores; {storesAboard}d aboard ready).{questHint}";
             }
             else
             {
                 plan.Status = "no_local_traveler";
                 plan.StatusLabel = $"{DraySparePassengerBerths} Spare Berth Open";
-                plan.AdvisoryNote = $"Dray carries {DrayTotalBerths} berths ({DraySparePassengerBerths} spare passenger bunk, +{DrayOccupantAllowanceKg} kg allowance). Corridor travelers at Ceres (Nadia -> Stickney) & Stickney (Leila -> Ceres) pay {FormatMinorCreditsCompact(plan.Rows[0].OpeningFareMinor)}-{FormatMinorCreditsCompact(plan.Rows[0].MaxFareMinor)} gross (~{FormatMinorCreditsCompact(plan.Rows[0].OpeningNetMarginMinor)}-{FormatMinorCreditsCompact(plan.Rows[0].MaxNetMarginMinor)} net after {tripDays}d provisions).";
+                plan.AdvisoryNote = $"Dray carries {DrayTotalBerths} berths ({DraySparePassengerBerths} spare passenger bunk, +{DrayOccupantAllowanceKg} kg allowance). Corridor travelers at Ceres (Nadia -> Stickney) & Stickney (Leila -> Ceres) pay {FormatMinorCreditsCompact(plan.Rows[0].OpeningFareMinor)}-{FormatMinorCreditsCompact(plan.Rows[0].MaxFareMinor)} before their stores.";
             }
 
             return plan;
@@ -19219,27 +19237,11 @@ namespace TacSim.UI
                 }
             }
 
-            PricedUnits ResolvePortBid(string portId, string goodSlug, long fallbackBid)
-            {
-                var quotes = trade != null ? trade.GetBulletinQuotesForGood(goodSlug) : null;
-                if (quotes != null)
-                {
-                    for (int i = 0; i < quotes.Count; i++)
-                    {
-                        var q = quotes[i];
-                        string pid = NormalizeSpreadPortKey(q.PortId, q.PortName);
-                        if (string.Equals(pid, portId, StringComparison.OrdinalIgnoreCase) && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L)
-                            return new PricedUnits(q.BestBidMinor.Value, q.BidQuantity);
-                    }
-                }
-                return new PricedUnits(fallbackBid, int.MaxValue);
-            }
-
             var plan = new ProcessMillFeedstockPlan();
             for (int i = 0; i < WavePYProcessMills.Length; i++)
             {
                 var m = WavePYProcessMills[i];
-                var millBid = ResolvePortBid(m.PortId, m.FeedstockSlug, m.AuthoredBidMinor);
+                if (!(BidAtPort(trade, m.PortId, m.FeedstockSlug, new PricedUnits(m.AuthoredBidMinor, m.IntakeCap)) is PricedUnits millBid)) continue;
                 long effBid = millBid.UnitMinor;
                 long srcAsk = SourceUnitMinor(trade, m.FeedstockSlug, m.RefreshPerIcDay > 0 ? m.RefreshPerIcDay : m.IntakeCap) ?? m.CheapestSourceAskMinor;
                 long spread = effBid - srcAsk;
@@ -19274,7 +19276,7 @@ namespace TacSim.UI
                 return cmp != 0 ? cmp : string.CompareOrdinal(a.Id, b.Id);
             });
 
-            var top = plan.Rows[0];
+            var top = plan.Rows.Count > 0 ? plan.Rows[0] : null;
             ProcessMillFeedstockRow matched = null;
             for (int i = 0; i < plan.Rows.Count; i++)
             {
@@ -19290,8 +19292,8 @@ namespace TacSim.UI
             var target = matched ?? top;
             plan.TopArbitrageRow = top;
             plan.MatchedStowedRow = matched;
-            plan.PlanBestMillCommand = target.PlanCommand;
-            plan.CheckDepthCommand = $"+market/depth tacsim:{target.FeedstockSlug}";
+            plan.PlanBestMillCommand = target?.PlanCommand ?? string.Empty;
+            if (target != null) plan.CheckDepthCommand = $"+market/depth tacsim:{target.FeedstockSlug}";
 
             if (matched != null)
             {
@@ -19299,14 +19301,23 @@ namespace TacSim.UI
                 plan.StatusLabel = $"Stowed Mill Match ({FormatMinorCreditsCompact(matched.StowedRevenueMinor)})";
                 plan.AdvisoryNote = $"Your {matched.StowedQty}t {matched.FeedstockSlug} fetches {FormatMinorCreditsCompact(matched.EffectiveBidMinor)}/t ({FormatMinorCreditsCompact(matched.StowedRevenueMinor)} total) at {matched.OrgName} ({matched.PortName}: {matched.OutputSummary}).";
             }
+            else if (top == null)
+            {
+                plan.StatusLabel = "No Mill Bids Now";
+                plan.AdvisoryNote = "No mill past Ceres has a bid in the bulletin now.";
+            }
             else
             {
+                // The two posted bids are compared only while no live one is read.
+                string strategicNote = trade != null && trade.HasMarketBulletin
+                    ? string.Empty
+                    : $" Stickney also pays {Ref.Credits(StrategicAt("stickney"))}/t for strategic_ore (+{Ref.Credits(StrategicAt("stickney") - StrategicAt("ceres"))} vs Ceres).";
                 string topIntake = top.RefreshPerIcDay > 0
                     ? $"{top.RefreshPerIcDay}t/d intake"
                     : $"takes {top.IntakeCap.ToString("N0", CultureInfo.InvariantCulture)} t, no refill";
                 plan.Status = "mill_arbitrage_open";
                 plan.StatusLabel = $"Top Mill +{FormatMinorCreditsCompact(Math.Max(0L, top.UnitSpreadMinor))}/t";
-                plan.AdvisoryNote = $"Top outer-port mill spread: {top.FeedstockSlug} to {top.OrgName} ({top.PortName}) @ {FormatMinorCreditsCompact(top.EffectiveBidMinor)}/t (+{FormatMinorCreditsCompact(Math.Max(0L, top.UnitSpreadMinor))}/t, {topIntake}). Stickney also pays {Ref.Credits(StrategicAt("stickney"))}/t for strategic_ore (+{Ref.Credits(StrategicAt("stickney") - StrategicAt("ceres"))} vs Ceres).";
+                plan.AdvisoryNote = $"Top outer-port mill spread: {top.FeedstockSlug} to {top.OrgName} ({top.PortName}) @ {FormatMinorCreditsCompact(top.EffectiveBidMinor)}/t (+{FormatMinorCreditsCompact(Math.Max(0L, top.UnitSpreadMinor))}/t, {topIntake}).{strategicNote}";
             }
 
             return plan;
@@ -20159,8 +20170,6 @@ namespace TacSim.UI
 
         // ── Wave QC: Space Interdiction Encounter & Kirkwood Route Threat Advisor + Shipyard Light vs Heavy Hull Commission & Lead-Time Scheduler ──
 
-        private static readonly int WaveQCDirectRouteSecs = Ref.RouteSecs("ceres_stickney_direct");
-        private static readonly int WaveQCKirkwoodTotalSecs = Ref.RouteSecs("ceres_stickney");
         private static readonly int WaveQCKirkwoodHazard = Ref.Int("routes", "ceres_stickney", "hazard");
         private static readonly int WaveQCKirkwoodInterdiction = Ref.Int("routes", "ceres_stickney", "interdiction");
         /// <summary>The duty hangs on who holds the approach, and no feed says that (53a B-108).</summary>
@@ -20200,18 +20209,12 @@ namespace TacSim.UI
                 }
             }
 
-            int savedTenths = TacSimTradeAndShipState.RoundHalfUpInt((WaveQCKirkwoodTotalSecs - WaveQCDirectRouteSecs) * 10.0 / 3600.0);
-            string savedStr = (savedTenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
-
             string haulerRule = $"Dray starts with both dual-mode lasers in offense: {Ref.Fit("dray", "pd_mounts")} rotary PD alone leak 1 torpedo in 2 ({Mount("tubes", "warhead_damage")} dmg). Switch at least 1 laser to defense ({DefenseLaser}) to stop a twin salvo.";
             string planCmd = PlanTo(trade, "stickney", "ceres");
 
             var plan = new SpaceInterdictionThreatPlan
             {
                 LocalPortId = localPortId,
-                DirectTransitSeconds = WaveQCDirectRouteSecs,
-                ViaKirkwoodTransitSeconds = WaveQCKirkwoodTotalSecs,
-                DirectTimeSavedHoursTenths = savedTenths,
                 KirkwoodHazard = WaveQCKirkwoodHazard,
                 KirkwoodInterdiction = WaveQCKirkwoodInterdiction,
                 StowedCargoValueMinor = stowedVal,
@@ -20255,19 +20258,19 @@ namespace TacSim.UI
             {
                 plan.Status = "kirkwood_exposure";
                 plan.StatusLabel = "High Exposure · Skip Kirkwood";
-                plan.AdvisoryNote = $"Cargo at risk: {FormatMinorCreditsCompact(stowedVal)}. {WaveQCKirkwoodDutyNote} Belt Raider {raider.Commander} ({raider.SpawnRangeKm} km, {raider.SpinalMuzzleKps} km/s spinal {raider.SpinalDamage} dmg, twin {raider.TorpedoDamage}-dmg torps) & Interdictor ({plan.EncounterCast[2].SpawnRangeKm} km) patrol Kirkwood approach — fly Direct to save {savedStr}h and avoid interdiction. {haulerRule}";
+                plan.AdvisoryNote = $"Cargo at risk: {FormatMinorCreditsCompact(stowedVal)}. {WaveQCKirkwoodDutyNote} Belt Raider {raider.Commander} ({raider.SpawnRangeKm} km, {raider.SpinalMuzzleKps} km/s spinal {raider.SpinalDamage} dmg, twin {raider.TorpedoDamage}-dmg torps) & Interdictor ({plan.EncounterCast[2].SpawnRangeKm} km) patrol Kirkwood approach — fly Direct to avoid interdiction. {haulerRule}";
             }
             else if (localPortId == "ceres" || localPortId == "stickney")
             {
                 plan.Status = "direct_recommended";
-                plan.StatusLabel = $"Direct Saves {savedStr}h · Skip Kirkwood";
-                plan.AdvisoryNote = $"From {(localPortId == "ceres" ? "Ceres" : "Stickney")}, Direct corridor ({Ref.RouteDays("ceres_stickney_direct")}d) saves {savedStr}h and avoids Kirkwood hazard {WaveQCKirkwoodHazard} / interdiction {WaveQCKirkwoodInterdiction}. {WaveQCKirkwoodDutyNote} {haulerRule}";
+                plan.StatusLabel = "Fly Direct · Skip Kirkwood";
+                plan.AdvisoryNote = $"From {(localPortId == "ceres" ? "Ceres" : "Stickney")}, the Direct corridor avoids Kirkwood's hazard {WaveQCKirkwoodHazard} / interdiction {WaveQCKirkwoodInterdiction}. {WaveQCKirkwoodDutyNote} {haulerRule}";
             }
             else
             {
                 plan.Status = "corridor_advisory";
-                plan.StatusLabel = $"Direct Saves {savedStr}h · 0 Hazard";
-                plan.AdvisoryNote = $"Ceres<->Stickney Direct ({Ref.RouteDays("ceres_stickney_direct")}d, hazard {Ref.Int("routes", "ceres_stickney_direct", "hazard")}) beats Via-Kirkwood ({Ref.RouteDays("ceres_stickney")}d, hazard {WaveQCKirkwoodHazard} / interdiction {WaveQCKirkwoodInterdiction}). {WaveQCKirkwoodDutyNote} {haulerRule}";
+                plan.StatusLabel = "Fly Direct · 0 Hazard";
+                plan.AdvisoryNote = $"Ceres<->Stickney Direct (hazard {Ref.Int("routes", "ceres_stickney_direct", "hazard")}) beats Via-Kirkwood (hazard {WaveQCKirkwoodHazard} / interdiction {WaveQCKirkwoodInterdiction}). {WaveQCKirkwoodDutyNote} {haulerRule}";
             }
 
             return plan;
@@ -20472,94 +20475,64 @@ namespace TacSim.UI
 
         // ── Wave QE: Interplanetary Corridor Matrix & Provisions Endurance Planner + Two-Stage Entanglement Relay Chain & Coverage Planner ──
 
-        /// <summary>The long passages of the lane.</summary>
-        private static readonly (string RouteId, string Label, string FromPort, string ToPort, int BaseSeconds, int Hazard, int Interdiction, string Note)[] WaveQECorridors = Array.ConvertAll(
-            new[]
-            {
-                ("ceres_stickney_direct", "Ceres <-> Stickney (Direct)", "Clean core freight corridor (zero Kirkwood duty or interdiction)."),
-                ("ceres_stickney", "Ceres <-> Stickney (Via Kirkwood)", $"Slower than Direct; passes Kirkwood Depot (hazard {WaveQCKirkwoodHazard}, interdiction {WaveQCKirkwoodInterdiction}). +ship/plan names any duty."),
-                ("ceres_aitken", "Ceres -> Luna (Aitken)", "To the Luna foundry (boards, relay fabrication & deep process mill bids)."),
-                ("aitken_voltaire", "Luna (Aitken) -> Deimos (Voltaire)", "Inner link to Deimos anchorage, a short hop from Stickney."),
-                ("voltaire_stickney", "Deimos (Voltaire) -> Stickney", "Martian moon local orbital hop."),
-                ("stickney_isidis", "Stickney <-> Mars (Isidis)", "Mars orbital/surface shuttle leg."),
-                ("ceres_rheasilvia", "Ceres <-> Vesta (Rheasilvia)", "One way — deep Vesta run, NOT a 1h Ceres local surface hop."),
-                ("aitken_ligeia", "Luna (Aitken) <-> Titan (Ligeia)", "Outer haul: two crew need more than a Dray's locker holds."),
-                ("ligeia_voltaire", "Titan (Ligeia) -> Deimos (Voltaire)", "Outer return, quicker than by Luna/Aitken.")
-            },
-            corridor =>
-            {
-                var route = Ref.At("routes", corridor.Item1);
-                int secs = Ref.RouteSecs(corridor.Item1);
-                string time = secs < 60 ? $"{secs}s" : secs < 3600 ? $"{TacSimTradeAndShipState.RoundHalfUpInt(secs / 60.0)}m" : $"{Ref.RouteDays(corridor.Item1)}d";
-                return (corridor.Item1, corridor.Item2, route["from"].AsString(), route["to"].AsString(), secs, route["hazard"].AsInt(), route["interdiction"].AsInt(), $"{time} IC. {corridor.Item3}");
-            });
-
+        /// <summary>Which of the passages from here the stores aboard are enough for. The chart in view has their days.</summary>
         public static InterplanetaryCorridorMatrixPlan BuildInterplanetaryCorridorMatrixPlanner(TacSimTradeAndShipState trade)
         {
-            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
             int storesDays = trade != null && trade.StoresCrewDays > 0 ? trade.StoresCrewDays : 0;
             int drayMaxDays = Ref.LockerCrewDays("dray");
-
             var plan = new InterplanetaryCorridorMatrixPlan
             {
-                LocalPortId = localPortId,
                 StoresCrewDays = storesDays,
                 DrayLockerMaxCrewDays = drayMaxDays,
-                LocalCeresSurfaceHopSeconds = Ref.RouteSecs("ceres_ahuna"),
-                VestaTransitDaysTenths = TacSimTradeAndShipState.RoundHalfUpInt(Ref.RouteSecs("ceres_rheasilvia") * 10.0 / 86400.0),
-                TitanReturnSavingsDaysTenths = TacSimTradeAndShipState.RoundHalfUpInt((Ref.RouteSecs("ligeia_aitken") - Ref.RouteSecs("ligeia_voltaire")) * 10.0 / 86400.0),
-                CheckChartCommand = "+chart",
-                PlanCoreLegCommand = PlanTo(trade, "stickney", "ceres"),
-                CheckShipCommand = "+ship"
+                PlanCoreLegCommand = PlanTo(trade, "stickney", "ceres")
             };
-
-            int cleared = 0;
-            for (int i = 0; i < WaveQECorridors.Length; i++)
+            string stores = $"Stores: {storesDays}d / {drayMaxDays}d locker";
+            if (trade == null || trade.Passages.Count == 0)
             {
-                var c = WaveQECorridors[i];
-                int soloDays = Math.Max(1, Ref.StoresDays(c.BaseSeconds));
-                int twoCrewDays = soloDays * 2;
-                bool okSolo = storesDays >= soloDays;
-                if (okSolo) cleared++;
+                plan.Status = "passages_unknown";
+                plan.StatusLabel = $"Stores {storesDays}d · No Passage In View";
+                plan.AdvisoryNote = $"{stores}. The sky chart of a port shows how long each passage from it takes now.";
+                return plan;
+            }
+
+            foreach (var passage in trade.Passages)
+            {
+                int soloDays = passage.Value.SoloDays;
                 plan.Rows.Add(new InterplanetaryCorridorRow
                 {
-                    RouteId = c.RouteId,
-                    Label = c.Label,
-                    FromPort = c.FromPort,
-                    ToPort = c.ToPort,
-                    BaseSeconds = c.BaseSeconds,
-                    TransitDaysTenths = TacSimTradeAndShipState.RoundHalfUpInt(c.BaseSeconds * 10.0 / 86400.0),
+                    ToPort = passage.Key,
+                    Label = Ref.HasPort(passage.Key) ? Ref.PortName(passage.Key) : passage.Key,
+                    TransitDaysTenths = TacSimTradeAndShipState.RoundHalfUpInt(passage.Value.Seconds * 10.0 / 86400.0),
                     SoloProvisionsNeededDays = soloDays,
-                    TwoCrewProvisionsNeededDays = twoCrewDays,
-                    Hazard = c.Hazard,
-                    Interdiction = c.Interdiction,
-                    SoloStoresCleared = okSolo,
-                    TwoCrewExceedsDrayLocker = twoCrewDays > drayMaxDays,
-                    Note = c.Note
+                    TwoCrewProvisionsNeededDays = soloDays * 2,
+                    SoloStoresCleared = storesDays >= soloDays,
+                    TwoCrewExceedsDrayLocker = soloDays * 2 > drayMaxDays
                 });
             }
-
+            plan.Rows.Sort((a, b) => a.TransitDaysTenths != b.TransitDaysTenths
+                ? b.TransitDaysTenths.CompareTo(a.TransitDaysTenths)
+                : string.CompareOrdinal(a.ToPort, b.ToPort));
+            int cleared = plan.Rows.FindAll(row => row.SoloStoresCleared).Count;
             plan.SoloClearedCount = cleared;
-            int titanDays = Ref.StoresDays(Ref.RouteSecs("aitken_ligeia"));
-            if (storesDays >= titanDays)
+
+            var longest = plan.Rows[0];
+            string legs = $"{cleared}/{plan.Rows.Count} Legs";
+            if (longest.SoloStoresCleared)
             {
                 plan.Status = "stores_deep_ready";
-                plan.StatusLabel = $"Outer-System Ready ({storesDays}d · {cleared}/{plan.Rows.Count} Legs)";
+                plan.StatusLabel = $"Ready For Every Leg ({storesDays}d · {legs})";
             }
-            else if (storesDays >= Ref.StoresDays(Ref.RouteSecs("ceres_aitken")))
+            else if (cleared > 0)
             {
                 plan.Status = "stores_core_ready";
-                plan.StatusLabel = $"Inner Belt Ready ({storesDays}d · {cleared}/{plan.Rows.Count} Legs)";
+                plan.StatusLabel = $"Ready For Short Legs ({storesDays}d · {legs})";
             }
             else
             {
                 plan.Status = "stores_low";
-                plan.StatusLabel = $"Low Stores ({storesDays}d) · Stock Before Deep Legs";
+                plan.StatusLabel = $"Low Stores ({storesDays}d) · Stock Before You Fly";
             }
-
-            string vestaStr = (plan.VestaTransitDaysTenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
-            string titanSaveStr = (plan.TitanReturnSavingsDaysTenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
-            plan.AdvisoryNote = $"Stores: {storesDays}d / {drayMaxDays}d locker ({cleared}/{plan.Rows.Count} solo legs cleared). Ceres local sites are {(plan.LocalCeresSurfaceHopSeconds / 3600.0).ToString("0.0", CultureInfo.InvariantCulture)}h, but Vesta/Rheasilvia is {vestaStr}d one-way! Returning from Titan via Deimos/Voltaire ({Ref.RouteDays("ligeia_voltaire")}d) saves {titanSaveStr}d vs Luna/Aitken ({Ref.RouteDays("ligeia_aitken")}d); Titan solo needs {titanDays}d (2 crew = {titanDays * 2}d > {drayMaxDays}d Dray cap).";
+            plan.AdvisoryNote = $"{stores} ({cleared}/{plan.Rows.Count} passages from here cleared for one person). The longest now is {longest.Label}: {(longest.TransitDaysTenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture)}d one way, which takes {longest.SoloProvisionsNeededDays} crew-days for one and {longest.TwoCrewProvisionsNeededDays} for two{(longest.TwoCrewExceedsDrayLocker ? ", more than a Dray's locker holds" : string.Empty)}.";
             return plan;
         }
 
@@ -20802,13 +20775,12 @@ namespace TacSim.UI
         {
             string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
             var travelers = Ref.At("travelers").AsArray();
-            int directDays = Ref.StoresDays(Ref.QuickestSecs(travelers[0]["from"].AsString(), travelers[0]["to"].AsString()));
-            long provCost = CostOfNeed(trade, "provisions", directDays);
             CorridorPassengerOpportunityRow Opportunity(JsonNode traveler, string lounge, string questTitle, string questSummary)
             {
                 long opening = traveler["opening_fare_minor"].AsLong();
                 long max = traveler["max_fare_minor"].AsLong();
                 string from = traveler["from"].AsString();
+                long? provCost = PassengerStores(trade, from, traveler["to"].AsString()).CostMinor;
                 return new CorridorPassengerOpportunityRow
                 {
                     PassengerId = traveler["id"].AsString(),
@@ -20832,23 +20804,25 @@ namespace TacSim.UI
                 "Post-arrival at Ceres, inspect Exchange Hall sample tap, then choose either fittings trade OR surface scan/sounding.");
 
             CorridorPassengerOpportunityRow localTrav = nadia.IsAtCurrentPort ? nadia : (leila.IsAtCurrentPort ? leila : null);
-            long rtOpen = nadia.OpeningNetMarginMinor + leila.OpeningNetMarginMinor;
-            long rtMax = nadia.MaxNetMarginMinor + leila.MaxNetMarginMinor;
+            int? directDays = localTrav == null ? null : PassengerStores(trade, localTrav.OriginPortId, localTrav.DestinationPortId).Days;
+            long rtMax = nadia.MaxFareMinor + leila.MaxFareMinor;
+            string stores = directDays.HasValue
+                ? $" ({FormatMinorCreditsCompact(localTrav.OpeningNetMarginMinor.Value)}–{FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor.Value)} net after {FormatMinorCreditsCompact(localTrav.ProvisionsCostMinor.Value)} {directDays}d provisions)."
+                : $". {StoresUnknown}";
 
             var plan = new CorridorPassengerDirectoryPlan
             {
                 LocalPortId = localPortId,
                 DirectTransitDays = directDays,
-                RoundTripOpeningNetMinor = rtOpen,
-                RoundTripMaxNetMinor = rtMax,
+                RoundTripMaxFareMinor = rtMax,
                 LocalTraveler = localTrav,
                 Status = localTrav != null ? "local_traveler_available" : "remote_corridor_advisory",
                 StatusLabel = localTrav != null
                     ? $"{localTrav.Name} Here · {FormatMinorCreditsCompact(localTrav.OpeningFareMinor)}–{FormatMinorCreditsCompact(localTrav.MaxFareMinor)}"
-                    : $"2 Persistent Travelers · +{FormatMinorCreditsCompact(rtMax)} RT Max",
+                    : $"2 Persistent Travelers · {FormatMinorCreditsCompact(rtMax)} RT Max Fares",
                 AdvisoryNote = localTrav != null
-                    ? $"{localTrav.Name} ({localTrav.LoungeLocation} -> {localTrav.DestinationPortId}): {Ref.Credits(localTrav.OpeningFareMinor)} opening / {Ref.Credits(localTrav.MaxFareMinor)} max funded ({FormatMinorCreditsCompact(localTrav.OpeningNetMarginMinor)}–{FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor)} net after {FormatMinorCreditsCompact(provCost)} {directDays}d provisions). Follow-up: {localTrav.FollowUpQuestTitle}. Persistent traveler — negotiate & board before departure."
-                    : $"Two persistent corridor travelers: Nadia Okafor-Sato (Ceres Slack Line -> Stickney, Ma's favor) & Leila Mensah-Kovács (Stickney Shift Board -> Ceres, Exchange sample tap + Trade/Survey branch). Both fund {nadia.OpeningFareMinor / 100L}–{Ref.Credits(nadia.MaxFareMinor)} ({FormatMinorCreditsCompact(rtOpen)}–{FormatMinorCreditsCompact(rtMax)} RT net after provisions).",
+                    ? $"{localTrav.Name} ({localTrav.LoungeLocation} -> {localTrav.DestinationPortId}): {Ref.Credits(localTrav.OpeningFareMinor)} opening / {Ref.Credits(localTrav.MaxFareMinor)} max funded{stores} Follow-up: {localTrav.FollowUpQuestTitle}. Persistent traveler — negotiate & board before departure."
+                    : $"Two persistent corridor travelers: Nadia Okafor-Sato (Ceres Slack Line -> Stickney, Ma's favor) & Leila Mensah-Kovács (Stickney Shift Board -> Ceres, Exchange sample tap + Trade/Survey branch). Both fund {nadia.OpeningFareMinor / 100L}–{Ref.Credits(nadia.MaxFareMinor)} before their stores.",
                 CheckPassageCommand = "+passage",
                 CheckQuestCommand = "+quest",
                 PlanPassageLegCommand = PlanTo(trade, "stickney", "ceres")
@@ -20947,9 +20921,9 @@ namespace TacSim.UI
         // ── Wave QJ: Outer-System Grand Arbitrage & Concord Relief Planner + Five-Port Bunkering, Provisions & Emergency Scarcity Atlas ──
 
         /// <summary>A full Dray's hold of two goods, from the posted ask of one port to the posted bid of the other.</summary>
-        private static OuterSystemArbitrageLegRow OuterLeg(string id, string name, string from, string to, params (string Good, int Qty)[] mix)
+        private static OuterSystemArbitrageLegRow OuterLeg(TacSimTradeAndShipState trade, string id, string name, string from, string to, params (string Good, int Qty)[] mix)
         {
-            int secs = Ref.QuickestSecs(from, to);
+            double? secs = trade?.PassageInView(from, to)?.Seconds;
             int load = 0;
             long loadL = 0L, gross = 0L, alone = 0L;
             var loads = new List<string>();
@@ -20968,15 +20942,15 @@ namespace TacSim.UI
             return new OuterSystemArbitrageLegRow
             {
                 Id = id,
-                Label = $"{name} ({(secs / 86400.0).ToString("0.0", CultureInfo.InvariantCulture)}d)",
+                Label = name,
                 OriginPortId = from,
                 DestPortId = to,
-                TransitDaysTenths = TacSimTradeAndShipState.RoundHalfUpInt(secs * 10.0 / 86400.0),
+                TransitDaysTenths = secs.HasValue ? TacSimTradeAndShipState.RoundHalfUpInt(secs.Value * 10.0 / 86400.0) : (int?)null,
                 LoadMixSummary = $"{string.Join(" + ", loads)} = {load}t / {Tonnes(loadL)}m3",
                 GrossMarginMinor = gross,
                 PureSingleGoodBestMinor = alone,
                 MixBonusMinor = gross - alone,
-                MarginPerIcDayMinor = TacSimTradeAndShipState.RoundHalfUp(gross * 86400.0 / secs),
+                MarginPerIcDayMinor = secs.HasValue ? TacSimTradeAndShipState.RoundHalfUp(gross * 86400.0 / secs.Value) : (long?)null,
                 BuyerOrgSummary = $"{Ref.PostedBid(to, mix[0].Good).Buyer} ({string.Join("; ", buys)})"
             };
         }
@@ -21005,32 +20979,33 @@ namespace TacSim.UI
                 CheckDepthBoardsCommand = "+market/depth tacsim:instrument_boards"
             };
 
-            var lunaDeimos = OuterLeg("luna_deimos_mixed", "Luna -> Deimos Optimal Mix", "luna", "deimos", ("instrument_boards", 40), ("structural_alloys", 60));
-            var lunaTitan = OuterLeg("luna_titan_mixed", "Luna -> Titan Optimal Mix", "luna", "titan", ("instrument_boards", 40), ("structural_alloys", 60));
-            var titanDeimos = OuterLeg("titan_deimos_mixed", "Titan -> Deimos Backhaul Mix", "titan", "deimos", ("volatiles", 75), ("carbon_feedstock", 25));
-            var titanLuna = OuterLeg("titan_luna_mixed", "Titan -> Luna Direct Backhaul Mix", "titan", "luna", ("volatiles", 75), ("carbon_feedstock", 25));
+            var lunaDeimos = OuterLeg(trade, "luna_deimos_mixed", "Luna -> Deimos Optimal Mix", "luna", "deimos", ("instrument_boards", 40), ("structural_alloys", 60));
+            var lunaTitan = OuterLeg(trade, "luna_titan_mixed", "Luna -> Titan Optimal Mix", "luna", "titan", ("instrument_boards", 40), ("structural_alloys", 60));
+            var titanDeimos = OuterLeg(trade, "titan_deimos_mixed", "Titan -> Deimos Backhaul Mix", "titan", "deimos", ("volatiles", 75), ("carbon_feedstock", 25));
+            var titanLuna = OuterLeg(trade, "titan_luna_mixed", "Titan -> Luna Direct Backhaul Mix", "titan", "luna", ("volatiles", 75), ("carbon_feedstock", 25));
             plan.Legs.AddRange(new[] { lunaDeimos, lunaTitan, titanDeimos, titanLuna });
             foreach (var leg in plan.Legs)
-            {
                 plan.TopSingleTripMarginMinor = Math.Max(plan.TopSingleTripMarginMinor, leg.GrossMarginMinor);
-                plan.TopVelocityPerIcDayMinor = Math.Max(plan.TopVelocityPerIcDayMinor, leg.MarginPerIcDayMinor);
-            }
 
             string Margin(OuterSystemArbitrageLegRow leg) => Ref.Credits(leg.GrossMarginMinor);
-            string PerDay(OuterSystemArbitrageLegRow leg) => Ref.Credits(TacSimTradeAndShipState.RoundHalfUp(leg.MarginPerIcDayMinor / 100.0) * 100L);
-            string Days(OuterSystemArbitrageLegRow leg) => (leg.TransitDaysTenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
+            string PerDay(OuterSystemArbitrageLegRow leg) => leg.MarginPerIcDayMinor.HasValue
+                ? $" ({Ref.Credits(TacSimTradeAndShipState.RoundHalfUp(leg.MarginPerIcDayMinor.Value / 100.0) * 100L)}/IC-day)"
+                : string.Empty;
+            string InDays(OuterSystemArbitrageLegRow leg) => leg.TransitDaysTenths.HasValue
+                ? $" in {(leg.TransitDaysTenths.Value / 10.0).ToString("0.0", CultureInfo.InvariantCulture)}d"
+                : string.Empty;
             string relief = $"Concord Relief at Luna's berth gallery charters the Halcyon {plan.ConcordReliefHullName} ({Ref.Credits(plan.ConcordReliefStakeMinor)} stake/buyout, {plan.ConcordReliefSharePermille / 10}% lay, {plan.ConcordReliefDormancyRealDays}d dormancy).";
             plan.Status = atLuna ? "luna_relief_and_outbound" : (localPortId == "titan" ? "titan_backhaul_ready" : "regional_arbitrage_ready");
             plan.StatusLabel = atLuna
-                ? $"At Luna · +{Margin(lunaTitan)} Titan / +{Margin(lunaDeimos)} Deimos ({Days(lunaDeimos)}d)"
+                ? $"At Luna · +{Margin(lunaTitan)} Titan / +{Margin(lunaDeimos)} Deimos{InDays(lunaDeimos)}"
                 : (localPortId == "titan"
                     ? $"At Titan · +{Margin(titanDeimos)} Deimos Backhaul"
                     : "Outer Arb · 40t Boards + 60t Alloys = 100% Hold");
             plan.AdvisoryNote = atLuna
-                ? $"At Aitken Highport (Luna): mix {lunaDeimos.LoadMixSummary} — yields +{Margin(lunaDeimos)} in {Days(lunaDeimos)}d to Deimos ({PerDay(lunaDeimos)}/IC-day) or +{Margin(lunaTitan)} to Titan. {relief}"
+                ? $"At Aitken Highport (Luna): mix {lunaDeimos.LoadMixSummary} — yields +{Margin(lunaDeimos)} at posted prices to Deimos{InDays(lunaDeimos)}{PerDay(lunaDeimos)} or +{Margin(lunaTitan)} to Titan{InDays(lunaTitan)}. {relief}"
                 : (localPortId == "titan"
-                    ? $"At Ligeia Terminal (Titan): load {titanDeimos.LoadMixSummary} — nets +{Margin(titanDeimos)} to Deimos in {Days(titanDeimos)}d (Luna: +{Margin(titanLuna)} in {Days(titanLuna)}d). Bunker propellant here at {Ref.Credits(Ref.PostedAsk("titan", "propellant"))}/t!"
-                    : $"Outer-system density-mix arbitrage: Luna -> Deimos pays +{Margin(lunaDeimos)} in {Days(lunaDeimos)}d ({PerDay(lunaDeimos)}/IC-day); Luna -> Titan pays +{Margin(lunaTitan)} (+{Ref.Credits(lunaTitan.MixBonusMinor)} over the better good alone); Titan -> Deimos nets +{Margin(titanDeimos)} in {Days(titanDeimos)}d. {relief}");
+                    ? $"At Ligeia Terminal (Titan): load {titanDeimos.LoadMixSummary} — nets +{Margin(titanDeimos)} at posted prices to Deimos{InDays(titanDeimos)} (Luna: +{Margin(titanLuna)}{InDays(titanLuna)}). Bunker propellant here at {Ref.Credits(Ref.PostedAsk("titan", "propellant"))}/t!"
+                    : $"Outer-system density-mix arbitrage at posted prices: Luna -> Deimos pays +{Margin(lunaDeimos)}; Luna -> Titan pays +{Margin(lunaTitan)} (+{Ref.Credits(lunaTitan.MixBonusMinor)} over the better good alone); Titan -> Deimos nets +{Margin(titanDeimos)}. {relief}");
             return plan;
         }
 
@@ -24276,10 +24251,11 @@ namespace TacSim.UI
         public string RoomLabel = string.Empty;
         public long OpeningFareMinor;
         public long MaxFareMinor;
-        public int EstTripDays;
-        public long ExtraProvisionsCostMinor;
-        public long OpeningNetMarginMinor;
-        public long MaxNetMarginMinor;
+        /// <summary>Null, with the cost and the two nets, where the chart in view does not show the passage.</summary>
+        public int? EstTripDays;
+        public long? ExtraProvisionsCostMinor;
+        public long? OpeningNetMarginMinor;
+        public long? MaxNetMarginMinor;
         public bool IsAtCurrentPort;
         public bool HasFollowUpQuest;
     }
@@ -24290,7 +24266,7 @@ namespace TacSim.UI
         public int SparePassengerBerths;
         public int OccupantAllowanceKg;
         public int StoresCrewDaysAboard;
-        public int RequiredTwoSoulDays;
+        public int? RequiredTwoSoulDays;
         public int MissingProvisionsDays;
         public List<PassengerFareRow> Rows { get; } = new List<PassengerFareRow>();
         public PassengerFareRow LocalTraveler;
@@ -24492,6 +24468,7 @@ namespace TacSim.UI
     public sealed class ProcessMillFeedstockPlan
     {
         public List<ProcessMillFeedstockRow> Rows { get; } = new List<ProcessMillFeedstockRow>();
+        /// <summary>Null when the bulletin has no bid of a mill.</summary>
         public ProcessMillFeedstockRow TopArbitrageRow;
         public ProcessMillFeedstockRow MatchedStowedRow;
         public string Status = "mill_arbitrage_open";
@@ -24772,9 +24749,6 @@ namespace TacSim.UI
     public sealed class SpaceInterdictionThreatPlan
     {
         public string LocalPortId = string.Empty;
-        public int DirectTransitSeconds;
-        public int ViaKirkwoodTransitSeconds;
-        public int DirectTimeSavedHoursTenths;
         public int KirkwoodHazard;
         public int KirkwoodInterdiction;
         public long StowedCargoValueMinor;
@@ -24873,30 +24847,21 @@ namespace TacSim.UI
     // Wave QE: Interplanetary Corridor Matrix & Provisions Endurance Planner + Two-Stage Entanglement Relay Chain & Coverage Planner DTOs
     public sealed class InterplanetaryCorridorRow
     {
-        public string RouteId = string.Empty;
-        public string Label = string.Empty;
-        public string FromPort = string.Empty;
         public string ToPort = string.Empty;
-        public int BaseSeconds;
+        public string Label = string.Empty;
         public int TransitDaysTenths;
         public int SoloProvisionsNeededDays;
         public int TwoCrewProvisionsNeededDays;
-        public int Hazard;
-        public int Interdiction;
         public bool SoloStoresCleared;
         public bool TwoCrewExceedsDrayLocker;
-        public string Note = string.Empty;
     }
 
     public sealed class InterplanetaryCorridorMatrixPlan
     {
-        public string LocalPortId = string.Empty;
         public int StoresCrewDays;
         public int DrayLockerMaxCrewDays;
-        public int LocalCeresSurfaceHopSeconds;
-        public int VestaTransitDaysTenths;
-        public int TitanReturnSavingsDaysTenths;
         public int SoloClearedCount;
+        /// <summary>The passages of the chart in view, the longest first.</summary>
         public List<InterplanetaryCorridorRow> Rows { get; } = new List<InterplanetaryCorridorRow>();
         public string Status = "stores_low";
         public string StatusLabel = string.Empty;
@@ -25026,9 +24991,10 @@ namespace TacSim.UI
         public string LoungeLocation = string.Empty;
         public long OpeningFareMinor;
         public long MaxFareMinor;
-        public long ProvisionsCostMinor;
-        public long OpeningNetMarginMinor;
-        public long MaxNetMarginMinor;
+        /// <summary>Null, with the two nets, where the chart in view does not show the passage.</summary>
+        public long? ProvisionsCostMinor;
+        public long? OpeningNetMarginMinor;
+        public long? MaxNetMarginMinor;
         public string FollowUpQuestTitle = string.Empty;
         public string FollowUpSummary = string.Empty;
         public bool IsAtCurrentPort;
@@ -25037,9 +25003,10 @@ namespace TacSim.UI
     public sealed class CorridorPassengerDirectoryPlan
     {
         public string LocalPortId = string.Empty;
-        public int DirectTransitDays;
-        public long RoundTripOpeningNetMinor;
-        public long RoundTripMaxNetMinor;
+        /// <summary>The days of stores for the local traveler, where the chart in view shows the passage.</summary>
+        public int? DirectTransitDays;
+        /// <summary>Both fares together, before the stores: no chart shows both passages.</summary>
+        public long RoundTripMaxFareMinor;
         public CorridorPassengerOpportunityRow LocalTraveler;
         public List<CorridorPassengerOpportunityRow> Travelers { get; } = new List<CorridorPassengerOpportunityRow>();
         public string Status = "remote_corridor_advisory";
@@ -25094,12 +25061,13 @@ namespace TacSim.UI
         public string Label = string.Empty;
         public string OriginPortId = string.Empty;
         public string DestPortId = string.Empty;
-        public int TransitDaysTenths;
+        /// <summary>Null, with the margin a day, where the chart in view does not show the passage.</summary>
+        public int? TransitDaysTenths;
         public string LoadMixSummary = string.Empty;
         public long GrossMarginMinor;
         public long PureSingleGoodBestMinor;
         public long MixBonusMinor;
-        public long MarginPerIcDayMinor;
+        public long? MarginPerIcDayMinor;
         public string BuyerOrgSummary = string.Empty;
     }
 
@@ -25115,7 +25083,6 @@ namespace TacSim.UI
         public int ConcordReliefSharePermille;
         public int ConcordReliefDormancyRealDays;
         public long TopSingleTripMarginMinor;
-        public long TopVelocityPerIcDayMinor;
         public List<OuterSystemArbitrageLegRow> Legs { get; } = new List<OuterSystemArbitrageLegRow>();
         public string Status = "regional_arbitrage_ready";
         public string StatusLabel = string.Empty;
