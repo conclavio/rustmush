@@ -8205,11 +8205,7 @@ pub fn may_join_job(
         .snapshot()
         .account(terms.account)
         .ok_or(ContractError::NoStanding)?;
-    let left = account
-        .available()
-        .and_then(|available| available.checked_sub(bond))
-        .ok_or(ContractError::Refused(EconomyError::Overflow))?;
-    crate::engine::leaves_enough(account, left, true).map_err(ContractError::Refused)
+    crate::engine::covers_placement(account, bond).map_err(ContractError::Refused)
 }
 
 /// Every check that [`join_job`] makes before it writes. Answers the contract with its deadline

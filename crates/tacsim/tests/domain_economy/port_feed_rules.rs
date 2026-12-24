@@ -1138,7 +1138,7 @@ fn the_header_carries_the_numbers_of_its_sections() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 34] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 50] = [
     ("port.finance/credit/may_spend", TREASURY, SPENDS),
     ("port.finance/accounts/may_spend", TREASURY, SPENDS),
     ("port.finance/coop/can_buy_out", COOP, DESK),
@@ -1233,6 +1233,34 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 34] = [
         TRAVEL,
         TRAVEL_GATES,
     ),
+    ("campaign/can_declare", OPERATIONS, OPERATION_GATES),
+    ("campaign/operations/can_amend", OPERATIONS, OPERATION_GATES),
+    (
+        "campaign/operations/can_activate",
+        OPERATIONS,
+        OPERATION_GATES,
+    ),
+    ("campaign/operations/can_join", OPERATIONS, OPERATION_GATES),
+    (
+        "campaign/operations/can_withdraw",
+        OPERATIONS,
+        OPERATION_GATES,
+    ),
+    (
+        "campaign/operations/can_concede",
+        OPERATIONS,
+        OPERATION_GATES,
+    ),
+    ("campaign/operations/can_drop", OPERATIONS, OPERATION_GATES),
+    ("campaign/seats/can_accept", SEATS, SEAT_GATES),
+    ("campaign/seats/can_activate", SEATS, SEAT_GATES),
+    ("campaign/seats/can_leave", SEATS, SEAT_GATES),
+    ("campaign/muster/can_lock", SEATS, SEAT_GATES),
+    ("build/proposals/can_send_feedback", BUILDER, BUILD_GATES),
+    ("build/proposals/can_build", BUILDER, BUILD_GATES),
+    ("build/proposals/can_withdraw", BUILDER, BUILD_GATES),
+    ("build/proposals/questions/can_answer", BUILDER, BUILD_GATES),
+    ("build/places/can_place", BUILDER, BUILD_GATES),
 ];
 const COOP: &str = "tacsim/tests/domain_economy/coop.rs";
 const DESK: &str = "the_coops_desk_answers_as_its_gates_say";
@@ -1249,6 +1277,12 @@ const PARTY: &str = "mush-party/tests/e6a_party.rs";
 const PARTY_GATES: &str = "every_gate_answers_as_its_command_does";
 const TRAVEL: &str = "mush-atlas/tests/travel.rs";
 const TRAVEL_GATES: &str = "every_gate_answers_as_its_command_does";
+const OPERATIONS: &str = "mush-campaign/tests/e7c9.rs";
+const OPERATION_GATES: &str = "every_campaign_gate_answers_as_its_command_does";
+const SEATS: &str = "mush-campaign/tests/e7c10.rs";
+const SEAT_GATES: &str = "every_seat_gate_answers_as_its_command_does";
+const BUILDER: &str = "mush-worldgen/tests/plan.rs";
+const BUILD_GATES: &str = "every_build_gate_answers_as_its_command_does";
 
 /// **Every `can_` and `may_` in the clients' samples is held to its command** (doc 53c §3, rule 3): it
 /// has a row in exactly one of the tables, and no row is of a gate that no sample shows. A gate that

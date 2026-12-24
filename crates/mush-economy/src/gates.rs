@@ -313,5 +313,5 @@ pub fn may_spend_from(w: &World, who: ObjId, id: AccountId) -> bool {
 /// before it names one: staff, a member, or somebody with a grant of it.
 #[must_use]
 pub fn may_know_org(w: &World, who: ObjId, org: mush_org::OrgId) -> bool {
-    commands::may_see_org(&Asker { w, who }, org)
+    commands::may_see_org(w, who, org)
 }
