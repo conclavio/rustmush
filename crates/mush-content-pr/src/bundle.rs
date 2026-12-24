@@ -13,7 +13,7 @@ use serde::Deserialize;
 
 use crate::pull_request::{
     ALLOWED_PREFIXES, BaseText, BaselinedPrFile, SHIPPED_PATH, compare_file_with_text,
-    destination_under, first_pack_refusal, pin_files, stale_message, texts_to_write,
+    destination_under, first_pack_refusal, other_case, pin_files, stale_message, texts_to_write,
     validated_paths,
 };
 
@@ -106,6 +106,25 @@ pub fn apply_content_bundle(bundle: &str, checkout: &Path) -> Result<AppliedBund
     Ok(applied)
 }
 
+/// The repository path of each file in `checkout` that a set may change.
+fn content_paths_in(checkout: &Path) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    let mut waiting = ALLOWED_PREFIXES.map(str::to_owned).to_vec();
+    while let Some(folder) = waiting.pop() {
+        let cannot = |err: std::io::Error| format!("`{folder}` cannot be read: {err}.");
+        for entry in std::fs::read_dir(checkout.join(&folder)).map_err(cannot)? {
+            let entry = entry.map_err(cannot)?;
+            let path = format!("{folder}{}", entry.file_name().to_string_lossy());
+            if entry.file_type().map_err(cannot)?.is_dir() {
+                waiting.push(format!("{path}/"));
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    Ok(found)
+}
+
 fn plan(bundle: &str, checkout: &Path) -> Result<(Vec<PlannedFile>, Vec<String>), String> {
     let files = ContentBundle::parse(bundle)?.files;
     for folder in ALLOWED_PREFIXES {
@@ -118,6 +137,12 @@ fn plan(bundle: &str, checkout: &Path) -> Result<(Vec<PlannedFile>, Vec<String>)
     }
 
     let paths = validated_paths(&files)?;
+    let there = content_paths_in(checkout)?;
+    for path in &paths {
+        if let Some(fault) = other_case(path, &there) {
+            return Err(format!("`{path}`: {fault}"));
+        }
+    }
     let mut dests = Vec::with_capacity(paths.len());
     let mut base_texts: Vec<BaseText> = Vec::with_capacity(paths.len());
     for path in &paths {

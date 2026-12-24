@@ -13,7 +13,7 @@
 //! the lines that they change move.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -219,7 +219,9 @@ fn verify_staged_pack(norm_path: &str, content: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Normalize and strictly validate a repository-relative content file path.
+/// The repository path of a content file, which is taken in its one plain spelling only. The path is
+/// the key of the file's pin and is compared as text, so a second spelling of a name would pass the rules
+/// that hold for the first.
 fn normalize_allowlisted_path(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
@@ -258,30 +260,45 @@ fn normalize_allowlisted_path(raw: &str) -> Result<String, String> {
         ));
     }
 
-    if normalized == SHIPPED_PATH {
+    if normalized.eq_ignore_ascii_case(SHIPPED_PATH) {
         return Err(format!(
             "`{normalized}` is written when a set is applied, so leave it out"
         ));
     }
 
-    let rel = Path::new(&normalized);
-    for comp in rel.components() {
-        match comp {
-            Component::Normal(seg) => {
-                let Some(seg_str) = seg.to_str() else {
-                    return Err(format!("non-UTF-8 path segment in `{normalized}`"));
-                };
-                if seg_str.is_empty() || seg_str.starts_with('.') {
-                    return Err(format!("hidden or empty segment in `{normalized}`"));
-                }
-            }
-            _ => {
-                return Err(format!("path traversal is not allowed in `{normalized}`"));
-            }
-        }
+    // Windows drops the dot at the end of a folder's name.
+    let plain = |name: &str| {
+        !name.is_empty()
+            && !name.starts_with('.')
+            && !name.ends_with('.')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+    };
+    if !normalized.split('/').all(plain) {
+        return Err(format!(
+            "`{normalized}` is not a plain path: each name in it is of letters, digits, `_`, `-` and `.`, with no dot at its start or end"
+        ));
     }
 
     Ok(normalized)
+}
+
+/// Why `path` cannot stand beside the paths in `there`: it writes the name of a file or a folder in other
+/// capitals. For Windows and macOS the two are one file.
+pub(crate) fn other_case<'a>(
+    path: &str,
+    there: impl IntoIterator<Item = &'a String>,
+) -> Option<String> {
+    there.into_iter().find_map(|held| {
+        let (name, held) = path
+            .split('/')
+            .zip(held.split('/'))
+            .find(|(name, held)| name != held)?;
+        name.eq_ignore_ascii_case(held).then(|| {
+            format!("it writes `{name}` where `{held}` is there. Write the name as it is there.")
+        })
+    })
 }
 
 /// The repository path of each file, once all of them may be written as they are.
@@ -301,6 +318,11 @@ pub(crate) fn validated_paths(files: &[BaselinedPrFile]) -> Result<Vec<String>, 
         }
         validate_staged_file_content(&norm_path, &file.content)?;
         paths.push(norm_path);
+    }
+    for path in &paths {
+        if let Some(fault) = other_case(path, &paths) {
+            return Err(format!("`{path}`: {fault}"));
+        }
     }
     Ok(paths)
 }
@@ -698,6 +720,12 @@ async fn files_to_commit(
     repo_dir: &Path,
 ) -> Result<(Vec<(String, String)>, Vec<String>), Refusal> {
     let files = &bundle.files;
+    let there = content_paths_at(repo_dir, &base.sha).await?;
+    for path in &paths {
+        if let Some(fault) = other_case(path, &there) {
+            return Err(format!("`{path}`: {fault}").into());
+        }
+    }
     let base_texts = read_base_texts(repo_dir, &base.sha, files).await;
     // A file takes every value that its author sent, so an author who started from an older copy
     // would take back whatever changed there since. A dry run is held to the same rule: it must
@@ -1031,6 +1059,14 @@ async fn read_base_texts(
         });
     }
     texts
+}
+
+/// The path of each file at `rev` that a set may change.
+async fn content_paths_at(repo_dir: &Path, rev: &str) -> Result<Vec<String>, String> {
+    let mut args = vec!["ls-tree", "-r", "--name-only", rev, "--"];
+    args.extend(ALLOWED_PREFIXES);
+    let listed = run_git(repo_dir, &args).await?;
+    Ok(listed.lines().map(str::to_owned).collect())
 }
 
 /// What a browser reads in a JSON text.
@@ -1791,6 +1827,13 @@ async fn preflight(
         .zip(files)
         .map(|(report, file)| (report.path.as_str(), file.content.as_str()));
     let mut faults = pins_in_no_file(repo_dir, &base_sha, submitted).await?;
+    let mut there = content_paths_at(repo_dir, &base_sha).await?;
+    there.extend(reports.iter().map(|report| report.path.clone()));
+    for report in &reports {
+        if let Some(fault) = other_case(&report.path, &there) {
+            faults.insert(report.path.clone(), fault);
+        }
+    }
     if let Some(held) = read_git_blob_at(repo_dir, &base_sha, SHIPPED_PATH).await? {
         let paths: Vec<String> = reports.iter().map(|report| report.path.clone()).collect();
         let (texts, _) = texts_to_write(files, &paths, &base_texts);

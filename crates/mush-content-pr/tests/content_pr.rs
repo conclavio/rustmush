@@ -1576,7 +1576,7 @@ fn an_offline_bundle_keeps_to_the_content_folders() {
     let unsigned = json!({ "manifest": { "id": "tacsim.pack.x", "version": 1 }, "entries": {} });
     for (path, content, reason) in [
         ("../Cargo.toml", "{}".to_owned(), "must end with one of"),
-        ("../evil.json", "{}".to_owned(), "path traversal"),
+        ("../evil.json", "{}".to_owned(), "not a plain path"),
         ("crates/tacsim/src/x.json", "{}".to_owned(), "allowlist"),
         ("link/x.json", "{}".to_owned(), "through the symlink"),
         ("units/x.json", "{ no".to_owned(), "not valid JSON"),
@@ -1599,6 +1599,52 @@ fn an_offline_bundle_keeps_to_the_content_folders() {
         applied.written,
         ["crates/tacsim/content/units/design_x.json"]
     );
+}
+
+/// R1-09-01: the path is the key of the pin, so a second spelling of a name would write a pinned pack, or
+/// the file of the pins, past the rules that hold for it.
+#[tokio::test]
+async fn a_path_is_taken_in_one_plain_spelling_only() {
+    let repo = TempGitRepo::create();
+    commit_file(
+        &repo,
+        "cast/crew.json",
+        &make_signed_pack_json("cast.crew", 1),
+    );
+    let other = make_signed_pack_json("cast.crew_two", 1);
+    let one = |path: &str| json!([{ "path": path, "content": other }]);
+    let two =
+        |a: &str, b: &str| json!([{ "path": a, "content": "{}" }, { "path": b, "content": "{}" }]);
+    for (files, reason) in [
+        (one("cast//crew.json"), "not a plain path"),
+        (one("cast/./crew.json"), "not a plain path"),
+        (one("./cast/crew.json"), "not a plain path"),
+        (one("cast./crew.json"), "not a plain path"),
+        (one("CAST~1/crew.json"), "not a plain path"),
+        (one(".//shipped.json"), "not a plain path"),
+        (one("Shipped.json"), "is written when a set is applied"),
+        (
+            one("cast/Crew.json"),
+            "`Crew.json` where `crew.json` is there",
+        ),
+        (one("Cast/new.json"), "`Cast` where `cast` is there"),
+        (two("quests/a.json", "quests/A.json"), "is there"),
+        (two("quests/a.json", "Quests/b.json"), "is there"),
+    ] {
+        let fields = json!({ "title": "paths", "files": files });
+        let (_, preflight) = step(&repo, Step::Preflight, &fields).await;
+        let row = &preflight["files"][0];
+        assert_eq!(row["status"], json!("invalid"), "{files}: {preflight}");
+        let detail = row["detail"].as_str().expect("detail");
+        assert!(detail.contains(reason), "{files}: {detail}");
+        let (ok, reply) = step(&repo, Step::DryRun, &fields).await;
+        assert!(!ok, "{files}: {reply}");
+        let error = reply["error"].as_str().expect("error");
+        assert!(error.contains(reason), "{files}: {error}");
+        let error = apply_bundle(&repo, &files).expect_err("refused");
+        assert!(error.contains(reason), "{files}: {error}");
+        assert_eq!(run_git(&repo.dir, &["status", "--porcelain"]), "");
+    }
 }
 
 /// The commands that a client copies go on only after the program succeeds.
