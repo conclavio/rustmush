@@ -630,7 +630,7 @@ pub(crate) fn recall_outcome<E>(ended: &Result<LeaseEnd, E>) -> RecallOutcome {
 
 /// The asker's own `Active` enrolment with a live charter, or the refusal
 /// (`+coop/buyout`'s check 1, shared by `+coop/release`). Mining setup calls this
-/// only for the charter branch of `coop::mining_hull`; current title holders use
+/// only for the charter branch of [`mining_hull_of`]; current title holders use
 /// their economic title without treating graduation as a live charter.
 pub(crate) fn chartered(ctx: &Ctx<'_>) -> Result<Enrolment, String> {
     chartered_of(ctx.w, ctx.actor)
@@ -665,8 +665,10 @@ pub(crate) fn chartered_of(w: &World, actor: ObjId) -> Result<Enrolment, String>
     Ok(e)
 }
 
-/// The rule of `coop::mining_hull` for a reader with no command: the hull that the mining services
-/// serve `actor` on, their own by title or the one of their live charter.
+/// The programme hull on which the mining services serve `actor`. Charter holders keep the existing
+/// books and buyout-pending checks; a title holder is authorized by the current economic title,
+/// independently of the old enrolment document. Fleet assignment is not an entitlement to the
+/// Co-op's refits or Occator's rigs.
 ///
 /// # Errors
 ///

@@ -31,9 +31,12 @@ use mush_tactics::UnitMutationOp;
 
 use crate::port::bay_work::magazines;
 use crate::port::capacity::{format_m3, format_tonnes};
-use crate::port::coop::{COUNTERSIGN, name_of, office_of, port_name, programme_port, say};
+use crate::port::coop::{
+    COUNTERSIGN, ProgrammePort, name_of, office_of, port_name, programme_port, say,
+};
 use crate::port::def::STANDARD_REFIT;
 use crate::port::ship::{Berth, HULL_CLASS_PROSPECTOR, HullView, berth_of, hull_view};
+use crate::port_tick::Reads;
 use crate::space::custody;
 use crate::store::TacsimStore;
 
@@ -116,11 +119,10 @@ fn cargo_words(store: &TacsimStore, unit: &CanonicalId) -> Option<(String, Strin
     ))
 }
 
-/// **The refit's checks, in order**, read-only. `Err` carries the refusal.
-#[allow(clippy::too_many_lines)] // one ordered check list
+/// **The refit's checks, in order**, read-only: the typed word and the hull here, the rest in
+/// [`plan_refit_to`]. `Err` carries the refusal.
 fn plan_refit(ctx: &Ctx<'_>) -> Result<RefitPlan, String> {
     let w: &World = ctx.w;
-    let actor = ctx.actor;
     let port = programme_port(w).ok_or_else(|| crate::port::coop::NOT_OPEN_HERE.to_owned())?;
     // 1. The word.
     let mut words = ctx
@@ -137,11 +139,24 @@ fn plan_refit(ctx: &Ctx<'_>) -> Result<RefitPlan, String> {
         return Err(REFIT_USAGE.to_owned());
     }
     // 2. The current charter or title, never graduation alone.
-    let hull = crate::port::coop::mining_hull(ctx)?;
+    let hull = crate::port::recall::mining_hull_of(w, ctx.actor)?;
+    plan_refit_to(ctx, ctx.actor, &port, hull, &word)
+}
+
+/// **The checks of the refit `word` of `actor`'s `hull`**, from step 3 on.
+#[allow(clippy::too_many_lines)] // one ordered check list
+fn plan_refit_to(
+    ctx: &impl Reads,
+    actor: ObjId,
+    port: &ProgrammePort<'_>,
+    hull: ObjId,
+    word: &str,
+) -> Result<RefitPlan, String> {
+    let w = ctx.world();
     let name = name_of(w, hull);
     let refused = |template: &str| template.replace("{name}", &name);
     // 3. The latched programme authors the refit (and so a way back).
-    if port.programme.refits.is_empty() || (word != STANDARD_REFIT && !authored) {
+    if port.programme.refits.is_empty() {
         return Err(REFIT_NOT_OFFERED.to_owned());
     }
     let standard = word == STANDARD_REFIT;
@@ -292,7 +307,7 @@ fn plan_refit(ctx: &Ctx<'_>) -> Result<RefitPlan, String> {
         }
     }
     // 9. At the desk.
-    let (office, office_name, port_label) = office_of(w, &port);
+    let (office, office_name, port_label) = office_of(w, port);
     let here = w.get(actor).and_then(|o| o.location);
     if office.is_none() || here != office {
         return Err(REFIT_WHERE

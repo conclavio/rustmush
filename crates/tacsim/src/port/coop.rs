@@ -737,45 +737,6 @@ pub fn trade_hulls(w: &World, actor: ObjId) -> Vec<ObjId> {
     hulls
 }
 
-/// The programme hull eligible for a player's mining services. Charter holders
-/// keep the existing books and buyout-pending checks; a title holder is authorized
-/// by the current economic title, independently of the old enrolment document.
-/// Fleet assignment is not an entitlement to the Co-op's refits or Occator's rigs.
-pub(crate) fn mining_hull(ctx: &Ctx<'_>) -> Result<ObjId, String> {
-    match helm_of(ctx.w, ctx.actor) {
-        Some(Helm {
-            hull,
-            standing: Standing::Title,
-        }) => Ok(hull),
-        Some(Helm {
-            hull,
-            standing: Standing::Charter(_),
-        }) => {
-            let enrolment = crate::port::recall::chartered(ctx)?;
-            if enrolment.hull != hull {
-                return Err(NO_CHARTER.to_owned());
-            }
-            Ok(hull)
-        }
-        Some(Helm {
-            standing: Standing::Fleet,
-            ..
-        }) => Err(NO_CHARTER.to_owned()),
-        None => {
-            // A historical graduation is not permission after title is lost.
-            if own_enrolment(ctx.w, ctx.actor)
-                .is_some_and(|enrolment| enrolment.status == EnrolmentStatus::Graduated)
-            {
-                return Err(NO_CHARTER.to_owned());
-            }
-            match crate::port::recall::chartered(ctx) {
-                Err(line) => Err(line),
-                Ok(_) => Err(NO_CHARTER.to_owned()),
-            }
-        }
-    }
-}
-
 /// A mining service uses the hull's current stowage-backed hold, never the vault
 /// remembered by an old charter. New services require a live hold owned by the
 /// requesting pilot; returns remain governed by their own rig lease instead.

@@ -710,8 +710,6 @@ in this:
   and staff can give a seat and take it away. The list in §4 says so now.
 - **The landing of a rig's loans is not told.** All unit grants of the world are one record of Org's, which answers for
   nobody but its caller, so nobody can say whose grant changed. The client asks again after the command.
-- **`recall::mining_hull_of` says again what `coop::mining_hull` says,** because another unit held `coop.rs`. The second
-  should become one line that calls the first.
 
 **Parts c and d as built.** The rules for a client are in
 [the feed page](../interface/08-panel-feeds.md#salvage-and-fields). They differ from the table above in this:
