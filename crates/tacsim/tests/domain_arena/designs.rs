@@ -9,7 +9,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use mush_core::engine::{Effects, Inbound};
 use mush_core::{Audience, GOD, ModuleBootData, ModuleWrite, Outbox};
-use mush_proto::{InvokeRequest, InvokeResult, OutputEvent, UnitDesignRequest, UnitDesignResponse};
+use mush_proto::{
+    ContentStudioRequest, ContentStudioResponse, InvokeRequest, InvokeResult, OutputEvent,
+    UnitDesignRequest, UnitDesignResponse,
+};
 use mush_testkit::{TestWorld, text_of};
 use serde_json::Value;
 use smol_str::SmolStr;
@@ -54,20 +57,14 @@ fn laser() -> (Value, Value) {
     (rules, look)
 }
 
-fn publish(tw: &mut TestWorld, version: u32) -> UnitDesignResponse {
-    let (rules, look) = laser();
+fn invoke(tw: &mut TestWorld, request: InvokeRequest) -> InvokeResult {
     let mut out = Outbox::new();
     tw.engine_mut().step(
         Inbound::Invoke {
             conn: CONN,
             actor: GOD,
             id: 77,
-            request: InvokeRequest::UnitDesign(UnitDesignRequest::Publish {
-                id: ID.into(),
-                version,
-                rules,
-                look,
-            }),
+            request,
         },
         &mut out,
         &mut Effects::new(),
@@ -75,13 +72,47 @@ fn publish(tw: &mut TestWorld, version: u32) -> UnitDesignResponse {
     out.take()
         .into_iter()
         .find_map(|(_, event)| match event {
-            OutputEvent::InvokeResult {
-                id: 77,
-                result: InvokeResult::UnitDesign(response),
-            } => Some(response),
+            OutputEvent::InvokeResult { id: 77, result } => Some(result),
             _ => None,
         })
-        .expect("the designer is answered")
+        .expect("the studio is answered")
+}
+
+fn publish_design(
+    tw: &mut TestWorld,
+    id: &str,
+    version: u32,
+    (rules, look): (Value, Value),
+) -> UnitDesignResponse {
+    let request = UnitDesignRequest::Publish {
+        id: id.into(),
+        version,
+        rules,
+        look,
+    };
+    match invoke(tw, InvokeRequest::UnitDesign(request)) {
+        InvokeResult::UnitDesign(response) => response,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn publish(tw: &mut TestWorld, version: u32) -> UnitDesignResponse {
+    publish_design(tw, ID, version, laser())
+}
+
+/// The refusals and the signed file of the Content Studio's Check & Sign.
+fn sign(tw: &mut TestWorld, file: &Value) -> (Vec<String>, Option<Value>) {
+    let request = ContentStudioRequest::Check {
+        id: file["manifest"]["id"].as_str().expect("an id").to_string(),
+        content: file.clone(),
+        live_check: true,
+    };
+    match invoke(tw, InvokeRequest::ContentStudio(request)) {
+        InvokeResult::ContentStudio(ContentStudioResponse::Checked { refusals, pack, .. }) => {
+            (refusals, pack)
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 fn texts(events: &[(Audience, OutputEvent)]) -> String {
@@ -207,6 +238,67 @@ fn ud3_a_published_design_is_kept_never_republished_and_loads_after_a_restart() 
             .keys()
             .any(|id| id.as_str() == ID)
     );
+}
+
+/// Doc 31 D-31-8: once the file of a published design ships, a boot has two copies of that version, and they
+/// must be one text. The web starts a design from a shipped file and keeps its `requires`.
+#[test]
+fn cs10a_the_studio_signs_a_design_as_the_registry_keeps_it() {
+    let mut tw = boot(enabled());
+    let shipped: Value = serde_json::from_str(include_str!("../../content/units/line_tank.json"))
+        .expect("the shipped tank");
+    let id = "tacsim.unit.design.probe";
+    let mut file = serde_json::json!({
+        "manifest": shipped["manifest"],
+        "entries": { id: shipped["entries"]["tacsim.unit.line_tank"] },
+    });
+    file["manifest"]["id"] = "tacsim.pack.design.probe".into();
+    let cannon = |file: &mut Value, part: &str, version: u32| {
+        file["manifest"]["version"] = version.into();
+        let parts = file["entries"][id]["def"]["components"]
+            .as_array_mut()
+            .expect("components");
+        let cannon = parts
+            .iter_mut()
+            .find(|part| part["id"] == "cannon")
+            .expect("the cannon");
+        cannon["role"]["weapon"] = part.into();
+    };
+    // As the tank ships, and with its cannon changed for a gun of another pack.
+    for (version, part) in [
+        (1, "tacsim.weapon.cannon_105"),
+        (2, "tacsim.weapon.autocannon_30"),
+    ] {
+        cannon(&mut file, part, version);
+        let (refusals, signed) = sign(&mut tw, &file);
+        assert_eq!(refusals, Vec::<String>::new());
+        let rules = file["entries"][id]["def"].clone();
+        match publish_design(&mut tw, id, version, (rules, laser().1)) {
+            UnitDesignResponse::Published { refusals, .. } => {
+                assert_eq!(refusals, Vec::<String>::new());
+            }
+            other => panic!("{other:?}"),
+        }
+        let kept = snap(&tw)
+            .designs()
+            .find(|design| design.version == version)
+            .expect("the registry's copy");
+        let signed = signed.expect("a signed file");
+        // The digest is in the manifest, and covers all of the pack.
+        assert_eq!(signed["manifest"], kept.pack["manifest"]);
+    }
+
+    // An edit after that is another text of version 2.
+    cannon(&mut file, "tacsim.weapon.cannon_105", 2);
+    let (refusals, _) = sign(&mut tw, &file);
+    assert!(
+        refusals
+            .iter()
+            .any(|line| line.contains("raise the design's version")),
+        "{refusals:?}"
+    );
+    cannon(&mut file, "tacsim.weapon.cannon_105", 3);
+    assert_eq!(sign(&mut tw, &file).0, Vec::<String>::new());
 }
 
 #[test]

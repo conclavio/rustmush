@@ -124,7 +124,14 @@ function cloneJson<T extends JsonValue>(doc: T): T {
   return JSON.parse(JSON.stringify(doc)) as T;
 }
 
-function locateArenaEntry(
+/** The kinds of the entries in a pack. Empty for a document that is no pack. */
+export function packKinds(doc: JsonValue | null): Set<string> {
+  const entries = asObject(asObject(doc ?? undefined)?.entries) ?? {};
+  return new Set(Object.values(entries).map((entry) => asString(asObject(entry)?.kind)));
+}
+
+/** The first arena of a pack: the one that the studio edits. */
+export function locateArenaEntry(
   doc: JsonValue,
 ): { entryId: string; def: JsonObject } | null {
   const root = asObject(doc);
@@ -921,6 +928,39 @@ export function addArenaKeySpot(
   return next;
 }
 
+/** Rename a key spot, and the spot of a mode that is held there with it. */
+export function renameArenaKeySpot(doc: JsonValue, spotName: string, nextName: string): JsonValue {
+  const probe = locateArenaEntry(doc);
+  if (!probe || spotName === nextName) return doc;
+  const names = asArray(probe.def.key_spots).map((s) => asString(asObject(s)?.name));
+  if (!names.includes(spotName) || arenaSpotNameProblem(nextName, names.filter((n) => n !== spotName))) return doc;
+
+  const next = cloneJson(doc);
+  const { def } = locateArenaEntry(next)!;
+  for (const spot of asArray(def.key_spots).map((s) => asObject(s))) {
+    if (spot && asString(spot.name) === spotName) spot.name = nextName;
+  }
+  for (const mode of asArray(def.modes).map((m) => asObject(m))) {
+    if (mode && asString(mode.spot) === spotName) mode.spot = nextName;
+  }
+  return next;
+}
+
+/** Why an arena's figures are what they are. */
+export function arenaNoteOf(doc: JsonValue): string {
+  return asString(locateArenaEntry(doc)?.def.note);
+}
+
+/** Set the note. The server writes no empty one. */
+export function setArenaNote(doc: JsonValue, note: string): JsonValue {
+  const next = cloneJson(doc);
+  const def = locateArenaEntry(next)?.def;
+  if (!def) return doc;
+  if (note) def.note = note;
+  else delete def.note;
+  return next;
+}
+
 export function removeArenaKeySpot(
   doc: JsonValue,
   spotName: string,
@@ -1039,6 +1079,7 @@ export function addArenaHoldMode(
   return next;
 }
 
+/** Remove a mode. A ground without one is fought to elimination, and its file then has no `modes`. */
 export function removeArenaHoldMode(
   doc: JsonValue,
   modeIndex: number,
@@ -1046,14 +1087,13 @@ export function removeArenaHoldMode(
   const probe = locateArenaEntry(doc);
   if (!probe) return doc;
   const rawModes = asArray(probe.def.modes);
-  if (rawModes.length <= 1 || modeIndex < 0 || modeIndex >= rawModes.length) {
-    return doc;
-  }
+  if (modeIndex < 0 || modeIndex >= rawModes.length) return doc;
   const next = cloneJson(doc);
   const located = locateArenaEntry(next)!;
   const modes = asArray(located.def.modes);
   modes.splice(modeIndex, 1);
-  located.def.modes = modes;
+  if (modes.length > 0) located.def.modes = modes;
+  else delete located.def.modes;
   return next;
 }
 

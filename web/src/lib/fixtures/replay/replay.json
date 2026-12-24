@@ -1,6 +1,7 @@
 {
   "arena": "fixture_yard",
   "arena_digest": "53356e9382bea2be91e7342f5c725d7c251afcf1b4f4b4079d0034bf64634dd5",
+  "best_unit": 0,
   "cell_cm": 1000,
   "cut": [],
   "destroyed": [
@@ -94,7 +95,7 @@
   "outcome": "abort",
   "reason": "abort",
   "record": "tacsim.replay",
-  "record_version": 1,
+  "record_version": 2,
   "roster": [
     {
       "callsign": "RA",
@@ -113,6 +114,40 @@
       "team": "blue"
     }
   ],
+  "score": [
+    [
+      1,
+      1,
+      0
+    ],
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0
+    ]
+  ],
+  "score_text": {
+    "best": "Top Gun: RA, 1/1 shots hit (100%), 0 kills",
+    "blue": "Blue: 0/1 shots hit (0%), 0 kills",
+    "red": "Red: 1/1 shots hit (100%), 0 kills",
+    "report": "Match 7: aborted. Red, 2 of 2 left: 1/1 shots hit (100%), 0 kills. Blue, 1 of 2 left: 0/1 shots hit (0%), 0 kills. Top Gun: RA, 1/1 shots hit (100%), 0 kills.",
+    "units": [
+      "1/1 shots hit (100%), 0 kills",
+      "no shots",
+      "0/1 shots hit (0%), 0 kills",
+      "no shots"
+    ]
+  },
   "shots": [
     [
       6000,

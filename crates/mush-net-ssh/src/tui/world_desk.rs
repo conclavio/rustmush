@@ -58,7 +58,7 @@ impl DeskTab for WorldDeskTab {
         }
     }
 
-    /// The end-user register waits for its section (53c CL.40b), and the site builder for its feed (CL.61).
+    /// The end-user register waits for its section (53c CL.36), and the site builder for its feed (CL.61).
     fn refresh_queries(self) -> &'static [&'static str] {
         match self {
             Self::Factions | Self::Territory | Self::SceneIntel => &[],
@@ -1087,7 +1087,7 @@ mod tests {
     // ---- opening ----
 
     /// The done test of CL.40a: a tab that has moved sends no command. The register of end users is the
-    /// one that waits (CL.40b), and the site builder is a desk of its own (CL.61).
+    /// one that waits (CL.36), and the site builder is a desk of its own (CL.61).
     #[test]
     fn opening_a_tab_sends_no_command_and_asks_for_its_sections_once() {
         let network = |sections: Value| ("port.network", json!({ "sections": sections }));

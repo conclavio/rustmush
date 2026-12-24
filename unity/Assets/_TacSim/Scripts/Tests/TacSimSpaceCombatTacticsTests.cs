@@ -53,21 +53,17 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TryParseSpaceCombatEvent_ClassifiesVolleysPdcRefusalsAndLocks()
+        public void TryParseSpaceCombatEvent_ClassifiesPdcRefusalsAndLocks()
         {
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "Laser battery fired on `pirate_1` (2 combat event(s)).", out var beam));
-            Assert.AreEqual("beam", beam.Kind);
-            Assert.AreEqual("pirate_1", beam.TargetId);
+            // Q-53-16: what a shot did comes with the frame's rows, so its line makes no second event.
+            Assert.IsFalse(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
+                "[COMBAT] A laser shot from your ship hit Raider.", out _));
+            Assert.IsFalse(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
+                "[COMBAT] Your ship launched 2 torpedoes at Raider.", out _));
 
             Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "Launched torpedo salvo (x4) at `pirate_1`.", out var torp));
-            Assert.AreEqual("torpedo", torp.Kind);
-            Assert.AreEqual("pirate_1", torp.TargetId);
-
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "Railgun salvo fired at `pirate_1`.", out var rail));
-            Assert.AreEqual("railgun", rail.Kind);
+                "No laser fired: cycling, ready in 3 s.", out var held));
+            Assert.AreEqual("warning", held.Kind);
 
             Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
                 "PDC auto-intercept enabled.", out var pdc));

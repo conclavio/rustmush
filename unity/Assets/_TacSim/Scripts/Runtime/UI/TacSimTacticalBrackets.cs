@@ -1325,9 +1325,8 @@ namespace TacSim.UI
                 {
                     gunTxt = "GUNNERY READY";
                 }
-                int shots = st.MatchHits + st.MatchMisses;
-                if (shots > 0 || st.MatchKills > 0)
-                    gunTxt += $" · {st.MatchKills}K {st.MatchHits}/{shots}H";
+                if (!string.IsNullOrEmpty(st.ScoreText))
+                    gunTxt += $" · {st.ScoreText}";
                 if (!st.IsWreck && st.MovementBlocked)
                     gunTxt += " · [BLOCKED]";
                 _arenaGunneryStrip.text = gunTxt;
@@ -1542,14 +1541,6 @@ namespace TacSim.UI
 
             var doc = _arena.ActiveReplayDoc;
             var frame = _arena.LatestReplayFrame;
-            int nRoster = doc.Roster.Count;
-            int[] unitShots = null;
-            int[] unitHits = null;
-            int[] unitKills = null;
-            if (!_arena.IsLiveObserverActive && nRoster > 0)
-            {
-                TacSimArenaReplayModel.ComputeUnitScorecard(doc, _arena.ReplayCursorMs, out unitShots, out unitHits, out unitKills, out _);
-            }
             int used = 0;
 
             for (int i = 0; i < doc.Roster.Count && used < MaxBrackets; i++)
@@ -1573,13 +1564,7 @@ namespace TacSim.UI
                 string tag = focused
                     ? $"{prefix}[CAM] {entry.Callsign}"
                     : $"{prefix}[{entry.Callsign}]";
-                string tallyPart = string.Empty;
-                if (unitShots != null && i < unitShots.Length && (unitShots[i] > 0 || unitKills[i] > 0))
-                {
-                    tallyPart = unitKills[i] > 0
-                        ? $"{unitHits[i]}H/{unitShots[i]}S {unitKills[i]}K"
-                        : $"{unitHits[i]}H/{unitShots[i]}S";
-                }
+                string tallyPart = TacSim.Net.MushProtocol.EscapeUnityRichText(doc.Score.OfUnit(i));
                 string baseSub = wrecked
                     ? "WRECK"
                     : (focused
@@ -2385,9 +2370,8 @@ namespace TacSim.UI
                 if (st.IsWreck)
                 {
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF5544><b>HULL WRECKED</b></color>";
-                    int opticsShotsWreck = st.MatchHits + st.MatchMisses;
-                    if (opticsShotsWreck > 0 || st.MatchKills > 0)
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.MatchKills}K {st.MatchHits}/{opticsShotsWreck}H</b></color>";
+                    if (!string.IsNullOrEmpty(st.ScoreText))
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.ScoreText}</b></color>";
                 }
                 else
                 {
@@ -2409,10 +2393,9 @@ namespace TacSim.UI
                         string rWord = st.Rules.Count == 1 ? "RULE" : "RULES";
                         _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A5F3FC><b>{st.Rules.Count} {rWord}</b></color>";
                     }
-                    int opticsShots = st.MatchHits + st.MatchMisses;
-                    if (opticsShots > 0 || st.MatchKills > 0)
+                    if (!string.IsNullOrEmpty(st.ScoreText))
                     {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.MatchKills}K {st.MatchHits}/{opticsShots}H</b></color>";
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.ScoreText}</b></color>";
                     }
                     if (st.Immobile)
                     {

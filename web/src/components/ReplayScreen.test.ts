@@ -290,7 +290,11 @@ describe("ReplayScreen mounted", () => {
       const sc = screen.getByLabelText("replay combat scorecard");
       expect(sc.textContent).toContain("Red");
       expect(sc.textContent).toContain("Blue");
-      expect(sc.textContent).toContain("Top Gun:");
+      expect(sc.textContent).toContain("Top Gun: RA, 1/1 shots hit (100%), 0 kills");
+      expect(screen.getByLabelText("match score").textContent).toBe(
+        "Red: 1/1 shots hit (100%), 0 kills · Blue: 0/1 shots hit (0%), 0 kills",
+      );
+      expect(screen.getByLabelText("units").textContent).toContain("0/1 shots hit (0%), 0 kills");
 
       // Clickable timeline pin jumps directly to that combat moment
       const pinBtn = screen.getByRole("button", { name: "Jump to RA hit BA" });
@@ -345,7 +349,7 @@ describe("ReplayScreen mounted", () => {
       };
       Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
       await fireEvent.click(screen.getByLabelText("copy replay after action report"));
-      expect(((await screen.findByLabelText("text to copy")) as HTMLTextAreaElement).value).toContain("Match #");
+      expect(((await screen.findByLabelText("text to copy")) as HTMLTextAreaElement).value).toContain("Match 7: ");
       expect(screen.getByLabelText("copy replay after action report").textContent).toBe("Copy AAR");
       document.querySelector("dialog[aria-label='Copy by hand']")!.dispatchEvent(new Event("close"));
 
@@ -365,14 +369,13 @@ describe("ReplayScreen mounted", () => {
       await tick();
       await fireEvent.click(copyBtn);
       const fromTheStart = copiedText;
-      expect(fromTheStart).toContain("1/2 hits");
-      expect(fromTheStart).toContain("1 wrecks");
+      expect(fromTheStart).toContain("left: 1/1 shots hit (100%), 0 kills. Blue");
       replay.seek(9000);
       await tick();
       await fireEvent.click(copyBtn);
       await tick();
       expect(copiedText).toBe(fromTheStart);
-      expect(copiedText).toContain("Match #");
+      expect(copiedText).toContain("Match 7: aborted. Red, 2 of 2 left: ");
       expect(copiedText).toContain("Red");
       expect(copiedText).toContain("Blue");
       expect(copiedText).toContain("Top Gun:");
@@ -948,6 +951,7 @@ describe("ReplayScreen mounted live", () => {
         [4000, 1, 2, "hit"],
       ],
       destroyed: [[4000, 2]],
+      best_unit: 1,
     });
     replay.seek(10_000);
     replay.focus = 0;
@@ -1025,6 +1029,7 @@ describe("ReplayScreen mounted live", () => {
       keyframes: [[0, [[10, 10, 90], [10, 14, 90], [20, 10, 270]]]],
       shots: [[0, 1, 2, "hit"]],
       destroyed: [[0, 2]],
+      best_unit: 1,
     });
     m.replay.focus = 0;
     await tick();

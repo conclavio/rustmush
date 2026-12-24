@@ -186,7 +186,7 @@ describe("the desk that a reply feeds", () => {
     miningClaims: ["+mine", "+claim/list", "+registry"],
     orbitalAssay: ["+mine/status"],
     worldAffairs: ["+operation"],
-    squadAndLog: ["+party", "+law", "+notes", "+note/del 1"],
+    squadAndLog: ["+party", "+party/leave 4"],
     quartersAndRelay: ["+home", "+guest", "+stations", "+focus"],
     complianceAndTickets: ["+enduser", "+enduser/apply"],
     travelSeatsOrders: ["+travel", "+stakeout", "+intercept", "+seat", "+crewcall"],
@@ -208,7 +208,7 @@ describe("the desk that a reply feeds", () => {
       "@facility/list", "@wo/list", "@deposit/list", "@license/show", "@recovery/status", "+market/vendors",
       "+factions", "+faction Concord", "+standing", "+territory", "+relay", "+orders", "+orders/ack #1", "+order Ann=Go",
       "+record", "+jobs", "+job #1", "+request Lamp=Out", "+scene", "+timestop", "+intel", "+contacts", "+contact a1b2",
-      "+order/report Ann=a1b2", "@prop/envelopes me",
+      "+order/report Ann=a1b2", "@prop/envelopes me", "+law", "+law/report 2 go", "+notes", "+note me/route=Go",
       "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88",
     ])
       expect(classifyPendingParserFamilies(verb), verb).toEqual([]);

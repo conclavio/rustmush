@@ -1847,6 +1847,28 @@ then `@atlas/pack apply <fingerprint>`. Doc 18 cut IC12 shipped
 `neighborhood.stickney_yards` at version 4 (three meta-text clauses struck from
 its boards); a world latched at an older version of either takes it that way.
 
+A pack names the exact version of each pack that it requires. So take a new
+version also when its plan says "No entry changes": that apply only moves the
+version, and without it a later change to a pack that requires this one is refused.
+
+Stickney Yards is at version 5 since B-570: the observation gallery has two
+windows. The ten packs that stand on it moved with it, and none of their entries
+changed. Plan and apply all eleven, in this order:
+
+1. `neighborhood.stickney_yards`
+2. `tacsim.cast.stickney_yards`
+3. `neighborhood.phobos_exchange`
+4. `tacsim.relay.luna_ceres` (it also requires the shipped lane pack)
+5. `tacsim.passengers.stickney`
+6. `tacsim.passengers.ceres`
+7. `tacsim.quests.first_steps`
+8. `tacsim.quests.leila_followup`
+9. `tacsim.quests.safe_passage`
+10. `tacsim.quests.survey_work`
+11. `tacsim.quests.guided_onboarding`
+
+No person, booking or quest is touched. Until then the world runs as before.
+
 ### Applied-marker retention (doc 18 cut IC14)
 
 A sale settles on the inventory module's applied-marker mirror, and the marker is
@@ -3791,9 +3813,7 @@ are left by hand, since a second run makes the commits again and their push is r
 The program runs no git, so two things differ from the service:
 - It cannot tell a deleted file from one that was never merged. So it refuses the edit of a file that is not in
   the checkout. If the file was never merged, take its `baseline_sha256` out of the bundle. In a script of
-  "PR Waves" the bundle is the JSON in the line above the program. A design from the
-  Unit Designer names only the texts that were sent before. So it is written as a new file, and a note says that
-  this brings the file back if it was deleted.
+  "PR Waves" the bundle is the JSON in the line above the program.
 - It does not look for a pin on a version that is in no file. Such a pack fails later, when it is loaded.
 
 **When a push works and the pull request fails,** the reply is still a success. `pushed` is true, `pr_error`

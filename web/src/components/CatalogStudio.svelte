@@ -178,7 +178,6 @@
   } from "$lib/content/hardware-relay-studio";
   import EncounterStudio from "./EncounterStudio.svelte";
   import ResolutionAmmoCorePlantStudio from "./ResolutionAmmoCorePlantStudio.svelte";
-  import ArenaStudio from "./ArenaStudio.svelte";
   import RelayServiceAndConductStudio from "./RelayServiceAndConductStudio.svelte";
   import MindEnvelopeStudio from "./MindEnvelopeStudio.svelte";
   import HealButton from "./HealButton.svelte";
@@ -3390,13 +3389,6 @@
               guns={gunCatalog}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
               onChangeDoc={onChange}
-            />
-          {:else if activeRuleEntry.kind === "arena" && documentJson}
-            <ArenaStudio
-              doc={documentJson}
-              {catalog}
-              {stagedFiles}
-              onChange={(nextDoc) => onChange(nextDoc)}
             />
           {/if}
 

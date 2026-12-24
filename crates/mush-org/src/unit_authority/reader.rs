@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::families::UnitGrantRegistry;
 use super::record::*;
-use super::resolve::{authorize_unit, validate_unit_grant};
+use super::resolve::{authorize_unit, prove_unit_grant, validate_unit_grant};
 use super::runtime::{PendingIntent, UnitAuthorityWorldFacts};
 use crate::wiring::WorldPredicates;
 use crate::{OrgStore, PrincipalId};
@@ -77,6 +77,12 @@ pub enum UnitAuthorityRequest {
     List {
         after: u64,
     },
+    /// All that a desk of the caller's own grants shows, in one read: every row of [`Self::List`], which
+    /// of them the caller may revoke, and what the caller may lend now. `titles` are the units that may
+    /// be theirs by title. Whether they are is asked here.
+    Desk {
+        titles: Vec<ObjId>,
+    },
     /// Advisory proposal for a named lender, as opposed to caller authority.
     /// Registered hosts may inspect their actual NPC's proposed loan. This read
     /// writes nothing and confers no permit. Private Prepare and source admission
@@ -105,10 +111,25 @@ pub enum UnitAuthorityResponse {
         grants: Vec<UnitGrant>,
         more: bool,
     },
+    Desk {
+        /// Each with whether the caller may revoke it.
+        grants: Vec<(UnitGrant, bool)>,
+        loans: Vec<UnitLoanOffer>,
+    },
     Prepared {
         registry_revision: u64,
         grant: UnitGrant,
     },
+}
+
+/// What somebody may lend of one unit now, by `@unitgrant/issue`. Whether the person who gets it can
+/// take it is checked when it is asked for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UnitLoanOffer {
+    pub unit: ObjId,
+    pub capabilities: Vec<UnitCapability>,
+    /// The grant that the loan rests on, or none for a unit that is theirs by title.
+    pub parent: Option<UnitGrantId>,
 }
 
 pub struct UnitAuthorityReader {
@@ -161,6 +182,151 @@ pub fn authorize_in_world(
     .is_allow()
 }
 
+/// The grant that `draft` of `actor` asks for, with the parent that it does not name.
+fn proposed(
+    working: &UnitGrantRegistry,
+    facts: &dyn UnitAuthorityFacts,
+    actor: ObjId,
+    created_at: i64,
+    draft: &UnitGrantDraft,
+) -> Result<UnitGrant, OwnerReadError> {
+    let parent = match &draft.parent {
+        Some(parent) => parent.clone(),
+        None => {
+            let UnitScope::Units { units } = &draft.scope else {
+                return Err(OwnerReadError::Refused);
+            };
+            if units.len() != 1 {
+                return Err(OwnerReadError::Refused);
+            }
+            let unit = *units.first().ok_or(OwnerReadError::Refused)?;
+            let asset = facts.asset(unit).ok_or(OwnerReadError::Refused)?;
+            if !asset.active || asset.unit != unit || asset.owner != PrincipalId::Object(actor) {
+                return Err(OwnerReadError::Refused);
+            }
+            UnitGrantParent::PersonalTitle {
+                unit,
+                owner: actor,
+                lineage: asset.lineage,
+            }
+        }
+    };
+    let inherited_until = match &parent {
+        UnitGrantParent::UnitGrant { id } => working.grants.get(id).and_then(|g| g.valid_until),
+        _ => None,
+    };
+    Ok(UnitGrant {
+        id: UnitGrantId(working.next_id),
+        revision: 1,
+        grantor: actor,
+        grantee: draft.grantee.clone(),
+        capability: draft.capability,
+        scope: draft.scope.clone(),
+        valid_from: Some(created_at),
+        valid_until: draft.valid_until.or(inherited_until),
+        delegable: draft.delegable,
+        recovery: draft.recovery,
+        parent,
+        status: UnitGrantStatus::Active,
+    })
+}
+
+/// The row of `grant` once `actor` has taken it back.
+fn revoked(
+    registry: &UnitGrantRegistry,
+    actor: ObjId,
+    grant: UnitGrantId,
+) -> Result<UnitGrant, OwnerReadError> {
+    let mut row = registry
+        .grants
+        .get(&grant)
+        .cloned()
+        .ok_or(OwnerReadError::Refused)?;
+    if row.grantor != actor || row.status != UnitGrantStatus::Active {
+        return Err(OwnerReadError::Refused);
+    }
+    row.revision = row.revision.checked_add(1).ok_or(OwnerReadError::Limit)?;
+    row.status = UnitGrantStatus::Revoked;
+    Ok(row)
+}
+
+/// Whether `grant` is `actor`'s to read: they gave it, or it was given to them.
+fn is_party(grant: &UnitGrant, actor: ObjId) -> bool {
+    grant.grantor == actor || grant.grantee == UnitGrantee::Character(actor)
+}
+
+/// **What `actor` may lend now**: of `titles` what is theirs, then what a grant to them lets them pass
+/// on, by its number. Each is asked as `@unitgrant/issue` asks it, for themselves in the place of the
+/// one who would get it. A grant over whatever an organization controls names no unit, so it is not
+/// here.
+fn lendable(
+    world: &World,
+    store: &OrgStore,
+    facts: &dyn UnitAuthorityFacts,
+    registry: &UnitGrantRegistry,
+    actor: ObjId,
+    titles: Vec<ObjId>,
+) -> Vec<UnitLoanOffer> {
+    let now = world.now();
+    let predicates = WorldPredicates {
+        w: world,
+        providers: store.providers(),
+    };
+    let working = registry.pruned_for_facts(now, facts);
+    // Asked once, with the first: the next would take as much room.
+    let mut has_room = None;
+    let mut may_lend = |unit, capability, parent: Option<UnitGrantId>| {
+        let draft = UnitGrantDraft {
+            grantee: UnitGrantee::Character(actor),
+            capability,
+            scope: UnitScope::Units {
+                units: [unit].into(),
+            },
+            valid_until: None,
+            delegable: false,
+            recovery: RecoveryPolicy::None,
+            parent: parent.map(|id| UnitGrantParent::UnitGrant { id }),
+        };
+        proposed(&working, facts, actor, now, &draft).is_ok_and(|grant| {
+            prove_unit_grant(
+                store.state(),
+                &working.grants,
+                facts,
+                &predicates,
+                &grant,
+                now,
+            )
+            .is_ok()
+                && *has_room.get_or_insert_with(|| working.with_grant(grant).is_ok())
+        })
+    };
+    let mut offers = Vec::new();
+    for unit in titles {
+        // A title is asked once for all: nothing about it depends on the capability.
+        if may_lend(unit, UnitCapability::OperateCrew, None) {
+            offers.push(UnitLoanOffer {
+                unit,
+                capabilities: UnitCapability::ALL.to_vec(),
+                parent: None,
+            });
+        }
+    }
+    for grant in working.grants.values() {
+        if let UnitScope::Units { units } = &grant.scope
+            && grant.grantee == UnitGrantee::Character(actor)
+        {
+            let own = units.iter().copied();
+            let own = own.filter(|unit| may_lend(*unit, grant.capability, Some(grant.id)));
+            offers.extend(own.map(|unit| UnitLoanOffer {
+                unit,
+                capabilities: vec![grant.capability],
+                parent: Some(grant.id),
+            }));
+        }
+    }
+    offers
+}
+
 pub(crate) fn evaluate(
     world: &World,
     factory: &dyn UnitAuthorityWorldFacts,
@@ -190,50 +356,7 @@ pub(crate) fn evaluate(
             .ok_or(OwnerReadError::Refused),
         UnitGrantMutation::Issue(draft) => {
             let working = registry.pruned_for_facts(world.now(), facts.as_ref());
-            let parent = match &draft.parent {
-                Some(parent) => parent.clone(),
-                None => {
-                    let UnitScope::Units { units } = &draft.scope else {
-                        return Err(OwnerReadError::Refused);
-                    };
-                    if units.len() != 1 {
-                        return Err(OwnerReadError::Refused);
-                    }
-                    let unit = *units.first().ok_or(OwnerReadError::Refused)?;
-                    let asset = facts.asset(unit).ok_or(OwnerReadError::Refused)?;
-                    if !asset.active
-                        || asset.unit != unit
-                        || asset.owner != PrincipalId::Object(actor)
-                    {
-                        return Err(OwnerReadError::Refused);
-                    }
-                    UnitGrantParent::PersonalTitle {
-                        unit,
-                        owner: actor,
-                        lineage: asset.lineage,
-                    }
-                }
-            };
-            let inherited_until = match &parent {
-                UnitGrantParent::UnitGrant { id } => {
-                    working.grants.get(id).and_then(|g| g.valid_until)
-                }
-                _ => None,
-            };
-            let grant = UnitGrant {
-                id: UnitGrantId(working.next_id),
-                revision: 1,
-                grantor: actor,
-                grantee: draft.grantee.clone(),
-                capability: draft.capability,
-                scope: draft.scope.clone(),
-                valid_from: Some(intent.created_at),
-                valid_until: draft.valid_until.or(inherited_until),
-                delegable: draft.delegable,
-                recovery: draft.recovery,
-                parent,
-                status: UnitGrantStatus::Active,
-            };
+            let grant = proposed(&working, facts.as_ref(), actor, intent.created_at, draft)?;
             let validate = if matches!(grant.grantee, UnitGrantee::CurrentLeader(_)) {
                 super::resolve::validate_mission_declaration
             } else {
@@ -254,16 +377,7 @@ pub(crate) fn evaluate(
             Ok(grant)
         }
         UnitGrantMutation::Revoke { grant } => {
-            let mut row = registry
-                .grants
-                .get(grant)
-                .cloned()
-                .ok_or(OwnerReadError::Refused)?;
-            if row.grantor != actor || row.status != UnitGrantStatus::Active {
-                return Err(OwnerReadError::Refused);
-            }
-            row.revision = row.revision.checked_add(1).ok_or(OwnerReadError::Limit)?;
-            row.status = UnitGrantStatus::Revoked;
+            let row = revoked(registry, actor, *grant)?;
             registry
                 .with_grant(row.clone())
                 .map_err(|_| OwnerReadError::Limit)?;
@@ -461,15 +575,24 @@ impl OwnerReadService for UnitAuthorityReader {
                 })
             }
             UnitAuthorityRequest::List { after } => {
-                let mut rows = registry.grants.values().filter(|g| {
-                    g.id.0 > after
-                        && (g.grantor == ctx.actor()
-                            || g.grantee == UnitGrantee::Character(ctx.actor()))
-                });
+                let mut rows = registry
+                    .grants
+                    .values()
+                    .filter(|g| g.id.0 > after && is_party(g, ctx.actor()));
                 let grants: Vec<_> = rows.by_ref().take(32).cloned().collect();
                 Ok(UnitAuthorityResponse::Grants {
                     grants,
                     more: rows.next().is_some(),
+                })
+            }
+            UnitAuthorityRequest::Desk { titles } => {
+                let actor = ctx.actor();
+                let facts = self.facts.facts(ctx.world());
+                let own = registry.grants.values().filter(|g| is_party(g, actor));
+                let may_revoke = |g: &UnitGrant| revoked(&registry, actor, g.id).is_ok();
+                Ok(UnitAuthorityResponse::Desk {
+                    grants: own.map(|g| (g.clone(), may_revoke(g))).collect(),
+                    loans: lendable(ctx.world(), store, facts.as_ref(), &registry, actor, titles),
                 })
             }
             UnitAuthorityRequest::Prepare(intent) => {

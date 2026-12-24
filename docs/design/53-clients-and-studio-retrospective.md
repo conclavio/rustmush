@@ -812,7 +812,7 @@ Studio is not in the terminal.
 | Hold/Locker and Arbitrage panes | `trade_desk.rs:653` | partly: buys, does not depart or sell | nowhere |
 | Quarry pipeline line, ore colors | `trade_desk.rs:1195`, `:1228` | advisory only; the color can name the wrong reading | nowhere |
 | Avatar customizer | `avatar_modal.rs:322` | working by reading | nowhere |
-| Mouse (`/mouse on`) | `app.rs:5737`, `:9682` | off by default; a click in a fight picture locks the client's pick, not the thing clicked | nowhere; D-21-13 says "mouse later" |
+| Mouse (`/mouse on`) | `app.rs:5737`, `:9682` | off by default; a click in a fight picture locked the client's pick, not the thing clicked (mended: B-357) | nowhere; D-21-13 says "mouse later" |
 | Feed list from the server for SSH | `crates/mush-net-ssh/src/server.rs:2855` | working; read once, so a hot restart leaves it old | nowhere |
 
 **Shape of the code.** `app.rs` is 21,869 lines and `port_walk.rs` 18,543, tests included. There is no
@@ -873,12 +873,12 @@ the lane goes from 3,438 lines to 22,545.
 | People, crew, passengers, lore | `NpcStudio.svelte` | working; crew duties lack Technician (`npc-editor.ts:9`) | doc 34 §3.1 |
 | Quests, all 12 objective kinds | `QuestStudio.svelte` | working | doc 34 §3.2, which lists 8 |
 | Station rooms, exits, features, port rooms | `StationLayoutStudio.svelte` | partly: opening the tab can discard staged cast and lane edits (`:346`) | nowhere; doc 34:17 leaves layout to room drafts |
-| Units and ships | `ShipUnitStudio.svelte` | partly: a second editor beside the Unit Designer; its healer damages terrain vehicles | nowhere; doc 34:14 names one owner |
+| Units and ships | `ShipUnitStudio.svelte` | partly: a second editor beside the Unit Designer (one since CS.10a, §7.1); its healer damages terrain vehicles | nowhere; doc 34:14 names one owner |
 | Component packs, goods, tools, cab templates, tariff | `CatalogStudio.svelte` | working for files; live for packs and goods only | doc 34 §3.3, in part |
 | Corridor: ports, vendors, routes, industry | `CorridorStudio.svelte` | working by hand; bid tools drop `refresh` fields | doc 34 §3.4 |
 | Outer bodies, region backgrounds | `OuterBodiesStudio.svelte`, `RegionBiomePanel` | working | nowhere |
 | Relay service, conduct, scenarios, raiders, pickets | `RelayServiceAndConductStudio.svelte`, `EncounterStudio.svelte` | files only; Publish has no effect in play | nowhere; doc 34:23 rules the first three hand-edited |
-| Arenas | `ArenaStudio.svelte` | partly: a live definition does not change | nowhere; doc 34:13 gives arenas to the Terrain and Arena Studio |
+| Arenas | `ArenaStudio.svelte` (`MapEditorStudio.svelte` since CS.10a) | partly: a live definition does not change | nowhere; doc 34:13 gives arenas to the Terrain and Arena Studio |
 | House minds: envelope, manifest, script | `MindEnvelopeStudio.svelte` | broken: an edited envelope cannot pass Check with its manifest | nowhere; doc 34:15 gives minds to the Mind Workshop |
 | Looks, dolls, sprite sheets | `LookStudio.svelte` | working; no shipped look has a sprite sheet | nowhere |
 | Pull request coordinator | `content_pr.rs` | off by default | nowhere |
@@ -1134,7 +1134,8 @@ publish and send a pull request.
 **Most of the richer tools have no control.** A name scan of the runtime sources found 330 of 462 public
 methods on the window and its six views that no other runtime code names. Following calls from the
 window, at least 39,000 of 93,000 method lines in the studio files are never reached. The count is a
-floor, because the scan treats any mention of a name as a call. Unity has no path to:
+floor, because the scan treats any mention of a name as a call. **Since CS.10b (2026-12-23) every public method has a
+control or is gone** (§7.1). At the time of the survey Unity had no path to:
 - Heal All, the release pipeline and the executive matrix (`TacSimWorkspaceQualityRollupModel.cs:984`,
   `:2202`);
 - the staged catalog overlay, the pack cloner, global search and the release dossier;
@@ -1642,7 +1643,8 @@ lead would have built if nothing were said. Numbers are provisional.
 - **Alternative:** each client counts from the rows, and one shared fixture holds all three to the same answer.
 - **Why:** the document now names the killer. The web and Unity use that, and the terminal still guesses, so it
   credits one wreck to several units (B-144). The browser's own tally starts again at zero on a reload.
-- **Ruled 2026-12-21: at the default.**
+- **Ruled 2026-12-21: at the default.** Built as CL.16. The rule of the count is in
+  `docs/interface/08-panel-feeds.md`, "The score of a match".
 
 ### Content Studio
 
@@ -1795,11 +1797,11 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CS.7** | The workspace stops losing work (53a §2, batch 4) | `StationLayoutStudio.svelte`; `station-layout-editor.ts`; `workspace-pr.ts`; `ContentStudio.svelte` | — | An edit in one tab survives every other tab, a reload and a slow reply |
 | **CS.8** | Check judges the set; Publish says what it did | `content_studio.rs`, split into registry, audit, check and publish; `crates/tacsim/src/field/raiders.rs`; the studio types in `invoke.rs` | Q-53-20, Q-53-21, Q-53-22; CS.6 | A station the atlas command would refuse is refused at Check. An edited mind passes with its manifest. Each document's Publish names one of four outcomes, and a test reads the running game back. Healers change only what Q-53-21 allows, and show it first. No input panics |
 | **CS.9** | The way to the repository | `content_pr.rs` or its successor; `workspace-pr.ts`; `docs/ops.md` | Q-53-23, Q-53-25; CS.7 | A one-price edit gives a one-line diff. A stale base is refused. The change names its author. A studio pull request passes the tests with no Rust edit |
-| **CS.10** | One editor for each kind, and a Unity studio that can reach all it holds | the editors under `web/src/components/`; `TacSimContentStudioModal.cs` and its models; `studio_twin_parity.json` | Q-53-24, Q-53-26; CS.8 | Each file kind has one editor on each client. Every Unity studio method is reached from its window or deleted. A control is added only once the fault behind it is mended (53a §1). `studio_twin_unread.txt` is empty: each section of the studio's golden file has a Rust reader or is deleted (Q-53-5, 53c §5.27) |
+| **CS.10** | One editor for each kind, and a Unity studio that can reach all it holds | the editors under `web/src/components/`; `TacSimContentStudioModal.cs` and its models; `studio_twin_parity.json` | Q-53-24, Q-53-26; CS.8 | Each file kind has one editor on each client. Every Unity studio method is reached from its window or deleted. A control is added only once the fault behind it is mended (53a §1). **The web half (CS.10a) was built 2026-12-23:** the table below the units says which editor stays. **The Unity half (CS.10b) was built 2026-12-23.** **Left:** `studio_twin_unread.txt` is to become empty: each section of the studio's golden file has a Rust reader or is deleted (Q-53-5, 53c §5.27) |
 | **CL.5** | Rules text goes home | `docs/help/`; then `economy.ts`, `TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`, `TacSimEconomyPanels.cs` | Q-53-3, Q-53-4; CL.2 | Every card has a row in the sorting list. No builder ignores all its arguments. A help link opens the right page on both clients |
 | **CL.6** | Generated reference data, and golden files that Rust reads | a new Rust test and JSON file; the tables in `economy.ts`, `trade.ts` and `TacSimEconomyParsers.cs` | Q-53-5; CL.5 | Changing a goods row fails CI until the file is written again. **Built 2026-12-23**, but for 157 sections of the studio's golden file, which CS.10 has (53c §5.27) |
 | **CL.7** | Server figures for passages, and a plan filed whole | `client_sync.rs`; `port/chart_panel.rs`; `port/orders.rs`; the planners | Q-53-1, Q-53-8; CL.5 | The clients hold no route table. The preflight agrees with the departure check for every destination. The autopilot returns |
-| **CL.8** | One space cockpit frame, with mode, orders and combat rows | `crates/tacsim/src/space/commands.rs`, `bubble.rs`, `tick.rs`; the three clients' space files | Q-53-1, Q-53-15, Q-53-16; CL.2 | One typed struct fills all five modes. No client offers an order the list refuses. No client reads a sentence to learn state. **Built 2026-12-23 (CL.8a):** the one struct, with `mode`, the reader's own station, the guidance mode, the autopilot, the tow and the clamp. `adrift`, for a wreck, is a sixth mode. The keys are in [08-panel-feeds.md](../interface/08-panel-feeds.md#the-bridge-in-spacecockpit). **Built 2026-12-23 (CL.8b):** in an encounter the server steers `intercept` and `match` against the lock ([guidance.rs](../../crates/tacsim/src/space/guidance.rs)), the frame says whether each may be ordered now and why not, and `+helm/thrust` and `+helm/burn` take ahead, astern, port, starboard, up and down, relative to the ship. **Left:** the list of orders and the combat rows, so the space log and its sounds still read sentences. Until the list comes, some controls still send an order that the player's station does not control, and the server refuses it: in the web the small map, the mining desk, the docking controls and the keys of the picture outside the scene deck; in Unity the fire keys, the rows of contacts and the target card |
+| **CL.8** | One space cockpit frame, with mode, orders and combat rows | `crates/tacsim/src/space/commands.rs`, `bubble.rs`, `tick.rs`; the three clients' space files | Q-53-1, Q-53-15, Q-53-16; CL.2 | One typed struct fills all five modes. No client offers an order the list refuses. No client reads a sentence to learn state. **Built 2026-12-23 (CL.8a):** the one struct, with `mode`, the reader's own station, the guidance mode, the autopilot, the tow and the clamp. `adrift`, for a wreck, is a sixth mode. The keys are in [08-panel-feeds.md](../interface/08-panel-feeds.md#the-bridge-in-spacecockpit). **Built 2026-12-23 (CL.8b):** in an encounter the server steers `intercept` and `match` against the lock ([guidance.rs](../../crates/tacsim/src/space/guidance.rs)), the frame says whether each may be ordered now and why not, and `+helm/thrust` and `+helm/burn` take ahead, astern, port, starboard, up and down, relative to the ship. **Built 2026-12-23 (CL.8c):** the combat rows ([combat_rows.rs](../../crates/tacsim/src/space/combat_rows.rs)): launch, hit with its section, stop and disabled, for each crew by what their sensors hold, in the frame and once in text. The web and Unity count them and show the hit mark from them, and the terminal's log takes them. The keys are in [08-panel-feeds.md](../interface/08-panel-feeds.md#the-shots-of-a-fight). A railgun round that misses makes no row, because Q-53-16 names no such row. **Left:** the list of orders. Until it comes, some controls still send an order that the player's station does not control, and the server refuses it: in the web the small map, the mining desk, the docking controls and the keys of the picture outside the scene deck; in Unity the fire keys, the rows of contacts and the target card |
 | **CL.9** | Desk queries | a query for each desk in the order of Q-53-2; the matching tabs | Q-53-2, Q-53-9; CL.7 | Opening a moved tab sends no command and does not touch idle time. Its parsers are gone |
 | **CL.10** | Author tags and typed offers | `crates/mush-proto/src/text.rs`; the modules that print player text; the chip code | Q-53-6; CL.0 | A check fails when a listed module prints player text without the tag. The three fences are gone |
 | **CL.11** | One confirm rule and one key table | the act list on the server; one helper for each client; `docs/help/tui.md`, `cockpit.md`, `space.md` | Q-53-7, Q-53-14; CL.2 | Every spending or ending act goes through the helper. A bound key missing from the help fails a test |
@@ -1808,6 +1810,75 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CL.14** | Marks and looks | `quest/panel.rs`; `avatar.rs`; the quest and avatar code of each client | Q-53-17, Q-53-18 | The mark and its command call one function. One sample file of looks is read by all three clients' tests. `look` shows the server's line above the player's own section. What a traveler says to a captain agrees with their mark (B-569) |
 | **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB. **Built 2026-12-22 and 2026-12-23** (B-135): the budget counts minified bytes, the stricter reading of 5 MB, and the login page loads 2.49 MB. The studios, the windows over the scene with their parsers and planners (`economy.ts`, `tradePlans.ts`), and the mind workshop load when they are opened. The gateway gzips the client's files, and the Caddy file compresses. `long-files.toml` lists the 22 files above 10,000 lines, tests included |
 | **CL.16** | One score for a match | `crates/tacsim/src/match_/replay.rs`; each client's replay and tally code | Q-53-19; CL.2 | One recorded match gives the same shots, hits and kills on all three clients, and the tally survives a reload |
+
+**Which editor a file has on the web (CS.10a, by Q-53-24).** "Check" is the server's in every row, unless it
+says otherwise.
+
+| Files | Editors before | Only the first could | Only the second could | Checked by | Now |
+|---|---|---|---|---|---|
+| Units, `units/*.json` | Unit Designer; Ships & Units | start a design with its look and keep it in the world's registry (D-31-9); change the part in a mount; set a design's version | open every shipped and staged pack; class, mounts, heat, hit tables, drive, stowage, interior; the workspace and its pull request | both: the pack loader and the fielded catalog | **Ships & Units.** The three moved there. The designer is deleted, with its own draft, Undo, comparison, test hit and pull request form, which the studio has |
+| Looks, `mush-pixel/looks/*.json` | the designer's look pane; Looks & Dolls | draw the model from any side; compare the look with its units by the game's own rules | open every shipped look; paint the doll, bind units, size, sprites | the first: the picture module, in the browser. The second: the look's parser and its model's name | **Looks & Dolls,** with the picture and that comparison. It keeps a field that it does not know, which it dropped before |
+| Arenas, `arenas/*.json` | `ArenaStudio.svelte` in Components & Goods; Terrain & Arena Studio, inside a ground draft | open the arena's own file; spots, roads and spawns by name and number, the units, the presets, the advice on roads and fairness, a hold over ten minutes | the ground, the entry zones, the label; all by hand on the map; preview | the first: the pack loader. The second: `ground::check`, when it is staged | **Terrain & Arena Studio.** It opens the arena's file from where the old editor was, with the workspace, Check and Publish of the Content Studio. The controls moved into a panel beside the map, for a draft too. The old editor and its map are deleted |
+| Ground drafts, `ground/*.draft.json` | Terrain & Arena Studio | | | `ground::check` | as it was |
+| Minds | Content Studio, `minds/**`; Mind Workshop, a player's own minds in the world's store | | | the sandbox compiler; the `mind` service | both stay: they share no file. A house mind is read only in the studio until its set can be signed as one |
+| Cast and lane | People, and Corridor; the Stations map | everything else in the two files | the people and the stalls of a room, on the map | the pack loader and the appliers | both stay: the map works on the same staged file, and is no editor of the rest |
+
+Every other kind had one editor and keeps it: stations, quests, people, components, goods, tools, tariff, cabs, hulls and
+recipes, relays, regions, outer bodies, raiders, scenarios and pickets. The raw JSON box opens them all.
+`sky/golden.json` is written by scripts.
+
+- **An arena that ships is built from its draft.** A test compares `arenas/<id>.json` with what
+  `ground-pack build` makes of `ground/<id>.draft.json`. So an edit of the arena's file alone fails in a pull request.
+  The studio says what the pull request needs:
+  - Winter Valley: the draft with the same edit, which Export Draft writes. **Gap:** the workspace does not carry drafts,
+    so the author puts that file into the checkout by hand.
+  - Proving Ground and Mars Canyon: a change of the generator in `crates/tacsim/src/ground.rs`. Another test holds
+    their drafts to what it writes, so an edited draft fails too.
+- **A design goes to the registry, any other unit to the studio's shelf.** Publish does the first when the id starts with
+  `tacsim.unit.design.` and the server does not ship that design yet. The picture module checks the look against its units
+  first, because the registry keeps a look for good as it is sent.
+- **A design has one digest, in its file and in the registry** (D-31-8). Check & Sign gives it the `requires` that the
+  registry's own check does. It refuses another text of a version that this world has published.
+- **A merged design does not stop a boot.** The registry keeps every version. Once the server ships the design, a boot
+  leaves out, with a warning, each registry version that is below the shipped one or has another text. A registry
+  version above the shipped one still takes its place.
+- **The draft that the Unit Designer kept in a browser** is staged as the two files of a design, when the studio opens.
+
+**Which editor a file has in Unity (CS.10b).** Unity had one editor for each kind already, and each is the web's
+winner of the same name.
+
+| Files | Editor in the window | Beside the web's |
+|---|---|---|
+| Units | Ships & Units | the same. Designs came with this unit: start one, set its version, publish it to the registry |
+| Looks | Looks & Dolls | no picture, and no check of a look against its units: Unity has no picture module |
+| Arenas | the arena view on the Components tab | the arena's file only. Unity has no Terrain & Arena Studio, so ground drafts are made on the web |
+| Minds | Components, for `minds/**` | the same. A house mind is read only |
+| Cast and lane | NPCs & Cast, and Corridor; the Stations map | the same: the map works on the same staged files |
+
+- **Every public method is reached or gone.** Before, a call from the running client reached 1,222 of the studio's
+  1,940 methods. Of the 570 public ones that only tests called, 528 now have a control, 39 are deleted, and two that
+  only tests need are internal. The last is the avatar preview's, which is no part of this studio.
+  `TacSimStudioReachTests` holds that.
+- **The controls are one panel, `Tools`.** It lists the tools of the open tab, file and entry, with a box for each
+  value. A repair lists its changes at the first press, and applies them at the second.
+- **Deleted, with their tests:**
+  - the heals of guns, ship fits, space mounts and a unit's loadout, and the full heal of a unit that runs the last.
+    They put a stock name in place of an unknown one, or move a part, which Q-53-21 does not allow. The web still
+    has them, with the changes shown first ([doc 34](34-content-studio.md) names the gap);
+  - the region and goods repairs, which the web withdrew;
+  - the corridor and raider wizards, whose files the game would never read;
+  - functions that the web has no control for, or whose work another tool does.
+- **An edit no longer drops a field that the editor does not know.** It did in a look and its sprites, in another sight
+  for a unit, in the inputs of a chip, in the coverage of a relay, and in the presets of a ship fit, a sensor, a tool,
+  the workshop tariff and the convoy. A test plants such a field in every shipped file.
+- **Faults found on the way, and mended:**
+  - The trade lane opened as a region, so its map of ports and routes was never seen.
+  - Reconcile Drift, Sync Pins and Prepare changed the workspace and not the open file, so the next edit lost the change.
+  - A new file came back into a cleared workspace with its next edit. So it did after `Restore Snapshot`.
+  - The view of a station planned moves from the server's cast, over the author's own staged moves. It now starts
+    from the staged cast, and lists who would move first (B-156).
+  - A change to one part of a person or a shop wrote stock text into the parts that were left out.
+  - The relay service opened on the Corridor tab, which cannot edit it.
 
 ### 7.2 Waves and chains
 

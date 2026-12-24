@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   applyUnitLookToDoc,
   auditCatalogLookCoverage,
   auditLookUnitBinding,
   buildStarterDoll,
+  checkLookAgainstUnits,
   computeUnitLookCoverage,
   paintDollCell,
   parseUnitLook,
@@ -12,7 +14,10 @@ import {
   syncLookToBoundUnits,
   validateUnitLook,
 } from "./look-editor";
+import type { JsonValue } from "../proto";
+import { PixelModule } from "../pixel/wasm";
 import { emptyCatalog } from "./store";
+import { unitCatalogRow, unitEntryOf } from "./unit-ship-editor";
 
 const SAMPLE_LOOK = {
   units: ["tacsim.unit.line_tank", "tacsim.unit.target_mk1"],
@@ -318,5 +323,68 @@ describe("look-editor", () => {
     expect(rep.scaffoldTargets[0]?.spriteKind).toBe("walker");
     expect(rep.scaffoldTargets[0]?.recommendedDollView).toBe("upright");
     expect(rep.markdownMatrix).toContain("### Catalog Look & Sprite Coverage Matrix");
+  });
+});
+
+describe("a look file on save", () => {
+  it("keeps every field that the editor does not know, and their order", () => {
+    const { label, ...rest } = SAMPLE_LOOK;
+    const doc = {
+      label,
+      livery: { red: 3 },
+      ...rest,
+      doll: {
+        ...SAMPLE_LOOK.doll,
+        scale: 2,
+        legend: { ...SAMPLE_LOOK.doll.legend, H: { section: "hull", hue: 7 } },
+      },
+      sprites: { width: 4 },
+    } as unknown as JsonValue;
+    const look = parseUnitLook(doc)!;
+    expect(JSON.stringify(applyUnitLookToDoc(doc, look))).toBe(JSON.stringify(doc));
+    expect(applyUnitLookToDoc(doc, { ...look, short: "T2" })).toEqual({ ...(doc as object), short: "T2" });
+    const bare = applyUnitLookToDoc(doc, { ...look, model: "", weapons: {}, doll: null }) as Record<string, JsonValue>;
+    expect(Object.keys(bare)).toEqual(["label", "livery", "units", "short", "size_cm", "sprites"]);
+  });
+});
+
+describe("the picture module's check of a look beside its units", () => {
+  const crates = new URL("../../../../crates/", import.meta.url);
+  const json = (path: string) => JSON.parse(readFileSync(new URL(path, crates), "utf8")) as JsonValue;
+  const files = (dir: string) => readdirSync(new URL(dir, crates)).filter((n) => n.endsWith(".json"));
+  const units = files("tacsim/content/units/").map((name) => {
+    const doc = json(`tacsim/content/units/${name}`);
+    const { unitId, def } = unitEntryOf(doc)!;
+    return unitCatalogRow("", name, unitId, def as JsonValue)!;
+  });
+  let module: PixelModule;
+  beforeAll(async () => {
+    const wasm = readFileSync(new URL("../pixel/mush_pixel.wasm", import.meta.url));
+    module = new PixelModule((await WebAssembly.instantiate(wasm, {})).instance);
+  });
+  const check = (look: JsonValue) => checkLookAgainstUnits(look, units, (l, rules) => module.checkLook(l, rules));
+
+  it("takes every shipped look, also one that draws many units", () => {
+    for (const name of files("mush-pixel/looks/")) {
+      expect(check(json(`mush-pixel/looks/${name}`)).refusals, name).toEqual([]);
+    }
+  });
+
+  it("names a facet that a section lacks, a gun that no unit has, and a size far from the model's", () => {
+    const tank = json("mush-pixel/looks/tracked_tank.json") as Record<string, any>;
+    const glyph = Object.keys(tank.doll.legend)[0]!;
+    tank.doll.legend[glyph].facet = "belly";
+    tank.weapons.railgun = "RG";
+    tank.size_cm = [700, 900];
+    const { refusals } = check(tank as JsonValue);
+    expect(refusals).toContain("Tracked tank: weapon railgun is fitted to none of its units");
+    expect(refusals.filter((r) => r.includes("cm tall"))).toHaveLength(1);
+    // The laser is on one of the units, so it is no fault; the facet is one for each unit.
+    expect(refusals.some((r) => r.includes("weapon laser"))).toBe(false);
+    expect(refusals.filter((r) => r.includes("has no facet belly"))).toHaveLength(tank.units.length);
+  });
+
+  it("says nothing of a unit that the catalog does not list", () => {
+    expect(check({ units: ["tacsim.unit.nobody"], label: "x", short: "x", size_cm: [1, 1] })).toEqual({ refusals: [], notes: [] });
   });
 });

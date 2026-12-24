@@ -107,7 +107,6 @@
     spaceSeatHasChannel,
     spaceSeatMaySend,
     summarizeCombinedTorpedoThreat,
-    summarizeSpaceCombatEvents,
     summarizeBeamReadiness,
     summarizeLaserPosture,
     summarizePointDefenseInventory,
@@ -1885,9 +1884,7 @@
       .slice(-4)
       .reverse(),
   );
-  const spaceCombatTally = $derived(
-    app.tacsim.spaceCombatTally ?? summarizeSpaceCombatEvents(app.tacsim.spaceCombatEvents),
-  );
+  const spaceCombatTally = $derived(app.tacsim.spaceCombatTally);
   const twice = secondPress(() => app);
   const LICENSE_BUY = "+license/buy go";
   const LICENSE_NAMES = `spends ${LICENSE_FEE} on a prospecting license`;
@@ -1943,6 +1940,7 @@
     }
     if (pulse.seq === lastTriggeredSpacePulseSeq) return;
     lastTriggeredSpacePulseSeq = pulse.seq;
+    if (pulse.beam) stage?.triggerOrbitalWeaponPulse("beam");
     stage?.triggerOrbitalWeaponPulse(pulse.kind, Boolean(pulse.isKill));
     if (pulse.kind === "impact") {
       spaceImpactHitmarker = pulse.isKill ? "kill" : "hit";
@@ -1989,7 +1987,7 @@
     const hadPrior = lastSpaceCombatAudioSeq > 0;
     lastSpaceCombatAudioSeq = latest.seq;
     if (hadPrior) {
-      tacsimAudio.playForSpaceCombatEvent(latest.kind, latest.summary);
+      tacsimAudio.playForSpaceCombatEvent(latest.kind, latest.summary, latest.isKill);
     }
   });
 

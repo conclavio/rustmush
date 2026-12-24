@@ -102,34 +102,6 @@ namespace TacSim.UI
             if (_model != null) RenderTelemetry();
         }
 
-        public string CycleDuelTarget()
-        {
-            var options = new List<string> { "mirror", "line_tank", "heavy_mk1", "scout_mk1", "biped_mk1", "dray", "corvette" };
-            if (_fleetUnits != null)
-            {
-                for (int i = 0; i < _fleetUnits.Count; i++)
-                {
-                    if (!string.IsNullOrEmpty(_fleetUnits[i].UnitId))
-                        options.Add(TacSimCombatDuelModel.CatalogTargetPrefix + _fleetUnits[i].UnitId);
-                }
-            }
-            string cur = string.IsNullOrEmpty(DuelTargetId)
-                ? (_model != null && _model.IsShip ? "corvette" : "line_tank")
-                : DuelTargetId;
-            int idx = options.IndexOf(cur);
-            DuelTargetId = options[(idx + 1) % options.Count];
-            _loadedDuelTarget = null;
-            if (_model != null) RenderTelemetry();
-            return DuelTargetId;
-        }
-
-        public string CycleDuelFacet()
-        {
-            DuelFacet = DuelFacet == "front" ? "side" : (DuelFacet == "side" ? "rear" : "front");
-            if (_model != null) RenderTelemetry();
-            return DuelFacet;
-        }
-
         public void SetCompareTarget(
             string targetId,
             double rangeM = 1000.0,
@@ -141,27 +113,6 @@ namespace TacSim.UI
             CompareFacet = facet == "side" || facet == "rear" ? facet : "front";
             _loadedCompareTarget = loadedTarget;
             if (_model != null) RenderTelemetry();
-        }
-
-        public string CycleCompareTarget()
-        {
-            var options = new List<string> { "line_tank", "heavy_mk1", "scout_mk1", "biped_mk1", "dray", "corvette" };
-            if (_fleetUnits != null)
-            {
-                for (int i = 0; i < _fleetUnits.Count; i++)
-                {
-                    if (!string.IsNullOrEmpty(_fleetUnits[i].UnitId))
-                        options.Add(TacSimCombatDuelModel.CatalogTargetPrefix + _fleetUnits[i].UnitId);
-                }
-            }
-            string cur = string.IsNullOrEmpty(CompareTargetId)
-                ? (_model != null && _model.IsShip ? "corvette" : "line_tank")
-                : CompareTargetId;
-            int idx = options.IndexOf(cur);
-            CompareTargetId = options[(idx + 1) % options.Count];
-            _loadedCompareTarget = null;
-            if (_model != null) RenderTelemetry();
-            return CompareTargetId;
         }
 
         public string ExportComparisonMarkdown()
@@ -371,14 +322,6 @@ namespace TacSim.UI
             return total;
         }
 
-        public TacSimUnitHardpointAuditModel.StudioUnitHardpointLoadoutHealResult TriggerHealHardpointLoadout()
-        {
-            if (_doc == null) return new TacSimUnitHardpointAuditModel.StudioUnitHardpointLoadoutHealResult();
-            var healed = TacSimUnitHardpointAuditModel.HealLoadout(_doc, out var res);
-            if (res.Healed) _onCommitDoc?.Invoke(healed, res.Summary);
-            return res;
-        }
-
         public int TriggerRepairLogisticsRail()
         {
             if (_doc == null) return 0;
@@ -554,7 +497,7 @@ namespace TacSim.UI
 
         public void TriggerConnectShipCompartments(string roomA, string roomB)
         {
-            if (_doc == null || string.IsNullOrEmpty(roomA) || string.IsNullOrEmpty(roomB)) return;
+            if (_doc == null || string.IsNullOrEmpty(roomA) || string.IsNullOrEmpty(roomB) || roomA == roomB) return;
             var updated = TacSimShipInteriorAuditModel.ConnectCompartments(_doc, roomA, roomB);
             _onCommitDoc?.Invoke(updated, $"Connected bidirectional ship hatch {roomA} <-> {roomB}.");
         }
@@ -578,21 +521,6 @@ namespace TacSim.UI
             }
             var updated = TacSimShipInteriorAuditModel.HealInteriorFull(_doc, out var res);
             if (res.Healed) _onCommitDoc?.Invoke(updated, res.Summary);
-            return res;
-        }
-
-        public StudioUnitReleaseGateHealResult TriggerHealUnitReleaseGateFull(string targetId = "")
-        {
-            if (_doc == null)
-            {
-                return new StudioUnitReleaseGateHealResult
-                {
-                    Summary = "No active unit or ship document to heal.",
-                };
-            }
-            string effTarget = string.IsNullOrEmpty(targetId) ? MissionProfileId : targetId;
-            var res = TacSimUnitReleaseGateModel.HealUnitFull(_doc, effTarget);
-            if (res.Healed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }
 

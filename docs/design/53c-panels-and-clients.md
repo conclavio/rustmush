@@ -176,7 +176,7 @@ client reads its text any more.
 | 12 | The fronts, recipes and quotes | `E:2092`, `:2130` | `U:5820`, `:1399` | raw | `port.industry` `facilities`, `recipes` | fields | CL.36 |
 | 13 | My orders | `E:2130`, `:2238`, `:2282` | `U:1399`, `:1490`, `:5880` | raw | `port.industry` `orders` | fields | CL.36 |
 | 14 | Core shop | `E:5282` | `U:3839` | raw | `port.industry` `core_shop` | section | CL.36 |
-| 15 | End-user register | `E:5193`; `complianceAndTickets.ts:109` | `U:3783`; `TacSimComplianceAndTicketsParser.cs:126` | raw | `port.operations` `end_user` | section | CL.36, CL.40b |
+| 15 | End-user register | `E:5193`; `complianceAndTickets.ts:109` | `U:3783`; `TacSimComplianceAndTicketsParser.cs:126` | raw | `port.operations` `end_user` | section | CL.36, in the trade window and in the World window |
 | 16 | Ship mind berth | `E:9390` | `U:8220` | — | `port.fleet` `hulls` | fields | CL.36 |
 | 17 | Raw mind exchange. The Market screen does the same but for three things: attest, fork, and acting for an organization | `E:10957` | `U:9551` | — | `mind.market`, `mind.holdings`, the typed mind requests | fields | CL.36 |
 | 18 | Raw mind drafts. The Mind Workshop does the same but for rate, file, update and claim | `E:12158` | `U:10598` | — | the typed mind requests | fields | CL.36 |
@@ -226,7 +226,7 @@ client reads its text any more.
 | 59 | Scene and time stop | — | — | — | `scenes` | ready | CL.40a, built |
 | 60 | Intel notes | — | — | — | `intel` | ready | CL.40a, built |
 | 61 | Sensor contact ledger | — | — | — | `tactics.contacts` | ready | CL.40a, built |
-| 62 | Reading matter: clocks, chronicle, recap, relationship, lore, legal record, relay receipts, black box. Also notes and law receipts, which have buttons on their rows (§5.3) | the World and Squad readers | their twins | raw | the reply itself | text, done but for the last two | CL.30; notes and law receipts: CL.29b, then CL.40b |
+| 62 | Reading matter: clocks, chronicle, recap, relationship, lore, legal record, relay receipts, black box. Also notes and law receipts, which have buttons on their rows (§5.3) | the World and Squad readers | their twins | raw | the reply itself; for the last two `port.operations` `notes` and `port.network` `law_receipts` | text, done; the last two ready | CL.30; notes and law receipts: CL.40b, built |
 | 63 | Corridor atlas, world clock, rules packs, teaching library | `E:10379`, `:12154` | `U:9087`, `:10592` | — | the reply itself | text, done | CL.30 |
 | 65 | Loaners after a loss | `E:12667` | `U:11031` | — | nothing: switched off (`deploy/instance/mushd.toml.tmpl:289`) | deleted | CL.30 |
 | | **The small desks (Q-53-34)** | | | | | | |
@@ -1047,6 +1047,26 @@ that one file. c is a section of `port.fleet`. Functions are in `crates/mush-eco
 - The pool ledger and the reservations of a vault get no field. They are only read, and `movable_qty` of `port.trade`
   already says how much is free.
 
+**Part c is built, with these differences:**
+- **`can_lend` is a list with `rows`, `total` and `truncated`,** so that a frame that is too large can be cut there. It
+  is the one `can_` that is no flag. The table of gates has it all the same, because the command must take each of its rows.
+- One read answers the whole section, `UnitAuthorityRequest::Desk` in `reader.rs`. The six questions for each unit
+  would each have checked and copied the record of all grants. The rules are the command's: what an issue proposes
+  (`proposed`), what allows it (`prove_unit_grant` in `resolve.rs`) and what a revocation leaves (`revoked`) came out
+  of `evaluate` without a change. A craft that is titled to the reader costs a pull about five more reads of the titles, so
+  the limit for one craft in `cost_lane.rs` is 15 and no longer 10. `loans` in `equipment.rs` is not asked: Occator's loans are grants like the others.
+- `can_lend` leaves out the right to transfer or abandon a title, the titles that are no ship and no rig, the units
+  of an organization, which only `@unitgrant/json` can lend, and a grant over whatever an organization controls, which
+  names no unit. The page says so.
+- A grant can also be for whatever an organization controls, or for the leader of a mission. So `units` can be null,
+  with `every_unit_of` and `except_units` beside it, and `given_to` can be of the kind `mission_leader`.
+- A grant that was taken back is left out, though `@unitgrant/list` still prints it for a while. One that has ended
+  stays, as `is_expired`. A grant whose title or parent is gone stays too, as the command has it, and the page sends the
+  player to Check Access for that.
+- The gates are held in `domain_economy/port_feed_gates_grants.rs`, in a world with a real lease.
+  `dt_unit_authority.rs` has no rigs. The story of the hired person is that of `dt_preparation_plans.rs` beside it, whose crew
+  is now lent the rig with the `parent_id` of the feed.
+
 **Test:** `crates/mush-economy/tests/e3b2.rs` for the fault, with a locker full of goods. `port_feed_rules.rs` for a and
 b, with a pilot of the Co-op, an owner, an assignee who owns nothing, and an officer. The assignee reads the count of
 the claims and no creditor. A covert theft report changes neither their row nor their revision. A party to a contract
@@ -1287,7 +1307,7 @@ nothing went that works for a player today. Each typed command answers as before
 | Gone from the terminal | the row `@facility/list`, and the counters that counted again at each refresh. A pane now shows a long line whole and keeps its indentation |
 | Now the server's own words, on a press | clocks, chronicle, recap, relationship, lore, legal record, relay receipts, black box, corridor atlas, world clock, rules packs, teaching library. No window asks for one of them by itself. The web shows the answer in the log of the dialog, Unity in the pane that had the cards (`TacSimReadingPane.cs`), and the terminal in the log of the desk. Each holds a whole page of an archive. The web and Unity show it from its first line, and the terminal from its last |
 | Kept, because a player acts on it | the fines of the legal record, with a button for each; the offer of a vendor who holds the payment; contacts and envelopes (CL.40); billets and the driven station (CL.38a) |
-| Kept, although this plan called it reading matter | **notes and law receipts.** A note has Edit and Delete on its row, and a law receipt has Preview and File Report. A desk that a player acts on reads a feed, so both get a section (CL.29b), and stay on their text parsers until CL.40b |
+| Kept, although this plan called it reading matter | **notes and law receipts.** A note has Edit and Delete on its row, and a law receipt has Preview and File Report. A desk that a player acts on reads a feed, so both got a section (CL.29b), and stayed on their text parsers until CL.40b |
 | Stays, by the ruling on Q-53-30 | declared operations and the muster, which move with CL.55a and CL.58. The order of battle and the sale of one object to a vendor stayed too, until CL.55b |
 | New names | what is left of three parsers: `parseStationLines`, `parseContactsAndTrafficLines` and `parseVendorCustodyLines`, with the families `stations`, `contactsAndTraffic` and `vendorCustody` |
 
@@ -1367,7 +1387,8 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Web deletes | `parseIndustryOrderLines`, `parseIndustryQuoteLine`, `parseIndustryOrderShortfalls`, `YARD_COMMISSION_RE`, `PRIVATE_ASK_LISTED_RE`, `parseCoreLines`, `SHIP_MIND_*`; then the raw mind exchange and the raw draft desk, whole. First the Market screen gets attest, fork and the choice of an organization, and the Mind Workshop gets rate, file, update and claim |
 | Unity deletes | the twins; `RxOwnBuyLine`, which reads the client's own echo; the line reader in `TacSimMindTerminal.cs:832` |
 | Terminal | own orders with their three gates in place of the raw reply. `+core` stays typed |
-| Lists | families `industry`, `coreDesk`, `mindMarket`; 16 hidden commands |
+| The World window | its card of the end-user register reads `end_user` too: `foldComplianceAndTicketsOutput` and its Unity twin go, and the terminal's row draws from the section (§5.13) |
+| Lists | families `industry`, `coreDesk`, `mindMarket`, `complianceAndTickets`; 16 hidden commands |
 | Tests | the works cases in `economy.test.ts`; `TacSimWaveOLMindMarketExchangeTests`, half of `TacSimWaveONJourneysAndMindWorkshopTests` |
 | Done when | three units in one order show the fee and the days that the order then takes, and Pay Bill names the seller and the price before the press. On the Market screen a player renews the owner's license of a filed mind, forks an open one, and buys for an organization |
 
@@ -1413,7 +1434,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | | |
 |---|---|
 | Server must have | CL.17, CL.29, CL.29b, and `port.network` merged in its mended form. Fines read `obligations`, which is there |
-| Moves | factions, territory, relay board, orders, tickets, fines, scene, intel, contacts; the end-user register when CL.23 has it |
+| Moves | factions, territory, relay board, orders, tickets, fines, scene, intel, contacts, notes, law receipts. The end-user register waits for CL.23 and goes with CL.36 |
 | Shown as text | the reading matter (desks 62 and 63) already is, since CL.30. Notes and law receipts have buttons on their rows, so they draw rows from CL.29b |
 | Web deletes | those readers in `worldAffairs.ts`, `complianceAndTickets.ts`, `sceneAndNpcIntel.ts`, `quartersAndRelay.ts`, `travelSeatsOrders.ts` and `squadAndLog.ts`; `parseContactsAndTrafficLines` |
 | Unity deletes | the same parts of the six twins; the reader of a contact's detail (`TacSimSceneAndIntelModal.cs:1740`) |
@@ -1422,7 +1443,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Tests | the matching cases in the six web test files and their Unity twins |
 | Done when | an order's words, a note's words and a ticket's words make no button on any client; the dossier of a faction shows its receipts and its people; a player reads their own request after staff have replied; the facilitator sees who gave which consent |
 
-**Built, with these differences (CL.40a).** Notes, law receipts and the end-user register are CL.40b. The rest reads the
+**Built, with these differences (CL.40a).** Notes and law receipts are CL.40b, below. The rest reads the
 feeds on all three clients, and each of these holds on all three where no client is named:
 - `scenes`, `intel` and `tactics.contacts` have no sections and no header. The request layers of the web and Unity
   learned to carry such a feed whole, and take what the server pushes of `scenes`. The terminal asks for `scenes` and
@@ -1454,6 +1475,26 @@ feeds on all three clients, and each of these holds on all three where no client
 - Intel is narrowed on the client by the name of its subject. The frame has no number to narrow by, and no clock, so its
   ages go by the player's own.
 - Tickets are asked for with closed ones and orders with finished ones, as the typed commands list both.
+
+**Built, with these differences (CL.40b).** Notes and law receipts read their sections on all three clients:
+- **The end-user register stays on text.** Its section is not built (CL.23). Its last two readers and its hidden command
+  go with CL.36, which moves the same register in the trade window.
+- File Report sends nothing on the first press. It shows whom the report names and that a buyer hands over the goods, both
+  from the row, and the exact command. So Preview is no button of its own. In the terminal the first Enter also asks for
+  the game's own preview, as it does for every command that ends in `go`.
+- When the server says that a report can go but not whom it names or whether goods are handed over, the button is off
+  (Q-53-7). Edit is off in the same way when the text of the note is not there.
+- A sale is reported at its own port, and no hint tells of an arrival. So the clients ask for the receipts again when the
+  player comes to another room while they are on the screen. That a receipt is a day old shows after a Refresh.
+- A category is the key of its note, so a saved note is told by its category and its words together. When the note
+  already reads so, the box empties too. The client checks the category by the server's rule and leaves the length of the
+  text to the server. A command is one line, so a line break in a text becomes a space when it is edited.
+- Unity had no Edit, and has one now. It shows every receipt and every note, where it showed four of each.
+- The terminal puts the whole note into the input box, where the player changes and sends it. A line that the server
+  refused comes back with Up. A note that is longer than the box takes is not edited there, and says so.
+- Staff read a note about themselves that is for staff only with `+notes`. The window says nothing of it but the
+  server's reason, when both have one category.
+- `+law` and `+notes` are hidden no more. Who types one reads the answer in the log.
 
 ### 5.14 CL.52 — simulator history
 
@@ -1879,12 +1920,12 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.33** | The filed plan (§5.6) | the trade files; `TacSimHudController.cs` | CL.32 |
 | **CL.34** | Choosing a passage (§5.7) | the trade files; the character sheet | CL.7, CL.33 |
 | **CL.35** | The bay (§5.8) | the trade files | CL.22, CL.34 |
-| **CL.36** | Works, core shop, minds (§5.9) | the trade files; the Market screen and the Mind Workshop on the web, the mind terminal in Unity | CL.23, CL.25, CL.35 |
+| **CL.36** | Works, core shop, minds, the end-user register (§5.9) | the trade files; the register in the World files; the Market screen and the Mind Workshop on the web, the mind terminal in Unity | CL.23, CL.25, CL.35 |
 | **CL.37** | Jobs and crew (§5.10) | the trade files | CL.24, CL.25, CL.26c, CL.36 |
 | **CL.38** | Party and field, in two parts (§5.11) | a: the World and Squad files. b: the trade files; the quarry | a: CL.20, CL.26a, CL.26d, CL.27. b: CL.25, CL.26a, CL.26b, CL.37 |
 | **CL.39** | Co-op and treasury (§5.12) | the trade files; the readers of the license in §5.1 | CL.26b, CL.28, CL.38b |
 | **CL.40a** | World and Squad windows: factions, territory, relay board, orders, tickets, fines, scene, intel, contacts (§5.13): **built** | the World and Squad files | CL.20, CL.29 |
-| **CL.40b** | The rest of them: notes, law receipts, the end-user register (§5.13) | the World and Squad files | CL.23, CL.29b, CL.40a |
+| **CL.40b** | The rest of them: notes and law receipts (§5.13): **built** | the Squad files | CL.29b, CL.40a |
 | **CL.42** | The wire in one place (§3.13) | new `crates/mush-core/src/panel_wire.rs`; `T/port_feed_wire.rs`; `crates/mush-party/src/panel.rs` | CL.19b, CL.27 |
 | **CL.43** | `home` (§3.14) | `crates/mush-housing/` | CL.42 |
 | **CL.44** | `atlas.travel` (§3.15) | `travel.rs`, `travel_cmd.rs` and a new file in `crates/mush-atlas/src/` | CL.42 |

@@ -653,15 +653,8 @@ namespace TacSim.UI
         {
             if (_arena == null || _arena.IsLiveObserverActive) return false;
             var doc = _arena.ActiveReplayDoc;
-            if (doc == null) return false;
-            var frame = _arena.LatestReplayFrame;
-            var teamStats = TacSimArenaReplayModel.ComputeTeamReplaySummary(doc, _arena.ReplayCursorMs);
-            string plainTopGun = string.IsNullOrEmpty(TopGunSummarySnapshot)
-                ? string.Empty
-                : System.Text.RegularExpressions.Regex.Replace(TopGunSummarySnapshot, "<[^>]+>", string.Empty);
-            string aar = TacSimArenaReplayModel.FormatReplayAfterActionReport(doc, frame, teamStats, plainTopGun);
-            if (string.IsNullOrEmpty(aar)) return false;
-            aar = System.Text.RegularExpressions.Regex.Replace(aar, "<[^>]+>", string.Empty);
+            if (doc == null || string.IsNullOrEmpty(doc.Score.Report)) return false;
+            string aar = doc.Score.Report;
             LastCopiedAarSummary = aar;
             try { GUIUtility.systemCopyBuffer = aar; } catch { /* headless runtime */ }
             _copiedAarUntil = Time.unscaledTime + 1.8f;
@@ -746,9 +739,8 @@ namespace TacSim.UI
                     : (blueAlive > redAlive
                         ? $"  ·  <color=#77BBFF>BLUE +{blueAlive - redAlive}</color>"
                         : "  ·  <color=#CCDDEE>TIED</color>");
-                var teamStats = TacSimArenaReplayModel.ComputeTeamReplaySummary(doc, _arena.ReplayCursorMs);
-                string redAcc = teamStats.RedShots > 0 ? $" ({teamStats.RedAccuracyPct}%)" : string.Empty;
-                string blueAcc = teamStats.BlueShots > 0 ? $" ({teamStats.BlueAccuracyPct}%)" : string.Empty;
+                int blueTotal = doc.Roster.FindAll(r => r.IsBlue).Count;
+                int redTotal = doc.Roster.Count - blueTotal;
                 string truncTag = (doc.Truncated || doc.Cut.Count > 0)
                     ? (doc.Cut.Count > 0
                         ? $"   <color=#FFAA44>[TRUNCATED: {MushProtocol.EscapeUnityRichText(string.Join(",", doc.Cut))}]</color>"
@@ -756,11 +748,13 @@ namespace TacSim.UI
                     : string.Empty;
                 _headerBannerText.text =
                     $"<color=#FFCC55>[REPLAY]</color> MATCH #{doc.MatchId}{modeTag} — {outcomeTxt}   |   " +
-                    $"<color=#FF6655>RED {redAlive}/{teamStats.RedTotal}{redAcc}</color> vs <color=#55AAFF>BLUE {blueAlive}/{teamStats.BlueTotal}{blueAcc}</color>{leadTag}{truncTag}";
+                    $"<color=#FF6655>RED {redAlive}/{redTotal}</color> vs <color=#55AAFF>BLUE {blueAlive}/{blueTotal}</color>{leadTag}{truncTag}";
                 string baseProv = TacSimArenaReplayModel.FormatFrameSourceLabel(doc, frame);
                 _provenanceLabelText.text = (doc.Truncated || doc.Cut.Count > 0)
                     ? $"{baseProv} (Tape truncated{(doc.Cut.Count > 0 ? $": {string.Join(", ", doc.Cut)}" : string.Empty)})"
                     : baseProv;
+                if (!string.IsNullOrEmpty(doc.Score.Red))
+                    _provenanceLabelText.text += $"   |   {doc.Score.Red} · {doc.Score.Blue}";
                 long curMs = (long)Mathf.Round(_arena.ReplayCursorMs);
                 float frac = doc.EndMs > 0 ? Mathf.Clamp01(_arena.ReplayCursorMs / doc.EndMs) : 0f;
                 int pct = Mathf.RoundToInt(frac * 100f);
@@ -825,7 +819,7 @@ namespace TacSim.UI
                 _closeBtnLabel.text = isLive ? "STOP WATCH [ESC]" : "CLOSE [ESC]";
 
             RefreshTimelineMarkers(doc, isLive);
-            ComputeCumulativeUnitStats(doc, isLive, out int[] unitShots, out int[] unitHits, out int[] unitKills, out int topGunIdx);
+            int topGunIdx = !isLive && doc != null ? doc.Score.BestUnit : -1;
             _lastTopGunIdx = topGunIdx;
             if (_topGunBtn != null)
             {
@@ -842,8 +836,8 @@ namespace TacSim.UI
                         : new Color(0.38f, 0.30f, 0.12f, 0.94f);
                 }
             }
-            RefreshRosterRows(doc, frame, obs, isLive, unitShots, unitHits, unitKills);
-            RefreshEventFeed(doc, obs, isLive, unitShots, unitHits, unitKills, topGunIdx);
+            RefreshRosterRows(doc, frame, obs, isLive);
+            RefreshEventFeed(doc, obs, isLive);
         }
 
         private bool FocusTopGunUnit()
@@ -864,31 +858,6 @@ namespace TacSim.UI
             _arena.SeekReplayMs(_arena.ActiveReplayDoc.EndMs);
             RefreshView();
             return true;
-        }
-
-        private void ComputeCumulativeUnitStats(
-            ArenaReplayDocument doc,
-            bool isLive,
-            out int[] unitShots,
-            out int[] unitHits,
-            out int[] unitKills,
-            out int topGunIdx)
-        {
-            if (isLive || doc == null || _arena == null)
-            {
-                unitShots = Array.Empty<int>();
-                unitHits = Array.Empty<int>();
-                unitKills = Array.Empty<int>();
-                topGunIdx = -1;
-                return;
-            }
-            TacSimArenaReplayModel.ComputeUnitScorecard(
-                doc,
-                _arena.ReplayCursorMs,
-                out unitShots,
-                out unitHits,
-                out unitKills,
-                out topGunIdx);
         }
 
         private void RefreshTimelineMarkers(ArenaReplayDocument doc, bool isLive)
@@ -961,10 +930,7 @@ namespace TacSim.UI
             ArenaReplayDocument doc,
             ArenaReplaySampledFrame frame,
             ArenaObserverPicture obs,
-            bool isLive,
-            int[] unitShots,
-            int[] unitHits,
-            int[] unitKills)
+            bool isLive)
         {
             int shown = 0;
             int focusRow = -1;
@@ -1002,13 +968,8 @@ namespace TacSim.UI
                     ? "<color=#AA6666>WRECK</color>"
                     : (pose.HasValue ? $"({Mathf.RoundToInt(pose.Value.CellX)},{Mathf.RoundToInt(pose.Value.CellY)}) {Mathf.RoundToInt(pose.Value.HeadingDeg):000}°" : "off-map");
 
-                string combatSuffix = string.Empty;
-                if (!isLive && unitShots != null && i < unitShots.Length && unitShots[i] > 0)
-                {
-                    combatSuffix = $" · <color=#99DDFF>{unitHits[i]}H/{unitShots[i]}S</color>";
-                    if (unitKills != null && i < unitKills.Length && unitKills[i] > 0)
-                        combatSuffix += $" <color=#FFCC44>{unitKills[i]}K</color>";
-                }
+                string unitScore = MushProtocol.EscapeUnityRichText(doc.Score.OfUnit(i));
+                string combatSuffix = !string.IsNullOrEmpty(unitScore) ? $" · <color=#99DDFF>{unitScore}</color>" : string.Empty;
 
                 string staffSuffix = string.Empty;
                 if (isLive && obs != null && i < obs.Units.Count)
@@ -1052,11 +1013,7 @@ namespace TacSim.UI
         private void RefreshEventFeed(
             ArenaReplayDocument doc,
             ArenaObserverPicture obs,
-            bool isLive,
-            int[] unitShots,
-            int[] unitHits,
-            int[] unitKills,
-            int topGunIdx)
+            bool isLive)
         {
             TopGunSummarySnapshot = string.Empty;
             FocusUnitSummarySnapshot = string.Empty;
@@ -1105,26 +1062,9 @@ namespace TacSim.UI
             }
 
             float curMs = _arena.ReplayCursorMs;
-            int shotsUpToNow = 0, hitsUpToNow = 0, wrecksUpToNow = 0;
-            for (int i = 0; i < doc.Shots.Count; i++)
-            {
-                if (doc.Shots[i].TimeMs > curMs) continue;
-                shotsUpToNow++;
-                if (string.Equals(doc.Shots[i].Outcome, "hit", StringComparison.OrdinalIgnoreCase)) hitsUpToNow++;
-            }
-            for (int i = 0; i < doc.Destroyed.Count; i++)
-            {
-                if (doc.Destroyed[i].TimeMs <= curMs) wrecksUpToNow++;
-            }
-            if (topGunIdx >= 0 && topGunIdx < doc.Roster.Count && unitHits != null && unitKills != null &&
-                topGunIdx < unitHits.Length && topGunIdx < unitKills.Length)
-            {
-                string tgCs = MushProtocol.EscapeUnityRichText(doc.Roster[topGunIdx].Callsign);
-                TopGunSummarySnapshot = $"TOP GUN: {tgCs} ({unitHits[topGunIdx]}H/{unitKills[topGunIdx]}K)";
-            }
+            TopGunSummarySnapshot = MushProtocol.EscapeUnityRichText(doc.Score.Best);
             int focusIdx = _arena.ReplayFocusUnitIndex;
-            if (focusIdx >= 0 && focusIdx < doc.Roster.Count && unitShots != null && unitHits != null && unitKills != null &&
-                focusIdx < unitShots.Length && focusIdx < unitHits.Length && focusIdx < unitKills.Length)
+            if (focusIdx >= 0 && focusIdx < doc.Roster.Count)
             {
                 string fCs = MushProtocol.EscapeUnityRichText(doc.Roster[focusIdx].Callsign);
                 bool focusWrecked = false;
@@ -1137,23 +1077,13 @@ namespace TacSim.UI
                     }
                 }
                 string wreckedTag = focusWrecked ? " [WRECKED]" : string.Empty;
-                if (unitShots[focusIdx] > 0)
-                {
-                    int fAcc = Mathf.RoundToInt((unitHits[focusIdx] * 100f) / unitShots[focusIdx]);
-                    FocusUnitSummarySnapshot = $"FOCUS: {fCs} ({unitHits[focusIdx]}/{unitShots[focusIdx]} {fAcc}% · {unitKills[focusIdx]}K){wreckedTag}";
-                }
-                else
-                {
-                    FocusUnitSummarySnapshot = $"FOCUS: {fCs} (0 SHOTS){wreckedTag}";
-                }
+                string focusScore = MushProtocol.EscapeUnityRichText(doc.Score.OfUnit(focusIdx));
+                FocusUnitSummarySnapshot = $"FOCUS: {fCs}{(focusScore.Length > 0 ? $" · {focusScore}" : string.Empty)}{wreckedTag}";
             }
             if (_feedTitleText != null)
-            {
-                int acc = shotsUpToNow > 0 ? Mathf.RoundToInt((hitsUpToNow * 100f) / shotsUpToNow) : 0;
-                string tgPart = !string.IsNullOrEmpty(TopGunSummarySnapshot) ? $" · {TopGunSummarySnapshot}" : string.Empty;
-                string focusPart = !string.IsNullOrEmpty(FocusUnitSummarySnapshot) ? $" · {FocusUnitSummarySnapshot}" : string.Empty;
-                _feedTitleText.text = $"{shotsUpToNow} SHOTS ({hitsUpToNow} HITS {acc}%) · {wrecksUpToNow} WRECK{(wrecksUpToNow == 1 ? "" : "S")}{tgPart}{focusPart}";
-            }
+                _feedTitleText.text = string.IsNullOrEmpty(TopGunSummarySnapshot) || string.IsNullOrEmpty(FocusUnitSummarySnapshot)
+                    ? TopGunSummarySnapshot + FocusUnitSummarySnapshot
+                    : $"{TopGunSummarySnapshot} · {FocusUnitSummarySnapshot}";
 
             _feedScratch.Clear();
             for (int i = 0; i < doc.Destroyed.Count; i++)

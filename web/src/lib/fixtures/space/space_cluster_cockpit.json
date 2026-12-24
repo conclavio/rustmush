@@ -49,6 +49,7 @@
   "bubble_active": false,
   "callsign": "Salt Moth",
   "clamp": null,
+  "combat": [],
   "contacts": [],
   "crits": [],
   "damaged_subsystems": [],

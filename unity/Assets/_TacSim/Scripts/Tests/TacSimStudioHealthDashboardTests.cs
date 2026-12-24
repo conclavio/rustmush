@@ -135,7 +135,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1, before.LiveHotspots.Count);
             Assert.AreEqual("region", before.LiveHotspots[0].Domain);
 
-            Assert.IsFalse(TacSimStudioHealthDashboardModel.ExecuteLiveOneClickFix(ContentStudioCatalog.Empty(), ws).Applied);
         }
 
         [Test]

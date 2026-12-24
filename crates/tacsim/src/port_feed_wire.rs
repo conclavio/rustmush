@@ -620,7 +620,10 @@ mod tests {
                 "port.finance",
                 "credit accounts coop obligations contracts my_listings my_orders market_history order_depth",
             ),
-            ("port.fleet", "hulls passengers captives crew_status"),
+            (
+                "port.fleet",
+                "hulls passengers captives crew_status unit_grants",
+            ),
             (
                 "port.operations",
                 "license rigs stations claims salvage open_fields active_fields tickets notes",

@@ -56,6 +56,7 @@ namespace TacSim.UI
         internal IReadOnlyDictionary<string, string> DoctrineSources { get; set; }
         public ComponentDocShape CurrentShape => _shape;
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
+        internal string DetailText => _detailText != null ? _detailText.text : string.Empty;
         public int ActiveBarCount { get; private set; }
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
         public StudioSupplyChainBomReport LastSupplyChainBom { get; private set; }
@@ -1802,13 +1803,6 @@ namespace TacSim.UI
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} mining tool parameter bound(s).");
         }
 
-        public void TriggerNormalizeSpaceMountBounds()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
-            var next = TacSimSpaceMountBallisticsModel.NormalizeBounds(_doc, _entryId, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} space mount bound(s) on {_entryId}.");
-        }
-
         public void TriggerNormalizeSensorBounds()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
@@ -1896,49 +1890,10 @@ namespace TacSim.UI
             return res;
         }
 
-        public int TriggerRepairSpaceFit()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return 0;
-            var next = TacSimSpaceFitAuditModel.RepairSpaceFit(_doc, _entryId, out int fixedCount, _guns);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} space fit issue(s) on {_entryId}.");
-            return fixedCount;
-        }
-
-        public TacSimSpaceFitAuditModel.StudioSpaceFitPackHealResult TriggerHealSpaceFitPack()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
-            var res = TacSimSpaceFitAuditModel.HealPack(_doc, _catalog?.Units, _guns);
-            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
-        public TacSimSpaceMountBallisticsModel.StudioSpaceMountPackHealResult TriggerHealSpaceMountPack()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
-            var res = TacSimSpaceMountBallisticsModel.HealPack(_doc);
-            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
         public TacSimSensorEwMatrixModel.StudioSensorEwPackHealResult TriggerHealSensorEwPack()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
             var res = TacSimSensorEwMatrixModel.HealPack(_doc);
-            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
-        public void TriggerNormalizeGroundWeaponBounds()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
-            var next = TacSimGroundWeaponAuditModel.NormalizeBounds(_doc, _entryId, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} ground weapon bound(s) on {_entryId}.");
-        }
-
-        public TacSimGroundWeaponAuditModel.StudioGroundWeaponPackHealResult TriggerHealGroundWeaponArsenal()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
-            var res = TacSimGroundWeaponAuditModel.HealPack(_doc, null, _guns);
             if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }
