@@ -9,7 +9,6 @@ import {
   emptyQuartersAndRelayState,
   foldQuartersAndRelayOutput,
   prepareFreshHome,
-  prepareFreshRelayReceipts,
 } from "./quartersAndRelay";
 
 describe("quartersAndRelay parsers, safe commands, and silent query rules", () => {
@@ -25,7 +24,7 @@ describe("quartersAndRelay parsers, safe commands, and silent query rules", () =
           "  waiting for you: Rent due in 2 days.",
           "Foundry Loft: you are a guest here.",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.tenancies).toHaveLength(2);
     expect(state.tenancies[0]).toMatchObject({
@@ -60,7 +59,7 @@ describe("quartersAndRelay parsers, safe commands, and silent query rules", () =
           "  Rig 1 (#88) — `drill` (operator)",
           "  Escort 2 — `gunnery` (seat: you are directing Mitya) [FOCUSED]",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.billets).toHaveLength(3);
     expect(state.billets[0]).toMatchObject({
@@ -85,44 +84,13 @@ describe("quartersAndRelay parsers, safe commands, and silent query rules", () =
     expect(buildReleaseFocusCommand(true)).toBe("+seat/leave");
   });
 
-  it("parses +relay tariff board, link status rows, and +relay/receipts", () => {
-    let state = prepareFreshRelayReceipts(emptyQuartersAndRelayState());
-    state =
-      foldQuartersAndRelayOutput(
-        state,
-        [
-          "Relay board v2: explicit operator grants are noncommercial courtesy. One message-unit = 128 content bytes; short limit 512 bytes.",
-          "Retail tariff v3: Standard 25 / Priority 90 minor credits per 128-byte unit per recipient copy. New traffic defaults to free Deferred. +relay/outbox; +relay/quote envelope=standard|priority,account;",
-          "Online; your class standard; service Served; ceres-stickney rev 4 window 00:00-24:00",
-          "Degraded; your class deferred; service Throttled; ceres-isidis rev 2 window 06:00-18:00",
-          "ceres-stickney Mail standard: queued 120, transmitted 125, arrived 185; 2 units.",
-        ].join("\n"),
-      ) ?? state;
-
-    expect(state.relayBoardHeader).toContain("Relay board v2");
-    expect(state.relayTariffLine).toContain("Standard 25 / Priority 90");
-    expect(state.relayTariffLine).not.toContain("+relay/outbox");
-    expect(state.relayLinks).toHaveLength(2);
-    expect(state.relayLinks[0]!.serviceState).toBe("Served");
-    expect(state.relayLinks[1]!.serviceState).toBe("Throttled");
-    expect(state.relayReceipts).toHaveLength(1);
-    expect(state.relayReceipts[0]).toMatchObject({
-      pair: "ceres-stickney",
-      kind: "Mail",
-      trafficClass: "standard",
-      units: "2",
-    });
-  });
-
-  it("silences only read-only quarters/billets/relay queries and never silences mutations", () => {
+  it("silences only read-only quarters/billets queries and never silences mutations", () => {
     expect(isBackgroundUiQuery("+home")).toBe(true);
     expect(isBackgroundUiQuery("+guest")).toBe(true);
     expect(isBackgroundUiQuery("+stations")).toBe(true);
     expect(isBackgroundUiQuery("+focus")).toBe(true);
-    expect(isBackgroundUiQuery("+relay")).toBe(true);
-    expect(isBackgroundUiQuery("+relay/receipts")).toBe(true);
-    expect(isBackgroundUiQuery("+relay/outbox")).toBe(true);
-    expect(isBackgroundUiQuery("+relay/purchases")).toBe(true);
+    expect(isBackgroundUiQuery("+relay")).toBe(false);
+    expect(isBackgroundUiQuery("+relay/receipts")).toBe(false);
 
     expect(isBackgroundUiQuery("+home/leave #14")).toBe(false);
     expect(isBackgroundUiQuery("+guest add Ilse")).toBe(false);

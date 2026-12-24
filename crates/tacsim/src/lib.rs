@@ -80,6 +80,8 @@
 mod test_checks;
 
 #[cfg(test)]
+mod client_reference;
+#[cfg(test)]
 mod help_figures;
 
 /// 16b cut A: **the combat arena's core library** (doc 16 §3.1–§3.4, §4, §8).

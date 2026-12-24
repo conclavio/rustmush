@@ -1,0 +1,741 @@
+//! **What the World Affairs desk and the Squad desk share** (doc 53 unit CL.40a): a window with tabs.
+//! A tab lists rows from the game's feeds first, then rows that send or prepare a typed command. Below
+//! the list stand the details of the row under the cursor and the game's answers.
+//!
+//! A tab says which sections it shows ([`DeskTab::shows`]), and the [`PortFeedStore`] asks for them. An
+//! act of a row is offered from the gate that the server sent, and its command is made of the row's
+//! number. **The words of an order, a note or a ticket are shown and never read.**
+
+use std::collections::VecDeque;
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+use serde_json::Value;
+
+use super::backend::sanitize_control_sequences as sanitize;
+use super::keys::Key;
+use super::panels::PanelStore;
+use super::port_feeds::{Gate, PortFeedStore, PortSections, Section, SectionView, section_lines};
+use super::render::{clean, dim_span_owned, wrap_spans};
+
+/// More rows than a page of an archive takes (four chunks of 16 KiB, some 500 events), so an answer
+/// that was asked for stays whole.
+const LOG_CAP: usize = 2_000;
+/// The width of a desk, with the border. A terminal has 120 columns at least.
+const DESK_WIDTH: u16 = 116;
+/// The most rows of a desk.
+const DESK_HEIGHT: u16 = 40;
+/// The most rows of the game's last answers below the details of a row.
+const ANSWER_ROWS: usize = 4;
+/// How far Page Up and Page Down go.
+const PAGE: usize = 5;
+/// In the title of the pane that they scroll.
+const SCROLL: &str = " | PgUp/PgDn scroll";
+
+/// Where the rows of a desk come from.
+#[derive(Clone, Copy)]
+pub struct DeskFeeds<'a> {
+    pub port: &'a PortFeedStore,
+    /// For `scenes` and `intel`, which are no port feeds.
+    pub panels: &'a PanelStore,
+    /// The time, in Unix seconds.
+    pub now: i64,
+}
+
+/// A row that sends or prepares a typed command.
+#[derive(Clone, Copy, Debug)]
+pub struct DeskAction {
+    pub label: &'static str,
+    pub command: &'static str,
+    pub prefill_only: bool,
+    /// When true, pressing Enter once arms the row and a second Enter executes it.
+    pub confirm_required: bool,
+}
+
+/// What Enter does on a row from a feed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RowAct {
+    /// Nothing: the row is only read.
+    Read,
+    /// Asks for all of this row. `id` is what [`DeskTab::shows`] gets then.
+    Open { id: String, what: &'static str },
+    /// The first press names what `command` does, and the second one sends it. A gate that is shut shows its
+    /// reason instead.
+    Send {
+        gate: Gate,
+        act: String,
+        command: String,
+    },
+}
+
+/// A row from a feed.
+pub struct FeedRow<'a> {
+    /// What tells it from the other rows of the tab: the cursor stays on it when the list changes.
+    pub key: String,
+    pub label: String,
+    /// The title of its details.
+    pub title: String,
+    pub act: RowAct,
+    pub detail: Box<dyn Fn() -> Vec<Line<'static>> + 'a>,
+}
+
+/// One line of the list.
+pub enum DeskLine<'a> {
+    Heading(&'static str),
+    Note(Line<'static>),
+    Row(FeedRow<'a>),
+    Action(&'static DeskAction),
+}
+
+impl DeskLine<'_> {
+    /// What tells a line that the cursor can stand on from the others.
+    fn key(&self) -> Option<&str> {
+        match self {
+            DeskLine::Heading(_) | DeskLine::Note(_) => None,
+            DeskLine::Row(row) => Some(&row.key),
+            DeskLine::Action(action) => Some(action.command),
+        }
+    }
+}
+
+/// The tabs of one desk.
+pub trait DeskTab: Copy + std::fmt::Debug + Default + PartialEq + 'static {
+    const ALL: &'static [Self];
+    /// The title of the desk, and its name in the [`PortFeedStore`].
+    const DESK: &'static str;
+    const COLOR: Color;
+    /// The title of the game's answers.
+    const ANSWERS: &'static str;
+
+    fn label(self) -> &'static str;
+
+    /// The commands that entering this tab still sends, for a desk that reads text until its own unit
+    /// moves it.
+    fn refresh_queries(self) -> &'static [&'static str];
+
+    fn actions(self) -> &'static [DeskAction];
+
+    /// The sections that the tab shows, with those of the row that is `opened`.
+    fn shows(self, opened: Option<&str>) -> Vec<PortSections>;
+
+    /// The feeds beside the port feeds that it shows.
+    fn panels(self) -> &'static [&'static str] {
+        &[]
+    }
+
+    fn lines<'a>(self, feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>>;
+}
+
+/// What a key or the opening of a desk asks of the app.
+#[derive(Debug, Default)]
+pub struct DeskOutcome {
+    pub commands: Vec<String>,
+    /// Commands that no player typed.
+    pub silent_queries: Vec<String>,
+    /// Sections to ask for again.
+    pub refresh: Vec<PortSections>,
+    /// Feeds beside the port feeds to ask for.
+    pub panels: &'static [&'static str],
+    pub prefill_input: Option<String>,
+}
+
+/// One desk.
+#[derive(Clone, Debug, Default)]
+pub struct DeskState<T> {
+    pub open: bool,
+    pub tab: T,
+    /// Where the cursor stands among the lines that it can stand on, and on which.
+    cursor: usize,
+    at: Option<String>,
+    /// The command that a second Enter sends, and what it does.
+    armed: Option<(String, String)>,
+    /// The row that Enter has opened.
+    opened: Option<String>,
+    detail_scroll: usize,
+    log_scroll: usize,
+    log_lines: VecDeque<String>,
+}
+
+impl<T: DeskTab> DeskState<T> {
+    pub fn open_on(&mut self, tab: T) -> DeskOutcome {
+        self.open = true;
+        self.enter_tab(tab)
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
+        self.armed = None;
+    }
+
+    /// The port sections on the screen now, none while the desk is closed.
+    #[must_use]
+    pub fn shown(&self) -> Vec<PortSections> {
+        if self.open {
+            self.tab.shows(self.opened.as_deref())
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Keep the game's lines while the desk is open: it shows them as they came and takes nothing from
+    /// them. One that is longer than the pane goes on in the next row.
+    pub fn observe_sys_line(&mut self, raw: &str) {
+        if !self.open {
+            return;
+        }
+        for part in raw.lines() {
+            let line = sanitize(part).trim_end().to_string();
+            if line.is_empty() {
+                continue;
+            }
+            for row in wrap_spans(&[Span::raw(line)], text_width()) {
+                if self.log_lines.len() >= LOG_CAP {
+                    self.log_lines.pop_front();
+                }
+                self.log_lines
+                    .push_back(row.iter().map(|span| span.content.as_ref()).collect());
+            }
+        }
+    }
+
+    fn enter_tab(&mut self, tab: T) -> DeskOutcome {
+        self.tab = tab;
+        self.cursor = 0;
+        self.at = None;
+        self.armed = None;
+        self.opened = None;
+        self.detail_scroll = 0;
+        self.log_scroll = 0;
+        self.ask()
+    }
+
+    /// What a tab asks for that is no port section: the store asks for those by itself.
+    fn ask(&self) -> DeskOutcome {
+        DeskOutcome {
+            silent_queries: self
+                .tab
+                .refresh_queries()
+                .iter()
+                .map(|query| (*query).to_string())
+                .collect(),
+            panels: self.tab.panels(),
+            ..DeskOutcome::default()
+        }
+    }
+
+    /// The tab `step` places on, around the end.
+    fn tab_after(&self, step: usize) -> T {
+        let at = T::ALL.iter().position(|tab| *tab == self.tab).unwrap_or(0);
+        let next = (at + step) % T::ALL.len();
+        T::ALL.get(next).copied().unwrap_or(self.tab)
+    }
+
+    fn lines<'a>(&self, feeds: DeskFeeds<'a>) -> Vec<DeskLine<'a>> {
+        let mut lines = self.tab.lines(feeds, self.opened.as_deref());
+        if !lines.is_empty() {
+            lines.push(DeskLine::Note(Line::default()));
+        }
+        lines.extend(self.tab.actions().iter().map(DeskLine::Action));
+        lines
+    }
+
+    /// Where the cursor stands among `stops`. A list that has changed under it does not move it to
+    /// another row, as long as its own is there.
+    fn cursor_in(&self, stops: &[&DeskLine<'_>]) -> usize {
+        let Some(at) = self.at.as_deref() else {
+            return self.cursor.min(stops.len().saturating_sub(1));
+        };
+        let is_own = |line: &&DeskLine<'_>| line.key() == Some(at);
+        if stops.get(self.cursor).is_some_and(is_own) {
+            return self.cursor;
+        }
+        stops
+            .iter()
+            .position(is_own)
+            .unwrap_or_else(|| self.cursor.min(stops.len().saturating_sub(1)))
+    }
+
+    pub fn handle_key(&mut self, key: Key, feeds: DeskFeeds<'_>) -> DeskOutcome {
+        // Every key but a second Enter disarms.
+        let armed = self.armed.take();
+        match key {
+            Key::Esc | Key::Char('q') => {
+                self.close();
+                DeskOutcome::default()
+            }
+            Key::Tab | Key::Right | Key::Char('l') => self.enter_tab(self.tab_after(1)),
+            Key::BackTab | Key::Left | Key::Char('h') => {
+                self.enter_tab(self.tab_after(T::ALL.len().saturating_sub(1)))
+            }
+            Key::Char(digit @ '1'..='9') => {
+                match T::ALL.get(usize::from(digit as u8 - b'1')).copied() {
+                    Some(tab) => self.enter_tab(tab),
+                    None => DeskOutcome::default(),
+                }
+            }
+            Key::Char('r' | 'R') => {
+                self.log_lines.clear();
+                self.log_scroll = 0;
+                DeskOutcome {
+                    refresh: self.shown(),
+                    ..self.ask()
+                }
+            }
+            Key::Enter | Key::Up | Key::Down | Key::Char('j' | 'k') | Key::PgUp | Key::PgDn => {
+                self.row_key(key, armed, feeds)
+            }
+            _ => DeskOutcome::default(),
+        }
+    }
+
+    /// A key that needs the list.
+    fn row_key(
+        &mut self,
+        key: Key,
+        armed: Option<(String, String)>,
+        feeds: DeskFeeds<'_>,
+    ) -> DeskOutcome {
+        let lines = self.lines(feeds);
+        let stops: Vec<&DeskLine<'_>> = lines.iter().filter(|line| line.key().is_some()).collect();
+        self.cursor = self.cursor_in(&stops);
+        let last = stops.len().saturating_sub(1);
+        match key {
+            Key::Up | Key::Char('k') => {
+                self.cursor = self.cursor.checked_sub(1).unwrap_or(last);
+                self.detail_scroll = 0;
+            }
+            Key::Down | Key::Char('j') => {
+                self.cursor = if self.cursor >= last {
+                    0
+                } else {
+                    self.cursor + 1
+                };
+                self.detail_scroll = 0;
+            }
+            _ => {}
+        }
+        let line = stops.get(self.cursor).copied();
+        self.at = line.and_then(DeskLine::key).map(str::to_owned);
+        match (key, line) {
+            (Key::PgUp, Some(DeskLine::Row(_))) => {
+                self.detail_scroll = self.detail_scroll.saturating_sub(PAGE);
+            }
+            (Key::PgDn, Some(DeskLine::Row(row))) => {
+                let end = self.detail(row).len().saturating_sub(1);
+                self.detail_scroll = (self.detail_scroll + PAGE).min(end);
+            }
+            (Key::PgUp, _) => {
+                self.log_scroll = (self.log_scroll + PAGE).min(self.log_lines.len());
+            }
+            (Key::PgDn, _) => self.log_scroll = self.log_scroll.saturating_sub(PAGE),
+            (Key::Enter, Some(line)) => return self.press(line, armed),
+            _ => {}
+        }
+        DeskOutcome::default()
+    }
+
+    /// Enter on `line`.
+    fn press(&mut self, line: &DeskLine<'_>, armed: Option<(String, String)>) -> DeskOutcome {
+        let mut out = DeskOutcome::default();
+        let (command, does) = match line {
+            DeskLine::Row(row) => match &row.act {
+                RowAct::Open { id, .. } => {
+                    self.opened = Some(id.clone());
+                    self.detail_scroll = 0;
+                    return out;
+                }
+                RowAct::Send {
+                    gate: Gate::Open,
+                    act,
+                    command,
+                } => (command.clone(), act.clone()),
+                RowAct::Read | RowAct::Send { .. } => return out,
+            },
+            DeskLine::Action(action) if action.prefill_only => {
+                out.prefill_input = Some(action.command.to_string());
+                self.close();
+                return out;
+            }
+            DeskLine::Action(action) if !action.confirm_required => {
+                out.commands.push(action.command.to_string());
+                self.log_scroll = 0;
+                return out;
+            }
+            DeskLine::Action(action) => (action.command.to_string(), String::new()),
+            DeskLine::Heading(_) | DeskLine::Note(_) => return out,
+        };
+        let press = (command, does);
+        if armed.as_ref() == Some(&press) {
+            out.commands.push(press.0);
+            // No section of these desks tells by itself yet that it has changed.
+            out.refresh = self.shown();
+            out.panels = self.tab.panels();
+        } else {
+            // Without its `go` such a command states the price and does nothing: the player reads that
+            // before the second press (Q-53-7).
+            out.commands
+                .extend(press.0.strip_suffix(" go").map(str::to_owned));
+            self.armed = Some(press);
+        }
+        // The answer goes on at the end of the log: show it, not the page that was read.
+        if !out.commands.is_empty() {
+            self.log_scroll = 0;
+        }
+        out
+    }
+
+    /// The details of a row, with what Enter does on it first.
+    fn detail(&self, row: &FeedRow<'_>) -> Vec<Line<'static>> {
+        let enter = match &row.act {
+            RowAct::Open { id, what } if self.opened.as_ref() != Some(id) => {
+                Gate::Open.line("Enter", what)
+            }
+            RowAct::Send { gate, act, .. } => gate.line("Enter", act),
+            RowAct::Open { .. } | RowAct::Read => None,
+        };
+        let lines = enter.into_iter().chain((row.detail)());
+        lines.flat_map(|line| wrapped(&line)).collect()
+    }
+
+    pub fn draw(&self, frame: &mut Frame<'_>, area: Rect, feeds: DeskFeeds<'_>) {
+        if !self.open || area.width < 4 || area.height < 3 {
+            return;
+        }
+        let border = Style::default().fg(T::COLOR);
+        let window = Block::default().borders(Borders::ALL).border_style(border);
+        if area.width < 52 || area.height < 16 {
+            frame.render_widget(Clear, area);
+            let block = window.title(format!(" {}: {} ", T::DESK, self.tab.label()));
+            let inner = block.inner(area);
+            frame.render_widget(block, area);
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    "Esc: close — resize window to view",
+                    Style::default().fg(Color::Yellow),
+                )))
+                .wrap(Wrap { trim: true }),
+                inner,
+            );
+            return;
+        }
+        let w = area.width.min(DESK_WIDTH);
+        let h = area.height.min(DESK_HEIGHT);
+        let popup = Rect {
+            x: area.x + (area.width.saturating_sub(w)) / 2,
+            y: area.y + (area.height.saturating_sub(h)) / 2,
+            width: w,
+            height: h,
+        };
+        frame.render_widget(Clear, popup);
+
+        let mut title = vec![Span::raw(format!(" {}: ", T::DESK))];
+        for (i, tab) in T::ALL.iter().enumerate() {
+            let label = format!("{}:{} ", i + 1, tab.label());
+            let style = if *tab == self.tab {
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(T::COLOR)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::DarkGray)
+            };
+            title.push(Span::styled(label, style));
+        }
+        let block = window.title(Line::from(title));
+        let inner = block.inner(popup);
+        frame.render_widget(block, popup);
+
+        let lines = self.lines(feeds);
+        let stops: Vec<&DeskLine<'_>> = lines.iter().filter(|line| line.key().is_some()).collect();
+        let cursor = self.cursor_in(&stops);
+        let (rows, at) = self.list(&lines, cursor);
+        // The list gets half of the room at most, and what is below it the rest.
+        let half = inner.height.saturating_sub(2) / 2;
+        let height = u16::try_from(rows.len()).unwrap_or(half).min(half);
+        let [head, list, below, foot] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(height),
+            Constraint::Min(3),
+            Constraint::Length(1),
+        ])
+        .areas(inner);
+        let head_text = format!(
+            " {} — Select an action and press Enter (r: refresh tab)",
+            self.tab.label()
+        );
+        frame.render_widget(Paragraph::new(Line::from(heading(head_text))), head);
+        let height = usize::from(height);
+        // One more line than the cursor's own, so that the next one can be seen.
+        let top = (at + 2)
+            .saturating_sub(height)
+            .min(rows.len().saturating_sub(height));
+        let rows: Vec<Line<'static>> = rows.into_iter().skip(top).take(height).collect();
+        frame.render_widget(Paragraph::new(rows), list);
+
+        match stops.get(cursor).copied() {
+            Some(DeskLine::Row(row)) => {
+                let answers = u16::try_from(self.log_lines.len().clamp(1, ANSWER_ROWS));
+                let answers = Constraint::Length(1 + answers.unwrap_or(1));
+                let [detail, answers] =
+                    Layout::vertical([Constraint::Min(3), answers]).areas(below);
+                let lines = self.detail(row);
+                let long = lines.len() >= usize::from(detail.height);
+                let scroll = if long { SCROLL } else { "" };
+                let block = pane(format!(" {}{scroll} ", row.title));
+                let inner = block.inner(detail);
+                frame.render_widget(block, detail);
+                // Details that fit do not scroll away.
+                let height = usize::from(inner.height);
+                let top = self.detail_scroll.min(lines.len().saturating_sub(height));
+                let lines: Vec<Line<'static>> = lines.into_iter().skip(top).take(height).collect();
+                frame.render_widget(Paragraph::new(lines), inner);
+                self.draw_answers(frame, answers, None);
+            }
+            _ => self.draw_answers(frame, below, Some(self.log_scroll)),
+        }
+
+        let (footer, color) = match &self.armed {
+            Some((command, does)) => {
+                let run = if does.is_empty() {
+                    format!("run {command}")
+                } else {
+                    format!("{} ({command})", does.to_lowercase())
+                };
+                let text = format!("Press Enter again to {run} — any other key cancels");
+                (text, Color::Yellow)
+            }
+            None => {
+                let text = format!(
+                    "1-{} / Tab: switch tab  Up/Down: select  Enter: run/prefill  r: refresh  \
+                     PgUp/PgDn: scroll  Esc: close",
+                    T::ALL.len()
+                );
+                (text, Color::Cyan)
+            }
+        };
+        let footer = Span::styled(footer, Style::default().fg(color));
+        frame.render_widget(Paragraph::new(Line::from(footer)), foot);
+    }
+
+    /// The list as it is drawn, and which of its rows has the cursor.
+    fn list(&self, lines: &[DeskLine<'_>], cursor: usize) -> (Vec<Line<'static>>, usize) {
+        let mut rows = Vec::with_capacity(lines.len());
+        let (mut at, mut stop) = (0, 0);
+        for line in lines {
+            let text = match line {
+                DeskLine::Heading(text) => {
+                    rows.push(Line::from(heading(format!(" {text}"))));
+                    continue;
+                }
+                DeskLine::Note(note) => {
+                    let mut note = note.clone();
+                    note.spans.insert(0, Span::raw("  "));
+                    rows.extend(wrapped(&note));
+                    continue;
+                }
+                DeskLine::Row(row) => row.label.clone(),
+                DeskLine::Action(action) => self.action_text(action),
+            };
+            let selected = stop == cursor;
+            if selected {
+                at = rows.len();
+            }
+            stop += 1;
+            let style = match (selected, &self.armed) {
+                (true, Some(_)) => Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+                (true, None) => Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD),
+                (false, _) => Style::default().fg(Color::White),
+            };
+            let mark = if selected { "> " } else { "  " };
+            rows.push(Line::from(Span::styled(format!("{mark}{text}"), style)));
+        }
+        (rows, at)
+    }
+
+    fn action_text(&self, action: &DeskAction) -> String {
+        let command = action.command;
+        let armed = self
+            .armed
+            .as_ref()
+            .is_some_and(|(armed, _)| armed == command);
+        let suffix = if armed {
+            format!("[Confirm: press Enter again for {command}]")
+        } else if action.prefill_only {
+            format!("[composer: {}]", command.trim())
+        } else if action.confirm_required {
+            format!("({command} — confirm)")
+        } else {
+            format!("({command})")
+        };
+        format!("{:<32} {suffix}", action.label)
+    }
+
+    /// The game's answers, the newest at the end, or `scroll` rows before that.
+    fn draw_answers(&self, frame: &mut Frame<'_>, area: Rect, scroll: Option<usize>) {
+        let total = self.log_lines.len();
+        let keys = scroll.map_or("", |_| SCROLL);
+        let block = pane(format!(" {} ({total} lines){keys} ", T::ANSWERS));
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        let height = usize::from(inner.height);
+        let start = total
+            .saturating_sub(scroll.unwrap_or(0))
+            .saturating_sub(height);
+        let rows: Vec<Line<'static>> = if total > 0 {
+            let shown = self.log_lines.iter().skip(start).take(height);
+            shown
+                .map(|line| Line::styled(line.clone(), Style::default().fg(Color::Gray)))
+                .collect()
+        } else {
+            let text = if self.tab.refresh_queries().is_empty() {
+                "Select an action and press Enter: the answer shows here."
+            } else {
+                "Awaiting server output (press r to refresh)..."
+            };
+            vec![Line::styled(text, Style::default().fg(Color::DarkGray))]
+        };
+        frame.render_widget(Paragraph::new(rows), inner);
+    }
+}
+
+/// How many columns a line inside a desk has.
+fn text_width() -> usize {
+    usize::from(DESK_WIDTH) - 2
+}
+
+fn pane(title: String) -> Block<'static> {
+    Block::default()
+        .borders(Borders::TOP)
+        .border_style(Style::default().fg(Color::DarkGray))
+        .title(title)
+}
+
+fn heading(text: String) -> Span<'static> {
+    Span::styled(
+        text,
+        Style::default()
+            .fg(Color::Yellow)
+            .add_modifier(Modifier::BOLD),
+    )
+}
+
+/// A line in as many rows as it takes.
+fn wrapped(line: &Line<'static>) -> Vec<Line<'static>> {
+    let rows = wrap_spans(&line.spans, text_width());
+    rows.into_iter()
+        .map(|spans| Line::from(spans).style(line.style))
+        .collect()
+}
+
+// ---- Rows from a feed ----------------------------------------------------------------------------
+
+/// What stands for a field that the server did not send. It is neither zero nor "no".
+pub const UNKNOWN: &str = "unknown";
+/// The same for a list.
+pub const UNKNOWN_LIST: &str = "What is in this list is unknown.";
+
+/// A field in one line of text: [`UNKNOWN`] when it is not there, and "none" when the server sent `null`.
+pub fn word(row: &Value, key: &str) -> String {
+    match row.get(key) {
+        None => UNKNOWN.to_owned(),
+        Some(Value::Null) => "none".to_owned(),
+        Some(Value::String(text)) => clean(&text.replace('\n', " ")),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// The lines of a longer text, each a line of its own.
+pub fn prose(text: &str) -> impl Iterator<Item = Line<'static>> {
+    text.lines().map(|line| Line::raw(clean(line)))
+}
+
+/// The first `width` characters of `text`, with "…" when there are more, filled up with spaces.
+pub fn column(text: &str, width: usize) -> String {
+    let long = text.chars().count() > width;
+    let kept: String = text
+        .chars()
+        .take(if long { width.saturating_sub(1) } else { width })
+        .collect();
+    let kept = if long { format!("{kept}…") } else { kept };
+    format!("{kept:<width$}")
+}
+
+/// A length of time in the largest unit that fits, as `+jobs` and `+intel` print an age.
+pub fn span_words(seconds: i64) -> String {
+    match seconds.max(0) {
+        s @ 0..60 => format!("{s}s"),
+        s @ 60..3_600 => format!("{}m", s / 60),
+        s @ 3_600..86_400 => format!("{}h", s / 3_600),
+        s => format!("{}d", s / 86_400),
+    }
+}
+
+/// How long before `now` the moment in `row[key]` was, both on one clock.
+pub fn age(row: &Value, key: &str, now: Option<i64>) -> String {
+    match (row.get(key).and_then(Value::as_i64), now) {
+        (Some(at), Some(now)) => span_words(now.saturating_sub(at)),
+        _ => UNKNOWN.to_owned(),
+    }
+}
+
+/// The rows of a list.
+pub fn rows_of(list: &Value) -> impl Iterator<Item = &Value> {
+    list["rows"].as_array().into_iter().flatten()
+}
+
+/// How many rows of a list the server left out, in words.
+pub fn cut_note(list: &Value) -> Option<Line<'static>> {
+    (list["truncated"] == true).then(|| {
+        let sent = u64::try_from(rows_of(list).count()).unwrap_or(u64::MAX);
+        note(&match list["total"].as_u64() {
+            Some(total) => format!("{} more not shown.", total.saturating_sub(sent)),
+            None => "There are more, which are not shown.".to_owned(),
+        })
+    })
+}
+
+/// A dim line.
+pub fn note(text: &str) -> Line<'static> {
+    Line::from(dim_span_owned(text))
+}
+
+/// **One section in the list of a tab**, under its heading. Where there is no section to draw, it says
+/// why, with the words that every window has for that.
+pub fn section_rows<'a>(
+    title: &'static str,
+    view: &'a SectionView,
+    rows: impl FnOnce(&'a Section) -> Vec<DeskLine<'a>>,
+) -> Vec<DeskLine<'a>> {
+    let mut lines = vec![DeskLine::Heading(title)];
+    let why = section_lines(view, "r", |_| Vec::new());
+    lines.extend(why.into_iter().map(DeskLine::Note));
+    if let SectionView::Data(section) = view {
+        lines.extend(rows(section));
+    }
+    lines
+}
+
+/// The rows of a list that the server can cut, or `empty` when it has none for the reader.
+pub fn list_rows<'a>(
+    list: &'a Value,
+    empty: &str,
+    row: impl Fn(&'a Value) -> Option<FeedRow<'a>>,
+) -> Vec<DeskLine<'a>> {
+    if !list["rows"].is_array() {
+        return vec![DeskLine::Note(note(UNKNOWN_LIST))];
+    }
+    let rows = rows_of(list).filter_map(row).map(DeskLine::Row);
+    let mut lines: Vec<DeskLine<'a>> = rows.collect();
+    if lines.is_empty() {
+        lines.push(DeskLine::Note(note(empty)));
+    }
+    lines.extend(cut_note(list).map(DeskLine::Note));
+    lines
+}

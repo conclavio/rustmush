@@ -44,17 +44,6 @@ namespace TacSim.Tests
                 "Report Smuggler for that sale. You hand over the goods you bought. To file the report, type: +law/report 104 go"));
             Assert.AreEqual("104", state.Snapshot.PendingReportPreviewQuote);
 
-            state.PrepareFreshBlackBoxQuery();
-            Assert.IsTrue(state.IngestOutput(
-                "2142-06-01 08:00 out · surface from the bay of Phoenix\n" +
-                "  Valkyrie · Class I · ungoverned · license active · seal 9f8e7d6c\n" +
-                "2142-06-01 11:30 in · returned\n" +
-                "… and 12 earlier lines are sealed in the box."));
-            Assert.AreEqual(2, state.Snapshot.BlackBoxTrips.Count);
-            Assert.IsTrue(state.Snapshot.BlackBoxTrips[0].Ungoverned);
-            StringAssert.Contains("9f8e7d6c", state.Snapshot.BlackBoxTrips[0].SealDetail);
-            StringAssert.Contains("12 earlier lines", state.Snapshot.BlackBoxFooter);
-
             Assert.IsTrue(state.IngestOutput(
                 "Your notes:\n" +
                 "  route           [approved]  Stickney propellant run pays best.\n" +
@@ -73,7 +62,7 @@ namespace TacSim.Tests
 
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+party"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+law"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+hull/box #91 24"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+hull/box #91 24"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+notes"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+party/create Alpha"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+law/report 104 go"));
@@ -118,22 +107,19 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.SocialModal.ClickInviteAcceptForTests(0));
                 CollectionAssert.Contains(sent, "+party/accept 9");
 
-                // 3. Log & Law tab auto-queries +law, +notes, +hull/box #91 24 and renders preview/confirm/delete
+                // 3. Log & Law tab auto-queries +law and +notes, and renders preview/confirm/delete
                 sent.Clear();
                 hud.SocialModal.SelectTab(SocialModalTab.LogAndLaw, autoRefresh: true);
                 CollectionAssert.Contains(sent, "+law");
                 CollectionAssert.Contains(sent, "+notes");
-                CollectionAssert.Contains(sent, "+hull/box #91 24");
+                CollectionAssert.DoesNotContain(sent, "+hull/box #91 24", "the black box is only read, so it waits for a press");
 
                 hud.SocialModal.IngestMailReadOutput(
-                    "2142-06-01 08:00 out · surface from the bay of Phoenix\n" +
-                    "  Valkyrie · Class I · governed · license active · seal 1a2b3c4d\n" +
                     "Your receipts of private sales of restricted goods:\n  sale 104: bought 5 munitions at stickney\n" +
                     "Report Smuggler for that sale. You hand over the goods you bought. To file the report, type: +law/report 104 go\n" +
                     "Your notes:\n  route           [approved]  Stickney propellant run.",
                     string.Empty);
 
-                StringAssert.Contains("1a2b3c4d", hud.SocialModal.BlackBoxSnapshot);
                 Assert.AreEqual(1, hud.SocialModal.VisibleLawReceiptCount);
                 Assert.IsTrue(hud.SocialModal.IsLawPreviewVisible);
                 Assert.AreEqual(1, hud.SocialModal.VisibleNoteRowCount);

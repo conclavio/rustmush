@@ -226,6 +226,7 @@ pub fn vacate_station(
     crate::data::persist_assignments(ctx.out, &record);
     crate::data::persist_control_gen(ctx.out, unit, generation);
     crate::links::refresh_actor_links(ctx.w, actor);
+    crate::journey::helm_changed(ctx, unit);
     Ok(true)
 }
 

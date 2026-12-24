@@ -591,6 +591,18 @@ pub(crate) fn law_of_trade(
     }
 }
 
+/// **Who is told that a person's or an organization's own business on the market changed** (doc 53
+/// unit CL.28a). The one write path of a listing and of a quote calls it after its write, in the
+/// same step. Composition-frozen ([`MarketModule::with_watch`]); unwired, nobody is told.
+pub trait MarketWatch: Send + Sync + std::fmt::Debug {
+    /// `seller`'s own listings are not what they were: one was posted, sold from or taken down. A
+    /// house's are not told of.
+    fn listings_changed(&self, w: &mut mush_core::World, seller: &PrincipalId);
+    /// `buyer`'s orders are not what they were: one was quoted, paid, settled or dropped, or what an
+    /// open one was quoted on changed.
+    fn orders_changed(&self, w: &mut mush_core::World, buyer: &PrincipalId);
+}
+
 /// The market [`GameModule`].
 ///
 /// Boots **after** `mush-economy` (it validates listings against real accounts,
@@ -609,6 +621,8 @@ struct MarketModuleState {
     venue_fees: Option<Arc<dyn crate::fees::VenueFees>>,
     /// Doc 48 cut EX.5: the job board's hosts. `None` = no services listed.
     service_board: Option<Arc<dyn crate::services::ServiceBoard>>,
+    /// Doc 53 unit CL.28a: who hears of a change. `None` = nobody.
+    watch: Option<Arc<dyn MarketWatch>>,
     catalogs: Vec<Arc<dyn CatalogSource>>,
     availability: Vec<Arc<dyn AvailabilityProvider>>,
     delivery: Vec<Arc<dyn DeliveryProvider>>,
@@ -805,6 +819,13 @@ impl MarketModule {
         self
     }
 
+    /// **Doc 53 unit CL.28a**: install the ear on changed listings and orders ([`MarketWatch`]).
+    #[must_use]
+    pub fn with_watch(mut self, watch: Arc<dyn MarketWatch>) -> MarketModule {
+        self.state.watch = Some(watch);
+        self
+    }
+
     /// Freeze the **asset-sale seam** (doc 48 cut EX.2, Q-48-52): the game's answer about a
     /// titled object a person lists. **Unwired, no person lists a titled object.** The one
     /// implementor is tacsim's `port::hull_sale::HullSale`.
@@ -859,6 +880,8 @@ pub(crate) struct MarketTables {
     pub(crate) venue_fees: Option<Arc<dyn crate::fees::VenueFees>>,
     /// Doc 48 cut EX.5: the job board, when the composition installed one.
     pub(crate) service_board: Option<Arc<dyn crate::services::ServiceBoard>>,
+    /// Doc 53 unit CL.28a: the ear on changes, when the composition installed one.
+    pub(crate) watch: Option<Arc<dyn MarketWatch>>,
 }
 
 /// The draw-receipt family's handle type (doc 18 cut IC7 item 6).
@@ -924,6 +947,7 @@ impl GameModule for MarketModule {
                 asset_sale: self.state.asset_sale.clone(),
                 venue_fees: self.state.venue_fees.clone(),
                 service_board: self.state.service_board.clone(),
+                watch: self.state.watch.clone(),
             },
             ..MarketStore::default()
         });

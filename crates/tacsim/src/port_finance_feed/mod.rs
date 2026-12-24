@@ -14,10 +14,13 @@
 //! it until they explicitly query `port.finance`.
 
 mod accounts;
+mod changes;
 mod contracts;
 mod coop;
 mod credit;
 mod market_history;
+mod my_listings;
+mod my_orders;
 mod obligations;
 mod order_depth;
 
@@ -25,17 +28,21 @@ use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
 use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
-use mush_market::{HISTORY_PERIODS, PERIOD_IC_SECS};
-use mush_org::{OrgStore, PrincipalId};
+use mush_economy::CatalogRef;
+use mush_market::{HISTORY_PERIODS, MarketStore, PERIOD_IC_SECS};
+use mush_org::{OrgId, OrgStore, PrincipalId};
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use self::accounts::build_accounts_json;
+pub use self::changes::FinanceWatch;
 use self::contracts::build_contracts_json;
 use self::coop::build_coop_section;
 use self::credit::build_credit_section;
 use self::market_history::build_market_history_json;
+use self::my_listings::build_my_listings_json;
+use self::my_orders::build_my_orders_json;
 use self::obligations::build_obligations_json;
 use self::order_depth::build_order_depth_json;
 use crate::port_feed_wire::{
@@ -45,20 +52,22 @@ use crate::port_feed_wire::{
 use crate::store::TacsimStore;
 use crate::surface::retrieval::principal_name;
 
-/// Pulled panel feed returning live credit accounts, Co-op statement, obligations,
-/// contracts, 24-week price history, and venue order-book depth.
+/// Pulled panel feed returning live credit accounts, Co-op statement, obligations, contracts, the
+/// reader's own listings and orders, 24-week price history, and venue order-book depth.
 pub const PORT_FINANCE_FEED: &str = "port.finance";
 
 /// Schema version for `port.finance`.
 pub const PORT_FINANCE_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 7] = [
+pub(crate) const SECTIONS: [&str; 9] = [
     "credit",
     "accounts",
     "coop",
     "obligations",
     "contracts",
+    "my_listings",
+    "my_orders",
     "market_history",
     "order_depth",
 ];
@@ -89,6 +98,7 @@ struct PortFinanceParams {
 ///
 /// [`ModError`] if the feed or query handler name is already taken.
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
+    changes::register(reg)?;
     drop(reg.panel_feed(PORT_FINANCE_FEED)?);
     reg.query_handler(PORT_FINANCE_FEED, Arc::new(PortFinanceQuery))?;
     Ok(())
@@ -107,14 +117,30 @@ fn validate_good_filter(raw: Option<String>, err_msg: &str) -> Result<Option<Str
     Ok(Some(trimmed.to_owned()))
 }
 
+/// **The good that `word` names** (B-534): as the commands take it, `tacsim:metals`, or by its code
+/// alone, as the rows here have it. `None` for one that the market's catalog does not have.
+fn good_named(w: &World, word: &str) -> Option<CatalogRef> {
+    let mut goods = w.module_state::<MarketStore>()?.entries();
+    goods
+        .find(|entry| match word.split_once(':') {
+            Some((ruleset, code)) => entry.catalog.ruleset == ruleset && entry.catalog.code == code,
+            None => entry.catalog.code == word,
+        })
+        .map(|entry| entry.catalog.clone())
+}
+
 impl QueryHandler for PortFinanceQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
         const BAD_QUERY: &str = "Invalid port finance query.";
         let mut parsed: PortFinanceParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
         parsed.sections.check(&SECTIONS, BAD_QUERY)?;
-        parsed.good = validate_good_filter(parsed.good.take(), BAD_QUERY)?;
+        let word = validate_good_filter(parsed.good.take(), BAD_QUERY)?;
+        let good = match word.filter(|_| enabled_store(w).is_some()) {
+            Some(word) => Some(good_named(w, &word).ok_or_else(|| RichText::plain(BAD_QUERY))?),
+            None => None,
+        };
         let reader = Reader::of(w, actor, parsed.include_every_organization, BAD_QUERY)?;
-        let data = build_port_finance_frame(w, reader, &parsed);
+        let data = build_port_finance_frame(w, reader, &parsed, good.as_ref());
         panel_reply(
             PORT_FINANCE_FEED,
             params,
@@ -140,6 +166,16 @@ fn good_label(store: &TacsimStore, code: &str) -> String {
         .map_or_else(|| code.to_owned(), |row| row.label.clone())
 }
 
+/// The organization's own name, which `@contract/show` gives to a party of its contract.
+fn organization_name(w: &World, id: OrgId) -> String {
+    w.module_state::<OrgStore>()
+        .and_then(|orgs| orgs.state().org(id))
+        .map_or_else(
+            || principal_name(w, &PrincipalId::Organization(id)),
+            |org| org.name.to_string(),
+        )
+}
+
 /// **Whose business a row is** (B-496): the reader's own, or that of the organization they act for,
 /// by its own name, which `@contract/show` gives them.
 fn whose_json(w: &World, party: &PrincipalId) -> Value {
@@ -147,11 +183,7 @@ fn whose_json(w: &World, party: &PrincipalId) -> Value {
         PrincipalId::Organization(id) => Some(*id),
         PrincipalId::Object(_) | PrincipalId::System(_) => None,
     };
-    let name = organization.map(|id| {
-        w.module_state::<OrgStore>()
-            .and_then(|orgs| orgs.state().org(id))
-            .map_or_else(|| principal_name(w, party), |org| org.name.to_string())
-    });
+    let name = organization.map(|id| organization_name(w, id));
     json!({
         "is_personal": matches!(party, PrincipalId::Object(_)),
         "organization_id": organization.map(|id| id.0),
@@ -161,7 +193,12 @@ fn whose_json(w: &World, party: &PrincipalId) -> Value {
 
 /// Build the structured `port.finance` keyframe JSON for `actor`.
 #[must_use]
-fn build_port_finance_frame(w: &World, reader: Reader, params: &PortFinanceParams) -> Value {
+fn build_port_finance_frame(
+    w: &World,
+    reader: Reader,
+    params: &PortFinanceParams,
+    good: Option<&CatalogRef>,
+) -> Value {
     let actor = reader.actor;
     let Some(store) = enabled_store(w) else {
         return disabled_frame(PORT_FINANCE_FEED, PORT_FINANCE_SCHEMA_VERSION);
@@ -173,7 +210,6 @@ fn build_port_finance_frame(w: &World, reader: Reader, params: &PortFinanceParam
         PORT_FINANCE_SCHEMA_VERSION,
         &params.sections,
     );
-    let good = params.good.as_deref();
     frame.put("history_window_periods", json!(HISTORY_PERIODS));
     frame.put("history_period_ic_secs", json!(PERIOD_IC_SECS));
 
@@ -190,6 +226,8 @@ fn build_port_finance_frame(w: &World, reader: Reader, params: &PortFinanceParam
             params.include_terminal_contracts.unwrap_or(false),
         )
     });
+    frame.section("my_listings", || build_my_listings_json(w, store, reader));
+    frame.section("my_orders", || build_my_orders_json(w, store, actor));
     frame.section("market_history", || {
         build_market_history_json(w, store, venue.as_ref(), good)
     });
@@ -276,6 +314,8 @@ mod tests {
             json!({ "good": "" }),
             json!({ "good": "metals\n" }),
             json!({ "good": "a".repeat(80) }),
+            // This world's market knows no good at all (B-534).
+            json!({ "good": "metals" }),
         ] {
             check!(handler.query(w, alice, &bad).is_err());
         }
@@ -284,11 +324,7 @@ mod tests {
         check!(handler.query(w, alice, &Value::Null).is_ok());
         check!(
             handler
-                .query(
-                    w,
-                    alice,
-                    &json!({ "good": "metals", "include_terminal_contracts": true })
-                )
+                .query(w, alice, &json!({ "include_terminal_contracts": true }))
                 .is_ok()
         );
         Ok(())
@@ -331,11 +367,11 @@ mod tests {
 
     pub(crate) const GUILD: PrincipalId = PrincipalId::Organization(mush_org::OrgId(7));
 
-    /// Each list of the reader's business has its cap, and a contract that only staff may read is in
-    /// no count of a party's: neither the row nor the total tells them of it. The economy's records
-    /// are loaded as at a boot and read through the engine.
+    /// Each list of the reader's business has its cap. **B-533**: a contract of staff's visibility is
+    /// in its parties' lists, as `@contract/show` has it, and in no count of anybody else's. The
+    /// economy's records are loaded as at a boot and read through the engine.
     #[test]
-    fn business_lists_are_cut_at_their_caps_and_do_not_count_a_staff_contract() -> TestResult {
+    fn business_lists_are_cut_at_their_caps_and_a_party_reads_a_staff_contract() -> TestResult {
         let mut tw = wired_world();
         let alice = tw.spawn_player("Alice");
         let bob = tw.spawn_player("Bob");
@@ -361,18 +397,21 @@ mod tests {
 
         let mut pull = |who| pull(&mut tw, who, PORT_FINANCE_FEED, json!({})).ok_or("answers");
         let frame = pull(alice)?;
-        for (name, cap) in [
-            ("accounts", MAX_ACCOUNTS),
-            ("obligations", MAX_OBLIGATIONS),
-            ("contracts", MAX_CONTRACTS),
+        for (name, cap, total) in [
+            ("accounts", MAX_ACCOUNTS, 50),
+            ("obligations", MAX_OBLIGATIONS, 50),
+            ("contracts", MAX_CONTRACTS, 51),
         ] {
             let list = &frame[name];
             check_eq!((name, rows(list)?.len()), (name, cap));
-            check_eq!((name, &list["total"]), (name, &json!(50)));
+            check_eq!((name, &list["total"]), (name, &json!(total)));
             check_eq!((name, &list["truncated"]), (name, &json!(true)));
         }
-        check!(!frame.to_string().contains("an inquiry"), "{frame}");
+        let inquiry = &frame["contracts"]["rows"][0];
+        check_eq!(inquiry["name"], json!("an inquiry"));
+        check_eq!(inquiry["visibility"], json!("staff"));
         let stranger = pull(bob)?;
+        check!(!stranger.to_string().contains("an inquiry"), "{stranger}");
         for name in ["accounts", "obligations", "contracts"] {
             check_eq!((name, &stranger[name]["total"]), (name, &json!(0)));
         }

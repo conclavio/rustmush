@@ -24,6 +24,7 @@ pub mod avatar_modal;
 mod backend;
 pub mod chat_offers;
 mod cockpit_text;
+pub mod desk;
 mod detachment;
 pub mod ground_tactics;
 pub mod helm;

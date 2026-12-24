@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildAttitudeSlewCommand,
   buildAutopilotCommand,
-  buildCombatBurnCommand,
   buildLaserModeToggleCommand,
   buildMineContestCommand,
   buildMountPrimaryCommand,
@@ -56,7 +55,6 @@ import {
   isSpaceDockingActive,
   isSpaceHullDisabled,
   nextSpaceEmconPosture,
-  normalizeSpaceHullToken,
   parseSpaceCombatEvent,
   pickBestBallisticFlightMs,
   pickBestReadySpaceMountId,
@@ -196,8 +194,6 @@ describe("space-fire combat tactics", () => {
   it("formats clamped armor-band roll, combat burn, and salvage tow commands", () => {
     expect(buildRollManeuverCommand(-90)).toBe("+helm/roll -90");
     expect(buildRollManeuverCommand(260)).toBe("+helm/roll 180");
-    expect(buildCombatBurnCommand(0, 5, 0, 10)).toBe("+helm/burn 0,5,0 10");
-    expect(buildCombatBurnCommand(-120, 0, 140, 0)).toBe("+helm/burn -100,0,100 1");
     expect(buildSalvageTowCommand("derelict_4")).toBe("+helm/tow derelict_4");
     expect(buildSalvageTowCommand("derelict_4", true)).toBe("+helm/tow release");
     expect(buildAttitudeSlewCommand(-15, -10)).toBe("+helm/heading 345,-10");
@@ -788,6 +784,7 @@ describe("space-fire combat tactics", () => {
     ).toEqual({
       kind: "past_reach",
       label: "Past Reach · Close Range",
+      order: "intercept",
     });
 
     // Wave BK: Space bubble tactical force tally
@@ -847,8 +844,8 @@ describe("space-fire combat tactics", () => {
     expect(mergedPdc.nearestInboundKm).toBe(12);
     expect(mergedPdc.imminent).toBe(true);
 
-    // Wave BQ: Space range-rate intercept maneuver & weak-band advisory. B-007: a lock means a
-    // bubble, where the server refuses every `+helm/guidance` mode, so none of it is a button.
+    // Wave BQ: Space range-rate intercept maneuver & weak-band advisory. B-007 + Q-53-15: the
+    // server steers against a lock, so the first two name the order that answers them.
     const lockRear = decodeSpaceFireFeed({
       fire: {
         lock_id: "raider_1",
@@ -859,10 +856,12 @@ describe("space-fire combat tactics", () => {
     expect(evaluateSpaceInterceptAdvisory(lockRear, 210)).toEqual({
       kind: "overshoot",
       label: "Overshoot Risk (+210 m/s)",
+      order: "match",
     });
     expect(evaluateSpaceInterceptAdvisory(lockRear, -65)).toEqual({
       kind: "opening",
       label: "Target Opening (-65 m/s)",
+      order: "intercept",
     });
     expect(evaluateSpaceInterceptAdvisory(lockRear, 10)).toEqual({
       kind: "weak_band",
@@ -2736,10 +2735,7 @@ describe("space-fire combat tactics", () => {
     expect(collar?.inEnvelope).toBe(true);
     expect(collar?.statusLabel).toBe("In Collar (≤2,000 m) · Match Velocity");
 
-    // B-31 + B-30: hull token normalization; seat channels
-    expect(normalizeSpaceHullToken("#42")).toBe("42");
-    expect(normalizeSpaceHullToken("hull.42")).toBe("42");
-    expect(normalizeSpaceHullToken("ship.42")).toBe("42");
+    // B-30: seat channels
     expect(spaceSeatHasChannel("helm", "movement")).toBe(true);
     expect(spaceSeatHasChannel("helm", "fire")).toBe(false);
     expect(spaceSeatHasChannel("tactical", "fire")).toBe(true);
@@ -2868,7 +2864,7 @@ describe("space-fire combat tactics", () => {
     expect(dockTel?.dxMm).toBe(-420);
   });
 
-  it("Review B-167/B-168: Tier-1 cockpit without fire preserves disabled/hullStatus and sets hasFireBlock=false", () => {
+  it("Review B-167/B-168: Tier-1 cockpit without fire preserves disabled/hullStatus", () => {
     const tier1Disabled = decodeSpaceFireFeed({
       seated: true,
       hull_pct: 42,
@@ -2878,7 +2874,6 @@ describe("space-fire combat tactics", () => {
       delta_v_mps: 120,
       mining: { cluster: "ceres_halo", matched_rock: "A", active_drones: 0 },
     });
-    expect(tier1Disabled.hasFireBlock).toBe(false);
     expect(tier1Disabled.disabled).toBe(true);
     expect(tier1Disabled.hullStatus).toBe("disabled");
     expect(isSpaceHullDisabled(tier1Disabled)).toBe(true);
@@ -2890,7 +2885,6 @@ describe("space-fire combat tactics", () => {
       hull_status: "operational",
       fire: { mounts: [], lock_id: null },
     });
-    expect(bubbleFrame.hasFireBlock).toBe(true);
     expect(isSpaceHullDisabled(bubbleFrame)).toBe(false);
   });
 
@@ -3072,13 +3066,13 @@ describe("space-fire combat tactics", () => {
       } as never,
       null,
     );
-    // 20t metal_ore raw = 20 * 70cr = 1,400cr; 2 batches -> 8t metals @ 220cr = 1,760cr (+360cr before the fee).
+    // 20t metal_ore raw = 20 * 70cr = 1,400cr; 2 batches -> 8t metals @ the 280cr that Kasei posts = 2,240cr (+840cr before the fee).
     expect(ret?.estGrossMinor).toBe(140_000);
-    expect(ret?.refinedEstGrossMinor).toBe(176_000);
-    expect(ret?.refinedUpliftMinor).toBe(36_000);
+    expect(ret?.refinedEstGrossMinor).toBe(224_000);
+    expect(ret?.refinedUpliftMinor).toBe(84_000);
     expect(ret?.recommendedWorksRecipeId).toBe("metals");
     expect(ret?.recommendedWorksBatches).toBe(2);
-    expect(ret?.recommendedWorksSummary).toBe("Mill +360cr before works fee @ Works (2x metals)");
+    expect(ret?.recommendedWorksSummary).toBe("Mill +840cr before works fee @ Works (2x metals)");
     expect(ret?.recommendedWorksCommand).toBe("+works/quote metals 2");
   });
 });

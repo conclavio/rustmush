@@ -1,52 +1,41 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
+using TacSim.Core;
 using TacSim.UI;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*).
+    /// Wave OP: Declared Operations (@op/*).
     /// </summary>
-    public sealed class TacSimWaveOPForcesAndOperationsTests
+    public sealed class TacSimWaveOPOperationsTests
     {
         [Test]
         public void Formatters_EmitExactServerSyntaxAndSanitizerClassifiesQueries()
         {
-            Assert.AreEqual("@formation/list", TacSimEconomyParsers.FormatFormationListCommand());
-            Assert.AreEqual("@formation/show fm7", TacSimEconomyParsers.FormatFormationShowCommand("7"));
-            Assert.AreEqual("@force/create lance=3", TacSimEconomyParsers.FormatForceCreateCommand("lance", "3"));
-            Assert.AreEqual("@force/attach fm7=fm2", TacSimEconomyParsers.FormatForceAttachCommand("fm7", "fm2"));
-            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatForceAttachCommand("fm7", "fm7"));
-            Assert.AreEqual("@force/detach fm7", TacSimEconomyParsers.FormatForceDetachCommand("7"));
-            Assert.AreEqual("@force/assign fm7=#88", TacSimEconomyParsers.FormatForceAssignCommand("fm7", "88", false));
-            Assert.AreEqual("@force/assign fm7=-#88", TacSimEconomyParsers.FormatForceAssignCommand("fm7", "#88", true));
             Assert.AreEqual("@op/list", TacSimEconomyParsers.FormatOpListCommand());
             Assert.AreEqual("@op/full op4", TacSimEconomyParsers.FormatOpShowCommand("4", "full"));
             Assert.AreEqual("@op/declare Secure Kirkwood Relay", TacSimEconomyParsers.FormatOpDeclareCommand("Secure Kirkwood Relay"));
             Assert.AreEqual("@op/terms op4/bond=12:50000", TacSimEconomyParsers.FormatOpTermsCommand("op4", "bond", "12:50000"));
             Assert.AreEqual("@op/activate op4", TacSimEconomyParsers.FormatOpActivateCommand("4"));
-            Assert.AreEqual("@op/join op4=fm7", TacSimEconomyParsers.FormatOpJoinCommand("op4", "fm7"));
             Assert.AreEqual("@op/join op4=#88", TacSimEconomyParsers.FormatOpJoinCommand("op4", "88"));
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatOpJoinCommand("op4", "fm7"));
             Assert.AreEqual("@op/withdraw op4=#88", TacSimEconomyParsers.FormatOpWithdrawCommand("op4", "88"));
             Assert.AreEqual("@op/resolve op4=failure", TacSimEconomyParsers.FormatOpConcedeFailureCommand("op4"));
 
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@formation/list"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@formation/show fm7"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@op/list"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@op/full op4"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@force/create lance=3"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@op/activate op4"));
         }
 
         [Test]
-        public void Parser_ExtractsFormationsQualificationsDeclaredOpsAndDefenderNotice()
+        public void Parser_ExtractsDeclaredOpsAndDefenderNotice()
         {
             var desk = TacSimEconomyParsers.ParseCampaignForcesAndOpsLines(new[]
             {
-                "Formation fm7: lance in scope 3, 2 member(s), parent fm2.",
-                "  creation: understrength (2 of 4) — it still exists and still deploys",
-                "  doctrine: understrength (2 of 4) — it still exists and still deploys",
                 "Operation op4 declared by #42: window 1000-2000, notice 500.",
                 "State: Declared.",
                 "Objective: Secure Kirkwood Relay.",
@@ -59,10 +48,6 @@ namespace TacSim.Tests
             });
 
             Assert.IsTrue(desk.HasData);
-            Assert.AreEqual(1, desk.Formations.Count);
-            Assert.AreEqual("fm2", desk.Formations[0].ParentId);
-            Assert.AreEqual("@force/detach fm7", desk.Formations[0].DetachCommand);
-            Assert.AreEqual(2, desk.Formations[0].Qualifications.Count);
             Assert.AreEqual(2, desk.Operations.Count);
             Assert.AreEqual("@op/activate op4", desk.Operations[0].ActivateCommand);
             Assert.AreEqual(string.Empty, desk.Operations[0].ConcedeCommand);
@@ -71,7 +56,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EconomyPanels_DispatchesFormationsAndOpsWithTwoClickConfirms()
+        public void EconomyPanels_DispatchesOpsWithTwoClickConfirms()
         {
             var root = new GameObject("WaveOPRoot");
             try
@@ -86,36 +71,21 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.IsCampaignForcesOpsOpen);
 
                 panels.SetCampaignForcesOpsInputsForTests(
-                    forceKind: "lance",
-                    forceScope: "3",
-                    forceId: "fm7",
-                    forceParent: "fm2",
-                    forceUnit: "88",
                     opObjective: "Secure Kirkwood Relay",
                     opId: "op4",
                     opTermFieldIndex: 7, // bond
                     opTermValue: "12:50000",
-                    opJoinTarget: "fm7",
+                    opJoinTarget: "87",
                     opWithdrawUnit: "88");
-
-                int beforeCreate = emitted.Count;
-                Assert.IsTrue(panels.TriggerCampaignForcesOpsActionForTests("force_create"));
-                Assert.AreEqual(beforeCreate, emitted.Count);
-                Assert.IsTrue(panels.TriggerCampaignForcesOpsActionForTests("force_create"));
-                Assert.AreEqual("@force/create lance=3", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerCampaignForcesOpsActionForTests("force_assign"));
-                Assert.AreEqual("@force/assign fm7=#88", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerCampaignForcesOpsActionForTests("op_set_term"));
                 Assert.AreEqual("@op/terms op4/bond=12:50000", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerCampaignForcesOpsActionForTests("op_join"));
-                Assert.AreEqual("@op/join op4=fm7", emitted[emitted.Count - 1]);
+                Assert.AreEqual("@op/join op4=#87", emitted[emitted.Count - 1]);
 
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
                 {
-                    "Formation fm7: lance in scope 3, 2 member(s), parent fm2.",
                     "Operation op4 declared by #42: window 1000-2000, notice 500.",
                     "State: Declared.",
                     "Objective: Secure Kirkwood Relay.",
@@ -123,14 +93,7 @@ namespace TacSim.Tests
                     "State: Running."
                 });
 
-                Assert.AreEqual(1, panels.ParsedFormationCount);
                 Assert.AreEqual(2, panels.ParsedCampaignOperationCount);
-
-                int beforeDet = emitted.Count;
-                Assert.IsTrue(panels.TriggerCampaignForcesOpsActionForTests("formation_card_detach", "fm7"));
-                Assert.AreEqual(beforeDet, emitted.Count);
-                Assert.IsTrue(panels.TriggerCampaignForcesOpsActionForTests("formation_card_detach", "fm7"));
-                Assert.AreEqual("@force/detach fm7", emitted[emitted.Count - 1]);
 
                 int beforeAct = emitted.Count;
                 Assert.IsTrue(panels.TriggerCampaignForcesOpsActionForTests("op_card_activate", "op4"));
@@ -143,6 +106,50 @@ namespace TacSim.Tests
                 Assert.AreEqual(beforeCon, emitted.Count);
                 Assert.IsTrue(panels.TriggerCampaignForcesOpsActionForTests("op_card_concede", "op6"));
                 Assert.AreEqual("@op/resolve op6=failure", emitted[emitted.Count - 1]);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        /// <summary>No vendor buys one object, and nobody can make a formation (Q-53-35). Their commands still answer.</summary>
+        [Test]
+        public void TheTradeWindow_HasNoFormationsAndSellsNoObjectToAVendor_AndTheirCommandsStillAnswer()
+        {
+            Time.unscaledTime += 60f;
+            var root = new GameObject("NoFormationsRoot");
+            try
+            {
+                var coord = root.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.OpenTradeAndSailingModal("INDUSTRY", openSailingTab: false);
+                coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
+                var sent = new List<string>();
+                coord.OnCommandDispatched += sent.Add;
+                var window = coord.Hud.EconomyPanels.IndustryTabBody;
+                string Label(Button b) => b.GetComponentInChildren<Text>(true)?.text ?? string.Empty;
+
+                Time.unscaledTime += 60f;
+                window.GetComponentsInChildren<Button>(true).First(b => Label(b) == "Operations").onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "@op/list" }, sent);
+
+                // The window's own query still waits.
+                foreach (var (command, answer) in new[]
+                {
+                    ("@formation/list", "No formations exist."),
+                    ("@formation/show fm7", "Formation fm7: lance in scope 3, 2 member(s), parent fm2."),
+                    ("+market/sell #412=#88", "Offered. Contract #551 already holds the vendor's payment. Accept it (@contract/accept #551), then hand the goods over with @vault/deposit.")
+                })
+                {
+                    coord.ExecutePlayerCommand(command);
+                    coord.SimulateServerSystemLineForTests(answer);
+                    StringAssert.Contains(answer, coord.Hud.ChatLogSnapshot);
+                }
+
+                CollectionAssert.IsEmpty(window.GetComponentsInChildren<Button>(true).Select(Label).Intersect(new[] { "Forces/Ops", "Formations", "DETACH", "Sell Custody" }));
+                CollectionAssert.IsEmpty(window.GetComponentsInChildren<Transform>(true).Select(t => t.name).Where(n => n.StartsWith("FormationCard_") || n.StartsWith("VendorCustodyOfferCard_")));
             }
             finally
             {

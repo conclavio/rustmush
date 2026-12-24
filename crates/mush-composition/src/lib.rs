@@ -390,7 +390,9 @@ fn compose_server_modules<E>(
             }))
             // Doc 48 cut EX.1a (Q-48-50): a personal listing or bid is its poster's standing
             // acceptance; the market's one implementor checks it against each contract.
-            .with_standing_acceptance(Arc::new(mush_market::ListingAcceptance));
+            .with_standing_acceptance(Arc::new(mush_market::ListingAcceptance))
+            // Doc 53c §3.19: a vault with goods in it, or one that a thing needs, stays open.
+            .with_vault_uses(tacsim::port::vault_use::vault_uses(tacsim_delegate));
             let module = configure_economy(module)?;
             match launch {
                 Some(launch) => launch.configure_economy(module),
@@ -522,6 +524,8 @@ impl PortMarketSeamsExt for mush_market::MarketModule {
                 // Doc 48 cut EX.4: a port's authority operates its venue's fees.
                 .with_venue_fees(Arc::new(tacsim::port::berth::PortFees))
                 .with_service_board(Arc::new(tacsim::port::jobs::PortJobs))
+                // Doc 53 unit CL.28a: a player's own listings and orders are told of.
+                .with_watch(Arc::new(tacsim::port_finance_feed::FinanceWatch))
         } else {
             self
         }

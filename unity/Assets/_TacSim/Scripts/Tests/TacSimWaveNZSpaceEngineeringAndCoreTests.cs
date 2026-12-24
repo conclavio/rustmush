@@ -115,11 +115,11 @@ namespace TacSim.Tests
             }"));
 
             // Engineering seat: can repair & vent coolant, cannot launch decoys.
-            _overlays.ObserveSpaceSysLine("Chief now holds `engineering` on Slack Water.", "Chief");
+            _space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""engineering"", ""assigned"": true } }"));
             _overlays.RefreshSpaceFireCard();
             Assert.IsTrue(
                 _overlays.IsSpaceCritRepairInteractable,
-                $"crits={_space.ActiveSubsystemCrits.Count} hasVitals={_space.HasHullVitals} hasFire={_space.HasAuthoritativeFireBlock} wrecked={_space.IsHullWrecked} dock={_space.IsDockingActive} seat='{_overlays.ActiveSpaceBridgeSeatSnapshot}' cmd='{_overlays.SpaceCritRepairCommandSnapshot}' eng='{_overlays.SpaceEngineeringSummarySnapshot}'");
+                $"crits={_space.ActiveSubsystemCrits.Count} hasVitals={_space.HasHullVitals} hasFire={_space.HasAuthoritativeFireBlock} wrecked={_space.IsHullWrecked} dock={_space.IsDockingActive} seat='{_space.ActiveBridgeSeat}' cmd='{_overlays.SpaceCritRepairCommandSnapshot}' eng='{_overlays.SpaceEngineeringSummarySnapshot}'");
             Assert.IsTrue(_overlays.IsSpaceCoolantInteractable);
             Assert.IsFalse(_overlays.IsSpaceDecoyInteractable);
             Assert.AreEqual("+helm/repair radiator", _overlays.SpaceCritRepairCommandSnapshot);
@@ -134,7 +134,7 @@ namespace TacSim.Tests
 
             // EW seat: can deploy ECM decoy, cannot repair or vent coolant.
             _spaceCmds.Clear();
-            _overlays.ObserveSpaceSysLine("Chief now holds `ew` on Slack Water.", "Chief");
+            _space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""ew"", ""assigned"": true } }"));
             _overlays.RefreshSpaceFireCard();
             Assert.IsFalse(_overlays.IsSpaceCritRepairInteractable);
             Assert.IsFalse(_overlays.IsSpaceCoolantInteractable);
@@ -144,9 +144,9 @@ namespace TacSim.Tests
 
             // Low propellant (<250 kg) and 0 decoys block coolant & decoy even on Command seat.
             _spaceCmds.Clear();
-            _overlays.ObserveSpaceSysLine("Chief now holds `command` on Slack Water.", "Chief");
             _space.ApplyCockpitFeed(JsonNode.Parse(@"{
                 ""seated"": true,
+                ""bridge"": { ""seat"": ""command"", ""assigned"": true },
                 ""hull_pct"": 80,
                 ""heat_permille"": 650,
                 ""propellant_kg"": 150,

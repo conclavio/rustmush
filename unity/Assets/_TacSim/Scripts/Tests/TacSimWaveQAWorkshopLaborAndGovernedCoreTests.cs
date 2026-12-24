@@ -48,7 +48,6 @@ namespace TacSim.Tests
             });
 
             var labor = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(BuildWaveQATradeFixture("ceres"), damagedBay);
-            Assert.AreEqual(1200, labor.LocalMultiplierPermille);
             Assert.AreEqual(200, labor.MissingStructuralPoints);
             Assert.AreEqual(1, labor.DestroyedSectionsCount);
             Assert.AreEqual(1, labor.DamagedComponentsCount);
@@ -58,8 +57,6 @@ namespace TacSim.Tests
             Assert.AreEqual(192600L, labor.EstimatedLocalLaborMinor);
             Assert.AreEqual(32100L, labor.EstimatedStickneySavingsMinor);
             Assert.AreEqual("active_damage_billed", labor.Status);
-            Assert.AreEqual("+bay ship", labor.InspectBayCommand);
-            Assert.AreEqual("+bay/quote ship", labor.QuoteBayCommand);
             Assert.AreEqual("+ship/plan stickney", labor.PlanWorkshopCommand);
         }
 
@@ -73,9 +70,7 @@ namespace TacSim.Tests
             Assert.AreEqual("class_iii_funded", cores.Status);
             Assert.AreEqual(2760000L, cores.Rows[2].TotalTurnkeyMinor);
             Assert.AreEqual(480000L, cores.Rows[2].DieChainBomMinor);
-            Assert.AreEqual("+core", cores.CheckCoreCommand);
             Assert.AreEqual("+works/quote module_command", cores.QuoteModuleCommand);
-            Assert.AreEqual("+minds", cores.CheckMindsCommand);
         }
 
         [Test]

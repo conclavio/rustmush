@@ -618,16 +618,16 @@ mod tests {
             ("port.industry", "facilities recipes orders bay"),
             (
                 "port.finance",
-                "credit accounts coop obligations contracts market_history order_depth",
+                "credit accounts coop obligations contracts my_listings my_orders market_history order_depth",
             ),
             ("port.fleet", "hulls passengers captives crew_status"),
             (
                 "port.operations",
-                "license rigs stations claims salvage open_fields active_fields tickets",
+                "license rigs stations claims salvage open_fields active_fields tickets notes",
             ),
             (
                 "port.network",
-                "relays envelopes factions my_memberships regions stances",
+                "relays envelopes factions my_memberships regions stances law_receipts",
             ),
             ("port.jobs", "board work crew_for_hire crew"),
         ] {

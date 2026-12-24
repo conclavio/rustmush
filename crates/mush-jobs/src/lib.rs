@@ -69,7 +69,7 @@ pub use api::{
     deny_plain_job, get_job, get_note, get_public_note, get_staff_note, jobs_for_actor, open_job,
     register_payload_handler, register_status_observer, resolve_plain_job,
 };
-pub use commands::NOTES_STAFF;
+pub use commands::{NOTES_STAFF, OwnNote, own_notes};
 pub use data::{
     Approval, JOBS_LIST_PAGE_SIZE, Job, JobComment, JobPayload, JobStatus, MAX_JOB_COMMENT_BYTES,
     MAX_JOB_COMMENTS, MAX_JOB_TITLE_BYTES, MAX_NOTE_CATEGORY_BYTES, MAX_NOTE_TEXT_BYTES,

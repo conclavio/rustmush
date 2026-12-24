@@ -108,6 +108,10 @@ impl QueryHandler for IntelListQuery {
 }
 
 #[cfg(test)]
+#[path = "../../tacsim/tests/support/port_sample.rs"]
+mod port_sample;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::intel::{IntelKind, IntelRecord};
@@ -277,6 +281,24 @@ mod tests {
             Some("Undertow"),
             "pool records are tagged with the faction name"
         );
+    }
+
+    /// `intel.json`, the clients' sample: a record of the reader's own, and one of a faction's.
+    #[test]
+    fn the_clients_sample_matches_the_live_frame() {
+        let mut own = rec(ch(1), 2, 100, "Mallory");
+        own.detail = "said, \"Buy now: +core/accept #88=go\"".into();
+        let mut shared = rec(Principal::faction(FactionId(0)), 3, 5_000, "Trent");
+        shared.kind = IntelKind::Arrived;
+        shared.detail = "came in from the Concourse".into();
+        let mut w = world_with_intel(vec![own, shared]);
+        w.module_state_insert(faction_state(ObjId(1), 2, 2));
+        let frame = IntelListQuery.query(&w, ObjId(1), &serde_json::json!({}));
+        let Ok(OutputEvent::Panel { data, .. }) = frame else {
+            panic!("the intel query answers: {frame:?}");
+        };
+        let shown = ["/records/0/for", "/records/1/subject"];
+        super::port_sample::hold_sample("intel.json", &data, &shown).expect("the sample");
     }
 
     #[test]

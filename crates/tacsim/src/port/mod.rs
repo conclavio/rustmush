@@ -232,6 +232,8 @@ pub mod survey;
 mod traffic;
 pub mod tv;
 pub mod upkeep;
+/// Doc 53c §3.19: what keeps a vault from being closed, beside the goods in it.
+pub mod vault_use;
 pub mod vehicle;
 pub mod vendor;
 pub mod voyage;

@@ -104,81 +104,31 @@ namespace TacSim.Space
             return $"+helm/roll {clamped}";
         }
 
-        public static string BuildCombatBurnCommand(int axMps2, int ayMps2, int azMps2, int durationIcSec = 10)
-        {
-            int ax = Math.Max(-100, Math.Min(100, axMps2));
-            int ay = Math.Max(-100, Math.Min(100, ayMps2));
-            int az = Math.Max(-100, Math.Min(100, azMps2));
-            int dur = Math.Max(1, Math.Min(86400, durationIcSec));
-            return $"+helm/burn {ax},{ay},{az} {dur}";
-        }
-
         /// <summary>
-        /// Review B-06: Server refuses `+helm/burn` inside an active space bubble; use directional
-        /// `+helm/thrust 500,<dx>,<dy>,<dz>` in bubble combat and `+helm/burn` in decoupled free flight.
-        /// The push is given along the ship's own nose, starboard side and top. The server reads the thrust
-        /// line along the axes of the map, so in a bubble the push is turned by the ship's yaw and pitch
-        /// first (roll is not counted). The free-flight feeds carry no heading of the hull, so a burn there
-        /// is sent as it was given.
+        /// Review B-06: Server refuses `+helm/burn` inside an active space bubble; use `+helm/thrust` in bubble
+        /// combat and `+helm/burn` in decoupled free flight. `way` is `ahead`, `astern`, `port`, `starboard`,
+        /// `up` or `down`: the server turns the word with the ship (Q-53-15). A burn also takes `brake`,
+        /// against her course.
         /// </summary>
-        public static string BuildSpaceManeuverBurnCommand(
-            int aheadMps2,
-            int starboardMps2,
-            int upMps2,
-            int durationIcSec = 10,
-            bool inFreeFlight = false,
-            float shipYawDeg = 0f,
-            float shipPitchDeg = 0f)
-        {
-            if (inFreeFlight)
-                return BuildCombatBurnCommand(aheadMps2, starboardMps2, upMps2, durationIcSec);
-            // The same axes as the server's select_facet_for_attack (space/bubble.rs): starboard is +y at yaw 0.
-            double cy = Math.Cos(shipYawDeg * Math.PI / 180.0), sy = Math.Sin(shipYawDeg * Math.PI / 180.0);
-            double cp = Math.Cos(shipPitchDeg * Math.PI / 180.0), sp = Math.Sin(shipPitchDeg * Math.PI / 180.0);
-            double level = aheadMps2 * cp - upMps2 * sp;
-            return FormatHalfThrustAlong(
-                level * cy - starboardMps2 * sy,
-                level * sy + starboardMps2 * cy,
-                aheadMps2 * sp + upMps2 * cp);
-        }
+        public static string BuildSpaceManeuverCommand(string way, bool inFreeFlight) =>
+            inFreeFlight ? $"+helm/burn 5,{way} 10" : $"+helm/thrust 500,{way}";
 
         /// <summary>
         /// Half thrust against the ship's own velocity in the bubble, or thrust off when the ship is at rest.
         /// `ownVelocityUnityMps` is `SpaceFlightController.OwnVelocityUnityMps` (map x is its z, y its x, z its y).
         /// </summary>
-        public static string BuildBubbleBrakeCommand(Vector3 ownVelocityUnityMps) =>
-            ownVelocityUnityMps.magnitude < 1f
-                ? "+helm/thrust 0"
-                : FormatHalfThrustAlong(-ownVelocityUnityMps.z, -ownVelocityUnityMps.x, -ownVelocityUnityMps.y);
-
-        private static string FormatHalfThrustAlong(double x, double y, double z)
+        public static string BuildBubbleBrakeCommand(Vector3 ownVelocityUnityMps)
         {
-            double mag = Math.Sqrt(x * x + y * y + z * z);
-            if (mag < 1e-6)
+            double mag = ownVelocityUnityMps.magnitude;
+            if (mag < 1.0)
                 return "+helm/thrust 0";
-            int dx = (int)Math.Round(x * 1000.0 / mag);
-            int dy = (int)Math.Round(y * 1000.0 / mag);
-            int dz = (int)Math.Round(z * 1000.0 / mag);
-            return $"+helm/thrust 500,{dx},{dy},{dz}";
+            int Against(float mps) => (int)Math.Round(-mps * 1000.0 / mag);
+            return $"+helm/thrust 500,{Against(ownVelocityUnityMps.z)},{Against(ownVelocityUnityMps.x)},{Against(ownVelocityUnityMps.y)}";
         }
 
         /// <summary>
-        /// Review B-196 / B-31: Normalizes tow/contact hull identifiers (`#42`, `hull.42`, `ship.42`)
-        /// so server prose refs match holotank contact IDs.
-        /// </summary>
-        public static string NormalizeSpaceHullToken(string raw)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            string s = raw.Trim();
-            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
-            else if (s.StartsWith("hull.", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5);
-            else if (s.StartsWith("ship.", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5);
-            return s.Trim().ToLowerInvariant();
-        }
-
-        /// <summary>
-        /// Review B-196 / B-30: Mirrors `crates/tacsim/src/space/commands.rs:208-223` bridge station
-        /// channel permissions. Unassigned/solo seat permits all channels.
+        /// Review B-196 / B-30: Mirrors `BridgeRole::channel_names` in `crates/tacsim/src/space/commands.rs`.
+        /// The station `none` controls nothing. Before a frame says which one the player holds, all are open.
         /// </summary>
         public static bool BridgeSeatHasChannel(string seat, string channel)
         {
@@ -190,7 +140,7 @@ namespace TacSim.Space
             if (norm == "ew") return ch == "sensors";
             if (norm == "engineering") return ch == "damage_control";
             if (norm == "flight_ops") return ch == "flight_ops";
-            return true;
+            return false;
         }
 
         public static string BuildSalvageTowCommand(string targetId, bool release = false)
@@ -1232,8 +1182,7 @@ namespace TacSim.Space
         }
 
         /// <summary>
-        /// Badges only. The orders that would answer them (`+helm/guidance match` and `intercept`) work in
-        /// free flight alone, and a lock exists only in a bubble, so no button is offered.
+        /// `ResolveSpaceTacticalAdvisoryAction` names the guidance order that answers `overshoot` and `opening`.
         /// </summary>
         public static SpaceInterceptAdvisoryResult EvaluateSpaceInterceptAdvisory(
             bool hasLock,
@@ -1361,9 +1310,13 @@ namespace TacSim.Space
             public string Command;
         }
 
+        public const string InterceptCommand = "+helm/guidance intercept";
+        public const string MatchCommand = "+helm/guidance match";
+
         public static SpaceTacticalAdvisoryAction ResolveSpaceTacticalAdvisoryAction(
             SpaceEmconAdvisoryResult emconAdv,
-            SpaceEngagementSolutionResult solution)
+            SpaceEngagementSolutionResult solution,
+            SpaceInterceptAdvisoryResult interceptAdv)
         {
             if (emconAdv.Valid && emconAdv.Kind == "sensors_cold" && !string.IsNullOrEmpty(emconAdv.ActionCommand))
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "EMCON COMBAT", Command = emconAdv.ActionCommand };
@@ -1371,6 +1324,10 @@ namespace TacSim.Space
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "LASER OFFENSE", Command = "+tac/pdc offense" };
             if (solution.Valid && solution.Kind == "thermal_hold")
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "CUT THRUST", Command = "+helm/thrust 0" };
+            if (interceptAdv.Valid && interceptAdv.Kind == "overshoot")
+                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "MATCH VEL", Command = MatchCommand };
+            if ((interceptAdv.Valid && interceptAdv.Kind == "opening") || (solution.Valid && solution.Kind == "past_reach"))
+                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "INTERCEPT", Command = InterceptCommand };
             if (emconAdv.Valid && emconAdv.Kind == "hot_signature" && !string.IsNullOrEmpty(emconAdv.ActionCommand))
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "EMCON STD", Command = emconAdv.ActionCommand };
             return new SpaceTacticalAdvisoryAction { ButtonLabel = string.Empty, Command = string.Empty };
