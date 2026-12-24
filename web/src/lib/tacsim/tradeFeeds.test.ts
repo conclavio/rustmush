@@ -145,7 +145,7 @@ describe("debts and the credit line", () => {
   it("waits for a minute after the next charge falls due, by the clock that it is on", () => {
     const due = (clock: string, at: number) => ownDebt({ due: { clock, at } });
     const frame = { now_ic: 1_000, now_utc: 9_000 };
-    expect(nextCharge(finance["obligations"], finance)).toBe((378_803 - 292_589) / 24 + 60);
+    expect(nextCharge(finance["obligations"], finance)).toBe((378_821 - 292_607) / 24 + 60);
     expect(nextCharge(list(due("ic", 3_400), due("utc", 9_030)), frame)).toBe(90);
     // It was due half a minute ago, so the server may not have taken it yet.
     expect(nextCharge(list(due("utc", 8_970)), frame)).toBe(30);

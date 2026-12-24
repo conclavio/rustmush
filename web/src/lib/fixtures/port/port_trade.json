@@ -85,7 +85,7 @@
       "good": "strategic_ore",
       "good_label": "strategic ore, run-of-mine",
       "grade": null,
-      "id": 73,
+      "id": 72,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -663,6 +663,22 @@
           "port_id": "ceres",
           "port_name": "Ceres Freeport",
           "venue": "ceres"
+        }
+      ],
+      "decoy_canister": [
+        {
+          "ask_qty": 8,
+          "best_ask_minor": 300000,
+          "best_ask_qty": 8,
+          "best_ask_text": "3000.00cr",
+          "best_bid_minor": null,
+          "best_bid_qty": 0,
+          "best_bid_text": null,
+          "bid_qty": 0,
+          "is_current_port": false,
+          "port_id": "stickney",
+          "port_name": "Stickney Yards",
+          "venue": "stickney"
         }
       ],
       "ice_ore": [
@@ -1630,12 +1646,12 @@
     },
     "cadence": "daily",
     "published_ic_day": 0,
-    "published_ic_secs": 372
+    "published_ic_secs": 390
   },
   "next_after": 9,
   "open_quotes": [
     {
-      "expires_at": 3972,
+      "expires_at": 3990,
       "good": "carbon_ore",
       "listing_id": 71,
       "market": "ceres",

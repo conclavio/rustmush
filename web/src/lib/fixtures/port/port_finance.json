@@ -28,7 +28,7 @@
         "conditions_satisfied": 0,
         "conditions_total": 2,
         "deadline": {
-          "at": 31914833,
+          "at": 31914851,
           "clock": "ic"
         },
         "escrow_hold_count": 1,
@@ -126,12 +126,12 @@
     "buyout_text": "90000.00cr",
     "credit_account_id": 43,
     "ended_utc": null,
-    "enrolled_utc": 5122,
+    "enrolled_utc": 5140,
     "hull_id": "#449",
     "hull_name": "Passenger Moth",
     "in_force": true,
     "lease_contract_id": 9,
-    "leased_utc": 5122,
+    "leased_utc": 5140,
     "margin_minor": 0,
     "margin_text": "0.00cr",
     "mark": "FPC-D-0403",
@@ -268,6 +268,27 @@
             "ask_minor": null,
             "bid_factor_permille": 1000,
             "bid_minor": 6000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "decoy_canister",
+        "good_label": "decoy canister, crated",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 300000,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 300000,
+            "bid_factor_permille": null,
+            "bid_minor": null,
             "start_ic": 0
           }
         ],
@@ -778,7 +799,7 @@
         "venue": "stickney"
       }
     ],
-    "total": 29,
+    "total": 30,
     "truncated": false
   },
   "my_listings": {
@@ -787,11 +808,11 @@
     "rows": [
       {
         "can_withdraw": true,
-        "expires_utc": 1502177,
+        "expires_utc": 1502195,
         "good": "structural_alloys",
         "good_label": "structural alloy stock",
         "grade": 4,
-        "id": 87,
+        "id": 88,
         "is_open": true,
         "is_personal": true,
         "object_id": null,
@@ -816,11 +837,11 @@
     "rows": [
       {
         "contract_id": null,
-        "expires_utc": 296141,
+        "expires_utc": 296159,
         "good": "structural_alloys",
         "good_label": "structural alloy stock",
         "id": 6,
-        "listing_id": 72,
+        "listing_id": 73,
         "port": "stickney_port",
         "port_name": "Stickney Yards",
         "price_text": "450.00cr",
@@ -838,12 +859,12 @@
         "good": "structural_alloys",
         "good_label": "structural alloy stock",
         "id": 4,
-        "listing_id": 72,
+        "listing_id": 73,
         "port": "stickney_port",
         "port_name": "Stickney Yards",
         "price_text": "450.00cr",
         "quantity": 1,
-        "settled_utc": 292583,
+        "settled_utc": 292601,
         "state": "settled",
         "total_minor": 45000,
         "total_text": "450.00cr",
@@ -854,8 +875,8 @@
     "total": 2,
     "truncated": false
   },
-  "now_ic": 292589,
-  "now_utc": 292589,
+  "now_ic": 292607,
+  "now_utc": 292607,
   "obligations": {
     "rows": [
       {
@@ -871,7 +892,7 @@
         "credit_account_id": null,
         "debit_account_id": 43,
         "due": {
-          "at": 378803,
+          "at": 378821,
           "clock": "ic"
         },
         "grace_deadline": null,
@@ -1062,6 +1083,41 @@
         },
         "good": "carbon_ore",
         "good_label": "carbon ore, run-of-mine",
+        "last_trade_minor": null,
+        "spread_minor": null,
+        "traded_minor": 0,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 8,
+              "grade": null,
+              "listing_count": 1,
+              "price_text": "3000.00cr",
+              "qty": 8,
+              "unit_price_minor": 300000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "band_high_minor": 300000,
+        "band_low_minor": 300000,
+        "best_ask_minor": 300000,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "decoy_canister",
+        "good_label": "decoy canister, crated",
         "last_trade_minor": null,
         "spread_minor": null,
         "traded_minor": 0,
@@ -1954,7 +2010,7 @@
         }
       }
     ],
-    "total": 29,
+    "total": 30,
     "truncated": false,
     "window_utc_secs": 604800
   },
@@ -1988,6 +2044,6 @@
     "id": "port.finance",
     "version": 1
   },
-  "started_utc": 5122,
+  "started_utc": 5140,
   "venue": "stickney"
 }

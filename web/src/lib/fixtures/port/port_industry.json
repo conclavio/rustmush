@@ -64,8 +64,8 @@
             "rounds_max": 2000
           },
           {
-            "good": null,
-            "good_label": null,
+            "good": "decoy_canister",
+            "good_label": "decoy canister, crated",
             "mount": "decoys",
             "rounds": 4,
             "rounds_max": 4
@@ -186,8 +186,8 @@
     }
   },
   "max_open_contracts": 16,
-  "now_ic": 292517,
-  "now_utc": 292517,
+  "now_ic": 292535,
+  "now_utc": 292535,
   "open_contract_count": 1,
   "orders": {
     "record_unreadable": false,
@@ -232,7 +232,7 @@
             "shortfall": 1
           }
         ],
-        "booked_ic": 292457,
+        "booked_ic": 292475,
         "booking_minor": 84700,
         "booking_text": "847.00cr",
         "buy_blocked_text": null,
@@ -278,7 +278,7 @@
         "storage_charged_ic_days": 0,
         "storage_grace_remaining_ic_secs": null,
         "total_units": 6,
-        "version": 5,
+        "version": 6,
         "work_units": 6
       }
     ],
@@ -336,7 +336,7 @@
           "quote_blocked_text": null,
           "recipe": "ap_30",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 122
         },
         {
@@ -376,7 +376,7 @@
           "quote_blocked_text": null,
           "recipe": "ball_762",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 122
         },
         {
@@ -406,8 +406,48 @@
           "quote_blocked_text": null,
           "recipe": "carbon_feedstock",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 4
+        },
+        {
+          "booking_fee_minor": 84700,
+          "booking_fee_text": "847.00cr",
+          "fee_minor": 538000,
+          "fee_text": "5380.00cr",
+          "fund": null,
+          "ic_days": 6,
+          "inputs": [
+            {
+              "good": "structural_alloys",
+              "good_label": "structural alloy stock",
+              "units": 1
+            },
+            {
+              "good": "carbon_ore",
+              "good_label": "carbon ore, run-of-mine",
+              "units": 1
+            },
+            {
+              "good": "volatiles",
+              "good_label": "water ice",
+              "units": 1
+            }
+          ],
+          "max_order_qty": 100,
+          "outputs": [
+            {
+              "good": "decoy_canister",
+              "good_label": "decoy canister, crated",
+              "units": 2
+            }
+          ],
+          "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
+          "recipe": "decoy_canister",
+          "requires_heavy_yard": false,
+          "version": 6,
+          "work_units": 122
         },
         {
           "booking_fee_minor": 84700,
@@ -441,7 +481,7 @@
           "quote_blocked_text": null,
           "recipe": "fittings",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 6
         },
         {
@@ -481,7 +521,7 @@
           "quote_blocked_text": null,
           "recipe": "he_105",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 122
         },
         {
@@ -511,7 +551,7 @@
           "quote_blocked_text": null,
           "recipe": "metals",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 2
         },
         {
@@ -551,7 +591,7 @@
           "quote_blocked_text": null,
           "recipe": "missile",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 122
         },
         {
@@ -586,7 +626,7 @@
           "quote_blocked_text": null,
           "recipe": "module_command",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 96
         },
         {
@@ -621,7 +661,7 @@
           "quote_blocked_text": null,
           "recipe": "module_doctrine",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 24
         },
         {
@@ -656,7 +696,7 @@
           "quote_blocked_text": null,
           "recipe": "module_line",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 48
         },
         {
@@ -691,7 +731,7 @@
           "quote_blocked_text": null,
           "recipe": "mount_105",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 120
         },
         {
@@ -726,7 +766,7 @@
           "quote_blocked_text": null,
           "recipe": "mount_30",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 60
         },
         {
@@ -766,7 +806,7 @@
           "quote_blocked_text": null,
           "recipe": "mount_laser",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 160
         },
         {
@@ -796,7 +836,7 @@
           "quote_blocked_text": null,
           "recipe": "mount_mg",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 24
         },
         {
@@ -836,7 +876,7 @@
           "quote_blocked_text": null,
           "recipe": "pd_box",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 122
         },
         {
@@ -876,7 +916,7 @@
           "quote_blocked_text": null,
           "recipe": "plant_hauler",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 480
         },
         {
@@ -911,7 +951,7 @@
           "quote_blocked_text": null,
           "recipe": "plant_light",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 60
         },
         {
@@ -951,7 +991,7 @@
           "quote_blocked_text": null,
           "recipe": "plant_vehicle",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 96
         },
         {
@@ -991,7 +1031,7 @@
           "quote_blocked_text": null,
           "recipe": "plant_walker",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 120
         },
         {
@@ -1031,7 +1071,7 @@
           "quote_blocked_text": null,
           "recipe": "pod_eccm",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 120
         },
         {
@@ -1071,7 +1111,7 @@
           "quote_blocked_text": null,
           "recipe": "pod_ecm",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 120
         },
         {
@@ -1106,7 +1146,7 @@
           "quote_blocked_text": null,
           "recipe": "rack_lr",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 72
         },
         {
@@ -1146,7 +1186,7 @@
           "quote_blocked_text": null,
           "recipe": "sight_thermal",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 120
         },
         {
@@ -1186,7 +1226,7 @@
           "quote_blocked_text": null,
           "recipe": "sight_visual",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 60
         },
         {
@@ -1226,7 +1266,7 @@
           "quote_blocked_text": null,
           "recipe": "spinal_round",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 122
         },
         {
@@ -1256,7 +1296,7 @@
           "quote_blocked_text": null,
           "recipe": "structural_alloys",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 9
         },
         {
@@ -1296,7 +1336,7 @@
           "quote_blocked_text": null,
           "recipe": "torpedo",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 168
         },
         {
@@ -1326,11 +1366,11 @@
           "quote_blocked_text": null,
           "recipe": "volatiles",
           "requires_heavy_yard": false,
-          "version": 5,
+          "version": 6,
           "work_units": 2
         }
       ],
-      "total": 28,
+      "total": 29,
       "truncated": false
     },
     "yard": {
@@ -2276,7 +2316,7 @@
     "id": "port.industry",
     "version": 1
   },
-  "started_utc": 5122,
+  "started_utc": 5140,
   "storage_grace_ic_days": 28,
   "venue": "stickney"
 }

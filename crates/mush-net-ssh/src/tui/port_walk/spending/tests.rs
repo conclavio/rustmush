@@ -5,7 +5,7 @@
 use super::super::super::recorded_server::{ANSWERED, RecordedServer};
 use super::*;
 
-/// The drawer on its Trade tab, with every answer there. The first ask is #73, at 800 cr.
+/// The drawer on its Trade tab, with every answer there. The first ask is #72, at 800 cr.
 fn trade_tab() -> RecordedServer {
     let mut server = RecordedServer::new();
     server.press(b"\x14\x1b[Z");
@@ -18,10 +18,10 @@ fn frame(server: &mut RecordedServer) -> &mut Value {
     server.frames.get_mut(PORT_TRADE_FEED).unwrap()
 }
 
-/// The server has a price for 5 of #73.
+/// The server has a price for 5 of #72.
 fn quotes(server: &mut RecordedServer, id: i64, unit_price_minor: i64) {
     frame(server)["open_quotes"] = json!([{
-        "quote_id": id, "listing_id": 73, "quantity": 5, "unit_price_minor": unit_price_minor,
+        "quote_id": id, "listing_id": 72, "quantity": 5, "unit_price_minor": unit_price_minor,
         "total_minor": 5 * unit_price_minor
     }]);
 }
@@ -101,7 +101,7 @@ fn a_new_price_or_another_lot_under_the_cursor_is_asked_for_anew() {
 fn a_key_that_is_held_down_buys_once() {
     let mut server = trade_tab();
     server.press(&[b'\r'; 30]);
-    assert_eq!(sent(&mut server), ["+market/quote 73=5"]);
+    assert_eq!(sent(&mut server), ["+market/quote 72=5"]);
     quotes(&mut server, 9, 80_000);
     for _ in 0..10 {
         server.pass(ANSWERED);
@@ -120,7 +120,7 @@ fn nothing_more_is_bought_until_the_board_was_read_again() {
     says(&mut server, ON_ITS_WAY);
     lets_go(&mut server);
     server.press(b"b");
-    assert_eq!(sent(&mut server), ["+market/quote 73=5"], "it has no price");
+    assert_eq!(sent(&mut server), ["+market/quote 72=5"], "it has no price");
 
     quotes(&mut server, 9, 80_000);
     server.pass(ANSWERED);
@@ -142,7 +142,7 @@ fn nothing_more_is_bought_until_the_board_was_read_again() {
     server.press(b"b");
     assert_eq!(sent(&mut server), NOTHING, "it asks again");
     server.press(b"b");
-    assert_eq!(sent(&mut server), ["+market/quote 73=5"]);
+    assert_eq!(sent(&mut server), ["+market/quote 72=5"]);
 }
 
 /// The total that the player confirmed is the most that is paid.
@@ -153,7 +153,7 @@ fn a_price_that_has_gone_up_is_not_taken_up() {
     quotes(&mut server, 9, 80_001);
     frame(&mut server)["listings"][0]["unit_price_minor"] = json!(80_001);
     answered(&mut server);
-    assert_eq!(sent(&mut server), ["+market/quote 73=5"]);
+    assert_eq!(sent(&mut server), ["+market/quote 72=5"]);
     says(&mut server, "Nothing was bought. It costs 4000.05 cr now");
     lets_go(&mut server);
     server.press(b"b");
@@ -172,7 +172,7 @@ fn a_sale_takes_one_press() {
     server.press(b"r");
     answered(&mut server);
     server.press(b"ls");
-    assert_eq!(sent(&mut server), ["+market/sell 73=3"]);
+    assert_eq!(sent(&mut server), ["+market/sell 72=3"]);
 }
 
 /// `u` on the Trade tab and `w` on the Sailing tab, two tabs on.

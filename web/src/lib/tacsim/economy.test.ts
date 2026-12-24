@@ -4031,7 +4031,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Workshop throughput cr/WU: metals = 10*3.5k = 35k input -> 4*21k = 84k output => +49k / 2 WU = +24,500 minor/WU!
     const wt = buildWorkshopThroughputOptimizer(trade);
     expect(wt.status).toBe("inputs_ready");
-    expect(wt.rows.length).toBe(12);
+    expect(wt.rows.length).toBe(13);
     expect(wt.topCraftableNow?.recipeId).toBe("metals");
     expect(wt.topCraftableNow?.stowedCraftableBatches).toBe(3);
     expect(wt.topCraftableNow?.netMarginMinor).toBe(49_000);
