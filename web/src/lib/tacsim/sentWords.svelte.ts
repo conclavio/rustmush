@@ -28,6 +28,11 @@ export class SentWords {
     return this.#words !== null;
   }
 
+  /** Those words, or null when nothing is on the way. */
+  get words(): string | null {
+    return this.#words;
+  }
+
   /** Call it after the command and the request that follows it. `taken` empties the box. */
   send(words: string, taken: () => void): void {
     const view = this.view();

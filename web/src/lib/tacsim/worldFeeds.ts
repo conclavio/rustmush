@@ -19,16 +19,16 @@ export const EVERY_ENVELOPE: FeedParams = { include_terminal_envelopes: true };
 /** A request that staff have answered and closed is still there to read. */
 export const EVERY_TICKET: FeedParams = { include_closed_tickets: true };
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 export const UNKNOWN = "unknown";
 
-function asRow(value: unknown): Row {
+export function asRow(value: unknown): Row {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Row) : {};
 }
 
 /** The rows of a list. Null when the field is null or not there: that is no empty list. */
-function listOf(list: unknown): Row[] | null {
+export function listOf(list: unknown): Row[] | null {
   const rows = Array.isArray(list) ? list : asRow(list)["rows"];
   return Array.isArray(rows) ? rows.map(asRow) : null;
 }
@@ -56,12 +56,12 @@ function leftOut(list: unknown): number {
 }
 
 /** A value in words: `none` for null and for an empty text, and "unknown" for a field that is not there. */
-function said(value: unknown, none = ""): string {
+export function said(value: unknown, none = ""): string {
   if (value === null || value === "") return none;
   return typeof value === "string" || typeof value === "number" ? String(value) : UNKNOWN;
 }
 
-const numberIn = (value: unknown): number | null => (typeof value === "number" ? value : null);
+export const numberIn = (value: unknown): number | null => (typeof value === "number" ? value : null);
 
 /** `in_progress` as "In progress". */
 function capital(word: string): string {
@@ -226,7 +226,7 @@ export function holdingLines(faction: string, regions: unknown): string[] {
   return isCut(regions) ? [...holds, "The game did not send every region, so it can hold more."] : holds;
 }
 
-const isCut = (list: unknown): boolean => asRow(list)["truncated"] === true;
+export const isCut = (list: unknown): boolean => asRow(list)["truncated"] === true;
 
 /** The faction's stances and those toward it, each pair of equal ones once. */
 export function stanceLines(faction: string, stances: unknown): string[] {
@@ -500,6 +500,9 @@ export function ticketThread(tickets: unknown, frame: Row): TicketThread | null 
 /** The record names the fines of an organization too, for those who fly its ships. */
 export const OWED_BY_AN_ORGANIZATION = "What an organization owes is in the treasury.";
 
+/** Under a list of debts that the server cut. */
+export const MORE_DEBTS = "The game did not send every debt, so there can be more.";
+
 export interface FineCard {
   id: string;
   /** What the feed calls it: an inspection's is a fine. A port's own comes as a charge, as a duty does. */
@@ -511,7 +514,7 @@ export interface FineCard {
 /** What stands under the fines of a list of debts, or "": that there are none, or that the server cut the list. */
 export function finesNote(obligations: unknown): string {
   if (listOf(obligations) === null || isCut(obligations)) {
-    return emptyLine(obligations, "The game did not send every debt, so there can be more.");
+    return emptyLine(obligations, MORE_DEBTS);
   }
   return fineCards(obligations).length === 0 ? "You owe no fine and no charge." : "";
 }
@@ -530,20 +533,19 @@ export function fineCards(obligations: unknown): FineCard[] {
         debt["repeats"] !== true &&
         (debt["cause"] === "fine" || debt["cause"] === "charge"),
     )
-    .map((debt) => {
-      const amount = said(debt["amount_text"]);
-      const pay = gateButton(debt, "can_pay");
-      return {
-        id: said(debt["id"]),
-        kind: debt["cause"] === "fine" ? "Fine" : "Charge",
-        amount,
-        // Nobody pays what they were not told (Q-53-7).
-        pay:
-          amount === UNKNOWN
-            ? { ...pay, disabled: true, reason: pay.reason ?? "The server did not say how much it is." }
-            : pay,
-      };
-    });
+    .map((debt) => ({
+      id: said(debt["id"]),
+      kind: debt["cause"] === "fine" ? "Fine" : "Charge",
+      ...payOf(debt),
+    }));
+}
+
+/** What a debt comes to, and its button. Nobody pays what they were not told (Q-53-7). */
+export function payOf(debt: Row): { amount: string; pay: GateButton } {
+  const amount = said(debt["amount_text"]);
+  const pay = gateButton(debt, "can_pay");
+  const unsaid = { ...pay, disabled: true, reason: pay.reason ?? "The server did not say how much it is." };
+  return { amount, pay: amount === UNKNOWN ? unsaid : pay };
 }
 
 // ---- The scene ----------------------------------------------------------------------------------
