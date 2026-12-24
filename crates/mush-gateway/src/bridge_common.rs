@@ -1732,14 +1732,16 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
                 conn_id,
                 OutputEvent::InvokeResult {
                     id,
-                    result: mush_proto::InvokeResult::error(
-                        "invalid",
-                        "Invalid, oversized or rate-limited request.",
-                    ),
+                    result: request
+                        .refused("invalid", "Invalid, oversized or rate-limited request."),
                 },
             );
             return;
         }
+        let unsent = request.refused(
+            "unavailable",
+            "The server is busy or restarting; request was not sent.",
+        );
         if self
             .link
             .to_server_input(ToServer::Inbound(WireInbound::Invoke {
@@ -1754,13 +1756,7 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
             send_event_to_conn(
                 &self.sessions,
                 conn_id,
-                OutputEvent::InvokeResult {
-                    id,
-                    result: mush_proto::InvokeResult::error(
-                        "unavailable",
-                        "The server is busy or restarting; request was not sent.",
-                    ),
-                },
+                OutputEvent::InvokeResult { id, result: unsent },
             );
         }
     }

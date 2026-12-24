@@ -896,12 +896,14 @@ pub(super) fn refuse_world_msg(
         WorldMsg::Inbound(Inbound::ConnUp { actor, .. }) => {
             send_sys(gateway, actor, reason.text());
         }
-        WorldMsg::Inbound(Inbound::Invoke { conn, id, .. }) => {
+        WorldMsg::Inbound(Inbound::Invoke {
+            conn, id, request, ..
+        }) => {
             gateway.transmit(vec![(
                 SendTarget::Conn(conn),
                 Arc::new(OutputEvent::InvokeResult {
                     id,
-                    result: mush_proto::InvokeResult::error("unavailable", reason.text()),
+                    result: request.refused("unavailable", reason.text()),
                 }),
             )]);
         }

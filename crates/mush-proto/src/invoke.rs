@@ -48,15 +48,21 @@ impl InvokeRequest {
     /// A request-family-correct transport refusal, without declaring an action absent.
     #[must_use]
     pub fn unavailable(&self) -> InvokeResult {
+        self.refused("unavailable", "This service is unavailable.")
+    }
+    /// A refusal in the request's own family: a client waits for an answer of the service that it
+    /// asked, and drops another. A legal action has no text of its own and reads as unavailable.
+    #[must_use]
+    pub fn refused(&self, code: &str, message: &str) -> InvokeResult {
         match self {
-            Self::Mind(_) => InvokeResult::error("unavailable", "This service is unavailable."),
+            Self::Mind(_) => InvokeResult::error(code, message),
             Self::UnitDesign(_) => InvokeResult::UnitDesign(UnitDesignResponse::Error {
-                code: "unavailable".into(),
-                message: "This service is unavailable.".into(),
+                code: code.into(),
+                message: message.into(),
             }),
             Self::ContentStudio(_) => InvokeResult::ContentStudio(ContentStudioResponse::Error {
-                code: "unavailable".into(),
-                message: "This service is unavailable.".into(),
+                code: code.into(),
+                message: message.into(),
             }),
             Self::LegalAction(_) => {
                 InvokeResult::LegalAction(crate::LegalActionResponse::Unavailable {
@@ -69,19 +75,11 @@ impl InvokeRequest {
     #[must_use]
     pub fn invalid(&self) -> InvokeResult {
         match self {
-            Self::Mind(_) => {
-                InvokeResult::error("invalid", "Invalid or oversized structured request.")
-            }
-            Self::UnitDesign(_) => InvokeResult::UnitDesign(UnitDesignResponse::Error {
-                code: "invalid".into(),
-                message: "Invalid or oversized structured request.".into(),
-            }),
-            Self::ContentStudio(_) => InvokeResult::ContentStudio(ContentStudioResponse::Error {
-                code: "invalid".into(),
-                message: "Invalid or oversized structured request.".into(),
-            }),
             Self::LegalAction(_) => {
                 InvokeResult::LegalAction(crate::LegalActionResponse::Invalid {})
+            }
+            Self::Mind(_) | Self::UnitDesign(_) | Self::ContentStudio(_) => {
+                self.refused("invalid", "Invalid or oversized structured request.")
             }
         }
     }
