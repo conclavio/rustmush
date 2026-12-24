@@ -433,9 +433,10 @@ fn observe_activations_with(
     promoted
 }
 
-/// Expire every dormant grant whose offer has lapsed while nobody drives its NPC, and every grant
+/// Expire every grant whose offer has lapsed while nobody drives its seat, and every grant
 /// on a terminal operation. **A `Dormant` grant on an aborted operation expires
-/// rather than surviving to a later one.** Bounded on grants **worked** with a
+/// rather than surviving to a later one, and an `Active` one whose driver is gone stands in the way
+/// of a lock.** Bounded on grants **worked** with a
 /// rotating `(operation, offer)` cursor (P2-MOD-58).
 ///
 /// ## What the fold changed
@@ -480,15 +481,11 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
                 let operation_over = store
                     .operation(grant.operation)
                     .is_none_or(|doc| doc.runtime.state.is_terminal());
-                let offer_lapsed = store
-                    .seat_offer(grant.operation, grant.offer)
-                    .is_none_or(|offer| offer.is_expired(&now));
-                // A driven seat stays `Dormant` at a station of several channels, which has no
-                // lease to see.
-                operation_over
-                    || (matches!(grant.state, GrantState::Dormant)
-                        && offer_lapsed
-                        && focus_on(ctx.w, grant).is_none())
+                let offer_lapsed = match store.seat_offer(grant.operation, grant.offer) {
+                    Some(offer) => offer.is_expired(&now) && !is_driven(ctx.w, grant, offer),
+                    None => !seat_is_live(ctx.w, grant),
+                };
+                operation_over || offer_lapsed
             })
             .map(|grant| {
                 let target = store
@@ -619,12 +616,11 @@ fn release_expiring_seat(
         crate::settle::page(
             ctx,
             SmolStr::new(format!("seat:{}:{}", grant.operation.0, grant.offer.0)),
-            "an operation ended while a seat was still being driven and the seat could not be \
-             stood down",
+            "a seat could not be stood down after its operation ended or its offer lapsed",
             &format!(
-                "seat {} on operation {} is still live after its operation ended, and the \
-                 automatic stand-down refused. The grant is deliberately left NON-TERMINAL so it \
-                 still has an exit: end it with `@seat/revoke {}/{}`",
+                "seat {} on operation {} is still live after its operation ended or its offer \
+                 lapsed, and the automatic stand-down refused. The grant is deliberately left \
+                 NON-TERMINAL so it still has an exit: end it with `@seat/revoke {}/{}`",
                 grant.offer, grant.operation, grant.operation.0, grant.offer.0
             ),
         );

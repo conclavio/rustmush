@@ -3793,6 +3793,50 @@ fn a_lapsed_offer_is_gone_and_a_driven_seat_is_not() {
     assert_eq!(seats(&mut tw, fx.driver).0, Vec::<Value>::new());
 }
 
+/// The driver of a seat that the tick has seen driven loses their connection for good, and 28 IC
+/// days go by. The server still knows whose the seat was.
+fn lapse_without_a_driver(
+    tw: &mut TestWorld,
+    fx: &Fx,
+    audit: &TestAudit,
+    op: OperationId,
+    id: SeatOfferId,
+) {
+    let token = token_of(tw, op, id);
+    let account = audit.account_for(&token).expect("the row");
+    let epoch = epoch_of(tw, fx.ace, fx.atlas, "pilot").expect("a grant");
+    restart(tw, audit, |kv| patch_grant_state(kv, op, id, epoch));
+    audit.0.lock().expect("the rows").insert(token, account);
+    let state = grant_state(tw, op, id);
+    assert!(
+        matches!(state, Some(GrantState::Active { .. })),
+        "{state:?}"
+    );
+    let lapsed = tw.world().now() + mush_campaign::SEAT_OFFER_TTL_SECS;
+    tw.set_now(lapsed);
+}
+
+/// **A seat whose offer has lapsed ends when nobody drives it**, one that was being driven before
+/// too. It stood until its operation ended, on nobody's list, and no roster could be locked.
+#[test]
+fn a_lapsed_seat_without_a_driver_stops_no_lock() {
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
+    let op = taken(&mut tw, &fx, &["accept", "activate"]);
+    lapse_without_a_driver(&mut tw, &fx, &audit, op, SeatOfferId(1));
+    let lock = format!("+muster/lock {}", op.0);
+    let refused = err(&mut tw, fx.commander, &lock);
+    assert!(refused.contains("cannot answer"), "{refused}");
+
+    fire(&mut tw);
+    drain(&mut tw);
+    assert_eq!(
+        grant_state(&tw, op, SeatOfferId(1)),
+        Some(GrantState::Expired)
+    );
+    ok(&mut tw, fx.commander, &lock);
+}
+
 /// **Two flags say less than their command, and only the command says the rest.** Asked for without
 /// a word, the first would tell when a hidden unit arrives, and the second who plays whom.
 #[test]
