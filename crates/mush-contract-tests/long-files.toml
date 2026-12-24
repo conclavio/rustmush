@@ -7,7 +7,7 @@
 # fewer. No row is raised or added. New code and new tests go in a file of their own.
 [files]
 "crates/mush-bot/src/arena/pilot.rs" = 12100
-"crates/mush-net-ssh/src/tui/app.rs" = 23100
+"crates/mush-net-ssh/src/tui/app.rs" = 22900
 "crates/mush-net-ssh/src/tui/port_walk.rs" = 19200
 "crates/mush-net-ssh/src/tui/render.rs" = 10600
 "crates/mush-server/src/world_task/tests.rs" = 14700
