@@ -1011,8 +1011,13 @@ fn a_purchase_is_told_to_its_buyer() {
     });
     assert_eq!(settled, Some(of_buyer.concat()));
 
-    // Without a ship the goods go into a locker.
-    let _ = run(&mut rig.tw, walker, "+locker/open");
+    // Without a ship the goods go into a locker. That there is one now is told too, and once.
+    for expected in [vec![("port.trade/locker", vec!["walker"])], Vec::new()] {
+        let heard = told(&mut rig, &people, &PURCHASE, |rig| {
+            let _ = run(&mut rig.tw, walker, "+locker/open");
+        });
+        assert_eq!(heard, expected);
+    }
     let of_walker = [
         vec![("port.trade/open_quotes", vec!["walker"])],
         money("walker").to_vec(),
