@@ -100,6 +100,16 @@ fn player_titles(rig: &Rig) -> BTreeMap<ObjId, PrincipalId> {
         .collect()
 }
 
+/// Whether `port.fleet` says that `who` commands `hull` with `+ship`, and that they are her captain:
+/// by the second `@op/join` goes (doc 53 unit CL.58).
+fn told_of(rig: &mut Rig, who: ObjId, hull: ObjId) -> [bool; 2] {
+    let asked = serde_json::json!({ "sections": ["hulls"], "hull_id": hull.to_string() });
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let frame = crate::support::pull_feed(&mut rig.tw, who, feed, asked);
+    let row = &frame["hulls"]["rows"][0];
+    ["is_commanded", "is_captain"].map(|key| row[key].as_bool().expect(key))
+}
+
 fn helm(rig: &Rig, who: ObjId) -> Option<ObjId> {
     tacsim::port::coop::helm_of(rig.tw.world(), who).map(|helm| helm.hull)
 }
@@ -239,6 +249,8 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
         Some(dray),
         "the pilot's helm is the Dray"
     );
+    // In port with nothing filed she answers to any member who may take her out, and has no captain.
+    assert_eq!(told_of(&mut rig, flyer, dray), [true, false]);
     let hold = mush_economy::VaultId(record.hold.expect("her hold"));
     seed_pool(
         &mut rig,
@@ -274,6 +286,7 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
         Some(flyer),
         "the member flying her commands her"
     );
+    assert_eq!(told_of(&mut rig, flyer, dray), [true, true]);
     assert_eq!(helm(&rig, deckhand), None, "the deckhand still has no helm");
     let _ = to_ic(&mut rig, ticket.plan.depart_ic + ticket.plan.total_s);
     let _ = to_ic(
@@ -285,6 +298,7 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
             tacsim::port::ship::Berth::Docked { map, .. } if map.entry == cid("stickney_port")),
         "the House's Dray docked at Stickney Yards"
     );
+    assert_eq!(told_of(&mut rig, flyer, dray), [true, false]);
     // Aboard her, the sky chart is of the port where she lies, with the passages that
     // `+ship/plan` takes from there (53a B-063).
     let chart = tacsim::port::chart_panel::chart_frame(rig.tw.world(), flyer).expect("a chart");

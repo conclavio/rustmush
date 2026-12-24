@@ -41,6 +41,7 @@
         "hull_id": "#430",
         "hull_name": "Passenger Moth",
         "is_active": true,
+        "is_captain": true,
         "is_commanded": true,
         "mark": "FPC-D-0402",
         "may_trade_hold": true,

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::port::apply::{credit_scale, minor_of};
 use crate::port::berth::{berth_debtor, berth_debts};
 use crate::port::board::money;
-use crate::port::coop::{name_of, titled_to};
+use crate::port::coop::{helm_holder, name_of, titled_to};
 use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, RunsAt, What};
 use crate::port::owned;
 use crate::port::passenger::store as passenger_store;
@@ -442,6 +442,8 @@ fn build_hull_json(
         "standing": sails.standing(hull).standing_word,
         "is_active": active == Some(hull),
         "is_commanded": sails.helm.is_some_and(|helm| helm.hull == hull),
+        // The campaign's own rule for whose ship she is to commit (doc 53 unit CL.58).
+        "is_captain": helm_holder(w, hull) == Some(actor),
         "berth": berth_word(w, hull, &berth),
         "aboard": voyage::aboard(w, hull, actor),
         "berth_arrears": build_berth_arrears_json(w, actor, hull),
