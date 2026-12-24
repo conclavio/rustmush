@@ -2707,7 +2707,9 @@ fn occurrences(files: &[(String, String)], needle: &str) -> Vec<(String, usize)>
 /// (2026-11-23; doc 50 cut notes, OP.3)** adds a third: the stock clerk raises a house's ask by
 /// the units a haul's delivery or late return landed in its storefront (`port/carried.rs`), by
 /// the same rule: the haul's own leg put the matter in the pool, under the job's ledger, before
-/// the raise, and the raise is never more than the pool holds over the listing.
+/// the raise, and the raise is never more than the pool holds over the listing. **Doc 53 unit SF1**
+/// adds a fourth, in `port/stock.rs`: the rounds that a canceled bay order's return put back in the
+/// workshop's stores, under the bay's ledger, before the raise.
 #[test]
 fn sm12a_only_the_mill_restocks() {
     let mut files = production_files("tacsim/src");
@@ -2724,8 +2726,10 @@ fn sm12a_only_the_mill_restocks() {
             ("tacsim/src/port/carried.rs".to_owned(), 1),
             ("tacsim/src/port/mill.rs".to_owned(), 1),
             ("tacsim/src/port/seized.rs".to_owned(), 1),
+            ("tacsim/src/port/stock.rs".to_owned(), 1),
         ],
-        "one definition, the mill's call, the seized goods' offer and a haul's landing"
+        "one definition, the mill's call, the seized goods' offer, a haul's landing and the \
+         rounds given back"
     );
 }
 

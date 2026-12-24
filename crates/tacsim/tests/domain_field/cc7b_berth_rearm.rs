@@ -441,6 +441,86 @@ async fn cl13b_ceres_has_no_canisters_and_stickney_sells_the_yards() {
     assert_eq!(hold_pool(&mut rig.tw, yards, "decoy_canister"), stock - 2);
 }
 
+/// The units of `good` that the ask of the storefront `vault` lists.
+fn listed(rig: &Rig, vault: VaultId, good: &str) -> Option<u64> {
+    let market = rig.tw.world().module_state::<mush_market::MarketStore>();
+    let market = market.expect("the market");
+    let listing = market.lot_listing_of(mush_inventory::EndpointRef(vault), &cid(good))?;
+    market.listing(listing).map(|listing| listing.quantity)
+}
+
+/// **The yard's asks follow what its workshop sells.** A rearm at Stickney takes canisters that the
+/// yard has on the board. The ask comes down by them, and goes back up when the order is canceled
+/// after its draw landed, so the board never offers more than there is and no drift is paged. A
+/// rearm that takes every torpedo takes the ask down.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn sf1_the_yards_asks_follow_the_rounds_its_workshop_sells() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    load(&mut rig, &row, 60, 40, 9_600);
+    board(&mut rig, pilot);
+    let trip = file_and_launch(&mut rig, pilot, hull, "+ship/undock stickney");
+    let arrive = trip.plan.depart_ic + trip.plan.total_s;
+    let _ = to_ic(&mut rig, arrive);
+    let _ = to_ic(&mut rig, arrive + 3_600);
+    let yards = VaultId(port_map(&rig.tw, STICKNEY).vendors[&cid("stickney_yards")].vault);
+    let stock = hold_pool(&mut rig.tw, yards, "decoy_canister");
+    assert_eq!(listed(&rig, yards, "decoy_canister"), Some(stock));
+    let order = format!("+bay/order #{}=rearm", hull.0);
+
+    // Two are sold.
+    let rack = held(&rig, hull)["decoys"].stow;
+    spend(&mut rig, hull, &[("decoys", rack - 2)]);
+    let taken = run(&mut rig.tw, pilot, &order);
+    assert!(taken.contains("2 decoy_canister."), "{taken}");
+    let due = order_of(&rig, hull).due_ic;
+    let _ = to_ic(&mut rig, due + 60);
+    let _ = to_ic(&mut rig, due + 600);
+    assert_eq!(order_of(&rig, hull).status, OrderStatus::Done);
+    assert_eq!(hold_pool(&mut rig.tw, yards, "decoy_canister"), stock - 2);
+    assert_eq!(listed(&rig, yards, "decoy_canister"), Some(stock - 2));
+
+    // One more is drawn, and comes back: her hull changes before the work is written.
+    spend(&mut rig, hull, &[("decoys", rack - 1)]);
+    let taken = run(&mut rig.tw, pilot, &order);
+    assert!(taken.contains("1 decoy_canister."), "{taken}");
+    let due = order_of(&rig, hull).due_ic;
+    let (_, queued) = advance_to(&mut rig, due);
+    land_quietly(&mut rig, &queued);
+    assert_eq!(hold_pool(&mut rig.tw, yards, "decoy_canister"), stock - 3);
+    spend(&mut rig, hull, &[("decoys", rack - 2)]);
+    let _ = to_ic(&mut rig, due + 60);
+    let _ = to_ic(&mut rig, due + 600);
+    let _ = to_ic(&mut rig, due + 660);
+    assert_eq!(order_of(&rig, hull).status, OrderStatus::Cancelled);
+    assert_eq!(hold_pool(&mut rig.tw, yards, "decoy_canister"), stock - 2);
+    assert_eq!(listed(&rig, yards, "decoy_canister"), Some(stock - 2));
+
+    // Every torpedo is sold.
+    let catalog = tacsim::builtin_definitions().expect("the catalog");
+    let corvette = &catalog.bindings[&cid("tacsim.unit.corvette")].spec;
+    staff_hand(&mut rig, |ctx| {
+        mush_tactics::module::refit_unit(ctx, hull, corvette).expect("the corvette's unit");
+    });
+    let tubes = held(&rig, hull)["torp_bow"].stow;
+    let stock = hold_pool(&mut rig.tw, yards, "torpedo");
+    let short = u32::try_from(stock).expect("a count");
+    assert_eq!(listed(&rig, yards, "torpedo"), Some(stock));
+    spend(&mut rig, hull, &[("torp_bow", tubes - short)]);
+    let taken = run(&mut rig.tw, pilot, &order);
+    assert!(taken.contains(&format!("{stock} torpedo.")), "{taken}");
+    let due = order_of(&rig, hull).due_ic;
+    let _ = to_ic(&mut rig, due + 60);
+    let _ = to_ic(&mut rig, due + 600);
+    assert_eq!(order_of(&rig, hull).status, OrderStatus::Done);
+    assert_eq!(hold_pool(&mut rig.tw, yards, "torpedo"), 0);
+    assert_eq!(listed(&rig, yards, "torpedo"), None);
+
+    let pages = tacsim::port_tick::drift_pages(rig.tw.world());
+    assert!(pages.is_empty(), "{pages:?}");
+}
+
 /// **A hull with tubes** (the corvette's fit on her unit): torpedoes from her hold and from the
 /// stores, spinal rounds all bought, and every magazine full after.
 #[tokio::test(flavor = "current_thread", start_paused = true)]

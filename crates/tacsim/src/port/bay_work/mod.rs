@@ -2544,6 +2544,21 @@ fn settle(ctx: &mut Ctx<'_>, hull: ObjId) {
         // The census's `loaded` counts a draw's munitions once its work is written
         // ([`complete`], 48e review rounds:G1), not as it lands.
         put_bay_hull(ctx, &record);
+        // The rounds left the workshop's stores, or came back to them, from under its own asks.
+        if let OwedKind::Draw {
+            store,
+            store_at: Some(at),
+            ..
+        }
+        | OwedKind::Return {
+            store,
+            store_at: Some(at),
+            ..
+        } = &owed.kind
+        {
+            let took = matches!(owed.kind, OwedKind::Draw { .. });
+            crate::port::stock::follow_bay(ctx, *at, store, took);
+        }
         match &owed.kind {
             OwedKind::Draw { .. } => complete(ctx, hull),
             OwedKind::Mint {
