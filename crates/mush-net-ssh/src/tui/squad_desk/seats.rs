@@ -2,10 +2,10 @@
 //! secret:** no line here says it. The objective and the task are the declarer's own words: they are shown, and
 //! nothing is read from them. The twins are the web's `campaignFeeds.ts` and Unity's `TacSimCampaignFeeds.cs`.
 
+use super::super::desk::Clock;
 use super::super::desk::{rows_of, span_words};
 use super::super::port_feeds::SectionView;
 use super::parties::number_in;
-use super::travel::Clock;
 use super::*;
 
 fn campaign<'a>(feeds: DeskFeeds<'a>, section: &'static str) -> &'a SectionView {

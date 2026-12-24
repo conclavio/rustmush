@@ -167,12 +167,13 @@ impl PortWalkState {
 
     /// Why the Trade tab has nothing new to show, for it to say, and whether it was read again since the
     /// last purchase.
-    pub fn observe_trade_views(&mut self, feeds: &PortFeedStore) {
+    pub fn observe_trade_views(&mut self, feeds: &PortFeedStore, now: i64) {
         self.spending.settle(feeds);
         let whole = Params::new();
         self.matches
             .observe(feeds.view(PORT_TRADE_FEED, "simulator_history", &whole));
-        self.filed.observe(feeds.view(FLEET_FEED, "hulls", &whole));
+        self.filed
+            .observe(feeds.view(FLEET_FEED, "hulls", &whole), now);
         let (section, held) = match self.trade_subtab {
             0 => ("listings", !self.asks.is_empty()),
             1 => ("listings", !self.bids.is_empty()),

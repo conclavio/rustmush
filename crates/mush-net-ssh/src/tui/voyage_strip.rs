@@ -205,11 +205,21 @@ impl ShipPlace {
 
     fn arrives(&self, voyage: &VoyageTransitState, now: Instant) -> String {
         match self.secs_to_arrival(now) {
-            Some(0) => "due now".to_owned(),
-            Some(left) => format!("arrives in {}", countdown(left)),
-            None if voyage.eta_ic_days.is_empty() => "arrival time unknown".to_owned(),
-            None => format!("arrives in {} IC days", voyage.eta_ic_days),
+            None if !voyage.eta_ic_days.is_empty() => {
+                format!("arrives in {} IC days", voyage.eta_ic_days)
+            }
+            left => arrives_in(left),
         }
+    }
+}
+
+/// Real seconds in words, or that nobody knows. A time that has passed is never one that is ahead.
+#[must_use]
+pub fn arrives_in(left: Option<u64>) -> String {
+    match left {
+        None => "arrival time unknown".to_owned(),
+        Some(0) => "due now".to_owned(),
+        Some(left) => format!("arrives in {}", countdown(left)),
     }
 }
 

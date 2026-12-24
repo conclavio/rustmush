@@ -2,9 +2,8 @@
 //! order to wait says nothing of the other:** whether they travel, how far they are, or why the order ended is
 //! in no line here. The twins are the web's `travelFeeds.ts` and Unity's `TacSimTravelFeeds.cs`.
 
-use super::super::desk::span_words;
-use super::super::port_feeds::{Section, SectionView};
-use super::super::void_offer::IC_RATE;
+use super::super::desk::{Clock, span_words};
+use super::super::port_feeds::SectionView;
 use super::parties::number;
 use super::*;
 
@@ -36,36 +35,6 @@ pub(super) fn lines(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
         lines
     }));
     lines
-}
-
-/// The clocks of an answer, and the seconds since then.
-pub(super) struct Clock {
-    now_ic: Option<i64>,
-    now_utc: Option<i64>,
-    passed: i64,
-}
-
-impl Clock {
-    pub(super) fn of(section: &Section, now: i64) -> Self {
-        let header = section.frame();
-        let now_utc = header["now_utc"].as_i64();
-        Self {
-            now_ic: header["now_ic"].as_i64(),
-            now_utc,
-            passed: now_utc.map_or(0, |read| now.saturating_sub(read).max(0)),
-        }
-    }
-
-    /// The real seconds until a moment of the IC clock.
-    pub(super) fn to_ic(&self, at: &Value) -> Option<i64> {
-        let left = at.as_i64()?.saturating_sub(self.now_ic?);
-        Some(left.div_euclid(IC_RATE).saturating_sub(self.passed))
-    }
-
-    fn to_utc(&self, at: &Value) -> Option<i64> {
-        let left = at.as_i64()?.saturating_sub(self.now_utc?);
-        Some(left.saturating_sub(self.passed))
-    }
 }
 
 fn in_time(left: Option<i64>) -> String {

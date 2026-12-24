@@ -4,6 +4,7 @@
 use super::super::exchange_desk::ExchangeTab;
 use super::super::port_feeds::{Gate, SectionView, section_lines};
 use super::super::sailing_plan::SailingPlan;
+use super::super::voyage_legs::{self, LegLine};
 use super::*;
 
 /// What the feed says of the plan, as it was before the last paint: the keys act on what was drawn.
@@ -12,11 +13,16 @@ pub(super) struct FiledPlan {
     plan: SailingPlan,
     /// Why there is none to show, or that this one may be out of date.
     notes: Vec<Line<'static>>,
+    /// The passages of the player's ships, leg by leg.
+    legs: Vec<LegLine>,
+    /// The last end of a leg that has passed and was asked about.
+    legs_asked: Option<i64>,
 }
 
 impl FiledPlan {
-    pub(super) fn observe(&mut self, view: &SectionView) {
+    pub(super) fn observe(&mut self, view: &SectionView, now: i64) {
         self.plan = SailingPlan::read(view);
+        self.legs = voyage_legs::lines(view, now);
         self.notes = section_lines(view, "o, then r", |_| Vec::new());
     }
 
@@ -24,17 +30,40 @@ impl FiledPlan {
         self.plan.departs
     }
 
-    /// The first lines of the plan.
+    /// The passages, and the first lines of the plan.
     pub(super) fn lines(&self, width: usize) -> Vec<Line<'static>> {
         let words = [&self.plan.title, &self.plan.next_due];
         let words = words.into_iter().filter(|line| !line.is_empty());
         let style = Style::default().fg(Color::Yellow);
         let words = words.map(|line| Line::styled(truncate_str(line, width), style));
-        self.notes.iter().cloned().chain(words).collect()
+        let legs = self.legs.iter().map(|(line, warns)| {
+            let color = if *warns { Color::LightRed } else { Color::Gray };
+            Line::styled(truncate_str(line, width), Style::default().fg(color))
+        });
+        self.notes
+            .iter()
+            .cloned()
+            .chain(legs)
+            .chain(words)
+            .collect()
     }
 }
 
 impl PortWalkState {
+    /// Whether to ask for the ships again, once when the time of a leg has passed, and whether the legs on
+    /// the Sailing tab read anew.
+    pub fn legs_tick(&mut self, view: &SectionView, now: i64) -> (bool, bool) {
+        if self.drawer != Some(PortDrawerKind::Sailing) {
+            return (false, false);
+        }
+        let over = voyage_legs::ran_out(view, now);
+        let ask = over > self.filed.legs_asked;
+        if ask {
+            self.filed.legs_asked = over;
+        }
+        (ask, voyage_legs::lines(view, now) != self.filed.legs)
+    }
+
     /// Pause, Resume or Clear, when the server lets the player: the drawer says why not.
     pub(super) fn act_on_plan(&mut self, label: &str, out: &mut WalkKeyOutcome) {
         let act = self.filed.plan.acts.iter().find(|act| act.label == label);

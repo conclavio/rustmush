@@ -24,7 +24,7 @@ fn cases() -> Vec<Value> {
 }
 
 /// The sample of `case` with its changes: a frame that answers a request for `hulls`.
-fn frame(case: &Value) -> Value {
+pub fn frame(case: &Value) -> Value {
     let mut frame = sample(&format!(
         "{}.json",
         case["sample"].as_str().expect("a file")

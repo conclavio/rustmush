@@ -2711,7 +2711,7 @@ impl TuiApp {
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
-        let counts = self.follow_voyage(now);
+        let counts = self.follow_voyage(now) | self.follow_legs(utc);
         let (requests, lost) = self.port_feeds.tick(now);
         (requests, lost || disarmed || counts || !over.is_empty())
     }
@@ -8449,7 +8449,8 @@ impl TuiApp {
 
     /// Paint one frame into `frame`.
     pub fn draw(&mut self, frame: &mut Frame<'_>) {
-        self.port_walk.observe_trade_views(&self.port_feeds);
+        let utc = self.now();
+        self.port_walk.observe_trade_views(&self.port_feeds, utc);
         let ports = self.passage_ports();
         let news = self.port_walk.observe_passages(&self.port_feeds, &ports);
         if news && let Some(at) = self.palette.as_ref().map(|palette| palette.selected) {

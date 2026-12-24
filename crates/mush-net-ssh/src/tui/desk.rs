@@ -23,6 +23,7 @@ use super::keys::Key;
 use super::panels::PanelStore;
 use super::port_feeds::{Gate, PortFeedStore, PortSections, Section, SectionView, section_lines};
 use super::render::{clean, dim_span_owned, wrap_spans};
+use super::void_offer::IC_RATE;
 
 /// More rows than a page of an archive takes (four chunks of 16 KiB, some 500 events), so an answer
 /// that was asked for stays whole.
@@ -916,6 +917,40 @@ pub fn span_words(seconds: i64) -> String {
         s @ 60..3_600 => format!("{}m", s / 60),
         s @ 3_600..86_400 => format!("{}h", s / 3_600),
         s => format!("{}d", s / 86_400),
+    }
+}
+
+/// The clocks of an answer, and the seconds since then.
+pub struct Clock {
+    now_ic: Option<i64>,
+    now_utc: Option<i64>,
+    passed: i64,
+}
+
+impl Clock {
+    #[must_use]
+    pub fn of(section: &Section, now: i64) -> Self {
+        let header = section.frame();
+        let now_utc = header["now_utc"].as_i64();
+        Self {
+            now_ic: header["now_ic"].as_i64(),
+            now_utc,
+            passed: now_utc.map_or(0, |read| now.saturating_sub(read).max(0)),
+        }
+    }
+
+    /// The real seconds until a moment of the IC clock.
+    #[must_use]
+    pub fn to_ic(&self, at: &Value) -> Option<i64> {
+        let left = at.as_i64()?.saturating_sub(self.now_ic?);
+        Some(left.div_euclid(IC_RATE).saturating_sub(self.passed))
+    }
+
+    /// The real seconds until a moment of the real clock.
+    #[must_use]
+    pub fn to_utc(&self, at: &Value) -> Option<i64> {
+        let left = at.as_i64()?.saturating_sub(self.now_utc?);
+        Some(left.saturating_sub(self.passed))
     }
 }
 

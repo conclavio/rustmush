@@ -1,10 +1,10 @@
 //! The player's rigs, the bay that `+tv` reads and what Occator leases, from `port.operations` (doc 53 unit
 //! CL.38a).
 
+use super::super::desk::Clock;
 use super::super::desk::{rows_of, span_words};
 use super::super::port_feeds::{Section, SectionView};
 use super::super::trade_desk::format_minor_credits;
-use super::travel::Clock;
 use super::*;
 
 pub(super) fn lines(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
