@@ -301,12 +301,44 @@ async fn port_feed_gates_match_the_commands() {
         assert!(said.contains(tacsim::port::bay_work::NO_RIGHT), "{said}");
         assert!(!said.contains("Condition:"), "{said}");
     }
+    // Nor does an act tell of her: she has an order open. It answers as for a number that is no hull.
+    let acts = [
+        "order #{}=all",
+        "fit #{}=gun part",
+        "strip #{}=gun",
+        "scrap #{}",
+        "return #{}",
+        "cancel #{}",
+        "berth #{}",
+        "stow #{}",
+    ];
+    for act in acts {
+        for id in [escort.0, u32::MAX] {
+            let line = format!("+bay/{}", act.replace("{}", &id.to_string()));
+            let said = run(&mut rig.tw, bystander, &line);
+            assert!(
+                said.contains(tacsim::port::bay_work::NO_RIGHT),
+                "{line}: {said}"
+            );
+        }
+    }
     assert_eq!(row(&mut rig.tw, captain, escort)["right"]["kind"], "title");
     assert_eq!(run(&mut rig.tw, captain, &look), own);
-    flags(&mut rig, false);
-
+    // The one who booked the order may cancel it, also when the hull is another's by now.
     let cancel = offered(&mut rig.tw, captain, escort, "cancel");
+    let give = |rig: &mut Rig, to: ObjId| {
+        let _ = run(
+            &mut rig.tw,
+            GOD,
+            &format!("@asset/transfer {escort}=#{}", to.0),
+        );
+    };
+    give(&mut rig, bystander);
+    let said = run(&mut rig.tw, captain, &look);
+    assert!(said.contains(tacsim::port::bay_work::NO_RIGHT), "{said}");
     let _ = run(&mut rig.tw, captain, &cancel);
+    give(&mut rig, captain);
+    flags(&mut rig, false);
     let (seen, _) = agree(&mut rig.tw, captain, escort);
     assert_eq!(seen["last_order"]["status"], "canceled");
     assert_eq!(seen["can_cancel"], false);

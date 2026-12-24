@@ -327,6 +327,22 @@ pub(crate) fn held_for(w: &mush_core::World, record: &super::BayHull, actor: Obj
     owner.is_some_and(|owner| super::answers_for(w, actor, owner))
 }
 
+/// Whether `actor` booked the hull's open or last order.
+pub(crate) fn booked_by(record: &super::BayHull, actor: ObjId) -> bool {
+    let order = record.order.as_ref();
+    order.is_some_and(|order| order.requester == actor)
+}
+
+/// Whether an act of the bay may answer `actor` about `hull` at all: they [`may_inspect`] her, she
+/// is held for them, or they booked her order. To anybody else each refusal would tell something of
+/// her, as that a mind is sealed aboard or that she is for sale (R1-02-01).
+fn may_be_told(ctx: &Ctx<'_>, hull: ObjId) -> bool {
+    may_inspect(ctx, ctx.actor, hull)
+        || super::record_of(ctx.w, hull).is_ok_and(|record| {
+            held_for(ctx.w, &record, ctx.actor) || booked_by(&record, ctx.actor)
+        })
+}
+
 /// What a right lets its holder have done, as `+bay` prints it.
 pub(crate) const fn right_words(right: super::Right) -> &'static str {
     use super::Right;
@@ -607,10 +623,14 @@ pub(crate) fn bay_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Err(CmdError::msg(BAY_USAGE));
     }
     let run = |ctx: &mut Ctx<'_>| -> Result<(), String> {
-        // Every act of the bay asks [`act_refusal`] of the hull it names. The quote reads.
+        // Every act of the bay asks [`may_be_told`] and [`act_refusal`] of the hull it names. The
+        // quote reads.
         let acting = ctx.switches.iter().any(|switch| switch != "quote");
         let hull_named = |ctx: &Ctx<'_>, word: &str| -> Result<ObjId, String> {
             let hull = hull_named(ctx, word)?;
+            if acting && !may_be_told(ctx, hull) {
+                return Err(super::NO_RIGHT.to_owned());
+            }
             if acting && let Some(refusal) = act_refusal(ctx, ctx.actor, hull) {
                 return Err(refusal);
             }

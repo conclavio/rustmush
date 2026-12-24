@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::bay_desk::{BayDesk, DESK, amount, build_components_json, build_magazines_json};
 use crate::port::bay_work::command::{
-    doll, held_for, is_business_of, may_inspect, right_words, sees, stands_by,
+    booked_by, doll, held_for, is_business_of, may_inspect, right_words, sees, stands_by,
 };
 use crate::port::bay_work::{
     self, BayHull, BayHullState, BayJob, BayQuote, FacilityClass, OrderStatus, QuotedJob, Right,
@@ -274,14 +274,6 @@ const fn present(state: Option<&BayHullState>) -> Option<&BayHull> {
         Some(BayHullState::Present(record)) => Some(record),
         Some(BayHullState::Unreadable) | None => None,
     }
-}
-
-/// Whether `actor` booked the hull's open or last order.
-fn booked_by(record: &BayHull, actor: ObjId) -> bool {
-    record
-        .order
-        .as_ref()
-        .is_some_and(|order| order.requester == actor)
 }
 
 /// **The hulls whose bay block a frame carries.** The one the client named, when `+bay` would tell
