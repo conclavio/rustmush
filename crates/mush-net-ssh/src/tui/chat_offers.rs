@@ -78,37 +78,6 @@ fn short_actor_name(full_name: Option<&str>) -> String {
     first.trim_end_matches([',', ':', ';']).to_string()
 }
 
-/// Reject mail bodies, `+recap` emits, and `+help`/`Usage:` text inside `Sys` blocks
-/// so quoted combat words never reach the space engagement log (B-145).
-#[must_use]
-pub fn looks_like_untrusted_sys_block(raw_text: &str) -> bool {
-    let mut non_empty = 0usize;
-    for raw_line in raw_text.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        non_empty += 1;
-        let low = line.to_ascii_lowercase();
-        if low.starts_with("from:")
-            || low.starts_with("subject:")
-            || low.starts_with("mail #")
-            || low.starts_with("--- mail")
-            || low.starts_with("== mail")
-            || low.starts_with("recap:")
-            || low.starts_with("scene recap")
-            || low.starts_with("--- recap")
-            || low.starts_with("== recap")
-            || low.starts_with("usage:")
-            || low.starts_with("help:")
-            || (non_empty == 1 && (low.contains("mail from ") || low.contains("recap of ")))
-        {
-            return true;
-        }
-    }
-    false
-}
-
 /// The total on the server's own quote line,
 /// `Quote #42: 5 × 10.00 cr = 50.00 cr — good until …`, or on its price
 /// refusal, `Price moved: quote #42 priced at 50.00 cr (above your …`.
@@ -728,19 +697,14 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+sortie/contract",
     "+sortie/condition",
     "+coop/statement",
-    "+operation",
     "+enduser",
     "+enduser/show",
     "+claim/list",
     "+registry",
-    "+build/status",
-    "+build/show",
 ];
 
 /// Verbs that are read-only ONLY when invoked bare (with no arguments).
-const SILENT_BARE_ONLY_VERBS: &[&str] = &[
-    "+haul", "+escort", "+survey", "+passage", "+build", "+avatar",
-];
+const SILENT_BARE_ONLY_VERBS: &[&str] = &["+haul", "+escort", "+survey", "+passage", "+avatar"];
 
 /// Wave A: classifies read-only UI hydration queries so modal tab switches do not
 /// flood the player's RP scrollback with raw command echoes and ASCII tables.
@@ -922,6 +886,10 @@ mod tests {
             "+tv",
             "+stations",
             "+focus",
+            "+operation",
+            "+build",
+            "+build/status",
+            "+build/show 14",
         ] {
             assert!(!is_background_ui_query(typed), "{typed}");
         }

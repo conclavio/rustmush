@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.31", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59"]
+landed = ["CL.8", "CL.30", "CL.31", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -73,18 +73,8 @@ wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36", "C
 "the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
 "where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.38b", "CL.39", "CL.54a", "CL.54b", "CL.55a", "CL.41"] }
 
-[readers."web/src/lib/tacsim/worldAffairs.ts"]
-worldAffairs = { functions = ["foldWorldAffairsOutput"], units = ["CL.60"] }
-
 [readers."web/src/lib/tacsim/complianceAndTickets.ts"]
 complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.36"] }
-
-[readers."web/src/lib/tacsim/worldgenBuilder.ts"]
-worldgenBuilder = { functions = ["foldWorldgenBuilderOutput"], units = ["CL.61"] }
-
-[readers."web/src/lib/tacsim/space-fire.ts"]
-orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
-"the space log" = { functions = ["parsePicketEvent", "parseSpaceCombatEvent"], units = ["CL.8"] }
 
 [readers."web/src/lib/tacsim/trade.ts"]
 "the words of the quarry's frames" = { functions = ["parseGroundPassageBurnTonnes", "classifyGroundYieldGrade", "resolveGroundSiteOreFamily", "resolveSurfaceReadingOreMarket"], units = ["CL.38b"] }
@@ -135,8 +125,6 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
 "CL.55a" = ["@op/brief", "@op/full", "@op/list", "@op/show"]
-"CL.60" = ["+operation"]
-"CL.61" = ["+build", "+build/show", "+build/status"]
 
 # ---- Unity --------------------------------------------------------------------------------------
 
@@ -175,14 +163,8 @@ wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36", "
 "a survey's id in any line of the Jobs tab" = { functions = ["IngestTabEchoLines"], units = ["CL.37"] }
 "the way in to the trade tabs" = { functions = ["IngestEchoLines", "IngestTabEchoLines"], units = ["CL.41"] }
 
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimWorldAffairsParser.cs"]
-worldAffairs = { functions = ["IngestOutput"], units = ["CL.60"] }
-
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimComplianceAndTicketsParser.cs"]
 complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.36"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimWorldgenBuilderParser.cs"]
-worldgenBuilder = { functions = ["IngestOutput"], units = ["CL.61"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSceneAndIntelModal.cs"]
 "the way in to the World window's readers" = { functions = ["IngestServerOutput", "IngestServerOutputScoped"], units = ["CL.62"] }
@@ -199,9 +181,6 @@ worldgenBuilder = { functions = ["IngestOutput"], units = ["CL.61"] }
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMissionOverlays.cs"]
 "the posture of a rig" = { functions = ["ObserveRigPostureLine"], units = ["CL.38b"] }
 "the words of the quarry's frames" = { functions = ["RefreshSurfacePipelineStrip"], units = ["CL.38b"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceCombatTactics.cs"]
-"the space log" = { functions = ["TryParsePicketEvent", "TryParseSpaceCombatEvent"], units = ["CL.8"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimHudController.cs"]
 "offer chips" = { functions = ["ObserveChatOfferLine"], units = ["CL.10"] }
@@ -225,7 +204,8 @@ sailingOrders = { functions = ["IngestServerLineScoped"], tests = 26, units = ["
 coopStatement = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.39"] }
 accountStanding = { functions = ["IngestServerLineScoped"], tests = 6, units = ["CL.39"] }
 pilotCondition = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.38b"] }
-orbitalAssay = { functions = ["IngestServerLineScoped"], tests = 9, units = ["CL.8"] }
+# The holotank tells the same (CL.8e). It goes with the claims, because both stand in this file and in its text tests.
+orbitalAssay = { functions = ["IngestServerLineScoped"], tests = 9, units = ["CL.38b"] }
 miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/Core/TacSimGameCoordinator.cs"]
@@ -257,8 +237,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
 "CL.55a" = ["@op/brief", "@op/full", "@op/list", "@op/show"]
-"CL.60" = ["+operation"]
-"CL.61" = ["+build", "+build/show", "+build/status"]
 
 # ---- The terminal -------------------------------------------------------------------------------
 
@@ -267,14 +245,10 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "the words of the quarry's frames" = { functions = ["classify_sounding_yield_grade"], units = ["CL.38b"] }
 
 [readers."crates/mush-net-ssh/src/tui/desk.rs"]
-"the panes of the World and Squad desks" = { functions = ["observe_sys_line"], units = ["CL.61", "CL.62"] }
-
-[readers."crates/mush-net-ssh/src/tui/space_tactics.rs"]
-"the space log" = { functions = ["observe_sys"], units = ["CL.8"] }
+"the panes of the World and Squad desks" = { functions = ["observe_sys_line"], units = ["CL.62"] }
 
 [readers."crates/mush-net-ssh/src/tui/chat_offers.rs"]
 "offer chips" = { functions = ["fold_chat_offers_from_source", "parse_actor_header", "quote_total", "sanitize_chat_offer_prose"], units = ["CL.10"] }
-"which lines the space log may read" = { functions = ["looks_like_untrusted_sys_block"], units = ["CL.8"] }
 "which lines the log always shows" = { functions = ["should_always_show_sys_in_scrollback"], units = ["CL.41"] }
 
 [hidden."crates/mush-net-ssh/src/tui/chat_offers.rs"]
@@ -287,5 +261,3 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "CL.38b" = ["+claim/list", "+registry", "+sortie/condition"]
 "CL.39" = ["+coop/statement", "+license"]
 "CL.41" = ["+avatar"]
-"CL.60" = ["+operation"]
-"CL.61" = ["+build", "+build/show", "+build/status"]

@@ -2107,7 +2107,7 @@ namespace TacSim.Tests
                         { ""id"": ""B"", ""x_km"": 7.5, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true,
                     ""hull_pct"": 95,
                     ""delta_v_mps"": 320,
@@ -2129,7 +2129,7 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "space:rock:D");
 
                 // 2. Matched to rock A with 2 active drones surfaces Drones: 2 and interactable Collar DRONES CTA
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true,
                     ""hull_pct"": 95,
                     ""delta_v_mps"": 320,
@@ -2163,7 +2163,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("HOLD FULL (100/100t)", hud.Overlays.OrbitalCollarSnapshot);
 
                 // 4. Wrecked hull disables both Collar DRONES and Zero-G NEXT ROCK buttons
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true,
                     ""hull_pct"": 0,
                     ""delta_v_mps"": 320,
@@ -2258,7 +2258,7 @@ namespace TacSim.Tests
                 spaceGo.transform.SetParent(rootGo.transform, false);
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.InventoryModal.BindSpaceStage(space);
                 hud.InventoryModal.RefreshContents();
                 Assert.IsFalse(hud.InventoryModal.IsPortfolioPlotButtonInteractable);
@@ -2532,7 +2532,7 @@ namespace TacSim.Tests
                 spaceGo.transform.SetParent(rootGo.transform, false);
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.BindSpaceStage(space);
                 hud.SetExchangeSearchQuery(string.Empty);
                 hud.SetExchangeSpreadsFromHereOnly(false);
@@ -2761,7 +2761,7 @@ namespace TacSim.Tests
                         { ""id"": ""C"", ""kind"": ""rock"", ""label"": ""ROCK C (S-TYPE)"", ""spectral"": ""S-TYPE"", ""x_km"": 0.8, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 350,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 1 }
                 }"));
@@ -2915,7 +2915,7 @@ namespace TacSim.Tests
                 hud.Overlays.BindControllers(null, null, space);
                 hud.Overlays.SetHelmSeatedVisible(true);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 2 }
                 }"));
@@ -2932,13 +2932,13 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "+ship/plan stickney");
 
                 // 2. 0 dV disables Plan Return
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 0 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.2);
                 Assert.IsFalse(hud.Overlays.IsOrbitalOreReturnPlanInteractable);
                 Assert.AreEqual("0 dV", hud.Overlays.OrbitalOreReturnPlanLabelSnapshot);
 
                 // 3. Wrecked hull disables Plan Return
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.2);
                 Assert.IsFalse(hud.Overlays.IsOrbitalOreReturnPlanInteractable);
                 Assert.AreEqual("HULL WRECKED", hud.Overlays.OrbitalOreReturnPlanLabelSnapshot);
@@ -3379,7 +3379,7 @@ namespace TacSim.Tests
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
                 Assert.IsFalse(hud.IsTopBulletinLoopInteractable);
                 Assert.AreEqual("Hull Wrecked", hud.TopBulletinLoopLabelSnapshot);
@@ -3445,7 +3445,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Matched on lower-value C-TYPE Rock B (65cr/t, 75t free -> ~4875cr upside); Top Ore recommends M-TYPE Rock A (820cr/t)
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 0 }
                 }"));
@@ -3460,7 +3460,7 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "space:rock:A");
 
                 // 2. 0 dV disables Top Ore rock approach button
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 0,
                     ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 0 }
                 }"));
@@ -3469,7 +3469,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("0 dV", hud.Overlays.SpaceTopOreRockButtonLabelSnapshot);
 
                 // 3. Matched on Top Ore Rock A (M-TYPE, the bid takes 12t -> ~9840cr upside), Top Ore marks ACTIVE
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 1 }
                 }"));
@@ -3495,10 +3495,7 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.1);
                 StringAssert.Contains("[HOLD FULL — RETURN TO PORT]", hud.Overlays.OrbitalCollarSnapshot);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarPrimaryInteractable);
                 Assert.AreEqual("HOLD FULL — RETURN", hud.Overlays.OrbitalCollarPrimaryLabel);
-                Assert.IsFalse(hud.Overlays.TriggerOrbitalCollarPrimaryAction());
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesInteractable);
             }
             finally
             {
@@ -3586,7 +3583,7 @@ namespace TacSim.Tests
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.GroundChart.SelectSite("occator", "B");
                 Assert.IsFalse(hud.GroundChart.IsBestSitePlanButtonInteractable);
                 Assert.AreEqual("Hull Wrecked", hud.GroundChart.BestSitePlanButtonLabelSnapshot);
@@ -3678,7 +3675,7 @@ namespace TacSim.Tests
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 Assert.IsFalse(hud.IsExchangeSellAllInteractable);
                 Assert.AreEqual("HULL WRECKED", hud.ExchangeSellAllButtonLabelSnapshot);
@@ -3764,7 +3761,7 @@ namespace TacSim.Tests
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
                 Assert.IsFalse(hud.IsBulletinRoundTripInteractable);
@@ -3829,7 +3826,7 @@ namespace TacSim.Tests
                         { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.6, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 }
                 }"));
@@ -3885,7 +3882,6 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.1);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarFullDronesInteractable);
             }
             finally
             {
@@ -3970,6 +3966,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                var space = hud.BindOpenSpaceStage(rootGo);
                 hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
                 Assert.IsTrue(hud.SolarMap.IsClusterAutopilotInteractable);
                 Assert.AreEqual("AUTOPILOT: KIRKWOOD 3:1 GAP", hud.SolarMap.ClusterAutopilotButtonLabelSnapshot);
@@ -3977,12 +3974,7 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "+helm/autopilot kirkwood_gap_3_1");
 
                 // 4. Wrecked hull disables Cluster Autopilot
-                var spaceGo = new GameObject("WaveMRSpaceStage");
-                spaceGo.transform.SetParent(rootGo.transform, false);
-                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
-                space.BuildSpaceStage(null);
-                hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
                 Assert.IsFalse(hud.SolarMap.IsClusterAutopilotInteractable);
                 Assert.AreEqual("BELT: HULL WRECKED", hud.SolarMap.ClusterAutopilotButtonLabelSnapshot);
@@ -4155,7 +4147,7 @@ namespace TacSim.Tests
                         { ""id"": ""C"", ""kind"": ""rock"", ""label"": ""ROCK C (C-TYPE)"", ""spectral"": ""C-TYPE"", ""x_km"": 1.2, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 1 }
                 }"));
@@ -4377,7 +4369,7 @@ namespace TacSim.Tests
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
                 Assert.IsFalse(hud.IsSailingBackhaulButtonInteractable);
                 Assert.IsFalse(hud.TriggerQueueDestinationBackhaulForTests());
@@ -4605,7 +4597,7 @@ namespace TacSim.Tests
                         { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.6, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 }
                 }"));
@@ -4623,9 +4615,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.TriggerSpaceMineStatusForTests());
                 Assert.AreEqual("space:mine_status", emitted[emitted.Count - 1]);
 
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400, ""mining"": { ""matched_rock"": ""A"" } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400, ""mining"": { ""matched_rock"": ""A"" } }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.1);
-                Assert.IsFalse(hud.Overlays.IsSpaceMineStatusInteractable);
             }
             finally
             {
@@ -4780,7 +4771,7 @@ namespace TacSim.Tests
                         { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.5, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 }
                 }"));
@@ -5102,7 +5093,7 @@ namespace TacSim.Tests
                 trade.IngestServerLine("  Block C (`charlie` S-TYPE): range 1100 m, rel speed 0.15 m/s, reserves [metal_ore=100 t (250 L/t)], tenure: your claim (expires in 120d).");
 
                 // 1. Matched to depleted Rock A -> extraction disabled with ROCK DEPLETED, Best Assay prefers safe Rock C
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 } }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
 
                 Assert.IsTrue(hud.Overlays.IsActiveRockDepleted);
@@ -5119,13 +5110,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("space:rock:C", emitted[emitted.Count - 1]);
 
                 // 2. Matched to Syndicate-held Rock B -> warns +18 BLOOM HEAT RISK
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 0 } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 0 } }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("B", null, "B", null, null, 800.0, 0.1);
                 Assert.IsFalse(hud.Overlays.IsActiveRockDepleted);
                 StringAssert.Contains("[+18 BLOOM HEAT RISK]", hud.Overlays.OrbitalCollarSnapshot);
 
                 // 3. Matched to safe Rock C -> Best Assay CTA confirms ON BEST ASSAY: C and disables
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""C"", ""active_drones"": 0 } }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""C"", ""active_drones"": 0 } }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("C", null, "C", null, null, 1100.0, 0.1);
                 Assert.AreEqual("ON BEST ASSAY: C", hud.Overlays.SpaceBestAssayLabelSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceBestAssayInteractable);
@@ -5459,7 +5450,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. 2/4 drones in flight at 600m standoff -> bulk button adapts to "2x REMAINING" and emits space:mine_drones:2 (+mine/drones A 2)
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 2 }
                 }"));
@@ -5477,7 +5468,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+mine/drones A 2", TacSimGameCoordinator.ResolveOrbitalMiningCommand("space:mine_drones:2", "A", true, "A", out _));
 
                 // 2. 4/4 drones in flight (Bay Full) -> disables BOTH single and bulk drone launch buttons
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 4 }
                 }"));
@@ -5485,22 +5476,18 @@ namespace TacSim.Tests
 
                 Assert.AreEqual(0, hud.Overlays.OrbitalFreeDroneSlots);
                 Assert.IsTrue(hud.Overlays.IsOrbitalDroneBayFull);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesInteractable);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarFullDronesInteractable);
                 Assert.AreEqual("BAY FULL (4/4)", hud.Overlays.OrbitalCollarFullDronesLabelSnapshot);
                 StringAssert.Contains("Bay Full", hud.Overlays.OrbitalCollarSnapshot);
 
                 // 3. Inside 250m standoff (180m) with 0 drones out -> blocks drone launches and offers 1-click Reset 600m Standoff (+helm/approach A)
                 emitted.Clear();
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 }
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 180.0, 0.1);
 
                 Assert.IsTrue(hud.Overlays.IsOrbitalDroneStandoffBlocked);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesInteractable);
-                Assert.IsFalse(hud.Overlays.IsOrbitalCollarFullDronesInteractable);
                 Assert.AreEqual("STAND OFF <250m", hud.Overlays.OrbitalCollarFullDronesLabelSnapshot);
                 StringAssert.Contains("[STAND OFF <250m — APPROACH TO RESET]", hud.Overlays.OrbitalCollarSnapshot);
                 Assert.IsTrue(hud.Overlays.IsOrbitalStandoffResetVisible);
@@ -5509,13 +5496,12 @@ namespace TacSim.Tests
                 Assert.AreEqual("+helm/approach A", emitted[emitted.Count - 1]);
 
                 // 4. Inside 250m standoff while 1 drone is still out -> station-hold disables Reset 600m Standoff
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 1 }
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 180.0, 0.1);
                 Assert.IsTrue(hud.Overlays.IsOrbitalStandoffResetVisible);
-                Assert.IsFalse(hud.Overlays.IsOrbitalStandoffResetInteractable);
             }
             finally
             {
@@ -5620,7 +5606,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Active laser cycle (4t Strategic elements, 60s) + 2 drones in wing -> shows yield/value, wing slots, disables duplicate laser, switches primary CTA to DEPLOY DRONE
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": {
                         ""cluster"": ""ceres_ring"",
@@ -5639,14 +5625,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("Wing: #1 A·Strategic, #2 A·Metals", hud.Overlays.OrbitalDroneWingSnapshot);
                 StringAssert.Contains("Laser: 4t Strategic elements (~2460cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalCollarSnapshot);
                 StringAssert.Contains("Wing: #1 A·Strategic, #2 A·Metals", hud.Overlays.OrbitalCollarSnapshot);
-                Assert.IsFalse(hud.Overlays.IsSpaceMiningLaserInteractable);
                 Assert.AreEqual("DEPLOY DRONE", hud.Overlays.OrbitalCollarPrimaryLabel);
                 Assert.IsTrue(hud.Overlays.IsOrbitalCollarPrimaryInteractable);
                 hud.Overlays.TriggerOrbitalCollarPrimaryAction();
                 Assert.AreEqual("space:mine_drones", emitted[emitted.Count - 1]);
 
                 // 2. When 4/4 drones are also out while laser is cycling -> primary CTA disables cleanly as "LASER CYCLING (4t)"
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
                     ""mining"": {
                         ""cluster"": ""ceres_ring"",
@@ -6067,6 +6052,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("~49200cr / 60t free", hud.SolarMap.BestBeltRecommendationSnapshot);
                 StringAssert.Contains("[SYNDICATE RISK]", hud.SolarMap.OrbitalClustersSummarySnapshot);
 
+                hud.BindOpenSpaceStage(rootGo);
                 // 2. Cycling to Core filter shows only Ceres Halo (Safe Commons) and Best Belt Autopilot emits +helm/autopilot ceres_halo
                 Assert.AreEqual(TacSimSolarSystemMap.OrbitalClusterZoneFilter.Core, hud.SolarMap.CycleClusterZoneFilter());
                 Assert.AreEqual(1, hud.SolarMap.VisibleClusterCountSnapshot);
@@ -7058,7 +7044,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(TacSimTradeAndShipState.IsOrbitalRockBloomRisk("Frontier", TacSimTradeAndShipState.OrbitalRockTenureKind.Open));
 
                 // B-94: Matched rock A disables ROCK A chip so player cannot accidentally break velocity match
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""site_id"": ""kirkwood_gap_3_1"", ""hull_pct"": 100, ""delta_v_mps"": 250,
                     ""mining"": { ""cluster"": ""kirkwood_gap_3_1"", ""matched_rock"": ""A"", ""approaching_rock"": null, ""active_drones"": 0, ""drones"": [], ""laser"": null }
                 }"));
@@ -7069,7 +7055,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceRockApproachInteractable, "ROCK A button must disable while velocity-matched to Rock A");
 
                 // B-92: Switching to a different orbital cluster clears stale Rock A/B assays
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""site_id"": ""ceres_halo"", ""hull_pct"": 100, ""delta_v_mps"": 240,
                     ""mining"": { ""cluster"": ""ceres_halo"", ""matched_rock"": null, ""approaching_rock"": null, ""active_drones"": 0, ""drones"": [], ""laser"": null }
                 }"));
@@ -7179,7 +7165,7 @@ namespace TacSim.Tests
                         { ""id"": ""B"", ""kind"": ""rock"", ""label"": ""ROCK B (C-TYPE)"", ""spectral"": ""C-TYPE"", ""x_km"": 1.2, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""site_id"": ""ceres_halo"", ""hull_pct"": 100, ""delta_v_mps"": 300,
                     ""mining"": {
                         ""cluster"": ""ceres_halo"", ""matched_rock"": ""A"", ""approaching_rock"": null, ""active_drones"": 1,
@@ -7192,7 +7178,6 @@ namespace TacSim.Tests
                 overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.0);
 
                 Assert.IsFalse(overlays.IsSpaceRockApproachInteractable, "Drones out must disable rock approach buttons");
-                Assert.IsFalse(overlays.IsOrbitalCollarPrimaryInteractable, "Active laser on Rock B must disable Extract on Rock A");
                 Assert.AreEqual("LASER BUSY (ROCK B)", overlays.OrbitalCollarPrimaryLabel);
                 StringAssert.Contains("m IC to fill", overlays.OrbitalCollarSnapshot);
 

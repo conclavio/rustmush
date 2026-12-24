@@ -18,6 +18,16 @@ fn as_official(server: &mut RecordedServer) {
     }
 }
 
+/// The number of a half of the player's pairs in the sample, in the order of the list.
+fn half(at: usize) -> String {
+    let seen = sample("port_network_foundry.json");
+    let pairs = seen["relay_foundry"]["pairs"]["rows"].as_array().unwrap();
+    let mut halves = pairs
+        .iter()
+        .flat_map(|pair| pair["halves"].as_array().unwrap());
+    halves.nth(at).unwrap()["id"].as_str().unwrap().to_owned()
+}
+
 fn open(server: &mut RecordedServer) {
     let now = frame(server, NETWORK)["now_utc"].as_i64();
     assert_eq!(now, Some(292_517));
@@ -83,14 +93,14 @@ fn a_pair_is_collected_by_its_owner_and_each_half_has_the_one_act_of_where_it_is
             "+relaypair/collect wo#00000000000000d1",
         ),
         (
-            "Your half #900: not installed",
+            &format!("Your half {}: not installed", half(1)),
             "At Visiting Berth Gallery.",
-            "+relaypair/load #900",
+            &format!("+relaypair/load {}", half(1)),
         ),
         (
-            "Your half #902: aboard",
+            &format!("Your half {}: aboard", half(3)),
             "Aboard the Long Vigil.",
-            "+relaypair/unload #902",
+            &format!("+relaypair/unload {}", half(3)),
         ),
     ] {
         go_to(&mut server, at);
@@ -104,7 +114,7 @@ fn a_pair_is_collected_by_its_owner_and_each_half_has_the_one_act_of_where_it_is
         assert!(asked(&mut server).contains(&(NETWORK, json!(ASKS))));
     }
     // One that stands installed has none.
-    go_to(&mut server, "Your half #899: installed");
+    go_to(&mut server, &format!("Your half {}: installed", half(0)));
     hides(&mut server, &["Load your half", "No usable titled"]);
     server.press(b"\r\r");
     assert_eq!(server.commands, [""; 0]);
@@ -139,15 +149,17 @@ fn one_end_of_a_pair_is_discovered_and_nothing_is_said_of_the_other() {
         ],
     );
     let text = list(&server);
-    for word in ["half 2", "#900", "#901", "other half", "missing", "lost"] {
+    let (mate, mine) = (half(1), half(2));
+    for word in ["half 2", &mate, &mine, "other half", "missing", "lost"] {
         assert!(!text.contains(word), "{word} is in\n{text}");
     }
     server.press(b"\r");
     assert_eq!(server.commands, [""; 0]);
-    let asks = "discover and publish this pair for good (+relaypair/discover #899)";
+    let sends = format!("+relaypair/discover {}", half(0));
+    let asks = format!("discover and publish this pair for good ({sends})");
     shows(&mut server, &[&format!("Press Enter again to {asks}")]);
     server.press(b"\r");
-    assert_eq!(server.commands, ["+relaypair/discover #899"]);
+    assert_eq!(server.commands, [sends]);
 }
 
 #[test]

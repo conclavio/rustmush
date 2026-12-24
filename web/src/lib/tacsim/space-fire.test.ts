@@ -55,13 +55,13 @@ import {
   isSpaceDockingActive,
   isSpaceHullDisabled,
   nextSpaceEmconPosture,
-  parseSpaceCombatEvent,
+  cockpitChanges,
   pickBestBallisticFlightMs,
   pickBestReadySpaceMountId,
   pickNearestDerelictOrbitalContact,
   pickNearestHostileOrbitalContact,
   pickNextOrbitalTarget,
-  spaceSeatHasChannel,
+  readOrbitalClusterAssay,
   resolveCollectorDroneLaunchCount,
   resolveSpaceBridgeHotkey,
   sortOrbitalContacts,
@@ -166,22 +166,6 @@ describe("space-fire combat tactics", () => {
     expect(bands).toHaveLength(5);
     const active = bands.find((b) => b.active);
     expect(active).toEqual({ key: "rear", label: "Aft", active: true, exposed: true });
-  });
-
-  it("parses space combat Sys lines into engagement ticker events", () => {
-    // Q-53-16: what a shot did comes with the frame's rows, so its line makes no second event.
-    expect(parseSpaceCombatEvent("[COMBAT] A laser shot from your ship hit Raider.", 1)).toBeNull();
-    expect(parseSpaceCombatEvent("[COMBAT] Your ship launched 2 torpedoes at Raider.", 2)).toBeNull();
-    expect(parseSpaceCombatEvent("No laser fired: cycling, ready in 3 s.", 3)).toMatchObject({ kind: "warning" });
-    expect(parseSpaceCombatEvent("PDC auto-intercept enabled.", 3)).toMatchObject({
-      kind: "pdc",
-      tone: "defense",
-    });
-    expect(parseSpaceCombatEvent("No torpedo left her tubes: cycling.", 4)).toMatchObject({
-      kind: "warning",
-      tone: "warn",
-    });
-    expect(parseSpaceCombatEvent("Random station chatter.", 5)).toBeNull();
   });
 
   it("formats clamped armor-band roll, combat burn, and salvage tow commands", () => {
@@ -699,27 +683,12 @@ describe("space-fire combat tactics", () => {
         ],
       },
     });
-    expect(resolveSpaceBridgeHotkey(" ", hkSnap, 2)).toEqual({
-      commands: ["+tac/beam raider_1"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("g", hkSnap, 2)).toEqual({
-      commands: ["+tac/beam raider_1", "+tac/railgun raider_1"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("t", hkSnap, 4)).toEqual({
-      commands: ["+tac/torp raider_1=4"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("p", hkSnap, 1)).toEqual({
-      commands: ["+tac/pdc manual"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("x", hkSnap, 1)).toEqual({
-      commands: ["+helm/thrust 0"],
-      isTactical: false,
-    });
-    expect(resolveSpaceBridgeHotkey("q", hkSnap, 1)).toBeNull();
+    expect(resolveSpaceBridgeHotkey(" ", hkSnap, { salvoCount: 2 })).toEqual(["+tac/beam raider_1"]);
+    expect(resolveSpaceBridgeHotkey("g", hkSnap, { salvoCount: 2 })).toEqual(["+tac/beam raider_1", "+tac/railgun raider_1"]);
+    expect(resolveSpaceBridgeHotkey("t", hkSnap, { salvoCount: 4 })).toEqual(["+tac/torp raider_1=4"]);
+    expect(resolveSpaceBridgeHotkey("p", hkSnap)).toEqual(["+tac/pdc manual"]);
+    expect(resolveSpaceBridgeHotkey("x", hkSnap)).toEqual(["+helm/thrust 0"]);
+    expect(resolveSpaceBridgeHotkey("q", hkSnap)).toEqual([]);
 
     // Wave BI: Bridge canopy celestial bodies decoding & nearest landmark reference pill
     const bodySnap = decodeSpaceFireFeed({
@@ -1064,14 +1033,6 @@ describe("space-fire combat tactics", () => {
     expect(rvBlip?.vxPx).not.toBeNull();
     expect(rvBlip?.vyPx).not.toBeNull();
 
-    // B-117: approaching a wreck is an order, not a result.
-    expect(
-      parseSpaceCombatEvent(
-        "Braking approach ordered toward disabled derelict `Hulk` (#42) (burned 12 kg reaction mass; standing order `thrust` rev 3).",
-        5,
-      ),
-    ).toBeNull();
-
     // Wave CE: Orbital Radar own-ship velocity / prograde drift vector tip
     const driftPlot = computeOrbitalRadarPlot(
       {
@@ -1310,16 +1271,13 @@ describe("space-fire combat tactics", () => {
       prograde_pitch_deg: 10,
       fire: { lock_id: "raider_dh", lock: { id: "raider_dh", label: "Corsair", range_m: 15000 } },
     });
-    expect(resolveSpaceBridgeHotkey("u", dhSnap)).toEqual({ commands: ["+helm/decouple"], isTactical: false });
-    expect(resolveSpaceBridgeHotkey("b", dhSnap)).toEqual({ commands: ["+helm/heading 225,-10"], isTactical: false });
-    expect(resolveSpaceBridgeHotkey("h", dhSnap)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("u", dhSnap)).toEqual(["+helm/decouple"]);
+    expect(resolveSpaceBridgeHotkey("b", dhSnap)).toEqual(["+helm/heading 225,-10"]);
+    expect(resolveSpaceBridgeHotkey("h", dhSnap)).toEqual([]);
     // Wave DI: O (align prograde), Y (approach lock), J (aim/lead nose slew) hotkeys
-    expect(resolveSpaceBridgeHotkey("o", dhSnap)).toEqual({ commands: ["+helm/heading 45,10"], isTactical: false });
-    expect(resolveSpaceBridgeHotkey("y", dhSnap)).toEqual({ commands: ["+helm/approach raider_dh"], isTactical: false });
-    expect(resolveSpaceBridgeHotkey("j", dhSnap, 1, "+helm/heading 12,-3")).toEqual({
-      commands: ["+helm/heading 12,-3"],
-      isTactical: false,
-    });
+    expect(resolveSpaceBridgeHotkey("o", dhSnap)).toEqual(["+helm/heading 45,10"]);
+    expect(resolveSpaceBridgeHotkey("y", dhSnap)).toEqual(["+helm/approach raider_dh"]);
+    expect(resolveSpaceBridgeHotkey("j", dhSnap, { slew: "+helm/heading 12,-3" })).toEqual(["+helm/heading 12,-3"]);
     // Wave DK: Space reticle live closing velocity (`+140 m/s`) & space mount low-ammo `!` warning
     expect(
       evaluateSpaceCenterReticle(
@@ -1458,14 +1416,8 @@ describe("space-fire combat tactics", () => {
     ).toEqual({ tone: "aligned", label: "Spinal On Bore · 14.0 km · +120 m/s (T-1m 57s) · ▲8.0k · Burn 1.0G" });
 
     // Wave ED: Space bridge [K] hotkey cycles canonical ship EMCON posture
-    expect(resolveSpaceBridgeHotkey("k", decodeSpaceFireFeed({ emcon: "combat" }))).toEqual({
-      commands: ["+helm/emcon ghost"],
-      isTactical: false,
-    });
-    expect(resolveSpaceBridgeHotkey("K", decodeSpaceFireFeed({ emcon: "ghost" }))).toEqual({
-      commands: ["+helm/emcon passive"],
-      isTactical: false,
-    });
+    expect(resolveSpaceBridgeHotkey("k", decodeSpaceFireFeed({ emcon: "combat" }))).toEqual(["+helm/emcon ghost"]);
+    expect(resolveSpaceBridgeHotkey("K", decodeSpaceFireFeed({ emcon: "ghost" }))).toEqual(["+helm/emcon passive"]);
 
     // Wave EE: Live torpedo magazine inventory aggregation & dry lockout
     expect(summarizeTorpedoInventory([])).toMatchObject({ hasTubes: false, isDry: false, badgeLabel: null });
@@ -1549,7 +1501,7 @@ describe("space-fire combat tactics", () => {
       summarizeBeamReadiness([
         { id: "laser_p", family: "laser", state: "ready", readyInMs: 0, mode: "defense", rounds: null, roundsMax: null, damage: null, flightMs: null },
       ]),
-    ).toMatchObject({ isBlocked: true, tone: "warn", badgeLabel: "Def Only" });
+    ).toMatchObject({ tone: "warn", badgeLabel: "Def Only" });
     expect(
       summarizeBeamReadiness([
         { id: "laser_p", family: "laser", state: "cycling", readyInMs: 2400, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
@@ -1559,7 +1511,7 @@ describe("space-fire combat tactics", () => {
       summarizeBeamReadiness([
         { id: "laser_p", family: "laser", state: "too_hot", readyInMs: 0, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
       ]),
-    ).toMatchObject({ isBlocked: true, tone: "danger", badgeLabel: "Hot" });
+    ).toMatchObject({ tone: "danger", badgeLabel: "Hot" });
 
     // Wave EK: Spinal & Torpedo cycling / hot / past_reach status suffixes when 0 mounts ready
     expect(
@@ -1628,29 +1580,7 @@ describe("space-fire combat tactics", () => {
     expect(torpReticle?.label).toContain("2 In T-14s");
   });
 
-  it("Wave FY: resolveSpaceBridgeHotkey guards Space/T/F/H/Y when beams blocked, ordnance dry, or dV exhausted", () => {
-    const blockedDrySnap = decodeSpaceFireFeed({
-      seated: true,
-      delta_v_mps: 0,
-      fire: {
-        lock_id: "raider_fy",
-        mounts: [
-          { id: "laser_p", family: "laser", mode: "offense", state: "too_hot", ready_in_ms: 0 },
-          { id: "tube_1", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 4 },
-          { id: "rail_1", family: "spinal", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 8 },
-        ],
-      },
-    });
-    expect(resolveSpaceBridgeHotkey(" ", blockedDrySnap, 2)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("t", blockedDrySnap, 2)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("f", blockedDrySnap, 2)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("h", blockedDrySnap, 2)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("y", blockedDrySnap, 2)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("r", blockedDrySnap, 2)).toEqual({
-      commands: ["+tac/scan"],
-      isTactical: true,
-    });
-
+  it("Wave FY: each key of the bridge names its order and what it aims at", () => {
     const readySnap = decodeSpaceFireFeed({
       seated: true,
       delta_v_mps: 120,
@@ -1663,34 +1593,19 @@ describe("space-fire combat tactics", () => {
         ],
       },
     });
-    expect(resolveSpaceBridgeHotkey(" ", readySnap, 2)).toEqual({
-      commands: ["+tac/beam raider_fy"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("t", readySnap, 2)).toEqual({
-      commands: ["+tac/torp raider_fy=2"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("f", readySnap, 2)).toEqual({
-      commands: ["+tac/railgun raider_fy"],
-      isTactical: true,
-    });
+    expect(resolveSpaceBridgeHotkey(" ", readySnap, { salvoCount: 2 })).toEqual(["+tac/beam raider_fy"]);
+    expect(resolveSpaceBridgeHotkey("t", readySnap, { salvoCount: 2 })).toEqual(["+tac/torp raider_fy=2"]);
+    expect(resolveSpaceBridgeHotkey("f", readySnap, { salvoCount: 2 })).toEqual(["+tac/railgun raider_fy"]);
     // Review B-09: `h` must never send `+helm/match` for ship locks (only cluster asteroid pockets A/B/C)
-    expect(resolveSpaceBridgeHotkey("h", readySnap, 2)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("h", readySnap, { salvoCount: 2 })).toEqual([]);
     const rockSnap = decodeSpaceFireFeed({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 300,
       mining: { cluster: "ceres_halo", approaching_rock: "B" },
     });
-    expect(resolveSpaceBridgeHotkey("h", rockSnap, 2)).toEqual({
-      commands: ["+helm/match B"],
-      isTactical: false,
-    });
-    expect(resolveSpaceBridgeHotkey("y", readySnap, 2)).toEqual({
-      commands: ["+helm/approach raider_fy"],
-      isTactical: false,
-    });
+    expect(resolveSpaceBridgeHotkey("h", rockSnap, { salvoCount: 2 })).toEqual(["+helm/match B"]);
+    expect(resolveSpaceBridgeHotkey("y", readySnap, { salvoCount: 2 })).toEqual(["+helm/approach raider_fy"]);
   });
 
   it("cycles ships and never a rock, because a rock takes a burn (B-314)", () => {
@@ -1732,37 +1647,37 @@ describe("space-fire combat tactics", () => {
     expect(alerts.some((a) => a.id === "mounts_dry" && a.detail.includes("rail_dry"))).toBe(true);
   });
 
-  it("Wave GT: beam past_reach maps to Far and spinal/torpedo inventory tracks isBlocked across hot/far/down/zero-round states", () => {
+  it("Wave GT: beam past_reach maps to Far and spinal/torpedo inventory follow hot/far/down/zero-round states", () => {
     expect(
       summarizeBeamReadiness([
         { id: "laser_p", family: "laser", state: "past_reach", readyInMs: 0, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
       ]),
-    ).toMatchObject({ isBlocked: true, tone: "warn", badgeLabel: "Far" });
+    ).toMatchObject({ tone: "warn", badgeLabel: "Far" });
 
     expect(
       summarizeSpinalInventory([
         { id: "rail_1", family: "spinal", state: "too_hot", readyInMs: 0, mode: null, rounds: 4, roundsMax: 8, damage: 120, flightMs: null },
       ]),
-    ).toMatchObject({ isDry: false, isBlocked: true, statusSuffix: "Hot", badgeLabel: "4/8 · Hot" });
+    ).toMatchObject({ isDry: false, statusSuffix: "Hot", badgeLabel: "4/8 · Hot" });
 
     expect(
       summarizeSpinalInventory([
         { id: "rail_dry", family: "spinal", state: "ready", readyInMs: 0, mode: null, rounds: 0, roundsMax: 8, damage: 120, flightMs: null },
         { id: "rail_cyc", family: "spinal", state: "cycling", readyInMs: 2200, mode: null, rounds: 4, roundsMax: 8, damage: 120, flightMs: null },
       ]),
-    ).toMatchObject({ readyMountCount: 0, isDry: false, isBlocked: false, statusSuffix: "2.2s" });
+    ).toMatchObject({ readyMountCount: 0, isDry: false, statusSuffix: "2.2s" });
 
     expect(
       summarizeTorpedoInventory([
         { id: "tube_1", family: "tubes", state: "past_reach", readyInMs: 0, mode: null, rounds: 4, roundsMax: 6, damage: null, flightMs: null },
       ]),
-    ).toMatchObject({ isDry: false, isBlocked: true, statusSuffix: "Far", badgeLabel: "4/6 · Far" });
+    ).toMatchObject({ isDry: false, statusSuffix: "Far", badgeLabel: "4/6 · Far" });
 
     expect(
       summarizeTorpedoInventory([
         { id: "tube_1", family: "tubes", state: "down", readyInMs: 0, mode: null, rounds: 4, roundsMax: 6, damage: null, flightMs: null },
       ]),
-    ).toMatchObject({ isDry: false, isBlocked: true, statusSuffix: "Down", badgeLabel: "4/6 · Down" });
+    ).toMatchObject({ isDry: false, statusSuffix: "Down", badgeLabel: "4/6 · Down" });
   });
 
   it("Wave GV: evaluateSpaceCenterReticle excludes zero-round ready mounts and surfaces Wpn Hot, Past Reach, Wpn Dry, and Def Screen cues", () => {
@@ -1965,7 +1880,7 @@ describe("space-fire combat tactics", () => {
     expect(evaluateSpaceInterceptAdvisory(snap, 180, true)?.kind).toBe("overshoot");
   });
 
-  it("Wave HF: docking telemetry flags collarScrapeDanger within 1200mm and Space Bridge hotkeys guard blocked spinal/torp & non-threat Alpha Strike", () => {
+  it("Wave HF: docking telemetry flags collarScrapeDanger within 1200mm", () => {
     const farOver = evaluateDockingTelemetry({ dx_mm: 0, dy_mm: 0, dz_mm: 2400, vz_mmps: 950 });
     expect(farOver?.closureDanger).toBe(true);
     expect(farOver?.collarScrapeDanger).toBe(false);
@@ -1973,31 +1888,6 @@ describe("space-fire combat tactics", () => {
     const nearOver = evaluateDockingTelemetry({ dx_mm: 0, dy_mm: 0, dz_mm: 900, vz_mmps: 950 });
     expect(nearOver?.closureDanger).toBe(true);
     expect(nearOver?.collarScrapeDanger).toBe(true);
-
-    const blockedSnap = decodeSpaceFireFeed({
-      delta_v_mps: 200,
-      fire: {
-        lock_id: "raider_hf",
-        mounts: [
-          { id: "rail_1", family: "spinal", state: "too_hot", ready_in_ms: 0, rounds: 4, rounds_max: 8 },
-          { id: "tube_1", family: "tubes", state: "down", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
-        ],
-      },
-    });
-    expect(resolveSpaceBridgeHotkey("f", blockedSnap, 1, null, false)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("t", blockedSnap, 1, null, false)).toBeNull();
-
-    const readySnap = decodeSpaceFireFeed({
-      delta_v_mps: 200,
-      fire: {
-        lock_id: "hulk_hf",
-        mounts: [
-          { id: "laser_1", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
-        ],
-      },
-    });
-    expect(resolveSpaceBridgeHotkey("g", readySnap, 1, null, true)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("g", readySnap, 1, null, false)?.commands).toEqual(["+tac/beam hulk_hf"]);
   });
 
   it("Wave HH: pickBestBallisticFlightMs excludes dry/down mounts and computeOrbitalRadarPlot suppresses leadPip on derelicts & friendlies", () => {
@@ -2239,57 +2129,7 @@ describe("space-fire combat tactics", () => {
     expect(alignedAlly).toEqual({ tone: "aligned", label: "Aligned Ally · 12.0 km" });
   });
 
-  it("Wave IE: resolveSpaceBridgeHotkey blocks Space/T/F offensive weapons on locked non-threat contacts while preserving R/P/K/X", () => {
-    const snap = decodeSpaceFireFeed({
-      seated: true,
-      yaw_deg: 0,
-      pitch_deg: 0,
-      delta_v_mps: 300,
-      pdc_mode: "AUTO",
-      emcon: "combat",
-      fire: {
-        lock_id: "hulk_ie",
-        lock: { id: "hulk_ie", label: "Drifter", range_m: 10_000, facet: "front" },
-        mounts: [
-          { id: "laser_1", family: "laser", mode: "offense", state: "ready" },
-          { id: "tube_1", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
-          { id: "rail_1", family: "spinal", state: "ready", rounds: 8, rounds_max: 10 },
-        ],
-      },
-    });
-
-    // Non-threat lock blocks Space (beam), T (torpedo), F (railgun), and G (alpha)
-    expect(resolveSpaceBridgeHotkey(" ", snap, 2, null, true)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("t", snap, 2, null, true)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("f", snap, 2, null, true)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("g", snap, 2, null, true)).toBeNull();
-
-    // Non-offensive hotkeys remain active on non-threat locks
-    expect(resolveSpaceBridgeHotkey("r", snap, 2, null, true)).toEqual({
-      commands: ["+tac/scan"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("p", snap, 2, null, true)).toEqual({
-      commands: ["+tac/pdc manual"],
-      isTactical: true,
-    });
-
-    // Hostile lock permits Space/T/F/G normally
-    expect(resolveSpaceBridgeHotkey(" ", snap, 2, null, false)).toEqual({
-      commands: ["+tac/beam hulk_ie"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("t", snap, 2, null, false)).toEqual({
-      commands: ["+tac/torp hulk_ie=2"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("f", snap, 2, null, false)).toEqual({
-      commands: ["+tac/railgun hulk_ie"],
-      isTactical: true,
-    });
-  });
-
-  it("Wave IF: resolveSpaceBridgeHotkey supports F1/F2/F3 weapon keys with non-threat and blocked guards", () => {
+  it("Wave IF: resolveSpaceBridgeHotkey supports the F1/F2/F3 fire keys", () => {
     const snap = decodeSpaceFireFeed({
       seated: true,
       yaw_deg: 0,
@@ -2306,23 +2146,9 @@ describe("space-fire combat tactics", () => {
       },
     });
 
-    expect(resolveSpaceBridgeHotkey("F1", snap, 2, null, false)).toEqual({
-      commands: ["+tac/beam raider_if"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("F2", snap, 2, null, false)).toEqual({
-      commands: ["+tac/torp raider_if=2"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("F3", snap, 2, null, false)).toEqual({
-      commands: ["+tac/railgun raider_if"],
-      isTactical: true,
-    });
-
-    // Blocked on non-threat lock
-    expect(resolveSpaceBridgeHotkey("F1", snap, 2, null, true)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("F2", snap, 2, null, true)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("F3", snap, 2, null, true)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("F1", snap, { salvoCount: 2 })).toEqual(["+tac/beam raider_if"]);
+    expect(resolveSpaceBridgeHotkey("F2", snap, { salvoCount: 2 })).toEqual(["+tac/torp raider_if=2"]);
+    expect(resolveSpaceBridgeHotkey("F3", snap, { salvoCount: 2 })).toEqual(["+tac/railgun raider_if"]);
   });
 
   it("Wave IH: holotank summary and orbital radar classify friendly/iff/enemy contacts and outbound torpedoes consistently", () => {
@@ -2355,18 +2181,6 @@ describe("space-fire combat tactics", () => {
     expect(plot!.pdcAlert).toBe(false);
     expect(plot!.blips.find((b) => b.id === "wing_ih")?.kind).toBe("friendly");
     expect(plot!.blips.find((b) => b.id === "foe_ih")?.kind).toBe("hostile");
-  });
-
-  it("Wave IJ: parseSpaceCombatEvent ignores salvage tow lines mentioning disabled derelict", () => {
-    expect(
-      parseSpaceCombatEvent(
-        "[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).",
-        1,
-      ),
-    ).toBeNull();
-    expect(
-      parseSpaceCombatEvent("[SALVAGE] Tow line and collar clamp released from derelict #42.", 2),
-    ).toBeNull();
   });
 
   it("Wave IV: decodeSpaceFireFeed, extractOrbitalHolotankSummary, and computeOrbitalRadarPlot classify disabled/derelict:true ships as derelicts", () => {
@@ -2512,34 +2326,6 @@ describe("space-fire combat tactics", () => {
     });
   });
 
-  it("Wave JY: resolveSpaceBridgeHotkey blocks all weapon, scan, PDC, EMCON, and maneuver hotkeys when hull is wrecked", () => {
-    const wreckedSnap = decodeSpaceFireFeed({
-      seated: true,
-      hull_pct: 0,
-      delta_v_mps: 300,
-      thrust_permille: 500,
-      prograde_bearing_deg: 45,
-      prograde_pitch_deg: 10,
-      emcon: "combat",
-      pdc_mode: "auto",
-      fire: {
-        lock_id: "raider_jy",
-        lock: { id: "raider_jy", label: "Corsair", range_m: 10_000, facet: "rear" },
-        mounts: [
-          { id: "laser_jy", family: "laser", mode: "offense", state: "ready" },
-          { id: "rail_jy", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
-          { id: "tube_jy", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
-        ],
-      },
-    });
-    for (const key of [" ", "F1", "r", "t", "F2", "f", "F3", "p", "k", "x", "u", "b", "h", "y", "j", "o", "g"]) {
-      expect(
-        resolveSpaceBridgeHotkey(key, wreckedSnap, 2, "+helm/heading 45,10", false),
-        `hotkey '${key}' must return null when ship hull is wrecked`,
-      ).toBeNull();
-    }
-  });
-
   it("Wave LH: wrecked hull (0%) short-circuits space combat alerts to a single Hull Wrecked banner", () => {
     const wreckedSnap = decodeSpaceFireFeed({
       emcon: "combat",
@@ -2620,47 +2406,6 @@ describe("space-fire combat tactics", () => {
     expect(evaluateSpaceBurnEndurance(burningHolo, 400, false)).not.toBeNull();
   });
 
-  it("Wave LP: resolveSpaceBridgeHotkey blocks offensive weapon and flight hotkeys during active docking while keeping Scan, PDC, and EMCON", () => {
-    const snap = decodeSpaceFireFeed({
-      seated: true,
-      hull_pct: 95,
-      delta_v_mps: 500,
-      emcon: "combat",
-      pdc_mode: "AUTO",
-      yaw_deg: 0,
-      pitch_deg: 0,
-      prograde_bearing_deg: 45,
-      prograde_pitch_deg: 10,
-      fire: {
-        lock_id: "raider_lp",
-        lock: { id: "raider_lp", label: "Corsair", range_m: 12000, facet: "front" },
-        mounts: [
-          { id: "beam_1", family: "laser", mode: "offense", state: "ready" },
-          { id: "rail_1", family: "spinal", state: "ready", rounds: 6, rounds_max: 8 },
-          { id: "tube_1", family: "tubes", state: "ready", rounds: 8, rounds_max: 12 },
-        ],
-      },
-    });
-    for (const k of [" ", "F1", "t", "F2", "f", "F3", "g", "x", "u", "b", "h", "y", "o", "j"]) {
-      expect(
-        resolveSpaceBridgeHotkey(k, snap, 2, "+helm/heading 45,10", false, true),
-        `hotkey '${k}' must return null while dockingActive`,
-      ).toBeNull();
-    }
-    expect(resolveSpaceBridgeHotkey("r", snap, 2, null, false, true)).toEqual({
-      commands: ["+tac/scan"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("p", snap, 2, null, false, true)).toEqual({
-      commands: ["+tac/pdc manual"],
-      isTactical: true,
-    });
-    expect(resolveSpaceBridgeHotkey("k", snap, 2, null, false, true)).toEqual({
-      commands: ["+helm/emcon ghost"],
-      isTactical: false,
-    });
-  });
-
   it("Review PR4: disabled hull with hull_pct>0, server STD emcon, torpedo relation over distance, contacts[] rock collar range, and hull token normalization", () => {
     // B-08 + B-24: disabled=true disables hull at 65% HP; STD normalizes to standard
     const disabledSnap = decodeSpaceFireFeed({
@@ -2679,8 +2424,6 @@ describe("space-fire combat tactics", () => {
     expect(disabledSnap.emcon).toBe("standard");
     expect(nextSpaceEmconPosture("STD")).toBe("combat");
     expect(isSpaceHullDisabled(disabledSnap)).toBe(true);
-    expect(resolveSpaceBridgeHotkey(" ", disabledSnap, 1)).toBeNull();
-    expect(resolveSpaceBridgeHotkey("x", disabledSnap, 1)).toBeNull();
 
     // B-12: hostile torpedo targeting a wingman 15 km away with explicit relation:"hostile" counts INBOUND;
     // friendly torpedo with relation:"friend" counts OUTBOUND even if target is near observer
@@ -2714,13 +2457,6 @@ describe("space-fire combat tactics", () => {
     expect(collar?.rangeM).toBe(1200);
     expect(collar?.inEnvelope).toBe(true);
     expect(collar?.statusLabel).toBe("In Collar (≤2,000 m) · Match Velocity");
-
-    // B-30: seat channels
-    expect(spaceSeatHasChannel("helm", "movement")).toBe(true);
-    expect(spaceSeatHasChannel("helm", "fire")).toBe(false);
-    expect(spaceSeatHasChannel("tactical", "fire")).toBe(true);
-    expect(spaceSeatHasChannel("tactical", "movement")).toBe(false);
-    expect(spaceSeatHasChannel("command", "fire")).toBe(true);
   });
 
   it("Review T-1: decodes live server-blessed space.cockpit, space.holotank, cluster mining, and space.docking JSON fixtures", () => {
@@ -2747,7 +2483,7 @@ describe("space-fire combat tactics", () => {
     const readiness = summarizeSpaceCombatReadiness(combatSnap.mounts);
     expect(readiness.readyOffense).toBe(2);
     // B-04: PDC toggle from real server "MAN" returns "+tac/pdc auto"
-    expect(resolveSpaceBridgeHotkey("p", combatSnap, 1)?.commands).toEqual(["+tac/pdc auto"]);
+    expect(resolveSpaceBridgeHotkey("p", combatSnap)).toEqual(["+tac/pdc auto"]);
 
     const combatHolo = extractOrbitalHolotankSummary(combatHoloRaw);
     expect(combatHolo.pdcRangeKm).toBe(4);
@@ -2778,7 +2514,7 @@ describe("space-fire combat tactics", () => {
     expect(nextSpaceEmconPosture(String(clusterCockpitRaw["emcon"]))).toBe("combat");
     expect(clusterSnap.pdcMode).toBe("AUTO");
     // B-04: PDC toggle from real server "AUTO" sends "+tac/pdc manual"
-    expect(resolveSpaceBridgeHotkey("p", clusterSnap, 1)?.commands).toEqual(["+tac/pdc manual"]);
+    expect(resolveSpaceBridgeHotkey("p", clusterSnap)).toEqual(["+tac/pdc manual"]);
     expect(clusterSnap.siteId).toBe("pallas");
     expect(clusterSnap.mining?.activeDrones).toBe(0);
     expect(clusterSnap.mining?.matchedRock).toBeNull();
@@ -2818,13 +2554,13 @@ describe("space-fire combat tactics", () => {
       matched: false,
       primaryActionCmd: "+helm/match A",
     });
-    expect(resolveSpaceBridgeHotkey("h", clusterSnap, 1, null, false, false, arrived)?.commands).toEqual([
+    expect(resolveSpaceBridgeHotkey("h", clusterSnap, { collar: arrived })).toEqual([
       "+helm/match A",
     ]);
     // A matched rock is not matched again, and with every rock out of range there is no panel.
     expect(
-      resolveSpaceBridgeHotkey("h", clusterSnap, 1, null, false, false, { rockId: "A", matched: true }),
-    ).toBeNull();
+      resolveSpaceBridgeHotkey("h", clusterSnap, { collar: { rockId: "A", matched: true } }),
+    ).toEqual([]);
     expect(computeOrbitalMiningCollarState(clusterSnap, clusterHoloRaw)).toBeNull();
 
     // 3. Live 60 Hz 6-DOF docking: `space_docking.json`
@@ -2868,7 +2604,7 @@ describe("space-fire combat tactics", () => {
     expect(isSpaceHullDisabled(bubbleFrame)).toBe(false);
   });
 
-  it("Wave NZ: decodes space engineering telemetry (crits, propellant_kg, decoys) and enforces bridge-seat & reserve guards", () => {
+  it("Wave NZ: decodes space engineering telemetry (crits, propellant_kg, decoys)", () => {
     const snap = decodeSpaceFireFeed({
       seated: true,
       hull_pct: 72,
@@ -2893,51 +2629,20 @@ describe("space-fire combat tactics", () => {
     expect(formatSubsystemRepairCommand("pdc")).toBe("+helm/repair pdc");
 
     // Alerts prioritize subsystem crits with direct repair action and coolant blowdown when stopped & hot.
-    const alerts = evaluateSpaceCombatAlerts(snap);
+    const alerts = evaluateSpaceCombatAlerts(snap, () => true);
     const critAlert = alerts.find((a) => a.id === "subsystem_crit");
     expect(critAlert?.actionCommand).toBe("+helm/repair radiator");
     expect(critAlert?.detail).toBe("Radiator, Point Defense");
     const heatAlert = alerts.find((a) => a.id === "heat_critical");
     expect(heatAlert?.actionCommand).toBe("+helm/coolant");
 
-    // Bridge seat gating: Engineering repairs + vents coolant, cannot launch decoys; EW launches decoys, cannot repair or vent.
-    const engState = evaluateSpaceEngineeringState(snap, { seat: "engineering" });
-    expect(engState.canRepair).toBe(true);
-    expect(engState.canCoolant).toBe(true);
-    expect(engState.canDecoy).toBe(false);
-    expect(engState.activeDecoySec).toBe(10);
+    // Coolant is offered while its order is on.
+    const cut = evaluateSpaceCombatAlerts(snap, (line) => line !== "+helm/coolant");
+    expect(cut.find((a) => a.id === "heat_critical")?.actionCommand).toBe("+helm/thrust 0");
 
-    const ewState = evaluateSpaceEngineeringState(snap, { seat: "ew" });
-    expect(ewState.canRepair).toBe(false);
-    expect(ewState.canCoolant).toBe(false);
-    expect(ewState.canDecoy).toBe(true);
-
-    const helmState = evaluateSpaceEngineeringState(snap, { seat: "helm" });
-    expect(helmState.canRepair).toBe(false);
-    expect(helmState.canCoolant).toBe(true);
-    expect(helmState.canDecoy).toBe(false);
-
-    // Low propellant (<250 kg) & 0 decoys disable coolant & decoy even on Command seat.
-    const drySnap = decodeSpaceFireFeed({
-      seated: true,
-      hull_pct: 80,
-      heat_permille: 700,
-      propellant_kg: 180,
-      decoys_remaining: 0,
-      active_decoy_ms: 0,
-      crits: ["sensor"],
-    });
-    const dryCmd = evaluateSpaceEngineeringState(drySnap, { seat: "command" });
-    expect(dryCmd.canRepair).toBe(true);
-    expect(dryCmd.canCoolant).toBe(false);
-    expect(dryCmd.coolantDisabledReason).toContain("180 kg");
-    expect(dryCmd.canDecoy).toBe(false);
-
-    // Docking or wrecked locks all three engineering controls.
-    const dockedCmd = evaluateSpaceEngineeringState(snap, { seat: "command", dockingActive: true });
-    expect(dockedCmd.canRepair).toBe(false);
-    expect(dockedCmd.canCoolant).toBe(false);
-    expect(dockedCmd.canDecoy).toBe(false);
+    const eng = evaluateSpaceEngineeringState(snap);
+    expect(eng.crits.map((c) => c.repairCommand)).toEqual(["+helm/repair radiator", "+helm/repair pdc"]);
+    expect(eng.activeDecoySec).toBe(10);
   });
 
   it("Wave OC: parses cluster mining telemetry, rock tenure, Dray-P drone guard, 1..4 count clamping, and Works refining uplift", () => {
@@ -3020,18 +2725,29 @@ describe("space-fire combat tactics", () => {
     expect(rocks[1]?.tenureKind).toBe("open");
     expect(rocks[1]?.reservesTonnes).toBeUndefined();
 
-    // Standard hull (`isProspector === false`) blocks collector drones cleanly.
+    // The assay is of the pinged rocks alone: the frame gives no reserves of the others.
+    expect(readOrbitalClusterAssay(rocks)).toEqual({
+      B: {
+        rockId: "B",
+        rangeM: 600,
+        reserves: [
+          { goodId: "metal_ore", tonnes: 90 },
+          { goodId: "strategic_ore", tonnes: 45 },
+        ],
+        totalReserveTonnes: 135,
+        tenureKind: "held",
+        tenureLabel: "Held by Rival Pilot",
+      },
+    });
+
+    // The pills name a hull that carries no drones.
     const stdGuard = evaluateOrbitalDroneBayGuard(collar, 4, false);
     expect(stdGuard.prospectorRequired).toBe(true);
-    expect(stdGuard.canLaunchOne).toBe(false);
-    expect(stdGuard.canLaunchBulk).toBe(false);
     expect(stdGuard.bulkLabel).toBe("Dray-P Required");
-    expect(stdGuard.blockReason).toContain("+coop/refit prospector");
 
     // Prospector hull allows launching clamped 1..4 count against free bay slots.
     const proGuard = evaluateOrbitalDroneBayGuard(collar, 4, true);
     expect(proGuard.prospectorRequired).toBe(false);
-    expect(proGuard.canLaunchOne).toBe(true);
     expect(proGuard.freeSlots).toBe(3);
     expect(resolveCollectorDroneLaunchCount(4, proGuard.freeSlots, 4)).toBe(3);
     expect(resolveCollectorDroneLaunchCount(2, proGuard.freeSlots, 4)).toBe(2);
@@ -3054,5 +2770,14 @@ describe("space-fire combat tactics", () => {
     expect(ret?.recommendedWorksBatches).toBe(2);
     expect(ret?.recommendedWorksSummary).toBe("Mill +840cr before works fee @ Works (2x metals)");
     expect(ret?.recommendedWorksCommand).toBe("+works/quote metals 2");
+  });
+
+  describe("what the log says of a change in the frame (CL.8e)", () => {
+    const table = JSON.parse(
+      readFileSync(resolve(__dirname, "../fixtures/space/bridge_changes.json"), "utf-8"),
+    ) as { cases: { name: string; before: unknown; after: unknown; lines: [string, string][] }[] };
+    it.each(table.cases)("$name", ({ before, after, lines }) => {
+      expect(cockpitChanges(before, after).map((ev) => [ev.tag, ev.summary])).toEqual(lines);
+    });
   });
 });

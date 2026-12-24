@@ -9,6 +9,8 @@ const official = sample("port_network_foundry.json");
 const stranger = sample("port_network.json");
 const foundry = (more: Row = {}) => ({ ...asRow(official["relay_foundry"]), ...more });
 const fleet = (more: Row = {}) => ({ ...asRow(official["relay_fleet"]), ...more });
+/** The halves of the player's pairs, in the order of the list. */
+const HALVES = (asRow(foundry()["pairs"])["rows"] as Row[]).flatMap((pair) => (pair["halves"] as Row[]).map((half) => half["id"]));
 const sends = ({ acts }: FoundryCard) => acts.map(({ label, command, reason, names }) => [label, command, reason, names]);
 
 describe("the relay foundry", () => {
@@ -58,11 +60,11 @@ describe("the relay foundry", () => {
     expect(cards.map((card) => [card.title, card.state, card.lines[0], sends(card)[0]?.slice(0, 2)])).toEqual([
       ["Pair wo#00000000000000d1", "waits for you at the foundry", undefined, ["Collect", "+relaypair/collect wo#00000000000000d1"]],
       ["Pair wo#00000000000000d2", "collected", undefined, undefined],
-      ["Your half #899", "installed", "At Visiting Berth Gallery.", undefined],
-      ["Your half #900", "not installed", "At Visiting Berth Gallery.", ["Load", "+relaypair/load #900"]],
+      [`Your half ${HALVES[0]}`, "installed", "At Visiting Berth Gallery.", undefined],
+      [`Your half ${HALVES[1]}`, "not installed", "At Visiting Berth Gallery.", ["Load", `+relaypair/load ${HALVES[1]}`]],
       ["Pair wo#00000000000000d3", "collected", undefined, undefined],
-      ["Your half #901", "not installed", "At Visiting Berth Gallery.", ["Load", "+relaypair/load #901"]],
-      ["Your half #902", "not installed", "At Visiting Berth Gallery.", ["Load", "+relaypair/load #902"]],
+      [`Your half ${HALVES[2]}`, "not installed", "At Visiting Berth Gallery.", ["Load", `+relaypair/load ${HALVES[2]}`]],
+      [`Your half ${HALVES[3]}`, "not installed", "At Visiting Berth Gallery.", ["Load", `+relaypair/load ${HALVES[3]}`]],
     ]);
     expect(pairCards(stranger["relay_foundry"])).toEqual([]);
 
@@ -85,8 +87,9 @@ describe("the relay foundry", () => {
     const rows = asRow(foundry()["pairs"])["rows"] as Row[];
     const one = { ...rows[1]!, halves: (rows[1]!["halves"] as Row[]).slice(1) };
     const said = JSON.stringify(pairCards(foundry({ pairs: { rows: [one] } })));
-    expect(said).toContain("#900");
-    expect(said).not.toMatch(/other|missing|lost|one of|half 1|#899/i);
+    expect(said).toContain(HALVES[1]);
+    expect(said).not.toMatch(/other|missing|lost|one of|half 1/i);
+    expect(said).not.toContain(HALVES[0]);
   });
 
   it("discovers what stands installed here, and says neither whose it is nor where its mate is", () => {
@@ -105,7 +108,7 @@ describe("the relay foundry", () => {
             disabled: false,
             reason: null,
             label: "Discover",
-            command: "+relaypair/discover #899",
+            command: `+relaypair/discover ${HALVES[0]}`,
             names: "puts this pair in the public chronicle for good, with your name",
           },
         ],

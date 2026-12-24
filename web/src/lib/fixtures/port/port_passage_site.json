@@ -1,0 +1,137 @@
+{
+  "aboard_docked_port_name": null,
+  "ask_again_utc": null,
+  "destinations": [
+    {
+      "is_site": true,
+      "port": "ahuna_port",
+      "port_name": "Ahuna Flank",
+      "venue": "ahuna",
+      "via_options": []
+    },
+    {
+      "is_site": true,
+      "port": "commons_port",
+      "port_name": "Freeport Commons",
+      "venue": "commons",
+      "via_options": []
+    },
+    {
+      "is_site": true,
+      "port": "juling_port",
+      "port_name": "Juling Shadow",
+      "venue": "juling",
+      "via_options": []
+    },
+    {
+      "is_site": true,
+      "port": "kerwan_port",
+      "port_name": "Kerwan Floor",
+      "venue": "kerwan",
+      "via_options": []
+    },
+    {
+      "is_site": false,
+      "port": "luna_port",
+      "port_name": "Aitken Highport",
+      "venue": "luna",
+      "via_options": []
+    },
+    {
+      "is_site": true,
+      "port": "occator_port",
+      "port_name": "Occator Rim",
+      "venue": "occator",
+      "via_options": []
+    },
+    {
+      "is_site": true,
+      "port": "rheasilvia_port",
+      "port_name": "Rheasilvia Commons",
+      "venue": "rheasilvia",
+      "via_options": []
+    },
+    {
+      "is_site": false,
+      "port": "stickney_port",
+      "port_name": "Stickney Yards",
+      "venue": "stickney",
+      "via_options": [
+        {
+          "via": "kirkwood_depot",
+          "via_label": "Kirkwood Depot"
+        }
+      ]
+    },
+    {
+      "is_site": true,
+      "port": "urvara_port",
+      "port_name": "Urvara Reach",
+      "venue": "urvara",
+      "via_options": []
+    }
+  ],
+  "enabled": true,
+  "from": {
+    "port": "ceres_port",
+    "port_name": "Ceres Freeport",
+    "venue": "ceres"
+  },
+  "hull_id": "#430",
+  "hull_name": "Dry Heron",
+  "now_ic": 5122,
+  "now_utc": 5122,
+  "params": {
+    "to": "ahuna"
+  },
+  "passage": {
+    "arrival_ic": 8723,
+    "burn_t": 1,
+    "can_depart": false,
+    "crew_days": 1,
+    "depart_blocked_text": "You undock from aboard the Dry Heron.",
+    "duty_estimate_minor": null,
+    "duty_estimate_text": null,
+    "home_leg": {
+      "burn_t": 1,
+      "crew_days": 1,
+      "laden": {
+        "burn_t": 1,
+        "cargo_t": 86,
+        "crew_days": 1,
+        "throttle_permille": 521
+      },
+      "throttle_permille": 384
+    },
+    "max_payload_kg": 181000,
+    "payload_kg": 100,
+    "plan_blocked_text": null,
+    "room": [],
+    "route": "ceres_ahuna",
+    "stores_crew_days": 0,
+    "stores_needed_crew_days": 2,
+    "stores_short_crew_days": 2,
+    "tank_needed_t": 2,
+    "tank_short_t": 2,
+    "tank_t": 0,
+    "throttle_permille": 1000,
+    "throttle_that_fits": null,
+    "to": {
+      "port": "ahuna_port",
+      "port_name": "Ahuna Flank",
+      "venue": "ahuna"
+    },
+    "total_ic_secs": 3601,
+    "waypoints": []
+  },
+  "port": "ceres_port",
+  "port_name": "Ceres Freeport",
+  "refused_text": null,
+  "revisions": {},
+  "schema": {
+    "id": "port.passage",
+    "version": 1
+  },
+  "started_utc": 5122,
+  "venue": "ceres"
+}

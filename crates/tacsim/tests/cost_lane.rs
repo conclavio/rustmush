@@ -8040,7 +8040,7 @@ fn feed_reads(
     has_none: &[&str],
     finished: bool,
 ) -> BTreeMap<&'static str, u64> {
-    let feeds: [(&'static str, &[&str], &[&str]); 7] = [
+    let feeds: [(&'static str, &[&str], &[&str]); 8] = [
         (
             tacsim::client_sync::PORT_TRADE_FEED,
             &[
@@ -8118,7 +8118,11 @@ fn feed_reads(
             &[
                 "credit",
                 "accounts",
+                "approvals",
+                "holds",
+                "lots",
                 "coop",
+                "coop_offer",
                 "obligations",
                 "contracts",
                 "my_listings",
@@ -8128,10 +8132,15 @@ fn feed_reads(
             ],
             &["include_closed_accounts", "include_terminal_contracts"],
         ),
+        // A voyage that the captain could file, which plans the passage.
+        (tacsim::port_passage_feed::PORT_PASSAGE_FEED, &[], &[]),
     ];
     let mut reads = BTreeMap::new();
     for (feed, sections, flags) in feeds {
-        let mut args = json!({ "sections": sections });
+        let mut args = match feed {
+            tacsim::port_passage_feed::PORT_PASSAGE_FEED => json!({ "to": "stickney" }),
+            _ => json!({ "sections": sections }),
+        };
         for flag in flags {
             args[*flag] = json!(finished);
         }
@@ -8143,6 +8152,7 @@ fn feed_reads(
             let named = NOT_HERE.contains(name) || has_none.contains(name);
             assert_eq!(null, named, "{feed} {name} for #{}: {frame}", who.0);
         }
+        assert!(frame["ask_again_utc"].is_null(), "asked too often: {frame}");
         println!(
             "cost_lane: {feed} finished={finished} reads {read} records for #{}",
             who.0
@@ -8335,6 +8345,8 @@ fn a_pull_does_not_read_finished_business() {
     };
     put_doc(&mut rig, tacsim::NS, order.key(), &order);
     put_lots(&mut rig, order.id, 2_000_000, 3);
+    let hold = hold_vault(&rig.tw, &ship);
+    put_lots(&mut rig, hold.0, 2_000_100, 4);
 
     let mut rig = reboot_with_lots(rig);
     let fleet = tacsim::port_fleet_feed::PORT_FLEET_FEED;
@@ -8354,11 +8366,22 @@ fn a_pull_does_not_read_finished_business() {
     let few = 1..=MAX_READS_A_CRAFT;
     assert!(each.iter().all(|more| few.contains(more)), "{reads:?}");
 
+    let lots = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        json!({ "sections": ["lots"] }),
+    );
+    assert_eq!(lots["lots"]["total"], 4, "{lots}");
     let fresh = [
         feed_reads(&mut rig, captain, &[], false),
         feed_reads(&mut rig, stranger, STRANGER_HAS_NONE, true),
     ];
     let industry = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    let asked = json!({ "to": "stickney" });
+    let passage = tacsim::port_passage_feed::PORT_PASSAGE_FEED;
+    let voyage = support::pull_feed(&mut rig.tw, captain, passage, asked);
+    assert!(voyage["passage"]["burn_t"].is_u64(), "it plans: {voyage}");
     let fresh_staff = feed_reads(&mut rig, GOD, STAFF_HAVE_NONE, false)[industry];
     for (feed, read) in &fresh[0] {
         assert!(*read > 0, "{feed}: {read}");

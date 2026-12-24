@@ -13,7 +13,7 @@ import { GameApp } from "$lib/game.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "$lib/fixtures/recordedServer";
 import type { OutputEvent } from "$lib/proto";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
-import { emptyWorldAffairsState } from "$lib/tacsim/worldAffairs";
+import { emptyComplianceAndTicketsState } from "$lib/tacsim/complianceAndTickets";
 
 class FakeSocket {
   url: string;
@@ -104,10 +104,10 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     app.submit("+recap");
     const recap = [
       "Recap of Dockside Meeting (scene #42) — as you witnessed it:",
-      "  The Isidis operation (operation 4): Stickney water contract",
+      "  The Registry takes no end-user registrations on this world.",
     ];
     recap.forEach(sendSys);
-    expect(app.tacsim.worldAffairs).toEqual(emptyWorldAffairsState());
+    expect(app.tacsim.complianceAndTickets).toEqual(emptyComplianceAndTicketsState());
     expect(app.tacsim.modalLog.slice(-3)).toEqual(recap);
   });
 
@@ -150,15 +150,15 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     socket.sent.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
     await tick();
-    app.tacsim.refreshOperation(true);
-    sendSys("The Isidis operation (operation 4): Stickney water contract");
+    app.tacsim.refreshEndUser(true);
+    sendSys("The Registry takes no end-user registrations on this world.");
     sendSys("You're doing that too fast.");
     sendSys("Too many commands queued.");
     sendSys("Too many actions are committing right now.");
     const scrollAfter = app.scrollback.entries
       .flatMap((b) => b.lines.map((l) => l.map((s) => s.text).join("")))
       .join("\n");
-    expect(scrollAfter).not.toContain("Stickney water contract");
+    expect(scrollAfter).not.toContain("takes no end-user registrations");
     expect(scrollAfter).toContain("You're doing that too fast.");
     expect(scrollAfter).toContain("Too many commands queued.");
     expect(scrollAfter).toContain("Too many actions are committing right now.");

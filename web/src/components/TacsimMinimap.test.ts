@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
@@ -56,6 +58,12 @@ function makeShip(): ShipUnitTemplate {
     exits: [],
   };
 }
+
+/** Every order of the bridge is on. */
+const open = () => ({ offered: true, disabled: false, reason: null });
+const NO_HELM = "Your bridge station (tactical) does not control the movement channel.";
+/** Each is off, for one reason. */
+const shut = (reason: string) => () => ({ offered: true, disabled: true, reason });
 
 describe("TacsimMinimap Orbital Radar", () => {
   it("renders orbital radar telemetry, zoom controls, vectors, mode toggle, and blip click commands", async () => {
@@ -127,6 +135,7 @@ describe("TacsimMinimap Orbital Radar", () => {
           ],
         },
         onCmd,
+        orderGate: open,
       },
     });
 
@@ -236,6 +245,7 @@ describe("TacsimMinimap Orbital Radar", () => {
           ],
         },
         onCmd: vi.fn(),
+        orderGate: open,
       },
     });
     await tick();
@@ -249,7 +259,7 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(modeBtn.getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("Wave GB: suppresses rock approach click when orbitalDryDv is true while keeping ship locks clickable", async () => {
+  it("draws a rock and a ship each from the row of its own order", async () => {
     const onCmd = vi.fn();
     render(TacsimMinimap, {
       props: {
@@ -259,7 +269,6 @@ describe("TacsimMinimap Orbital Radar", () => {
         activeRoomEntry: null,
         activeShipCompartment: "bridge",
         orbitalRadarActive: true,
-        orbitalDryDv: true,
         orbitalHolotank: {
           range_km: 100,
           contacts: [
@@ -269,11 +278,13 @@ describe("TacsimMinimap Orbital Radar", () => {
           rocks: [{ id: "ore_gb", label: "Silicate", x_km: -15, y_km: 0, z_km: 0 }],
         },
         onCmd,
+        orderGate: (line: string) => (line.startsWith("+helm/") ? shut(NO_HELM)() : open()),
       },
     });
     await tick();
     const rockBlip = screen.getByRole("button", { name: "Approach Silicate" });
     expect(rockBlip.getAttribute("aria-disabled")).toBe("true");
+    expect(rockBlip.querySelector("title")?.textContent).toBe(NO_HELM);
     await fireEvent.click(rockBlip);
     expect(onCmd).not.toHaveBeenCalled();
 
@@ -301,11 +312,11 @@ describe("TacsimMinimap Orbital Radar", () => {
           rocks: [{ id: "R9", label: "Silicate", x_km: -12, y_km: 0, z_km: 0 }],
         },
         onCmd: vi.fn(),
+        orderGate: open,
       },
     });
     await tick();
     expect(document.querySelector(".mm-title")?.textContent).toContain("[0 dV]");
-    expect(document.querySelector('.mm-radar-blip[data-dry-dv="true"]')).not.toBeNull();
 
     await view.rerender({
       stationPack: makePack(),
@@ -324,6 +335,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         rocks: [{ id: "R9", label: "Silicate", x_km: -12, y_km: 0, z_km: 0 }],
       },
       onCmd: vi.fn(),
+      orderGate: open,
     });
     await tick();
     expect(document.querySelector(".mm-title")?.textContent).not.toContain("[0 dV]");
@@ -350,6 +362,7 @@ describe("TacsimMinimap Orbital Radar", () => {
           ],
         },
         onCmd: vi.fn(),
+        orderGate: open,
       },
     });
     await tick();
@@ -380,6 +393,7 @@ describe("TacsimMinimap Orbital Radar", () => {
           ],
         },
         onCmd: vi.fn(),
+        orderGate: open,
       },
     });
     await tick();
@@ -404,6 +418,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         ],
       },
       onCmd: vi.fn(),
+      orderGate: open,
     });
     await tick();
     expect(document.querySelector(".mm-spinal-cone")?.getAttribute("data-on-bore")).toBe("false");
@@ -429,6 +444,7 @@ describe("TacsimMinimap Orbital Radar", () => {
           ],
         },
         onCmd: vi.fn(),
+        orderGate: open,
       },
     });
     await tick();
@@ -453,6 +469,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         ],
       },
       onCmd: vi.fn(),
+      orderGate: open,
     });
     await tick();
     expect(document.querySelector(".mm-lock-line")?.getAttribute("data-kind")).toBe("friendly");
@@ -460,7 +477,7 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(screen.getByLabelText("orbital radar locked target").getAttribute("data-lock-kind")).toBe("friendly");
   });
 
-  it("Wave IM: active 6-DOF docking disables Orbital Radar blip and ballistic lead-pip clicks", async () => {
+  it("a mark or the lead pip whose order is off says why and sends nothing", async () => {
     const onCmd = vi.fn();
     const baseProps = {
       stationPack: makePack(),
@@ -480,9 +497,10 @@ describe("TacsimMinimap Orbital Radar", () => {
         ],
       },
       onCmd,
+      orderGate: open,
     };
 
-    const view = render(TacsimMinimap, { props: { ...baseProps, orbitalDockingActive: true } });
+    const view = render(TacsimMinimap, { props: { ...baseProps, orderGate: shut(NO_HELM) } });
     await tick();
 
     const blip = screen.getByRole("button", { name: "Lock Corsair" });
@@ -496,8 +514,22 @@ describe("TacsimMinimap Orbital Radar", () => {
     await fireEvent.keyDown(leadPip, { key: "Enter" });
     expect(onCmd).not.toHaveBeenCalled();
 
-    await view.rerender({ ...baseProps, orbitalDockingActive: false });
+    for (const mark of [blip, leadPip]) expect(mark.querySelector("title")?.textContent).toBe(NO_HELM);
+
+    // The tests load no style sheet, so the component's own is read here.
+    const sheet = document.createElement("style");
+    const source = readFileSync(resolve(process.cwd(), "src/components/TacsimMinimap.svelte"), "utf8");
+    sheet.textContent = /<style>([\s\S]*)<\/style>/.exec(source)![1]!;
+    document.head.append(sheet);
+    for (const mark of [blip, leadPip]) {
+      expect(getComputedStyle(mark).opacity).toBe("0.42");
+      expect(getComputedStyle(mark).cursor).toBe("not-allowed");
+    }
+
+    await view.rerender(baseProps);
     await tick();
+    expect(getComputedStyle(blip).cursor).toBe("pointer");
+    sheet.remove();
     await fireEvent.click(screen.getByRole("button", { name: "Lock Corsair" }));
     expect(onCmd).toHaveBeenCalledWith("+tac/lock raider_im");
     await fireEvent.click(screen.getByRole("button", { name: "Slew nose to ballistic lead intercept" }));
@@ -526,6 +558,7 @@ describe("TacsimMinimap Orbital Radar", () => {
           ],
         },
         onCmd: vi.fn(),
+        orderGate: open,
       },
     });
     await tick();
@@ -533,47 +566,6 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(screen.getByLabelText("orbital radar locked target").textContent).toContain("Lock Vein Alpha [Rock]");
     expect(screen.getByLabelText("orbital radar locked target").textContent).not.toContain("[In PDC]");
     expect(document.querySelector(".mm-blip-lbl.locked")?.textContent).toBe("Vein Alpha");
-  });
-
-  it("Wave JE: Orbital Radar tooltips explain docking lockouts and 0 dV rock blocks on blips and ballistic lead pip", async () => {
-    const baseProps = {
-      stationPack: makePack(),
-      shipTemplate: makeShip(),
-      isAboardShip: true,
-      activeRoomEntry: null,
-      activeShipCompartment: "bridge",
-      orbitalRadarActive: true,
-      orbitalLockId: "raider_je",
-      orbitalLeadFlightMs: 5000,
-      orbitalHolotank: {
-        range_km: 100,
-        lock: "raider_je",
-        contacts: [
-          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
-          { id: "raider_je", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.5, vz_kms: 0 },
-        ],
-        rocks: [{ id: "ore_je", label: "Silicate", x_km: -12, y_km: 0, z_km: 0 }],
-      },
-      onCmd: vi.fn(),
-    };
-
-    const view = render(TacsimMinimap, { props: { ...baseProps, orbitalDockingActive: true, orbitalDryDv: false } });
-    await tick();
-    expect(screen.getByRole("button", { name: "Lock Corsair" }).querySelector("title")?.textContent).toBe(
-      "6-DOF docking approach active — abort dock first",
-    );
-    expect(
-      screen.getByRole("button", { name: "Slew nose to ballistic lead intercept" }).querySelector("title")?.textContent,
-    ).toBe("6-DOF docking approach active — abort dock first");
-
-    await view.rerender({ ...baseProps, orbitalDockingActive: false, orbitalDryDv: true });
-    await tick();
-    expect(screen.getByRole("button", { name: "Approach Silicate" }).querySelector("title")?.textContent).toBe(
-      "Out of propellant (0 m/s dV)",
-    );
-    expect(screen.getByRole("button", { name: "Lock Corsair" }).querySelector("title")?.textContent).toBe(
-      "+tac/lock raider_je",
-    );
   });
 
   it("Wave JL: live orbitalLockId overrides stale holotank locked:true without double-locking, and Deck up/down disable at floor bounds", async () => {
@@ -599,6 +591,7 @@ describe("TacsimMinimap Orbital Radar", () => {
           ],
         },
         onCmd: vi.fn(),
+        orderGate: open,
       },
     });
     await tick();
@@ -633,6 +626,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         activeRoomEntry: "concourse",
         activeShipCompartment: null,
         onCmd: vi.fn(),
+        orderGate: open,
       },
     });
     await tick();
@@ -669,9 +663,10 @@ describe("TacsimMinimap Orbital Radar", () => {
         ],
       },
       onCmd,
+      orderGate: open,
     };
 
-    const view = render(TacsimMinimap, { props: { ...baseProps, orbitalHullWrecked: true } });
+    const view = render(TacsimMinimap, { props: { ...baseProps, orbitalHullWrecked: true, orderGate: shut("This ship is disabled.") } });
     await tick();
 
     expect(document.querySelector(".mm-wreck-alert")?.textContent).toBe("[Wreck]");
@@ -739,6 +734,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         ],
       },
       onCmd,
+      orderGate: open,
     };
 
     // 1. Healthy baseline: PDC Alert, lock sightline, and spinal on-bore active
@@ -825,6 +821,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         ],
       },
       onCmd: vi.fn(),
+      orderGate: open,
     };
 
     // 1. Healthy baseline shows [In PDC], spinal on-bore, strike-band [Aft], burn G-load & accel vector
@@ -888,6 +885,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         ],
       },
       onCmd: vi.fn(),
+      orderGate: open,
     };
 
     const view = render(TacsimMinimap, { props: { ...baseProps, orbitalDockingActive: false, orbitalHullWrecked: false } });
@@ -920,6 +918,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         ],
       },
       onCmd: vi.fn(),
+      orderGate: open,
     };
 
     const view = render(TacsimMinimap, { props: { ...baseProps, orbitalHullWrecked: false } });
@@ -950,6 +949,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         ],
       },
       onCmd: vi.fn(),
+      orderGate: open,
     };
 
     const view = render(TacsimMinimap, { props: { ...baseProps, orbitalDockingActive: false } });
@@ -987,6 +987,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         ],
       },
       onCmd: vi.fn(),
+      orderGate: open,
     };
 
     const view = render(TacsimMinimap, { props: baseProps });

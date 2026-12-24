@@ -328,57 +328,5 @@ namespace TacSim.Tests
             typeof(TacSimHudController).GetMethod("OnDestroy", Hidden).Invoke(hud, null);
             CollectionAssert.IsEmpty(Listeners().Where(t => ReferenceEquals(t, hud)));
         }
-
-        private TacSimSceneAndIntelModal BuildSceneDesk(SceneIntelTab tab, List<string> sent)
-        {
-            var modal = _root.AddComponent<TacSimSceneAndIntelModal>();
-            modal.OnCommandRequested += sent.Add;
-            modal.BuildUi(_root.transform, null);
-            modal.SetOpen(true);
-            modal.SelectTab(tab);
-            sent.Clear();
-            return modal;
-        }
-
-        [Test]
-        public void B330_AHyphenInTheAuthorsNameDoesNotHideTheProposal()
-        {
-            var state = new TacSimWorldgenBuilderState();
-            state.IngestOutput("Proposal 14 — ready — by Mary-Ann — $0.10 over 1 call(s) (gemini-2)\n  request 7: a cantina — Noodle bar");
-            Assert.AreEqual("14", state.Snapshot.Selected?.Id);
-            Assert.AreEqual("ready", state.Snapshot.Selected.Status);
-            Assert.AreEqual("Mary-Ann", state.Snapshot.Selected.Author);
-            Assert.AreEqual("$0.10 over 1 call(s) (gemini-2)", state.Snapshot.Selected.Meta);
-        }
-
-        [Test]
-        public void B343_WordsForOneProposalDoNotStayForTheNext()
-        {
-            var modal = BuildSceneDesk(SceneIntelTab.SiteBuilder, new List<string>());
-            void Show(int id) => modal.IngestServerOutput(
-                $"Proposal {id} — needs answers — by Kira — $0.10 over 1 call(s)\n  questions:\n    1. Who works here? — (unanswered)");
-            Show(14);
-            modal.SetBuildAnswerInputForTests("Two cooks");
-            Show(14);
-            Assert.AreEqual("Two cooks", Part<InputField>(modal, "_buildAnswerInput").text);
-            Show(15);
-            Assert.AreEqual(string.Empty, Part<InputField>(modal, "_buildAnswerInput").text);
-        }
-
-        [Test]
-        public void B344_ASaleIntoTheOperationsBidAsksTwice()
-        {
-            var sent = new List<string>();
-            var modal = BuildSceneDesk(SceneIntelTab.TerritoryChronicle, sent);
-            void Read() => modal.IngestServerOutput(
-                "The Isidis operation (operation 7): Marshal Vane, for the Republic, against Ceres Freeport, for the Freeport, defending.\nWork for it:\n" +
-                "  The Republic's bid: Republic Customs Office buys up to 40 t of metals at 240.00cr a tonne at Stickney Yards. Sell into it there: +market/sell 91=<qty>");
-            Read();
-            Named("SELL BID #91 (240.00cr)").onClick.Invoke();
-            CollectionAssert.IsEmpty(sent);
-            Read();
-            Named("CONFIRM #91 (240.00cr)").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+market/sell 91=all" }, sent);
-        }
     }
 }

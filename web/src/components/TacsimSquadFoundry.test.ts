@@ -39,6 +39,10 @@ const official = () => {
   const seen = sample("port_network_foundry.json");
   Object.assign(network(), { relay_foundry: seen["relay_foundry"], relay_fleet: seen["relay_fleet"] });
 };
+/** The halves of those pairs, in the order of the list. */
+const HALVES = (sample("port_network_foundry.json")["relay_foundry"] as { pairs: { rows: { halves: Row[] }[] } }).pairs.rows.flatMap((pair) =>
+  pair.halves.map((half) => half["id"]),
+);
 const open = async () => {
   server.app.tacsim.openModal("squad");
   render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
@@ -79,20 +83,21 @@ it("discovers from one end of a pair on the second press, and says nothing about
   foundry()["mounts_here"] = (sample("port_network_foundry.json")["relay_foundry"] as Row)["mounts_here"];
   await open();
   expect(squad()).toContain("Relay pair 00000000000000d2 half 1 (5 tonnes) installed here Discover files what you see here as intelligence.");
-  expect(squad()).not.toMatch(/half 2|#900|other half/);
+  expect(squad()).not.toMatch(/half 2|other half/);
+  expect(squad()).not.toContain(HALVES[1]);
   expect(squad()).toContain("The first discovery of a pair also puts it in the public chronicle for good, with your name, and advances the Concord's campaign against private pairs.");
   await press("Discover");
   expect(server.commands).toEqual([]);
-  expect(squad()).toContain("Press again to send: puts this pair in the public chronicle for good, with your name +relaypair/discover #899");
+  expect(squad()).toContain(`Press again to send: puts this pair in the public chronicle for good, with your name +relaypair/discover ${HALVES[0]}`);
   await press("Confirm Discover");
-  expect(server.commands).toEqual(["+relaypair/discover #899"]);
+  expect(server.commands).toEqual([`+relaypair/discover ${HALVES[0]}`]);
 });
 
 it("loads the half that the row names", async () => {
   official();
   await open();
   await press("Load", 1);
-  expect(server.commands).toEqual(["+relaypair/load #901"]);
+  expect(server.commands).toEqual([`+relaypair/load ${HALVES[2]}`]);
 });
 
 it("asks twice before each act that spends or ends, and sends it once", async () => {

@@ -35,6 +35,8 @@ namespace TacSim.Tests
             _server.Frames["scenes"] = JsonNode.Parse("null");
             _server.Frames["intel"] = Sample("intel.json");
             _server.Frames["tactics.contacts"] = Sample("tactics_contacts.json");
+            _server.Frames["build proposal_id"] = Sample("build.json");
+            _server.Frames["build"] = ListOfProposals();
 
             _root = new GameObject("FeedWindowsRoot");
             _coord = _root.AddComponent<TacSimGameCoordinator>();
@@ -93,10 +95,11 @@ namespace TacSim.Tests
         [TestCase(SceneIntelTab.RpScene, "", "scenes {}")]
         [TestCase(SceneIntelTab.SignalContacts, "", "tactics.contacts {}")]
         [TestCase(SceneIntelTab.FactionsClocks, "", @"port.network {""sections"":[""factions"",""my_memberships"",""regions"",""stances""]}")]
-        [TestCase(SceneIntelTab.TerritoryChronicle, "+operation", @"port.network {""sections"":[""regions""]}")]
+        [TestCase(SceneIntelTab.TerritoryChronicle, "", @"port.network {""sections"":[""regions"",""isidis_operation""]}")]
         [TestCase(SceneIntelTab.RecordTickets, "+enduser", @"port.finance {""sections"":[""obligations""]}|port.operations {""include_closed_tickets"":true,""sections"":[""tickets""]}")]
         [TestCase(SceneIntelTab.NpcIntel, "", "intel {}")]
         [TestCase(SceneIntelTab.FieldRigs, "", @"port.operations {""sections"":[""active_fields"",""open_fields"",""rigs""]}")]
+        [TestCase(SceneIntelTab.SiteBuilder, "", @"build {""sections"":[""proposals"",""standing"",""places""]}")]
         public void AWorldTabAsksOnceWhenItOpens_AndSendsNoCommand(SceneIntelTab tab, string stillText, string asks)
         {
             OpenClient();
@@ -111,6 +114,7 @@ namespace TacSim.Tests
             Feeds.Refresh("port.network", "factions", "my_memberships", "regions", "stances");
             Feeds.Refresh("port.finance", "obligations");
             Feeds.Refresh("port.operations", "tickets", "rigs", "active_fields");
+            Feeds.Refresh("build", "proposals", "standing", "places");
             _server.Pass(AnsweredMs);
             CollectionAssert.IsEmpty(_server.Asked, "a window that closed asks for nothing");
         }
@@ -174,7 +178,7 @@ namespace TacSim.Tests
                 foreach (string empty in new[] { "You hold no contacts", "You owe no fine", "You have opened no ticket", "You have no intel", "No factions are known" })
                     StringAssert.DoesNotContain(empty, shown, tab.ToString());
             }
-            CollectionAssert.IsEmpty(_sent.Except(new[] { "+operation", "+enduser" }));
+            CollectionAssert.IsEmpty(_sent.Except(new[] { "+enduser" }));
         }
 
         // ---- Factions and territory -------------------------------------------------------------------------

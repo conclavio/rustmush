@@ -17,13 +17,17 @@ function skyChartFixture(): unknown {
   );
 }
 
+/** How the autopilot to a cluster is drawn: not there at a berth and on a passage, and on in free flight. */
+const noOrder = { offered: false, disabled: true, reason: "There is no such order to give now." };
+const orderOn = { offered: true, disabled: false, reason: null };
+
 describe("ChartScreen quest destination guidance", () => {
   it("stays clean without an active destination quest and highlights the target body, route, and passage row when active", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
     const focusComposer = vi.fn();
-    const tacsim = { selectedDestination: "ceres" };
+    const tacsim = { spaceOrder: () => noOrder, selectedDestination: "ceres" };
     const app = { chart, quests, tacsim, focusComposer } as unknown as GameApp;
 
     const { container } = render(ChartScreen, { props: { app } });
@@ -80,7 +84,7 @@ describe("ChartScreen quest destination guidance", () => {
     const focusComposer = vi.fn();
     const switchScreen = vi.fn().mockReturnValue(true);
     const quarry = { mode: "site", family: "volatiles" };
-    const tacsim = { selectedDestination: "ceres" };
+    const tacsim = { spaceOrder: () => noOrder, selectedDestination: "ceres" };
     const app = {
       chart,
       quests,
@@ -151,7 +155,8 @@ describe("ChartScreen quest destination guidance", () => {
     const app = {
       chart,
       quests: new QuestsStore(),
-      tacsim: { selectedDestination: "stickney" },
+      tacsim: {
+        spaceOrder: () => noOrder, selectedDestination: "stickney" },
       focusComposer: vi.fn(),
       submit,
     } as unknown as GameApp;
@@ -228,7 +233,7 @@ describe("ChartScreen quest destination guidance", () => {
       ],
     });
     const focusComposer = vi.fn();
-    const tacsim = { selectedDestination: "ceres" };
+    const tacsim = { spaceOrder: () => noOrder, selectedDestination: "ceres" };
     const app = { chart, quests, tacsim, focusComposer } as unknown as GameApp;
 
     const { container } = render(ChartScreen, { props: { app } });
@@ -248,7 +253,7 @@ describe("ChartScreen quest destination guidance", () => {
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
     const focusComposer = vi.fn();
-    const tacsim = { selectedDestination: "stickney" };
+    const tacsim = { spaceOrder: () => noOrder, selectedDestination: "stickney" };
     const app = { chart, quests, tacsim, focusComposer } as unknown as GameApp;
 
     quests.applyFrame({
@@ -321,6 +326,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         selectedDestination: "ceres",
         isAboardShip: true,
         ambient: {
@@ -393,6 +399,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         selectedDestination: "ceres",
         ambient: { ownStowage, settledPad: false },
       },
@@ -495,6 +502,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         isAboardShip: false,
         ambient: { port: "ceres", settledPad: false, ownStowage },
         trade: { hullId: "#99", hullPort: "ceres", stowage: ownStowage },
@@ -556,6 +564,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         isAboardShip: false,
         ambient: { port: "ceres", settledPad: false, ownStowage: dryStowage },
         trade: { hullId: "#99", hullPort: "ceres", stowage: dryStowage },
@@ -613,6 +622,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         isAboardShip: false,
         ambient: { port: "ceres", settledPad: false, ownStowage: emptyHold },
         trade: { hullId: "#99", hullPort: "ceres", stowage: emptyHold },
@@ -666,6 +676,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         isAboardShip: true,
         ambient: { port: "commons", docked: false, settledPad: true, ownStowage: holdWithOre },
         trade: { hullId: "#99", hullPort: "commons", stowage: holdWithOre },
@@ -723,6 +734,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         selectedDestination: "stickney",
         ambient: { port: "ceres", docked: true, settledPad: false, ownStowage: lowStowage },
         trade: { hullId: "#97", hullPort: "ceres", stowage: lowStowage },
@@ -744,6 +756,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         selectedDestination: "stickney",
         ambient: { port: "ceres", docked: true, settledPad: false, ownStowage: readyStowage },
         trade: { hullId: "#97", hullPort: "ceres", stowage: readyStowage },
@@ -801,6 +814,7 @@ describe("ChartScreen quest destination guidance", () => {
       chart,
       quests,
       tacsim: {
+        spaceOrder: () => noOrder,
         selectedDestination: "ceres",
         goodsById: new Map(),
         ambient: { port: "ceres", docked: true, settledPad: false, ownStowage: lowStowage },
@@ -920,6 +934,7 @@ describe("ChartScreen quest destination guidance", () => {
         quests,
         picture: { spaceDockingData: opts.docking ? { active: true } : null },
         tacsim: {
+        spaceOrder: () => noOrder,
           selectedDestination: "stickney",
           goodsById: new Map(),
           spaceFire: { hullPct: opts.hullPct ?? 100 },
@@ -997,6 +1012,7 @@ describe("ChartScreen quest destination guidance", () => {
           spaceDockingData: opts.docking ? { active: true } : null,
         },
         tacsim: {
+        spaceOrder: () => noOrder,
           isAboardShip: true,
           selectedDestination: "stickney",
           goodsById: new Map(),
@@ -1099,6 +1115,7 @@ describe("ChartScreen quest destination guidance", () => {
           spaceDockingData: opts.docking ? { active: true } : null,
         },
         tacsim: {
+        spaceOrder: () => noOrder,
           isAboardShip: true,
           selectedDestination: "stickney",
           spaceFire: { hullPct: opts.hullPct ?? 100 },
@@ -1238,6 +1255,7 @@ describe("ChartScreen quest destination guidance", () => {
         quests,
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
+        spaceOrder: () => noOrder,
           isAboardShip: false,
           selectedDestination: "stickney",
           goodsById: new Map(),
@@ -1370,6 +1388,7 @@ describe("ChartScreen quest destination guidance", () => {
         quests,
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
+          spaceOrder: () => (opts.docked ? noOrder : opts.hullPct === 0 ? { ...orderOn, disabled: true } : orderOn),
           isAboardShip: true,
           selectedDestination: "stickney",
           goodsById: new Map(),
@@ -1443,6 +1462,7 @@ describe("ChartScreen quest destination guidance", () => {
         quests,
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
+        spaceOrder: () => noOrder,
           isAboardShip: true,
           selectedDestination: "stickney",
           goodsById: new Map(),
@@ -1531,6 +1551,7 @@ describe("ChartScreen quest destination guidance", () => {
       quests,
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
+        spaceOrder: () => orderOn,
         isAboardShip: true,
         selectedDestination: "stickney",
         goodsById: new Map(),

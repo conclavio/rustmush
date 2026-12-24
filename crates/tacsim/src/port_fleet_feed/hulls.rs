@@ -1,31 +1,55 @@
 //! The `hulls` section of `port.fleet`: the ships the reader sails or crews, with their voyages,
 //! sailing plans and berth debts.
 
-use mush_core::{CanonicalId, HookReadContext, ObjId, World};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use mush_core::{CanonicalId, CmdError, HookReadContext, ObjId, World};
 use mush_economy::Amount;
 use mush_org::PrincipalId;
+use mush_sim::{CarrierJourney, JourneyBook, JourneyState};
 use serde_json::{Value, json};
 
 use crate::port::apply::{credit_scale, minor_of};
-use crate::port::berth::{berth_debtor, berth_debts};
-use crate::port::board::money;
+use crate::port::berth::{berth_debtor_for, berth_debts};
+use crate::port::board::{label_of, money};
+use crate::port::chart::ChartRateLimiter;
 use crate::port::coop::{helm_holder, name_of, titled_to};
-use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, RunsAt, What};
+use crate::port::epoch::record_at;
+use crate::port::executor::{self, Trade};
+use crate::port::orders::{
+    self, NextDue, Order, OrderState, Orders, OrdersState, PlanState, RunsAt, What,
+};
 use crate::port::owned;
 use crate::port::passenger::store as passenger_store;
 use crate::port::ship::{
-    Berth, HullView, Sails, berth_of, command_refusal, damage_line, hull_view, is_hangar_port,
-    off_the_lanes, ship_line,
+    Berth, HullView, Sails, berth_of, berth_state, board_refusal, command_refusal, damage_line,
+    hull_view, leave_refusal, off_the_lanes, posture_open, ship_line,
 };
+use crate::port::ship_mind::{self, MindState};
 use crate::port::voyage::{self, VoyageState};
 use crate::port::when::{NotBefore, hhmm_minutes};
 use crate::port_feed_wire::{NO_CAP, capped, marked, merged, port_of_entry, port_of_venue_word};
 use crate::store::TacsimStore;
+use crate::surface::retrieval::payable;
 
 /// Maximum authorized hulls included in one frame.
 const MAX_FLEET_HULLS: usize = 16;
 /// Maximum recent sailing-plan log lines returned per hull.
 const MAX_RECENT_ORDER_LOGS: usize = 8;
+
+/// How often a reader gets the forecasts of their plan: as often as the sky chart, which plans passages
+/// too.
+#[derive(Clone, Debug, Default)]
+pub(super) struct ForecastLimiter(Arc<Mutex<ChartRateLimiter>>);
+
+/// The dry run of a plan for its reader.
+#[derive(Default)]
+struct Forecasts {
+    by_step: BTreeMap<u32, Result<Trade, String>>,
+    /// When they asked too often: the second from which they get one again.
+    from_utc: Option<i64>,
+}
 
 fn plan_state_label(state: PlanState) -> &'static str {
     match state {
@@ -72,11 +96,40 @@ fn build_passage_json(w: &World, hull: ObjId) -> Option<Value> {
     Some(passage)
 }
 
+/// Every leg of `journey`. When she passes the end of one is known only while she is under way, and of
+/// one that is behind her no more: a pause moves the whole journey back.
+fn build_legs_json(w: &World, journey: &CarrierJourney) -> Vec<Value> {
+    let flown = usize::try_from(journey.cursor()).unwrap_or(usize::MAX);
+    let due = |leg: usize| {
+        let ahead = leg >= flown && journey.state().is_under_way();
+        ahead.then(|| journey.leg_due_at(leg)).flatten()
+    };
+    let names = voyage::leg_names(w, journey);
+    let rows = names.into_iter().enumerate().map(|(leg, name)| {
+        json!({
+            "to_name": name,
+            "ic_secs": journey.leg_secs(leg),
+            "due_ic": due(leg),
+            "is_done": leg < flown,
+        })
+    });
+    rows.collect()
+}
+
 fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) -> Value {
     // Off the lanes her journey is only paused, and its arrival moves back with the clock (B-540).
-    let passage = (!off_the_lanes(w, hull))
-        .then(|| build_passage_json(w, hull))
-        .flatten();
+    let on_the_lanes = !off_the_lanes(w, hull);
+    let passage = on_the_lanes.then(|| build_passage_json(w, hull)).flatten();
+    let journey = w
+        .module_state::<JourneyBook>()
+        .and_then(|book| book.get(hull));
+    // The record of a voyage that stopped outlives the tow or the hand of staff that berths her.
+    let stopped = journey.filter(|journey| {
+        *journey.state() == JourneyState::Failed
+            && !matches!(berth_of(w, hull), Berth::Docked { .. })
+    });
+    let flown = journey.filter(|journey| on_the_lanes && journey.state().is_under_way());
+    let legs = flown.or(stopped).map(|journey| build_legs_json(w, journey));
     let (record_unreadable, voyage_doc) = match store.voyage_state(hull) {
         VoyageState::Absent => (false, None),
         VoyageState::Unreadable => (true, None),
@@ -100,6 +153,7 @@ fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) 
                 "attempt": own.then_some(p.attempt),
                 "carried_rig_count": p.carried.len(),
                 "left_behind_count": p.left_behind.len(),
+                "held_text": voyage::launch_held(w, hull).then(|| voyage::held_line(w, hull, p)),
                 "plan": {
                     "route": p.plan.route.as_str(),
                     "law": p.plan.law.as_str(),
@@ -132,6 +186,8 @@ fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) 
 
     json!({
         "passage": passage,
+        "legs": legs.unwrap_or_default(),
+        "stopped_text": stopped.and_then(CarrierJourney::stopped_reason),
         "record_unreadable": record_unreadable,
         "last_seq": (!record_unreadable).then(|| voyage_doc.map_or(0, |v| v.last_seq)),
         "pending": pending_json,
@@ -141,7 +197,9 @@ fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) 
 
 /// What one step of a plan does. The stored form keeps whole credits and bare object numbers, so the
 /// step is written out here in the feed's own.
-fn build_step_what_json(w: &World, what: &What) -> Value {
+pub(crate) fn build_step_what_json(w: &World, what: &What) -> Value {
+    let goods = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
+    let label = |good: &CanonicalId| goods.map(|goods| label_of(goods, good));
     let unit_price = |major: Option<u64>| major.and_then(|m| minor_of(m, credit_scale(w)));
     match what {
         What::Buy {
@@ -152,6 +210,7 @@ fn build_step_what_json(w: &World, what: &What) -> Value {
         } => json!({
             "kind": "buy",
             "good": good.as_str(),
+            "good_label": label(good),
             "qty": qty,
             "max_unit_price_minor": unit_price(*max_major),
             "on_short": on_short,
@@ -164,6 +223,7 @@ fn build_step_what_json(w: &World, what: &What) -> Value {
         } => json!({
             "kind": "sell",
             "good": good.as_str(),
+            "good_label": label(good),
             "qty": qty,
             "min_unit_price_minor": unit_price(*min_major),
             "on_short": on_short,
@@ -196,6 +256,7 @@ fn build_step_what_json(w: &World, what: &What) -> Value {
                 "crew_ids": crew.iter().map(ObjId::to_string).collect::<Vec<_>>(),
                 "throttle_permille": throttle_permille,
                 "via": via.as_ref().map(CanonicalId::as_str),
+                "via_label": via.as_ref().map(|place| voyage::waypoint_label(w, place)),
             })
         }
         What::Stop => json!({ "kind": "stop" }),
@@ -207,15 +268,90 @@ fn build_step_what_json(w: &World, what: &What) -> Value {
     }
 }
 
+/// What one step would trade as things stand, or why nothing.
+pub(crate) fn build_forecast_json(w: &World, trade: Result<Trade, String>) -> Value {
+    let (units, at, cut_by) = match trade {
+        Ok(trade) => {
+            let cut_by = trade.cut_by();
+            (trade.units, trade.at, cut_by)
+        }
+        Err(why) => (0, None, Some(why)),
+    };
+    let (price, vendor) = at.unzip();
+    json!({
+        "units": units,
+        "unit_price_minor": price.map(Amount::minor),
+        "unit_price_text": price.map(|price| money(w, price)),
+        "vendor_name": vendor,
+        "cut_by_text": cut_by,
+    })
+}
+
+/// What the plan does next, as `Next due:` prints it.
+fn build_next_due_json(w: &World, hull: ObjId, next: NextDue<'_>) -> Value {
+    let (state, step, waits_for) = match next {
+        NextDue::Done => ("done", None, None),
+        NextDue::Paused(id) => ("paused", Some(id), None),
+        NextDue::Held(id) => ("held", Some(id), None),
+        NextDue::Inflight(id) => ("inflight", Some(id), None),
+        NextDue::Departs { id, .. } => ("scheduled", Some(id), None),
+        NextDue::NextTick(id) => ("next_tick", Some(id), None),
+        NextDue::Parking { id, .. } => ("waiting", Some(id), Some("parking")),
+        NextDue::Docking { id, .. } => ("waiting", Some(id), Some("docking")),
+    };
+    let due = match next {
+        NextDue::Departs { due, .. } => Some(due),
+        NextDue::Docking { not_before, .. } => not_before,
+        _ => None,
+    };
+    json!({
+        "step_id": step,
+        "state": state,
+        "due_utc": due,
+        "waits_for": waits_for,
+        "text": next.text(w, hull),
+    })
+}
+
+/// What `+ship/order` does with step `id` of `plan`, and the line that refuses when it does not:
+/// `blocked` where it takes nothing for this ship.
+fn build_step_gates_json(plan: &Orders, id: u32, blocked: Option<&str>) -> Value {
+    let refused = |by_step: Option<CmdError>| {
+        let line = || by_step.map(|refused| refused.to_string());
+        blocked.map(str::to_owned).or_else(line)
+    };
+    let (places, unmoved) = match orders::move_places(plan, id) {
+        Ok(places) => (Some(places), None),
+        Err(refusal) => (None, Some(refusal)),
+    };
+    let strike = refused(orders::strike_open(plan, id).err());
+    let skip = refused(orders::skip_open(plan, id).err());
+    let moves = refused(unmoved);
+    let (first, last) = places.filter(|_| moves.is_none()).unzip();
+    json!({
+        "can_strike": strike.is_none(),
+        "strike_blocked_text": strike,
+        "can_skip": skip.is_none(),
+        "skip_blocked_text": skip,
+        "can_move": moves.is_none(),
+        "move_blocked_text": moves,
+        "move_min": first,
+        "move_max": last,
+    })
+}
+
 /// The hull's sailing plan as `+ship/orders` reads it to `actor`: only its author may read it, so
 /// the next captain, a crew member and staff get null (B-503). The steps still to do go before the
-/// finished ones, which a cut may take, and each says its place in the queue.
+/// finished ones, which a cut may take, and each says its place in the queue. `blocked` is why
+/// `+ship/order` takes nothing for this ship from them now.
 fn build_orders_plan_json(
     w: &World,
     store: &TacsimStore,
     actor: ObjId,
     hull: ObjId,
     include_completed: bool,
+    blocked: Option<&str>,
+    mut forecasts: Forecasts,
 ) -> Option<Value> {
     let doc = match store.orders_state(hull).read_by(actor) {
         OrdersState::Absent => return None,
@@ -228,20 +364,20 @@ fn build_orders_plan_json(
     };
 
     let goods = store.goods();
-    let next_departure = orders::next_departure(w, doc);
-    let mut steps: Vec<(usize, &Order, Option<RunsAt>)> = (1..)
+    let ports = orders::ports_of_orders(w, doc);
+    let mut steps: Vec<(usize, &Order, Option<&RunsAt>)> = (1..)
         .zip(&doc.orders)
-        .zip(orders::ports_of_orders(w, doc))
-        .map(|((position, step), at)| (position, step, at))
+        .zip(&ports)
+        .map(|((position, step), at)| (position, step, at.as_ref()))
         .filter(|(_, step, _)| include_completed || order_is_unfinished(step.state))
         .collect();
     steps.sort_by_key(|(_, step, _)| !order_is_unfinished(step.state));
     let steps = capped(steps, NO_CAP, |(position, step, at)| {
         let summary = goods.map(|g| orders::order_summary(w, g, &step.what));
-        let venue = at.as_ref().and_then(|at| at.venue.as_ref());
+        let venue = at.and_then(|at| at.venue.as_ref());
         let port = merged(
             port_of_venue_word(w, venue.map(CanonicalId::as_str)),
-            json!({ "port_name": at.as_ref().map(|at| at.name.as_str()) }),
+            json!({ "port_name": at.map(|at| at.name.as_str()) }),
         );
         let row = json!({
             "id": step.id,
@@ -250,11 +386,12 @@ fn build_orders_plan_json(
             "attempt": step.attempt,
             "refusals": step.refusals,
             "retry_utc": step.retry_at,
-            "due_utc": next_departure.filter(|_| doc.cursor == Some(step.id)),
             "awaited_ic": step.awaited,
             "summary": summary,
             "what": build_step_what_json(w, &step.what),
+            "forecast": forecasts.by_step.remove(&step.id).map(|trade| build_forecast_json(w, trade)),
         });
+        let row = merged(row, build_step_gates_json(doc, step.id, blocked));
         merged(row, port)
     });
 
@@ -296,6 +433,10 @@ fn build_orders_plan_json(
         })
     });
 
+    let resume_blocked = blocked.map(str::to_owned).or_else(|| {
+        let refused = orders::resume_open(doc).err()?;
+        Some(refused.to_string())
+    });
     Some(json!({
         "record_unreadable": false,
         "author_id": doc.author.to_string(),
@@ -303,7 +444,14 @@ fn build_orders_plan_json(
         "state": plan_state_label(doc.state),
         "cursor_step_id": doc.cursor,
         "next_step_id": doc.next_id,
+        "next_due": build_next_due_json(w, hull, orders::next_due(w, doc, &ports)),
         "departs_utc": orders::departs_at(w, hull),
+        "forecasts_from_utc": forecasts.from_utc,
+        "can_pause": blocked.is_none(),
+        "pause_blocked_text": blocked,
+        "can_resume": resume_blocked.is_none(),
+        "resume_blocked_text": resume_blocked,
+        "max_step_count": orders::MAX_ORDERS,
         "total_step_count": doc.orders.len(),
         "unfinished_step_count": doc.orders.iter().filter(|s| order_is_unfinished(s.state)).count(),
         "hold": hold_json,
@@ -351,71 +499,154 @@ pub(super) fn hulls_in_view<'w>(
         .collect()
 }
 
-/// What is owed for `hull`'s berths at every port, or null when the debts are not the reader's: they
-/// are the debtor, or act for the organization that is.
+/// What is owed for `hull`'s berths at every port, or null when the debts are not the reader's.
+/// `+debts/pay` takes one debt at a time, so each has a row.
 fn build_berth_arrears_json(w: &World, actor: ObjId, hull: ObjId) -> Option<Value> {
-    let debtor = berth_debtor(w, hull).filter(|who| match who {
-        PrincipalId::Object(id) => *id == actor,
-        PrincipalId::Organization(_) => mush_economy::acts_for(w, actor, who),
-        PrincipalId::System(_) => false,
-    })?;
-    let debts = berth_debts(w, &debtor, hull);
+    let debtor = berth_debtor_for(w, actor, hull)?;
+    let by_port = berth_debts(w, &debtor, hull);
     let sum = |minor: i64, fields: &str| {
         json!({
             format!("{fields}_minor"): minor,
             format!("{fields}_text"): money(w, Amount::from_minor(minor)),
         })
     };
-    let total = debts
+    let total = by_port
         .values()
-        .fold(0_i64, |sum, minor| sum.saturating_add(*minor));
-    let ports: Vec<Value> = debts
+        .flatten()
+        .fold(0_i64, |sum, debt| sum.saturating_add(debt.amount.minor()));
+    // `+debts/pay` finds the reader's own debts alone, and these are all of one debtor.
+    let me = PrincipalId::Object(actor);
+    let is_own = debtor == me;
+    let rows: Vec<Value> = by_port
         .iter()
-        .map(|(port, minor)| {
+        .flat_map(|(port, debts)| debts.iter().map(move |debt| (port, debts, debt)))
+        .map(|(port, debts, debt)| {
+            let own: &[_] = if is_own { debts } else { &[] };
+            let blocked = payable(w, &me, own, debt.id.0).err();
+            let row = json!({
+                "debt_id": debt.id.0,
+                "can_pay": blocked.is_none(),
+                "pay_blocked_text": blocked,
+            });
             let entry = CanonicalId::new(port.as_str()).ok();
-            merged(sum(*minor, "amount"), port_of_entry(w, entry.as_ref()))
+            let row = merged(row, sum(debt.amount.minor(), "amount"));
+            merged(row, port_of_entry(w, entry.as_ref()))
         })
         .collect();
-    Some(merged(sum(total, "total"), json!({ "ports": ports })))
+    Some(merged(sum(total, "total"), json!({ "debts": rows })))
 }
 
-/// Whether `+ship/order` and `+ship/undock` take `hull` from the reader now, and the line that
-/// refuses when they do not (B-505).
+/// Whether `+ship` does each of its acts with `hull` for the reader now, and the line that refuses
+/// when it does not (B-505). `refused` is [`command_refusal`]'s.
 fn build_commands_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     sails: &Sails,
     hull: ObjId,
+    refused: Option<String>,
 ) -> Value {
     let actor = sails.actor;
-    let refused = command_refusal(w, sails, hull);
-    let order_blocked = refused.clone().or_else(|| {
-        let refusal = orders::filing_open(w, actor, hull).err()?;
+    let posture_blocked = refused.clone().or_else(|| {
+        let refusal = posture_open(w, actor, hull).err()?;
         Some(refusal.to_string())
     });
     let undock_blocked = refused.or_else(|| {
-        let book = || ctx.map_or(Err(String::new()), passenger_store::list_in);
+        let book = || ctx.map_or(Err(String::new()), passenger_store::list);
         let refusal = voyage::clearance_open(w, actor, hull, book).err()?;
         Some(refusal.line)
     });
+    let board_blocked = board_refusal(w, sails, hull);
+    let leave_blocked = leave_refusal(w, actor, hull);
     json!({
-        "can_order": order_blocked.is_none(),
-        "order_blocked_text": order_blocked,
         "can_undock": undock_blocked.is_none(),
         "undock_blocked_text": undock_blocked,
+        "can_board": board_blocked.is_none(),
+        "board_blocked_text": board_blocked,
+        "can_leave": leave_blocked.is_none(),
+        "leave_blocked_text": leave_blocked,
+        "may_set_posture": posture_blocked.is_none(),
+        "set_posture_blocked_text": posture_blocked,
         "may_trade_hold": sails.trade.contains(&hull),
     })
 }
 
-/// Where a ship is, in one word (B-540).
-fn berth_word(w: &World, hull: ObjId, berth: &Berth<'_>) -> &'static str {
-    match berth {
-        Berth::Docked { def, .. } if is_hangar_port(def) => "docked",
-        Berth::Docked { .. } => "settled",
-        Berth::UnderWay if off_the_lanes(w, hull) => "free_flight",
-        Berth::UnderWay => "under_way",
-        Berth::Elsewhere => "elsewhere",
+/// The mind sealed aboard `hull` as `+ship/mind` reads it, and whether that command seals or unseals one
+/// now. It reads the ship that the reader commands and no other, so `refused`, which is
+/// [`command_refusal`]'s, leaves nothing to tell.
+fn build_mind_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    hull: ObjId,
+    refused: Option<String>,
+) -> Value {
+    let told = |mind: Value, seal_blocked: Option<String>, unseal_blocked: Option<String>| {
+        json!({
+            "mind": mind,
+            "can_seal": seal_blocked.is_none(),
+            "seal_blocked_text": seal_blocked,
+            "can_unseal": unseal_blocked.is_none(),
+            "unseal_blocked_text": unseal_blocked,
+        })
+    };
+    if refused.is_some() {
+        return told(Value::Null, refused.clone(), refused);
     }
+    let read = ctx.and_then(|ctx| Some((ctx, record_at(ctx, hull).ok()?)));
+    let Some((ctx, record)) = read else {
+        let line = Some(ship_mind::MIND_UNWIRED.to_owned());
+        return told(json!({ "record_unreadable": true }), line.clone(), line);
+    };
+    let record = record.as_ref();
+    let (state, name, license) = match ship_mind::mind_state(w, hull, record) {
+        MindState::None => ("none", None, None),
+        MindState::Refused => ("refused", None, None),
+        MindState::Admitting { licence } => ("admitting", None, Some(licence)),
+        MindState::Aboard { licence, seal } => ("aboard", Some(seal.mind), Some(licence)),
+        MindState::Unfit { seal } => ("unfit", Some(seal.mind), None),
+        MindState::Closing => ("closing", None, None),
+    };
+    let mind = json!({
+        "record_unreadable": false,
+        "state": state,
+        "name": name,
+        "license_id": license,
+        "holds_hull": ship_mind::holds(ctx, hull),
+    });
+    told(
+        mind,
+        ship_mind::seal_refusal(w, actor, hull, record),
+        ship_mind::unseal_refusal(w, actor, hull, record),
+    )
+}
+
+/// The dry run of the reader's plan for `view`'s ship. It tells the prices on the board where she
+/// lies, so it is for whoever may amend her plan: they are aboard, or in that port (Q-53-10). One who
+/// asks too often is told when to ask again.
+fn forecasts_of(
+    ctx: Option<&HookReadContext<'_>>,
+    store: &TacsimStore,
+    actor: ObjId,
+    view: &HullView<'_>,
+) -> Forecasts {
+    let (Some(ctx), OrdersState::Present(plan)) =
+        (ctx, store.orders_state(view.hull()).read_by(actor))
+    else {
+        return Forecasts::default();
+    };
+    let w = ctx.world();
+    let mut from_utc = None;
+    let by_step = executor::forecasts(ctx, view, plan, || {
+        w.module_state::<ForecastLimiter>().is_some_and(|limiter| {
+            let mut limiter = limiter.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let admitted = limiter.admit(actor, w.now());
+            if !admitted {
+                from_utc = limiter.admits_from(actor);
+            }
+            admitted
+        })
+    });
+    Forecasts { by_step, from_utc }
 }
 
 fn build_hull_json(
@@ -433,6 +664,26 @@ fn build_hull_json(
         Berth::Docked { map, .. } => Some(&map.entry),
         Berth::UnderWay | Berth::Elsewhere => None,
     };
+    let refused = command_refusal(w, sails, hull);
+    let order_blocked = refused.clone().or_else(|| {
+        let refusal = orders::filing_open(w, actor, hull).err()?;
+        Some(refusal.to_string())
+    });
+    let forecasts = if order_blocked.is_none() {
+        forecasts_of(ctx, store, actor, &view)
+    } else {
+        Forecasts::default()
+    };
+    let plan = build_orders_plan_json(
+        w,
+        store,
+        actor,
+        hull,
+        include_completed_orders,
+        order_blocked.as_deref(),
+        forecasts,
+    );
+    let is_commanded = sails.helm.is_some_and(|helm| helm.hull == hull);
     let row = json!({
         "hull_id": hull.to_string(),
         "hull_name": name_of(w, hull),
@@ -441,18 +692,23 @@ fn build_hull_json(
         "class": view.class_word(),
         "standing": sails.standing(hull).standing_word,
         "is_active": active == Some(hull),
-        "is_commanded": sails.helm.is_some_and(|helm| helm.hull == hull),
+        "is_commanded": is_commanded,
         // The campaign's own rule for whose ship she is to commit (doc 53 unit CL.58).
         "is_captain": helm_holder(w, hull) == Some(actor),
-        "berth": berth_word(w, hull, &berth),
+        "berth_state": berth_state(w, hull, &berth),
         "aboard": voyage::aboard(w, hull, actor),
         "berth_arrears": build_berth_arrears_json(w, actor, hull),
         "status_line": ship_line(w, &view),
         "damage_summary": damage_line(w, hull),
+        // `+ship/posture` tells it of no other ship than the one it sets.
+        "posture": is_commanded.then(|| crate::posture::record::of(w, hull).as_str()),
         "voyage": build_voyage_json(w, store, actor, hull),
-        "orders_plan": build_orders_plan_json(w, store, actor, hull, include_completed_orders),
+        "orders_plan": plan,
+        "can_order": order_blocked.is_none(),
+        "order_blocked_text": order_blocked,
     });
-    let row = merged(row, build_commands_json(ctx, w, sails, hull));
+    let row = merged(row, build_mind_json(ctx, w, actor, hull, refused.clone()));
+    let row = merged(row, build_commands_json(ctx, w, sails, hull, refused));
     merged(row, port_of_entry(w, docked_port))
 }
 
@@ -565,8 +821,10 @@ pub(super) mod tests {
             return crate::test_checks::failed("missing TacsimStore");
         };
 
-        let active_only = build_orders_plan_json(w, store, alice, hull, false)
-            .ok_or("missing active orders plan")?;
+        let plan = |finished| {
+            build_orders_plan_json(w, store, alice, hull, finished, None, Forecasts::default())
+        };
+        let active_only = plan(false).ok_or("missing active orders plan")?;
         check_eq!(active_only["state"], json!("held"));
         check_eq!(active_only["total_step_count"], json!(2));
         check_eq!(active_only["unfinished_step_count"], json!(1));
@@ -587,8 +845,7 @@ pub(super) mod tests {
         check_eq!(log["truncated"], json!(true));
         check_eq!(name_faults(&active_only), Vec::<String>::new());
 
-        let with_done = build_orders_plan_json(w, store, alice, hull, true)
-            .ok_or("missing full orders plan")?;
+        let with_done = plan(true).ok_or("missing full orders plan")?;
         // The step still to do is first, since a cut takes the last, and each has its place.
         let steps: Vec<Value> = rows(&with_done["steps"])?
             .iter()
@@ -834,6 +1091,10 @@ pub(super) mod tests {
                 })
                 .collect();
             check_eq!((who, json!(sent)), (who, want));
+            // `+ship/mind` reads the ship that they command and no other.
+            for row in rows(&frame["hulls"])? {
+                check_eq!(row["is_commanded"], json!(row["mind"].is_object()));
+            }
         }
         // As a visitor the friend's ship is not theirs to see.
         let station = mates_station()?;
@@ -949,10 +1210,16 @@ pub(super) mod tests {
         let houses = yard_ship(&mut tw, 3, "Dray 1", PrincipalId::Organization(house))?;
         seat_aboard(&mut tw, hull, mate)?;
         let org = PrincipalId::Organization(house);
+        // Two stays at Ceres are two debts, since each is paid by itself.
         owe_berth(&mut tw, &own, "ceres_port", hull, 1_500)?;
         owe_berth(&mut tw, &own, "stickney_port", hull, 500)?;
+        owe_berth(&mut tw, &own, "ceres_port", hull, 300)?;
         owe_berth(&mut tw, &own, "ceres_port", other, 70_000)?;
         owe_berth(&mut tw, &org, "ceres_port", houses, 2_500)?;
+        // Each debt is told to those who read it, and to nobody else who may see the ship.
+        let told = [alice, mate, officer, pilot]
+            .map(|who| mush_core::panel_changes::revision(tw.world(), who, "port.fleet/hulls"));
+        check_eq!(told, [4, 0, 1, 0]);
 
         let owed = |tw: &mut mush_testkit::TestWorld, who, hull: ObjId| -> Result<Value, String> {
             let ask = json!({ "hull_id": hull.to_string() });
@@ -961,10 +1228,9 @@ pub(super) mod tests {
             Ok(list.first().ok_or("her row")?["berth_arrears"].clone())
         };
         let sent = owed(&mut tw, alice, hull)?;
-        check_eq!(sent["total_minor"], json!(2_000));
-        let by_port: Vec<Value> = sent["ports"]
-            .as_array()
-            .ok_or("the ports")?
+        check_eq!(sent["total_minor"], json!(2_300));
+        let debts = sent["debts"].as_array().ok_or("the debts")?;
+        let by_port: Vec<Value> = debts
             .iter()
             .map(|row| json!([row["port"], row["venue"], row["amount_minor"]]))
             .collect();
@@ -972,17 +1238,29 @@ pub(super) mod tests {
             by_port,
             [
                 json!(["ceres_port", "ceres", 1_500]),
+                json!(["ceres_port", "ceres", 300]),
                 json!(["stickney_port", "stickney", 500])
             ]
         );
         check_eq!(name_faults(&sent), Vec::<String>::new());
-        // The same debts as the command lists.
+        // The same debts as the command lists, and each is refused as the command refuses it: her
+        // purse is empty, and an organization's debt is not its officer's to pay so.
         let listed = said(&mut tw, alice, "+debts");
-        for row in sent["ports"].as_array().into_iter().flatten() {
-            let text = row["amount_text"].as_str().ok_or("a text")?;
-            check!(listed.contains(text), "{listed}: {text}");
+        let theirs = owed(&mut tw, officer, houses)?;
+        check_eq!(theirs["total_minor"], json!(2_500));
+        let theirs = theirs["debts"].as_array().ok_or("the debts")?;
+        for (who, debts) in [(alice, debts), (officer, theirs)] {
+            for row in debts {
+                let id = row["debt_id"].as_u64().ok_or("a debt")?;
+                let text = row["amount_text"].as_str().ok_or("a text")?;
+                let line = format!("#{id}  {text} to ");
+                check_eq!((who, listed.contains(&line)), (who, who == alice));
+                check_eq!(row["can_pay"], json!(false));
+                let why = row["pay_blocked_text"].as_str().ok_or("a reason")?;
+                let answer = said(&mut tw, who, &format!("+debts/pay {id}"));
+                check!(answer.contains(why), "{answer}, not {why}");
+            }
         }
-        check_eq!(owed(&mut tw, officer, houses)?["total_minor"], json!(2_500));
         for (who, hull) in [(mate, hull), (staff, hull), (pilot, houses)] {
             check_eq!((who, owed(&mut tw, who, hull)?), (who, Value::Null));
         }
@@ -1007,6 +1285,7 @@ pub(super) mod tests {
             },
         );
         let scale = 10_u64.pow(u32::from(credit_scale(w)));
+        check_eq!(buy["good_label"], json!("metal concentrate"));
         check_eq!(buy["max_unit_price_minor"], json!(40 * scale));
         check_eq!(buy["qty"], json!("fill"));
         let depart = build_step_what_json(
@@ -1018,9 +1297,11 @@ pub(super) mod tests {
                 on_fail: OnShort::Hold,
                 crew: vec![ObjId(12)],
                 throttle_permille: None,
-                via: None,
+                via: Some(CanonicalId::new("kirkwood_depot")?),
             },
         );
+        check_eq!(depart["via"], json!("kirkwood_depot"));
+        check_eq!(depart["via_label"], json!("Kirkwood Depot"));
         check_eq!(depart["crew_ids"], json!(["#12"]));
         check_eq!(depart["to"]["port"], json!("stickney_port"));
         check_eq!(depart["to"]["venue"], json!("stickney"));

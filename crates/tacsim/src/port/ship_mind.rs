@@ -1298,7 +1298,7 @@ fn fit(text: &str) -> String {
 }
 
 /// **What stands of a mind aboard a hull**, as `+ship/mind` reads her claim.
-enum MindState {
+pub(crate) enum MindState {
     /// None is sealed aboard.
     None,
     /// None is, and the last claim was refused.
@@ -1314,7 +1314,7 @@ enum MindState {
 }
 
 /// The [`MindState`] of `hull`, whose epoch record is `record`.
-fn mind_state(w: &World, hull: ObjId, record: Option<&ShipEpochRecord>) -> MindState {
+pub(crate) fn mind_state(w: &World, hull: ObjId, record: Option<&ShipEpochRecord>) -> MindState {
     match record.and_then(|record| record.claim.as_deref()) {
         Some(ClaimCursor::Opening { licence, .. }) => match claim_of(w, hull) {
             ClaimRead::Active { open, dispatcher } => match claim_seal(w, open).map(Box::new) {
@@ -1442,6 +1442,30 @@ fn claim_open(w: &World, actor: ObjId, hull: ObjId) -> Result<mush_core::Definit
         return Err(rate_limit_msg().to_owned());
     }
     Ok(action)
+}
+
+/// **Why `+ship/mind filed:<n> go` seals no mind aboard `actor`'s `hull` now**, whichever license it
+/// names. `None` when it does, but for what is wrong with the license.
+pub(crate) fn seal_refusal(
+    w: &World,
+    actor: ObjId,
+    hull: ObjId,
+    record: Option<&ShipEpochRecord>,
+) -> Option<String> {
+    let hull_refuses = seal_open(w, hull, record).err();
+    hull_refuses.or_else(|| claim_open(w, actor, hull).err())
+}
+
+/// **Why `+ship/mind off go` does not unseal the mind aboard `actor`'s `hull` now**. `None` when it
+/// does.
+pub(crate) fn unseal_refusal(
+    w: &World,
+    actor: ObjId,
+    hull: ObjId,
+    record: Option<&ShipEpochRecord>,
+) -> Option<String> {
+    let refused = unseal_open(w, actor, hull, record).err();
+    refused.or_else(|| seal_action(w).is_none().then(|| MIND_UNWIRED.to_owned()))
 }
 
 /// **`+ship/mind`** (the module note): the read, the seal and the unseal.

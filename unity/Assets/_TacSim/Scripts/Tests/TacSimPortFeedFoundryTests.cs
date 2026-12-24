@@ -18,6 +18,10 @@ namespace TacSim.Tests
         private JsonNode Foundry => _server.Frames["port.network"]["relay_foundry"];
         private JsonNode Fleet => _server.Frames["port.network"]["relay_fleet"];
 
+        /// <summary>The number of a half of the player's pairs in the sample, in the order of the list.</summary>
+        private static string Half(int at) => Sample("port_network_foundry.json")["relay_foundry"]["pairs"]["rows"].AsArray()
+            .SelectMany(pair => pair["halves"].AsArray()).ElementAt(at).Str("id");
+
         /// <summary>The player stands at the foundry as its official, owns three pairs and commands the cruiser.</summary>
         private void AsOfficial()
         {
@@ -52,12 +56,12 @@ namespace TacSim.Tests
         {
             AsOfficial();
             OpenFoundry();
-            StringAssert.Contains("<b>Pair wo#00000000000000d1</b> <color=#66EEAA>[waits for you at the foundry]</color>\n<b>Pair wo#00000000000000d2</b> <color=#8EB0CA>[collected]</color>\n<b>Your half #899</b> <color=#66EEAA>[installed]</color>\nAt Visiting Berth Gallery.\n<b>Your half #900</b> <color=#8EB0CA>[not installed]</color>\nAt Visiting Berth Gallery.\n", Works);
+            StringAssert.Contains($"<b>Pair wo#00000000000000d1</b> <color=#66EEAA>[waits for you at the foundry]</color>\n<b>Pair wo#00000000000000d2</b> <color=#8EB0CA>[collected]</color>\n<b>Your half {Half(0)}</b> <color=#66EEAA>[installed]</color>\nAt Visiting Berth Gallery.\n<b>Your half {Half(1)}</b> <color=#8EB0CA>[not installed]</color>\nAt Visiting Berth Gallery.\n", Works);
             // The one that stands installed has no act.
             Assert.AreEqual(3, Squad.FoundryRowsForTests.Buttons("LOAD").Count);
             Squad.FoundryRowsForTests.Buttons("LOAD")[1].onClick.Invoke();
             Press("COLLECT");
-            CollectionAssert.AreEqual(new[] { "+relaypair/load #901", "+relaypair/collect wo#00000000000000d1" }, _sent);
+            CollectionAssert.AreEqual(new[] { $"+relaypair/load {Half(2)}", "+relaypair/collect wo#00000000000000d1" }, _sent);
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEqual(new[] { AskFoundry }, _server.Asked);
 
@@ -85,12 +89,12 @@ namespace TacSim.Tests
             _server.Frames["port.network"]["relay_foundry"]["mounts_here"] = Sample("port_network_foundry.json")["relay_foundry"]["mounts_here"];
             OpenFoundry();
             StringAssert.Contains("<b>Relay pair 00000000000000d2 half 1 (5 tonnes)</b> <color=#8EB0CA>[installed here]</color>\nDiscover files what you see here as intelligence.\nThe first discovery of a pair also puts it in the public chronicle for good, with your name, and advances the Concord's campaign against private pairs.\n", Works);
-            foreach (string word in new[] { "half 2", "#900", "other half" }) StringAssert.DoesNotContain(word, Works);
+            foreach (string word in new[] { "half 2", Half(1), "other half" }) StringAssert.DoesNotContain(word, Works);
             Press("DISCOVER");
             CollectionAssert.IsEmpty(_sent);
-            StringAssert.Contains("Press again to send: puts this pair in the public chronicle for good, with your name. +relaypair/discover #899", Works);
+            StringAssert.Contains($"Press again to send: puts this pair in the public chronicle for good, with your name. +relaypair/discover {Half(0)}", Works);
             Press("CONFIRM DISCOVER");
-            CollectionAssert.AreEqual(new[] { "+relaypair/discover #899" }, _sent);
+            CollectionAssert.AreEqual(new[] { $"+relaypair/discover {Half(0)}" }, _sent);
         }
 
         [TestCase("ISSUE STOCK", "the foundry issues its starting blanks once.", "+relaypair/stock")]

@@ -707,6 +707,14 @@ pub(crate) fn ruling_pending(w: &mush_core::World, hull: ObjId) -> bool {
     })
 }
 
+/// Refuse a second ruling on `hull` while one is on its way to the store.
+pub(crate) fn refuse_while_ruling(w: &mush_core::World, hull: ObjId) -> Result<(), CmdError> {
+    if ruling_pending(w, hull) {
+        return Err(CmdError::msg(CUSTOMS_RULING_PENDING));
+    }
+    Ok(())
+}
+
 /// **What `space.cockpit` says of the customs picket on `hull`** (review 53a B-116).
 ///
 /// `hailed` is whether a picket holds her now: she is told to heave to, or lies hove to, and is
@@ -836,9 +844,7 @@ pub(crate) fn file_ruling_as(
     {
         return Err(CmdError::msg(CUSTOMS_UNWIRED));
     }
-    if ruling_pending(ctx.w, hull) {
-        return Err(CmdError::msg(CUSTOMS_RULING_PENDING));
-    }
+    refuse_while_ruling(ctx.w, hull)?;
     // A sequence the row already holds would read as landed.
     let landed_high = rulings_of(ctx, hull)
         .map_err(|()| CmdError::msg(CUSTOMS_UNWIRED))?

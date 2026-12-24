@@ -167,8 +167,8 @@ it("keeps a void offer open through the tabs, and opens on it", async () => {
   expect(server.commands).toEqual(["+field/void"]);
   expect(screen.queryByRole("button", { name: "Void Friendly Fire" })).toBeNull();
   // Nothing waits any more, so the desks that still read text ask again.
-  server.app.tacsim.refreshOperation(true);
-  expect(server.commands).toEqual(["+field/void", "+operation"]);
+  server.app.tacsim.refreshEndUser(true);
+  expect(server.commands).toEqual(["+field/void", "+enduser"]);
 });
 
 it("marks the parties of the field from their gates, and opens none from inside one", async () => {
@@ -216,7 +216,7 @@ it("leases and hands back on the second press, which names the money, and once",
   expect(squad()).toContain("Board Cab: Unit must be in the selected carrier's actual vehicle bay.");
   const signs = () => screen.getByTitle<HTMLButtonElement>("Lease Prospector");
   await fireEvent.click(signs());
-  expect(squad()).toContain("Press again to send: takes 6,400.00 Cr: 1400.00cr for 168 IC days, and 5000.00cr held as a deposit +tv/lease go");
+  expect(squad()).toContain("Press again to send: takes 6,400.00 Cr: 1400.00cr for 168 IC days, and 5000.00cr held as a deposit. +tv/lease go");
   await fireEvent.click(signs());
   await fireEvent.click(signs());
   expect([server.commands, signs().disabled]).toEqual([["+tv/lease go"], true]);

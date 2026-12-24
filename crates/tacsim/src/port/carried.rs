@@ -45,7 +45,7 @@ use crate::port::def::PortDef;
 use crate::port::families::PortHandles;
 use crate::port::map::PortMap;
 use crate::port::stock::swapped;
-use crate::port_tick::{Fire, PortTickState, Step};
+use crate::port_tick::{Fire, PortTickState, Reads, Step};
 use crate::services::haul::{self, Unsquared};
 
 /// **What the clerk does to an ask** to square it with the hauls' landed legs.
@@ -98,7 +98,7 @@ pub(crate) const fn adjustment(net: u64, listed: u64, undrawn: u64, out: u64, ba
 
 /// **The units of `good` the hauls moved at `vault`'s pool and its ask does not show yet**:
 /// `(out, back)`, for the drift check and the readiness report ([`as_listed`]).
-pub(crate) fn pending(ctx: &Ctx<'_>, vault: u64, good: &CanonicalId) -> (u64, u64) {
+pub(crate) fn pending(ctx: &impl Reads, vault: u64, good: &CanonicalId) -> (u64, u64) {
     let Unsquared { out, back, .. } = haul::unsquared(ctx, vault, good);
     (out, back)
 }

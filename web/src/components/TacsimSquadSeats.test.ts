@@ -140,6 +140,8 @@ it("has no lock for the roster of an operation that somebody else declared", asy
   expect(squad()).not.toContain("No such operation.");
 });
 
+const commanded = () => ((server.frames["port.fleet"]!["hulls"] as Row)["rows"] as Row[])[0]!["hull_id"] as string;
+
 it("commits the ship that the player commands, and reads the muster again", async () => {
   await open();
   await press("Show Muster", 2);
@@ -148,7 +150,7 @@ it("commits the ship that the player commands, and reads the muster again", asyn
   expect(squad()).toContain("Commit Ship: That operation is no longer taking units.");
   expect(squad()).toContain("The Passenger Moth, which you command, is not in it.");
   await press("Commit Ship", 2);
-  expect(server.commands).toEqual(["@op/join op1=#430"]);
+  expect(server.commands).toEqual([`@op/join op1=${commanded()}`]);
   expect(server.asked).toEqual([asks("operations"), asksMuster]);
 });
 
@@ -159,7 +161,7 @@ it("commits a ship without a captain for staff alone", async () => {
   frame()["max_live"] = null;
   await press("Refresh");
   await press("Commit Ship", 2);
-  expect(server.commands).toEqual(["@op/join op1=#430"]);
+  expect(server.commands).toEqual([`@op/join op1=${commanded()}`]);
 });
 
 it("makes no button and no command of what somebody wrote", async () => {
