@@ -87,7 +87,7 @@ it("files nothing before the plan was read, and does so once it was", async () =
   await press("Refresh");
   await pass();
   await press("+ Auto-Refuel & Stores");
-  expect(server.commands).toEqual(["+ship/order buy propellant fill short=partial"]);
+  expect(server.commands).toEqual(["+ship/order check buy propellant fill short=partial; buy provisions fill short=partial"]);
 });
 
 it("reads the forecasts once more when the server says from when", async () => {

@@ -40,7 +40,6 @@ import {
   buildSpaceRcsAndMagazineAtlas,
   buildTwoStageRelayChainPlanner,
   buildVendorOreIntakeSaturationAdvisor,
-  buildVoyagePreflightChecklist,
   buildWorkshopThroughputOptimizer,
   foldBayLines,
   parseBayLines,
@@ -146,18 +145,17 @@ describe("the bay report", () => {
       return [
         buildQuotedBayOrder(bay, ["rearm"]),
         buildMunitionsRestockPlan(null, bay, "#7").bayRearmCommand,
-        buildVoyagePreflightChecklist(null, "stickney", bay, "#7").rearmBayCommand,
         buildFleetBayReadinessAdvisor(null, bay, null, "#7").rearmBayCommand,
       ];
     };
     const doll = [stands("Phoenix", 90, WORKSHOP), "  Condition: operational.", "    hull                         intact       100/100"];
-    expect(orders(...doll, "      machine_gun                intact 460/500 rounds", nothing)).toEqual([null, null, null, null]);
+    expect(orders(...doll, "      machine_gun                intact 460/500 rounds", nothing)).toEqual([null, null, null]);
     const reload = "  rearm machine_gun (400 rounds, 4 ammo_ball_762)   100.00cr  0h30";
     expect(new Set(orders(...doll, "      machine_gun                intact 60/500 rounds", reload))).toEqual(new Set(["+bay/order #90=rearm"]));
 
     // The reply to a berth or to an order names no hull that a card could order for.
     const berthed = one(COMMAND, /"(\{name\} is towed out of [^"]+)"/).replace("{name}", "Phoenix");
-    expect(orders(berthed)).toEqual([null, null, null, null]);
+    expect(orders(berthed)).toEqual([null, null, null]);
     for (const kinds of [["rearm"], ["armor"], ["mend", "unjam"]]) expect(buildQuotedBayOrder(parseBayLines([berthed]), kinds)).toBeNull();
   });
 });

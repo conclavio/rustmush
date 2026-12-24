@@ -24,6 +24,7 @@ import { GUIDED_TOUR_KEYS } from "./stores/quests.svelte";
 import { LIVE_STALE_MS, REPLAY_ASK_MS } from "./stores/replay.svelte";
 import { UNIT_RESYNC_MS } from "./stores/unit.svelte";
 import { CLOSE_TOKEN_COOLOFF, type WebSocketLike } from "./ws";
+import { answerPassages } from "./fixtures/passages";
 
 /** The feeds the fixture manifest advertises. */
 const UNIT_FEED = "tactics.unit";
@@ -3581,14 +3582,15 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       completed: [],
     });
 
+    answerPassages(app);
     app.paletteQuery("/next");
     const buyEntry = app.paletteEntries.find(
       (e) => e.questAction?.kind === "step" && e.questAction.command === "+market/list",
     );
     expect(buyEntry?.label).toContain("Buy Cargo (+market/list)");
-    expect(buyEntry?.detail).toContain("[CHECK BEFORE UNDOCK]");
+    expect(buyEntry?.detail).toContain("[CARGO MISSING]");
 
-    // 2. Step 3 with 5t metals loaded -> Plan Stickney Yards (+ship/plan stickney) + [RUN +SHIP/PLAN]
+    // 2. Step 3 with 5t metals loaded -> Plan Stickney Yards (+ship/plan stickney) + [READY TO LEAVE]
     ownStowage.cargoKg = 5000;
     ownStowage.cargoLines = [{ good: "tacsim:metals", label: "Metals", qty: 5 }];
     app.paletteQuery("/next");
@@ -3596,7 +3598,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       (e) => e.questAction?.kind === "step" && e.questAction.command === "+ship/plan stickney",
     );
     expect(sailEntry?.label).toContain("Plan Stickney Yards");
-    expect(sailEntry?.detail).toContain("[RUN +SHIP/PLAN]");
+    expect(sailEntry?.detail).toContain("[READY TO LEAVE]");
 
     // 3. Step 6 post-mine with 0t ore in ship hold -> blocks premature Return with [RECOVER RIG FIRST] (+tv/1 recover go)
     ownStowage.cargoKg = 0;
@@ -3701,19 +3703,20 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       completed: [],
     });
 
+    answerPassages(app);
     app.paletteQuery("/quest");
     const routeEntry = app.paletteEntries.find((e) => e.questAction?.kind === "route");
     expect(routeEntry?.label).toContain("[Step 3/7]");
-    expect(routeEntry?.detail).toContain("[RUN +SHIP/PLAN]");
+    expect(routeEntry?.detail).toContain("[READY TO LEAVE]");
     const nextPlanEntry = app.paletteEntries.find(
       (e) => e.questAction?.kind === "step" && e.questAction.command === "+ship/plan stickney",
     );
     expect(nextPlanEntry?.label).toContain("Next: Plan Stickney Yards [Step 3/7]");
-    expect(nextPlanEntry?.detail).toContain("[RUN +SHIP/PLAN]");
+    expect(nextPlanEntry?.detail).toContain("[READY TO LEAVE]");
     expect(nextPlanEntry?.questTone).toBe("quest");
   });
 
-  it("sends a stocked ship to +ship/plan for the next guided port, and never marks it ready", () => {
+  it("says of the way to the next guided port what the server says", () => {
     const { app } = boot();
     const ownStowage = { cargoKg: 0, propellantKg: 80_000, provisionsCrewDays: 120, cargoLines: [] };
     app.tacsim.ambient = { ownStowage, port: "ceres" } as unknown as typeof app.tacsim.ambient;
@@ -3723,14 +3726,15 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       available: [],
       completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key) => ({ key, title: key })),
     });
+    answerPassages(app);
     app.paletteQuery("/next");
     const sail = () => app.paletteEntries.find((e) => e.label.includes("Sail → Stickney Yards"));
-    expect(sail()?.detail).toContain("[RUN +SHIP/PLAN]");
+    expect(sail()?.detail).toContain("[READY TO LEAVE]");
     expect(sail()?.questTone).toBe("quest");
 
     ownStowage.provisionsCrewDays = 0;
     app.paletteQuery("/next");
-    expect(sail()?.detail).toContain("[CHECK BEFORE UNDOCK");
+    expect(sail()?.detail).toContain("[PROVISIONS SHORT]");
     expect(sail()?.questTone).toBe("warn");
   });
 
@@ -4998,6 +5002,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     } as unknown as typeof app.chart.frame;
 
     app.tacsim.spaceFire.hullPct = 90;
+    answerPassages(app);
     app.paletteQuery("/");
     expect(app.paletteEntries.some((e) => e.insert === "+ship/plan stickney")).toBe(true);
 

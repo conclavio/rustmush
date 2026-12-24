@@ -2,11 +2,12 @@
 // A number box stores a number, and null when it is empty. Code that takes its draft for text throws,
 // and the page stops there (B-003).
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, screen } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
+import { render } from "$lib/fixtures/passages";
 import { heldFeeds } from "$lib/fixtures/heldFeeds";
 import { shipWith } from "$lib/fixtures/hulls";
 import { GameApp } from "$lib/game.svelte";

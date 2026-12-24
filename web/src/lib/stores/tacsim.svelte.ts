@@ -85,7 +85,6 @@ import {
 import {
   buildFallbackGoodsTable,
   computeTradeStateDeltas,
-  CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
   formatOneClickAtomicBuyCommand,

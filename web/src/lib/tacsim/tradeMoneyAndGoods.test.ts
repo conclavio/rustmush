@@ -1,6 +1,7 @@
 // The trade desks price what a buyer wants, spend what the player has, and take goods from where the
 // server takes them (review 53a). The rows are read from the frame that the server writes.
 
+import { passageOf } from "../fixtures/passages";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -202,7 +203,7 @@ describe("a best price covers only the units at it (B-041)", () => {
     const matrix = (sortBy: "spread" | "net_per_day", routes: boolean) =>
       computeBulletinSpreadMatrix({
         marketBulletins, currentVenue: "ceres", sortBy,
-        skyChartRoutes: routes ? [{ venue: "stickney", body: "phobos", to: "phobos", loaded: { burn_t: 18, crew_days: 12 } }] : null,
+        passages: routes ? { from: "ceres", to: { stickney: passageOf("stickney", { burn_t: 18, crew_days: 12 }, 0, 0) } } : null,
       });
     expect(matrix("net_per_day", false).map((row) => row.netProfitPerDayMinor)).toEqual([null, null]);
     expect(matrix("net_per_day", false)[0]!.goodSlug).toBe("instrument_boards");

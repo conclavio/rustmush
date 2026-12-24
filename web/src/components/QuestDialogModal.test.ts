@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, screen } from "@testing-library/svelte";
+
+import { render } from "$lib/fixtures/passages";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
@@ -655,9 +657,9 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(logView.container.textContent).toContain("[ORE HOLD READY]");
     expect(logView.container.textContent).toContain("CARBON ORE: 2/1 t");
     const preflightLog = screen.getByLabelText("quest sailing preflight");
-    expect(preflightLog.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(preflightLog.textContent).toContain("Propellant 12t");
-    expect(preflightLog.textContent).toContain("✗ Provisions 0d");
+    expect(preflightLog.textContent).toContain("[PROVISIONS SHORT]");
+    expect(preflightLog.textContent).toContain("Fuel 12/1 t");
+    expect(preflightLog.textContent).toContain("Provisions 0/1 d (1 d short)");
     expect(preflightLog.textContent).toContain("→ Stickney Yards");
     logView.unmount();
 
@@ -665,8 +667,8 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     quests.openQuestDialog(GUIDED_TOUR_KEYS[6]!);
     render(QuestDialogModal, { app, onCmd: vi.fn() });
     const preflightDlg = screen.getByLabelText("quest sailing preflight");
-    expect(preflightDlg.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(preflightDlg.textContent).toContain("✗ Provisions 0d");
+    expect(preflightDlg.textContent).toContain("[PROVISIONS SHORT]");
+    expect(preflightDlg.textContent).toContain("Provisions 0/1 d (1 d short)");
   });
 
   it("shows Next Guided Step continuation (1-6/7) and Corridor Captain Jobs Board handoff (7/7) in Completed tab", async () => {
@@ -1032,11 +1034,11 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
     const dlg3Empty = render(QuestDialogModal, { app: makeApp([]), onCmd: vi.fn() });
     const pf3Empty = screen.getByLabelText("quest sailing preflight");
-    expect(pf3Empty.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pf3Empty.textContent).toContain("[CARGO MISSING]");
     expect(pf3Empty.textContent).toContain("✗ metals 0/5");
     dlg3Empty.unmount();
 
-    // 2. Step 6 post-mine with 0t carbon_ore -> crimson .recover alert + recover rig hint + live Ship Hold readout, suppresses premature [RUN +SHIP/PLAN], keeps Recover Rig prep chip
+    // 2. Step 6 post-mine with 0t carbon_ore -> crimson .recover alert + recover rig hint + live Ship Hold readout, suppresses premature [READY TO LEAVE], keeps Recover Rig prep chip
     quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
     const dlg6Recover = render(QuestDialogModal, { app: makeApp([]), onCmd: vi.fn() });
     const hold6Recover = screen.getByLabelText("quest hold progress");
@@ -1048,7 +1050,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(screen.getByLabelText("surface prospecting quick commands")).toBeTruthy();
     dlg6Recover.unmount();
 
-    // 3. Step 6 post-mine with 1t carbon_ore stowed -> emerald [ORE HOLD READY] + updated Ship Hold, shows [RUN +SHIP/PLAN] -> Ceres Freeport, hides redundant Recover Rig prep strip
+    // 3. Step 6 post-mine with 1t carbon_ore stowed -> emerald [ORE HOLD READY] + updated Ship Hold, shows [READY TO LEAVE] -> Ceres Freeport, hides redundant Recover Rig prep strip
     quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
     const dlg6Stowed = render(QuestDialogModal, {
       app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]),
@@ -1060,7 +1062,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(hold6Ok.classList.contains("recover")).toBe(false);
     expect(screen.getByLabelText("ship hold telemetry").textContent).toContain("Ship Hold: 1.0t cargo · 10t propellant · 12d provisions");
     const pf6Ready = screen.getByLabelText("quest sailing preflight");
-    expect(pf6Ready.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pf6Ready.textContent).toContain("[READY TO LEAVE]");
     expect(pf6Ready.classList.contains("ready")).toBe(false);
     expect(pf6Ready.textContent).toContain("→ Ceres Freeport");
     expect(screen.queryByLabelText("surface prospecting quick commands")).toBeNull();
@@ -1204,7 +1206,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     quests.openLog("active");
     const vActive = render(QuestDialogModal, { app: makeApp(0, true), onCmd: vi.fn() });
     const pfActive = screen.getByLabelText("next guided sailing preflight");
-    expect(pfActive.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfActive.textContent).toContain("[PROVISIONS SHORT]");
     expect(pfActive.textContent).toContain("→ Stickney Yards");
     expect(pfActive.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
     await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
@@ -1215,7 +1217,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     quests.openLog("completed");
     const vDone = render(QuestDialogModal, { app: makeApp(0, false), onCmd: vi.fn() });
     const pfDone = screen.getByLabelText("next guided sailing preflight");
-    expect(pfDone.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfDone.textContent).toContain("[PROVISIONS SHORT]");
     expect(pfDone.textContent).toContain("Restock provisions at Co-op Chandlery");
     vDone.unmount();
   });
@@ -1388,23 +1390,23 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     const lowView = render(QuestDialogModal, { app: makeApp(10_000, 2), onCmd: vi.fn() });
     const pfLow = screen.getByLabelText("quest sailing preflight");
     expect(pfLow.classList.contains("ready")).toBe(false);
-    expect(pfLow.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(pfLow.textContent).toContain("✗ Propellant 10/50t (+40t)");
-    expect(pfLow.textContent).toContain("✗ Provisions 2/5d (+3d)");
-    expect(pfLow.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(pfLow.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
+    expect(pfLow.textContent).toContain("Fuel 10/50 t (40 t short)");
+    expect(pfLow.textContent).toContain("Provisions 2/5 d (3 d short)");
+    expect(pfLow.textContent).toContain("4.1 IC days, ~4h 08m real");
     expect(pfLow.textContent).toContain("Cargo ~10400cr");
     lowView.unmount();
 
-    // 2. Refueled to 55t & 10d -> [RUN +SHIP/PLAN], never green, with 55/50t, 10/5d, real ETA, & Cargo ~10400cr
+    // 2. Refueled to 55t & 10d -> [READY TO LEAVE], never green, with 55/50t, 10/5d, real ETA, & Cargo ~10400cr
     quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
     const okView = render(QuestDialogModal, { app: makeApp(55_000, 10), onCmd: vi.fn() });
     const pfOk = screen.getByLabelText("quest sailing preflight");
     expect(pfOk.classList.contains("ready")).toBe(false);
-    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.textContent).toContain("[READY TO LEAVE]");
     expect(pfOk.classList.contains("ready")).toBe(false);
-    expect(pfOk.textContent).toContain("Propellant 55/50t");
-    expect(pfOk.textContent).toContain("Provisions 10/5d");
-    expect(pfOk.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(pfOk.textContent).toContain("Fuel 55/50 t");
+    expect(pfOk.textContent).toContain("Provisions 10/5 d");
+    expect(pfOk.textContent).toContain("4.1 IC days, ~4h 08m real");
     expect(pfOk.textContent).toContain("Cargo ~10400cr");
     okView.unmount();
   });

@@ -2,7 +2,8 @@
 // simulator's boards. It comes with those windows (doc 53 unit CL.15, B-135). What a store or a screen needs
 // as well is in `trade.ts`, which loads with the login page and may not import from here.
 
-import { bestPostedBid, CONSTANTS, type GoodId, goodRef, GOODS, lockerCrewDays, type PortId, PORTS, postedBid, UNITS } from "./reference";
+import { bestPostedBid, CONSTANTS, type GoodId, goodRef, GOODS, lockerCrewDays, PORT_IDS, type PortId, portRef, PORTS, postedBid, UNITS } from "./reference";
+import type { Passage } from "./passage";
 import { type CargoLine, type SimulatorDebriefSummary, type StowageSnapshot } from "./spatial";
 import {
   type BestDestinationCargoPayout,
@@ -12,7 +13,6 @@ import {
   computeRemainingFitUnits,
   computeSaleNetProceeds,
   computeSmartVendorQuickBuy,
-  CORRIDOR_DESTINATIONS,
   type DestinationCargoNetPnl,
   estimateBestDestinationCargoPayout,
   estimateDestinationCargoNetPnl,
@@ -118,10 +118,11 @@ export function isLockerUnread(
 }
 
 /** The port or site whose whole name stands last in `text`: where a job from the board goes, or where its work is. */
-export function lastVenueIn(text: string | null | undefined): (typeof CORRIDOR_DESTINATIONS)[number] | null {
+export function lastVenueIn(text: string | null | undefined): { id: PortId; label: string } | null {
   const low = (text ?? "").toLowerCase();
-  const at = (venue: (typeof CORRIDOR_DESTINATIONS)[number]): number => low.lastIndexOf(venue.label.toLowerCase());
-  return CORRIDOR_DESTINATIONS.filter((venue) => at(venue) >= 0).sort((a, b) => at(b) - at(a))[0] ?? null;
+  const at = (id: PortId): number => low.lastIndexOf(PORTS[id].name.toLowerCase());
+  const last = PORT_IDS.filter((id) => at(id) >= 0).sort((a, b) => at(b) - at(a))[0];
+  return last ? { id: last, label: PORTS[last].name } : null;
 }
 
 export function computeMaxFitQuantity(
@@ -584,44 +585,25 @@ export interface RouteSupplyTopUpPlan {
   totalCostText: string;
 }
 
-export interface ChartRouteSupplyInput {
-  venue: string;
-  body: string;
-  to: string;
-  loaded?: { burn_t: number; crew_days: number } | null;
-  empty?: { burn_t: number; crew_days: number } | null;
-}
-
 /**
- * Wave 174: Computes exact route propellant & provisions top-ups from live `sky.chart` telemetry,
+ * The fuel and the provisions that the ship is short of for `passage`, as the server counts them (53a B-574),
  * picking the cheapest in-stock port ask for each consumable, reporting `have/need` progress,
  * and surfacing a 1-click "Top Up All" plan whenever both supplies are short and affordable.
  */
 export function computeRouteSupplyTopUps(
-  routes: readonly ChartRouteSupplyInput[],
+  passage: Passage | null,
   asks: readonly PortListingRow[],
   goodsById: ReadonlyMap<string, GoodItemDef>,
   stowage: StowageSnapshot,
   creditsMinor: number,
-  targetPort: string | null | undefined,
 ): RouteSupplyTopUpPlan | null {
-  if (routes.length === 0 || asks.length === 0) return null;
-  const target = (targetPort || "stickney").trim().toLowerCase();
-  const matched = routes.find(
-    (r) =>
-      r.venue.toLowerCase() === target ||
-      r.body.toLowerCase() === target ||
-      r.to.toLowerCase().includes(target),
-  );
-  const passage = matched?.loaded ?? matched?.empty ?? null;
-  if (!passage) return null;
-
-  const destLabel = matched?.to || target;
+  if (!passage || asks.length === 0) return null;
+  const destLabel = passage.toName;
   const items: RouteSupplyTopUpItem[] = [];
 
-  const haveFuelT = Math.floor(Math.max(0, stowage.propellantKg) / 1000);
-  const needFuelT = Math.ceil(passage.burn_t);
-  if (needFuelT > 0 && haveFuelT < needFuelT) {
+  const haveFuelT = passage.tankT ?? 0;
+  const needFuelT = passage.tankNeededT ?? 0;
+  if ((passage.tankShortT ?? 0) > 0) {
     const fuelAsk = pickCheapestVendorAsk(asks, "propellant");
     if (fuelAsk) {
       const res = computeSmartVendorQuickBuy(
@@ -651,9 +633,9 @@ export function computeRouteSupplyTopUps(
     }
   }
 
-  const haveStoresD = Math.max(0, Math.floor(stowage.provisionsCrewDays));
-  const needStoresD = Math.ceil(passage.crew_days);
-  if (needStoresD > 0 && haveStoresD < needStoresD) {
+  const haveStoresD = passage.storesDays ?? 0;
+  const needStoresD = passage.storesNeededDays ?? 0;
+  if ((passage.storesShortDays ?? 0) > 0) {
     const provAsk = pickCheapestVendorAsk(asks, "provisions");
     if (provAsk) {
       const res = computeSmartVendorQuickBuy(
@@ -739,7 +721,7 @@ export function pickBestFundedVendorBid(
 /**
  * Wave 175: Computes a route-aware, fuel-safe 1-click NPC vendor buy plan:
  * - For propellant & provisions (including active Step 2 quest prompts), boosts target to cover
- *   live `sky.chart` corridor burn/crew-days so new pilots never under-buy fuel and have to walk
+ *   what `port.passage` says the voyage takes, so new pilots never under-buy fuel and have to walk
  *   back off their ship.
  * - For commercial cargo (metals, industrial_parts, etc.), reserves credits needed for missing
  *   route fuel/stores so clicking Buy at a merchant never drains fuel money.
@@ -749,8 +731,8 @@ export function computeVendorQuickBuyPlan(params: {
   slug: string;
   isQuestTarget: boolean;
   questTargetQty: number;
-  routes: readonly ChartRouteSupplyInput[];
-  targetPort: string | null | undefined;
+  /** The voyage that the player is about to make, or null. */
+  passage: Passage | null;
   asks: readonly PortListingRow[];
   goodsById: ReadonlyMap<string, GoodItemDef>;
   stowage: StowageSnapshot;
@@ -760,24 +742,15 @@ export function computeVendorQuickBuyPlan(params: {
     ask,
     isQuestTarget,
     questTargetQty,
-    routes,
-    targetPort,
+    passage,
     asks,
     goodsById,
     stowage,
     creditsMinor,
   } = params;
   const slug = canonicalCargoGoodSlug(params.slug || ask.goodId);
-  const target = (targetPort || "stickney").trim().toLowerCase();
-  const matchedRoute = routes.find(
-    (r) =>
-      r.venue.toLowerCase() === target ||
-      r.body.toLowerCase() === target ||
-      r.to.toLowerCase().includes(target),
-  );
-  const passage = matchedRoute?.loaded ?? matchedRoute?.empty ?? null;
-  const needFuelT = passage && passage.burn_t > 0 ? Math.ceil(passage.burn_t) : 0;
-  const needStoresD = passage && passage.crew_days > 0 ? Math.ceil(passage.crew_days) : 0;
+  const needFuelT = passage?.tankNeededT ?? 0;
+  const needStoresD = passage?.storesNeededDays ?? 0;
 
   const haveQty =
     slug === "propellant"
@@ -821,7 +794,7 @@ export function computeVendorQuickBuyPlan(params: {
   let effectiveCredits = creditsMinor;
   let reservedFuelMinor = 0;
   if (slug !== "propellant" && slug !== "provisions" && creditsMinor > 0 && (needFuelT > 0 || needStoresD > 0)) {
-    const topUpPlan = computeRouteSupplyTopUps(routes, asks, goodsById, stowage, creditsMinor, targetPort);
+    const topUpPlan = computeRouteSupplyTopUps(passage, asks, goodsById, stowage, creditsMinor);
     const neededReserve = topUpPlan?.totalCostMinor ?? 0;
     if (neededReserve > 0) {
       const spendable = Math.max(0, creditsMinor - neededReserve);
@@ -1049,30 +1022,13 @@ export function computeProfitableCorridorLoad(
   };
 }
 
-export function supportsKirkwoodViaOption(
-  originPort: string | null | undefined,
-  destPort: string | null | undefined,
-): boolean {
-  if (!destPort) return false;
-  const dest = destPort.trim().toLowerCase();
-  const origin = (originPort ?? "").trim().toLowerCase();
-  const destIsStickney = dest === "stickney" || dest.includes("stickney") || dest === "phobos";
-  const destIsCeres = dest === "ceres" || dest.includes("ceres") || dest.includes("freeport");
-  if (!origin) return destIsStickney || destIsCeres;
-  const originIsCeres = origin === "ceres" || origin.includes("ceres") || origin.includes("freeport");
-  const originIsStickney = origin === "stickney" || origin.includes("stickney") || origin === "phobos";
-  return (originIsCeres && destIsStickney) || (originIsStickney && destIsCeres);
-}
-
 export function formatCorridorPlanCommand(
   verb: "plan" | "undock" | "order depart",
   destPort: string,
-  viaKirkwood: boolean,
-  originPort?: string | null,
+  via: string | null = null,
+  throttle = 1000,
 ): string {
-  const cleanDest = destPort.trim() || "stickney";
-  const suffix = viaKirkwood && supportsKirkwoodViaOption(originPort, cleanDest) ? " via=kirkwood" : "";
-  return `+ship/${verb} ${cleanDest}${suffix}`;
+  return `+ship/${verb} ${destPort.trim()}${via ? ` via=${via}` : ""}${throttle < 1000 ? ` throttle=${throttle}` : ""}`;
 }
 
 /**
@@ -1234,7 +1190,6 @@ export function computeBidProfitPreview(
   opts?: {
     goodsById?: ReadonlyMap<string, GoodItemDef> | null;
     coopSharePermille?: number;
-    importDutyPermille?: number;
   },
 ): BidProfitPreview {
   const safeQty = Math.max(1, Math.trunc(qty || 1));
@@ -1257,15 +1212,16 @@ export function computeBidProfitPreview(
     opts?.goodsById,
     row.unitPriceMinor,
   );
-  const breakdown = computeSaleNetProceeds({
+  const { coopShareMinor } = computeSaleNetProceeds({
     unitPriceMinor: row.unitPriceMinor,
     quantity: safeQty,
     referenceMinor: refMinor,
     charterLocked: Boolean(stowage?.charterLocked),
     coopSharePermille: opts?.coopSharePermille,
-    isPersonal: Boolean(row.isPersonal),
-    importDutyPermille: opts?.importDutyPermille,
   });
+  // What the port and a duty take is the server's to say (53a B-336). An answer without it shows the price as it is.
+  const netProceedsMinor = Math.max(0, (row.netUnitMinor ?? row.unitPriceMinor) * safeQty - coopShareMinor);
+  const breakdown = { netProceedsMinor, totalDeductionsMinor: grossMinor - netProceedsMinor };
   const basis = getOwnedHoldCostBasis(stowage, row.goodId, row.itemName);
   if (!basis) {
     return {
@@ -1597,7 +1553,7 @@ export interface BulletinCommoditySpreadRow {
   bookDepthQty: number;
   holdLoadQty: number;
   estLoadProfitMinor: number;
-  /** What the passage takes and leaves, or null where the chart here does not show it. */
+  /** What the passage takes and leaves, or null where no passage was asked for. */
   routeDays: number | null;
   estBurnTonnes: number | null;
   estTripCostMinor: number | null;
@@ -1620,36 +1576,24 @@ const MILLED_LABELS: Readonly<Record<string, string>> = {
   structural_alloys: "Structural Alloys",
 };
 
-/**
- * Wave NY: The transit time (IC days) and the propellant burn (t) from the live `sky.chart`, which has the routes of the
- * port here. Null for any other run: only the server knows what a passage takes on a given day.
- */
+/** What the server says of the passages from the port where the ship lies, by the port that each goes to. */
+export interface PassagesHere {
+  from: string;
+  to: Readonly<Record<string, Passage>>;
+}
+
+/** The time and the burn of a run, or null for one that no passage here is of. */
 export function estimateCorridorTransitEconomics(
   buyPortId: string,
   sellPortId: string,
-  currentOriginPortId?: string | null,
-  skyChartRoutes?: readonly ChartRouteSupplyInput[] | null,
+  passages?: PassagesHere | null,
 ): CorridorTransitEstimate | null {
   const a = (buyPortId ?? "").trim().toLowerCase();
   const b = (sellPortId ?? "").trim().toLowerCase();
   if (!a || !b || a === b) return { days: 1, burnTonnes: 0 };
-
-  const curOrigin = (currentOriginPortId ?? "").trim().toLowerCase();
-  if (skyChartRoutes && skyChartRoutes.length > 0 && curOrigin && curOrigin === a) {
-    const match = skyChartRoutes.find((r) => {
-      const target = (r.venue || r.to || r.body || "").trim().toLowerCase();
-      return target === b || target.includes(b);
-    });
-    const passage = match?.loaded ?? match?.empty ?? null;
-    if (passage && passage.crew_days > 0) {
-      return {
-        days: Math.max(0.5, passage.crew_days),
-        burnTonnes: Math.max(0, passage.burn_t),
-      };
-    }
-  }
-
-  return null;
+  const passage = passages?.from === a ? passages.to[b] : undefined;
+  if (!passage || passage.burnT === null || passage.crewDays === null) return null;
+  return { days: Math.max(0.5, passage.crewDays), burnTonnes: passage.burnT };
 }
 
 /**
@@ -1665,7 +1609,7 @@ export function computeBulletinSpreadMatrix(params: {
   currentVenue?: string | null;
   searchQuery?: string;
   onlyFromCurrentPort?: boolean;
-  skyChartRoutes?: readonly ChartRouteSupplyInput[] | null;
+  passages?: PassagesHere | null;
   sortBy?: "spread" | "net_per_day";
 }): BulletinCommoditySpreadRow[] {
   const {
@@ -1676,7 +1620,7 @@ export function computeBulletinSpreadMatrix(params: {
     currentVenue,
     searchQuery,
     onlyFromCurrentPort,
-    skyChartRoutes,
+    passages,
     sortBy = "spread",
   } = params;
   if (!marketBulletins?.byGood) return [];
@@ -1774,7 +1718,7 @@ export function computeBulletinSpreadMatrix(params: {
         const holdLoadQty = holdFit !== null ? Math.min(bookDepthQty, holdFit) : bookDepthQty;
         const estLoadProfitMinor = holdLoadQty > 0 ? unitSpreadMinor * holdLoadQty : 0;
         const roiPct = Math.round((unitSpreadMinor * 100) / askMinor);
-        const transit = estimateCorridorTransitEconomics(buyPortId, sellPortId, curVen, skyChartRoutes);
+        const transit = estimateCorridorTransitEconomics(buyPortId, sellPortId, passages);
         const fuelPriceMinor = lookupConsumableMinor("propellant", GOODS.propellant.reference_minor, buyPortId);
         const storesPriceMinor = lookupConsumableMinor("provisions", GOODS.provisions.reference_minor, buyPortId);
         const estTripCostMinor =
@@ -1876,14 +1820,11 @@ export function computeBulletinSpreadMatrix(params: {
   return results;
 }
 
-// ── Wave MB: Sailing Plan Fuel-Adjusted Trip Margin & Round-Trip Reserve ─────
+// ── Wave MB: Sailing Plan Fuel-Adjusted Trip Margin ─────
 
 export interface SailingTripEconomics {
   needFuelTonnes: number;
   needStoresDays: number;
-  roundTripFuelTonnes: number;
-  roundTripFuelReady: boolean;
-  roundTripFuelDeficit: number;
   fuelBurnCostMinor: number;
   storesBurnCostMinor: number;
   totalBurnCostMinor: number;
@@ -1931,10 +1872,6 @@ export function evaluateSailingTripEconomics(params: {
 }): SailingTripEconomics {
   const safeFuel = Math.max(0, Math.ceil(params.needFuelTonnes || 0));
   const safeStores = Math.max(0, Math.ceil(params.needStoresDays || 0));
-  const rtFuel = safeFuel * 2;
-  const haveFuel = params.stowage
-    ? Math.floor(Math.max(0, params.stowage.propellantKg ?? 0) / 1000)
-    : 0;
   const fuelUnitMinor =
     safeFuel > 0
       ? resolveBestConsumableAskUnitMinor("propellant", params.asks, params.marketBulletins, GOODS.propellant.reference_minor)
@@ -1961,9 +1898,6 @@ export function evaluateSailingTripEconomics(params: {
   return {
     needFuelTonnes: safeFuel,
     needStoresDays: safeStores,
-    roundTripFuelTonnes: rtFuel,
-    roundTripFuelReady: safeFuel <= 0 || haveFuel >= rtFuel,
-    roundTripFuelDeficit: Math.max(0, rtFuel - haveFuel),
     fuelBurnCostMinor,
     storesBurnCostMinor,
     totalBurnCostMinor,
@@ -3150,7 +3084,7 @@ export function evaluateDestinationBackhaulBrief(
     stowage && stowage.cargoMaxKg > 0 ? Math.max(1, Math.round(stowage.cargoMaxKg / 1000)) : 100;
 
   let destPortName =
-    CORRIDOR_DESTINATIONS.find((d) => d.id === normDest)?.label ?? normDest;
+    portRef(normDest)?.name ?? normDest;
   const topBids: DestinationTopBidEntry[] = [];
   let bestBackhaul: DestinationBackhaulOpportunity | null = null;
 
@@ -3207,7 +3141,7 @@ export function evaluateDestinationBackhaulBrief(
             sellPortId: sellPort,
             sellPortName:
               sellQ.portName ||
-              CORRIDOR_DESTINATIONS.find((d) => d.id === sellPort)?.label ||
+              portRef(sellPort)?.name ||
               sellPort,
             sellBidMinor: sellQ.bestBidMinor,
             unitSpreadMinor: spread,
@@ -3634,8 +3568,7 @@ export function evaluateHaulPostReadiness(
 
   const normDest = (destPortId ?? "").trim().toLowerCase();
   const originPort = (trade?.venueId || trade?.hullPort || "").trim().toLowerCase();
-  const destEntry = CORRIDOR_DESTINATIONS.find((d) => d.id.toLowerCase() === normDest);
-  let destName = destEntry?.label ?? (normDest || "destination");
+  let destName = portRef(normDest)?.name ?? (normDest || "destination");
 
   const locker = trade?.locker ?? null;
   const hasLockerTelemetry = locker !== null;
@@ -3908,8 +3841,7 @@ export function evaluateSailingOrderLegPreview(
   const unitVolL = def && def.volumeLPerUnit > 0 ? def.volumeLPerUnit : 1200;
 
   const normDest = (destPortId ?? "").trim().toLowerCase();
-  const destEntry = CORRIDOR_DESTINATIONS.find((d) => d.id.toLowerCase() === normDest);
-  let destName = destEntry?.label ?? (normDest || "destination");
+  let destName = portRef(normDest)?.name ?? (normDest || "destination");
 
   let heldQty = 0;
   for (const list of [stowage?.cargoLines ?? [], stowage?.supplyLines ?? []]) {
@@ -4089,7 +4021,7 @@ export function evaluateSailingOrderLegPreview(
   const sellPortLabel =
     destBidMinor > 0
       ? destName
-      : CORRIDOR_DESTINATIONS.find((d) => d.id.toLowerCase() === (trade?.venueId ?? "").toLowerCase())?.label ??
+      : portRef((trade?.venueId ?? "").toLowerCase())?.name ??
         (trade?.venueId || "Port");
   const sellLevels: readonly PricedUnits[] =
     destBidMinor > 0

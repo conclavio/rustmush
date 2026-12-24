@@ -5,9 +5,20 @@
   // it, `?` on an entry asks `help <cmd>` in scrollback; Esc closes and
   // keeps the text. Rendered above the composer; the composer owns the
   // keys (it has focus), this is the list.
+  import { untrack } from "svelte";
+
   import type { GameApp } from "$lib/game.svelte";
+  import { destinationsOf, passageFor } from "$lib/tacsim/passage";
 
   let { app }: { app: GameApp } = $props();
+
+  $effect(() => (app.screens.paletteOpen ? app.showPalettePassages() : undefined));
+  // The passages come a moment after the palette has opened.
+  $effect(() => {
+    if (!app.screens.paletteOpen) return;
+    const answers = [destinationsOf(app.portFeeds), ...app.palettePorts.split(" ").map((to) => to && passageFor(app.portFeeds, { to }).tag)];
+    if (answers.length > 0) untrack(() => app.refreshPalette());
+  });
 </script>
 
 {#if app.screens.paletteOpen}

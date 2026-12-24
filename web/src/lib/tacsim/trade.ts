@@ -63,6 +63,8 @@ export interface PortListingRow {
   quantity: number;
   /** All that a bid's buyer asks for. */
   wantedQuantity?: number;
+  /** What a unit sold into a bid is worth to the seller, after the port's part and a duty, but before the Co-op's share. */
+  netUnitMinor?: number;
   unit: string;
   unitPriceMinor: number;
   unitPriceText: string;
@@ -417,27 +419,16 @@ export interface PortTradeSnapshot {
 }
 
 /**
- * The lane's venue words (48e L8, clients:G7), ports first. `+ship/undock`, `+haul/post to=` and
- * `+escort/post to=` take exactly these; `kirkwood`, `vesta` and `aitken` name no venue and were refused.
- */
-export const CORRIDOR_DESTINATIONS: ReadonlyArray<{ id: string; label: string; body: string }> = [
-  ...MARKET_PORT_IDS,
-  ...PORT_IDS.filter((id) => !MARKET_PORT_IDS.includes(id)),
-].map((id) => ({
-  id,
-  label: PORTS[id].name,
-  body: `${titleCaseGoodSlug(PORTS[id].body)} · ${PORTS[id].role}`,
-}));
-
-/**
  * The port or site that `raw` names in full: by its venue word (`luna`), its name (`Aitken Highport`), its place
  * in the pack (`aitken_highport`) or its port entry (`luna_port`). Two sites are called Commons and two names hold
- * "Freeport", so a part of a name is no match (53a B-082).
+ * "Freeport", so a part of a name is no match (53a B-082). It says how a port is called and never where a ship can go:
+ * that is in `destinations` of `port.passage`.
  */
-export function venueNamed(raw: string | null | undefined): (typeof CORRIDOR_DESTINATIONS)[number] | null {
+export function venueNamed(raw: string | null | undefined): { id: PortId; label: string } | null {
   const snake = (name: string): string => name.trim().toLowerCase().replace(/[\s-]+/g, "_");
   const key = snake(raw ?? "").replace(/_port$/, "");
-  return CORRIDOR_DESTINATIONS.find((venue) => venue.id === key || snake(venue.label) === key) ?? null;
+  const id = PORT_IDS.find((port) => port === key || snake(PORTS[port].name) === key);
+  return id ? { id, label: PORTS[id].name } : null;
 }
 
 function asObj(v: unknown): Record<string, unknown> | null {
@@ -615,6 +606,7 @@ function parseListingRow(
       Math.trunc(asNum(r["available_qty"], asNum(r["qty"], asNum(r["quantity"], 0)))),
     ),
     ...(typeof r["wanted_qty"] === "number" ? { wantedQuantity: r["wanted_qty"] } : {}),
+    ...(typeof r["net_unit_minor"] === "number" ? { netUnitMinor: r["net_unit_minor"] } : {}),
     unit: asStr(r["unit"], goodDef ? goodDef.ledgerUnit : "t"),
     unitPriceMinor,
     unitPriceText,

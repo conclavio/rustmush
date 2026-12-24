@@ -3,6 +3,7 @@
 // Unit & component integration tests for Track 6 (Doc 48 Economy, 24-Week Price
 // History Sparklines, Open Jobs & Crew Board, Works, Shipyard, Bay & Lockers).
 
+import { passageOf } from "../fixtures/passages";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/svelte";
@@ -331,7 +332,6 @@ import {
   buildRecipeProcurementPlan,
   buildRoundTripCircuitPlan,
   buildSalvagePortfolioAdvisor,
-  buildVoyagePreflightChecklist,
   SHIPPED_MINING_ORES,
   SHIPPED_MUNITIONS,
   SHIPPED_REFIT_PARTS,
@@ -997,12 +997,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(brokeTurnaround.fuel.buyQty).toBe(0);
 
     const brokeTopUps = computeRouteSupplyTopUps(
-      [{ venue: "stickney", body: "phobos", to: "Stickney", loaded: { burn_t: 10, crew_days: 10 } }],
+      passageOf("stickney", { burn_t: 10, crew_days: 10 }, 0, 0),
       [fuelAsk, provAsk],
       new Map(),
       stow,
       0,
-      "stickney",
     );
     expect(brokeTopUps).toBeNull();
   });
@@ -1776,7 +1775,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         destPortId: "stickney",
         departAt: "+1h",
         departUntil: "+4h",
-        viaKirkwood: true,
+        via: "kirkwood",
         throttlePermille: 500,
       }),
     ).toBe("+ship/order depart stickney at=+1h until=+4h via=kirkwood throttle=500");
@@ -3001,7 +3000,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(spreads[0]?.tier).toBe("wide");
   });
 
-  it("Wave OX: computes voyage pre-flight supply readiness and delinquent-first debt solvency paydown plan", () => {
+  it("Wave OX: computes a delinquent-first debt solvency paydown plan", () => {
     const trade = {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
       portName: "Ceres Freeport",
@@ -3021,35 +3020,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         arrearsMinor: 10_000, // 100cr locker arrears
       },
     };
-
-    const bayReport = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "Condition: operational.",
-      "hull  damaged  300/400",
-      "      cannon_105  intact  10/40 rounds",
-      "armor hull  400.00cr  2h00",
-      "rearm cannon_105 (30 rounds, 30 ammo_he_105)  7.50cr  0h30",
-    ]);
-
-    const preflight = buildVoyagePreflightChecklist(trade, "stickney", bayReport, "#77");
-    expect(preflight.status).toBe("needs_repair");
-    expect(preflight.havePropellantTonnes).toBe(10);
-    expect(preflight.haveProvisionsDays).toBe(20);
-    expect(preflight.hullDamaged).toBe(true);
-    expect(preflight.ordnanceShort).toBe(true);
-    expect(preflight.rearmBayCommand).toBe("+bay/order #77=rearm");
-    expect(preflight.plotRouteCommand).toBe("+ship/plan stickney");
-    expect(preflight.advisoryNote).toContain("Run +ship/plan stickney");
-
-    // B-027: a full tank, full stores and a sound hull still clear nothing. The client has no true burn.
-    const fueled = buildVoyagePreflightChecklist(
-      { ...trade, stowage: { ...trade.stowage, propellantKg: 80_000, provisionsCrewDays: 120 } },
-      "stickney",
-      null,
-      "#77",
-    );
-    expect(fueled.status).toBe("plan_required");
-    expect(fueled.statusLabel).toBe("Run +ship/plan");
 
     // Debt solvency plan: delinquent debt #42 (3,000cr) + normal debt #19 (1,000cr) = 4,000cr total vs 2,500cr cash: the list holds the locker's rent -> delinquent_urgent!
     const debts = debtsOf(

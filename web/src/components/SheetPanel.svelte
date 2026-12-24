@@ -9,8 +9,7 @@
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     GUIDED_TOUR_KEYS,
-    evaluateSailingPreflightReadiness,
-    preflightTag,
+    departureCheck,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
     formatQuestHoldReadinessSummary,
@@ -39,10 +38,12 @@
   } from "$lib/sheet";
   import {
     estimateDestinationCargoPayout,
-    formatRealTransitDuration,
     summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
+  import { portRef } from "$lib/tacsim/reference";
   import { isAwayOrCleared, passageOf, voyageLine } from "$lib/tacsim/voyageStrip";
+  import { destinationsOf, nextPort, passageFor, passageShown, showPassages } from "$lib/tacsim/passage";
+  import PassageCheck from "./PassageCheck.svelte";
   import TacsimLookParts from "./TacsimLookParts.svelte";
 
   let { app }: { app: GameApp } = $props();
@@ -88,12 +89,17 @@
       Boolean(app.tacsim?.ambient?.settledPad),
     ),
   );
+  // The passage of a ship that has left is no news, so nobody asks for it.
+  const atBerth = $derived(!app.tacsim?.trade?.voyage && Boolean(liveStowage));
+  const trackedPort = $derived((atBerth && holdReadiness?.tag !== "[RECOVER RIG FIRST]" && trackedDest?.portId) || null);
+  const trackedPassage = $derived(passageFor(app.portFeeds, trackedPort ? { to: trackedPort } : null));
   const trackedPreflight = $derived(
     trackedQuest && trackedDest && holdReadiness?.tag !== "[RECOVER RIG FIRST]"
-      ? evaluateSailingPreflightReadiness(
+      ? departureCheck(
           trackedDest,
           extractActiveTradeNeed([trackedQuest], trackedQuest.key),
           liveStowage,
+          trackedPassage,
         )
       : null,
   );
@@ -113,7 +119,7 @@
   const aboardSailBlocked = $derived(aboardHullWrecked || aboardDockingActive);
   const trackedRestockNeed = $derived(
     trackedQuest && trackedPreflight && !trackedPreflight.stocked && !aboardAshoreBlocked
-      ? resolveOriginPortRestockNeed([trackedQuest], trackedQuest.key, liveStowage, currentPort)
+      ? resolveOriginPortRestockNeed([trackedQuest], trackedQuest.key, liveStowage, currentPort, null, trackedPassage)
       : null,
   );
   const nextOfferDest = $derived(
@@ -121,14 +127,22 @@
       ? resolveNextGuidedOfferDestination(nextGuidedOffer, currentPort)
       : null,
   );
+  const nextOfferPort = $derived((atBerth && nextOfferDest?.portId) || null);
+  const nextOfferPassage = $derived(passageFor(app.portFeeds, nextOfferPort ? { to: nextOfferPort } : null));
+  /** Where her card at the berth says that she can go: the quest's port, or the one picked, else the first that she can clear for. */
+  $effect(() => (atBerth ? app.portFeeds.show(...passageShown()) : undefined));
+  const nextStop = $derived(
+    atBerth ? trackedPort ?? nextOfferPort ?? nextPort(destinationsOf(app.portFeeds), app.tacsim?.selectedDestination) : null,
+  );
+  $effect(() => showPassages(app.portFeeds, [trackedPort, nextOfferPort, nextStop]));
   const nextOfferPreflight = $derived(
     nextOfferDest && liveStowage && !app.tacsim?.ambient?.settledPad
-      ? evaluateSailingPreflightReadiness(nextOfferDest, null, liveStowage)
+      ? departureCheck(nextOfferDest, null, liveStowage, nextOfferPassage)
       : null,
   );
   const nextOfferRestockNeed = $derived(
     nextGuidedOffer && nextOfferPreflight && !nextOfferPreflight.stocked && !aboardAshoreBlocked
-      ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextGuidedOffer)
+      ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextGuidedOffer, nextOfferPassage)
       : null,
   );
   function isBlockedSheetCmd(rawCmd: string): boolean {
@@ -188,72 +202,8 @@
     return idx >= 0 ? idx + 1 : 0;
   });
 
-  function resolveSheetRouteTelemetry(destPortId: string | null | undefined) {
-    if (!destPortId) return null;
-    const targetLow = destPortId.toLowerCase();
-    const routes = app.chart?.frame?.chart?.routes ?? [];
-    const matched = routes.find(
-      (r) =>
-        r.venue.toLowerCase() === targetLow ||
-        r.body.toLowerCase() === targetLow ||
-        r.to.toLowerCase().includes(targetLow),
-    );
-    if (!matched) return null;
-    const passage = matched.loaded ?? matched.empty ?? null;
-    const needFuelT = passage && passage.burn_t > 0 ? Math.ceil(passage.burn_t) : 0;
-    const needStoresD = passage && passage.crew_days > 0 ? Math.ceil(passage.crew_days) : 0;
-    const realEta = passage && passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
-    const transitDays = passage && passage.total_s > 0 ? (passage.total_s / 86400).toFixed(1) : null;
-    const cargoPayout = liveStowage ? estimateDestinationCargoPayout(destPortId, liveStowage, app.tacsim?.trade?.marketBulletins) : null;
-    return {
-      destLabel: matched.to || destPortId,
-      needFuelT,
-      needStoresD,
-      realEta,
-      transitDays,
-      cargoPayout,
-    };
-  }
-  const trackedRoute = $derived(
-    trackedDest ? resolveSheetRouteTelemetry(trackedDest.portId) : null,
-  );
-  const trackedFuelOk = $derived(
-    trackedPreflight
-      ? trackedRoute && trackedRoute.needFuelT > 0
-        ? trackedPreflight.propellantTonnes >= trackedRoute.needFuelT
-        : trackedPreflight.propellantOk
-      : false,
-  );
-  const trackedProvOk = $derived(
-    trackedPreflight
-      ? trackedRoute && trackedRoute.needStoresD > 0
-        ? trackedPreflight.provisionsDays >= trackedRoute.needStoresD
-        : trackedPreflight.provisionsOk
-      : false,
-  );
-  const trackedPreflightStocked = $derived(
-    Boolean(trackedPreflight && trackedPreflight.stocked && trackedFuelOk && trackedProvOk),
-  );
-  const nextOfferRoute = $derived(
-    nextOfferDest ? resolveSheetRouteTelemetry(nextOfferDest.portId) : null,
-  );
-  const nextOfferFuelOk = $derived(
-    nextOfferPreflight
-      ? nextOfferRoute && nextOfferRoute.needFuelT > 0
-        ? nextOfferPreflight.propellantTonnes >= nextOfferRoute.needFuelT
-        : nextOfferPreflight.propellantOk
-      : false,
-  );
-  const nextOfferProvOk = $derived(
-    nextOfferPreflight
-      ? nextOfferRoute && nextOfferRoute.needStoresD > 0
-        ? nextOfferPreflight.provisionsDays >= nextOfferRoute.needStoresD
-        : nextOfferPreflight.provisionsOk
-      : false,
-  );
-  const nextOfferPreflightStocked = $derived(
-    Boolean(nextOfferPreflight && nextOfferPreflight.stocked && nextOfferFuelOk && nextOfferProvOk),
-  );
+  const payoutAt = (portId: string): number | null =>
+    (liveStowage && estimateDestinationCargoPayout(portId, liveStowage, app.tacsim?.trade?.marketBulletins)?.estGrossMinor) || null;
   let nowMs = $state(Date.now());
   $effect(() => {
     if (!app.tacsim?.trade?.voyage) return;
@@ -293,40 +243,12 @@
       };
     }
 
-    const curPortLow = (currentPort ?? "").toLowerCase();
-    let targetPort =
-      trackedDest?.portId ||
-      nextOfferDest?.portId ||
-      app.tacsim?.selectedDestination ||
-      "stickney";
-    if (curPortLow && targetPort.toLowerCase() === curPortLow) {
-      targetPort = curPortLow === "stickney" ? "ceres" : "stickney";
-    }
-    const route = resolveSheetRouteTelemetry(targetPort);
-    if (!route || (route.needFuelT <= 0 && route.needStoresD <= 0)) return null;
-    const lowFuel = route.needFuelT > 0 && haveFuelT < route.needFuelT;
-    const lowStores = route.needStoresD > 0 && haveStoresD < route.needStoresD;
-    return {
-      mode: "docked" as const,
-      hullName,
-      haveFuelT,
-      tankMaxT,
-      haveStoresD,
-      cargoT,
-      cargoMaxT,
-      destPort: targetPort,
-      destLabel: route.destLabel,
-      needFuelT: route.needFuelT,
-      needStoresD: route.needStoresD,
-      needFuelAdd: Math.max(0, route.needFuelT - haveFuelT),
-      needStoresAdd: Math.max(0, route.needStoresD - haveStoresD),
-      lowFuel,
-      lowStores,
-      ready: !lowFuel && !lowStores,
-      realEta: route.realEta,
-      transitDays: route.transitDays,
-      cargoPayout: route.cargoPayout,
-    };
+    if (!nextStop) return null;
+    const name = destinationsOf(app.portFeeds)?.find((port) => port.venue === nextStop)?.name ?? portRef(nextStop)?.name ?? nextStop;
+    const dest = { questTitle: "", portId: nextStop, portLabel: name };
+    const check = departureCheck(dest, null, liveStowage, passageFor(app.portFeeds, { to: nextStop }));
+    if (!check) return null;
+    return { mode: "docked" as const, hullName, haveFuelT, tankMaxT, haveStoresD, cargoT, cargoMaxT, name, check };
   });
   const simCareerHonors = $derived(
     summarizeShipSimCareer(app.tacsim?.trade?.simulator?.tournaments ?? []),
@@ -440,7 +362,7 @@
       {#if vesselCorridorTelemetry}
         <section
           class="block vessel-corridor"
-          class:warn={aboardHullWrecked || (!aboardDockingActive && vesselCorridorTelemetry.mode === "docked" && !vesselCorridorTelemetry.ready)}
+          class:warn={aboardHullWrecked || (!aboardDockingActive && vesselCorridorTelemetry.mode === "docked" && !vesselCorridorTelemetry.check.stocked)}
           class:voyage={!aboardHullWrecked && (aboardDockingActive || vesselCorridorTelemetry.mode === "voyage")}
           aria-label="sheet vessel corridor telemetry"
         >
@@ -454,10 +376,8 @@
                   Docking Active
                 {:else if vesselCorridorTelemetry.mode === "voyage"}
                   {vesselCorridorTelemetry.badge}
-                {:else if vesselCorridorTelemetry.ready}
-                  {preflightTag(true)}
                 {:else}
-                  Check Supplies
+                  At a Berth
                 {/if}
               </span>
             </h3>
@@ -468,11 +388,8 @@
           <p class="vc-line">
             {#if vesselCorridorTelemetry.mode === "voyage"}
               <strong>{vesselCorridorTelemetry.strip}</strong>{#if vesselCorridorTelemetry.haulPayout}{" "}· <span class="vc-payout">Hauling {vesselCorridorTelemetry.haulPayout.itemSummary} (~{Math.floor(vesselCorridorTelemetry.haulPayout.estGrossMinor / 100)}cr)</span>{/if}
-            {:else if !vesselCorridorTelemetry.ready}
-              → <strong>{vesselCorridorTelemetry.destLabel}</strong>:{" "}
-              {#if vesselCorridorTelemetry.lowFuel}Low fuel {vesselCorridorTelemetry.haveFuelT}/{vesselCorridorTelemetry.needFuelT}t (+{vesselCorridorTelemetry.needFuelAdd}t){/if}{#if vesselCorridorTelemetry.lowFuel && vesselCorridorTelemetry.lowStores}{" "}·{" "}{/if}{#if vesselCorridorTelemetry.lowStores}Low stores {vesselCorridorTelemetry.haveStoresD}/{vesselCorridorTelemetry.needStoresD}d (+{vesselCorridorTelemetry.needStoresAdd}d){/if}{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.cargoPayout}{" "}· <span class="vc-payout">Cargo ~{Math.floor(vesselCorridorTelemetry.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
             {:else}
-              → <strong>{vesselCorridorTelemetry.destLabel}</strong>: Empty hull: Fuel {vesselCorridorTelemetry.haveFuelT}/{vesselCorridorTelemetry.needFuelT}t · Stores {vesselCorridorTelemetry.haveStoresD}/{vesselCorridorTelemetry.needStoresD}d{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.transitDays}{" "}(~{vesselCorridorTelemetry.transitDays}d){/if}{#if vesselCorridorTelemetry.cargoPayout}{" "}· <span class="vc-payout">Cargo ~{Math.floor(vesselCorridorTelemetry.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
+              <PassageCheck check={vesselCorridorTelemetry.check} dest={vesselCorridorTelemetry.name} payoutMinor={nextStop ? payoutAt(nextStop) : null} />
             {/if}
           </p>
         </section>
@@ -608,9 +525,7 @@
             {/if}
             {#if trackedPreflight && trackedDest}
               <div class="qsum-readiness" aria-label="sheet quest sailing preflight">
-                <strong>{preflightTag(trackedPreflightStocked)}</strong>
-                {trackedFuelOk ? "" : " ✗"} Propellant {#if trackedRoute && trackedRoute.needFuelT > 0}{trackedPreflight.propellantTonnes}/{trackedRoute.needFuelT}t{#if !trackedFuelOk}{" "}(+{trackedRoute.needFuelT - trackedPreflight.propellantTonnes}t){/if}{:else}{trackedPreflight.propellantTonnes}t{/if} ·
-                {trackedProvOk ? "" : " ✗"} Provisions {#if trackedRoute && trackedRoute.needStoresD > 0}{trackedPreflight.provisionsDays}/{trackedRoute.needStoresD}d{#if !trackedProvOk}{" "}(+{trackedRoute.needStoresD - trackedPreflight.provisionsDays}d){/if}{:else}{trackedPreflight.provisionsDays}d{/if}{#if trackedPreflight.cargoRequired} · {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}{#if trackedRoute?.realEta}{" "}· {trackedRoute.realEta}{#if trackedRoute.transitDays}{" "}(~{trackedRoute.transitDays}d){/if}{/if}{#if trackedRoute?.cargoPayout}{" "}· Cargo ~{Math.floor(trackedRoute.cargoPayout.estGrossMinor / 100)}cr{/if}{#if trackedRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${trackedRestockNeed.roomName}` : `Restock ${trackedRestockNeed.commoditySlug} at ${trackedRestockNeed.roomName}`}{/if}
+                <PassageCheck check={trackedPreflight} dest={trackedDest.portLabel} payoutMinor={payoutAt(trackedDest.portId)} restock={trackedRestockNeed} aboard={Boolean(app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad)} />
               </div>
             {/if}
             {#if liveStowage}
@@ -708,9 +623,7 @@
                 class="qsum-readiness"
                 aria-label="sheet next guided sailing preflight"
               >
-                <strong>{preflightTag(nextOfferPreflightStocked)}</strong>
-                {nextOfferFuelOk ? "" : " ✗"} Propellant {#if nextOfferRoute && nextOfferRoute.needFuelT > 0}{nextOfferPreflight.propellantTonnes}/{nextOfferRoute.needFuelT}t{#if !nextOfferFuelOk}{" "}(+{nextOfferRoute.needFuelT - nextOfferPreflight.propellantTonnes}t){/if}{:else}{nextOfferPreflight.propellantTonnes}t{/if} ·
-                {nextOfferProvOk ? "" : " ✗"} Provisions {#if nextOfferRoute && nextOfferRoute.needStoresD > 0}{nextOfferPreflight.provisionsDays}/{nextOfferRoute.needStoresD}d{#if !nextOfferProvOk}{" "}(+{nextOfferRoute.needStoresD - nextOfferPreflight.provisionsDays}d){/if}{:else}{nextOfferPreflight.provisionsDays}d{/if} → {nextOfferDest.portLabel}{#if nextOfferRoute?.realEta}{" "}· {nextOfferRoute.realEta}{#if nextOfferRoute.transitDays}{" "}(~{nextOfferRoute.transitDays}d){/if}{/if}{#if nextOfferRoute?.cargoPayout}{" "}· Cargo ~{Math.floor(nextOfferRoute.cargoPayout.estGrossMinor / 100)}cr{/if}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+                <PassageCheck check={nextOfferPreflight} dest={nextOfferDest.portLabel} payoutMinor={payoutAt(nextOfferDest.portId)} restock={nextOfferRestockNeed} aboard={Boolean(app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad)} />
               </div>
             {/if}
             {#if (nextOfferDest && !aboardSailBlocked) || (nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked)}

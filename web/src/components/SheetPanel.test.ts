@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, screen } from "@testing-library/svelte";
+
+import { render } from "$lib/fixtures/passages";
 import { describe, expect, it, vi } from "vitest";
 
 import SheetPanel from "./SheetPanel.svelte";
@@ -217,9 +219,9 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(holdEl.textContent).toContain("CARBON ORE: 2/1");
 
     const pfEl = screen.getByLabelText("sheet quest sailing preflight");
-    expect(pfEl.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(pfEl.textContent).toContain("Propellant 12t");
-    expect(pfEl.textContent).toContain("✗ Provisions 0d");
+    expect(pfEl.textContent).toContain("[PROVISIONS SHORT]");
+    expect(pfEl.textContent).toContain("Fuel 12/1 t");
+    expect(pfEl.textContent).toContain("Provisions 0/1 d (1 d short)");
     expect(pfEl.textContent).toContain("→ Stickney Yards");
     first.unmount();
 
@@ -291,20 +293,20 @@ describe("SheetPanel guided corridor tour summary", () => {
     // 1. Step 3 with fuel & provisions OK but 0/5 metals -> [CHECK BEFORE UNDOCK] + Buy Cargo (+market/list)
     const s3Empty = render(SheetPanel, { props: { app } });
     const pfEmpty = screen.getByLabelText("sheet quest sailing preflight");
-    expect(pfEmpty.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfEmpty.textContent).toContain("[CARGO MISSING]");
     expect(pfEmpty.textContent).toContain("✗ metals 0/5");
     const buyBtn = screen.getByRole("button", { name: /Next: Buy Cargo \(\+market\/list\)/i });
     await fireEvent.click(buyBtn);
     expect(focusComposer).toHaveBeenCalledWith("+market/list");
     s3Empty.unmount();
 
-    // 2. Step 3 with 5t metals stowed -> [RUN +SHIP/PLAN] + Plan Stickney Yards (+ship/plan stickney)
+    // 2. Step 3 with 5t metals stowed -> [READY TO LEAVE] + Plan Stickney Yards (+ship/plan stickney)
     focusComposer.mockClear();
     ownStowage.cargoKg = 5000;
     ownStowage.cargoLines = [{ good: "tacsim:metals", label: "Metals", qty: 5 }];
     const s3Loaded = render(SheetPanel, { props: { app } });
     const pfLoaded = screen.getByLabelText("sheet quest sailing preflight");
-    expect(pfLoaded.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfLoaded.textContent).toContain("[READY TO LEAVE]");
     expect(pfLoaded.classList.contains("ready")).toBe(false);
     expect(pfLoaded.textContent).toContain("✓ metals 5/5");
     const sailBtn = screen.getByRole("button", { name: /Next: Plan Stickney Yards \(\+ship\/plan stickney\)/i });
@@ -349,7 +351,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(holdSummary0.textContent).toContain("0.0t cargo");
     expect(holdSummary0.textContent).toContain("10t propellant");
     expect(holdSummary0.textContent).toContain("10d provisions");
-    // Premature [RUN +SHIP/PLAN] and [?] Ready to turn in here must stay hidden until mined ore is recovered
+    // Premature [READY TO LEAVE] and [?] Ready to turn in here must stay hidden until mined ore is recovered
     expect(screen.queryByLabelText("sheet quest sailing preflight")).toBeNull();
     expect(screen.queryByRole("button", { name: /\[\?\] Ready to turn in here/i })).toBeNull();
     const recBtn = screen.getByRole("button", { name: /Next: Recover Rig \(\+tv\/1 recover go\)/i });
@@ -358,7 +360,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
     s6Recover.unmount();
 
-    // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [RUN +SHIP/PLAN] + [?] Ready to turn in here
+    // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [READY TO LEAVE] + [?] Ready to turn in here
     focusComposer.mockClear();
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
@@ -367,7 +369,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     const holdReady = screen.getByLabelText("sheet quest hold readiness");
     expect(holdReady.textContent).toContain("[ORE HOLD READY]");
     const pfReady = screen.getByLabelText("sheet quest sailing preflight");
-    expect(pfReady.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfReady.textContent).toContain("[READY TO LEAVE]");
     expect(pfReady.classList.contains("ready")).toBe(false);
     expect(pfReady.textContent).toContain("→ Ceres Freeport");
     expect(screen.getByRole("button", { name: /\[\?\] Ready to turn in here/i })).toBeTruthy();
@@ -420,7 +422,7 @@ describe("SheetPanel guided corridor tour summary", () => {
 
     render(SheetPanel, { props: { app } });
     const pf = screen.getByLabelText("sheet quest sailing preflight");
-    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pf.textContent).toContain("[PROVISIONS SHORT]");
     expect(pf.textContent).toContain("→ Ceres Landing Site");
     expect(pf.textContent).toContain("Restock provisions at Co-op Chandlery");
   });
@@ -452,7 +454,7 @@ describe("SheetPanel guided corridor tour summary", () => {
 
     render(SheetPanel, { props: { app } });
     const pf = screen.getByLabelText("sheet next guided sailing preflight");
-    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pf.textContent).toContain("[PROVISIONS SHORT]");
     expect(pf.textContent).toContain("→ Stickney Yards");
     expect(pf.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
 
@@ -510,9 +512,9 @@ describe("SheetPanel guided corridor tour summary", () => {
     const vcLow = screen.getByLabelText("sheet vessel corridor telemetry");
     expect(vcLow.classList.contains("warn")).toBe(true);
     expect(vcLow.textContent).toContain("Drift Kestrel");
-    expect(vcLow.textContent).toContain("Check Supplies");
-    expect(vcLow.textContent).toContain("Low fuel 10/50t (+40t)");
-    expect(vcLow.textContent).toContain("Low stores 2/5d (+3d)");
+    expect(vcLow.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
+    expect(vcLow.textContent).toContain("Fuel 10/50 t (40 t short)");
+    expect(vcLow.textContent).toContain("Provisions 2/5 d (3 d short)");
     expect(vcLow.textContent).toContain("~4h 08m real");
     expect(vcLow.textContent).toContain("Cargo ~10400cr");
     rLow.unmount();
@@ -520,8 +522,8 @@ describe("SheetPanel guided corridor tour summary", () => {
     const rOk = render(SheetPanel, { props: { app: makeApp(55_000, 10) } });
     const vcOk = screen.getByLabelText("sheet vessel corridor telemetry");
     expect(vcOk.classList.contains("ready")).toBe(false);
-    expect(vcOk.textContent).toContain("[RUN +SHIP/PLAN]");
-    expect(vcOk.textContent).toContain("Empty hull: Fuel 55/50t · Stores 10/5d");
+    expect(vcOk.textContent).toContain("[READY TO LEAVE]");
+    expect(vcOk.textContent).toContain("Fuel 55/50 t · Provisions 10/5 d");
     expect(vcOk.textContent).toContain("~4h 08m real");
     expect(vcOk.textContent).toContain("Cargo ~10400cr");
     rOk.unmount();
@@ -615,9 +617,9 @@ describe("SheetPanel guided corridor tour summary", () => {
         focusComposer: vi.fn(),
       }) as unknown as GameApp;
 
-    // 1. Docked healthy with 0d stores -> Check Supplies + Step Ashore (+ship/leave) + Sail CTA
+    // 1. Docked healthy with 0d stores -> what is short + Step Ashore (+ship/leave) + Sail CTA
     const rDocked = render(SheetPanel, { props: { app: makeApp({ hullPct: 90 }) } });
-    expect(screen.getByLabelText("sheet vessel corridor telemetry").textContent).toContain("Check Supplies");
+    expect(screen.getByLabelText("sheet vessel corridor telemetry").textContent).toContain("[PROVISIONS SHORT]");
     expect(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Sail → Stickney Yards/ })).toBeTruthy();
     rDocked.unmount();

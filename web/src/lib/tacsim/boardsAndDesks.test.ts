@@ -1,6 +1,7 @@
 // The boards, the desks and the planners (review 53a, unit TD-3). The words come from the server's own source,
 // so a sentence that changes there fails here.
 
+import { PORT_IDS } from "./reference";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -48,7 +49,7 @@ import {
   SequentialBatchDispatcher,
 } from "./economy";
 import { historyOf, listingsOf } from "../fixtures/heldFeeds";
-import { CORRIDOR_DESTINATIONS, parseGoodsJson, venueNamed } from "./trade";
+import { parseGoodsJson, venueNamed } from "./trade";
 
 const rust = (path: string) => readFileSync(resolve(process.cwd(), "../crates", path), "utf8");
 const one = (source: string, pattern: RegExp): string => {
@@ -138,7 +139,7 @@ describe("the job board", () => {
   });
 
   it("knows a port by its whole name, for a contract, a job and the planner (B-082)", () => {
-    expect(PORTS).toHaveLength(CORRIDOR_DESTINATIONS.length);
+    expect(PORTS).toHaveLength(PORT_IDS.length);
     for (const { id, venue, name } of PORTS) {
       for (const words of [venue, name, id, name.toUpperCase()]) expect(venueNamed(words)?.id, words).toBe(venue);
       const [contract] = parseActiveContractsLines([

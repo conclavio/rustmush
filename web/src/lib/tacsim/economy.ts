@@ -2612,7 +2612,8 @@ export interface SailingOrderLegDraft {
   priceLimitMajor?: number | null;
   shortPolicy?: SailingOrderShortPolicy;
   destPortId?: string;
-  viaKirkwood?: boolean;
+  /** A place on the way, from `via_options` of `port.passage`. */
+  via?: string | null;
   /** Wave OD: Scheduled earliest departure (`now`, `HH:MM`, `daily HH:MM`, `+Nh`, `+Nm`). */
   departAt?: string | null;
   /** Wave OD: Maximum departure window (`+Nh` / `+Nm`, <= 24h). */
@@ -2656,7 +2657,7 @@ export function formatSailingOrderLegCommand(draft: SailingOrderLegDraft): strin
     let cmd = `+ship/order depart ${port}`;
     if (atTok) cmd += ` at=${atTok}`;
     if (untilTok) cmd += ` until=${untilTok}`;
-    if (draft.viaKirkwood) cmd += " via=kirkwood";
+    if (draft.via) cmd += ` via=${draft.via}`;
     if (
       typeof draft.throttlePermille === "number" &&
       Number.isFinite(draft.throttlePermille)
@@ -2724,10 +2725,11 @@ export function buildArbitrageLoopCommands(opts: {
   destPortId: string;
   remoteUnitBidMinor: number;
   includeConsumableFill?: boolean;
-  viaKirkwood?: boolean;
+  /** A place on the way, from `via_options` of `port.passage`. */
+  via?: string | null;
   /** Review B-64: Optional port to depart to BEFORE executing the buy leg (e.g. Backhaul from destination). */
   preDepartPortId?: string | null;
-  preDepartViaKirkwood?: boolean;
+  preDepartVia?: string | null;
 }): string[] {
   const good = (opts.goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
   const dest = (opts.destPortId ?? "").trim().toLowerCase();
@@ -2747,7 +2749,7 @@ export function buildArbitrageLoopCommands(opts: {
     const preCmd = formatSailingOrderLegCommand({
       action: "depart",
       destPortId: preDepart,
-      viaKirkwood: Boolean(opts.preDepartViaKirkwood),
+      via: opts.preDepartVia ?? null,
     });
     if (preCmd) out.push(preCmd);
   }
@@ -2769,7 +2771,7 @@ export function buildArbitrageLoopCommands(opts: {
   const depCmd = formatSailingOrderLegCommand({
     action: "depart",
     destPortId: dest,
-    viaKirkwood: opts.viaKirkwood,
+    via: opts.via ?? null,
   });
   if (depCmd) out.push(depCmd);
   const sellCmd = formatSailingOrderLegCommand({
@@ -10121,27 +10123,7 @@ export function buildMarketMakerSpreadAdvisor(
   return rows.slice(0, Math.max(1, maxRows));
 }
 
-// ── Wave OX: Voyage Pre-Flight Fuel/Provisions Readiness Checklist & Debt Solvency Paydown Planner ──
-
-export type VoyagePreflightStatus = "plan_required" | "needs_repair";
-
-export interface VoyagePreflightChecklist {
-  originPortId: string;
-  destPortId: string;
-  destPortName: string;
-  havePropellantTonnes: number;
-  maxPropellantTonnes: number;
-  haveProvisionsDays: number;
-  maxProvisionsDays: number;
-  hullDamaged: boolean;
-  ordnanceShort: boolean;
-  status: VoyagePreflightStatus;
-  statusLabel: string;
-  advisoryNote: string;
-  plotRouteCommand: string | null;
-  inspectBayCommand: string | null;
-  rearmBayCommand: string | null;
-}
+// ── Wave OX: Debt Solvency Paydown Planner ──
 
 export interface DebtPaydownItem {
   id: string;
@@ -10178,41 +10160,6 @@ export interface DebtSolvencyPlan {
  * What the ship carries and what the bay reports. The client holds no true burn for a passage, so
  * this never says a ship is ready to leave: `+ship/plan` prints the server's figures (53a B-027).
  */
-export function buildVoyagePreflightChecklist(
-  trade: TradeAnalyzerSnapshotLike | null | undefined,
-  destPortId: string | null | undefined,
-  bay?: ParsedBayReport | null,
-  fallbackHullRef?: string | null,
-): VoyagePreflightChecklist {
-  const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
-  const rawDest = normalizeCorridorHubId(destPortId);
-  const destHub = rawDest && rawDest !== originHub ? rawDest : originHub === "ceres" ? "stickney" : "ceres";
-  const plotRouteCommand = planTo(trade, destHub) || null;
-
-  const hullDamaged = Boolean(bay?.hasReport && bay.hasDamage);
-  const ordnanceShort = Boolean(bay?.hasReport && bay.hasShortAmmo);
-  const hullRef = bay?.hullRef || fallbackHullRef || null;
-  const needsRepair = hullDamaged || ordnanceShort;
-
-  return {
-    originPortId: originHub,
-    destPortId: destHub,
-    destPortName: portRef(destHub)?.name ?? destHub,
-    havePropellantTonnes: Math.max(0, Math.floor((trade?.stowage?.propellantKg ?? 0) / 1_000)),
-    maxPropellantTonnes: Math.max(1, Math.floor((trade?.stowage?.propellantMaxKg ?? UNITS.dray.propellant_kg) / 1_000)),
-    haveProvisionsDays: Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0)),
-    maxProvisionsDays: Math.max(1, Math.trunc(trade?.stowage?.provisionsMaxCrewDays ?? lockerCrewDays("dray"))),
-    hullDamaged,
-    ordnanceShort,
-    status: needsRepair ? "needs_repair" : "plan_required",
-    statusLabel: needsRepair ? "Repair Recommended" : "Run +ship/plan",
-    advisoryNote: `Fuel and stores for this passage are not checked here. Run ${plotRouteCommand ?? "+ship/plan"} for the true burn.`,
-    plotRouteCommand,
-    inspectBayCommand: hullDamaged && hullRef ? `+bay ${hullRef}` : null,
-    rearmBayCommand: buildQuotedBayOrder(bay, ["rearm"]),
-  };
-}
-
 /**
  * @param debts what the reader pays by hand, or null while no list has been read. The list holds the rent of
  *   every locker too, so the open locker's own arrears count only without one.

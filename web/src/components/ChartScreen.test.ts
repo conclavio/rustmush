@@ -3,7 +3,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { fireEvent, screen, within } from "@testing-library/svelte";
+
+import { render } from "$lib/fixtures/passages";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import ChartScreen from "./ChartScreen.svelte";
@@ -335,11 +337,11 @@ describe("ChartScreen quest destination guidance", () => {
       focusComposer,
     } as unknown as GameApp;
 
-    // 1. At Ceres heading to Stickney with 0 fuel/stores -> [CHECK BEFORE UNDOCK]
+    // 1. At Ceres heading to Stickney with 0 fuel/stores -> what is short
     const r1 = render(ChartScreen, { props: { app: app1 } });
     const pf = await screen.findByLabelText("chart sailing preflight");
-    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(pf.textContent).toContain("Fuel 0t");
+    expect(pf.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
+    expect(pf.textContent).toContain("Fuel 0/50 t (50 t short)");
     r1.unmount();
 
     // 2. Vantage now at Stickney Yards aboard ship -> [QUEST ARRIVED] + Step Ashore (+ship/leave)
@@ -392,6 +394,7 @@ describe("ChartScreen quest destination guidance", () => {
     const app = {
       chart,
       quests,
+      needs: {},
       tacsim: {
         selectedDestination: "ceres",
         ambient: { ownStowage, settledPad: false },
@@ -401,7 +404,7 @@ describe("ChartScreen quest destination guidance", () => {
 
     const r1 = render(ChartScreen, { props: { app } });
     const pfMissing = await screen.findByLabelText("chart sailing preflight");
-    expect(pfMissing.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfMissing.textContent).toContain("[CARGO MISSING]");
     expect(pfMissing.textContent).toContain("✗ metals 0/5");
     r1.unmount();
 
@@ -409,7 +412,7 @@ describe("ChartScreen quest destination guidance", () => {
     ownStowage.cargoLines = [{ good: "tacsim:metals", label: "Metals", qty: 5 }];
     const r2 = render(ChartScreen, { props: { app } });
     const pfOk = await screen.findByLabelText("chart sailing preflight");
-    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.textContent).toContain("[READY TO LEAVE]");
     expect(pfOk.classList.contains("ok")).toBe(false);
     expect(pfOk.textContent).toContain("✓ metals 5/5");
     r2.unmount();
@@ -565,7 +568,7 @@ describe("ChartScreen quest destination guidance", () => {
 
     const r1 = render(ChartScreen, { props: { app } });
     const pf = await screen.findByLabelText("chart sailing preflight");
-    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pf.textContent).toContain("[PROVISIONS SHORT]");
     const restockBtn = await screen.findByRole("button", {
       name: "Restock Provisions (Co-op Chandlery)",
     });
@@ -733,12 +736,13 @@ describe("ChartScreen quest destination guidance", () => {
     const r1 = render(ChartScreen, { props: { app: appLow } });
     const stickneyBtn1 = screen.getByRole("button", { name: /stickney/i });
     expect(stickneyBtn1.textContent).toContain("~4h 08m real");
-    expect(stickneyBtn1.textContent).toContain("Fuel 20/50t (+30t)");
-    expect(stickneyBtn1.textContent).toContain("Stores 2/5d (+3d)");
+    // The row has the chart's figure, and says whose it is. The verdict is in the drawer (53a B-574).
+    expect(stickneyBtn1.textContent).toContain("empty hull 50 t");
+    expect(stickneyBtn1.textContent).not.toMatch(/short|READY/);
     expect(stickneyBtn1.textContent).toContain("Cargo ~10400cr");
     r1.unmount();
 
-    // 2. Fueled (55/50t) & provisioned (10/5d) -> points at +ship/plan
+    // 2. Fueled (55/50t) & provisioned (10/5d) -> the row is the same
     const readyStowage = { ...lowStowage, propellantKg: 55_000, provisionsCrewDays: 10 };
     const appReady = {
       chart,
@@ -754,7 +758,7 @@ describe("ChartScreen quest destination guidance", () => {
     render(ChartScreen, { props: { app: appReady } });
     const stickneyBtn2 = screen.getByRole("button", { name: /stickney/i });
     expect(stickneyBtn2.textContent).toContain("~4h 08m real");
-    expect(stickneyBtn2.textContent).toContain("[RUN +SHIP/PLAN] empty hull 50t");
+    expect(stickneyBtn2.textContent).toContain("empty hull 50 t");
     expect(stickneyBtn2.querySelector(".ok")).toBeNull();
     expect(stickneyBtn2.textContent).toContain("Cargo ~10400cr");
   });
@@ -876,12 +880,15 @@ describe("ChartScreen quest destination guidance", () => {
     const marsHit = container.querySelector('[data-map-body="mars"]') as SVGElement | null;
     expect(marsHit).not.toBeNull();
     await fireEvent.click(marsHit!);
-    expect(depart().disabled).toBe(false);
+    expect(depart().textContent?.trim()).toBe("Undock & Depart");
+    // She is short of fuel, so the server would refuse her (B-338).
+    expect(depart().disabled).toBe(true);
+    expect(depart().title).toBe("The tank is short.");
 
     const drawer = screen.getByLabelText("map route preflight drawer");
     expect(drawer.textContent).toContain("Route Preflight: Stickney Yards");
-    expect(drawer.textContent).toContain("✗ Fuel 20/50t (+30t)");
-    expect(drawer.textContent).toContain("✗ Stores 2/5d (+3d)");
+    expect(drawer.textContent).toContain("Fuel 20/50 t (30 t short)");
+    expect(drawer.textContent).toContain("Provisions 2/5 d (3 d short)");
     // Uses live daily bulletin bid (310cr/t * 10t = 3100cr)
     expect(drawer.textContent).toContain("Est. Cargo ~3100cr");
 
@@ -903,8 +910,8 @@ describe("ChartScreen quest destination guidance", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Plot Route" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
 
-    await fireEvent.click(screen.getByRole("button", { name: "Low Fuel — Undock & Depart" }));
-    expect(submit).toHaveBeenCalledWith("+ship/undock stickney");
+    await fireEvent.click(screen.getByRole("button", { name: "Undock & Depart" }));
+    expect(submit).not.toHaveBeenCalledWith("+ship/undock stickney");
   });
 
   it("Wave JW: Route Preflight Drawer disables Undock & Depart when ship is wrecked, docking, or under way", async () => {
