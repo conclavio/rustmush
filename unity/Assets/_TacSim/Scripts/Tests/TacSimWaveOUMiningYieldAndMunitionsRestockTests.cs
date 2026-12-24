@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.Net;
@@ -72,7 +73,10 @@ namespace TacSim.Tests
         public void Parsers_ComputeMiningYieldRankingsClaimUrgencyAndMunitionsRestockPlans()
         {
             Assert.AreEqual(4, TacSimEconomyParsers.ShippedMiningOres.Length);
-            Assert.AreEqual(7, TacSimEconomyParsers.ShippedMunitions.Length);
+            // CL.13b: every good that loads a magazine is in the rearm plans.
+            CollectionAssert.AreEquivalent(
+                TacSimReference.At("goods").AsObject().Where(good => !good.Value["rounds_per_unit"].IsNull).Select(good => good.Key),
+                TacSimEconomyParsers.ShippedMunitions.Select(munition => munition.GoodId));
             for (int i = 0; i < TacSimEconomyParsers.ShippedMunitions.Length; i++)
             {
                 var m = TacSimEconomyParsers.ShippedMunitions[i];

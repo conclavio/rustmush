@@ -60,6 +60,7 @@ import {
   applyNpcAddressPrefill,
   classifyFlipBurnPhase,
   classifyInventoryCategory,
+  getCommodityBadge,
   computeCorridorLightLagSeconds,
   computeMaxFitQuantity,
   computeProfitableCorridorLoad,
@@ -9369,6 +9370,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(metalsLot.costSource).toBe("purchased");
     expect(metalsLot.note).toContain("Ceres");
     expect(classifyInventoryCategory(metalsLot)).toBe("cargo");
+    // CL.13b: the canister is ammunition, as the torpedo is.
+    expect(["torpedo", "decoy_canister"].map((good) => [classifyInventoryCategory({ ...metalsLot, good }), getCommodityBadge(good).tag])).toEqual([
+      ["parts", "AMMO"],
+      ["parts", "AMMO"],
+    ]);
 
     // Live owned quantity and unified stowed inventory helper
     expect(getOwnedQuantity(decoded.stowage, "metals")).toBe(3);
