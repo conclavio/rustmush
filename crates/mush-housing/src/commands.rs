@@ -1918,10 +1918,14 @@ fn render_tenancy(ctx: &Ctx<'_>, t: &Tenancy) -> Vec<String> {
                 .escalation
                 .map_or_else(|| "—".to_string(), |e| format!("#{e}"))
         ));
-        out.push(format!(
-            "  @tenancy/resolve {}=extend | end | waive — nothing else will happen on its own",
-            t.id
-        ));
+        out.push(if staff {
+            format!(
+                "  @tenancy/resolve {}=extend | end | waive — nothing else will happen on its own",
+                t.id
+            )
+        } else {
+            "  staff were asked to decide — nothing else will happen on its own".to_string()
+        });
     }
     let state = ctx
         .w

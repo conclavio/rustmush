@@ -506,6 +506,32 @@ fn the_window_renotifies_three_times_then_goes_quiet_then_pages_once() {
     );
 }
 
+/// **CL.43**: the command that decides about a home is staff's, so only they read it. A tenant reads
+/// that staff were asked.
+#[test]
+fn only_staff_read_the_command_that_decides_about_a_home() {
+    let mut tw = boot();
+    let r = rig(&mut tw);
+    let id = tenant(&mut tw, &r, r.pat, 0);
+    for _ in 0..4 {
+        period(&mut tw, &r, 1);
+    }
+    assert_eq!(status(&tw, id), TenancyStatusKind::EvictionPending);
+    for line in ["+home".to_string(), format!("@tenancy/show {id}")] {
+        let seen = ok(&mut tw, r.pat, &line);
+        assert!(!seen.contains("@tenancy"), "{line}: {seen}");
+        assert!(
+            seen.contains("staff were asked to decide"),
+            "{line}: {seen}"
+        );
+    }
+    let staff = ok(&mut tw, GOD, &format!("@tenancy/show {id}"));
+    assert!(
+        staff.contains(&format!("@tenancy/resolve {id}=extend")),
+        "{staff}"
+    );
+}
+
 #[test]
 fn support_restored_at_every_stage_returns_to_active_and_closes_the_window() {
     for stop in 1..=5 {
