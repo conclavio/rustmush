@@ -17,6 +17,7 @@ import {
   nextCharge,
   nextExpiry,
   priceHistory,
+  simHistory,
 } from "./tradeFeeds";
 
 type Row = Record<string, unknown>;
@@ -156,5 +157,54 @@ describe("debts and the credit line", () => {
     const credit = finance["credit"] as Row;
     expect(creditLine(credit)).toEqual({ available: credit["available_text"], posted: credit["posted_text"], held: credit["held_text"] });
     expect(creditLine({})).toEqual({ available: "unknown", posted: "unknown", held: "unknown" });
+  });
+});
+
+describe("the simulator's last matches", () => {
+  const matches = sample("port_trade_matches.json")["simulator_history"];
+  const runs = sample("port_trade_ship_runs.json")["simulator_history"];
+  const off = (reason: string) => ({ offered: true, disabled: true, reason });
+  // The three clients have this test, with the same words.
+  it("reads the server's own rows, and offers a replay by its gate alone", () => {
+    const last = simHistory(matches);
+    expect(last.title).toBe("Last matches");
+    expect(last.rows!.map((row) => row.line)).toEqual([
+      "#41 · aborted (the server restarted) · 0 s · 0 v 0 · 1970-01-01 00:00 UTC",
+      "#31 · aborted · 1 s · 1 v 1 · 1970-01-01 00:00 UTC · you flew",
+      "#21 · blue won (blue held the key spot) [hold] · 1 s · 1 v 1 · 1970-01-01 00:00 UTC · you flew",
+      "#11 · aborted · 1 s · 1 v 1 · 1970-01-01 00:00 UTC · you flew",
+      "#1 · aborted · 1 s · 1 v 1 · 1970-01-01 00:00 UTC · you flew",
+    ]);
+    const on = { offered: true, disabled: false, reason: null };
+    expect(last.rows!.map((row) => row.replay)).toEqual([
+      off("The server restarted during match 41; there is no replay of it."),
+      off("The ground of match 31 is not the ground loaded on this server."),
+      on,
+      off("Match 11 was recorded before replays existed; there is nothing to watch of it."),
+      on,
+    ]);
+    expect(last.rows![2]!.replayCommand).toBe("sim replay 21");
+  });
+
+  it("reads the runs of a ship's own simulator, which have a score and no replay", () => {
+    const last = simHistory(runs);
+    expect(last.title).toBe("Last runs");
+    expect(last.rows!.map((row) => [row.line, row.replay])).toEqual([
+      ["Custom Skirmish — aborted · 12 s · not scored", null],
+      ["Drill: Belt Gunnery Qualification — win · 1 m 35 s · 6416 pts", null],
+    ]);
+  });
+
+  it("calls what the server left out unknown, and no lost list empty", () => {
+    const unknown = "The server did not say whether you can.";
+    expect(simHistory({ matches: [{}, { match_id: 7, arena_ms: 3_723_000 }, { can_replay: true }], runs: null }).rows).toMatchObject([
+      { line: "#unknown · unknown [mode unknown] · unknown · unknown v unknown · unknown · you flew: unknown", replay: off(unknown) },
+      { line: "#7 · unknown [mode unknown] · 1 h 2 m 3 s · unknown v unknown · unknown · you flew: unknown", replay: off(unknown) },
+      { replay: off(unknown) },
+    ]);
+    expect(simHistory({ matches: null, runs: [{}] }).rows).toMatchObject([{ line: "unknown — unknown · unknown · unknown pts", replay: null }]);
+    expect(simHistory({ matches: [], runs: null })).toMatchObject({ rows: [], none: "The center has no finished match on record." });
+    expect(simHistory({ matches: null, runs: [] })).toMatchObject({ rows: [], none: "No completed runs logged yet." });
+    expect(simHistory({})).toMatchObject({ rows: null, none: "What is in this list is unknown." });
   });
 });
