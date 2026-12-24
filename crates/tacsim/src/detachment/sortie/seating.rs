@@ -99,7 +99,7 @@ fn arrange(ctx: &mut Ctx<'_>, operation: OperationId, slot: u16) -> Result<(), S
             return Err("Unit already has an open flight.".into());
         }
     }
-    let (station, room, assigned) = console(ctx, unit, roster.plan.carrier, npc)?;
+    let (station, room, assigned) = console(ctx.w, unit, roster.plan.carrier, npc)?;
     // Doc 47 unit CO.5 (R-47-6): hired crew may take an armed rig's one console, which carries the
     // helm, the sensors and the fire channel; Sim's hand-off then leases all three. The fire
     // channel is a combat duty's alone.

@@ -704,7 +704,6 @@ namespace TacSim.UI
             public double MaxArchetypeDurationHours;
             public int AutoFixableCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public string NextPriorityAction = "Workshop tariff compliance checks passed";
         }
@@ -721,7 +720,6 @@ namespace TacSim.UI
             public readonly List<string> EmptyRoomTemplates = new List<string>();
             public int AutoFixableCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public string NextPriorityAction = "Cab template fleet coverage checks passed";
         }
@@ -743,15 +741,6 @@ namespace TacSim.UI
         };
 
         private static readonly string[] CanonicalCabKeys = { "armour_cab", "walker_cab" };
-
-        private static string GradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 65) return "C";
-            if (score >= 50) return "D";
-            return "F";
-        }
 
         private static bool IsWalkerCabUnit(string unitId, Dictionary<string, string> unitClassById)
         {
@@ -834,7 +823,6 @@ namespace TacSim.UI
                 - (rep.HourlyRateSpreadPct > 100 ? 10 : 0)
                 - (rep.MaxArchetypeDurationHours > 24.0 ? 10 : 0);
             rep.ReadinessScore = Math.Max(0, Math.Min(100, rawScore));
-            rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = audit.ErrorCount == 0 && rep.VersionValid && rep.MissingFieldKeys.Count == 0 && rep.ReadinessScore >= 80;
 
             if (rep.AutoFixableCount > 0)
@@ -943,7 +931,6 @@ namespace TacSim.UI
                 - rep.MisclassifiedUnits.Count * 6
                 - rep.EmptyRoomTemplates.Count * 8;
             rep.ReadinessScore = Math.Max(0, Math.Min(100, rawScore));
-            rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = audit.ErrorCount == 0
                 && rep.VersionValid
                 && audit.UncoveredGroundUnits.Count == 0

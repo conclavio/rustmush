@@ -119,6 +119,7 @@ mod port_feed_wire;
 pub mod port_finance_feed;
 pub mod port_fleet_feed;
 pub mod port_industry_feed;
+pub mod port_jobs_feed;
 pub mod port_network_feed;
 pub mod port_operations_feed;
 pub mod port_passage_feed;

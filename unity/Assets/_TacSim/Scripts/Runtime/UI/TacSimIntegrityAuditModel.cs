@@ -104,8 +104,8 @@ namespace TacSim.UI
         public string FormatCompactSummary()
         {
             var sb = new StringBuilder();
-            string status = !CatalogLoaded ? "Not Loaded" : (ReleaseReady ? "Ready" : "Action Needed");
-            sb.Append($"Audit: Readiness {ReadinessScore}% ({status})");
+            string status = !CatalogLoaded ? "Not Loaded" : (ReleaseReady ? "No error found here" : "Action Needed");
+            sb.Append($"Audit: advice score {ReadinessScore}% ({status})");
             sb.Append($" | {CheckedPacks} packs | {ErrorCount} err | {WarningCount} warn | {DriftCount} live drift");
             int shown = Math.Min(3, Findings.Count);
             for (int i = 0; i < shown; i++)
@@ -352,9 +352,9 @@ namespace TacSim.UI
             var sb = new StringBuilder();
             string statusLabel = !report.CatalogLoaded
                 ? "Not Loaded"
-                : (report.ReleaseReady ? "Release Ready" : "Action Needed");
+                : (report.ReleaseReady ? "No error found here" : "Action Needed");
             sb.AppendLine("## Content Studio Integrity Audit");
-            sb.AppendLine($"- **Readiness:** {report.ReadinessScore}% ({statusLabel})");
+            sb.AppendLine($"- **Advice score:** {report.ReadinessScore}% ({statusLabel})");
             sb.AppendLine($"- **Coverage:** {report.CheckedPacks} packs | {report.ErrorCount} error(s) | {report.WarningCount} warning(s) | {report.DriftCount} live drift");
             if (dashboard != null && dashboard.Pillars.Count > 0)
             {
@@ -432,7 +432,6 @@ namespace TacSim.UI
             public int SourceAheadCount;
             public int SyncedStagedCount;
             public int SyncScore = 100;
-            public string Grade = "A";
             public bool ReadyForPr = true;
             public readonly List<StudioLiveDriftSyncItem> Items = new List<StudioLiveDriftSyncItem>();
             public string Summary = string.Empty;
@@ -465,15 +464,6 @@ namespace TacSim.UI
             return (int)Math.Round(v, MidpointRounding.AwayFromZero);
         }
 
-        private static string DriftGradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
-        }
-
         public static StudioLiveWorldDriftSyncPlan PlanLiveWorldDriftSync(
             EvaluatedAuditReport report,
             IReadOnlyList<StagedContentFile> stagedFiles = null)
@@ -481,7 +471,7 @@ namespace TacSim.UI
             var plan = new StudioLiveWorldDriftSyncPlan();
             if (report == null)
             {
-                plan.Summary = "Drift Sync Grade A (100%): 0 drifted (0 blockers, 0 warnings, 0 auto-fixable)";
+                plan.Summary = "Drift Sync: advice score 100% · 0 drifted (0 blockers, 0 warnings, 0 auto-fixable)";
                 return plan;
             }
 
@@ -612,9 +602,8 @@ namespace TacSim.UI
             plan.TotalDriftCount = plan.Items.Count;
             int penalty = Math.Min(100, plan.BlockerCount * 28 + plan.WarningCount * 10 + plan.RetiredArchiveCount * 2);
             plan.SyncScore = Math.Max(0, 100 - penalty);
-            plan.Grade = DriftGradeFromScore(plan.SyncScore);
             plan.ReadyForPr = plan.BlockerCount == 0;
-            plan.Summary = $"Drift Sync Grade {plan.Grade} ({plan.SyncScore}%): {plan.TotalDriftCount} drifted ({plan.BlockerCount} blockers, {plan.WarningCount} warnings, {plan.AutoFixableCount} auto-fixable)";
+            plan.Summary = $"Drift Sync: advice score {plan.SyncScore}% · {plan.TotalDriftCount} drifted ({plan.BlockerCount} blockers, {plan.WarningCount} warnings, {plan.AutoFixableCount} auto-fixable)";
             return plan;
         }
 

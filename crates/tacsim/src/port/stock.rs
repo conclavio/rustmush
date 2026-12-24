@@ -81,7 +81,7 @@ use crate::port::families::{PortHandles, StockIssueId, StockReceipt};
 use crate::port::map::PortMap;
 use crate::port::readiness::report_ports;
 use crate::port_tick::{
-    Fire, PortTickState, Step, SwapRefused, gone, notify, port_error, read_pool,
+    Fire, PortTickState, Reads, Step, SwapRefused, gone, notify, port_error, read_pool,
 };
 use crate::store::TacsimStore;
 
@@ -1129,23 +1129,22 @@ pub(crate) struct StoreLot {
 /// **The lots of `good` in `row`'s stores** (doc 39 cut IN.6; the index, IN.7): each part lot
 /// of `good` at the storefront — seeded, made, scrapped or sold into it — traced, unfitted,
 /// clean and intact (doc 48e, production G12), held by nothing but its own lot ask and claimed
-/// by no open bay order (`claimed`), lowest grade first. The stores are found by a bounded walk
-/// of the lot family ([`MAX_STORE_PAGES`] pages), since the inventory keeps no index of an
-/// endpoint's lots.
+/// by no open bay order (`claimed`), lowest grade first.
 pub(crate) fn store_lots(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     row: &crate::port::map::VendorRow,
     good: &CanonicalId,
     claimed: &std::collections::BTreeSet<LotId>,
 ) -> Vec<StoreLot> {
-    let Some(handles) = ctx.w.module_state::<PortHandles>().cloned() else {
+    let w = ctx.world();
+    let Some(handles) = w.module_state::<PortHandles>().cloned() else {
         return Vec::new();
     };
     let Some(inventory) = handles.inventory.clone() else {
         return Vec::new();
     };
     let storefront = EndpointRef(VaultId(row.vault));
-    let market = ctx.w.module_state::<MarketStore>();
+    let market = w.module_state::<MarketStore>();
     let mut found = Vec::new();
     for here in storefront_lots(ctx, &inventory, storefront, good) {
         let lot = here.id();
@@ -1167,7 +1166,7 @@ pub(crate) fn store_lots(
                 .find(|l| l.source.exact_lot() == Some(lot))
                 .map(|l| l.id)
         });
-        let holder = ctx.action_state(&inventory.lot_holds, &lot).ok();
+        let holder = ctx.record(&inventory.lot_holds, &lot).ok();
         let free = match (holder.flatten(), listing) {
             (None, _) => true,
             (Some(hold), Some(listing)) => {
@@ -1187,37 +1186,16 @@ pub(crate) fn store_lots(
     found
 }
 
-/// Pages of the lot family a stores walk reads.
-const MAX_STORE_PAGES: usize = 16;
-/// Lots a stores page reads.
-const STORE_PAGE: usize = 256;
-
-/// The lots of `good` at `storefront`: a bounded walk of the lot family (doc 39 cut IN.7).
-fn storefront_lots(
-    ctx: &Ctx<'_>,
+/// The lots of `good` at `storefront` (doc 39 cut IN.7).
+fn storefront_lots<'a>(
+    ctx: &'a impl Reads,
     inventory: &mush_inventory::InventoryFamilies,
     storefront: EndpointRef,
     good: &CanonicalId,
-) -> Vec<mush_inventory::Lot> {
-    let mut out = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..MAX_STORE_PAGES {
-        let Ok(page) = ctx.scan_action_state(&inventory.lots, cursor.as_deref(), STORE_PAGE) else {
-            break;
-        };
-        out.extend(
-            page.entries()
-                .iter()
-                .map(|entry| entry.value())
-                .filter(|lot| lot.endpoint() == storefront && lot.commodity() == good)
-                .cloned(),
-        );
-        match page.next_after() {
-            Some(next) => cursor = Some(next.to_string()),
-            None => break,
-        }
-    }
-    out
+) -> Vec<&'a mush_inventory::Lot> {
+    let mut lots = crate::port::works::lots_at(ctx, inventory, storefront).unwrap_or_default();
+    lots.retain(|lot| lot.commodity() == good);
+    lots
 }
 
 /// **The ask of a store lot a bay order has taken** (doc 39 cut IN.6): the clerk withdraws it,

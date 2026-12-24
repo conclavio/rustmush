@@ -537,7 +537,6 @@ namespace TacSim.UI
             public int TotalWarnings;
             public int AutoFixableCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public string NextPriorityAction = string.Empty;
         }
@@ -549,18 +548,7 @@ namespace TacSim.UI
             public int TotalActions;
             public int ScoreBefore;
             public int ScoreAfter;
-            public string GradeBefore = "F";
-            public string GradeAfter = "F";
             public string Summary = string.Empty;
-        }
-
-        private static string GradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         private static bool IsNumericNode(JsonNode node)
@@ -700,7 +688,6 @@ namespace TacSim.UI
             rep.ReadinessScore = rep.SensorCount == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - rep.TotalErrors * 15 - rep.TotalWarnings * 6));
-            rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = rep.SensorCount > 0 && rep.TotalErrors == 0 && rep.TotalWarnings == 0 && rep.ReadinessScore >= 90;
             MendPack(doc, out rep.AutoFixableCount);
 
@@ -749,8 +736,6 @@ namespace TacSim.UI
                 TotalActions = fixedCount,
                 ScoreBefore = before.ReadinessScore,
                 ScoreAfter = after.ReadinessScore,
-                GradeBefore = before.Grade,
-                GradeAfter = after.Grade,
                 Summary = fixedCount > 0
                     ? $"Mended {fixedCount} sensor figure(s) that the server refuses (advice score {before.ReadinessScore}% -> {after.ReadinessScore}%)."
                     : "No sensor figure here needs mending.",
@@ -818,7 +803,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int SuiteScore;
-            public string Grade = "F";
             public readonly List<StudioSensorEwCatalogRow> Entries = new List<StudioSensorEwCatalogRow>();
             public readonly List<StudioSensorEwSuiteFinding> Findings = new List<StudioSensorEwSuiteFinding>();
             public string Summary = string.Empty;
@@ -830,15 +814,6 @@ namespace TacSim.UI
         private static int RoundIntAwaySensor(double v)
         {
             return v >= 0.0 ? (int)Math.Floor(v + 0.5) : -(int)Math.Floor(-v + 0.5);
-        }
-
-        private static string ComputeSensorSuiteGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         public static bool IsSensorEwPackDoc(JsonNode doc)
@@ -860,7 +835,6 @@ namespace TacSim.UI
         {
             public string PackId = string.Empty;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool Ready;
             public int ErrorCount;
             public int WarningCount;
@@ -894,7 +868,6 @@ namespace TacSim.UI
                     {
                         PackId = packId,
                         ReadinessScore = packReadiness.ReadinessScore,
-                        Grade = packReadiness.Grade,
                         Ready = packReadiness.ReadyForRelease,
                         ErrorCount = packReadiness.TotalErrors,
                         WarningCount = packReadiness.TotalWarnings,
@@ -1095,7 +1068,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "SENSOR_PACK_NOT_READY",
                             TargetId = pm.PackId,
-                            Message = $"Sensor pack '{pm.PackId}' is not release-ready (Grade {pm.Grade} {pm.ReadinessScore}%, {pm.ErrorCount}e/{pm.WarningCount}w).",
+                            Message = $"Sensor pack '{pm.PackId}' needs work (advice score {pm.ReadinessScore}%, {pm.ErrorCount}e/{pm.WarningCount}w).",
                         });
                     }
                 }
@@ -1186,14 +1159,13 @@ namespace TacSim.UI
             rep.SuiteScore = rep.TotalEntries == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
-            rep.Grade = ComputeSensorSuiteGrade(rep.SuiteScore);
 
-            rep.Summary = $"Sensor EW Suite Grade {rep.Grade} ({rep.SuiteScore}%) · {rep.TotalEntries} entry(s) in {rep.TotalPacks} pack(s) · {rep.SightCount} sight / {rep.JammerCount} jammer / {rep.FilterCount} filter · Triad {rep.TriadClearRangeM}m -> {rep.TriadJammedOnePodRangeM}m -> {rep.TriadBurnThroughOnePodRangeM}m (+{rep.FilterNetRecoveryPct}%) · {rep.ErrorCount}e/{rep.WarningCount}w";
+            rep.Summary = $"Sensor EW Suite: advice score {rep.SuiteScore}% · {rep.TotalEntries} entry(s) in {rep.TotalPacks} pack(s) · {rep.SightCount} sight / {rep.JammerCount} jammer / {rep.FilterCount} filter · Triad {rep.TriadClearRangeM}m -> {rep.TriadJammedOnePodRangeM}m -> {rep.TriadBurnThroughOnePodRangeM}m (+{rep.FilterNetRecoveryPct}%) · {rep.ErrorCount}e/{rep.WarningCount}w";
 
             var sb = new StringBuilder();
             sb.Append("## Sensor & Electronic Warfare Suite Coverage & Countermeasure Matrix\n\n");
-            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.SuiteScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
-            sb.Append($"- **Suite:** {rep.TotalEntries} entry(s) across {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} release-ready) · {rep.SightCount} sight / {rep.JammerCount} jammer / {rep.FilterCount} filter\n");
+            sb.Append($"- **Advice score:** {rep.SuiteScore}% — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Suite:** {rep.TotalEntries} entry(s) across {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} clear) · {rep.SightCount} sight / {rep.JammerCount} jammer / {rep.FilterCount} filter\n");
             sb.Append($"- **Role Coverage:** {rep.CoveredRoles.Count}/3 ({(rep.CoveredRoles.Count > 0 ? string.Join(", ", rep.CoveredRoles) : "none")}) · full triad: {(rep.HasFullEwTriad ? "yes" : "no")}\n");
             sb.Append($"- **Cross-Pack Triad Duel:** {rep.TriadClearRangeM} m clear -> {rep.TriadJammedOnePodRangeM} m (1 pod) -> {rep.TriadBurnThroughOnePodRangeM} m (1 pod + filter, +{rep.FilterNetRecoveryPct}%) · 2 pods + filter: {rep.TriadBurnThroughTwoPodsRangeM} m · light woods restored: {(rep.TriadRestoresLightWoods ? "yes" : "no")} · balanced: {(rep.CountermeasureBalanced ? "yes" : "no")}");
 

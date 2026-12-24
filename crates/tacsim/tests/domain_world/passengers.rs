@@ -30,7 +30,7 @@ fn next_contract(tw: &TestWorld) -> u64 {
         .peek_next_contract()
 }
 
-fn pump(rig: &mut Rig, count: usize) {
+pub(super) fn pump(rig: &mut Rig, count: usize) {
     for _ in 0..count {
         let (_, queued) = fire(rig);
         for submit in queued {
@@ -89,7 +89,7 @@ fn at_stickney_from(mut rig: Rig) -> (Rig, ObjId, HullRow, ObjId) {
     (rig, captain, row, npc)
 }
 
-fn acceptance(quote: &str) -> String {
+pub(super) fn acceptance(quote: &str) -> String {
     let token = quote
         .split("+passage/accept ")
         .nth(1)

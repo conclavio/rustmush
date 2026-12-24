@@ -3,6 +3,7 @@
 use mush_core::{ObjId, World};
 use serde_json::{Value, json};
 
+use super::{gate_json, money_json};
 use crate::port::licence::{self, Licence, LicenceStanding};
 use crate::port_feed_wire::merged;
 use crate::store::TacsimStore;
@@ -71,7 +72,22 @@ pub(super) fn build_license_json(
         "last_contract_id": own_record.map(|r| r.contract),
     });
     let standing = licence::licence_standing(w, actor, now_ic);
-    merged(record, license_standing_json(standing, now_ic))
+    let row = merged(record, license_standing_json(standing, now_ic));
+    merged(row, build_offer_json(w, actor))
+}
+
+/// What a license costs, and whether the reader may buy one, or more of theirs.
+fn build_offer_json(w: &World, actor: ObjId) -> Value {
+    let terms = licence::licence_terms(w);
+    let row = json!({
+        "term_ic_days": terms.map(|(_, term, _)| term),
+        "grace_ic_days": terms.map(|(_, _, grace)| grace),
+    });
+    let fee = money_json(w, "fee", terms.and_then(|(fee, _, _)| fee));
+    merged(
+        merged(row, fee),
+        gate_json("buy", Some(licence::may_buy(w, actor))),
+    )
 }
 
 #[cfg(test)]

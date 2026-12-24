@@ -60,7 +60,7 @@ use crate::minds::ic_sortie::{
 use crate::port::coop::{helm_of, name_of, say};
 use crate::port::epoch::{EPOCH_KEY_PREFIX, EpochKey, EpochProvider, ShipEpochRecord};
 use crate::port::ship::berth_of;
-use crate::port_tick::{Fire, NoticeLevel, PortTickState, Step, SwapRefused, port_error};
+use crate::port_tick::{Fire, NoticeLevel, PortTickState, Reads, Step, SwapRefused, port_error};
 use crate::surface::dispatch::{Dispatched, MindWord};
 use crate::surface::excursion::{ClaimCloseKind, ClaimCursor};
 
@@ -384,10 +384,10 @@ pub(crate) fn thinker(w: &World, hull: ObjId) -> Option<Arc<crate::space::thinks
 /// stripping, a core's, a scrapping), so the routes a player reaches say so first
 /// ([`MIND_HOLDS_HER`]).
 #[must_use]
-pub(crate) fn holds(ctx: &Ctx<'_>, hull: ObjId) -> bool {
+pub(crate) fn holds(ctx: &impl Reads, hull: ObjId) -> bool {
     // A claim anchored at a berth is a ship's; a rig's, anchored in a bay, is not this
     // module's and keeps the refusals it had.
-    if mush_sim::ic_exclusion::held_at_berth(ctx.w, hull).is_some() {
+    if mush_sim::ic_exclusion::held_at_berth(ctx.world(), hull).is_some() {
         return true;
     }
     matches!(
@@ -1297,38 +1297,151 @@ fn fit(text: &str) -> String {
         .join("\n")
 }
 
+/// **What stands of a mind aboard a hull**, as `+ship/mind` reads her claim.
+enum MindState {
+    /// None is sealed aboard.
+    None,
+    /// None is, and the last claim was refused.
+    Refused,
+    /// The claim is on its way.
+    Admitting { licence: u64 },
+    /// One is sealed aboard and fits her.
+    Aboard { licence: u64, seal: Box<MindSeal> },
+    /// One is sealed aboard that no longer fits her.
+    Unfit { seal: Box<MindSeal> },
+    /// The claim on the last one is closing.
+    Closing,
+}
+
+/// The [`MindState`] of `hull`, whose epoch record is `record`.
+fn mind_state(w: &World, hull: ObjId, record: Option<&ShipEpochRecord>) -> MindState {
+    match record.and_then(|record| record.claim.as_deref()) {
+        Some(ClaimCursor::Opening { licence, .. }) => match claim_of(w, hull) {
+            ClaimRead::Active { open, dispatcher } => match claim_seal(w, open).map(Box::new) {
+                Some(seal) if fits(w, hull, &seal, dispatcher).is_ok() => MindState::Aboard {
+                    licence: *licence,
+                    seal,
+                },
+                Some(seal) => MindState::Unfit { seal },
+                None => MindState::None,
+            },
+            ClaimRead::None => MindState::Admitting { licence: *licence },
+        },
+        Some(ClaimCursor::Closing { open, .. }) if claim_closed(w, *open).is_none() => {
+            MindState::Closing
+        }
+        // A claim the cursor does not name: the arm is closing it.
+        _ if claim_of(w, hull) != ClaimRead::None => MindState::Closing,
+        Some(ClaimCursor::Refused { .. }) => MindState::Refused,
+        _ => MindState::None,
+    }
+}
+
 /// What `+ship/mind` reads of a hull's claim.
 fn status_line(w: &World, hull: ObjId, record: Option<&ShipEpochRecord>) -> String {
     let name = name_of(w, hull);
-    match record.and_then(|record| record.claim.as_deref()) {
-        Some(ClaimCursor::Opening { licence, .. }) => match claim_of(w, hull) {
-            ClaimRead::Active { open, dispatcher } => match claim_seal(w, open) {
-                Some(seal) if fits(w, hull, &seal, dispatcher).is_ok() => MIND_ABOARD
-                    .replace("{mind}", seal.mind.as_str())
-                    .replace("{name}", &name)
-                    .replace("{licence}", &licence.to_string())
-                    .replace("{class}", seal.class.as_str()),
-                Some(seal) => MIND_UNFIT
-                    .replace("{mind}", seal.mind.as_str())
-                    .replace("{name}", &name),
-                None => MIND_NONE.replace("{name}", &name),
-            },
-            ClaimRead::None => MIND_ADMITTING
-                .replace("{licence}", &licence.to_string())
-                .replace("{name}", &name),
-        },
-        Some(ClaimCursor::Closing { open, .. }) if claim_closed(w, *open).is_none() => {
-            MIND_CLOSING.replace("{name}", &name)
-        }
-        // A claim the cursor does not name: the arm is closing it.
-        _ if claim_of(w, hull) != ClaimRead::None => MIND_CLOSING.replace("{name}", &name),
-        Some(ClaimCursor::Refused { .. }) => format!(
+    match mind_state(w, hull, record) {
+        MindState::None => MIND_NONE.replace("{name}", &name),
+        MindState::Refused => format!(
             "{}\n{}",
             MIND_WAS_REFUSED.replace("{name}", &name),
             MIND_NONE.replace("{name}", &name)
         ),
-        _ => MIND_NONE.replace("{name}", &name),
+        MindState::Admitting { licence } => MIND_ADMITTING
+            .replace("{licence}", &licence.to_string())
+            .replace("{name}", &name),
+        MindState::Aboard { licence, seal } => MIND_ABOARD
+            .replace("{mind}", seal.mind.as_str())
+            .replace("{name}", &name)
+            .replace("{licence}", &licence.to_string())
+            .replace("{class}", seal.class.as_str()),
+        MindState::Unfit { seal } => MIND_UNFIT
+            .replace("{mind}", seal.mind.as_str())
+            .replace("{name}", &name),
+        MindState::Closing => MIND_CLOSING.replace("{name}", &name),
     }
+}
+
+/// The ship's epoch action, which carries a seal: none where the claim path is not composed.
+fn seal_action(w: &World) -> Option<mush_core::DefinitionRef> {
+    w.module_state::<PortTickState>()
+        .and_then(|state| state.epoch_action.clone())
+        .filter(|_| crate::minds::ic_sortie::claim_path_composed(w))
+}
+
+/// **Whether `actor` may unseal the mind aboard `hull` now**, before they confirm it.
+///
+/// # Errors
+///
+/// The refusal line.
+fn unseal_open(
+    w: &World,
+    actor: ObjId,
+    hull: ObjId,
+    record: Option<&ShipEpochRecord>,
+) -> Result<(), String> {
+    let line = |text: &str| Err(text.replace("{name}", &name_of(w, hull)));
+    match record.and_then(|record| record.claim.as_deref()) {
+        Some(ClaimCursor::Opening { operator, .. }) if *operator != actor => {
+            return line(MIND_NOT_YOURS);
+        }
+        Some(ClaimCursor::Opening { .. }) => {}
+        _ => return line(MIND_NOT_SEALED),
+    }
+    if berth_host(w, hull).is_none() || record.is_some_and(|record| record.open.is_some()) {
+        return line(MIND_BERTH);
+    }
+    if claim_of(w, hull) == ClaimRead::None {
+        return line(MIND_NOT_YET);
+    }
+    Ok(())
+}
+
+/// **Whether `hull` can take a mind now**, whichever it is: the refusals a read of her settles, in the
+/// prepare's own order. Answers her core.
+///
+/// # Errors
+///
+/// The refusal line.
+fn seal_open(
+    w: &World,
+    hull: ObjId,
+    record: Option<&ShipEpochRecord>,
+) -> Result<crate::arena::core::CoreHardware, String> {
+    let line = |text: &str| text.replace("{name}", &name_of(w, hull));
+    // A claim the cursor does not name stands in the way as well, until the arm closes it.
+    if cursor_live(w, record.and_then(|record| record.claim.as_deref()))
+        || claim_of(w, hull) != ClaimRead::None
+    {
+        return Err(line(MIND_ALREADY));
+    }
+    if berth_host(w, hull).is_none() {
+        return Err(line(MIND_BERTH));
+    }
+    if record.is_some_and(|record| record.open.is_some()) {
+        return Err(line(MIND_PASSAGE));
+    }
+    mush_tactics::module::unit_of(w, hull)
+        .filter(|unit| !crate::match_::seal::core_impounded(w, unit))
+        .and_then(crate::arena::core::read_core)
+        .ok_or_else(|| line(MIND_NO_CORE))
+}
+
+/// **Whether `actor` may ask for a claim on `hull` now**, and the action that carries it. The
+/// license's own refusals are the prepare's, where the Roll's holding reads are in hand.
+///
+/// # Errors
+///
+/// The refusal line.
+fn claim_open(w: &World, actor: ObjId, hull: ObjId) -> Result<mush_core::DefinitionRef, String> {
+    let action = seal_action(w).ok_or(MIND_UNWIRED)?;
+    if let Some(line) = crate::surface::dispatch::untitled_refusal(w, actor, hull) {
+        return Err(line);
+    }
+    if seal_rate_limited(w, actor) {
+        return Err(rate_limit_msg().to_owned());
+    }
+    Ok(action)
 }
 
 /// **`+ship/mind`** (the module note): the read, the seal and the unseal.
@@ -1351,16 +1464,6 @@ pub(crate) fn mind_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         say(ctx, fit(&line));
         return Ok(());
     }
-    // Where the claim path is not composed nothing would carry a seal; said after the
-    // refusals a read of the hull settles, so a coreless hull is told she has no core.
-    let action = ctx
-        .w
-        .module_state::<PortTickState>()
-        .and_then(|state| state.epoch_action.clone())
-        .filter(|_| crate::minds::ic_sortie::claim_path_composed(ctx.w));
-    let cursor = record.as_ref().and_then(|record| record.claim.as_deref());
-    // A claim the cursor does not name stands in the way as well, until the arm closes it.
-    let live = cursor_live(ctx.w, cursor) || claim_of(ctx.w, hull) != ClaimRead::None;
     let now = ctx.w.world_ic_now().at;
     let attempt = record.as_ref().map_or(0, |record| record.attempts);
     let key = |op: MindOp| {
@@ -1372,26 +1475,12 @@ pub(crate) fn mind_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .map_err(|_| CmdError::msg(MIND_UNWIRED))
     };
     if raw.eq_ignore_ascii_case("off") {
-        match cursor {
-            Some(ClaimCursor::Opening { operator, .. }) if *operator != actor => {
-                return Err(CmdError::msg(MIND_NOT_YOURS.replace("{name}", &name)));
-            }
-            Some(ClaimCursor::Opening { .. }) => {}
-            _ => return Err(CmdError::msg(MIND_NOT_SEALED.replace("{name}", &name))),
-        }
-        if berth_host(ctx.w, hull).is_none()
-            || record.as_ref().is_some_and(|record| record.open.is_some())
-        {
-            return Err(CmdError::msg(MIND_BERTH.replace("{name}", &name)));
-        }
-        if claim_of(ctx.w, hull) == ClaimRead::None {
-            return Err(CmdError::msg(MIND_NOT_YET.replace("{name}", &name)));
-        }
+        unseal_open(ctx.w, actor, hull, record.as_ref()).map_err(CmdError::msg)?;
         if !go {
             say(ctx, fit(&MIND_OFF_PREVIEW.replace("{name}", &name)));
             return Ok(());
         }
-        let action = action.ok_or_else(|| CmdError::msg(MIND_UNWIRED))?;
+        let action = seal_action(ctx.w).ok_or_else(|| CmdError::msg(MIND_UNWIRED))?;
         let key = key(MindOp::Unseal)?;
         ctx.submit_authoritative(
             action,
@@ -1432,25 +1521,9 @@ pub(crate) fn mind_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             Some(org)
         }
     };
-    // The refusals a read of the world settles, in the prepare's own order; the licence's are
-    // the prepare's, where the Roll's holding reads are in hand.
-    if live {
-        return Err(CmdError::msg(MIND_ALREADY.replace("{name}", &name)));
-    }
-    if berth_host(ctx.w, hull).is_none() {
-        return Err(CmdError::msg(MIND_BERTH.replace("{name}", &name)));
-    }
-    if record.as_ref().is_some_and(|record| record.open.is_some()) {
-        return Err(CmdError::msg(MIND_PASSAGE.replace("{name}", &name)));
-    }
-    let Some(unit) = mush_tactics::module::unit_of(ctx.w, hull) else {
-        return Err(CmdError::msg(MIND_NO_CORE.replace("{name}", &name)));
-    };
-    let Some(core) = crate::arena::core::read_core(unit)
-        .filter(|_| !crate::match_::seal::core_impounded(ctx.w, unit))
-    else {
-        return Err(CmdError::msg(MIND_NO_CORE.replace("{name}", &name)));
-    };
+    // Where the claim path is not composed nothing would carry a seal; said after the refusals a
+    // read of the hull settles, so a coreless hull is told she has no core.
+    let core = seal_open(ctx.w, hull, record.as_ref()).map_err(CmdError::msg)?;
     let licence = match &parsed {
         MindWord::Filed(licence) => licence.get(),
         MindWord::Draft(_) if core.governed => {
@@ -1458,13 +1531,7 @@ pub(crate) fn mind_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         }
         MindWord::Draft(_) => return Err(CmdError::msg(MIND_DRAFT)),
     };
-    let action = action.ok_or_else(|| CmdError::msg(MIND_UNWIRED))?;
-    if let Some(line) = crate::surface::dispatch::untitled_refusal(ctx.w, actor, hull) {
-        return Err(CmdError::msg(line));
-    }
-    if seal_rate_limited(ctx.w, actor) {
-        return Err(CmdError::msg(rate_limit_msg()));
-    }
+    let action = claim_open(ctx.w, actor, hull).map_err(CmdError::msg)?;
     if !go {
         say(
             ctx,

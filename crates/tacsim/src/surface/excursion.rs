@@ -1419,6 +1419,14 @@ impl RigRecord {
             }));
         }
     }
+
+    /// Whether the rig waits to empty its hopper into the hold. A launch that waits behind its claim
+    /// is in the same queue.
+    pub(crate) fn unloads_next(&self) -> bool {
+        self.queued
+            .as_ref()
+            .is_some_and(|queued| queued.kind == ActKind::Unload)
+    }
 }
 
 /// serde's `skip_serializing_if` for [`ClaimCursor::Opening`]'s `tries`.

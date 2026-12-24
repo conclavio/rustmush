@@ -192,8 +192,8 @@ describe("weapon-compare presets and hit-curve comparison", () => {
     expect(beforeLaser.peakHeat).toBe(60);
     expect(beforeLaser.thermalStatus).toBe("throttled");
     expect(beforeLaser.closestBenchmarkId).toBe("tacsim.weapon.laser_mk1");
-    // Lockout is what the shipped laser is meant to do, so it costs no grade.
-    expect(beforeLaser.balanceGrade).toBe("A");
+    // Lockout is what the shipped laser is meant to do, so it costs no points.
+    expect(beforeLaser.balanceScore).toBeGreaterThanOrEqual(90);
 
     // 15 heat a pull every 5 s is what 3 a second carries away.
     const cooler = analyzeWeaponThermalEnvelope({

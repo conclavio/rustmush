@@ -1,0 +1,87 @@
+{
+  "aboard_docked_port_name": null,
+  "active_hull_id": "#411",
+  "captives": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "can_release": true,
+        "carrier_id": "#411",
+        "carrier_name": "Passenger Moth",
+        "condition": "fit",
+        "person_id": "#892",
+        "person_name": "Ash",
+        "release_blocked_text": null,
+        "released_to": {
+          "kind": "port",
+          "port": "stickney_port",
+          "port_name": "Stickney Yards",
+          "venue": "stickney"
+        },
+        "since_ic": 278771
+      },
+      {
+        "can_release": true,
+        "carrier_id": "#897",
+        "carrier_name": "Red Moth",
+        "condition": "fit",
+        "person_id": "#893",
+        "person_name": "Birch",
+        "release_blocked_text": null,
+        "released_to": {
+          "hull_id": "#897",
+          "hull_name": "Red Moth",
+          "kind": "carrier"
+        },
+        "since_ic": 278771
+      },
+      {
+        "can_release": true,
+        "carrier_id": "#411",
+        "carrier_name": "Passenger Moth",
+        "condition": "fit",
+        "person_id": "#894",
+        "person_name": "Cedar",
+        "release_blocked_text": null,
+        "released_to": {
+          "kind": "port",
+          "port": "stickney_port",
+          "port_name": "Stickney Yards",
+          "venue": "stickney"
+        },
+        "since_ic": 278771
+      },
+      {
+        "can_release": false,
+        "carrier_id": "#897",
+        "carrier_name": "Red Moth",
+        "condition": "fit",
+        "person_id": "#898",
+        "person_name": "Yara",
+        "release_blocked_text": "Yara has no way off this ground; hand them over at a port.",
+        "released_to": null,
+        "since_ic": 278771
+      }
+    ],
+    "total": 4,
+    "truncated": false
+  },
+  "commanded_hull_id": "#411",
+  "enabled": true,
+  "hull_refused_text": null,
+  "no_ship_text": null,
+  "now_ic": 285971,
+  "now_utc": 285971,
+  "params": {
+    "sections": [
+      "captives"
+    ]
+  },
+  "port": null,
+  "port_name": null,
+  "schema": {
+    "id": "port.fleet",
+    "version": 1
+  },
+  "venue": null
+}

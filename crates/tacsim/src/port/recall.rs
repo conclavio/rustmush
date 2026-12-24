@@ -633,8 +633,11 @@ pub(crate) fn recall_outcome<E>(ended: &Result<LeaseEnd, E>) -> RecallOutcome {
 /// only for the charter branch of `coop::mining_hull`; current title holders use
 /// their economic title without treating graduation as a live charter.
 pub(crate) fn chartered(ctx: &Ctx<'_>) -> Result<Enrolment, String> {
-    let w: &World = ctx.w;
-    let actor = ctx.actor;
+    chartered_of(ctx.w, ctx.actor)
+}
+
+/// [`chartered`] for a reader with no command, such as a panel feed.
+pub(crate) fn chartered_of(w: &World, actor: ObjId) -> Result<Enrolment, String> {
     let own = own_enrolment(w, actor);
     let e = match account_books(w, actor, own.as_ref()) {
         Books::Absent => return Err(NO_CHARTER.to_owned()),
@@ -660,6 +663,41 @@ pub(crate) fn chartered(ctx: &Ctx<'_>) -> Result<Enrolment, String> {
         return Err(named(CHARTER_NOT_IN_FORCE, &e));
     }
     Ok(e)
+}
+
+/// The rule of `coop::mining_hull` for a reader with no command: the hull that the mining services
+/// serve `actor` on, their own by title or the one of their live charter.
+///
+/// # Errors
+///
+/// The refusal of a mining service.
+pub(crate) fn mining_hull_of(w: &World, actor: ObjId) -> Result<ObjId, String> {
+    use crate::port::coop::{Helm, Standing, helm_of};
+    let no_charter = || NO_CHARTER.to_owned();
+    match helm_of(w, actor) {
+        Some(Helm {
+            hull,
+            standing: Standing::Title,
+        }) => Ok(hull),
+        Some(Helm {
+            hull,
+            standing: Standing::Charter(_),
+        }) => match chartered_of(w, actor)? {
+            enrolment if enrolment.hull == hull => Ok(hull),
+            _ => Err(no_charter()),
+        },
+        Some(Helm {
+            standing: Standing::Fleet,
+            ..
+        }) => Err(no_charter()),
+        // A historical graduation is not permission after title is lost.
+        None if own_enrolment(w, actor)
+            .is_some_and(|enrolment| enrolment.status == EnrolmentStatus::Graduated) =>
+        {
+            Err(no_charter())
+        }
+        None => Err(chartered_of(w, actor).err().unwrap_or_else(no_charter)),
+    }
 }
 
 /// **`+coop/release`** (doc 18 §4.1): the pilot's voluntary recall, under the same

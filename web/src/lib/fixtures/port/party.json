@@ -1,0 +1,141 @@
+{
+  "can_create": true,
+  "create_blocked_text": null,
+  "enabled": true,
+  "invitations": {
+    "rows": [
+      {
+        "accept_blocked_text": null,
+        "can_accept": true,
+        "can_decline": true,
+        "decline_blocked_text": null,
+        "expires_utc": 605800,
+        "from": {
+          "id": "#7",
+          "name": "Eve"
+        },
+        "party": {
+          "id": 2,
+          "name": "Long Haul"
+        }
+      },
+      {
+        "accept_blocked_text": "That party is full (8 members).",
+        "can_accept": false,
+        "can_decline": true,
+        "decline_blocked_text": null,
+        "expires_utc": 605800,
+        "from": {
+          "id": "#8",
+          "name": "Fay"
+        },
+        "party": {
+          "id": 3,
+          "name": "Full House"
+        }
+      }
+    ],
+    "total": 2,
+    "truncated": false
+  },
+  "now_ic": 1000,
+  "now_utc": 1000,
+  "params": {
+    "sections": [
+      "parties",
+      "invitations"
+    ]
+  },
+  "parties": {
+    "rows": [
+      {
+        "can_disband": true,
+        "can_invite": true,
+        "can_leave": true,
+        "can_set_role": true,
+        "can_uninvite": true,
+        "disband_blocked_text": null,
+        "id": 0,
+        "invite_blocked_text": null,
+        "invited": [
+          {
+            "expires_utc": 605800,
+            "id": "#4",
+            "name": "Cid"
+          }
+        ],
+        "leader": {
+          "id": "#2",
+          "name": "Ann"
+        },
+        "leave_blocked_text": null,
+        "members": [
+          {
+            "can_kick": false,
+            "id": "#2",
+            "kick_blocked_text": "You lead that party; use +party/disband to end it.",
+            "name": "Ann",
+            "role": null
+          },
+          {
+            "can_kick": true,
+            "id": "#3",
+            "kick_blocked_text": null,
+            "name": "Bob",
+            "role": "face"
+          }
+        ],
+        "name": "Wrecking Crew",
+        "set_role_blocked_text": null,
+        "state": "forming",
+        "uninvite_blocked_text": null
+      },
+      {
+        "can_disband": false,
+        "can_invite": false,
+        "can_leave": false,
+        "can_set_role": false,
+        "can_uninvite": false,
+        "disband_blocked_text": "You do not lead that party.",
+        "id": 1,
+        "invite_blocked_text": "You do not lead that party.",
+        "invited": [],
+        "leader": {
+          "id": "#6",
+          "name": "Dee"
+        },
+        "leave_blocked_text": "That party is locked to a job; its roster cannot change until the job's terms are amended.",
+        "members": [
+          {
+            "can_kick": false,
+            "id": "#6",
+            "kick_blocked_text": "You do not lead that party.",
+            "name": "Dee",
+            "role": null
+          },
+          {
+            "can_kick": false,
+            "id": "#2",
+            "kick_blocked_text": "You do not lead that party.",
+            "name": "Ann",
+            "role": null
+          }
+        ],
+        "name": "Night Shift",
+        "set_role_blocked_text": "You do not lead that party.",
+        "state": "locked",
+        "uninvite_blocked_text": "You do not lead that party."
+      }
+    ],
+    "total": 2,
+    "truncated": false
+  },
+  "revisions": {
+    "party/invitations": 6,
+    "party/parties": 7
+  },
+  "schema": {
+    "id": "party",
+    "version": 1
+  }
+}

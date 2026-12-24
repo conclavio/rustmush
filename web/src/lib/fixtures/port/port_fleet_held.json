@@ -1,6 +1,12 @@
 {
   "aboard_docked_port_name": null,
   "active_hull_id": "#3",
+  "captives": {
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
   "commanded_hull_id": "#3",
   "crew_status": {
     "at_ic": 500,
@@ -36,6 +42,7 @@
       "remaining_ic_secs": 90000,
       "venue": "ceres"
     },
+    "record_unreadable": false,
     "treatment": {
       "due_ic": 85000,
       "medical": true,
@@ -43,7 +50,8 @@
       "port_name": "Ceres Freeport",
       "remaining_ic_secs": 85000,
       "started_ic": 500,
-      "venue": "ceres"
+      "venue": "ceres",
+      "waiting_for_bed": false
     }
   },
   "enabled": true,
@@ -390,6 +398,7 @@
     "sections": [
       "hulls",
       "passengers",
+      "captives",
       "crew_status"
     ]
   },

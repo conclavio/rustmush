@@ -23,12 +23,12 @@ use crate::client_sync::decode_closed_params;
 use crate::port::board::{label_of, money};
 use crate::port::bulletin;
 use crate::port::chart::{CHART_RATE_LIMITED, ChartRateLimiter, PLAN_WINDOW_DAYS};
-use crate::port::coop::{helm_of, name_of};
+use crate::port::coop::name_of;
 use crate::port::def::PortDef;
 use crate::port::families::PassagePlan;
 use crate::port::passage::HomeReserve;
 use crate::port::ship::{
-    Berth, HullView, berth_of, command_refusal, hull_view, no_charter, readings_of,
+    Berth, HullView, Sails, berth_of, command_refusal, hull_view, no_charter, readings_of,
 };
 use crate::port::voyage::{
     self, Basis, Bound, NOT_DOCKED, NOTHING_BURNED, PLAN_DARK, PLAN_UNDER_WAY, PassageOptions,
@@ -121,11 +121,12 @@ impl PassageQuery {
             PORT_PASSAGE_SCHEMA_VERSION,
             &sections,
         );
-        let helm = helm_of(w, actor).map(|helm| helm.hull);
+        let sails = Sails::of(w, actor);
+        let helm = sails.helm.map(|helm| helm.hull);
         frame.put("hull_id", json!(helm.map(|hull| hull.to_string())));
         frame.put("hull_name", json!(helm.map(|hull| name_of(w, hull))));
         let mut ask_again_utc = None;
-        let berthed = berthed(w, actor, helm);
+        let berthed = berthed(w, &sails);
         let (from, destinations) = match &berthed {
             Ok((_, def)) => (Some(def.venue.as_str()), build_destinations_json(w, def)),
             Err(_) => (None, json!([])),
@@ -157,14 +158,10 @@ impl PassageQuery {
 }
 
 /// The reader's ship and the port where she lies, or the line with which `+ship/plan` refuses.
-fn berthed(
-    w: &World,
-    actor: ObjId,
-    helm: Option<ObjId>,
-) -> Result<(HullView<'_>, &PortDef), String> {
-    let no_ship = || no_charter(w, actor).to_string();
-    let hull = helm.ok_or_else(no_ship)?;
-    if let Some(line) = command_refusal(w, actor, hull) {
+fn berthed<'w>(w: &'w World, sails: &Sails) -> Result<(HullView<'w>, &'w PortDef), String> {
+    let no_ship = || no_charter(w, sails.actor).to_string();
+    let hull = sails.helm.map(|helm| helm.hull).ok_or_else(no_ship)?;
+    if let Some(line) = command_refusal(w, sails, hull) {
         return Err(line);
     }
     let view = hull_view(w, hull).ok_or_else(no_ship)?;

@@ -246,7 +246,6 @@ describe("auditLookSilhouette & autoCenterLookFrames", () => {
       },
     };
     const before = analyzeLookVisualReadiness(broken, models);
-    expect(before.grade).toBe("F");
     expect(before.readyForRelease).toBe(false);
     expect(before.missingRequiredFacings).toEqual(["right"]);
     expect(before.unknownPaletteGlyphs).toEqual(["Q"]);

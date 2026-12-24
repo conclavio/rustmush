@@ -853,6 +853,12 @@ const SIM_LOADOUTS: [(&str, &str); 9] = [
     ("Jack In & Start Match", "SIM START"),
 ];
 
+/// The first rows of [`SIM_LOADOUTS`]: the drills.
+const SIM_DRILL_ROWS: usize = 4;
+
+/// What the simulator center says of a drill. The server flies one only in a ship's own bay.
+const SIM_DRILLS_ELSEWHERE: &str = "Drills launch from your ship's Engineering bay.";
+
 const DOC48_JOB_ACTIONS: [(&str, &str); 9] = [
     ("All Open Port Jobs", "+market/jobs"),
     ("Haulage Contracts", "+market/jobs haul"),
@@ -865,7 +871,7 @@ const DOC48_JOB_ACTIONS: [(&str, &str); 9] = [
     ("Arrears & Obligations", "+debts"),
 ];
 
-const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 10] = [
+const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 9] = [
     ("Port Works & Orders", "+works"),
     ("Shipyard Queue & Orders", "+yard"),
     (
@@ -881,7 +887,6 @@ const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 10] = [
     ("Quote 30mm AP Munitions", "+works/quote ap_30"),
     ("Quote Dray Hull Build", "+yard/quote dray"),
     ("Core Fitting Counter", "+core"),
-    ("Titled Facilities List", "@facility/list"),
 ];
 
 /// Per-connection spatial walk + port services state.
@@ -2522,6 +2527,21 @@ impl PortWalkState {
         }
     }
 
+    /// Whether the simulator that the pilot stands at is the center and not a ship's own bay. The
+    /// server refuses every drill there (B-471).
+    fn in_sim_center(&self) -> bool {
+        self.simulator.as_ref().is_some_and(|s| !s.is_ship_sim)
+    }
+
+    /// The rows of the simulator drawer.
+    fn sim_loadouts(&self) -> &'static [(&'static str, &'static str)] {
+        if self.in_sim_center() {
+            &SIM_LOADOUTS[SIM_DRILL_ROWS..]
+        } else {
+            &SIM_LOADOUTS
+        }
+    }
+
     /// Wave 205: Returns the pilot's onboard simulator medal cabinet and next recommended drill.
     #[must_use]
     pub fn sim_career_summary(&self) -> Option<ShipSimCareerSummary> {
@@ -2548,7 +2568,7 @@ impl PortWalkState {
             Line::from(Span::styled("Simulator Honors", header_style)),
             Line::from(Span::raw(career.plain_summary_text)),
         ];
-        if !career.recommended_action_label.is_empty() {
+        if !career.recommended_action_label.is_empty() && !self.in_sim_center() {
             out.push(Line::from(Span::styled(
                 format!(
                     "Next Drill: {} (SIM DRILL {})",
@@ -6689,7 +6709,7 @@ impl PortWalkState {
                     self.cursor_row = self.cursor_row.saturating_sub(1);
                 }
                 Key::Down | Key::Char('j') => {
-                    self.cursor_row = (self.cursor_row + 1).min(SIM_LOADOUTS.len() - 1);
+                    self.cursor_row = (self.cursor_row + 1).min(self.sim_loadouts().len() - 1);
                 }
                 Key::Left | Key::Char('[' | 'h') => {
                     let count = self.simulator.as_ref().map_or(0, |s| s.tournaments.len());
@@ -6707,6 +6727,9 @@ impl PortWalkState {
                 }
                 Key::Char('v' | 'V') => {
                     self.sim_tour_scope = self.sim_tour_scope.cycle();
+                }
+                Key::Char('r' | 'R' | 'n' | 'N' | 'c' | 'C') if self.in_sim_center() => {
+                    self.push_drawer_log(format!("[SIM] {SIM_DRILLS_ELSEWHERE}"));
                 }
                 Key::Char('r' | 'R') => {
                     if let Some(drill_id) = self
@@ -6841,7 +6864,7 @@ impl PortWalkState {
                     }
                 }
                 Key::Enter => {
-                    if let Some(&(label, cmd)) = SIM_LOADOUTS.get(self.cursor_row) {
+                    if let Some(&(label, cmd)) = self.sim_loadouts().get(self.cursor_row) {
                         let running = self
                             .simulator
                             .as_ref()
@@ -9949,7 +9972,12 @@ impl PortWalkState {
                         } else {
                             "Career"
                         };
-                        let cta = if career.recommended_action_label.is_empty() {
+                        // A line of its own: at 120 columns the career line has no room for it.
+                        if !sim.is_ship_sim {
+                            lines.push(Line::from(truncate_str(SIM_DRILLS_ELSEWHERE, inner_w)));
+                        }
+                        let cta = if !sim.is_ship_sim || career.recommended_action_label.is_empty()
+                        {
                             String::new()
                         } else {
                             format!(" · [c] {}", career.recommended_action_label)
@@ -10044,7 +10072,12 @@ impl PortWalkState {
                         );
                         if filtered.is_empty() {
                             let msg = if scope == SimTournamentScope::All {
-                                "  No verified runs yet — launch drill below!".to_string()
+                                let launch = if sim.is_ship_sim {
+                                    " — launch drill below!"
+                                } else {
+                                    "."
+                                };
+                                format!("  No verified runs yet{launch}")
                             } else {
                                 format!(
                                     "  No verified runs matching {scope_tag} — press [v] to switch scope."
@@ -10160,9 +10193,10 @@ impl PortWalkState {
                     Style::default().fg(Color::LightCyan),
                 )));
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
-                let cur = self.cursor_row.min(SIM_LOADOUTS.len() - 1);
-                for idx in visible_window(SIM_LOADOUTS.len(), cur, list_rows) {
-                    if let Some(&(label, cmd)) = SIM_LOADOUTS.get(idx) {
+                let rows = self.sim_loadouts();
+                let cur = self.cursor_row.min(rows.len() - 1);
+                for idx in visible_window(rows.len(), cur, list_rows) {
+                    if let Some(&(label, cmd)) = rows.get(idx) {
                         let sel = idx == cur;
                         let mark = if sel { "> " } else { "  " };
                         let st = if sel {
@@ -17774,6 +17808,59 @@ mod tests {
             st.drawer, None,
             "Launching a sim drill must auto-close the drawer"
         );
+    }
+
+    #[test]
+    fn the_simulator_center_offers_no_drill() {
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_port_trade(
+            &serde_json::json!({
+                "listings": [],
+                "simulator": {
+                    "is_ship_sim": false,
+                    "room": "lobby",
+                    "arena": "proving_ground",
+                    "match_state": "idle",
+                    "slots": [],
+                    "tournaments": [{
+                        "id": "gunnery",
+                        "title": "Belt Gunnery Qualification",
+                        "target_s": 180,
+                        "leaderboard": []
+                    }]
+                }
+            }),
+            now,
+        );
+        let mut queries = Vec::new();
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries, now);
+
+        for key in [Key::Char('r'), Key::Char('n'), Key::Char('c')] {
+            assert!(press(&mut st, key).commands.is_empty());
+            assert_eq!(st.drawer, Some(PortDrawerKind::Sim));
+        }
+        press(&mut st, Key::Char('l'));
+        let text = drawn_drawer(&st);
+        assert!(!text.contains("SIM DRILL"), "{text}");
+        assert!(!text.contains("launch drill below"), "{text}");
+        // On a line of its own, for the career line is cut at the drawer's width.
+        let on_its_own = |l: &str| l.contains(SIM_DRILLS_ELSEWHERE) && !l.contains("Career");
+        assert!(text.lines().any(on_its_own), "{text}");
+        let sheet: String = st
+            .sim_honors_sheet_lines()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert!(sheet.contains("Simulator Honors"), "{sheet}");
+        assert!(!sheet.contains("SIM DRILL"), "{sheet}");
+
+        // Enter on the fresh drawer, and on its last row.
+        assert_eq!(press(&mut st, Key::Enter).commands, vec!["SIM TOURNAMENT"]);
+        for _ in 0..SIM_LOADOUTS.len() {
+            press(&mut st, Key::Down);
+        }
+        assert_eq!(press(&mut st, Key::Enter).commands, vec!["SIM START"]);
     }
 
     #[test]

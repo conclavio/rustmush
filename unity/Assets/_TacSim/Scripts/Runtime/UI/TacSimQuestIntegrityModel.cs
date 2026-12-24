@@ -379,7 +379,6 @@ namespace TacSim.UI
             public int OverCapGiverCount;
             public int UnbalancedChoiceGroupCount;
             public int CampaignReadinessScore = 100;
-            public string CampaignReadinessGrade = "A";
             public bool NeedsHealing;
         }
 
@@ -488,15 +487,6 @@ namespace TacSim.UI
             penalty += Math.Min(10, rep.UnbalancedChoiceGroupCount * 5 + Math.Max(0, audit.WarningCount - rep.UnbalancedChoiceGroupCount) * 3);
 
             rep.CampaignReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.CampaignReadinessGrade = rep.CampaignReadinessScore >= 90
-                ? "A"
-                : rep.CampaignReadinessScore >= 75
-                    ? "B"
-                    : rep.CampaignReadinessScore >= 60
-                        ? "C"
-                        : rep.CampaignReadinessScore >= 40
-                            ? "D"
-                            : "F";
             var localQuestIds = LocalIds(quests);
             for (int i = 0; quests != null && i < quests.Count; i++)
                 rep.NeedsHealing |= RepairQuestIntegrity(quests[i], packId, localQuestIds, write: false) > 0;
@@ -616,7 +606,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int Score = 100;
-            public string Grade = "A";
             public readonly List<StudioQuestSuitePortCoverageRow> PortRows = new List<StudioQuestSuitePortCoverageRow>();
             public readonly List<StudioQuestSuiteGiverCoverageRow> GiverRows = new List<StudioQuestSuiteGiverCoverageRow>();
             public readonly List<StudioQuestSuiteCoverageFinding> Findings = new List<StudioQuestSuiteCoverageFinding>();
@@ -1114,7 +1103,6 @@ namespace TacSim.UI
             rep.ErrorCount = errCount;
             rep.WarningCount = warnCount;
             rep.Score = entries.Count == 0 ? 0 : Math.Max(0, Math.Min(100, 100 - errCount * 18 - warnCount * 6));
-            rep.Grade = rep.Score >= 90 ? "A" : rep.Score >= 80 ? "B" : rep.Score >= 70 ? "C" : rep.Score >= 60 ? "D" : "F";
             rep.TotalPortCount = rep.PortRows.Count;
             rep.CoveredPortCount = coveredPortCount;
             rep.PortCoveragePct = RoundPctAwayQuest(coveredPortCount, rep.TotalPortCount);

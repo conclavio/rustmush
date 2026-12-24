@@ -2,7 +2,8 @@
  * Wave Q: Pure state folders, parsers, and safe command builders for:
  * - Quarters & Guest Access (`+home`, `+guest add/remove`, `+home/leave`)
  * - Control Billets & Foreground Focus (`+stations`, `+focus`, `+focus/release`, `+seat/leave`)
- * - Corridor Relay & Light-Speed Comms Tariff Board (`+relay`, `+relay/receipts`)
+ * - Corridor Relay & Light-Speed Comms Tariff Board (`+relay`). The receipts (`+relay/receipts`) are only read, so the
+ *   window shows the server's words.
  */
 
 import { stripNumericId } from "./squadAndLog";
@@ -34,14 +35,6 @@ export interface RelayLinkEntry {
   scheduleDetail: string;
 }
 
-export interface RelayReceiptEntry {
-  pair: string;
-  kind: string;
-  trafficClass: string;
-  timing: string;
-  units: string;
-}
-
 export type QuartersStreamMode = "none" | "tenancy" | "billets" | "relay";
 
 export interface QuartersAndRelayState {
@@ -53,9 +46,7 @@ export interface QuartersAndRelayState {
   relayTariffLine: string;
   relayNotice: string;
   relayLinks: RelayLinkEntry[];
-  relayReceipts: RelayReceiptEntry[];
   expectingFreshHome: boolean;
-  expectingFreshReceipts: boolean;
   stream: QuartersStreamMode;
 }
 
@@ -69,9 +60,7 @@ export function emptyQuartersAndRelayState(): QuartersAndRelayState {
     relayTariffLine: "",
     relayNotice: "",
     relayLinks: [],
-    relayReceipts: [],
     expectingFreshHome: false,
-    expectingFreshReceipts: false,
     stream: "none",
   };
 }
@@ -81,7 +70,6 @@ const GUEST_LINE_RE = /^(.+?):\s+you\s+are\s+a\s+guest\s+here\.$/i;
 const BILLET_ROW_RE = /^(.+?)\s+[—-]\s+`([^`]+)`\s+\(([^)]+)\)(\s+\[FOCUSED\])?$/;
 const PROXY_ROLE_RE = /^seat:\s+you\s+are\s+directing\s+(.+)$/i;
 const RELAY_LINK_RE = /^([^;]+);\s+your\s+class\s+([^;]+);\s+service\s+([A-Za-z]+);\s+(.+)$/i;
-const RELAY_RECEIPT_RE = /^(\S+)\s+(\S+)\s+([^:]+):\s+(.+?);\s+(\d+)\s+units\.$/i;
 
 const SAFE_ACTOR_RE = /^[#A-Za-z0-9][A-Za-z0-9 .,'_-]{0,47}$/;
 /** A unit's number: alone, or after its name as `+stations` prints it. */
@@ -127,10 +115,6 @@ export function buildReleaseFocusCommand(isProxySeat: boolean): string {
 
 export function prepareFreshHome(state: QuartersAndRelayState): QuartersAndRelayState {
   return { ...state, tenancies: [], homeNotice: "", expectingFreshHome: true };
-}
-
-export function prepareFreshRelayReceipts(state: QuartersAndRelayState): QuartersAndRelayState {
-  return { ...state, relayReceipts: [], expectingFreshReceipts: true };
 }
 
 function parseCsv(raw: string): string[] {
@@ -284,26 +268,6 @@ function foldSingleLine(
     return { next: { ...state, relayLinks: [...state.relayLinks, link] }, changed: true };
   }
 
-  const rr = RELAY_RECEIPT_RE.exec(trimmed);
-  if (rr) {
-    const base = state.expectingFreshReceipts ? [] : state.relayReceipts;
-    const rec: RelayReceiptEntry = {
-      pair: (rr[1] ?? "").trim(),
-      kind: (rr[2] ?? "").trim(),
-      trafficClass: (rr[3] ?? "").trim(),
-      timing: (rr[4] ?? "").trim(),
-      units: (rr[5] ?? "").trim(),
-    };
-    return {
-      next: {
-        ...state,
-        relayReceipts: [...base, rec],
-        expectingFreshReceipts: false,
-      },
-      changed: true,
-    };
-  }
-
   switch (state.stream) {
     case "tenancy": {
       if (!indented || state.tenancies.length === 0) {
@@ -367,8 +331,8 @@ function foldSingleLine(
 export function foldQuartersAndRelayOutput(
   current: QuartersAndRelayState,
   rawBlock: string,
-): QuartersAndRelayState | null {
-  if (!rawBlock || !rawBlock.trim()) return null;
+): { next: QuartersAndRelayState; changed: boolean } {
+  if (!rawBlock || !rawBlock.trim()) return { next: current, changed: false };
   let state = current;
   let anyChanged = false;
   for (const line of rawBlock.replace(/\r\n/g, "\n").split("\n")) {
@@ -376,5 +340,5 @@ export function foldQuartersAndRelayOutput(
     state = res.next;
     if (res.changed) anyChanged = true;
   }
-  return anyChanged ? state : null;
+  return { next: state, changed: anyChanged };
 }

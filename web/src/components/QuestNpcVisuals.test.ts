@@ -527,6 +527,9 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
 
     expect(screen.getByTestId("quest-pacing-pill").textContent).toContain("Pacing: 100%");
     await fireEvent.click(screen.getByRole("button", { name: "Auto-Wire Rooms" }));
+    // It shows its changes first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     const wired = onChange.mock.calls[0]![0] as {
       entries: {
         "quest.intro": {
@@ -555,7 +558,7 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     );
   });
 
-  it("displays Campaign Progression & Playtime telemetry and qualifies bare prerequisites in one click", async () => {
+  it("displays Campaign Progression & Playtime telemetry and qualifies bare prerequisites once the author accepts", async () => {
     const catalog = emptyCatalog();
     const doc = {
       manifest: { id: "tacsim.quests.ceres_arc", version: 1, kind: "quests" },
@@ -607,6 +610,9 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     expect(simBar.textContent).toContain("Campaign 85%");
     expect(simBar.textContent).toContain("Critical Path 2 quests");
     await fireEvent.click(screen.getByRole("button", { name: "Qualify Bare Prereqs (1)" }));
+    // It shows its changes first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const fixed = onChange.mock.calls[0]![0] as {
       entries: { "quest.followup": { def: { prerequisite: { completed: { quest: string } } } } };

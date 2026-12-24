@@ -16,8 +16,10 @@ namespace TacSim.Tests
         {
             Assert.AreEqual("@journey", TacSimEconomyParsers.FormatJourneyListCommand());
             Assert.AreEqual("@journey/show #77", TacSimEconomyParsers.FormatJourneyShowCommand("#77"));
-            Assert.AreEqual("@journey/plan #77=ceres_stickney stickney:3600", TacSimEconomyParsers.FormatJourneyPlanCommand("#77", "ceres_stickney", "stickney:3600"));
-            Assert.AreEqual("@journey/depart #77=ceres_stickney stickney:3600", TacSimEconomyParsers.FormatJourneyDepartCommand("#77", "ceres_stickney", "stickney:3600"));
+            // The server refuses a place list on an authored route (53a B-242).
+            Assert.AreEqual("@journey/plan #77=ceres_stickney", TacSimEconomyParsers.FormatJourneyPlanCommand("#77", "ceres_stickney", " "));
+            Assert.AreEqual("@journey/plan #77=staff_hop #91:3600", TacSimEconomyParsers.FormatJourneyPlanCommand("#77", "staff_hop", "#91:3600"));
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatJourneyPlanCommand("#77", string.Empty, string.Empty));
             Assert.AreEqual("@mind/list", TacSimEconomyParsers.FormatMindListCommand());
             Assert.AreEqual("@mind/info scout", TacSimEconomyParsers.FormatMindInfoCommand("scout"));
             Assert.AreEqual("@mind/new scout FROM Standard", TacSimEconomyParsers.FormatMindNewCommand("scout", "Standard"));
@@ -46,14 +48,14 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@journey"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@journey/plan #77=ceres_stickney stickney:3600"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/list"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/doctrine Hunter"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/doctrine Hunter"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/proves"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@journey/depart #77=ceres_stickney stickney:3600"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/file scout@4=Belt Scout"));
         }
 
         [Test]
-        public void Parser_ExtractsJourneysDryRunsDraftInfoChecksReserveFileProvingAndDoctrine()
+        public void Parser_ExtractsJourneysDryRunsDraftInfoChecksReserveFileAndProving()
         {
             var desk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(new[]
             {
@@ -72,14 +74,7 @@ namespace TacSim.Tests
                 "Run 9: Complete; 30 games; 4.250 unit-minutes.",
                 "Run 10: Running; 20 games; 1.100 unit-minutes.",
                 "Run 9 report, page 1/2.",
-                "Win rate: 63.3% (19-11)",
-                "Stickney teaching library: Standard Doctrine",
-                "  Hunter: Pairs its range band with a short hunting delay and permissive firing odds.",
-                "Stickney teaching library: Standard Doctrine / Hunter",
-                "Pairs its range band with a short hunting delay and permissive firing odds.",
-                "Current configured card, armed example:",
-                "range_band = close [inert]",
-                "This page only reads teaching content; it does not change your choice, draft or running sortie."
+                "Win rate: 63.3% (19-11)"
             });
 
             Assert.IsTrue(desk.HasData);
@@ -102,9 +97,6 @@ namespace TacSim.Tests
             Assert.AreEqual("@mind/cancel 10", desk.ProvingRuns[1].CancelCommand);
             Assert.IsNotNull(desk.ProvingReport);
             Assert.AreEqual("@mind/report 9 2", desk.ProvingReport.NextCommand);
-            Assert.AreEqual(1, desk.DoctrineLessons.Count);
-            Assert.IsNotNull(desk.DoctrinePage);
-            Assert.AreEqual("Hunter", desk.DoctrinePage.Preset);
         }
 
         [Test]
@@ -125,7 +117,7 @@ namespace TacSim.Tests
                 panels.SetJourneyWorkshopInputsForTests(
                     carrier: "#77",
                     routeId: "ceres_stickney",
-                    legsSpec: "stickney:3600",
+                    legsSpec: string.Empty,
                     draftName: "scout",
                     sourceRef: "Standard",
                     rev: "4",
@@ -140,13 +132,7 @@ namespace TacSim.Tests
                     claimText: "Observed shared quirk");
 
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("journey_plan"));
-                Assert.AreEqual("@journey/plan #77=ceres_stickney stickney:3600", emitted[emitted.Count - 1]);
-
-                int beforeDepart = emitted.Count;
-                Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("journey_depart"));
-                Assert.AreEqual(beforeDepart, emitted.Count);
-                Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("journey_depart"));
-                Assert.AreEqual("@journey/depart #77=ceres_stickney stickney:3600", emitted[emitted.Count - 1]);
+                Assert.AreEqual("@journey/plan #77=ceres_stickney", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_rate"));
                 Assert.AreEqual("@mind/rate scout@4", emitted[emitted.Count - 1]);

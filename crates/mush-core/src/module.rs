@@ -789,6 +789,14 @@ pub trait EventHook: Send + Sync {
     /// authority across the gap (the arena's cockpit seat) overrides it.
     fn revived(&self, ctx: &mut Ctx<'_>, actor: ObjId) {}
 
+    /// A held session of `actor` was attached again after a restart
+    /// ([`Engine::reattach`](crate::Engine::reattach)). Fires on
+    /// [`HookPoint::Connected`]'s registrations, after the room is shown, and
+    /// defaults to nothing. The client never lost its link, so it still shows
+    /// the last frame from before the restart: a module whose state moved on
+    /// at boot sends its frame again here. Send only; write nothing.
+    fn reattached(&self, ctx: &mut Ctx<'_>, actor: ObjId) {}
+
     /// An actor's last connection dropped uncleanly and the grace is running
     /// (16b cut K.2, K4). The actor is still `connected` world-side; see
     /// [`HookPoint::Linkdead`].
@@ -2431,6 +2439,7 @@ pub struct ModuleTables {
     moved_observer_factories: BTreeSet<SmolStr>,
     ticks: Vec<TickReg>,
     panel_feeds: Vec<(SmolStr, SmolStr)>,
+    panel_sections: Vec<(SmolStr, SmolStr)>,
     query_handlers: HashMap<SmolStr, (SmolStr, Arc<dyn QueryHandler>)>,
     invoke_handlers: HashMap<SmolStr, (SmolStr, Arc<dyn InvokeHandler>)>,
     /// Canonical module owner -> its read-only recovery diagnostics.
@@ -2943,6 +2952,12 @@ impl Registry {
     #[must_use]
     pub fn panel_feeds(&self) -> &[(SmolStr, SmolStr)] {
         &self.mods.panel_feeds
+    }
+
+    /// Every panel section whose changes are counted, with its owning module.
+    #[must_use]
+    pub fn panel_sections(&self) -> &[(SmolStr, SmolStr)] {
+        &self.mods.panel_sections
     }
 
     /// Resolve the module owner of a closed request family.
@@ -5109,6 +5124,34 @@ impl<'a> Registrar<'a> {
         Ok(PanelFeedHandle { feed })
     }
 
+    /// Register one section of a panel feed, by the feed's name, a slash and its own, as
+    /// `port.fleet/hulls`, and get the handle that counts its changes for `panel.changed`
+    /// ([`panel_changes`](crate::panel_changes)).
+    pub fn panel_section(
+        &mut self,
+        name: &str,
+    ) -> Result<crate::panel_changes::PanelSectionHandle, ModError> {
+        if let Some((n, owner)) = self
+            .reg
+            .panel_sections()
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        {
+            return Err(ModError::Conflict {
+                module: self.module.clone(),
+                what: "panel section",
+                name: n.clone(),
+                owner: owner.clone(),
+            });
+        }
+        let section = SmolStr::new(name);
+        self.reg
+            .tables_mut()
+            .panel_sections
+            .push((section.clone(), self.module.clone()));
+        Ok(crate::panel_changes::PanelSectionHandle::new(section))
+    }
+
     /// Register a handler for the finite typed request family: one of the
     /// module-owned services of `mush_proto::InvokeRequest` — `mind`, and
     /// since doc 31 cut UD.2 `unit_design` (`legal_action` is the gateway's,
@@ -6169,6 +6212,8 @@ pub enum ConnTransition {
     Connected,
     /// A session became live again inside the linkdead grace.
     Revived,
+    /// A session held through a restart was attached again.
+    Reattached,
     /// The last connection dropped uncleanly; the grace is running.
     Linkdead,
     /// The session ended (a clean quit, or the grace expiring).
@@ -6181,7 +6226,9 @@ impl ConnTransition {
     pub const fn point(self) -> HookPoint {
         match self {
             // A revival is a connect to everyone who registered for one.
-            ConnTransition::Connected | ConnTransition::Revived => HookPoint::Connected,
+            ConnTransition::Connected | ConnTransition::Revived | ConnTransition::Reattached => {
+                HookPoint::Connected
+            }
             ConnTransition::Linkdead => HookPoint::Linkdead,
             ConnTransition::Disconnected => HookPoint::Disconnected,
         }
@@ -6214,6 +6261,7 @@ pub fn fire_conn_hook(
         match transition {
             ConnTransition::Connected => h.hook.connected(&mut ctx, actor),
             ConnTransition::Revived => h.hook.revived(&mut ctx, actor),
+            ConnTransition::Reattached => h.hook.reattached(&mut ctx, actor),
             ConnTransition::Linkdead => h.hook.linkdead(&mut ctx, actor),
             ConnTransition::Disconnected => h.hook.disconnected(&mut ctx, actor),
         }

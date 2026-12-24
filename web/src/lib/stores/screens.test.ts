@@ -368,7 +368,6 @@ describe("the run allowlist", () => {
     expect(bound).toEqual([
       "look",
       "inventory",
-      "+roll/last",
       "view",
       "contacts",
       "status",

@@ -63,7 +63,7 @@ fn mint(rig: &mut Rig, to: AccountId, minor: i64) {
 }
 
 /// A poster with a Co-op rig of their own and the money for a retrieval of it; the posted job.
-fn posted_job(rig: &mut Rig, who: &str, seed: i64, rig_index: usize) -> (ObjId, ObjId) {
+pub(crate) fn posted_job(rig: &mut Rig, who: &str, seed: i64, rig_index: usize) -> (ObjId, ObjId) {
     let (poster, _) = crate::driving_rig::prospector(rig, who, seed, &format!("{who} Moth"));
     let map = port_map(&rig.tw, "ceres_port");
     let hull = ObjId(map.vehicles.as_ref().expect("the rigs").rigs[rig_index].tv);

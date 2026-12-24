@@ -1054,7 +1054,12 @@ struct Lock {
 /// **What `+ship/board` checks before `actor` crosses the lock** (D-18-34): in order — already
 /// aboard, at a gallery, a live charter, the hull not under way and cradled at THIS gallery. The way
 /// in, and the airlock's berths: whether one is free is the placement's to say.
-fn board_open(w: &World, actor: ObjId) -> Result<(Lock, SlotId), CmdError> {
+/// `helm` is the ship that their commands go to.
+fn board_open(
+    w: &World,
+    actor: ObjId,
+    helm: Option<crate::port::coop::Helm>,
+) -> Result<(Lock, SlotId), CmdError> {
     let aboard = w
         .module_state::<SpatialState>()
         .is_some_and(|st| matches!(st.parent_of(actor), SpatialParent::Interior { .. }));
@@ -1075,7 +1080,7 @@ fn board_open(w: &World, actor: ObjId) -> Result<(Lock, SlotId), CmdError> {
     // The lease gate (D-18-34): no live charter is the plain refusal, an ended
     // one included (lens 5: "You hold no charter."). Cut IC13: a graduate boards
     // on the title (`helm_of`).
-    let Some(charter) = helm_of(w, actor) else {
+    let Some(charter) = helm else {
         return Err(CmdError::msg(NO_CHARTER));
     };
     let name = name_of(w, charter.hull);
@@ -1126,7 +1131,7 @@ fn board_open(w: &World, actor: ObjId) -> Result<(Lock, SlotId), CmdError> {
 /// airlock's berths.
 fn board(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let actor = ctx.actor;
-    let (lock, slot) = board_open(ctx.w, actor)?;
+    let (lock, slot) = board_open(ctx.w, actor, helm_of(ctx.w, actor))?;
     let Lock {
         hull,
         airlock,
@@ -1682,115 +1687,134 @@ pub(crate) struct ResolvedActorHull {
     pub charter_contract: Option<mush_economy::ContractId>,
 }
 
-pub(crate) fn standing_for_hull(w: &World, actor: ObjId, hull: ObjId) -> ResolvedActorHull {
-    if let Some(charter) = crate::port::coop::live_charter(w, actor)
-        && charter.hull == hull
-    {
-        return ResolvedActorHull {
-            hull,
-            standing_word: "charter",
-            charter_contract: Some(charter.contract),
-        };
+/// **What `actor` sails**, worked out once: the fleet desk asks about each of up to 16 hulls, and
+/// each answer needs all of it (doc 53c §3.2). Whoever asks about one hull asks a fresh one.
+pub(crate) struct Sails {
+    pub(crate) actor: ObjId,
+    /// The hull their `+ship` commands go to.
+    pub(crate) helm: Option<crate::port::coop::Helm>,
+    charter: Option<crate::port::coop::Charter>,
+    /// The fleet's hull, the ferry and the hauler that they are given to sail.
+    posts: [Option<ObjId>; 3],
+    /// The hulls whose holds they may trade from.
+    pub(crate) trade: Vec<ObjId>,
+}
+
+impl Sails {
+    pub(crate) fn of(w: &World, actor: ObjId) -> Self {
+        Self {
+            actor,
+            helm: helm_of(w, actor),
+            charter: crate::port::coop::live_charter(w, actor),
+            posts: [
+                crate::relay_mobile::assigned_hull(w, actor),
+                crate::port::pools::ferry_hull(w, actor),
+                crate::port::hauler::hauler_hull(w, actor),
+            ],
+            trade: crate::port::coop::trade_hulls(w, actor),
+        }
     }
-    if crate::relay_mobile::assigned_hull(w, actor) == Some(hull)
-        || crate::port::pools::ferry_hull(w, actor) == Some(hull)
-        || crate::port::hauler::hauler_hull(w, actor) == Some(hull)
-    {
-        return ResolvedActorHull {
-            hull,
-            standing_word: "fleet",
-            charter_contract: None,
+
+    /// On what standing they have `hull`.
+    pub(crate) fn standing(&self, hull: ObjId) -> ResolvedActorHull {
+        let charter = self.charter.filter(|charter| charter.hull == hull);
+        let standing_word = if charter.is_some() {
+            "charter"
+        } else if self.posts.contains(&Some(hull)) {
+            "fleet"
+        } else if self.trade.contains(&hull) || self.helm.is_some_and(|helm| helm.hull == hull) {
+            // The helm's hull too: an organization's pilot may fly her and not trade her hold.
+            "title"
+        } else {
+            CREW
         };
-    }
-    // The helm's hull too: an organization's pilot may fly her and not trade her hold.
-    if crate::port::coop::trade_hulls(w, actor).contains(&hull)
-        || helm_of(w, actor).is_some_and(|helm| helm.hull == hull)
-    {
-        return ResolvedActorHull {
+        ResolvedActorHull {
             hull,
-            standing_word: "title",
-            charter_contract: None,
-        };
+            standing_word,
+            charter_contract: charter.map(|charter| charter.contract),
+        }
     }
-    ResolvedActorHull {
-        hull,
-        standing_word: "crew",
-        charter_contract: None,
+
+    /// **Whether they operate `hull`**: by charter, assignment, title or trade. It stays so while
+    /// they are held captive, as `+ship` shows them.
+    pub(crate) fn operates(&self, hull: ObjId) -> bool {
+        self.standing(hull).standing_word != CREW
+    }
+
+    /// **Whether they are crew of `hull`**: they operate her or hold a seat aboard. A visitor, a
+    /// passenger, a stowaway and a captive are not, wherever they stand.
+    fn crews(&self, w: &World, hull: ObjId) -> bool {
+        crate::field::crew::held(w, self.actor).is_none()
+            && (self.operates(hull)
+                || w.module_state::<SpatialState>()
+                    .and_then(|st| st.assignments.get(&hull))
+                    .is_some_and(|a| a.seats.values().any(|seat| seat.actor == self.actor)))
+    }
+
+    /// **Whether they hold authorized crew or operator standing on `hull` to read its full
+    /// itemized cargo manifest in `port.trade`** (`P2-TSW-45`): staff, charter/fleet/title/trade
+    /// operators, or actors seated at a bridge/station billet on `hull` — excluding visitors,
+    /// passengers, stowaways, and held captives (`crate::field::crew::held`).
+    pub(crate) fn may_view_stowage(&self, w: &World, hull: ObjId) -> bool {
+        crate::commands::is_staff(w, self.actor) || self.crews(w, hull)
+    }
+
+    /// Resolve their active hull using contextual priority (`CS-H3`):
+    /// 1. The hull they are physically aboard (`hull_of_room`), including crew aboard another
+    ///    captain's ship.
+    /// 2. A hull they trade from that is docked at the current berth gallery or market venue.
+    /// 3. Fallback to the helm's hull, then the first they trade from.
+    pub(crate) fn active(
+        &self,
+        w: &World,
+        room: Option<ObjId>,
+        venue: Option<&mush_market::MarketId>,
+    ) -> Option<ResolvedActorHull> {
+        let aboard = || Some(hull_of_room(w, room?)?.0.hull());
+        let docked = |here: &dyn Fn(&PortMap, &PortDef) -> bool| {
+            let at = |hull: &ObjId| match berth_of(w, *hull) {
+                Berth::Docked { map, def } => here(map, def),
+                Berth::UnderWay | Berth::Elsewhere => false,
+            };
+            self.trade.iter().copied().find(at)
+        };
+        aboard()
+            .or_else(|| {
+                let gallery = room?.0;
+                docked(&|map, _| map.presentation == Some(gallery))
+            })
+            .or_else(|| {
+                let venue = venue?.as_str();
+                docked(&|_, def| def.venue.as_str() == venue)
+            })
+            .or_else(|| self.helm.map(|helm| helm.hull))
+            .or_else(|| self.trade.first().copied())
+            .map(|hull| self.standing(hull))
     }
 }
 
-/// Resolve the active hull for `actor` using contextual priority (`CS-H3`):
-/// 1. The hull `actor` is physically aboard (`hull_of_room`), including crew aboard another
-///    captain's ship.
-/// 2. A `trade_hulls(w, actor)` hull docked at the current berth gallery or market venue.
-/// 3. Fallback to `helm_of(w, actor)`, then the first `trade_hulls(w, actor)` hull.
+/// The standing of somebody who is no more than crew.
+const CREW: &str = "crew";
+
+/// [`Sails::active`] of `actor`.
 pub(crate) fn resolve_actor_hull(
     w: &World,
     actor: ObjId,
     room: Option<ObjId>,
     venue: Option<&mush_market::MarketId>,
 ) -> Option<ResolvedActorHull> {
-    if let Some(r) = room
-        && let Some((view, _)) = hull_of_room(w, r)
-    {
-        return Some(standing_for_hull(w, actor, view.hull()));
-    }
-    let trade = crate::port::coop::trade_hulls(w, actor);
-    if let Some(r) = room
-        && let Some(&hull) = trade.iter().find(|&&h| {
-            matches!(
-                berth_of(w, h),
-                Berth::Docked { map: bm, .. } if bm.presentation == Some(r.0)
-            )
-        })
-    {
-        return Some(standing_for_hull(w, actor, hull));
-    }
-    if let Some(v) = venue
-        && let Some(&hull) = trade.iter().find(|&&h| {
-            matches!(
-                berth_of(w, h),
-                Berth::Docked { def, .. } if def.venue.as_str() == v.as_str()
-            )
-        })
-    {
-        return Some(standing_for_hull(w, actor, hull));
-    }
-    helm_of(w, actor)
-        .map(|helm| helm.hull)
-        .or_else(|| trade.first().copied())
-        .map(|hull| standing_for_hull(w, actor, hull))
+    Sails::of(w, actor).active(w, room, venue)
 }
 
-/// **Whether `actor` holds authorized crew or operator standing on `hull` to read its full
-/// itemized cargo manifest in `port.trade`** (`P2-TSW-45`): staff, charter/fleet/title/trade
-/// operators, or actors seated at a bridge/station billet on `hull` — excluding visitors,
-/// passengers, stowaways, and held captives (`crate::field::crew::held`).
+/// [`Sails::may_view_stowage`] of `actor`.
 pub(crate) fn may_view_stowage(w: &World, actor: ObjId, hull: ObjId) -> bool {
-    crate::commands::is_staff(w, actor) || is_crew_of(w, actor, hull)
+    Sails::of(w, actor).may_view_stowage(w, hull)
 }
 
-/// **Whether `actor` is crew of `hull`**: they operate her (charter, fleet, title or trade) or hold
-/// a seat aboard. A visitor, a passenger, a stowaway and a captive are not, wherever they stand.
+/// Whether `actor` is crew of `hull`: they operate her or hold a seat aboard, and are nobody's
+/// captive.
 pub(crate) fn is_crew_of(w: &World, actor: ObjId, hull: ObjId) -> bool {
-    if crate::field::crew::held(w, actor).is_some() {
-        return false;
-    }
-    operates(w, actor, hull)
-        || w.module_state::<SpatialState>()
-            .and_then(|st| st.assignments.get(&hull))
-            .is_some_and(|a| a.seats.values().any(|seat| seat.actor == actor))
-}
-
-/// **Whether `actor` operates `hull`**: by charter, assignment, title or trade. It stays so while
-/// they are held captive, as `+ship` shows them.
-pub(crate) fn operates(w: &World, actor: ObjId, hull: ObjId) -> bool {
-    helm_of(w, actor).is_some_and(|h| h.hull == hull)
-        || crate::port::coop::live_charter(w, actor).is_some_and(|c| c.hull == hull)
-        || crate::relay_mobile::assigned_hull(w, actor) == Some(hull)
-        || crate::port::pools::ferry_hull(w, actor) == Some(hull)
-        || crate::port::hauler::hauler_hull(w, actor) == Some(hull)
-        || crate::port::coop::trade_hulls(w, actor).contains(&hull)
+    Sails::of(w, actor).crews(w, hull)
 }
 
 /// Where a ship is, in one word (B-540). `port.fleet` and `port.trade` both send it.
@@ -1807,28 +1831,29 @@ pub(crate) fn berth_state(w: &World, hull: ObjId, berth: &Berth<'_>) -> &'static
 /// Of a ship `+ship` does not act on: `{name}` is the one it does.
 pub(crate) const COMMANDS_OTHER: &str = "Your +ship commands go to the {name}.";
 
-/// **Why `actor`'s `+ship/order` and `+ship/undock` do not reach `hull`**: the gate both pass
-/// first, then the one ship that `helm_of` names. `None` when they do.
-pub(crate) fn command_refusal(w: &World, actor: ObjId, hull: ObjId) -> Option<String> {
+/// **Why the `+ship/order` and `+ship/undock` of whoever sails `sails` do not reach `hull`**: the
+/// gate both pass first, then the one ship that `helm_of` names. `None` when they do.
+pub(crate) fn command_refusal(w: &World, sails: &Sails, hull: ObjId) -> Option<String> {
     use crate::field::crew::{Gate, refusal};
-    if let Some(line) = refusal(w, actor, Gate::Operate) {
+    if let Some(line) = refusal(w, sails.actor, Gate::Operate) {
         return Some(line);
     }
-    match helm_of(w, actor) {
+    match sails.helm {
         Some(helm) if helm.hull == hull => None,
         Some(helm) => Some(COMMANDS_OTHER.replace("{name}", &name_of(w, helm.hull))),
-        None => Some(no_charter(w, actor).to_string()),
+        None => Some(no_charter(w, sails.actor).to_string()),
     }
 }
 
 /// Of a ship that `+ship/leave` does not leave: `{name}` is the one it does.
 pub(crate) const ABOARD_OTHER: &str = "You are aboard the {name}.";
 
-/// **Why `+ship/board` does not take `actor` aboard `hull` now**: the gate it passes first, what
-/// [`board_open`] checks, then the one ship that it boards. `None` when it does, but for a lock that
-/// will not cycle or berths that are full.
-pub(crate) fn board_refusal(w: &World, actor: ObjId, hull: ObjId) -> Option<String> {
-    let boarded = board_open(w, actor).map(|(lock, _)| lock.hull);
+/// **Why `+ship/board` does not take whoever sails `sails` aboard `hull` now**: the gate it passes
+/// first, what [`board_open`] checks, then the one ship that it boards. `None` when it does, but for a
+/// lock that will not cycle or berths that are full.
+pub(crate) fn board_refusal(w: &World, sails: &Sails, hull: ObjId) -> Option<String> {
+    let actor = sails.actor;
+    let boarded = board_open(w, actor, sails.helm).map(|(lock, _)| lock.hull);
     lock_refusal(w, actor, hull, boarded, COMMANDS_OTHER)
 }
 

@@ -2107,7 +2107,7 @@ namespace TacSim.UI
                     string floorValBit = string.Empty;
                     if (remFloorT > 0 && _tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(ActiveFamily, out var clMkt) && clMkt.BestBidMinor > 0)
                     {
-                        long estFloorCr = (long)Math.Round((remFloorT * (double)clMkt.BestBidMinor) / 100.0);
+                        long estFloorCr = (long)Math.Round((Math.Min(remFloorT, clMkt.WantedQty) * (double)clMkt.BestBidMinor) / 100.0);
                         floorValBit = $" (~{estFloorCr:0}cr)";
                     }
                     ClaimsWorkSummarySnapshot =

@@ -64,7 +64,7 @@ describe("release-dossier", () => {
     });
 
     expect(dossier.schema).toBe(RELEASE_DOSSIER_SCHEMA);
-    expect(dossier.releaseGrade).toBe("A");
+    expect(dossier.releaseScore).toBeGreaterThanOrEqual(90);
     expect(dossier.payloadFilesCount).toBe(2);
     expect(dossier.historicalSnapshotsCount).toBe(1);
     expect(dossier.blockerReasons).toHaveLength(0);
@@ -166,6 +166,9 @@ describe("release-dossier", () => {
         },
       ],
       null,
+      {
+        preflight: { ok: true, base_branch: "main", base_sha: "abc", has_conflicts: false, has_errors: false, files: [], studio_branches: [] },
+      },
     );
 
     const parsedBase = parseReleaseDossierManifest(brokenDossier.auditManifestJson);
@@ -177,6 +180,15 @@ describe("release-dossier", () => {
     expect(diff.resolvedBlockers.length).toBeGreaterThan(0);
     expect(diff.modifiedFilesCount).toBe(1);
     expect(diff.markdownChangelog).toContain("### Release Dossier Revision Diff (Improved)");
+
+    // The copied manifest does not call content ready (Q-53-20). A baseline saved before that is still read.
+    expect(cleanDossier.overallVerdict).toBe("ready");
+    expect(JSON.parse(cleanDossier.auditManifestJson).verdict).toBe("clear");
+    expect(cleanDossier.auditManifestJson).not.toMatch(/"ready"/i);
+    const saved = cleanDossier.auditManifestJson.replace('"clear"', '"ready"');
+    for (const text of [cleanDossier.auditManifestJson, saved]) {
+      expect(compareReleaseDossiers(parseReleaseDossierManifest(text)!, cleanDossier).verdictTransition).toBe("unchanged");
+    }
 
     const selfDiff = compareReleaseDossiers(cleanDossier, cleanDossier);
     expect(selfDiff.hasChanges).toBe(false);

@@ -391,7 +391,6 @@ namespace TacSim.UI
             public int WarnCount;
             public int AutoFixableCount;
             public int MatchupScore = 100;
-            public string Grade = "A";
             public bool MeetsGoal = true;
             public readonly List<StudioUnitMatchupFinding> Findings = new List<StudioUnitMatchupFinding>();
             public string Summary = string.Empty;
@@ -417,15 +416,6 @@ namespace TacSim.UI
             if (string.Equals(raw, "counter", StringComparison.Ordinal)) return "counter";
             if (string.Equals(raw, "survivor", StringComparison.Ordinal)) return "survivor";
             return "parity";
-        }
-
-        private static string MatchupGradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         public static StudioUnitMatchupParityReport AnalyzeMatchupParity(
@@ -609,9 +599,8 @@ namespace TacSim.UI
             }
 
             report.MatchupScore = Math.Max(0, 100 - Math.Min(100, penalty));
-            report.Grade = MatchupGradeFromScore(report.MatchupScore);
             report.MeetsGoal = report.ErrorCount == 0 && !hasOvertune;
-            report.Summary = $"Grade {report.Grade} ({report.MatchupScore}%): {goalMode} vs {right.Label} at {rangeM} m ({facet}) | Bands {report.RangeBandsWon}W/{report.RangeBandsEven}E/{report.RangeBandsLost}L";
+            report.Summary = $"Advice score {report.MatchupScore}%: {goalMode} vs {right.Label} at {rangeM} m ({facet}) | Bands {report.RangeBandsWon}W/{report.RangeBandsEven}E/{report.RangeBandsLost}L";
             return report;
         }
 

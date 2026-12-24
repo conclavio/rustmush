@@ -12586,6 +12586,116 @@ fn w_clock_outage_countdown_broadcasts_5_2_1_minutes_and_unfreezes_without_catch
     assert_eq!(engine.world.game_now_unix(), 1_440);
 }
 
+/// Doc 53 unit CL.19a: no module tick runs while the world's clock is frozen, but players are
+/// taken back then and still act, so the loop sends their `panel.changed` frames itself. It keeps
+/// to one frame a second, as the tick does.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_frozen_world_clock_does_not_hold_back_panel_changed() {
+    use mush_core::cmd::{CommandSpec, Ctx};
+    use serde_json::json;
+
+    const START_S: i64 = 1_900_000_000;
+    const CONN: u64 = 0x1953;
+    const A_SECOND: Duration = Duration::from_secs(1);
+
+    for outage in [true, false] {
+        let mut registry = base_registry();
+        mush_core::panel_changes::register(&mut registry).expect("a free feed name");
+        let mut toy = mush_core::Registrar::new(&mut registry, "toy");
+        let rows = toy.panel_section("toy/rows").expect("a free section");
+        toy.command(
+            CommandSpec {
+                name: "+put".into(),
+                ..CommandSpec::default()
+            },
+            Arc::new(move |ctx: &mut Ctx<'_>| {
+                rows.mark(ctx.w, ctx.actor);
+                Ok(())
+            }),
+        )
+        .expect("a free command name");
+
+        let mut world = World::new_minimal();
+        world.set_now(START_S);
+        let mut timeline = mush_core::WorldTimeline::from_game_clock(mush_core::GameClock {
+            ic_ratio: 4,
+            epoch_offset: 1_000,
+        });
+        if outage {
+            timeline.freeze_for_outage(START_S - 400, 1_400, START_S, START_S + 300);
+        } else {
+            timeline
+                .freeze_deliberate(START_S)
+                .expect("a running clock");
+        }
+        world.set_world_timeline(timeline);
+
+        let recorder = Arc::new(RecordingGateway::default());
+        let sink = Arc::clone(&recorder);
+        let deps = ServerDeps {
+            time: mush_config::TimeSource::tokio_at(START_S * 1_000),
+            ..ServerDeps::in_memory()
+        };
+        let handles = spawn_persist_with_gateway(
+            Engine::with_modules(world, registry, Vec::new()).expect("engine"),
+            deps,
+            move |_| -> Gateway { sink },
+        );
+        let world = &handles.handle;
+        let told = || -> Vec<serde_json::Value> {
+            recorder
+                .sends
+                .lock()
+                .expect("recording gateway poisoned")
+                .iter()
+                .filter_map(|(target, event)| match event.as_ref() {
+                    OutputEvent::Panel { feed, data, .. } if feed == "panel.changed" => {
+                        assert_eq!(*target, SendTarget::Char(u64::from(GOD.0)));
+                        Some(data["revisions"].clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let put = async || {
+            let line = Inbound::Cmd {
+                conn: CONN,
+                actor: GOD,
+                line: "+put".into(),
+            };
+            assert!(world.inbound(line).await && world.barrier().await);
+        };
+
+        // The countdown wakes the loop once at its start, so let that go by.
+        tokio::time::sleep(A_SECOND).await;
+        // A gateway gives back the players whom it held over the restart.
+        let held = ReAttachRec {
+            output_brackets: Default::default(),
+            conn: CONN,
+            actor: GOD,
+            caps_structured: true,
+        };
+        assert!(world.reattach(vec![held]).await);
+        tokio::time::sleep(A_SECOND).await;
+        assert_eq!(told(), [json!({})], "outage {outage}");
+
+        // The countdown after an outage refuses what a player does. A freeze by staff does not.
+        if !outage {
+            let first = json!({ "toy/rows": 1 });
+            put().await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            assert_eq!(told(), [json!({}), first.clone()]);
+            put().await;
+            put().await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert_eq!(told(), [json!({}), first.clone()], "one frame a second");
+            tokio::time::sleep(A_SECOND).await;
+            assert_eq!(told(), [json!({}), first, json!({ "toy/rows": 3 })]);
+        }
+        stop_test_server(handles).await;
+    }
+}
+
 /// `W-clock` / `Q-R4` (doc 33 GG.5): the running world moves its durable checkpoint
 /// forward on the cadence through the deferred-persist path, writes an overdue one
 /// at once, never advances it while the clock is frozen, and counts the cadence

@@ -221,7 +221,7 @@ namespace TacSim.UI
             {
                 _doc = res.Doc;
                 _model = TacSimUnitDesignerModel.Parse(_doc);
-                _onCommitDoc?.Invoke(res.Doc, $"Auto-tuned unit for {CompareGoalMode} vs {opponent.Label} ({res.FixesApplied} fix(es), Grade {res.AfterReport.Grade} {res.AfterReport.MatchupScore}%).");
+                _onCommitDoc?.Invoke(res.Doc, $"Auto-tuned unit for {CompareGoalMode} vs {opponent.Label} ({res.FixesApplied} fix(es), advice score {res.AfterReport.MatchupScore}%).");
                 if (_model != null) RenderTelemetry();
             }
             return res;
@@ -681,7 +681,7 @@ namespace TacSim.UI
             sb.AppendLine($"Total Armor: {_model.TotalArmor}  |  Internals: {_model.TotalInternals}  |  Hardpoints: {_model.Components.Count}  |  Speed: {_model.MaxSpeedCms} cm/s");
             if (perf.HasDrive)
             {
-                string eta = perf.CeresStickneyDays.HasValue ? $"{perf.CeresStickneyDays.Value:0.1}d" : "n/a";
+                string eta = perf.CeresStickneyDays.HasValue ? $"{perf.CeresStickneyDays.Value:0.0}d" : "n/a";
                 sb.AppendLine($"Drive: {_model.DriveClass} ({perf.EffectiveAccelG:0.00}g)  |  Dry {perf.DryMassT:0}t / Wet {perf.WetMassT:0}t  |  Delta-V {perf.LoadedDeltaVKms:0} km/s  |  Ceres-Phobos {eta}");
             }
             sb.AppendLine($"Ship Interior: {_model.InteriorRooms.Count} room(s), {_model.InteriorExits.Count} hatch(es)  |  Checks: {(issues.Count == 0 ? "OK" : issues.Count + " issue(s): " + issues[0].Message)}");
@@ -717,18 +717,18 @@ namespace TacSim.UI
             {
                 string strong = string.IsNullOrEmpty(LastVulnerabilityReport.StrongestBand) ? "n/a" : LastVulnerabilityReport.StrongestBand;
                 string weak = string.IsNullOrEmpty(LastVulnerabilityReport.WeakestBand) ? "n/a" : LastVulnerabilityReport.WeakestBand;
-                sb.AppendLine($"Vulnerability ({LastSurvivabilityProfile.SurvivabilityGrade} {LastSurvivabilityProfile.SurvivabilityScore}%, {LastSurvivabilityProfile.PresentStandardBandCount}/5 bands): Strong {strong} ({LastVulnerabilityReport.MaxEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)})  |  Weak {weak} ({LastVulnerabilityReport.MinEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)}, {LastVulnerabilityReport.FlankArmorRatioPct}%)  |  Diag: {LastVulnerabilityReport.Diagnostics.Count}");
+                sb.AppendLine($"Vulnerability ({LastSurvivabilityProfile.SurvivabilityScore}%, {LastSurvivabilityProfile.PresentStandardBandCount}/5 bands): Strong {strong} ({LastVulnerabilityReport.MaxEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)})  |  Weak {weak} ({LastVulnerabilityReport.MinEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)}, {LastVulnerabilityReport.FlankArmorRatioPct}%)  |  Diag: {LastVulnerabilityReport.Diagnostics.Count}");
             }
             LastInteriorResilience = TacSimShipInteriorAuditModel.AnalyzeResilience(_doc);
             LastInteriorAudit = LastInteriorResilience.Audit;
             if (LastInteriorAudit.HasInterior)
             {
                 string endur = LastInteriorAudit.CrewEnduranceDays.HasValue ? $"{LastInteriorAudit.CrewEnduranceDays.Value:0.#}d" : "n/a";
-                sb.AppendLine($"Interior Audit ({LastInteriorResilience.ResilienceGrade} {LastInteriorResilience.ResilienceScore}%): Readiness {LastInteriorAudit.ReadinessScore}% ({LastInteriorAudit.ReachableWalkableCount}/{LastInteriorAudit.WalkableRoomCount} reachable, max {LastInteriorResilience.MaxHopsFromAirlock} hops, {LastInteriorResilience.ChokePointRoomIds.Count} chokes)  |  Endurance {endur}  |  Berths Sync: {(LastInteriorAudit.BerthsInSync ? "OK" : "DRIFT")}");
+                sb.AppendLine($"Interior Audit ({LastInteriorResilience.ResilienceScore}%): Readiness {LastInteriorAudit.ReadinessScore}% ({LastInteriorAudit.ReachableWalkableCount}/{LastInteriorAudit.WalkableRoomCount} reachable, max {LastInteriorResilience.MaxHopsFromAirlock} hops, {LastInteriorResilience.ChokePointRoomIds.Count} chokes)  |  Endurance {endur}  |  Berths Sync: {(LastInteriorAudit.BerthsInSync ? "OK" : "DRIFT")}");
             }
             LastLoadoutReadiness = TacSimUnitHardpointAuditModel.AnalyzeLoadoutReadiness(_doc);
             LastHardpointAudit = LastLoadoutReadiness.Audit;
-            sb.AppendLine($"Hardpoints ({LastLoadoutReadiness.LoadoutReadinessGrade} {LastLoadoutReadiness.LoadoutReadinessScore}% · Readiness {LastHardpointAudit.ReadinessScore}%): Heat {LastHardpointAudit.TotalHeatPerS.ToString("0.#", CultureInfo.InvariantCulture)}/{LastHardpointAudit.HeatDissipationPerS.ToString("0.#", CultureInfo.InvariantCulture)}/s ({LastHardpointAudit.SustainableDutyPct}% duty)  |  EW {LastLoadoutReadiness.EwProtectionTier}  |  Missing Requires: {LastHardpointAudit.MissingRequires.Count}");
+            sb.AppendLine($"Hardpoints ({LastLoadoutReadiness.LoadoutReadinessScore}% · Readiness {LastHardpointAudit.ReadinessScore}%): Heat {LastHardpointAudit.TotalHeatPerS.ToString("0.#", CultureInfo.InvariantCulture)}/{LastHardpointAudit.HeatDissipationPerS.ToString("0.#", CultureInfo.InvariantCulture)}/s ({LastHardpointAudit.SustainableDutyPct}% duty)  |  EW {LastLoadoutReadiness.EwProtectionTier}  |  Missing Requires: {LastHardpointAudit.MissingRequires.Count}");
             LastFlightReadiness = TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(_doc, MissionProfileId);
             LastLogisticsRailAudit = LastFlightReadiness.Rail;
             LastMissionEnvelope = LastFlightReadiness.Envelope;
@@ -759,11 +759,11 @@ namespace TacSim.UI
             }
             if (LastLogisticsRailAudit.HasLogistics)
             {
-                sb.AppendLine($"Flight Readiness ({LastFlightReadiness.TargetId}): Grade {LastFlightReadiness.Grade} ({LastFlightReadiness.ReadinessScore}%)  |  Payload Rail: {LastLogisticsRailAudit.RailHealthScore}%  |  Floor {LastLogisticsRailAudit.PayloadFloorKg} kg / Ceiling {LastLogisticsRailAudit.PayloadCeilingKg} kg ({LastLogisticsRailAudit.PayloadHeadroomKg:+#;-#;0} kg)  |  Landing: {LastLogisticsRailAudit.ClearedBodyCount}/{LastLogisticsRailAudit.LandingMatrix.Count} bodies @ {LastLogisticsRailAudit.EffectiveLandingMg} mg");
+                sb.AppendLine($"Flight advice score ({LastFlightReadiness.TargetId}): {LastFlightReadiness.ReadinessScore}%  |  Payload Rail: {LastLogisticsRailAudit.RailHealthScore}%  |  Floor {LastLogisticsRailAudit.PayloadFloorKg} kg / Ceiling {LastLogisticsRailAudit.PayloadCeilingKg} kg ({LastLogisticsRailAudit.PayloadHeadroomKg:+#;-#;0} kg)  |  Landing: {LastLogisticsRailAudit.ClearedBodyCount}/{LastLogisticsRailAudit.LandingMatrix.Count} bodies @ {LastLogisticsRailAudit.EffectiveLandingMg} mg");
             }
             if (LastMissionEnvelope != null && LastMissionEnvelope.HasMissionProfile)
             {
-                sb.AppendLine($"Mission Envelope ({LastMissionEnvelope.TargetId}): Grade {LastMissionEnvelope.EnduranceGrade} ({LastMissionEnvelope.EnduranceScore}%)  |  dV {LastMissionEnvelope.FullLoadDeltaVKms.ToString("0.#", CultureInfo.InvariantCulture)} km/s ({LastMissionEnvelope.FullLoadMaxRangeAu.ToString("0.##", CultureInfo.InvariantCulture)} AU 1-way / {LastMissionEnvelope.FullLoadRoundTripAu.ToString("0.##", CultureInfo.InvariantCulture)} AU RT)  |  Tank {LastMissionEnvelope.PropellantTankT.ToString("0.#", CultureInfo.InvariantCulture)}/{LastMissionEnvelope.RequiredPropellantT} t  |  Legs {LastMissionEnvelope.OneWayClearedCount}/4 1-way, {LastMissionEnvelope.RoundTripClearedCount}/4 RT");
+                sb.AppendLine($"Mission Envelope ({LastMissionEnvelope.TargetId}): advice score {LastMissionEnvelope.EnduranceScore}%  |  dV {LastMissionEnvelope.FullLoadDeltaVKms.ToString("0.#", CultureInfo.InvariantCulture)} km/s ({LastMissionEnvelope.FullLoadMaxRangeAu.ToString("0.##", CultureInfo.InvariantCulture)} AU 1-way / {LastMissionEnvelope.FullLoadRoundTripAu.ToString("0.##", CultureInfo.InvariantCulture)} AU RT)  |  Tank {LastMissionEnvelope.PropellantTankT.ToString("0.#", CultureInfo.InvariantCulture)}/{LastMissionEnvelope.RequiredPropellantT} t  |  Legs {LastMissionEnvelope.OneWayClearedCount}/4 1-way, {LastMissionEnvelope.RoundTripClearedCount}/4 RT");
             }
             if (LastMultiLegMissionPlan != null && LastMultiLegMissionPlan.HasMissionPlan)
             {

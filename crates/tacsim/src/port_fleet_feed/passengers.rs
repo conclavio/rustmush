@@ -1,18 +1,21 @@
 //! The `passengers` section of `port.fleet`: the captain's own agreements.
 
 use std::cmp::Reverse;
+use std::sync::Arc;
 
-use mush_core::{HookReadContext, ObjId, World};
-use mush_economy::Amount;
+use mush_core::{Ctx, HookReadContext, ObjId, Registrar, World, WorldEvent, WorldEventKind};
+use mush_economy::{Amount, EconomicEvent, EconomyObserver, EconomyStore};
 use serde_json::{Value, json};
 
 use crate::port::board::money;
 use crate::port::coop::name_of;
-use crate::port::passenger::store::{Booking, Phase as PassengerPhase};
+use crate::port::families::PortHandles;
+use crate::port::passenger::store::{Booking, BookingKey, Phase as PassengerPhase};
 use crate::port::passenger::{
     boarding_open, cancellation_open, economy as fare, store as passenger_store,
 };
 use crate::port_feed_wire::{capped, marked, port_of_venue_word};
+use crate::port_fleet_feed::Counted;
 
 /// Maximum passenger bookings returned in one frame.
 const MAX_PASSENGER_BOOKINGS: usize = 32;
@@ -103,12 +106,58 @@ pub(super) fn build_passengers_json(
     marked(list, unreadable)
 }
 
+/// Hear of the bookings, which are typed records: each is its captain's.
+pub(super) fn register(reg: &mut Registrar<'_>) {
+    reg.subscribe(
+        WorldEventKind::ActionStateChanged,
+        Arc::new(|ctx: &mut Ctx<'_>, event: &WorldEvent| {
+            let WorldEvent::ActionStateChanged {
+                owner,
+                family,
+                keys,
+            } = event
+            else {
+                return;
+            };
+            let Some(handles) = ctx.w.module_state::<PortHandles>() else {
+                return;
+            };
+            let bookings = handles.families.passengers.clone();
+            if owner != bookings.owner() || family != bookings.descriptor().id() {
+                return;
+            }
+            let captains: Vec<ObjId> = keys
+                .iter()
+                .filter_map(|key| key.parse().ok().map(BookingKey))
+                .filter_map(|key| ctx.action_state(&bookings, &key).ok().flatten())
+                .map(|booking| booking.captain)
+                .collect();
+            Counted::mark(ctx.w, |counted| &counted.passengers, captains);
+        }),
+    );
+}
+
+/// **What the economy does with a fare, told to the captain**: it is held, or paid, or goes back. The
+/// booking does not change then.
+#[derive(Debug)]
+pub(crate) struct FareObserver;
+
+impl EconomyObserver for FareObserver {
+    fn on_economic_event(&self, ctx: &mut Ctx<'_>, event: &EconomicEvent) {
+        let EconomicEvent::ContractChanged { id, .. } = event else {
+            return;
+        };
+        let economy = ctx.w.module_state::<EconomyStore>();
+        let contract = economy.and_then(|economy| economy.snapshot().contract(*id));
+        let captain = contract.and_then(fare::captain_of);
+        Counted::mark(ctx.w, |counted| &counted.passengers, captain);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::port::families::PortHandles;
     use crate::port::passenger;
-    use crate::port::passenger::store::BookingKey;
     use crate::port_feed_wire::test_rig::{self, name_faults, rows, stage_lane, wired_world};
     use crate::port_fleet_feed::PORT_FLEET_FEED;
     use crate::port_fleet_feed::tests::TestResult;
@@ -187,6 +236,24 @@ mod tests {
         check_eq!(ids, want);
         check_eq!(list["total"], json!(40));
         check_eq!(list["truncated"], json!(true));
+        // A booking that landed is told to its captain, and to nobody else.
+        let told = |tw: &mush_testkit::TestWorld| -> Result<[u64; 3], &'static str> {
+            let w = tw.world();
+            let counted = w.module_state::<Counted>().ok_or("the counts")?;
+            Ok([alice, bob, ObjId(1)].map(|who| counted.passengers.revision(w, who)))
+        };
+        check_eq!(told(&tw)?, [0, 0, 0]);
+        for (id, now) in [(7_u64, [1, 0, 0]), (41, [1, 1, 0])] {
+            let event = WorldEvent::ActionStateChanged {
+                owner: families.passengers.owner().clone(),
+                family: families.passengers.descriptor().id().clone(),
+                keys: vec![id.to_string().into()],
+            };
+            let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+            tw.engine_mut().emit_world_event(&event, &mut out, &mut fx);
+            check_eq!((id, told(&tw)?), (id, now));
+        }
+        let mut pull = |args| test_rig::pull(&mut tw, alice, PORT_FLEET_FEED, args);
         // B-542: a client that asks for one ship gets the bookings on her alone.
         for (hull, total) in [("#901", 30), ("#902", 0)] {
             let asked = pull(json!({ "hull_id": hull })).ok_or("answers")?;

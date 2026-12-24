@@ -13,7 +13,7 @@ use crate::port::apply::{credit_scale, minor_of};
 use crate::port::berth::{berth_debtor, berth_debts};
 use crate::port::board::{label_of, money};
 use crate::port::chart::ChartRateLimiter;
-use crate::port::coop::{helm_of, name_of, titled_to, trade_hulls};
+use crate::port::coop::{name_of, titled_to};
 use crate::port::executor::{self, Trade};
 use crate::port::orders::{
     self, NextDue, Order, OrderState, Orders, OrdersState, PlanState, RunsAt, What,
@@ -21,15 +21,14 @@ use crate::port::orders::{
 use crate::port::owned;
 use crate::port::passenger::store as passenger_store;
 use crate::port::ship::{
-    Berth, HullView, berth_of, berth_state, board_refusal, command_refusal, damage_line, hull_view,
-    leave_refusal, may_view_stowage, off_the_lanes, operates, posture_open, ship_line,
-    standing_for_hull,
+    Berth, HullView, Sails, berth_of, berth_state, board_refusal, command_refusal, damage_line,
+    hull_view, leave_refusal, off_the_lanes, posture_open, ship_line,
 };
 use crate::port::voyage::{self, VoyageState};
 use crate::port::when::{NotBefore, hhmm_minutes};
 use crate::port_feed_wire::{NO_CAP, capped, marked, merged, port_of_entry, port_of_venue_word};
 use crate::store::TacsimStore;
-use crate::surface::retrieval::{owed, payable};
+use crate::surface::retrieval::payable;
 
 /// Maximum authorized hulls included in one frame.
 const MAX_FLEET_HULLS: usize = 16;
@@ -428,27 +427,26 @@ fn build_orders_plan_json(
     }))
 }
 
-/// Whether `actor` may see `hull`. A captive sees the ships that are theirs, as `+ship` has it, and
-/// not one they had a station on (B-504).
-pub(super) fn may_see(w: &World, actor: ObjId, hull: ObjId) -> bool {
-    operates(w, actor, hull) || may_view_stowage(w, actor, hull)
+/// Whether the reader may see `hull`. A captive sees the ships that are theirs, as `+ship` has it,
+/// and not one they had a station on (B-504).
+pub(super) fn may_see(w: &World, sails: &Sails, hull: ObjId) -> bool {
+    sails.operates(hull) || sails.may_view_stowage(w, hull)
 }
 
 /// The hulls the reader sails, the active one first, then the one their commands go to, then their
 /// own (chartered, assigned or titled to them), then those they hold title to for an organization.
 /// Each group goes by number.
-fn hulls_of(w: &World, actor: ObjId, active: Option<ObjId>) -> Vec<ObjId> {
-    let owner = PrincipalId::Object(actor);
-    let commanded = helm_of(w, actor).map(|helm| helm.hull);
+fn hulls_of(w: &World, sails: &Sails, active: Option<ObjId>) -> Vec<ObjId> {
+    let owner = PrincipalId::Object(sails.actor);
+    let commanded = sails.helm.map(|helm| helm.hull);
     let first: Vec<ObjId> = active
         .into_iter()
         .chain(commanded.filter(|hull| Some(*hull) != active))
         .collect();
-    let mut others = trade_hulls(w, actor);
+    let mut others = sails.trade.clone();
     others.retain(|hull| !first.contains(hull));
     others.sort_by_cached_key(|hull| {
-        let own = titled_to(w, *hull, &owner)
-            || standing_for_hull(w, actor, *hull).standing_word != "title";
+        let own = titled_to(w, *hull, &owner) || sails.standing(*hull).standing_word != "title";
         !own
     });
     first.into_iter().chain(others).collect()
@@ -456,17 +454,17 @@ fn hulls_of(w: &World, actor: ObjId, active: Option<ObjId>) -> Vec<ObjId> {
 
 /// The hulls the reader may see, in the order of [`hulls_of`]: the one asked for alone when they
 /// named one.
-pub(super) fn hulls_in_view(
-    w: &World,
-    actor: ObjId,
+pub(super) fn hulls_in_view<'w>(
+    w: &'w World,
+    sails: &Sails,
     active: Option<ObjId>,
     requested: Option<ObjId>,
-) -> Vec<(ObjId, HullView<'_>)> {
+) -> Vec<(ObjId, HullView<'w>)> {
     let mut hulls: Vec<ObjId> = match requested {
         Some(hull) => vec![hull],
-        None => hulls_of(w, actor, active),
+        None => hulls_of(w, sails, active),
     };
-    hulls.retain(|hull| may_see(w, actor, *hull));
+    hulls.retain(|hull| may_see(w, sails, *hull));
     hulls
         .into_iter()
         .filter_map(|hull| Some((hull, hull_view(w, hull)?)))
@@ -483,24 +481,24 @@ fn build_berth_arrears_json(w: &World, actor: ObjId, hull: ObjId) -> Option<Valu
         PrincipalId::System(_) => false,
     })?;
     let by_port = berth_debts(w, &debtor, hull);
-    let debts = || {
-        by_port
-            .iter()
-            .flat_map(|(port, debts)| debts.iter().map(move |debt| (port, debt)))
-    };
     let sum = |minor: i64, fields: &str| {
         json!({
             format!("{fields}_minor"): minor,
             format!("{fields}_text"): money(w, Amount::from_minor(minor)),
         })
     };
-    let total = debts().fold(0_i64, |sum, (_, debt)| {
-        sum.saturating_add(debt.amount.minor())
-    });
-    let own = owed(w, &PrincipalId::Object(actor));
-    let rows: Vec<Value> = debts()
-        .map(|(port, debt)| {
-            let blocked = payable(w, &own, debt.id.0).err();
+    let total = by_port
+        .values()
+        .flatten()
+        .fold(0_i64, |sum, debt| sum.saturating_add(debt.amount.minor()));
+    // `+debts/pay` finds the reader's own debts alone, and these are all of one debtor.
+    let is_own = debtor == PrincipalId::Object(actor);
+    let rows: Vec<Value> = by_port
+        .iter()
+        .flat_map(|(port, debts)| debts.iter().map(move |debt| (port, debts, debt)))
+        .map(|(port, debts, debt)| {
+            let own: &[_] = if is_own { debts } else { &[] };
+            let blocked = payable(w, own, debt.id.0).err();
             let row = json!({
                 "debt_id": debt.id.0,
                 "can_pay": blocked.is_none(),
@@ -519,10 +517,11 @@ fn build_berth_arrears_json(w: &World, actor: ObjId, hull: ObjId) -> Option<Valu
 fn build_commands_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
-    actor: ObjId,
+    sails: &Sails,
     hull: ObjId,
     refused: Option<String>,
 ) -> Value {
+    let actor = sails.actor;
     let posture_blocked = refused.clone().or_else(|| {
         let refusal = posture_open(w, actor, hull).err()?;
         Some(refusal.to_string())
@@ -532,7 +531,7 @@ fn build_commands_json(
         let refusal = voyage::clearance_open(w, actor, hull, book).err()?;
         Some(refusal.line)
     });
-    let board_blocked = board_refusal(w, actor, hull);
+    let board_blocked = board_refusal(w, sails, hull);
     let leave_blocked = leave_refusal(w, actor, hull);
     json!({
         "can_undock": undock_blocked.is_none(),
@@ -543,7 +542,7 @@ fn build_commands_json(
         "leave_blocked_text": leave_blocked,
         "may_set_posture": posture_blocked.is_none(),
         "set_posture_blocked_text": posture_blocked,
-        "may_trade_hold": trade_hulls(w, actor).contains(&hull),
+        "may_trade_hold": sails.trade.contains(&hull),
     })
 }
 
@@ -580,17 +579,18 @@ fn build_hull_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     store: &TacsimStore,
-    actor: ObjId,
+    sails: &Sails,
     active: Option<ObjId>,
     (hull, view): (ObjId, HullView<'_>),
     include_completed_orders: bool,
 ) -> Value {
+    let actor = sails.actor;
     let berth = berth_of(w, hull);
     let docked_port = match berth {
         Berth::Docked { map, .. } => Some(&map.entry),
         Berth::UnderWay | Berth::Elsewhere => None,
     };
-    let refused = command_refusal(w, actor, hull);
+    let refused = command_refusal(w, sails, hull);
     let order_blocked = refused.clone().or_else(|| {
         let refusal = orders::filing_open(w, actor, hull).err()?;
         Some(refusal.to_string())
@@ -609,14 +609,14 @@ fn build_hull_json(
         order_blocked.as_deref(),
         forecasts,
     );
-    let is_commanded = helm_of(w, actor).is_some_and(|helm| helm.hull == hull);
+    let is_commanded = sails.helm.is_some_and(|helm| helm.hull == hull);
     let row = json!({
         "hull_id": hull.to_string(),
         "hull_name": name_of(w, hull),
         "mark": view.row.mark,
         "unit": view.unit.to_string(),
         "class": view.class_word(),
-        "standing": standing_for_hull(w, actor, hull).standing_word,
+        "standing": sails.standing(hull).standing_word,
         "is_active": active == Some(hull),
         "is_commanded": is_commanded,
         "berth_state": berth_state(w, hull, &berth),
@@ -631,7 +631,7 @@ fn build_hull_json(
         "can_order": order_blocked.is_none(),
         "order_blocked_text": order_blocked,
     });
-    let row = merged(row, build_commands_json(ctx, w, actor, hull, refused));
+    let row = merged(row, build_commands_json(ctx, w, sails, hull, refused));
     merged(row, port_of_entry(w, docked_port))
 }
 
@@ -640,18 +640,18 @@ pub(super) fn build_hulls_section(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     store: &TacsimStore,
-    actor: ObjId,
+    sails: &Sails,
     active: Option<ObjId>,
     requested: Option<ObjId>,
     include_completed_orders: bool,
 ) -> Value {
-    let seen = hulls_in_view(w, actor, active, requested);
+    let seen = hulls_in_view(w, sails, active, requested);
     let list = capped(seen, MAX_FLEET_HULLS, |hull| {
-        build_hull_json(ctx, w, store, actor, active, hull, include_completed_orders)
+        build_hull_json(ctx, w, store, sails, active, hull, include_completed_orders)
     });
     // Whoever would have a yard-built ship in their list is told when her register row does not
     // read.
-    let unreadable = owned::dark_hulls_of(w, actor)
+    let unreadable = owned::dark_hulls_of(w, sails.actor)
         .into_iter()
         .any(|hull| requested.is_none_or(|asked| asked == hull));
     marked(list, unreadable)
@@ -796,7 +796,7 @@ pub(super) mod tests {
             hulls.push(yard_ship(&mut tw, n, &format!("Dray {n}"), owner)?);
         }
         let own = hulls.pop().ok_or("the reader's own")?;
-        let listed = hulls_of(tw.world(), staff, None);
+        let listed = hulls_of(tw.world(), &Sails::of(tw.world(), staff), None);
         check_eq!(listed.first(), Some(&own));
         check_eq!(listed.get(1..), Some(hulls.as_slice()));
 
@@ -846,7 +846,8 @@ pub(super) mod tests {
         }
 
         let aboard = hulls.remove(4);
-        let listed = hulls_of(tw.world(), staff, Some(aboard));
+        let sails = Sails::of(tw.world(), staff);
+        let listed = hulls_of(tw.world(), &sails, Some(aboard));
         check_eq!(listed.get(..2), Some([aboard, own].as_slice()));
         check_eq!(listed.get(2..), Some(hulls.as_slice()));
 
@@ -938,12 +939,7 @@ pub(super) mod tests {
         let w = tw.world_mut();
         let cabin = w.create(ObjKind::Room, "Cabin", ObjId(1), None)?;
         let dock = w.create(ObjKind::Room, "Dock", ObjId(1), None)?;
-        let yard = &mut w.module_state_mut::<TacsimStore>().ok_or("the store")?.yard;
-        if let Some(owned::Held::Present(row)) = yard.owned.get_mut(&hull)
-            && let owned::OwnedBody::Ship(row) = &mut row.body
-        {
-            row.rooms.insert(CanonicalId::new("cabin")?, cabin.0);
-        }
+        test_rig::lay_room(w, hull, "cabin", cabin)?;
         w.move_to(who, cabin)?;
         let station = mates_station()?;
         let posture = mush_sim::passive_rules_value(json!({}))?;
@@ -1061,6 +1057,48 @@ pub(super) mod tests {
             let list = &frame["hulls"];
             check_eq!(rows(list)?.len(), 1);
             check_eq!((who, &list["record_unreadable"]), (who, &json!(unreadable)));
+        }
+        Ok(())
+    }
+
+    /// **B-555**: somebody's yard-built craft are looked up by who holds the title. That gives every
+    /// one that a walk of the whole register would: their own, those that an office or a grant lets
+    /// them act for, and to staff every organization's.
+    #[test]
+    fn the_craft_of_a_pilot_are_those_a_walk_of_the_register_finds() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let staff = ObjId(1);
+        let _ = tw.run(staff, "@org/create Harbor House");
+        let house = tw
+            .world()
+            .module_state::<mush_org::OrgStore>()
+            .and_then(|store| store.state().orgs().find(|org| org.name == "Harbor House"))
+            .map(|org| org.id)
+            .ok_or("the house")?;
+        let who = ["Pilot", "Officer", "Clerk", "Rival"].map(|name| tw.spawn_player(name));
+        let [pilot, officer, clerk, rival] = who;
+        for (who, capability) in [
+            (pilot, "unit.deploy"),
+            (officer, "economy.account.post"),
+            (clerk, "relay.speak"),
+        ] {
+            let _ = tw.run(staff, &format!("@org/grant {who}={} {capability}", house.0));
+        }
+        let own = PrincipalId::Object;
+        yard_ship(&mut tw, 1, "Grey Tern", own(rival))?;
+        yard_ship(&mut tw, 2, "Dray 1", PrincipalId::Organization(house))?;
+        yard_ship(&mut tw, 3, "Salt Moth", own(pilot))?;
+        yard_ship(&mut tw, 4, "Dray 2", PrincipalId::Organization(house))?;
+        test_rig::yard_rig(&mut tw, 5, "Escort", own(pilot))?;
+        for (who, many) in [(pilot, 3), (officer, 2), (clerk, 0), (rival, 1), (staff, 2)] {
+            let w = tw.world();
+            let walked: Vec<ObjId> = owned::ships(w)
+                .into_iter()
+                .filter(|hull| owned::may_take_out(w, *hull, who))
+                .collect();
+            check_eq!((who, walked.len()), (who, many));
+            check_eq!((who, owned::helm_hulls(w, who)), (who, walked));
         }
         Ok(())
     }

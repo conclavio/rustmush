@@ -68,7 +68,7 @@ use smol_str::SmolStr;
 use crate::port::coop::money_minor;
 use crate::port::market::PortCapacity;
 use crate::port::owned::Held;
-use crate::port_tick::port_error;
+use crate::port_tick::{Reads, port_error};
 use crate::store::TacsimStore;
 
 /// The verb.
@@ -474,18 +474,42 @@ pub(crate) fn live_hauls(w: &World) -> impl Iterator<Item = &HaulJob> {
     })
 }
 
+/// **`hull` docked**, at any port and whichever way: her pilot may be able to hand over the goods she
+/// carries now, and is told.
+pub(crate) fn on_docked(w: &mut World, hull: ObjId) {
+    if super::docked_venue(w, hull).is_none() {
+        return;
+    }
+    let pilots: Vec<ObjId> = live_hauls(w)
+        .filter(|job| job.hull == Some(hull) && job.stage == HaulStage::Aboard)
+        .filter_map(|job| job.pilot)
+        .collect();
+    crate::port_jobs_feed::work_changed(w, pilots);
+}
+
 /// The haul of `contract`, when it reads.
 #[must_use]
 pub fn haul_of(w: &World, contract: u64) -> Option<HaulJob> {
     super::book(w)?.hauls.get(&contract)?.present().cloned()
 }
 
+/// Whether a haul's record does not read. Nobody knows whose it is.
+pub(crate) fn any_unreadable(w: &World) -> bool {
+    super::book(w).is_some_and(|book| book.hauls.values().any(|job| job.present().is_none()))
+}
+
 /// Delete a haul record from RAM and persistent storage.
 pub(crate) fn delete(ctx: &mut Ctx<'_>, contract: u64) {
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
-        store.services.hauls.remove(&contract);
+    let gone = ctx.w.module_state_mut::<TacsimStore>().and_then(|store| {
         store.services.live_hauls.remove(&contract);
         store.services.closed_hauls.remove(&contract);
+        store.services.hauls.remove(&contract)
+    });
+    if let Some(job) = gone.as_ref().and_then(Held::present)
+        && job.stage != HaulStage::Closed
+    {
+        let readers = readers(ctx.w, job);
+        crate::port_jobs_feed::work_changed(ctx.w, readers);
     }
     crate::store::push_op(
         ctx.out,
@@ -522,7 +546,7 @@ pub(crate) fn prune_closed(ctx: &mut Ctx<'_>) {
 
 /// Install a record and queue its document.
 pub(crate) fn put(ctx: &mut Ctx<'_>, job: &HaulJob) {
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
+    let before = ctx.w.module_state_mut::<TacsimStore>().and_then(|store| {
         if job.stage == HaulStage::Closed {
             store.services.live_hauls.remove(&job.contract);
             store.services.closed_hauls.insert(job.contract);
@@ -533,7 +557,13 @@ pub(crate) fn put(ctx: &mut Ctx<'_>, job: &HaulJob) {
         store
             .services
             .hauls
-            .insert(job.contract, Held::Present(Box::new(job.clone())));
+            .insert(job.contract, Held::Present(Box::new(job.clone())))
+    });
+    // What the list tells of a haul changes with its stage alone.
+    let was = before.as_ref().and_then(Held::present).map(|old| old.stage);
+    if was != Some(job.stage) {
+        let readers = readers(ctx.w, job);
+        crate::port_jobs_feed::work_changed(ctx.w, readers);
     }
     crate::port::owned::write(ctx, job.key(), job);
     if job.stage == HaulStage::Closed {
@@ -665,15 +695,15 @@ pub(crate) fn haul_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Who reads `job` in their list: its shipper, its pilot, and those who act for its hauler.
+pub(crate) fn readers(w: &World, job: &HaulJob) -> std::collections::BTreeSet<ObjId> {
+    let people = std::iter::once(job.shipper).chain(job.pilot);
+    super::readers(w, people, job.hauler.as_ref())
+}
+
 fn list(ctx: &Ctx<'_>) -> String {
     let rows: Vec<String> = live_hauls(ctx.w)
-        .filter(|j| {
-            j.shipper == ctx.actor
-                || j.pilot == Some(ctx.actor)
-                || j.hauler
-                    .as_ref()
-                    .is_some_and(|h| crate::surface::retrieval::acts_for(ctx.w, ctx.actor, h))
-        })
+        .filter(|j| readers(ctx.w, j).contains(&ctx.actor))
         .map(|j| {
             ROW.replace("{job}", &j.job())
                 .replace("{qty}", &j.quantity.to_string())
@@ -909,9 +939,9 @@ fn job_word(word: &str) -> Option<u64> {
 /// the capacity plan over everything the hold holds, pooled or in lots
 /// (`crate::port_tick::read_held`), so goods bought as an exact lot take room too. A hold with no
 /// plan has room; one whose contents will not read has none.
-fn hold_has_room(ctx: &Ctx<'_>, hold: VaultId, good: &CanonicalId, quantity: u64) -> bool {
+fn hold_has_room(ctx: &impl Reads, hold: VaultId, good: &CanonicalId, quantity: u64) -> bool {
     let hold_ep = EndpointRef(hold);
-    let Some(plan) = PortCapacity.plan(ctx.w, hold_ep) else {
+    let Some(plan) = PortCapacity.plan(ctx.world(), hold_ep) else {
         return true;
     };
     let mut read = |g: &CanonicalId| {
@@ -920,7 +950,71 @@ fn hold_has_room(ctx: &Ctx<'_>, hold: VaultId, good: &CanonicalId, quantity: u64
     PortCapacity.check(&plan, good, quantity, &mut read).is_ok()
 }
 
-#[allow(clippy::too_many_lines)] // one ordered refusal list, the join, then the load
+/// **The hull at `actor`'s helm and her hold, if they can load `job` now**: what `+haul/accept`
+/// asks before its preview.
+fn carrier_for(ctx: &impl Reads, actor: ObjId, job: &HaulJob) -> Result<(ObjId, VaultId), String> {
+    let w = ctx.world();
+    if job.shipper == actor {
+        return Err(OWN_JOB.to_owned());
+    }
+    let hull = crate::port::coop::helm_of(w, actor)
+        .map(|h| h.hull)
+        .filter(|hull| {
+            super::docked_venue(w, *hull).is_some_and(|v| v.as_str() == job.origin.as_str())
+        })
+        .ok_or_else(|| NOT_DOCKED.replace("{origin}", &super::venue_name(w, &job.origin)))?;
+    let hold = crate::port::ship::hull_view(w, hull)
+        .and_then(|view| crate::port::ship::hold_vault(w, &view))
+        .ok_or_else(|| NO_ROOM.to_owned())?;
+    if !hold_has_room(ctx, hold, &job.good, job.quantity) {
+        return Err(NO_ROOM.to_owned());
+    }
+    let held = ctx
+        .pool(EndpointRef(VaultId(job.source)), &job.good)
+        .unwrap_or(0);
+    if held < job.quantity {
+        return Err(GOODS_GONE.to_owned());
+    }
+    Ok((hull, hold))
+}
+
+/// The terms on which `taker` joins `job`. Its shipper does not.
+fn join_terms(
+    job: &HaulJob,
+    (acceptor, account): (PrincipalId, mush_economy::AccountId),
+) -> Result<mush_economy::JoinTerms, String> {
+    if acceptor == PrincipalId::Object(job.shipper)
+        || job
+            .shipper_org
+            .is_some_and(|org| acceptor == PrincipalId::Organization(mush_org::OrgId(org)))
+    {
+        return Err(OWN_JOB.to_owned());
+    }
+    Ok(mush_economy::JoinTerms {
+        acceptor,
+        account,
+        bond: (job.bond_minor > 0).then(|| Amount::from_minor(job.bond_minor)),
+        term_ic: Some(HAUL_TERM_IC_DAYS.saturating_mul(DAY)),
+    })
+}
+
+fn not_taken(error: &mush_economy::ContractError) -> String {
+    ACCEPT_FAILED.replace("{why}", &error.to_string())
+}
+
+/// **Whether `+haul/accept` takes `job` from `actor` now**, for themselves.
+///
+/// # Errors
+///
+/// The line the verb would answer.
+pub(crate) fn may_take(ctx: &impl Reads, actor: ObjId, job: &HaulJob) -> Result<(), String> {
+    carrier_for(ctx, actor, job)?;
+    let w = ctx.world();
+    let terms = join_terms(job, super::own_taker(w, actor)?)?;
+    mush_economy::may_join_job(w, actor, ContractId(job.contract), &terms)
+        .map_err(|error| not_taken(&error))
+}
+
 fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String> {
     let (words, opts) = super::options(rest);
     let [word] = words.as_slice() else {
@@ -930,28 +1024,7 @@ fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String>
         .and_then(|c| haul_of(ctx.w, c))
         .filter(|j| j.stage == HaulStage::Posted)
         .ok_or_else(|| NO_SUCH_JOB.replace("{job}", word))?;
-    if job.shipper == ctx.actor {
-        return Err(OWN_JOB.to_owned());
-    }
-    let helm = crate::port::coop::helm_of(ctx.w, ctx.actor);
-    let origin_name = super::venue_name(ctx.w, &job.origin);
-    let hull = helm
-        .map(|h| h.hull)
-        .filter(|hull| {
-            super::docked_venue(ctx.w, *hull).is_some_and(|v| v.as_str() == job.origin.as_str())
-        })
-        .ok_or_else(|| NOT_DOCKED.replace("{origin}", &origin_name))?;
-    let hold = crate::port::ship::hull_view(ctx.w, hull)
-        .and_then(|view| crate::port::ship::hold_vault(ctx.w, &view))
-        .ok_or_else(|| NO_ROOM.to_owned())?;
-    if !hold_has_room(ctx, hold, &job.good, job.quantity) {
-        return Err(NO_ROOM.to_owned());
-    }
-    let held =
-        crate::port_tick::read_pool(ctx, EndpointRef(VaultId(job.source)), &job.good).unwrap_or(0);
-    if held < job.quantity {
-        return Err(GOODS_GONE.to_owned());
-    }
+    let (hull, hold) = carrier_for(ctx, ctx.actor, &job)?;
     let days = HAUL_TERM_IC_DAYS;
     if !go {
         return Ok(ACCEPT_PREVIEW
@@ -963,26 +1036,12 @@ fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String>
             .replace("{bond}", &money_minor(ctx, job.bond_minor))
             .replace("{days}", &days.to_string()));
     }
-    let (taker, account) = super::taker(ctx, opts.get("as").map(String::as_str))?;
-    if taker == PrincipalId::Object(job.shipper)
-        || job
-            .shipper_org
-            .is_some_and(|org| taker == PrincipalId::Organization(mush_org::OrgId(org)))
-    {
-        return Err(OWN_JOB.to_owned());
-    }
+    let taker = super::taker(ctx, opts.get("as").map(String::as_str))?;
+    let terms = join_terms(&job, taker)?;
+    let taker = terms.acceptor.clone();
+    mush_economy::join_job(ctx, ContractId(job.contract), terms)
+        .map_err(|error| not_taken(&error))?;
     let term = HAUL_TERM_IC_DAYS.saturating_mul(DAY);
-    mush_economy::join_job(
-        ctx,
-        ContractId(job.contract),
-        mush_economy::JoinTerms {
-            acceptor: taker.clone(),
-            account,
-            bond: (job.bond_minor > 0).then(|| Amount::from_minor(job.bond_minor)),
-            term_ic: Some(term),
-        },
-    )
-    .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))?;
     let now = ctx.w.world_ic_now().at;
     let load = marker(
         now,
@@ -1020,28 +1079,45 @@ fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String>
         .replace("{days}", &days.to_string()))
 }
 
+/// **Whether `actor` may hand over the goods of `job` now**, as `+haul/deliver <word>` asks: the
+/// hold they lie in, and the end of the term. The pilot alone may.
+///
+/// # Errors
+///
+/// The line the verb would answer.
+pub(crate) fn may_deliver(
+    w: &World,
+    actor: ObjId,
+    job: &HaulJob,
+    word: &str,
+) -> Result<(u64, i64), String> {
+    let (Some(hull), Some(hold), Some(due)) = (job.hull, job.hold, job.due_ic) else {
+        return Err(NOT_ABOARD.replace("{job}", word));
+    };
+    if job.pilot != Some(actor) || job.stage != HaulStage::Aboard {
+        return Err(NOT_ABOARD.replace("{job}", word));
+    }
+    if !super::docked_venue(w, hull).is_some_and(|v| v.as_str() == job.destination.as_str()) {
+        return Err(NOT_THERE.replace("{port}", &super::venue_name(w, &job.destination)));
+    }
+    if w.world_ic_now().at >= due {
+        return Err(TOO_LATE.to_owned());
+    }
+    Ok((hold, due))
+}
+
 /// **`+haul/deliver <job> [go]`**: the delivery verb.
 fn deliver_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String> {
     let word = rest.trim();
     let mut job = job_word(word)
         .and_then(|c| haul_of(ctx.w, c))
-        .filter(|j| j.pilot == Some(ctx.actor) && j.stage == HaulStage::Aboard)
         .ok_or_else(|| NOT_ABOARD.replace("{job}", word))?;
-    let (Some(hull), Some(hold), Some(due)) = (job.hull, job.hold, job.due_ic) else {
-        return Err(NOT_ABOARD.replace("{job}", word));
-    };
-    let port = super::venue_name(ctx.w, &job.destination);
-    if !super::docked_venue(ctx.w, hull).is_some_and(|v| v.as_str() == job.destination.as_str()) {
-        return Err(NOT_THERE.replace("{port}", &port));
-    }
-    if ctx.w.world_ic_now().at >= due {
-        return Err(TOO_LATE.to_owned());
-    }
+    let (hold, due) = may_deliver(ctx.w, ctx.actor, &job, word)?;
     if !go {
         return Ok(DELIVER_PREVIEW
             .replace("{qty}", &job.quantity.to_string())
             .replace("{good}", &label(ctx.w, &job.good))
-            .replace("{port}", &port));
+            .replace("{port}", &super::venue_name(ctx.w, &job.destination)));
     }
     job.owed = Some(HaulLeg {
         act: 2,
@@ -1061,21 +1137,30 @@ fn deliver_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String
     Ok(DELIVERING.replace("{job}", &job.job()))
 }
 
-/// Whether `actor` may withdraw `job` (`P2-TSW-48`): for an organization-owned job, live
-/// [`super::JOBS_POST_CAPABILITY`] on the posting organization; for a personal job, the shipper.
-fn may_withdraw(w: &World, actor: ObjId, job: &HaulJob) -> bool {
-    match job.shipper_org {
+/// **Whether `+haul/withdraw` takes `job` from `actor` now** (`P2-TSW-48`): nobody has taken it,
+/// and they hold [`super::JOBS_POST_CAPABILITY`] on the organization that posted it, or are its
+/// shipper when none did.
+///
+/// # Errors
+///
+/// The line the verb would answer.
+pub(crate) fn may_withdraw(w: &World, actor: ObjId, job: &HaulJob) -> Result<(), &'static str> {
+    let posts = match job.shipper_org {
         Some(org) => super::may_post_for_org(w, actor, mush_org::OrgId(org)),
         None => job.shipper == actor,
+    };
+    if posts && job.stage == HaulStage::Posted {
+        return Ok(());
     }
+    Err(NOT_WITHDRAWABLE)
 }
 
 fn withdraw_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String> {
     let word = rest.trim();
     let job = job_word(word)
         .and_then(|c| haul_of(ctx.w, c))
-        .filter(|j| j.stage == HaulStage::Posted && may_withdraw(ctx.w, ctx.actor, j))
-        .ok_or_else(|| NOT_WITHDRAWABLE.to_owned())?;
+        .ok_or(NOT_WITHDRAWABLE)?;
+    may_withdraw(ctx.w, ctx.actor, &job)?;
     if !go {
         return Ok(format!(
             "Haul {} is {}. To withdraw it, type: +haul/withdraw {} go",
@@ -2026,10 +2111,11 @@ pub(crate) fn register(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn job() -> HaulJob {
+    /// A haul that waits at Ceres for a taker.
+    pub(crate) fn job() -> HaulJob {
         HaulJob {
             schema: HAUL_SCHEMA,
             contract: 7,
@@ -2247,15 +2333,15 @@ mod tests {
         org_job.shipper = ex_poster;
         org_job.shipper_org = Some(org_id.0);
         assert!(
-            !may_withdraw(tw.world(), ex_poster, &org_job),
+            may_withdraw(tw.world(), ex_poster, &org_job).is_err(),
             "revoked original poster must not withdraw org haul"
         );
         assert!(
-            may_withdraw(tw.world(), officer, &org_job),
+            may_withdraw(tw.world(), officer, &org_job).is_ok(),
             "active officer with JOBS_POST_CAPABILITY may withdraw org haul"
         );
         assert!(
-            !may_withdraw(tw.world(), outsider, &org_job),
+            may_withdraw(tw.world(), outsider, &org_job).is_err(),
             "outsider must not withdraw org haul"
         );
 
@@ -2263,8 +2349,8 @@ mod tests {
         let mut personal_job = job();
         personal_job.shipper = ex_poster;
         personal_job.shipper_org = None;
-        assert!(may_withdraw(tw.world(), ex_poster, &personal_job));
-        assert!(!may_withdraw(tw.world(), officer, &personal_job));
+        assert!(may_withdraw(tw.world(), ex_poster, &personal_job).is_ok());
+        assert!(may_withdraw(tw.world(), officer, &personal_job).is_err());
 
         // P2-TSW-23: `super::poster` refuses an unprivileged caller for a visible org before any
         // vault read happens.

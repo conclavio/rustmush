@@ -72,7 +72,7 @@ describe("the bay desk", () => {
 
   it("offers no order and no preset when every part is missing", async () => {
     await openDesk([HEAD, NO_SIGHT, ALL]);
-    for (const name of ["Full Repair", /^Full Service/, "Rebuild & Replace", /^Flight-Ready/, /^Combat-Ready/, /^All \(0 ·/])
+    for (const name of ["Full Repair", /^Full Service/, "Rebuild & Replace", /^All \(0 ·/])
       expect(button(name).disabled, String(name)).toBe(true);
   });
 
@@ -83,6 +83,19 @@ describe("the bay desk", () => {
     expect(button("Rearm Magazines").disabled).toBe(true);
     await fireEvent.click(button("Mend & Unjam"));
     expect(onCmd.mock.calls).toEqual([["+bay/order #77=unjam"]]);
+  });
+
+  it("says nothing of what the player can pay before a balance is read (B-271)", async () => {
+    const { app } = await openDesk([HEAD, "  unjam machine_gun                       15.00cr  0h30", ALL]);
+    await fireEvent.click(button(/^All \(1 /));
+    const summary = screen.getByLabelText("selected repair budget summary");
+    expect(app.tacsim.trade.hasCreditBalance).toBe(false);
+    expect(summary.textContent).toContain("1 job(s)");
+    expect(summary.textContent).not.toMatch(/Short|Fits credits/);
+    expect(summary.classList.contains("warn")).toBe(false);
+    app.tacsim.trade = { ...app.tacsim.trade, creditsMinor: 1_000, hasCreditBalance: true };
+    flushSync();
+    expect(summary.textContent).toContain("Short 5cr");
   });
 
   it("offers no kind of work from a reply that has no quote (B-071)", async () => {

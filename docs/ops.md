@@ -3666,7 +3666,7 @@ advertises (who / channels / mail / `<ruleset>.sheet`) — carried from the
 server's boot `Hello` over the `[ipc]` boundary and cached in the gateway,
 refreshed on every server restart.
 
-**What a visit downloads** (doc 53 unit CL.15). The login page loads about 3 MB of script and styles, and
+**What a visit downloads** (doc 53 unit CL.15). The login page loads about 2.5 MB of script and styles, and
 the studios, the trade desk and the mind workshop come when they are opened. CI fails when the login page
 passes 5 MB (`web/README.md`, "What loads when"). The files are compressed in two places:
 
@@ -3715,11 +3715,17 @@ on. The code is `crates/mush-net-web/src/content_pr.rs`.
 verify. A `/pr` request works in a temporary worktree, so the checkout's own files are not touched, and
 unless it is a `dry_run` it commits to a new `content-studio/<name>-<random>` branch, so a name can be used
 again. Preflight and status read the
-checkout directly; preflight and `/pr` first fetch the base branch from `origin`, if there is one.
+checkout directly; preflight and `/pr` first fetch the base branch and the studio branches from `origin`, if
+there is one.
+
+The token is checked before the body is read, and a body that takes longer than `[web] request_timeout_ms` (30
+seconds) is refused. The body of a request that is refused for its token is read and dropped, so that the client
+gets the answer. When the server stops in the middle of a `/pr` request, the temporary worktree stays
+behind. The next start removes the worktrees of this kind that belong to the checkout and whose process is gone.
 
 | Route | What it does |
 |---|---|
-| `GET /api/content-studio/repo-status` | says whether the service is on, the base branch, and the open studio branches |
+| `GET /api/content-studio/repo-status` | says whether the service is on, the base branch and its commit, and the open studio branches; it does not fetch, so these are as the last fetch left them |
 | `POST /api/content-studio/preflight` | compares the files with the base branch |
 | `POST /api/content-studio/pr` | commits, and pushes if pushing is on; `dry_run` returns the diff only |
 
@@ -3727,6 +3733,13 @@ checkout directly; preflight and `/pr` first fetch the base branch from `origin`
 moved on since, or has deleted the file, `/pr` answers 409, commits nothing, and sends the base branch's
 text so that the author can go on from it. A shallow clone cannot show whether a missing file was deleted,
 so there the request is refused too; `git fetch --unshallow` mends the checkout.
+
+**A base branch that could not be fetched is named.** The request goes on with the last commit that the checkout
+knows, which may be old. The reply says so with the error of `git fetch`: preflight in `base_stale`, which both
+clients show, and `/pr` in `notes`, or at the end of `error` when it refuses. The log has a warning.
+
+**The studio branches** that preflight lists are those in the checkout and those on `origin`, without the ones
+that are merged into the base branch.
 
 **A pin on a version that is in no file is refused.** A pack loads only with the exact versions that it
 pins. So each pin of a submitted pack must name the version of a pack in the same request, or else the

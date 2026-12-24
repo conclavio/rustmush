@@ -296,7 +296,6 @@ namespace TacSim.Tests
             var empty = TacSimArenaRouteAuditModel.BenchmarkArenaSuite(new TacSimArenaRouteAuditModel.StudioArenaSuitePackInput[0]);
             Assert.AreEqual(0, empty.TotalMaps);
             Assert.AreEqual(0, empty.PlaylistScore);
-            Assert.AreEqual("F", empty.Grade);
             Assert.AreEqual(1, empty.ErrorCount);
             Assert.AreEqual("EMPTY_ARENA_SUITE", empty.Findings[0].Code);
         }

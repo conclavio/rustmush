@@ -11,7 +11,8 @@
 //! a keyframe could clear would freeze a pane for the rest of the session.
 //! At most [`MAX_TUI_FEEDS`] feeds are kept, each at most
 //! `MAX_VIEW_DATA_BYTES` serialized; an unknown feed is stored, bounded and
-//! never painted.
+//! never painted. A port feed is kept whatever else is held. The windows that
+//! read one by section use [`super::port_feeds`] and not this store.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -753,7 +754,7 @@ impl PanelStore {
             st.updated_at = now;
             return PanelOutcome::Stored;
         }
-        if self.feeds.len() >= MAX_TUI_FEEDS {
+        if self.feeds.len() >= MAX_TUI_FEEDS && !feed.starts_with("port.") {
             return PanelOutcome::Ignored;
         }
         self.feeds.insert(
@@ -930,6 +931,10 @@ mod tests {
             );
         }
         assert_eq!(st.feeds().len(), MAX_TUI_FEEDS);
+        let trade = SmolStr::new("port.trade");
+        let ship = serde_json::json!({"ship": null});
+        st.apply_panel(&trade, PanelFrameKind::Keyframe, &ship, 0);
+        assert_eq!(st.get("port.trade"), Some(&ship), "past the limit too");
         let huge = Value::String("x".repeat(MAX_VIEW_DATA_BYTES + 1));
         assert_eq!(
             st.apply_panel(&f, PanelFrameKind::Keyframe, &huge, 0),

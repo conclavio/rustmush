@@ -31,8 +31,8 @@ operators in its rigs. A plan read ashore includes the captain as well.
 
 Every room aboard shows the ship's status line when you look: docked and where,
 cleared for a port, or under way with the leg and the time it is due. In free
-flight it says only that she is under way. The rooms with instruments show their
-readings as well.
+flight and at an orbital cluster it says only that she is under way. The rooms with
+instruments show their readings as well.
 
 While you are aboard, the ship is where you are: the exits of Limbo (`o`, `s`)
 and `home` do not take you off it, and nothing you do crosses the hull under

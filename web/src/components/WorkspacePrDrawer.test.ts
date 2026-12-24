@@ -922,7 +922,7 @@ describe("WorkspacePrDrawer component", () => {
 
     const gate = getByTestId("pr-payload-verifier");
     expect(gate.textContent).toContain("Source-Tree PR Payload Gate:");
-    expect(gate.textContent).toContain("PR Payload A (94%)");
+    expect(gate.textContent).toContain("PR Payload: advice score 94%");
     expect(gate.textContent).toContain("UNSIGNED_PLACEHOLDER_DIGEST");
   });
 
@@ -1036,7 +1036,7 @@ describe("WorkspacePrDrawer component", () => {
     await fireEvent.click(toggleBtn);
 
     const panel = getByTestId("workspace-pr-waves-panel");
-    expect(panel.textContent).toContain("Grade A (100%)");
+    expect(panel.textContent).toContain("PR Wave Planner: advice score 100%");
     expect(panel.textContent).toContain("1 parallel, 1 stacked");
     const rows = getAllByTestId("pr-wave-row");
     expect(rows).toHaveLength(2);
@@ -1047,7 +1047,7 @@ describe("WorkspacePrDrawer component", () => {
     expect(getByTestId("pr-wave-copy-note").textContent).toContain("PR Wave Plan (.md)");
 
     expect(getByTestId("pr-wave-stack-summary").textContent).toContain("2/2 executable");
-    expect(getByTestId("pr-wave-stack-summary").textContent).toContain("Ready to run");
+    expect(getByTestId("pr-wave-stack-summary").textContent).toContain("Every file is signed");
 
     await fireEvent.click(getByTestId("copy-pr-wave-bash-btn"));
     expect(getByTestId("pr-wave-copy-note").textContent).toContain("PR Wave Stack (.sh)");

@@ -37,7 +37,6 @@ namespace TacSim.Tests
             }");
 
             var before = TacSimRegionBiomeAuditModel.AnalyzeReadiness(broken);
-            Assert.AreEqual("F", before.Grade);
             Assert.IsFalse(before.ReadyForRelease);
             Assert.AreEqual(6, before.ErrorCount);
             Assert.AreEqual(2, before.WarningCount);
@@ -81,8 +80,8 @@ namespace TacSim.Tests
             var preview = TacSimContentWizardModel.PreviewDraftQuality(wiz, null);
             Assert.AreEqual(3, preview.FileCount);
             Assert.AreEqual(3, preview.AuditedCount);
-            Assert.AreEqual("A", preview.Rollup.OverallGrade);
-            Assert.AreEqual("A", preview.CrossPack.Grade);
+            Assert.GreaterOrEqual(preview.Rollup.OverallScore, 90);
+            Assert.AreEqual(100, preview.CrossPack.ConsistencyScore);
             Assert.IsTrue(preview.ClientAuditsClean);
         }
 
@@ -108,7 +107,6 @@ namespace TacSim.Tests
             });
             Assert.AreEqual(0, empty.TotalPacks);
             Assert.AreEqual(0, empty.AtlasScore);
-            Assert.AreEqual("F", empty.Grade);
             Assert.AreEqual(1, empty.ErrorCount);
             Assert.AreEqual("EMPTY_REGION_ATLAS", empty.Findings[0].Code);
         }

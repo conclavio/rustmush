@@ -27,6 +27,7 @@
 //!
 //! `tick` keeps every wage in step with the contracts on each port fire.
 
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mush_core::{Attr, AttrFlags, Ctx, ObjId, ObjKind, World};
@@ -90,15 +91,26 @@ pub const HIRE_UNPAID_WAGES: &str = "Settle your unpaid crew wages before hiring
 /// At a port with no wage authority (`payee` is `None`), no wage or debt is ever opened,
 /// so hiring stays unrestricted. At a waged port, the employer must hold an active credit
 /// account with no delinquent obligations and no standing unpaid crew wage debts.
-pub(super) fn hiring_allowed(
+pub(crate) fn hiring_allowed(
     w: &World,
     employer: ObjId,
     terms: &HireTerms,
 ) -> Result<(), &'static str> {
-    if payee(w, terms).is_none() {
-        return Ok(());
+    hiring_gate(w, employer)(terms)
+}
+
+/// [`hiring_allowed`] for a list of offers. It reads what `employer` owes once, and not for each.
+pub(crate) fn hiring_gate(
+    w: &World,
+    employer: ObjId,
+) -> impl Fn(&HireTerms) -> Result<(), &'static str> {
+    let standing = LazyCell::new(move || hiring_standing(w, employer));
+    move |terms| {
+        if payee(w, terms).is_none() {
+            return Ok(());
+        }
+        *standing
     }
-    hiring_standing(w, employer)
 }
 
 fn hiring_standing(w: &World, employer: ObjId) -> Result<(), &'static str> {
@@ -109,7 +121,7 @@ fn hiring_standing(w: &World, employer: ObjId) -> Result<(), &'static str> {
         return Err(HIRE_NO_ACCOUNT);
     };
     let debtor = PrincipalId::Object(employer);
-    for obligation in store.snapshot().obligations() {
+    for obligation in store.snapshot().open_obligations_of(&debtor) {
         if obligation.debtor != debtor {
             continue;
         }
@@ -154,7 +166,7 @@ pub fn daily_wage(w: &World, terms: &HireTerms) -> Option<Amount> {
 }
 
 /// A rank's word.
-fn rank(officer: bool) -> &'static str {
+pub(crate) fn rank(officer: bool) -> &'static str {
     if officer { "officer" } else { "rating" }
 }
 
@@ -196,7 +208,7 @@ fn money(w: &World, amount: Amount) -> String {
 }
 
 /// The hiring port's authority for `terms`: its organization and its credit account.
-fn payee(w: &World, terms: &HireTerms) -> Option<(OrgId, AccountId)> {
+pub(crate) fn payee(w: &World, terms: &HireTerms) -> Option<(OrgId, AccountId)> {
     let venue = mush_market::MarketId::new(terms.port.as_str())?;
     let (def, map) = crate::port::market::port_of_venue(w, &venue)?;
     let row = map?.orgs.get(def.authority.as_ref()?)?;
@@ -224,15 +236,20 @@ pub fn offers_footer(w: &World) -> String {
         .replace("{officer}", &at(OFFICER_CR_PER_DAY))
 }
 
+/// **The wage that `contract` is charged an IC day**, or none while no wage runs.
+#[must_use]
+pub(crate) fn wage_of(w: &World, contract: &CrewContract) -> Option<Amount> {
+    let debtor = PrincipalId::Object(contract.employer);
+    mush_economy::player_obligations_of(w, &debtor, &wage_namespace(contract.npc))
+        .into_iter()
+        .find(|o| o.schedule.cadence.is_some() && live(o))
+        .map(|o| o.amount)
+}
+
 /// **A contract's wage line**: what it owes an IC day, to whom, and what stands in arrears.
 #[must_use]
 pub fn contract_line(w: &World, contract: &CrewContract) -> String {
-    let ns = wage_namespace(contract.npc);
-    let debtor = PrincipalId::Object(contract.employer);
-    let open = mush_economy::player_obligations_of(w, &debtor, &ns)
-        .into_iter()
-        .find(|o| o.schedule.cadence.is_some() && live(o));
-    let Some(open) = open else {
+    let Some(wage) = wage_of(w, contract) else {
         return WAGE_NONE.to_string();
     };
     let payee = payee(w, &contract.terms).map_or_else(
@@ -242,14 +259,23 @@ pub fn contract_line(w: &World, contract: &CrewContract) -> String {
                 .to_string()
         },
     );
-    let arrears: i64 = mush_economy::debts_of(w, &debtor, &[ns.as_str()])
-        .iter()
-        .map(|d| d.amount.minor())
-        .sum();
+    let arrears = arrears_of(w, contract.employer, contract.npc);
     WAGE_LINE
-        .replace("{wage}", &money(w, open.amount))
+        .replace("{wage}", &money(w, wage))
         .replace("{payee}", &payee)
         .replace("{arrears}", &money(w, Amount::from_minor(arrears)))
+}
+
+/// The employer whose hire `o` is the wage of, or the debt that a wage left.
+pub(crate) fn employer_of(o: &Obligation) -> Option<ObjId> {
+    match (&o.cause, &o.debtor) {
+        (mush_economy::ObligationCause::Ruleset { namespace }, PrincipalId::Object(employer))
+            if namespace.starts_with(WAGE_NS_PREFIX) =>
+        {
+            Some(*employer)
+        }
+        _ => None,
+    }
 }
 
 fn live(o: &Obligation) -> bool {
@@ -345,6 +371,7 @@ fn obligation_matches_want(o: &Obligation, want: &Want) -> bool {
 /// hires whose recurring wage reached delinquency past grace. Never panics; a refusal is logged
 /// and retried next fire.
 pub(crate) fn tick(ctx: &mut Ctx<'_>) {
+    super::hires::fill(ctx);
     let wanted = wanted(ctx);
     let mut live = live_wages(ctx.w);
     let mut terminated = BTreeSet::new();
@@ -788,7 +815,7 @@ pub fn listing_of(w: &World, who: ObjId) -> Option<CrewListing> {
 }
 
 /// The port whose station `who` stands in, by venue.
-pub(super) fn port_here(w: &World, who: ObjId) -> Option<SmolStr> {
+pub(crate) fn port_here(w: &World, who: ObjId) -> Option<SmolStr> {
     crate::port::market::ports(w)
         .into_iter()
         .map(|(_, def, _)| def.venue.as_str().to_owned())

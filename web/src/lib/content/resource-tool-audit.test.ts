@@ -200,7 +200,7 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     expect(batAfter.benchmarkScore).toBe(100);
   });
 
-  it("scores real shipped resources.json and all 3 shipped mining tools at Grade A with zero auto-fixable issues", () => {
+  it("scores real shipped resources.json and all 3 shipped mining tools at 90% or more with zero auto-fixable issues", () => {
     const resPath = path.resolve(__dirname, "../../../../crates/tacsim/content/resources.json");
     const goodsPath = path.resolve(__dirname, "../../../../crates/tacsim/content/market/goods.json");
     const resDoc = JSON.parse(readFileSync(resPath, "utf-8")) as JsonValue;
@@ -211,7 +211,7 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     expect(resRep.goodsFamilyCoveragePct).toBe(100);
     expect(resRep.totalErrors).toBe(0);
     expect(resRep.autoFixableCount).toBe(0);
-    expect(resRep.grade).toBe("A");
+    expect(resRep.readinessScore).toBeGreaterThanOrEqual(90);
     expect(resRep.readyForRelease).toBe(true);
 
     for (const toolFile of ["drill_core_mk1.json", "battery_mk1.json", "scanner_mk1.json"]) {
@@ -221,12 +221,11 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
       expect(tRep.totalErrors).toBe(0);
       expect(tRep.totalWarnings).toBe(0);
       expect(tRep.readinessScore).toBe(100);
-      expect(tRep.grade).toBe("A");
       expect(tRep.readyForRelease).toBe(true);
     }
   });
 
-  it("cross-audits all 6 real shipped field-ops packs at Grade A 100% with paired Mk1 rig endurance and guards empty suites", () => {
+  it("cross-audits all 6 real shipped field-ops packs at 100% with paired Mk1 rig endurance and guards empty suites", () => {
     const contentRoot = path.resolve(__dirname, "../../../../crates/tacsim/content");
     const loadDoc = (rel: string): JsonValue =>
       JSON.parse(readFileSync(path.join(contentRoot, rel), "utf-8")) as JsonValue;
@@ -268,13 +267,11 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
     expect(report.suiteScore).toBe(100);
-    expect(report.grade).toBe("A");
     expect(report.markdownReport).toContain("## Multi-Pack Surface Mining Triad, Resource Table & Field-Ops Suite Matrix");
 
     const emptyRep = auditCatalogFieldOpsSuite([], [], []);
     expect(emptyRep.totalFieldOpsPacks).toBe(0);
     expect(emptyRep.suiteScore).toBe(0);
-    expect(emptyRep.grade).toBe("F");
     expect(emptyRep.findings.map((f) => f.code)).toEqual(["EMPTY_FIELD_OPS_SUITE"]);
   });
 });

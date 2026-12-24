@@ -3987,6 +3987,25 @@ mod tests {
         }
     }
 
+    /// Doc 53c CL.18: a contract that is written again under other parties, and then collected,
+    /// leaves nothing in any index of the snapshot.
+    #[test]
+    fn a_collected_contract_leaves_nothing_in_the_snapshot() {
+        let mut snapshot = EconomySnapshot::new();
+        let (first, second) = (PrincipalId::Object(ObjId(1)), PrincipalId::Object(ObjId(2)));
+        let mut c = shaped(first.clone(), Vec::new());
+        c.consent.parties = vec![first.clone()];
+        snapshot.put_contract(c.clone());
+        c.consent.parties = vec![second.clone()];
+        c.state = ContractState::Cancelled;
+        snapshot.put_contract(c.clone());
+        assert_eq!(snapshot.contracts_of(&first, true).count(), 0);
+        assert_eq!(snapshot.contracts_of(&second, false).count(), 0);
+        assert_eq!(snapshot.contracts_of(&second, true).count(), 1);
+        snapshot.remove_contract(c.id);
+        assert_eq!(snapshot, EconomySnapshot::new());
+    }
+
     /// Doc 18 §4.1 / cut IC6: a lease is the issuer's own collateral plus an
     /// obligation — both, and the collateral must be the issuer's.
     #[test]

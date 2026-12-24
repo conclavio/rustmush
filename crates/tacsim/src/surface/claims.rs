@@ -204,6 +204,13 @@ impl BlockClaim {
     pub fn player_held(&self) -> bool {
         matches!(self.holder, PrincipalId::Object(_))
     }
+
+    /// The refund of the contest that won the claim, while the claim is in the term it was won for. The
+    /// record keeps the refund after that.
+    pub(crate) fn just_won(&self) -> Option<&RefundOwed> {
+        let refund = self.refund.as_ref();
+        refund.filter(|_| self.registered_ic == self.term_start_ic)
+    }
 }
 
 impl BlockTenure {

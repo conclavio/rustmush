@@ -890,7 +890,7 @@ owed:
    session is open, and no verb parses it; docking is `+helm/dock`. This is §5.2's case, still
    present.
 2. `+roll/last`: a key on both clients' dice screens. `+roll` declares no switches, so dispatch
-   answers `Unknown switch "/last" for +roll.`
+   answers `Unknown switch "/last" for +roll.` The key and its row are gone since 2026-12-22 (B-478).
 
 `+act` and `+actions` are answered by the gateway's bridge, before the registry. The other rows
 are labels.

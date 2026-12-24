@@ -460,7 +460,6 @@ namespace TacSim.Tests
                 view.Refresh(raidersDoc, "raider_heavy", catalog);
                 Assert.IsNotNull(view.LastRaiderCampaignCurve);
                 Assert.AreEqual(48, view.LastRaiderCampaignCurve.CampaignCurveScore);
-                Assert.AreEqual("D", view.LastRaiderCampaignCurve.CurveGrade);
                 Assert.AreEqual(1, view.LastRaiderCampaignCurve.InvertedGateCount);
 
             }
@@ -497,7 +496,6 @@ namespace TacSim.Tests
                 view.Refresh(lastDoc, "minds/hygiene.rhai", MakeCatalog());
                 Assert.AreEqual(0, view.LastMindCallGraphAudit.DeadFunctions.Count);
                 Assert.AreEqual(100, view.LastMindCallGraphAudit.QualityScore);
-                Assert.AreEqual("A", view.LastMindCallGraphAudit.QualityGrade);
                 Assert.AreEqual(0, view.TriggerPruneDeadMindFunctions());
             }
             finally

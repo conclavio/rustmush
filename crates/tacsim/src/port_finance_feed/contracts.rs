@@ -46,8 +46,16 @@ pub(super) fn contracts_in_view<'a>(
     include_terminal: bool,
 ) -> Vec<(&'a PrincipalId, &'a EconomicContract)> {
     let is_staff = mush_atlas::is_staff(w, reader.actor);
-    let mut seen: Vec<(Share, &PrincipalId, &EconomicContract)> = economy
-        .contracts()
+    let contracts: Vec<&EconomicContract> = match reader.parties(w) {
+        Some(parties) => parties
+            .iter()
+            .flat_map(|party| economy.contracts_of(party, include_terminal))
+            .collect(),
+        None if include_terminal => economy.contracts().collect(),
+        None => economy.live_contracts().collect(),
+    };
+    let mut seen: Vec<(Share, &PrincipalId, &EconomicContract)> = contracts
+        .into_iter()
         .filter(|c| include_terminal || !c.state.is_terminal())
         .filter(|c| is_staff || !matches!(c.consent.visibility, EconomicVisibility::Staff))
         .filter_map(|c| {
@@ -59,6 +67,8 @@ pub(super) fn contracts_in_view<'a>(
         })
         .collect();
     seen.sort_by_key(|(share, _, c)| (c.state.is_terminal(), *share, Reverse(c.id.0)));
+    // One between two that are both the reader's came from both.
+    seen.dedup_by_key(|(_, _, c)| c.id);
     seen.into_iter().map(|(_, party, c)| (party, c)).collect()
 }
 

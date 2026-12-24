@@ -2394,6 +2394,30 @@ fn sm9_the_best_reading_survives_a_reboot_with_no_hull_there() {
         ore.addr,
         ore.classes
     );
+    // The feed has the same as figures (doc 53c, CL.26): the reading's family and grade, and of each
+    // passage that is planned the time, the burn and whether it is at this load.
+    let frame = ground(&mut rig, a, json!({ "body": "ceres" }));
+    let sites = frame["ground"]["sites"].as_array().expect("the sites");
+    let ahuna = sites.iter().find(|site| site["entry"] == AHUNA);
+    let ahuna = ahuna.expect("Ahuna's row");
+    let param = ["metals", "volatiles", "carbon", "strategic"][family];
+    assert_eq!(ahuna["best_family"], param, "{ahuna}");
+    assert_eq!(ahuna["best_grade"], word, "{ahuna}");
+    assert_eq!(ahuna["best_grade_low"], word, "{ahuna}");
+    let mut planned = 0;
+    for site in sites {
+        let words = site["passage"].as_str().unwrap_or_default();
+        let Some(burn) = site["passage_burn_t"].as_u64() else {
+            assert!(!words.contains(", burn "), "{site}");
+            assert!(site["passage_ic_secs"].is_null() && site["passage_loaded"].is_null());
+            continue;
+        };
+        planned += 1;
+        assert!(words.ends_with(&format!(", burn {burn} t")), "{site}");
+        assert_eq!(site["passage_loaded"], words.contains(" at this load, "));
+        assert!(site["passage_ic_secs"].as_i64() > Some(3_600), "{site}");
+    }
+    assert!(planned > 0, "{sites:?}");
     // Back at the Freeport, the charter's passages are planned at its load.
     assert!(
         after

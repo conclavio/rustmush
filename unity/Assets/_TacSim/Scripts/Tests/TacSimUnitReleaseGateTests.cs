@@ -159,12 +159,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, view.LastCatalogUnitFleetMatrix.TotalPacks);
                 Assert.AreEqual(0, view.LastCatalogUnitFleetMatrix.ReadyPackCount);
                 Assert.AreEqual(1, view.LastCatalogUnitFleetMatrix.GroundCount);
-                Assert.That(view.TelemetryText, Does.Contain("Unit Fleet Matrix Grade"));
+                Assert.That(view.TelemetryText, Does.Contain("Unit Fleet Matrix: advice score"));
 
                 var emptyFleet = TacSimUnitReleaseGateModel.AuditCatalogUnitFleetMatrix(
                     new System.Collections.Generic.List<TacSimUnitReleaseGateModel.StudioUnitCatalogPackInput>());
                 Assert.AreEqual(0, emptyFleet.FleetScore);
-                Assert.AreEqual("F", emptyFleet.Grade);
                 Assert.AreEqual(1, emptyFleet.Findings.Count);
                 Assert.AreEqual("EMPTY_UNIT_FLEET", emptyFleet.Findings[0].Code);
             }

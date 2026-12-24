@@ -66,7 +66,7 @@ namespace TacSim.UI
         public string NextCommand = string.Empty;
         public string Error = string.Empty;
         public readonly List<string> FilesChanged = new List<string>();
-        /// <summary>Where a file differs from what was sent, or is written whole.</summary>
+        /// <summary>Where a file differs from what was sent, or is written whole, and why <see cref="BaseSha"/> may be old.</summary>
         public readonly List<string> Notes = new List<string>();
         /// <summary>With a refusal: the files whose base branch text is not the one the edit started from.</summary>
         public readonly List<ContentPrPreflightFileReport> DriftedFiles = new List<ContentPrPreflightFileReport>();
@@ -160,6 +160,8 @@ namespace TacSim.UI
         public bool Ok;
         public string BaseBranch = "main";
         public string BaseSha = string.Empty;
+        /// <summary>Why <see cref="BaseSha"/> may be old: the server could not fetch the base branch.</summary>
+        public string BaseStale = string.Empty;
         public bool HasConflicts;
         public bool HasErrors;
         public string Error = string.Empty;
@@ -183,6 +185,7 @@ namespace TacSim.UI
             r.Ok = node.Bool("ok", false);
             r.BaseBranch = node.Str("base_branch", "main");
             r.BaseSha = node.Str("base_sha", string.Empty);
+            r.BaseStale = node.Str("base_stale", string.Empty);
             r.HasConflicts = node.Bool("has_conflicts", false);
             r.HasErrors = node.Bool("has_errors", false);
             ContentPrPreflightFileReport.ReadList(node["files"], r.Files);
@@ -230,7 +233,6 @@ namespace TacSim.UI
         public int WarnCount;
         public int AutoFixableCount;
         public int Score = 100;
-        public string Grade = "A";
         public bool ReadyToSubmit;
         public string BundleFingerprintHex = "00000000";
         public readonly List<PrPayloadFinding> Findings = new List<PrPayloadFinding>();
@@ -937,15 +939,6 @@ namespace TacSim.UI
             return hash.ToString("x8");
         }
 
-        private static string GradeFromPrScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
-        }
-
         private static bool HasUnsafePathTraversal(string rawPath)
         {
             if (string.IsNullOrWhiteSpace(rawPath)) return true;
@@ -1011,9 +1004,8 @@ namespace TacSim.UI
 
             int fileCount = files != null ? files.Count : 0;
             int score = Math.Max(0, Math.Min(100, 100 - errCount * 20 - warnCount * 6));
-            string grade = GradeFromPrScore(score);
             bool ready = errCount == 0 && fileCount > 0;
-            string summary = $"PR Payload {grade} ({score}%) \u00b7 {fileCount} {(fileCount == 1 ? "file" : "files")} \u00b7 {totalBytes} B \u00b7 {errCount}e/{warnCount}w \u00b7 fp {bundleFp}";
+            string summary = $"PR Payload: advice score {score}% \u00b7 {fileCount} {(fileCount == 1 ? "file" : "files")} \u00b7 {totalBytes} B \u00b7 {errCount}e/{warnCount}w \u00b7 fp {bundleFp}";
 
             var rep = new PrPayloadVerificationReport
             {
@@ -1024,7 +1016,6 @@ namespace TacSim.UI
                 WarnCount = warnCount,
                 AutoFixableCount = fixCount,
                 Score = score,
-                Grade = grade,
                 ReadyToSubmit = ready,
                 BundleFingerprintHex = bundleFp,
                 Summary = summary,

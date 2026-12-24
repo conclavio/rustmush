@@ -93,9 +93,11 @@ mod object_read;
 pub mod offer;
 pub mod onboarding;
 pub mod output;
+pub mod panel_changes;
 pub mod participant;
 pub mod perm;
 pub mod physical_transition;
+pub mod read_count;
 pub mod read_service;
 pub mod request;
 pub mod reserved_shell;
@@ -338,6 +340,7 @@ pub use output::{
     Audience, ConnId, DeliveryClass, DeliveryOutcome, OUTPUT_PREFIX_TAG, OUTPUT_SUFFIX_TAG, Outbox,
     name_span, obj_ref, room_view,
 };
+pub use panel_changes::PanelSectionHandle;
 pub use resolution::{
     MAX_RESOLUTION_DEFINITIONS, MAX_RESOLUTION_DRAWS, MAX_RESOLUTION_SECRET_VERSIONS,
     MAX_RESOLUTION_STREAMS, MAX_RNG_REJECTION_ATTEMPTS, PrepareContextError, PrepareCtx,

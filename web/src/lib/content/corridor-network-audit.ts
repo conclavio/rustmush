@@ -498,8 +498,6 @@ export function auditCorridorNetwork(
 
 export const CORRIDOR_HUB_CAPITAL_FLOOR_CR = 100_000;
 
-export type CorridorReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface CorridorOneWayLeg {
   sourceRouteId: string;
   fromLocation: string;
@@ -526,7 +524,6 @@ export interface CorridorServiceReadinessReport {
   provisionsCoveragePct: number;
   routeSymmetryPct: number;
   readinessScore: number;
-  readinessGrade: CorridorReadinessGrade;
 }
 
 function roundAwayFromZeroCorr(val: number): number {
@@ -647,16 +644,6 @@ export function analyzeCorridorServiceReadiness(
     Math.min(20, thinCapitalHubs.length * 10) +
     Math.min(15, asymmetricPairCount * 5);
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const readinessGrade: CorridorReadinessGrade =
-    readinessScore >= 90
-      ? "A"
-      : readinessScore >= 75
-        ? "B"
-        : readinessScore >= 60
-          ? "C"
-          : readinessScore >= 40
-            ? "D"
-            : "F";
 
   return {
     hubCount,
@@ -675,6 +662,5 @@ export function analyzeCorridorServiceReadiness(
     provisionsCoveragePct,
     routeSymmetryPct,
     readinessScore,
-    readinessGrade,
   };
 }

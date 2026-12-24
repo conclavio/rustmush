@@ -44,8 +44,9 @@ function check({ main = 1000, shared = 1000, studio = 1000, mainSources = ['../.
   }
 }
 
-test('what loads later is not counted', () => {
-  const { status, stdout, stderr } = check({ studio: BUDGET_BYTES + 1 });
+test('what loads later is not counted, and the halves that load early are allowed', () => {
+  const mainSources = ['main.ts', 'lib/tacsim/economyLines.ts', 'lib/tacsim/trade.ts'].map((s) => `../../src/${s}`);
+  const { status, stdout, stderr } = check({ studio: BUDGET_BYTES + 1, mainSources });
   assert.equal(stderr, '');
   assert.equal(status, 0);
   assert.match(stdout, /Before login: .*\(2200 bytes\) of 5\.00 MB allowed/);
@@ -62,10 +63,17 @@ test('the budget itself is still allowed', () => {
   assert.equal(check({ main: BUDGET_BYTES - 1200 }).status, 0);
 });
 
-test('studio code in the login page fails at any size', () => {
-  for (const source of ['lib/content/store.ts', 'lib/designer/rpc.ts', 'components/MapEditorStudio.svelte']) {
+test('studio code or a trade planner in the login page fails at any size', () => {
+  for (const source of [
+    'lib/content/store.ts',
+    'lib/designer/rpc.ts',
+    'lib/map-editor.ts',
+    'lib/tacsim/economy.ts',
+    'lib/tacsim/tradePlans.ts',
+    'components/MapEditorStudio.svelte',
+  ]) {
     const { status, stderr } = check({ mainSources: ['../../src/main.ts', `../../src/${source}`] });
     assert.equal(status, 1, source);
-    assert.ok(stderr.includes(`only staff use: src/${source}.`), stderr);
+    assert.ok(stderr.includes(`screen is opened: src/${source}.`), stderr);
   }
 });

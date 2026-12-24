@@ -619,7 +619,6 @@ export const TARGET_REFINED_MARGIN_MULT = 2.85;
 export const DRAY_HOLD_VALUE_CEILING_CR = 250_000;
 
 export type GoodsValueChainStatus = "healthy" | "under_break_even" | "inverted";
-export type GoodsValueChainGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface GoodsValueChainLink {
   family: string;
@@ -657,7 +656,6 @@ export interface GoodsValueChainReport {
   invertedLinkCount: number;
   holdOutlierCount: number;
   valueChainScore: number;
-  valueChainGrade: GoodsValueChainGrade;
 }
 
 function round1Goods(val: number): number {
@@ -696,7 +694,6 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
     invertedLinkCount: 0,
     holdOutlierCount: 0,
     valueChainScore: 100,
-    valueChainGrade: "A",
   };
   const root = asRecord(doc);
   const rawGoods = Array.isArray(root.goods) ? root.goods : [];
@@ -848,16 +845,6 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
   const penalty =
     invertedLinkCount * 25 + underBreakEvenCount * 15 + holdOutlierCount * 12;
   const valueChainScore = Math.max(0, Math.min(100, 100 - penalty));
-  const valueChainGrade: GoodsValueChainGrade =
-    valueChainScore >= 90
-      ? "A"
-      : valueChainScore >= 75
-        ? "B"
-        : valueChainScore >= 60
-          ? "C"
-          : valueChainScore >= 40
-            ? "D"
-            : "F";
 
   return {
     totalAnalyzedGoods: parsed.length,
@@ -873,7 +860,6 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
     invertedLinkCount,
     holdOutlierCount,
     valueChainScore,
-    valueChainGrade,
   };
 }
 
@@ -881,8 +867,6 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
 // Unified Goods Catalog Economy, Measures & Value-Chain Readiness Scorecard
 // (PR 212 / Engine #94)
 // =========================================================================
-
-export type GoodsCatalogReadinessGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface GoodsCatalogReadinessFinding {
   severity: "error" | "warning";
@@ -910,17 +894,8 @@ export interface GoodsCatalogReadinessReport {
   autoFixableCount: number;
   manualActionCount: number;
   readinessScore: number;
-  grade: GoodsCatalogReadinessGrade;
   readyForRelease: boolean;
   findings: GoodsCatalogReadinessFinding[];
-}
-
-function goodsReadinessGrade(score: number): GoodsCatalogReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 /**
@@ -949,7 +924,6 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
       autoFixableCount: 0,
       manualActionCount: 0,
       readinessScore: 0,
-      grade: "F",
       readyForRelease: false,
       findings: [],
     };
@@ -1052,7 +1026,6 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
   const autoFixableCount = findings.filter((f) => f.autoFixable).length;
   const manualActionCount = findings.length - autoFixableCount;
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const grade = goodsReadinessGrade(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 85;
 
   return {
@@ -1073,7 +1046,6 @@ export function analyzeGoodsCatalogReadiness(doc: JsonValue | null): GoodsCatalo
     autoFixableCount,
     manualActionCount,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
   };
@@ -1123,7 +1095,6 @@ export interface GoodsEconomyDensityBenchmark {
   medianCrPerTonne: number;
   priceSpreadRatio: number;
   diversityScore: number;
-  diversityGrade: GoodsCatalogReadinessGrade;
   stowageRows: GoodsStowageBenchmarkRow[];
   entries: GoodsDensityEntryMetric[];
   summary: string;
@@ -1318,21 +1289,11 @@ export function benchmarkGoodsEconomyDensity(
     const stowPts = Math.min(20, stowageRows.length * 5);
     diversityScore = Math.max(0, Math.min(100, tierPts + axisPts + stowPts));
   }
-  const diversityGrade: GoodsCatalogReadinessGrade =
-    diversityScore >= 90
-      ? "A"
-      : diversityScore >= 75
-        ? "B"
-        : diversityScore >= 60
-          ? "C"
-          : diversityScore >= 40
-            ? "D"
-            : "F";
 
   const summary =
     totalBenchmarkedGoods === 0
       ? "No valid priced commodities to benchmark."
-      : `Economy Density ${diversityGrade} (${diversityScore}%): ${totalBenchmarkedGoods} goods · Tiers ${tiersCoveredCount}/4 (${stapleCount} staple / ${industrialCount} ind / ${specialtyCount} spec / ${luxuryHighCount} high) · Axis ${massLimitedCount}M/${volumeLimitedCount}V · Spread ${priceSpreadRatio.toFixed(2)}x`;
+      : `Economy Density: advice score ${diversityScore}% · ${totalBenchmarkedGoods} goods · Tiers ${tiersCoveredCount}/4 (${stapleCount} staple / ${industrialCount} ind / ${specialtyCount} spec / ${luxuryHighCount} high) · Axis ${massLimitedCount}M/${volumeLimitedCount}V · Spread ${priceSpreadRatio.toFixed(2)}x`;
 
   const mdLines: string[] = [
     "### Goods Economy Value-Density & Stowage Benchmark",
@@ -1370,7 +1331,6 @@ export function benchmarkGoodsEconomyDensity(
     medianCrPerTonne,
     priceSpreadRatio,
     diversityScore,
-    diversityGrade,
     stowageRows,
     entries,
     summary,

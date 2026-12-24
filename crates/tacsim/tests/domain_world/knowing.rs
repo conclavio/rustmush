@@ -34,6 +34,9 @@ mod passengers;
 #[path = "port_feed_samples.rs"]
 pub(crate) mod port_feed_samples;
 
+#[path = "port_feed_gates_people.rs"]
+mod port_feed_gates_people;
+
 #[path = "quests.rs"]
 mod quests;
 

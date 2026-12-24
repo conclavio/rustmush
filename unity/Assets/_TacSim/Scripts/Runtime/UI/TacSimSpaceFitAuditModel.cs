@@ -537,7 +537,6 @@ namespace TacSim.UI
             public int TotalWarnings;
             public int AutoFixableCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public string NextPriorityAction = string.Empty;
         }
@@ -553,18 +552,7 @@ namespace TacSim.UI
             public int TotalActions;
             public int ScoreBefore;
             public int ScoreAfter;
-            public string GradeBefore = "F";
-            public string GradeAfter = "F";
             public string Summary = string.Empty;
-        }
-
-        private static string GradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         public static bool IsSpaceFitEligibleShipUnit(StudioUnitCatalogEntry unit)
@@ -787,7 +775,6 @@ namespace TacSim.UI
             rep.ReadinessScore = rep.FitCount == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - rep.TotalErrors * 15 - rep.TotalWarnings * 6));
-            rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = rep.FitCount > 0 && rep.TotalErrors == 0 && rep.TotalWarnings == 0 && rep.ReadinessScore >= 90;
             rep.AutoFixableCount = rep.TotalErrors + (rep.MissingSpaceMountsRequire ? 1 : 0);
 
@@ -833,8 +820,6 @@ namespace TacSim.UI
                     Changed = false,
                     ScoreBefore = before.ReadinessScore,
                     ScoreAfter = before.ReadinessScore,
-                    GradeBefore = before.Grade,
-                    GradeAfter = before.Grade,
                     Summary = "No space-fit document available to heal.",
                 };
             }
@@ -961,8 +946,8 @@ namespace TacSim.UI
             var outDoc = changed ? workingDoc : doc;
             var after = AnalyzePackReadiness(outDoc, unitsCatalog, guns);
             string summary = changed
-                ? $"Healed space fit fleet pack ({totalActions} action(s): {repairedMountRefs} mount ref(s), {repairedUnitRefs} unit ref(s), {repairedFitFields} fit field(s), {pinnedManifestRequires} manifest pin(s); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
-                : $"Space fit fleet pack already clean ({after.ReadinessScore}% Grade {after.Grade}).";
+                ? $"Healed space fit fleet pack ({totalActions} action(s): {repairedMountRefs} mount ref(s), {repairedUnitRefs} unit ref(s), {repairedFitFields} fit field(s), {pinnedManifestRequires} manifest pin(s); advice score {before.ReadinessScore}% -> {after.ReadinessScore}%)."
+                : $"Space fit fleet pack already clean (advice score {after.ReadinessScore}%).";
 
             return new StudioSpaceFitPackHealResult
             {
@@ -975,8 +960,6 @@ namespace TacSim.UI
                 TotalActions = totalActions,
                 ScoreBefore = before.ReadinessScore,
                 ScoreAfter = after.ReadinessScore,
-                GradeBefore = before.Grade,
-                GradeAfter = after.Grade,
                 Summary = summary,
             };
         }
@@ -1055,7 +1038,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int SuiteScore;
-            public string Grade = "F";
             public readonly List<StudioSpaceFitOrdnanceRow> Fits = new List<StudioSpaceFitOrdnanceRow>();
             public readonly List<StudioSpaceMountUsageRow> Mounts = new List<StudioSpaceMountUsageRow>();
             public readonly List<StudioSpaceOrdnanceSuiteFinding> Findings = new List<StudioSpaceOrdnanceSuiteFinding>();
@@ -1076,15 +1058,6 @@ namespace TacSim.UI
             double scaled = val * 10.0;
             double r = scaled >= 0.0 ? Math.Floor(scaled + 0.5) : -Math.Floor(-scaled + 0.5);
             return r / 10.0;
-        }
-
-        private static string OrdnanceSuiteGradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         public static bool IsSpaceFitPackDoc(JsonNode doc)
@@ -1131,7 +1104,6 @@ namespace TacSim.UI
         {
             public string PackId = string.Empty;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool Ready;
             public int ErrorCount;
             public int WarningCount;
@@ -1191,7 +1163,6 @@ namespace TacSim.UI
                 {
                     PackId = vp.PackId,
                     ReadinessScore = mPack.ReadinessScore,
-                    Grade = mPack.Grade,
                     Ready = mPack.ReadyForRelease,
                     ErrorCount = mPack.TotalErrors,
                     WarningCount = mPack.TotalWarnings,
@@ -1263,7 +1234,6 @@ namespace TacSim.UI
                 {
                     PackId = vp.PackId,
                     ReadinessScore = fPack.ReadinessScore,
-                    Grade = fPack.Grade,
                     Ready = fPack.ReadyForRelease,
                     ErrorCount = fPack.TotalErrors,
                     WarningCount = fPack.TotalWarnings,
@@ -1521,7 +1491,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "SPACE_FIT_PACK_NOT_READY",
                             TargetId = fp.PackId,
-                            Message = $"Space fit pack '{fp.PackId}' is not release-ready (Grade {fp.Grade} {fp.ReadinessScore}%, {fp.ErrorCount}e/{fp.WarningCount}w).",
+                            Message = $"Space fit pack '{fp.PackId}' needs work (advice score {fp.ReadinessScore}%, {fp.ErrorCount}e/{fp.WarningCount}w).",
                         });
                     }
                 }
@@ -1535,7 +1505,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "SPACE_MOUNT_PACK_NOT_READY",
                             TargetId = mp.PackId,
-                            Message = $"Space mount pack '{mp.PackId}' is not release-ready (Grade {mp.Grade} {mp.ReadinessScore}%, {mp.ErrorCount}e/{mp.WarningCount}w).",
+                            Message = $"Space mount pack '{mp.PackId}' needs work (advice score {mp.ReadinessScore}%, {mp.ErrorCount}e/{mp.WarningCount}w).",
                         });
                     }
                 }
@@ -1646,7 +1616,6 @@ namespace TacSim.UI
             int suiteScore = totalFits == 0 && totalMounts == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - errorCount * 15 - warningCount * 6));
-            string grade = OrdnanceSuiteGradeForScore(suiteScore);
 
             rep.TotalPacks = totalPacks;
             rep.FitPackCount = fitPackCount;
@@ -1666,13 +1635,12 @@ namespace TacSim.UI
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.SuiteScore = suiteScore;
-            rep.Grade = grade;
-            rep.Summary = $"Space Ordnance Matrix Grade {grade} ({suiteScore}%) · {totalFits} fit(s) ({warshipFitCount} warship / {haulerFitCount} hauler) × {totalMounts} mount(s) ({rep.CoveredFamilies.Count}/4 families) · {resolvedSlotCount}/{totalSlotCount} slots linked · {errorCount}e/{warningCount}w";
+            rep.Summary = $"Space Ordnance Matrix: advice score {suiteScore}% · {totalFits} fit(s) ({warshipFitCount} warship / {haulerFitCount} hauler) × {totalMounts} mount(s) ({rep.CoveredFamilies.Count}/4 families) · {resolvedSlotCount}/{totalSlotCount} slots linked · {errorCount}e/{warningCount}w";
 
             var md = new StringBuilder();
             md.Append("## Space Ship-Fit & Mount Cross-Pack Ordnance Matrix\n\n");
-            md.Append($"- **Score:** Grade {grade} ({suiteScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
-            md.Append($"- **Packs:** {totalPacks} pack(s) ({readyPackCount}/{totalPacks} release-ready · {fitPackCount} fit pack(s) / {mountPackCount} mount pack(s))\n");
+            md.Append($"- **Advice score:** {suiteScore}% — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Packs:** {totalPacks} pack(s) ({readyPackCount}/{totalPacks} clear · {fitPackCount} fit pack(s) / {mountPackCount} mount pack(s))\n");
             md.Append($"- **Ship Fits:** {totalFits} fit(s) ({warshipFitCount} warship / {haulerFitCount} hauler / {unscreenedFitCount} unscreened) · {resolvedSlotCount}/{totalSlotCount} mount slot(s) linked ({unresolvedSlotCount} unresolved)\n");
             md.Append($"- **Space Mounts:** {totalMounts} mount(s) ({usedMountCount} fitted / {unusedMountCount} unused) · Families {rep.CoveredFamilies.Count}/4 ({(rep.CoveredFamilies.Count > 0 ? string.Join(", ", rep.CoveredFamilies) : "none")})");
 

@@ -40,8 +40,7 @@
       "componentCountAfter": 4,
       "sensorSightCoveragePctAfter": 0,
       "warningCountAfter": 3,
-      "loadoutReadinessScoreAfter": 74,
-      "loadoutReadinessGradeAfter": "C"
+      "loadoutReadinessScoreAfter": 74
     }
   },
   "shipInteriorResilienceAndFullHealer": {
@@ -62,8 +61,7 @@
       "storeRoomIdAfter": "bridge",
       "bayCountAfter": 1,
       "errorCountAfter": 5,
-      "resilienceScoreAfter": 28,
-      "resilienceGradeAfter": "F"
+      "resilienceScoreAfter": 28
     }
   },
   "hullLayupFleetReadinessAndHealer": {
@@ -82,7 +80,6 @@
       "stdSlipwayUtilizationPctAfter": 0,
       "heavySlipwayUtilizationPctAfter": 100,
       "readinessScoreAfter": 8,
-      "gradeAfter": "F",
       "readyForReleaseAfter": false
     }
   },
@@ -98,7 +95,6 @@
       "payloadCeilingKgAfter": 107000,
       "totalWarningsAfter": 3,
       "readinessScoreAfter": 46,
-      "gradeAfter": "F",
       "readyForFlightAfter": false
     }
   },
@@ -108,8 +104,7 @@
       "errorCount": 4,
       "warningCount": 3,
       "autoFixableCount": 3,
-      "readinessScore": 39,
-      "grade": "F"
+      "readinessScore": 39
     },
     "shipAfter": {
       "loadoutFixes": 4,
@@ -124,7 +119,6 @@
       "errorCountAfter": 2,
       "warningCountAfter": 3,
       "readinessScoreAfter": 72,
-      "gradeAfter": "C",
       "readyForReleaseAfter": false
     },
     "tankBefore": {
@@ -136,7 +130,6 @@
       "survivabilityFixes": 0,
       "totalActions": 4,
       "readinessScoreAfter": 73,
-      "gradeAfter": "C",
       "readyForReleaseAfter": false
     }
   },
@@ -202,19 +195,19 @@
       ],
       "errorCount": 2,
       "score": 30,
-      "summary": "Fleet Coverage F (30%) · 2/6 roles (33%) · 1 ships / 1 ground · 2e/5w"
+      "summary": "Fleet Coverage: advice score 30% · 2/6 roles (33%) · 1 ships / 1 ground · 2e/5w"
     }
   },
   "shipMultiLegMissionPlanner": {
     "expectedInnerBelt": {
       "provisionsRequiredKg": 102,
       "provisionsSurplusKg": 498,
-      "markdownItinerary": "## Multi-Leg Convoy Mission Plan — Inner Belt Milk Run (3 legs)\n\n- **Verdict:** Grade A (100%) — FEASIBLE (0 error(s), 0 warning(s))\n- **Loadout:** 100t cargo (100%) · 150t tank · 600 kg provisions (+498 kg vs 102 kg needed)\n- **Totals:** 0.86 AU · 6.4d (4.4d flight + 2d layover) · 3710.6 km/s dV · 48.3t burn · 28.3t refueled across 1 stop(s)\n\n| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Ceres -> Kirkwood | 0.08 | 0.8 | 685.2 | 8.8 | 94% | — | OK (50x) |\n| Kirkwood -> Vesta | 0.38 | 1.8 | 1493.3 | 19.5 | 81% | +28.3t | OK (2x) |\n| Vesta -> Ceres | 0.4 | 1.8 | 1532.1 | 20 | 87% | — | OK (1.72x) |"
+      "markdownItinerary": "## Multi-Leg Convoy Mission Plan — Inner Belt Milk Run (3 legs)\n\n- **Verdict:** FEASIBLE (advice score 100%, 0 error(s), 0 warning(s))\n- **Loadout:** 100t cargo (100%) · 150t tank · 600 kg provisions (+498 kg vs 102 kg needed)\n- **Totals:** 0.86 AU · 6.4d (4.4d flight + 2d layover) · 3710.6 km/s dV · 48.3t burn · 28.3t refueled across 1 stop(s)\n\n| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Ceres -> Kirkwood | 0.08 | 0.8 | 685.2 | 8.8 | 94% | — | OK (50x) |\n| Kirkwood -> Vesta | 0.38 | 1.8 | 1493.3 | 19.5 | 81% | +28.3t | OK (2x) |\n| Vesta -> Ceres | 0.4 | 1.8 | 1532.1 | 20 | 87% | — | OK (1.72x) |"
     },
     "expectedMarsExpress": {
       "provisionsRequiredKg": 229,
       "provisionsSurplusKg": 371,
-      "markdownItinerary": "## Multi-Leg Convoy Mission Plan — Mars Corridor Express (4 legs)\n\n- **Verdict:** Grade A (93%) — FEASIBLE (0 error(s), 1 warning(s))\n- **Loadout:** 100t cargo (100%) · 150t tank · 600 kg provisions (+371 kg vs 229 kg needed)\n- **Totals:** 3.64 AU · 14.3d (10.8d flight + 3.5d layover) · 9017.6 km/s dV · 119.6t burn · 82.7t refueled across 3 stop(s)\n\n| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Ceres -> Phobos | 1.3 | 3.3 | 2762 | 36.9 | 75% | +36.9t | OK (50x) |\n| Phobos -> Luna | 0.52 | 2.1 | 1746.8 | 22.9 | 85% | +22.9t | Orbital (0.3x) |\n| Luna -> Phobos | 0.52 | 2.1 | 1746.8 | 22.9 | 85% | +22.9t | OK (50x) |\n| Phobos -> Ceres | 1.3 | 3.3 | 2762 | 36.9 | 75% | — | OK (1.72x) |\n\n### Findings\n\n- **[WARNING / ORBITAL_ONLY_DESTINATION]** Landing thrusters (50 mg) cannot clear Luna gravity (165 mg); orbital shuttle required."
+      "markdownItinerary": "## Multi-Leg Convoy Mission Plan — Mars Corridor Express (4 legs)\n\n- **Verdict:** FEASIBLE (advice score 93%, 0 error(s), 1 warning(s))\n- **Loadout:** 100t cargo (100%) · 150t tank · 600 kg provisions (+371 kg vs 229 kg needed)\n- **Totals:** 3.64 AU · 14.3d (10.8d flight + 3.5d layover) · 9017.6 km/s dV · 119.6t burn · 82.7t refueled across 3 stop(s)\n\n| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Ceres -> Phobos | 1.3 | 3.3 | 2762 | 36.9 | 75% | +36.9t | OK (50x) |\n| Phobos -> Luna | 0.52 | 2.1 | 1746.8 | 22.9 | 85% | +22.9t | Orbital (0.3x) |\n| Luna -> Phobos | 0.52 | 2.1 | 1746.8 | 22.9 | 85% | +22.9t | OK (50x) |\n| Phobos -> Ceres | 1.3 | 3.3 | 2762 | 36.9 | 75% | — | OK (1.72x) |\n\n### Findings\n\n- **[WARNING / ORBITAL_ONLY_DESTINATION]** Landing thrusters (50 mg) cannot clear Luna gravity (165 mg); orbital shuttle required."
     },
     "expectedOuterBlocked": {
       "provisionsRequiredKg": 432,
@@ -245,7 +238,7 @@
           "message": "Voyage requires 432 kg provisions over 18d (6 berths), short by 312 kg."
         }
       ],
-      "markdownItinerary": "## Multi-Leg Convoy Mission Plan — Outer Frontier Loop (3 legs)\n\n- **Verdict:** Grade F (42%) — BLOCKED (2 error(s), 2 warning(s))\n- **Loadout:** 100t cargo (100%) · 65t tank · 120 kg provisions (-312 kg vs 432 kg needed)\n- **Totals:** 4.7 AU · 18d (14.5d flight + 3.5d layover) · 6106.3 km/s dV · 149.5t burn · 25.5t refueled across 1 stop(s)\n\n| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Ceres -> Vesta | 0.4 | 2.6 | 1083.3 | 25.5 | 61% | +25.5t | OK (2x) |\n| Vesta -> Titan | 2.1 | 5.9 | 2482.3 | 61.2 | 6% | — | Orbital (0.36x) |\n| Titan -> Ceres | 2.2 | 6 | 2540.7 | 62.8 | Dry (-59t) | — | OK (1.72x) |\n\n### Findings\n\n- **[WARNING / TIGHT_LEG_FUEL_MARGIN]** Leg 'Vesta -> Titan' arrives with only 6% tank reserve (< 15%).\n- **[WARNING / ORBITAL_ONLY_DESTINATION]** Landing thrusters (50 mg) cannot clear Titan gravity (138 mg); orbital shuttle required.\n- **[ERROR / ROUTE_FUEL_EXHAUSTED]** Leg 'Titan -> Ceres' runs dry by 59t (3.8t remaining at departure).\n- **[ERROR / PROVISIONS_EXHAUSTED]** Voyage requires 432 kg provisions over 18d (6 berths), short by 312 kg."
+      "markdownItinerary": "## Multi-Leg Convoy Mission Plan — Outer Frontier Loop (3 legs)\n\n- **Verdict:** BLOCKED (advice score 42%, 2 error(s), 2 warning(s))\n- **Loadout:** 100t cargo (100%) · 65t tank · 120 kg provisions (-312 kg vs 432 kg needed)\n- **Totals:** 4.7 AU · 18d (14.5d flight + 3.5d layover) · 6106.3 km/s dV · 149.5t burn · 25.5t refueled across 1 stop(s)\n\n| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Ceres -> Vesta | 0.4 | 2.6 | 1083.3 | 25.5 | 61% | +25.5t | OK (2x) |\n| Vesta -> Titan | 2.1 | 5.9 | 2482.3 | 61.2 | 6% | — | Orbital (0.36x) |\n| Titan -> Ceres | 2.2 | 6 | 2540.7 | 62.8 | Dry (-59t) | — | OK (1.72x) |\n\n### Findings\n\n- **[WARNING / TIGHT_LEG_FUEL_MARGIN]** Leg 'Vesta -> Titan' arrives with only 6% tank reserve (< 15%).\n- **[WARNING / ORBITAL_ONLY_DESTINATION]** Landing thrusters (50 mg) cannot clear Titan gravity (138 mg); orbital shuttle required.\n- **[ERROR / ROUTE_FUEL_EXHAUSTED]** Leg 'Titan -> Ceres' runs dry by 59t (3.8t remaining at departure).\n- **[ERROR / PROVISIONS_EXHAUSTED]** Voyage requires 432 kg provisions over 18d (6 berths), short by 312 kg."
     }
   },
   "catalogUnitFleetMatrix": {
@@ -270,7 +263,6 @@
           "interiorScore": 100,
           "flightScore": 100,
           "readinessScore": 100,
-          "grade": "A",
           "readyForRelease": true,
           "errorCount": 0,
           "warningCount": 0,
@@ -293,7 +285,6 @@
           "interiorScore": 100,
           "flightScore": 100,
           "readinessScore": 100,
-          "grade": "A",
           "readyForRelease": true,
           "errorCount": 0,
           "warningCount": 0,
@@ -316,7 +307,6 @@
           "interiorScore": 100,
           "flightScore": 100,
           "readinessScore": 100,
-          "grade": "A",
           "readyForRelease": true,
           "errorCount": 0,
           "warningCount": 0,
@@ -339,7 +329,6 @@
           "interiorScore": 100,
           "flightScore": 100,
           "readinessScore": 100,
-          "grade": "A",
           "readyForRelease": true,
           "errorCount": 0,
           "warningCount": 0,
@@ -362,7 +351,6 @@
           "interiorScore": 100,
           "flightScore": 100,
           "readinessScore": 100,
-          "grade": "A",
           "readyForRelease": true,
           "errorCount": 0,
           "warningCount": 0,
@@ -385,14 +373,13 @@
           "interiorScore": 100,
           "flightScore": 100,
           "readinessScore": 100,
-          "grade": "A",
           "readyForRelease": true,
           "errorCount": 0,
           "warningCount": 0,
           "autoFixableCount": 0
         }
       ],
-      "markdownReport": "## Ship & Combat Unit Catalog Fleet Release Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Fleet:** 6 unit(s) (6/6 release-ready · 3 ship / 3 ground · 3 interior · 3 logistics · target `inner_corridor`)\n- **Class Coverage:** 6/6 (armour, capital, drone, hauler, station, vehicle) · missing: none\n- **Readiness & Pool:** avg 100% (range 100%..100%) · 5060 armor · 4670 internals · 13 hardpoint(s) · 0 auto-fixable\n\n### Unit Release Roster (Weakest First)\n\n| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.unit.corvette` (Corvette-class customs patrol cutter) | capital | ship | 570 / 1250 | 1 | 100% | 100% | A (100%) | ready |\n| `tacsim.unit.dray` (Dray-class bulk hauler) | hauler | ship | 570 / 1250 | 1 | 100% | 100% | A (100%) | ready |\n| `tacsim.unit.drone_mk1` (Mk1 ground drone) | drone | ground | 240 / 60 | 3 | 100% | 100% | A (100%) | ready |\n| `tacsim.unit.line_tank` (line tank) | armour | ground | 2320 / 670 | 5 | 100% | 100% | A (100%) | ready |\n| `tacsim.unit.relay_station` (relay station) | station | ground | 1150 / 1200 | 1 | 100% | 100% | A (100%) | ready |\n| `tacsim.unit.tv_prospector` (Prospector terrain vehicle) | vehicle | ship | 210 / 240 | 2 | 100% | 100% | A (100%) | ready |"
+      "markdownReport": "## Ship & Combat Unit Catalog Fleet Release Matrix\n\n- **Advice score:** 100% — 0 error(s), 0 warning(s)\n- **Fleet:** 6 unit(s) (6/6 clear · 3 ship / 3 ground · 3 interior · 3 logistics · target `inner_corridor`)\n- **Class Coverage:** 6/6 (armour, capital, drone, hauler, station, vehicle) · missing: none\n- **Readiness & Pool:** avg 100% (range 100%..100%) · 5060 armor · 4670 internals · 13 hardpoint(s) · 0 auto-fixable\n\n### Unit Release Roster (Weakest First)\n\n| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Advice score | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.unit.corvette` (Corvette-class customs patrol cutter) | capital | ship | 570 / 1250 | 1 | 100% | 100% | 100% | clear |\n| `tacsim.unit.dray` (Dray-class bulk hauler) | hauler | ship | 570 / 1250 | 1 | 100% | 100% | 100% | clear |\n| `tacsim.unit.drone_mk1` (Mk1 ground drone) | drone | ground | 240 / 60 | 3 | 100% | 100% | 100% | clear |\n| `tacsim.unit.line_tank` (line tank) | armour | ground | 2320 / 670 | 5 | 100% | 100% | 100% | clear |\n| `tacsim.unit.relay_station` (relay station) | station | ground | 1150 / 1200 | 1 | 100% | 100% | 100% | clear |\n| `tacsim.unit.tv_prospector` (Prospector terrain vehicle) | vehicle | ship | 210 / 240 | 2 | 100% | 100% | 100% | clear |"
     },
     "expectedDegraded": {
       "totalAutoFixableCount": 3,
@@ -414,7 +401,6 @@
           "interiorScore": 100,
           "flightScore": 100,
           "readinessScore": 88,
-          "grade": "B",
           "readyForRelease": false,
           "errorCount": 1,
           "warningCount": 1,
@@ -437,7 +423,6 @@
           "interiorScore": 100,
           "flightScore": 100,
           "readinessScore": 89,
-          "grade": "B",
           "readyForRelease": false,
           "errorCount": 1,
           "warningCount": 0,
@@ -460,14 +445,13 @@
           "interiorScore": 100,
           "flightScore": 100,
           "readinessScore": 89,
-          "grade": "B",
           "readyForRelease": false,
           "errorCount": 1,
           "warningCount": 0,
           "autoFixableCount": 1
         }
       ],
-      "markdownReport": "## Ship & Combat Unit Catalog Fleet Release Matrix\n\n- **Score:** Grade F (0%) — 4 error(s), 6 warning(s)\n- **Fleet:** 3 unit(s) (0/3 release-ready · 1 ship / 2 ground · 0 interior · 1 logistics · target `inner_corridor`)\n- **Class Coverage:** 2/6 (armour, hauler) · missing: capital, drone, station, vehicle\n- **Readiness & Pool:** avg 89% (range 88%..89%) · 5210 armor · 2590 internals · 7 hardpoint(s) · 3 auto-fixable\n\n### Unit Release Roster (Weakest First)\n\n| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.unit.line_tank` (Shared Tank Hull) | armour | ground | 2320 / 670 | 1 | 75% | 100% | B (88%) | blocked |\n| `tacsim.unit.dray` (Dray-class bulk hauler) | hauler | ship | 570 / 1250 | 1 | 90% | 100% | B (89%) | blocked |\n| `tacsim.unit.line_tank` (Shared Tank Hull) | armour | ground | 2320 / 670 | 5 | 80% | 100% | B (89%) | blocked |\n\n### Findings\n\n- **[ERROR / UNIT_PACK_NOT_READY]** Unit pack 'units/broken_tank_a.json' (tacsim.unit.line_tank) is not release-ready (Grade B 88%, 1e/1w).\n- **[ERROR / UNIT_PACK_NOT_READY]** Unit pack 'units/bare_dray.json' (tacsim.unit.dray) is not release-ready (Grade B 89%, 1e/0w).\n- **[ERROR / UNIT_PACK_NOT_READY]** Unit pack 'units/dup_tank_b.json' (tacsim.unit.line_tank) is not release-ready (Grade B 89%, 1e/0w).\n- **[ERROR / DUPLICATE_UNIT_ID]** Duplicate unit entry 'tacsim.unit.line_tank' declared across packs: units/broken_tank_a.json, units/dup_tank_b.json.\n- **[WARNING / DUPLICATE_UNIT_LABEL]** Duplicate unit label 'Shared Tank Hull' shared by: tacsim.unit.line_tank, tacsim.unit.line_tank.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'capital' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'drone' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'station' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'vehicle' class units across the 6 canonical TacSim classes.\n- **[WARNING / SHIP_WITHOUT_LOGISTICS_OR_INTERIOR]** Spacecraft 'tacsim.unit.dray' is missing interior deck graph."
+      "markdownReport": "## Ship & Combat Unit Catalog Fleet Release Matrix\n\n- **Advice score:** 0% — 4 error(s), 6 warning(s)\n- **Fleet:** 3 unit(s) (0/3 clear · 1 ship / 2 ground · 0 interior · 1 logistics · target `inner_corridor`)\n- **Class Coverage:** 2/6 (armour, hauler) · missing: capital, drone, station, vehicle\n- **Readiness & Pool:** avg 89% (range 88%..89%) · 5210 armor · 2590 internals · 7 hardpoint(s) · 3 auto-fixable\n\n### Unit Release Roster (Weakest First)\n\n| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Advice score | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.unit.line_tank` (Shared Tank Hull) | armour | ground | 2320 / 670 | 1 | 75% | 100% | 88% | needs work |\n| `tacsim.unit.dray` (Dray-class bulk hauler) | hauler | ship | 570 / 1250 | 1 | 90% | 100% | 89% | needs work |\n| `tacsim.unit.line_tank` (Shared Tank Hull) | armour | ground | 2320 / 670 | 5 | 80% | 100% | 89% | needs work |\n\n### Findings\n\n- **[ERROR / UNIT_PACK_NOT_READY]** Unit pack 'units/broken_tank_a.json' (tacsim.unit.line_tank) needs work (advice score 88%, 1e/1w).\n- **[ERROR / UNIT_PACK_NOT_READY]** Unit pack 'units/bare_dray.json' (tacsim.unit.dray) needs work (advice score 89%, 1e/0w).\n- **[ERROR / UNIT_PACK_NOT_READY]** Unit pack 'units/dup_tank_b.json' (tacsim.unit.line_tank) needs work (advice score 89%, 1e/0w).\n- **[ERROR / DUPLICATE_UNIT_ID]** Duplicate unit entry 'tacsim.unit.line_tank' declared across packs: units/broken_tank_a.json, units/dup_tank_b.json.\n- **[WARNING / DUPLICATE_UNIT_LABEL]** Duplicate unit label 'Shared Tank Hull' shared by: tacsim.unit.line_tank, tacsim.unit.line_tank.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'capital' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'drone' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'station' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'vehicle' class units across the 6 canonical TacSim classes.\n- **[WARNING / SHIP_WITHOUT_LOGISTICS_OR_INTERIOR]** Spacecraft 'tacsim.unit.dray' is missing interior deck graph."
     }
   },
   "catalogSpaceOrdnanceSuiteMatrix": {
@@ -574,8 +558,8 @@
         }
       ],
       "findings": [],
-      "summary": "Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 0 mount(s) (0/4 families) · 34/34 slots linked · 0e/0w",
-      "markdownReport": "## Space Ship-Fit & Mount Cross-Pack Ordnance Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Packs:** 1 pack(s) (1/1 release-ready · 1 fit pack(s) / 0 mount pack(s))\n- **Ship Fits:** 6 fit(s) (4 warship / 2 hauler / 0 unscreened) · 34/34 mount slot(s) linked (0 unresolved)\n- **Space Mounts:** 0 mount(s) (0 fitted / 0 unused) · Families 0/4 (none)\n\n### Ship Fits (Weakest First)\n\n| Fit | Hull | Screen | Slots Linked | Sustained dmg/min | Fit Score |\n| :--- | :--- | :---: | :---: | :---: | :---: |\n| `tacsim.space_fit.corvette` (Republic Customs corvette) | `tacsim.unit.corvette` | warship (2.0) | 6/6 | 17050 | 100% |\n| `tacsim.space_fit.corvette_interdictor` (Interdictor picket) | `tacsim.unit.corvette` | warship (2.0) | 6/6 | 16870 | 100% |\n| `tacsim.space_fit.dray` (Dray bulk hauler) | `tacsim.unit.dray` | hauler (1.0) | 4/4 | 12720 | 100% |\n| `tacsim.space_fit.dray_p` (Dray-P prospector) | `tacsim.unit.dray_p` | hauler (1.0) | 4/4 | 12720 | 100% |\n| `tacsim.space_fit.halcyon` (Halcyon cruiser) | `tacsim.unit.halcyon` | warship (2.0) | 8/8 | 28870 | 100% |\n| `tacsim.space_fit.raider_heavy` (Belt raider) | `tacsim.unit.raider_heavy` | warship (2.0) | 6/6 | 16870 | 100% |"
+      "summary": "Space Ordnance Matrix: advice score 100% · 6 fit(s) (4 warship / 2 hauler) × 0 mount(s) (0/4 families) · 34/34 slots linked · 0e/0w",
+      "markdownReport": "## Space Ship-Fit & Mount Cross-Pack Ordnance Matrix\n\n- **Advice score:** 100% — 0 error(s), 0 warning(s)\n- **Packs:** 1 pack(s) (1/1 clear · 1 fit pack(s) / 0 mount pack(s))\n- **Ship Fits:** 6 fit(s) (4 warship / 2 hauler / 0 unscreened) · 34/34 mount slot(s) linked (0 unresolved)\n- **Space Mounts:** 0 mount(s) (0 fitted / 0 unused) · Families 0/4 (none)\n\n### Ship Fits (Weakest First)\n\n| Fit | Hull | Screen | Slots Linked | Sustained dmg/min | Fit Score |\n| :--- | :--- | :---: | :---: | :---: | :---: |\n| `tacsim.space_fit.corvette` (Republic Customs corvette) | `tacsim.unit.corvette` | warship (2.0) | 6/6 | 17050 | 100% |\n| `tacsim.space_fit.corvette_interdictor` (Interdictor picket) | `tacsim.unit.corvette` | warship (2.0) | 6/6 | 16870 | 100% |\n| `tacsim.space_fit.dray` (Dray bulk hauler) | `tacsim.unit.dray` | hauler (1.0) | 4/4 | 12720 | 100% |\n| `tacsim.space_fit.dray_p` (Dray-P prospector) | `tacsim.unit.dray_p` | hauler (1.0) | 4/4 | 12720 | 100% |\n| `tacsim.space_fit.halcyon` (Halcyon cruiser) | `tacsim.unit.halcyon` | warship (2.0) | 8/8 | 28870 | 100% |\n| `tacsim.space_fit.raider_heavy` (Belt raider) | `tacsim.unit.raider_heavy` | warship (2.0) | 6/6 | 16870 | 100% |"
     }
   },
   "catalogBallisticsPowerSuiteMatrix": {
@@ -585,7 +569,7 @@
           "severity": "error",
           "code": "SUPPORT_PACK_NOT_READY",
           "targetId": "ammunition/dup_b.json",
-          "message": "Support pack 'ammunition/dup_b.json' is not release-ready (Grade C 60%, 2e/2w)."
+          "message": "Support pack 'ammunition/dup_b.json' needs work (advice score 60%, 2e/2w)."
         },
         {
           "severity": "error",
@@ -678,7 +662,7 @@
           "message": "Ammunition 'tacsim.ammunition.orphan_ap' is not named by any known weapon."
         }
       ],
-      "markdownReport": "## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix\n\n- **Score:** Grade F (0%) — 4 error(s), 12 warning(s)\n- **Packs:** 4 support pack(s) (3/4 release-ready) · 5 total entries (0 resolution / 3 ammo / 1 core / 1 plant)\n- **Coverage:** Penetration 2/5 (ap, he) · Cores 1/3 (governed=yes, ungoverned=no) · Plants 1/6\n- **Weapon Cross-Links:** 1/2 weapon(s) matched (1 unresolved, 1 unused ammo)\n\n### Support Packs (Weakest First)\n\n| Pack | Res | Ammo | Core | Plant | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `ammunition/dup_b.json` | 0 | 1 | 0 | 0 | C (60%) | blocked |\n| `ammunition/dup_a.json` | 0 | 2 | 0 | 0 | A (100%) | ready |\n| `cores/partial_cores.json` | 0 | 0 | 1 | 0 | A (100%) | ready |\n| `plants/partial_plants.json` | 0 | 0 | 0 | 1 | A (100%) | ready |\n\n### Findings\n\n- **[ERROR / SUPPORT_PACK_NOT_READY]** Support pack 'ammunition/dup_b.json' is not release-ready (Grade C 60%, 2e/2w).\n- **[ERROR / DUPLICATE_SUPPORT_ENTRY_ID]** Duplicate support entry 'tacsim.ammunition.he_105' declared across packs: ammunition/dup_a.json, ammunition/dup_b.json.\n- **[ERROR / UNKNOWN_WEAPON_AMMO_REF]** Weapon 'tacsim.weapon.ghost_cannon' (weapons/mismatched.json) references unknown ammunition 'tacsim.ammunition.missing_shell'.\n- **[ERROR / WEAPON_AMMO_DELIVERY_MISMATCH]** Weapon 'tacsim.weapon.bad_laser' (beam delivery) is paired with incompatible 'plasma' ammunition 'tacsim.ammunition.he_105'.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'ball' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'beam' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'shaped' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_CORE_CLASS]** Compute core suite is missing Class II hardware.\n- **[WARNING / MISSING_CORE_CLASS]** Compute core suite is missing Class III hardware.\n- **[WARNING / MISSING_CORE_GOVERNANCE_PAIR]** Compute core suite has zero ungoverned core variants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Armored Vehicle' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Biped / Walker' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Station / Aux' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Orbital Hauler' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Capital Ship' mass-tier plants.\n- **[WARNING / UNUSED_AMMUNITION_ENTRY]** Ammunition 'tacsim.ammunition.orphan_ap' is not named by any known weapon."
+      "markdownReport": "## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix\n\n- **Advice score:** 0% — 4 error(s), 12 warning(s)\n- **Packs:** 4 support pack(s) (3/4 clear) · 5 total entries (0 resolution / 3 ammo / 1 core / 1 plant)\n- **Coverage:** Penetration 2/5 (ap, he) · Cores 1/3 (governed=yes, ungoverned=no) · Plants 1/6\n- **Weapon Cross-Links:** 1/2 weapon(s) matched (1 unresolved, 1 unused ammo)\n\n### Support Packs (Weakest First)\n\n| Pack | Res | Ammo | Core | Plant | Advice score | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `ammunition/dup_b.json` | 0 | 1 | 0 | 0 | 60% | needs work |\n| `ammunition/dup_a.json` | 0 | 2 | 0 | 0 | 100% | clear |\n| `cores/partial_cores.json` | 0 | 0 | 1 | 0 | 100% | clear |\n| `plants/partial_plants.json` | 0 | 0 | 0 | 1 | 100% | clear |\n\n### Findings\n\n- **[ERROR / SUPPORT_PACK_NOT_READY]** Support pack 'ammunition/dup_b.json' needs work (advice score 60%, 2e/2w).\n- **[ERROR / DUPLICATE_SUPPORT_ENTRY_ID]** Duplicate support entry 'tacsim.ammunition.he_105' declared across packs: ammunition/dup_a.json, ammunition/dup_b.json.\n- **[ERROR / UNKNOWN_WEAPON_AMMO_REF]** Weapon 'tacsim.weapon.ghost_cannon' (weapons/mismatched.json) references unknown ammunition 'tacsim.ammunition.missing_shell'.\n- **[ERROR / WEAPON_AMMO_DELIVERY_MISMATCH]** Weapon 'tacsim.weapon.bad_laser' (beam delivery) is paired with incompatible 'plasma' ammunition 'tacsim.ammunition.he_105'.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'ball' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'beam' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_PENETRATION_CLASS]** Ammunition suite has zero 'shaped' penetration-class entries across the 5 canonical classes.\n- **[WARNING / MISSING_CORE_CLASS]** Compute core suite is missing Class II hardware.\n- **[WARNING / MISSING_CORE_CLASS]** Compute core suite is missing Class III hardware.\n- **[WARNING / MISSING_CORE_GOVERNANCE_PAIR]** Compute core suite has zero ungoverned core variants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Armored Vehicle' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Biped / Walker' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Station / Aux' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Orbital Hauler' mass-tier plants.\n- **[WARNING / MISSING_PLANT_TIER]** Power plant suite has zero 'Capital Ship' mass-tier plants.\n- **[WARNING / UNUSED_AMMUNITION_ENTRY]** Ammunition 'tacsim.ammunition.orphan_ap' is not named by any known weapon."
     }
   }
 }

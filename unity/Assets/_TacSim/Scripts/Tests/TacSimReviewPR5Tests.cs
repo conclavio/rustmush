@@ -184,7 +184,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(space.TryGetRockRelSpeedMps("A", out double rockSpd));
                 Assert.AreEqual(15.0, rockSpd, 0.2, "B-196: Rock relative speed must compute from blip velocity");
 
-                overlays.ObserveSpaceSysLine("Decoupled from corridor leg; free flight active.");
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
                 var sent = new List<string>();
                 overlays.OnCommandRequested += c => sent.Add(c);
                 Assert.IsTrue(overlays.ClickSpaceEvadeUpForTests());
@@ -210,7 +210,7 @@ namespace TacSim.Tests
                     ]
                 }"));
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 300,
+                    ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 100, ""delta_v_mps"": 300,
                     ""fire"": { ""lock_id"": ""cust_1"", ""lock"": { ""id"": ""cust_1"", ""label"": ""Customs"", ""range_m"": 8000, ""facet"": ""front"" }, ""mounts"": [] }
                 }"));
                 Assert.IsTrue(space.IsInActiveSpaceBubble());
@@ -223,8 +223,6 @@ namespace TacSim.Tests
 
                 // B-196: B-31 hull.<N> normalization
                 Assert.AreEqual("+helm/tow #42", TacSimSpaceCombatTactics.BuildSalvageTowCommand("hull.42", release: false));
-                Assert.AreEqual("42", TacSimSpaceCombatTactics.NormalizeSpaceHullToken("hull.42"));
-                Assert.AreEqual("42", TacSimSpaceCombatTactics.NormalizeSpaceHullToken("#42"));
 
                 // B-196: B-30 BridgeSeatHasChannel permissions
                 Assert.IsTrue(TacSimSpaceCombatTactics.BridgeSeatHasChannel("helm", "movement"));

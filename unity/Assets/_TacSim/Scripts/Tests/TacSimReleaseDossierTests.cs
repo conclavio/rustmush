@@ -58,7 +58,7 @@ namespace TacSim.Tests
             var dossier = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(
                 staged, null, null, null, null, "feat(atlas): update Vesta High Ridge", "vesta-high-ridge");
             Assert.AreEqual(TacSimReleaseDossierModel.ReleaseDossierSchema, dossier.Schema);
-            Assert.AreEqual("A", dossier.ReleaseGrade);
+            Assert.GreaterOrEqual(dossier.ReleaseScore, 90);
             Assert.AreEqual(2, dossier.PayloadFilesCount);
             Assert.AreEqual(1, dossier.HistoricalSnapshotsCount);
             Assert.AreEqual(0, dossier.BlockerReasons.Count);
@@ -140,7 +140,8 @@ namespace TacSim.Tests
                         Digest = new string('c', 64),
                     },
                 },
-                null);
+                null,
+                preflight: new ContentPrPreflightResponse { Ok = true, BaseBranch = "main", BaseSha = "abc" });
 
             var parsed = TacSimReleaseDossierModel.ParseReleaseDossierManifest(broken.AuditManifestJson);
             Assert.IsNotNull(parsed);
@@ -151,6 +152,16 @@ namespace TacSim.Tests
             Assert.Greater(diff.ResolvedBlockers.Count, 0);
             Assert.AreEqual(1, diff.ModifiedFilesCount);
             StringAssert.Contains("### Release Dossier Revision Diff (Improved)", diff.MarkdownChangelog);
+
+            // The copied manifest does not call content ready (Q-53-20). A baseline saved before that is still read.
+            Assert.AreEqual("ready", clean.OverallVerdict);
+            Assert.AreEqual("clear", JsonNode.Parse(clean.AuditManifestJson).Str("verdict", string.Empty));
+            StringAssert.DoesNotContain("\"ready\"", clean.AuditManifestJson);
+            foreach (string text in new[] { clean.AuditManifestJson, clean.AuditManifestJson.Replace("\"clear\"", "\"ready\"") })
+            {
+                Assert.AreEqual("unchanged", TacSimReleaseDossierModel.CompareReleaseDossiers(
+                    TacSimReleaseDossierModel.ParseReleaseDossierManifest(text), TacSimReleaseDossierModel.ToSnapshot(clean)).VerdictTransition);
+            }
 
             var neutral = TacSimReleaseDossierModel.CompareReleaseDossiers(clean, clean);
             Assert.IsFalse(neutral.HasChanges);

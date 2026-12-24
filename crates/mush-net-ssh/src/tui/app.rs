@@ -58,6 +58,7 @@ use super::panels::{
     PanelStore, QuarryMode, REPLAY_FEED, UNIT_FEED,
 };
 use super::pixel::{KeyUse, PictureKind, PixelView};
+use super::port_feeds::{PANEL_CHANGED_FEED, PortFeedStore, PortRequest, is_port_ask};
 use super::port_walk::{PORT_TRADE_FEED, PortWalkState, TACSIM_CONTENT_FEED};
 use super::quests::{
     QUESTS_FEED, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction, QuestOverlayState,
@@ -767,6 +768,8 @@ pub struct TuiApp {
     /// spatial avatar state, BFS doorway sync, `port.trade` 1-click buy, and
     /// Bridge Helm flight visor handoff.
     port_walk: PortWalkState,
+    /// The sections of the port feeds that the open windows show (doc 53 unit CL.20c).
+    pub(super) port_feeds: PortFeedStore,
     /// Wave 194: Last observed action-bar stance & triggered slot for focus/pulse feedback.
     last_action_bar_context: Option<super::action_bar::ActionBarContext>,
     last_action_bar_slot: Option<(u8, Instant)>,
@@ -1181,6 +1184,7 @@ impl TuiApp {
             pixel_moved: false,
             sounds: super::sound::Sounds::new(),
             port_walk: PortWalkState::new(),
+            port_feeds: PortFeedStore::default(),
             last_action_bar_context: None,
             last_action_bar_slot: None,
             last_stance_notice: None,
@@ -1223,6 +1227,7 @@ impl TuiApp {
             self.market.reset();
             self.avatar_modal.reset();
             self.port_walk.observe_avatar_tints(None, HashMap::new());
+            self.port_feeds.clear();
             self.chat_offers.clear();
             self.known_offer_actors.clear();
         }
@@ -2576,7 +2581,23 @@ impl TuiApp {
         queries
     }
 
+    /// **The clock of the port feeds** (doc 53 unit CL.20c), on each tick of the pump's frame clock:
+    /// the requests to send now, and whether to repaint. A desk that reads a feed says here what it
+    /// shows, with [`PortFeedStore::show`], and an empty list while it is closed. None does yet.
+    #[must_use]
+    pub fn port_feeds_tick(&mut self, now: Instant) -> (Vec<PortRequest>, bool) {
+        self.port_feeds.tick(now)
+    }
+
     fn apply_event_inner(&mut self, event: &OutputEvent) -> Vec<(String, Value)> {
+        // An answer to the store is the store's alone, also when it comes too late: half a feed would
+        // empty what reads the whole one, and a refusal is no line of the scrollback.
+        if let OutputEvent::Reply { id, event } = event
+            && is_port_ask(*id)
+        {
+            self.port_feeds.answer(*id, event);
+            return Vec::new();
+        }
         let now = self.now();
         let mut queries = Vec::new();
         // Whether this event answers one of the app's OWN queries (16b cut
@@ -2773,6 +2794,10 @@ impl TuiApp {
                 }
             }
             OutputEvent::Panel { feed, kind, data } => {
+                if feed.as_str() == PANEL_CHANGED_FEED {
+                    self.port_feeds.changed(data);
+                    return queries;
+                }
                 if feed.as_str() == QUESTS_FEED {
                     if *kind == PanelFrameKind::Keyframe {
                         let rig_out = self.quests_snap.rig_out;
@@ -3232,6 +3257,7 @@ impl TuiApp {
             OutputEvent::Hello { panels, .. } => {
                 self.workshop.reset();
                 self.market.reset();
+                self.port_feeds.connected();
                 self.quest_milestones.reset();
                 self.manifest.panels.clone_from(panels);
                 // 16b cut Q.4: a world restarted without its arena takes the
@@ -3322,6 +3348,7 @@ impl TuiApp {
                 // SessionInfo is an attachment boundary even when labels match.
                 self.workshop.reset();
                 self.market.reset();
+                self.port_feeds.clear();
                 self.avatar_modal.reset();
                 self.port_walk.observe_avatar_tints(None, HashMap::new());
                 self.chat_offers.clear();
@@ -7445,7 +7472,7 @@ impl TuiApp {
                         ])),
                     });
                 }
-                if !snap.is_zero_dv() && snap.free_flight != Some(false) {
+                if !snap.is_zero_dv() && !snap.bridge.takes_no_guidance() {
                     consider("align prograde helm guidance", &|| PaletteEntry {
                         insert: "+helm/guidance prograde".to_string(),
                         label: "[Space] Align Prograde".to_string(),
@@ -17482,12 +17509,12 @@ mod tests {
     /// B-007: the palette lists a guidance mode only where the server takes one.
     #[test]
     fn b007_the_palette_lists_guidance_in_free_flight_alone() {
-        for free in [true, false] {
+        for (flight, free) in [("free_flight", true), ("passage", false)] {
             let mut app = app();
             app.apply_event(&panel(
                 mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
                 serde_json::json!({
-                    "hull_pct": 100, "delta_v_mps": 500.0, "free_flight": free, "contacts": []
+                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": flight, "contacts": []
                 }),
             ));
             app.feed_input(b"\x0bhelm guidance");
