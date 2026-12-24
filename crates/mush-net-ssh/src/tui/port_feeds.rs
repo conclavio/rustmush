@@ -78,7 +78,7 @@ impl PortSections {
         }
     }
 
-    fn has(&self, feed: &str, section: &str, params: &Params) -> bool {
+    pub(super) fn has(&self, feed: &str, section: &str, params: &Params) -> bool {
         self.feed == feed && self.sections.contains(&section) && self.params == *params
     }
 }
@@ -151,6 +151,8 @@ struct Slot {
     due: bool,
     /// The newest request for it that is still open.
     ask: Option<u64>,
+    /// It was asked for again, and that request has not ended. It stays so while no window shows the section.
+    unread: bool,
     /// The section's number in `panel.changed` when the answer was made.
     revision: u64,
 }
@@ -159,6 +161,7 @@ impl Slot {
     /// What is held stays on the screen until the answer comes.
     fn want(&mut self) {
         self.due = true;
+        self.unread = true;
         if !matches!(self.view, SectionView::Data(_) | SectionView::NotHere) {
             self.view = SectionView::Loading;
         }
@@ -288,6 +291,16 @@ impl PortFeedStore {
             .map_or(&SectionView::Loading, |slot| &slot.view)
     }
 
+    /// **Whether a section has yet to be read since it was last asked for**, whatever trouble it still shows from
+    /// before. A request that failed has ended too.
+    #[must_use]
+    pub fn is_asking(&self, feed: &str, section: &str, params: &Params) -> bool {
+        self.slots
+            .iter()
+            .find(|slot| slot.feed == feed && slot.section == section && slot.params == *params)
+            .is_none_or(|slot| slot.unread)
+    }
+
     /// Ask again, whatever the parameters: after the player's own act, once when a time on the screen
     /// has passed, and for the refresh key.
     pub fn refresh(&mut self, feed: &str, sections: &[&str]) {
@@ -331,6 +344,7 @@ impl PortFeedStore {
             if slot.ask == Some(id) {
                 slot.ask = None;
             }
+            slot.unread = slot.due || slot.ask.is_some();
             let told = slot.goes_by().map_or(revisions, |_| &ask.revisions);
             slot.revision = slot.number_in(told);
             slot.view = match frame.get(slot.section) {
@@ -342,7 +356,7 @@ impl PortFeedStore {
                     name: slot.section,
                     frame: Arc::clone(&frame),
                     // With a newer request out, this answer may already be old.
-                    old: slot.due || slot.ask.is_some(),
+                    old: slot.unread,
                     trouble: None,
                 }),
             };
@@ -464,7 +478,7 @@ impl PortFeedStore {
         asks
     }
 
-    /// There is no answer. A section with a newer request waits for that one.
+    /// There is no answer. A section with a newer request waits for that one, also when it is only due.
     fn fail(&mut self, id: u64, trouble: &Trouble) {
         let Some(at) = self.asks.iter().position(|ask| ask.id == id) else {
             return;
@@ -472,6 +486,10 @@ impl PortFeedStore {
         let ask = self.asks.remove(at);
         for slot in self.slots.iter_mut().filter(|slot| slot.ask == Some(id)) {
             slot.ask = None;
+            if slot.due {
+                continue;
+            }
+            slot.unread = false;
             // A refusal is the answer until the section changes. A lost answer is none.
             if matches!(trouble, Trouble::Refused(_)) {
                 slot.revision = slot.number_in(&ask.revisions);
@@ -502,6 +520,7 @@ impl PortFeedStore {
                 view: SectionView::Loading,
                 due: false,
                 ask: None,
+                unread: false,
                 revision: 0,
             });
             self.slots.len() - 1
@@ -923,6 +942,32 @@ mod tests {
         assert_eq!(*view(&server, "port.fleet", "hulls"), SectionView::Loading);
         server.pass(ASKED);
         assert!(!data(&server, "port.fleet", "hulls").old);
+    }
+
+    #[test]
+    fn a_read_that_went_out_before_says_nothing_of_the_one_that_is_due() {
+        let mut server = RecordedServer::new();
+        show(&mut server, "desk", "port.fleet", HULLS);
+        server.pass(ANSWERED);
+        server.latency = 2 * ASKED;
+        server.refusal = Some("Not now.");
+        server.app.port_feeds.refresh("port.fleet", HULLS);
+        server.pass(2 * ASKED + GATHER / 2);
+        server.refusal = None;
+        server.app.port_feeds.refresh("port.fleet", HULLS);
+        // The refusal comes while the next request still gathers its sections.
+        server.pass(ASKED - GATHER / 2 + 2 * FRAME_INTERVAL);
+        assert_eq!(asked(&mut server).len(), 2);
+        let asks = |server: &RecordedServer| {
+            let feeds = &server.app.port_feeds;
+            feeds.is_asking("port.fleet", "hulls", &Params::new())
+        };
+        let (hulls, asking) = (data(&server, "port.fleet", "hulls"), asks(&server));
+        assert_eq!(hulls.trouble, None);
+        assert!(hulls.old && asking);
+        server.pass(4 * ASKED);
+        let (hulls, asking) = (data(&server, "port.fleet", "hulls"), asks(&server));
+        assert!(!hulls.old && !asking);
     }
 
     #[test]

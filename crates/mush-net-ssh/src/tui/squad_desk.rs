@@ -168,6 +168,7 @@ impl DeskTab for SquadDeskTab {
         match self {
             Self::Party => parties::ran_out(feeds),
             Self::TravelCommand => seats::ran_out(feeds),
+            Self::FieldRigs => rigs::ran_out(feeds),
             _ => None,
         }
     }
@@ -184,7 +185,20 @@ fn sends(gate: Gate, act: String, command: Option<String>) -> RowAct {
         ),
         (gate, command) => (gate, command.unwrap_or_default()),
     };
-    RowAct::Send { gate, act, command }
+    RowAct::Send {
+        gate,
+        act,
+        command,
+        terms: String::new(),
+    }
+}
+
+/// The same act with all that it costs, for the player to agree to.
+fn costs(mut act: RowAct, costs: &str) -> RowAct {
+    if let RowAct::Send { terms, .. } = &mut act {
+        costs.trim().clone_into(terms);
+    }
+    act
 }
 
 /// A line under a row, for one act on it.
@@ -437,6 +451,7 @@ fn sales(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
                 },
                 gate: gate.clone(),
                 command: format!("+law/report {quote} go"),
+                terms: String::new(),
             };
             Some(FeedRow {
                 key: format!("sale {id}"),
@@ -534,6 +549,7 @@ fn erase(note: &Value) -> DeskLine<'_> {
             gate: Gate::of(note, "can_delete"),
             act: format!("Delete your note {category} for good"),
             command: format!("+note me/{category}="),
+            terms: String::new(),
         },
         detail: Box::new(move || note_detail(note)),
     })
@@ -571,6 +587,7 @@ fn envelopes(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
                     gate,
                     act: "Acknowledge".to_owned(),
                     command: format!("+orders/ack {id}"),
+                    terms: String::new(),
                 },
                 _ => RowAct::Read,
             };

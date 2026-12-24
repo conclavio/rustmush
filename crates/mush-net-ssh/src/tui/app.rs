@@ -2664,11 +2664,14 @@ impl TuiApp {
         let mut over = self.exchange_desk.run_out(feeds);
         over.extend(self.squad_desk.run_out(feeds));
         over.extend(self.world_desk.run_out(feeds));
+        let disarmed = self.exchange_desk.disarm(feeds)
+            | self.squad_desk.disarm(feeds)
+            | self.world_desk.disarm(feeds);
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
         let (requests, lost) = self.port_feeds.tick(now);
-        (requests, lost || !over.is_empty())
+        (requests, lost || disarmed || !over.is_empty())
     }
 
     /// Another character, or perhaps one: nothing that is held is theirs.
