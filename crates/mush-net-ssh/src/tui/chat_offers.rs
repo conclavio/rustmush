@@ -689,8 +689,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+core",
     "+core/offers",
     "+bay",
-    "+ship/orders",
-    "+ship/hold",
     "+license",
     "+salvage/jobs",
     "+sortie/crew",
@@ -699,26 +697,12 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+coop/statement",
     "+enduser",
     "+enduser/show",
-    "+travel/status",
-    "+seat/list",
-    "+crewcall/list",
     "+claim/list",
     "+registry",
 ];
 
 /// Verbs that are read-only ONLY when invoked bare (with no arguments).
-const SILENT_BARE_ONLY_VERBS: &[&str] = &[
-    "+haul",
-    "+escort",
-    "+survey",
-    "+passage",
-    "+home",
-    "+guest",
-    "+travel",
-    "+stakeout",
-    "+relayfleet",
-    "+avatar",
-];
+const SILENT_BARE_ONLY_VERBS: &[&str] = &["+haul", "+escort", "+survey", "+passage", "+avatar"];
 
 /// Wave A: classifies read-only UI hydration queries so modal tab switches do not
 /// flood the player's RP scrollback with raw command echoes and ASCII tables.
@@ -888,10 +872,13 @@ mod tests {
         assert!(is_background_ui_query("+works"));
         assert!(is_background_ui_query("+market/jobs haul"));
         assert!(!is_background_ui_query("+market/history tacsim:metals"));
-        assert!(is_background_ui_query("+home"));
-        assert!(!is_background_ui_query("+home/leave #14"));
         // Their desks read feeds, so who types one reads the answer in the log.
         for typed in [
+            "+travel",
+            "+travel/status",
+            "+stakeout",
+            "+home",
+            "+guest",
             "+party",
             "+field",
             "+tv",

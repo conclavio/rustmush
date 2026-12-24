@@ -569,7 +569,7 @@ async fn pilot_says(
 }
 
 /// `line`'s whole answer: sent, then a second of reading, everything since the send. A line the
-/// server refused busy never ran, so it is typed again (`docs/flaky-tests.md` row 36).
+/// server refused busy never ran, so it is typed again (`docs/flaky-tests.md` row 38).
 async fn pilot_reads(who: &str, client: &mut arena::Client, line: &str) -> String {
     assert!(
         escort::in_vocabulary(line),
@@ -763,7 +763,7 @@ async fn tow_struck_before_field(
     cap.send(tow).await;
     let mut attached = None;
     // A busy refusal (the kit's one table; dispatch 43351423354 at 512, and the nightly
-    // 51338289215, `docs/flaky-tests.md` row 36): the world's own submission in the captain's
+    // 51338289215, `docs/flaky-tests.md` row 38): the world's own submission in the captain's
     // name (the roster's launch is still landing its steps as the captain) can be committing
     // when the line goes. The line's filed sentence is
     // printed all the same, nothing is staged, and nothing attaches. A player reads the

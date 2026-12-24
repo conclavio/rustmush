@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { passageOfView } from "../tacsim/passage";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -6,7 +7,7 @@ import {
   GUIDED_TOUR_ROADMAP_META,
   QuestsStore,
   evaluateRefitHoldReadiness,
-  evaluateSailingPreflightReadiness,
+  departureCheck,
   extractActiveDestinationPort,
   extractActiveSurfaceMiningStatus,
   extractActiveTradeNeed,
@@ -100,6 +101,8 @@ function makeActivePayload(
     checkpoints,
   };
 }
+
+const UNKNOWN_PASSAGE = passageOfView({ state: "loading" });
 
 describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json)", () => {
   it("matches all 7 canonical pack quests 1-for-1 and walks spawn through Corridor Captain (7/7)", () => {
@@ -276,10 +279,11 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     );
     expect(s3NeedLoaded).toMatchObject({ commoditySlug: "metals", wantsBuy: false, wantsSell: true });
     expect(
-      evaluateSailingPreflightReadiness(
+      departureCheck(
         extractActiveDestinationPort(store.active, store.trackedKey),
         extractActiveTradeNeed(store.active, store.trackedKey),
         loadedMetalsHold,
+        UNKNOWN_PASSAGE,
       )?.stocked,
     ).toBe(true);
     completed.push({ key: GUIDED_TOUR_KEYS[2]!, title: defs[2]!.title });
@@ -409,7 +413,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
       wantsBuy: false,
       wantsSell: true,
     });
-    const s7DryStores = evaluateSailingPreflightReadiness(
+    const s7DryStores = departureCheck(
       extractActiveDestinationPort(store.active, store.trackedKey),
       extractActiveTradeNeed(store.active, store.trackedKey),
       {
@@ -417,6 +421,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         provisionsCrewDays: 0,
         cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 2 }],
       },
+      UNKNOWN_PASSAGE,
     );
     expect(s7DryStores?.stocked).toBe(false);
     expect(s7DryStores?.provisionsOk).toBe(false);
@@ -429,7 +434,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
       }),
     ).toBe("airlock");
 
-    const s7Ready = evaluateSailingPreflightReadiness(
+    const s7Ready = departureCheck(
       extractActiveDestinationPort(store.active, store.trackedKey),
       extractActiveTradeNeed(store.active, store.trackedKey),
       {
@@ -437,6 +442,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         provisionsCrewDays: 15,
         cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 2 }],
       },
+      UNKNOWN_PASSAGE,
     );
     expect(s7Ready?.stocked).toBe(true);
     expect(

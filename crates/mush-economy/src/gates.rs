@@ -1,19 +1,21 @@
 //! **What a player may do with their money, asked before they try** (doc 53c §3.11). Each answer is
 //! that of the check which the command itself makes, in the command's own words.
 
-use mush_core::{CmdError, Ctx, ObjId, World};
+use mush_core::{CmdError, Ctx, HookReadContext, ObjId, World};
 use mush_org::PrincipalId;
+use smol_str::SmolStr;
 
 use crate::amount::Amount;
 use crate::api::{self, WorldAuth};
 use crate::commands::{self, note_refusal};
 use crate::contract::{EconomicContract, TypedCondition};
 use crate::contract_live;
-use crate::engine::{AuthEval, counting_approvals, required_approvals};
-use crate::ids::{AccountId, ApprovalRequestId, ContractId, HoldId, ObligationId};
+use crate::custody::WorldCustody;
+use crate::engine::{AuthEval, CustodyEval, counting_approvals, required_approvals};
+use crate::ids::{AccountId, ApprovalRequestId, ContractId, HoldId, ObligationId, VaultId};
 use crate::module::EconomyStore;
-use crate::plan::{EconomyError, HoldOp, NamedResource};
-use crate::record::{AccountStatus, ApprovalRequest, Hold, HoldPurpose, Verdict};
+use crate::plan::{AssetOp, CustodyOp, EconomyError, HoldOp, NamedResource};
+use crate::record::{AccountStatus, ApprovalRequest, Hold, HoldPurpose, Vault, Verdict};
 
 /// **Who asks, in the world as it is**: all that a check or a line reads. A command's [`Ctx`] is
 /// one. A feed has no `Ctx`, and asks through the functions here.
@@ -83,8 +85,8 @@ fn check_thawed(ctx: &impl Asks) -> Result<(), String> {
 /// What the parties to a contract, and those who attest it, can do with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContractAct {
-    /// `@contract/accept`, with the money that it escrows. An account that needs an approval first
-    /// does not stand in the way: the command then asks for one.
+    /// `@contract/accept` for the party of [`contract_party_of`], with the money that it escrows. An
+    /// account that needs an approval first does not stand in the way: the command then asks for one.
     Accept,
     /// `@contract/dispute`.
     Dispute,
@@ -114,10 +116,24 @@ pub fn may_act_on_contract(
     match act {
         ContractAct::Accept => contract_live::would_accept(ctx, &c).map_err(|why| why.line),
         ContractAct::Dispute => contract_live::check_dispute(ctx, &c),
-        ContractAct::Agree => contract_live::check_agree(ctx, &c).map(drop),
+        ContractAct::Agree => contract_live::check_agree(ctx, &c),
         ContractAct::Cancel => contract_live::check_cancel(ctx, &c),
         ContractAct::Attest(n) => contract_live::would_attest(ctx, &c, n),
     }
+}
+
+/// **The party of `c` for whom `who` would accept next**, for a list that says whose money that takes.
+/// It is the one for whom `@contract/accept` acts when they name none, or once that one has accepted
+/// another that they speak for: the command then asks for [`contract_party_word`].
+#[must_use]
+pub fn contract_party_of(w: &World, who: ObjId, c: &EconomicContract) -> Option<PrincipalId> {
+    contract_live::next_to_accept(&Asker { w, who }, c)
+}
+
+/// What `as=` of `@contract/accept` and `@contract/agree` takes for `party`.
+#[must_use]
+pub fn contract_party_word(party: &PrincipalId) -> String {
+    contract_live::party_word(party)
 }
 
 /// **Condition `n` of `c` as `@contract/show` words it** for `who`. A fact that only some may read is
@@ -221,6 +237,107 @@ pub fn may_act_on_hold(w: &World, who: ObjId, id: HoldId, act: HoldAct) -> Resul
     };
     let refusal = |e| commands::refusal(ctx, NamedResource::Hold(id), also, &e).line;
     answer.map_err(refusal)
+}
+
+/// **Whether `@vault/close` would close `id` for `who`**, and what it would say if not.
+///
+/// # Errors
+///
+/// The command's own line.
+pub fn may_close_vault(read: &HookReadContext<'_>, who: ObjId, id: VaultId) -> Result<(), String> {
+    commands::check_close(read, who, id)
+}
+
+/// **Whether `@vault/withdraw` would hand `object` out of vault `id` to `who`**, and what it would say
+/// if not.
+///
+/// # Errors
+///
+/// The command's own line.
+pub fn may_withdraw(
+    read: &HookReadContext<'_>,
+    who: ObjId,
+    object: ObjId,
+    id: VaultId,
+) -> Result<(), String> {
+    let (vault, to) = (id, who);
+    may_move(read, who, CustodyOp::Withdraw { object, vault, to })
+}
+
+/// **Whether `who` could put `object` into some vault**, as `@vault/deposit` has it: they carry it, or it
+/// lies beside them and is theirs. Which vault takes it is [`may_deposit`].
+#[must_use]
+pub fn may_put_in(w: &World, who: ObjId, object: ObjId) -> bool {
+    let Some(store) = w.module_state::<EconomyStore>() else {
+        return false;
+    };
+    let providers = store.providers();
+    WorldCustody { w, providers }.may_deposit(object, &PrincipalId::Object(who))
+}
+
+/// **Whether `@vault/deposit` would put `object` into vault `id` for `who`**, and what it would say if
+/// not.
+///
+/// # Errors
+///
+/// The command's own line.
+pub fn may_deposit(
+    read: &HookReadContext<'_>,
+    who: ObjId,
+    object: ObjId,
+    id: VaultId,
+) -> Result<(), String> {
+    may_move(read, who, CustodyOp::Deposit { object, vault: id })
+}
+
+fn may_move(read: &HookReadContext<'_>, who: ObjId, op: CustodyOp) -> Result<(), String> {
+    let ctx = &Asker {
+        w: read.world(),
+        who,
+    };
+    let vault = NamedResource::Vault(op.vault());
+    let answer = api::would_post(ctx, &commands::custody_plan(ctx, 0, op));
+    let answer = answer.and_then(|()| api::would_move(read, who, &op));
+    answer.map_err(|e| commands::refusal(ctx, vault, &[], &e).line)
+}
+
+/// What can be done with an asset for another to use it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssetAct {
+    /// `@asset/assign`, to anybody but its owner.
+    Assign,
+    /// `@asset/unassign`.
+    Unassign,
+}
+
+/// **Whether the command would do `act` for `who`**, and what it would say if not.
+///
+/// # Errors
+///
+/// The command's own line.
+pub fn may_act_on_asset(w: &World, who: ObjId, object: ObjId, act: AssetAct) -> Result<(), String> {
+    let ctx = &Asker { w, who };
+    let op = match act {
+        AssetAct::Assign => AssetOp::Assign {
+            object,
+            // Limbo owns nothing, so it is somebody other than the owner.
+            to: PrincipalId::Object(mush_core::LIMBO),
+            purpose: SmolStr::default(),
+            valid_until: None,
+        },
+        AssetAct::Unassign => AssetOp::Unassign { object },
+    };
+    let answer = api::would_post(ctx, &commands::asset_plan(ctx, 0, vec![op]));
+    answer.map_err(|e| commands::refusal(ctx, NamedResource::Asset(object), &[], &e).line)
+}
+
+/// **What lies in `vault`, as `@vault/show` lists it**: the things in it, and not the goods. `None` when
+/// nobody can say.
+#[must_use]
+pub fn vault_contents(w: &World, vault: &Vault) -> Option<Vec<ObjId>> {
+    let store = w.module_state::<EconomyStore>()?;
+    let provider = crate::custody::resolve(&store.providers, w, &vault.backing, None).ok()?;
+    provider.contents(w, &vault.backing)
 }
 
 /// [`crate::may_view_hold`] without what staff may read for being staff: whether the hold is on an

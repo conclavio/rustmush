@@ -51,8 +51,6 @@ namespace TacSim.UI
                 case "+yard":
                 case "+core":
                 case "+bay":
-                case "+ship/orders":
-                case "+ship/hold":
                 case "+salvage":
                 case "+salvage/forsale":
                 case "+salvage/inspect":
@@ -63,10 +61,6 @@ namespace TacSim.UI
                 case "+stations":
                 case "+enduser":
                 case "+enduser/show":
-                case "+travel/status":
-                case "+seat/list":
-                case "+crewcall/list":
-                case "+muster":
                 case "@account/list":
                 case "@account/show":
                 case "@econ/approvals":
@@ -106,12 +100,6 @@ namespace TacSim.UI
                 case "+escort":
                 case "+survey":
                 case "+passage":
-                case "+home":
-                case "+guest":
-                case "+travel":
-                case "+stakeout":
-                case "+relaypair":
-                case "+relayfleet":
                 case "+ship/mind":
                 case "+ship/posture":
                 case "+tv/permissions":

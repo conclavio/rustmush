@@ -3987,6 +3987,7 @@ pub fn deliver_active_tow_at_port(ctx: &mut Ctx<'_>, tug_hull: ObjId, now: &Cloc
         let _ = mush_sim::place(ctx, derelict_hull, port_domain, port_pose);
         // The lane tells of an arrival only for a ship with a journey.
         crate::panel_marks::docked(ctx.w, derelict_hull);
+        crate::port_finance_feed::ship_lost_or_found(ctx.w, derelict_hull);
         crate::services::haul::on_docked(ctx.w, derelict_hull);
         let op_id = ctx.w.module_state::<SpaceBubbleBook>().and_then(|b| {
             b.space_custody
@@ -4583,6 +4584,7 @@ fn settle_disabled_carrier_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             "carrier hull disabled into an open-epoch derelict",
         );
         crate::panel_marks::voyage_changed(ctx.w, hull);
+        crate::port_finance_feed::ship_lost_or_found(ctx.w, hull);
         let line = "[SPACE] Drive offline; hull adrift as an open-epoch derelict with 48 hours of life support.";
         crate::port::voyage::narrate_hull(ctx, hull, line);
         // Her crew's last frame is one of a fight that is over (review 53a B-215).
@@ -4712,6 +4714,7 @@ fn settle_disabled_carrier_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                 "carrier hull disabled into an open-epoch derelict",
             );
             crate::panel_marks::voyage_changed(ctx.w, hull);
+            crate::port_finance_feed::ship_lost_or_found(ctx.w, hull);
             let line = "[SPACE] Drive offline; hull adrift as an open-epoch derelict with 48 hours of life support.";
             crate::port::voyage::narrate_hull(ctx, hull, line);
             // Her crew's last frame is one of a fight that is over (review 53a B-215).

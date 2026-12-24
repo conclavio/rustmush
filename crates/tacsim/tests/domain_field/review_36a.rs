@@ -381,6 +381,10 @@ fn p0_2_the_salvor_cannot_dispute_and_agree_their_claim_away() {
         agree.contains("is a salvage claim"),
         "the agreement is refused: {agree}"
     );
+    // Nor with the party named, whose `=` is not the end of the number.
+    let line = format!("@contract/accept #{c} as=#{}", o.0);
+    let accept = run(&mut stage.rig.tw, o, &line);
+    assert!(accept.contains("is a salvage claim"), "{accept}");
     let cancel = run(&mut stage.rig.tw, o, &format!("@contract/cancel #{c}"));
     assert!(
         cancel.contains("is a salvage claim"),
@@ -1016,7 +1020,7 @@ fn p2_tsw_1_stale_unattached_contract_replaced_and_claim_mail_deferred() {
         !blocked.contains("You file a salvage claim"),
         "pending authoritative submission must block claim_cmd upfront: {blocked}"
     );
-    // In the engine's own words, which say to try again (`docs/flaky-tests.md` row 36).
+    // In the engine's own words, which say to try again (`docs/flaky-tests.md` row 38).
     assert!(
         blocked.contains(mush_core::engine::EARLIER_ACTION_COMMITTING),
         "{blocked}"

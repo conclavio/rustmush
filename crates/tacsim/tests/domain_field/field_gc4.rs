@@ -260,7 +260,7 @@ async fn gc4_the_wingman_drags_the_casualty_to_the_ramp_and_loads_it_before_the_
     let filed = run(&mut rig.tw, a, "+tv/2 tow go");
     // The same line while the captain's last action is still landing: refused for a moment, in
     // the engine's own words, never as a server where rigs cannot be worked
-    // (`docs/flaky-tests.md` row 36).
+    // (`docs/flaky-tests.md` row 38).
     let (out, queued) = command(&mut rig, a, "+tv/2 tow go");
     assert!(
         out.contains(mush_core::engine::EARLIER_ACTION_COMMITTING),

@@ -170,7 +170,6 @@ describe("the desk that a reply feeds", () => {
   const VERBS: Record<PendingSysParserFamily, string[]> = {
     jobBoard: ["+market/jobs", "+sortie/crew"],
     industry: ["+works", "+works/order", "+yard", "+yard/order"],
-    sailingOrders: ["+ship", "+ship/orders", "+ship/order", "+ship/plan ceres", "+ship/hold"],
     coopStatement: ["+coop", "+coop/statement"],
     activeRoster: ["+sortie/contract", "+passage", "+passage/accept 1"],
     activeContracts: ["+haul", "+escort", "+survey", "+salvage", "+salvage/jobs"],
@@ -189,10 +188,7 @@ describe("the desk that a reply feeds", () => {
     accountStanding: ["+license", "+license/buy"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],
     miningClaims: ["+mine", "+claim/list", "+registry"],
-    quartersAndRelay: ["+home", "+guest"],
     complianceAndTickets: ["+enduser", "+enduser/apply"],
-    travelSeatsOrders: ["+travel", "+stakeout", "+intercept", "+seat", "+crewcall"],
-    relayFoundryAndMuster: ["+relaypair", "+relayfleet", "+muster"],
   };
 
   it("is reached from each of its own verbs (B-125)", () => {
@@ -208,7 +204,10 @@ describe("the desk that a reply feeds", () => {
       "+factions", "+faction Concord", "+standing", "+territory", "+operation", "+relay", "+orders", "+orders/ack #1", "+order Ann=Go",
       "+record", "+jobs", "+job #1", "+request Lamp=Out", "+scene", "+timestop", "+intel", "+contacts", "+contact a1b2",
       "+order/report Ann=a1b2", "@prop/envelopes me", "+law", "+law/report 2 go", "+notes", "+note me/route=Go",
-      "+party", "+party/leave 4", "+field", "+field/void", "+focus", "+focus/release",
+      "+travel", "+travel/status", "+travel/cancel", "+stakeout", "+stakeout/end", "+intercept Ann", "+intercept/release #2",
+      "+seat/list", "+seat/accept op1/seat4", "+crewcall/list", "+muster op1", "+muster/lock op1",
+      "+relaypair", "+relaypair/stock", "+relayfleet", "+relayfleet/fund",
+      "+home", "+home/leave 4", "+guest", "+guest/add Ilse", "+party", "+party/leave 4", "+field", "+field/void", "+focus", "+focus/release",
       "+market/history volatiles", "+market/depth volatiles", "+market/mine", "+market/orders", "+market/show 1", "+market/quote 1",
       "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",
       "@mind/prove a VS b", "@mind/proves", "@mind/proving 4", "@mind/report 4", "@mind/cancel 4", "@mind/forget 4",

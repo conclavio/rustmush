@@ -350,6 +350,7 @@ pub(crate) fn bind(
         chunk_first_ids,
         debit_window,
         key_filter,
+        untold_vaults,
         ..
     } = state;
     let CoreResalePatch {
@@ -391,7 +392,8 @@ pub(crate) fn bind(
         fold_patch,
         next_window,
         payer,
-        hold: hold.map(|(_, after)| after),
+        hold,
+        untold_vaults,
     })
 }
 impl CoreResalePatch {
@@ -448,7 +450,8 @@ pub struct BoundCoreResale<'a> {
     fold_patch: Box<ResaleFold>,
     next_window: Option<WindowTail>,
     payer: AccountId,
-    hold: Option<Vault>,
+    hold: Option<(Vault, Vault)>,
+    untold_vaults: &'a mut Vec<Vault>,
 }
 impl BoundParticipant for BoundCoreResale<'_> {
     fn apply(self) {
@@ -474,13 +477,15 @@ impl BoundParticipant for BoundCoreResale<'_> {
             next_window,
             payer,
             hold,
+            untold_vaults,
         } = self;
         let _already_persisted_write = journal.apply();
         delta.apply_to(snapshot);
         // The hold goes with her (Q-48-52): re-homed through `put_vault`, so the owner index
         // moves with it, as `rehome_vault` does.
-        if let Some(vault) = hold {
+        if let Some((before, vault)) = hold {
             snapshot.put_vault(vault);
+            untold_vaults.push(before);
         }
         *next_transaction = after_next;
         *posts_since_boot = next_posts;

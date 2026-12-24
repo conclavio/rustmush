@@ -197,8 +197,8 @@ namespace TacSim.Tests
             Assert.IsFalse(World.HoldsVoidOffer);
             CollectionAssert.IsEmpty(World.FieldRowsForTests.Buttons("VOID FRIENDLY FIRE"));
             Time.unscaledTime += 60f;
-            Squad.SetOpen(true, SocialModalTab.QuartersRelay);
-            CollectionAssert.AreEqual(new[] { "+field/void", "+home" }, _sent, "nothing waits any more");
+            World.SelectTab(SceneIntelTab.RecordTickets);
+            CollectionAssert.AreEqual(new[] { "+field/void", "+enduser" }, _sent, "nothing waits any more");
         }
 
         [Test]
@@ -453,18 +453,20 @@ namespace TacSim.Tests
             Answered();
             StringAssert.Contains("You direct Mitya", Billets);
             Press("LEAVE SEAT");
+            StringAssert.Contains("Press again to send: gives up your seat at OWP-TV-01 · pilot for good. +seat/leave", Billets);
+            Press("CONFIRM LEAVE SEAT");
             Assert.AreEqual("+seat/leave", _sent.Last());
         }
 
         [Test]
-        public void AnotherRoomAsksAgainForTheRigsAndTheBillets()
+        public void AnotherRoomAsksAgainForTheRigsTheBilletsAndTheFoundry()
         {
             OpenClient();
             Open(SocialModalTab.QuartersRelay);
             Squad.ApplyRoom("#50");
             Squad.ApplyRoom("#50");
             _server.Pass(AnsweredMs);
-            CollectionAssert.AreEqual(new[] { @"port.operations {""sections"":[""stations""]}" }, _server.Asked);
+            CollectionAssert.AreEqual(new[] { AskFoundry, @"port.operations {""sections"":[""stations""]}" }, _server.Asked);
             Squad.SetOpen(false);
             Open(SceneIntelTab.FieldRigs);
             World.ApplyRoom("#51");

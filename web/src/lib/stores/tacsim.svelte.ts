@@ -39,7 +39,6 @@ import {
   foldMiningClaimsLines,
   foldInventoryLotsLines,
   foldPilotConditionLines,
-  foldSailingOrderLines,
   foldSalvageDeskLines,
   foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
@@ -87,7 +86,6 @@ import {
 import {
   buildFallbackGoodsTable,
   computeTradeStateDeltas,
-  CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
   formatOneClickAtomicBuyCommand,
@@ -104,6 +102,7 @@ import {
   type PortTradeSnapshot,
   type TradeStateDelta,
 } from "../tacsim/trade";
+import { voyageLine } from "../tacsim/voyageStrip";
 import { isHelpPage } from "../tacsim/tradeHelp";
 import {
   accumulateSpaceCombatTally,
@@ -118,27 +117,10 @@ import {
 } from "../tacsim/space-fire";
 import { spaceOrderGate } from "../tacsim/spaceOrders";
 import {
-  emptyQuartersAndRelayState,
-  foldQuartersAndRelayOutput,
-  prepareFreshHome,
-  type QuartersAndRelayState,
-} from "../tacsim/quartersAndRelay";
-import {
   emptyComplianceAndTicketsState,
   foldComplianceAndTicketsOutput,
   type ComplianceAndTicketsState,
 } from "../tacsim/complianceAndTickets";
-import {
-  emptyTravelSeatsOrdersState,
-  foldTravelSeatsOrdersOutput,
-  type TravelSeatsOrdersState,
-} from "../tacsim/travelSeatsOrders";
-import {
-  buildMusterCommand,
-  emptyRelayFoundryAndMusterState,
-  foldRelayFoundryAndMusterOutput,
-  type RelayFoundryAndMusterState,
-} from "../tacsim/relayFoundryAndMuster";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -179,7 +161,6 @@ export interface TacsimTransportHooks {
 export type PendingSysParserFamily =
   | "jobBoard"
   | "industry"
-  | "sailingOrders"
   | "coopStatement"
   | "activeRoster"
   | "activeContracts"
@@ -198,10 +179,7 @@ export type PendingSysParserFamily =
   | "accountStanding"
   | "pilotCondition"
   | "miningClaims"
-  | "quartersAndRelay"
-  | "complianceAndTickets"
-  | "travelSeatsOrders"
-  | "relayFoundryAndMuster";
+  | "complianceAndTickets";
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
@@ -222,37 +200,6 @@ const DIALOG_LOG_LINES = 1_000;
 const MAIL_HEADER_START_RE = /^MAIL:\s+Message\s+\d+\s+in\s+/i;
 const MAIL_HEADER_LINE_RE = /^(?:From|To|Date|Subject|In-Reply-To|Transit):/i;
 const RECAP_HEADER_RE = /^Recap of .+ \(scene #\d+\)/i;
-
-// The server's own lines on a hull, each from its first word to its last (`tacsim/src/port/ship.rs`,
-// `voyage.rs`). A name, a note or an invitation that only holds such words moves no hull.
-/** A hull's name as the Registry admits it (`port/coop.rs`, `name_shape_ok`). */
-const HULL = "(?<hull>[A-Za-z][A-Za-z0-9 '.-]{0,31})";
-/** A port's name, or a cluster's with its id: `Ceres Halo (ceres_halo)` (`voyage.rs`, `venue_name`). */
-const DEST = "[^.,;()]+(?: \\([a-z0-9_.]+\\))?";
-const DEPARTS = "(?:; departs \\d\\d:\\d\\d UTC \\(in [^()]+\\))?\\.\\r?$";
-const UNDER_WAY_RE = new RegExp(
-  `^${HULL} \\([^()]+\\): under way for (?<dest>${DEST}), leg (\\d+) of (\\d+); ` +
-    `arrives in ([0-9.]+) IC days(?:, about ([^.]+))?\\.\\r?$`,
-  "m",
-);
-const CLEARANCE_RE = new RegExp(
-  `^Clearance granted\\. .+ crew-days committed; the ${HULL} is under way for ` +
-    `(?<dest>${DEST}), arrival in ([0-9.]+) IC days\\.\\r?$`,
-  "m",
-);
-const LOCK_SEALS_RE = new RegExp(
-  `^The ${HULL}'s lock seals\\. (?:Berth clamps release; |The pad drops away under the drive\\.)`,
-  "m",
-);
-const AT_PORT_RES = [
-  new RegExp(`^${HULL} docks at [^.;()]+\\.\\r?$`, "m"),
-  new RegExp(`^\\d\\d:\\d\\d UTC ${HULL} (?:docked|settled on the pad) at [^.;()]+\\.`, "m"),
-  new RegExp(`^${HULL} \\([^()]+\\): (?:docked|settled on the pad at) [^.;()]+${DEPARTS}`, "m"),
-  new RegExp(
-    `^Aboard the ${HULL} \\([^()]+\\), (?:docked|settled on the pad) at [^.;()]+${DEPARTS}`,
-    "m",
-  ),
-];
 
 /** The teaching library is only read, and the proving bench reads `mind.bulk`. */
 const MIND_VERBS_OF_NO_DESK: ReadonlySet<string> = new Set(
@@ -278,19 +225,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@inv/crystallize"
   ) out.push("inventoryLots");
   else if (head === "+works" || head.startsWith("+works/") || head === "+yard" || head.startsWith("+yard/")) out.push("industry");
-  // Review B-161: Include `+ship/plan`, `+ship`, `+ship/hold`, `+ship/undock`, `+ship/lift`.
-  else if (
-    head === "+ship/orders" ||
-    head === "+ship/order" ||
-    head === "+ship/plan" ||
-    head === "+ship" ||
-    head === "+ship/hold" ||
-    head === "+ship/undock" ||
-    head === "+ship/lift"
-  ) {
-    out.push("sailingOrders");
-    if (head === "+ship") out.push("autonomyAndCaptives");
-  }
+  else if (head === "+ship") out.push("autonomyAndCaptives");
   else if (head === "+coop" || head.startsWith("+coop/")) out.push("coopStatement");
   else if (head === "+sortie/crew") out.push("jobBoard");
   else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
@@ -392,13 +327,8 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "+registry" ||
     head.startsWith("+registry/")
   ) out.push("miningClaims");
-  // Review B-161: Include `+guest`/`+guest/*`.
-  else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/")) out.push("quartersAndRelay");
   else if (head === "+stations") out.push("stations");
   else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
-  // Review B-161: Include `+intercept`/`+intercept/*`, `+crewcall`/`+crewcall/*`.
-  else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
-  else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
   else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   return out;
 }
@@ -439,7 +369,7 @@ export class TacsimPortStore {
   orbitalCruiseView = $state<boolean>(false);
   /** Wall-clock timestamp (ms) when berth clamps released so the station recedes over ~10.5s. */
   departureStartedAtMs = $state<number | null>(null);
-  /** Dismissible port name set when an active voyage transitions `under_way -> docked`. */
+  /** The port that the ship came to, until the player dismisses it. */
   recentArrivalPort = $state<string | null>(null);
 
   /** Active diegetic modal over the Scene screen. */
@@ -455,8 +385,6 @@ export class TacsimPortStore {
   jobBoardLines = $state<string[]>([]);
   /** Latest `+works` and `+yard` facility status + active orders for interactive Industry cards. */
   industryOrderLines = $state<string[]>([]);
-  /** Latest `+ship/orders` & `+ship/order` sailing plan itinerary lines. */
-  sailingOrderLines = $state<string[]>([]);
   /** Latest `+coop/statement` ledger lines for the visual buyout progress meter. */
   coopStatementLines = $state<string[]>([]);
   /** Latest `+sortie/contract` & `+passage` lines for active crew and passenger roster cards. */
@@ -515,14 +443,8 @@ export class TacsimPortStore {
   pilotConditionLines = $state<string[]>([]);
   /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
   miningClaimLines = $state<string[]>([]);
-  /** Wave Q: Structured Quarters/Guests (+home). */
-  quartersAndRelay = $state<QuartersAndRelayState>(emptyQuartersAndRelayState());
   /** Wave R: Class III End-User Registry (+enduser). */
   complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
-  /** Wave S: Structured Atlas Travel (+travel/+stakeout/+intercept) and Proxy Seats (+seat/*). */
-  travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
-  /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
-  relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -622,7 +544,6 @@ export class TacsimPortStore {
   #desiredStationPackId = "neighborhood.ceres_freeport";
   #desiredShipUnitId = "tacsim.unit.dray";
   #activeSessionScopeKey: string | null = null;
-  #lastVoyageDestination: string | null = null;
   #packQueue: string[] = [];
   #packDrainTimer: ReturnType<typeof setTimeout> | null = null;
   #packRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -781,7 +702,6 @@ export class TacsimPortStore {
     this.helpPage = null;
     this.jobBoardLines = [];
     this.industryOrderLines = [];
-    this.sailingOrderLines = [];
     this.coopStatementLines = [];
     this.activeRosterLines = [];
     this.activeContractLines = [];
@@ -802,10 +722,7 @@ export class TacsimPortStore {
     this.accountStandingLines = [];
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
-    this.quartersAndRelay = emptyQuartersAndRelayState();
     this.complianceAndTickets = emptyComplianceAndTicketsState();
-    this.travelSeatsOrders = emptyTravelSeatsOrdersState();
-    this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -835,7 +752,6 @@ export class TacsimPortStore {
     this.actorComposing = {};
     this.focusedPrompt = null;
     this.recentArrivalPort = null;
-    this.#lastVoyageDestination = null;
     this.#activeSessionScopeKey = null;
     this.tradePage = null;
     this.#pendingSysQueries.clear();
@@ -927,15 +843,6 @@ export class TacsimPortStore {
     return entry;
   }
 
-  /**
-   * The match, unless the line names another ship. A player may own several, and `+ship` lists them all.
-   */
-  #ofThisShip(match: RegExpExecArray | null): RegExpExecArray | null {
-    const own = this.trade.hullName ?? this.ambient.hullName ?? this.ambient.ownHullName;
-    const named = match?.groups?.["hull"];
-    return !own || named?.toLowerCase() === own.toLowerCase() ? match : null;
-  }
-
   #dispatchUiQuery(cmd: string, force = false): boolean {
     const trimmed = cmd.trim();
     if (!trimmed || this.#hooks.voidOfferOpen?.()) return false;
@@ -969,8 +876,6 @@ export class TacsimPortStore {
     this.#ensureSessionScope();
     const prevRoomId = this.roomView?.id ?? null;
     const wasAboard = this.isAboardShip;
-    const prevDocked = this.ambient.docked || this.ambient.settledPad;
-    const prevHasVoyage = this.trade.voyage !== null;
     this.roomView = view;
     this.roomRevision += 1;
     if (prevRoomId !== null && prevRoomId !== view.id) {
@@ -1030,29 +935,20 @@ export class TacsimPortStore {
           this.#hooks.subscribePanel("space.cockpit");
         }
       }
+      this.trade = this.#ofShipAboard(this.trade);
+      const wasDocked = this.trade.hullDocked;
       const nowDocked = dec.docked || dec.settledPad;
-      if (nowDocked && this.trade.voyage?.status === "under_way") {
+      if (nowDocked !== wasDocked || !this.trade.berthState) {
+        const place = this.#placeInRoom();
+        const { hullPort, voyage } = this.trade;
         this.trade = {
           ...this.trade,
-          hullDocked: true,
-          hullPort: dec.port ?? this.trade.hullPort,
-          voyage: null,
-        };
-      } else if (nowDocked !== this.trade.hullDocked) {
-        this.trade = {
-          ...this.trade,
-          hullDocked: nowDocked,
-          hullPort: nowDocked ? (dec.port ?? this.trade.hullPort) : this.trade.hullPort,
+          ...place,
+          hullPort: place.hullPort ?? hullPort,
+          voyage: nowDocked && voyage?.status === "under_way" ? null : voyage,
         };
       }
-      const nowHasVoyage = !nowDocked || this.trade.voyage !== null;
-      this.#handleVoyageTransition(
-        prevDocked,
-        nowDocked,
-        prevHasVoyage || !prevDocked,
-        nowHasVoyage,
-        wasAboard,
-      );
+      this.#followShip(wasDocked, wasAboard);
       return;
     }
 
@@ -1290,14 +1186,6 @@ export class TacsimPortStore {
         markConsumed(pInd);
       }
     }
-    const pSail = pending("sailingOrders");
-    if (pSail) {
-      const sailingOrders = foldSailingOrderLines(this.sailingOrderLines, line);
-      if (sailingOrders !== null) {
-        this.sailingOrderLines = sailingOrders;
-        markConsumed(pSail);
-      }
-    }
     const pCoop = pending("coopStatement");
     if (pCoop) {
       const coopStmt = foldCoopStatementLines(this.coopStatementLines, line);
@@ -1449,31 +1337,13 @@ export class TacsimPortStore {
     }
     // From here on each fold's state is kept also when it did not take the line: an unknown heading ends the list
     // that it was in. The rows that follow belong to another answer.
-    const pQuarters = pending("quartersAndRelay");
-    if (pQuarters) {
-      const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
-      this.quartersAndRelay = nextQuarters.next;
-      if (nextQuarters.changed) markConsumed(pQuarters);
-    }
     const pComp = pending("complianceAndTickets");
     if (pComp) {
       const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
       this.complianceAndTickets = nextComp.next;
       if (nextComp.changed) markConsumed(pComp);
     }
-    const pTso = pending("travelSeatsOrders");
-    if (pTso) {
-      const nextTso = foldTravelSeatsOrdersOutput(this.travelSeatsOrders, line);
-      this.travelSeatsOrders = nextTso.next;
-      if (nextTso.changed) markConsumed(pTso);
-    }
-    const pRfm = pending("relayFoundryAndMuster");
-    if (pRfm) {
-      const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
-      this.relayFoundryAndMuster = nextRfm.next;
-      if (nextRfm.changed) markConsumed(pRfm);
-    }
-    // Another person's words are kept from the voyage and from the offers.
+    // Another person's words are kept from the offers.
     if (!serverLine) {
       if (!answersDesk) this.#showInDialog(line);
       return { consumedBySilentQuery };
@@ -1491,82 +1361,6 @@ export class TacsimPortStore {
     );
     if (nextOffers !== this.chatOffers) {
       this.chatOffers = nextOffers;
-    }
-    const prevDocked = this.trade.hullDocked;
-    const prevHasVoyage = this.trade.voyage !== null;
-    const uwMatch = this.#ofThisShip(UNDER_WAY_RE.exec(trimmed));
-    const clrMatch = !uwMatch ? this.#ofThisShip(CLEARANCE_RE.exec(trimmed)) : null;
-    if (uwMatch) {
-      const destination = (uwMatch.groups?.["dest"] ?? "").trim();
-      const leg = Number.parseInt(uwMatch[3] ?? "1", 10) || 1;
-      const legs = Number.parseInt(uwMatch[4] ?? "1", 10) || 1;
-      const etaIcDays = (uwMatch[5] ?? "").trim();
-      const etaUtc = uwMatch[6] ? uwMatch[6].trim() : null;
-      this.trade = {
-        ...this.trade,
-        hullDocked: false,
-        voyage: {
-          status: "under_way",
-          origin: this.trade.voyage?.origin ?? this.ambient.port ?? this.trade.hullPort ?? null,
-          destination,
-          leg,
-          legs,
-          etaIcDays,
-          etaUtc,
-          etaRealSeconds: this.trade.voyage?.etaRealSeconds ?? null,
-          progressPermille: this.trade.voyage?.progressPermille ?? 0,
-          capturedAtMs: Date.now(),
-          summary: `→ ${destination} (leg ${leg}/${legs}) · ETA ${etaIcDays}d${etaUtc ? ` (~${etaUtc})` : ""}`,
-        },
-      };
-      this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
-    } else if (clrMatch) {
-      const destination = (clrMatch.groups?.["dest"] ?? "").trim();
-      const etaIcDays = (clrMatch[3] ?? "").trim();
-      this.trade = {
-        ...this.trade,
-        hullDocked: false,
-        voyage: {
-          status: "under_way",
-          origin: this.ambient.port ?? this.trade.hullPort ?? null,
-          destination,
-          leg: 1,
-          legs: 1,
-          etaIcDays,
-          etaUtc: null,
-          etaRealSeconds: null,
-          progressPermille: 0,
-          capturedAtMs: Date.now(),
-          summary: `→ ${destination} · ETA ${etaIcDays}d`,
-        },
-      };
-      this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
-    } else if (this.#ofThisShip(LOCK_SEALS_RE.exec(trimmed))) {
-      const dest = this.trade.voyage?.destination || this.selectedDestination || "Corridor";
-      this.trade = {
-        ...this.trade,
-        hullDocked: false,
-        voyage: this.trade.voyage ?? {
-          status: "departing",
-          origin: this.ambient.port ?? this.trade.hullPort ?? null,
-          destination: dest,
-          leg: 1,
-          legs: 1,
-          etaIcDays: "",
-          etaUtc: null,
-          etaRealSeconds: null,
-          progressPermille: 0,
-          capturedAtMs: Date.now(),
-          summary: `Departing → ${dest}`,
-        },
-      };
-      this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
-    } else if (AT_PORT_RES.some((re) => this.#ofThisShip(re.exec(trimmed)))) {
-      if (this.trade.voyage !== null) {
-        this.trade = { ...this.trade, hullDocked: true, voyage: null };
-        this.#handleVoyageTransition(prevDocked, true, prevHasVoyage, false, true);
-      }
-      this.spaceCombatTally = null;
     }
     if (!answersDesk) this.#showInDialog(line);
     return { consumedBySilentQuery };
@@ -1609,23 +1403,14 @@ export class TacsimPortStore {
 
   observePortTrade(data: unknown): void {
     const prevTrade = this.trade;
-    const prevHullId = prevTrade.hullId;
-    const prevDocked = prevTrade.hullDocked;
-    const prevHasVoyage = prevTrade.voyage !== null;
-    if (prevTrade.voyage?.destination) {
-      this.#lastVoyageDestination = prevTrade.voyage.destination;
-    }
     const frame = asObj(data);
     const after = asObj(frame?.["params"])?.["after"];
     const append = typeof after === "number";
     // A further page goes under the ones before it. When the first one was read again meanwhile, it can leave a gap.
     if (append && after !== prevTrade.nextAfterId) return;
-    const updated = this.#withClearedVenues(decodePortTradeFeed(data, this.goodsById, prevTrade, append));
+    const updated = this.#withClearedVenues(this.#ofShipAboard(decodePortTradeFeed(data, this.goodsById, prevTrade, append)));
     // The first page begins at the newest listing again, so the further ones go. So do those of another port.
     if ((!append && frame !== null && "listings" in frame) || updated.venueId !== prevTrade.venueId) this.tradePage = null;
-    if (updated.voyage?.destination) {
-      this.#lastVoyageDestination = updated.voyage.destination;
-    }
     this.trade = updated;
 
     if (this.#hasHydratedTrade && !append) {
@@ -1653,18 +1438,10 @@ export class TacsimPortStore {
       this.#hasHydratedTrade = true;
     }
     if (frame !== null && "ship" in frame) this.#hasReadHold = true;
-    const nowHasVoyage = updated.voyage !== null;
-    if (nowHasVoyage !== prevHasVoyage || updated.hullDocked !== prevDocked) {
-      const hadKnownHullState = prevHullId !== null || this.roomRevision > 0;
-      this.#handleVoyageTransition(
-        prevDocked,
-        updated.hullDocked,
-        prevHasVoyage,
-        nowHasVoyage,
-        hadKnownHullState,
-      );
+    // The other answers, of her hold for one, leave the view where the player has it.
+    if (updated.hullDocked !== prevTrade.hullDocked || (updated.voyage === null) !== (prevTrade.voyage === null)) {
+      this.#followShip(prevTrade.hullDocked, true);
     }
-
   }
 
   observeSpaceCockpit(data: unknown): void {
@@ -1912,38 +1689,7 @@ export class TacsimPortStore {
     this.ensurePacksSynced();
     if (kind === "coop") {
       this.coopSuggestedHull = suggestUniqueHullName();
-    } else if (kind === "sailing") {
-      this.#dispatchUiQuery("+ship/orders");
     }
-  }
-
-  refreshTravelSeatsOrders(scope: "all" | "travel" | "command", force = false): void {
-    if (scope === "all" || scope === "travel") {
-      this.#dispatchUiQuery("+travel/status", force);
-      this.#dispatchUiQuery("+travel", force);
-      this.#dispatchUiQuery("+stakeout", force);
-    }
-    if (scope === "all" || scope === "command") {
-      this.#dispatchUiQuery("+seat/list", force);
-    }
-  }
-
-  refreshQuartersAndRelay(scope: "all" | "quarters" | "relay", force = false): void {
-    if (scope === "all" || scope === "quarters") {
-      if (this.#dispatchUiQuery("+home", force)) {
-        this.quartersAndRelay = prepareFreshHome(this.quartersAndRelay);
-      }
-    }
-    if (scope === "all" || scope === "relay") {
-      this.#dispatchUiQuery("+relaypair", force);
-      this.#dispatchUiQuery("+relayfleet", force);
-    }
-  }
-
-  inspectOperationMuster(opId: string): void {
-    const cmd = buildMusterCommand(opId, false);
-    if (!cmd) return;
-    this.#dispatchUiQuery(cmd, true);
   }
 
   refreshEndUser(force = false): void {
@@ -1999,13 +1745,7 @@ export class TacsimPortStore {
   openCrewShipLogModal(): void {
     const hull = this.trade.hullName ?? this.ambient.hullName ?? "Active Vessel";
     const lines: string[] = [`${hull.toUpperCase()} — CREW QUARTERS LOG & TOURNAMENT JOURNAL`];
-    if (this.trade.voyage) {
-      const v = this.trade.voyage;
-      lines.push(`Voyage Under Way: → ${v.destination} (Leg ${v.leg}/${v.legs} · ETA ${v.etaIcDays || "en route"})`);
-    } else if (this.trade.hullDocked || this.ambient.docked) {
-      const port = formatArrivalPortDisplayName(this.trade.hullPort ?? this.ambient.port ?? "Port");
-      lines.push(`Status: Docked at ${port}`);
-    }
+    lines.push(voyageLine(this.trade, Date.now()));
     const drills = this.trade.simulator?.tournaments ?? [];
     if (drills.length > 0) {
       lines.push("", "Co-op Async Sim Tournament Standing:");
@@ -2078,50 +1818,67 @@ export class TacsimPortStore {
     this.chatOffers = [];
   }
 
-  #handleVoyageTransition(
-    wasDocked: boolean,
-    nowDocked: boolean,
-    hadVoyage: boolean,
-    hasVoyage: boolean,
-    allowDepartureCinematic: boolean,
-  ): void {
-    if (!this.isAboardShip) return;
-    if (this.trade.voyage?.destination) {
-      this.#lastVoyageDestination = this.trade.voyage.destination;
-    }
-    const launched =
-      allowDepartureCinematic &&
-      wasDocked &&
-      (!nowDocked || (!hadVoyage && hasVoyage));
-    const arrived = !hasVoyage && (hadVoyage || (!wasDocked && nowDocked));
+  /**
+   * The answer, unless it is of another ship than the one that the player is aboard. An answer that was asked for
+   * ashore is of the ship that they command. Then the room says whether this one lies at a berth.
+   */
+  #ofShipAboard(trade: PortTradeSnapshot): PortTradeSnapshot {
+    const own = this.isAboardShip ? this.ambient.hullId : null;
+    if (own === null || trade.hullId === null || trade.hullId === own) return trade;
+    return { ...trade, ...this.#placeInRoom(), voyage: null };
+  }
 
-    if (launched) {
+  /** Where the room says that its ship is. Of one that is at no berth it says no more. */
+  #placeInRoom(): Pick<PortTradeSnapshot, "hullDocked" | "hullPort" | "hullPortName" | "berthState"> {
+    const { docked, settledPad, port } = this.ambient;
+    const atBerth = docked || settledPad;
+    return {
+      hullDocked: atBerth,
+      hullPort: atBerth ? port : null,
+      hullPortName: atBerth ? formatArrivalPortDisplayName(port) : null,
+      berthState: settledPad ? "settled" : docked ? "docked" : null,
+    };
+  }
+
+  /**
+   * The departure view when the ship that the player is aboard leaves her berth, and the arrival card when she comes to
+   * one. A clearance alone is no departure, and a ship that stopped on the way has not arrived.
+   */
+  #followShip(wasDocked: boolean, wasAboard: boolean): void {
+    if (!this.isAboardShip) return;
+    const { hullDocked, hullPort, hullPortName, berthState, voyage } = this.trade;
+    if (wasAboard && !wasDocked && hullDocked) {
+      this.#endFlight();
+      this.#playerChoseBridgeInterior = false;
+      this.orbitalCruiseView = false;
+      this.departureStartedAtMs = null;
+      if (berthState !== "settled") {
+        this.recentArrivalPort = hullPortName ?? formatArrivalPortDisplayName(hullPort);
+      }
+    } else if (wasAboard && wasDocked && !hullDocked && berthState !== "elsewhere") {
       this.#playerChoseBridgeInterior = false;
       this.departureStartedAtMs = Date.now();
       this.orbitalCruiseView = true;
       this.seatedAtBridgeHelm = false;
       this.recentArrivalPort = null;
-    } else if (arrived) {
-      this.#playerChoseBridgeInterior = false;
-      this.orbitalCruiseView = false;
-      this.departureStartedAtMs = null;
-      if (!this.ambient.settledPad) {
-        const portName = formatArrivalPortDisplayName(
-          this.trade.hullPort ?? this.ambient.port ?? this.#lastVoyageDestination,
-        );
-        if (portName) {
-          this.recentArrivalPort = portName;
-        }
-      }
     } else if (
-      hasVoyage &&
-      !nowDocked &&
+      !hullDocked &&
+      voyage !== null &&
       !this.#playerChoseBridgeInterior &&
       !this.orbitalCruiseView &&
       !this.seatedAtBridgeHelm
     ) {
       this.orbitalCruiseView = true;
     }
+  }
+
+  /** At a berth nothing flies her. `space.cockpit` says the same, but a frame can be lost with the connection. */
+  #endFlight(): void {
+    this.spaceFlightMode = "docked";
+    this.spaceGuidanceMode = null;
+    this.spaceAutopilotDest = null;
+    this.spaceClampedDerelict = null;
+    this.spaceCombatTally = null;
   }
 
   executeUiOrMushAction(action: string): void {

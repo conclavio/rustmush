@@ -25,21 +25,19 @@ namespace TacSim.Tests
         public void PutBack()
         {
             TacSimSecondPress.DropWaiting();
-            TacSimFeatureSwitches.SetTradeLoopsForTests(false);
             Time.unscaledTime = 0f;
         }
 
         /// <summary>Answers each order of a run as the server does when it files it.</summary>
         internal static void FileOrders(TacSimBatchCommandQueue queue)
         {
-            for (int n = 1; queue.IsInFlight && n <= ParsedSailingPlan.MaxOrders; n++)
+            for (int n = 1; queue.IsInFlight && n <= 16; n++)
                 queue.ObserveServerLine($"Order {n} filed: done. It is due when the orders before it are.");
             Assert.IsFalse(queue.IsInFlight);
         }
 
         /// <summary>The server says that no plan is filed, so a run knows where the hull starts.</summary>
-        internal static void ReadEmptyPlan(TacSimTradeAndShipState trade) =>
-            trade.IngestServerLine("No sailing plan is filed for the Starling.");
+        internal static void ReadEmptyPlan(TacSimHudController hud) => hud.ReadHulls(HullsFeed.With());
 
         [Test]
         public void SendsOnlyTheCommandThatWaited_WithTheWordsItWasShownWith()
@@ -131,42 +129,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MoveOut_AsksWhichOfTwoHomes_AndNamesIt()
-        {
-            var root = new GameObject("TwoHomesRoot");
-            try
-            {
-                var hud = root.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var sent = new List<string>();
-                hud.SocialModal.SetOpen(true, SocialModalTab.QuartersRelay);
-                hud.SocialModal.OnCommandRequested += sent.Add;
-                hud.SocialModal.IngestMailReadOutput(
-                    "Tenancy #14 — Berth Suite 4B (property #3) · active\n  tenants: Nadia\n" +
-                    "Tenancy #15 — Ring Loft (property #4) · active\n  tenants: Nadia",
-                    string.Empty);
-
-                hud.SocialModal.TriggerHomeLeaveClickForTests();
-                hud.SocialModal.TriggerHomeLeaveClickForTests();
-                Assert.AreEqual(0, sent.Count, "B-029: nobody chose a home yet");
-
-                Click(root, "CHOOSE A HOME (2)");
-                hud.SocialModal.TriggerHomeLeaveClickForTests();
-                Assert.IsTrue(Shows(root, "CONFIRM: LEAVE Berth Suite 4B #14"));
-                Click(root, "Berth Suite 4B #14");
-                hud.SocialModal.TriggerHomeLeaveClickForTests();
-                Assert.AreEqual(0, sent.Count, "another home is another act");
-                Assert.IsTrue(Shows(root, "CONFIRM: LEAVE Ring Loft #15"));
-                hud.SocialModal.TriggerHomeLeaveClickForTests();
-                Assert.AreEqual("+home/leave #15", sent[0]);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
         public void AnOrderIsFiledOnlyWhenTheServerSaysSo_AndItsErrorMarkStopsTheRest()
         {
             var sent = new List<string>();
@@ -204,9 +166,8 @@ namespace TacSim.Tests
         }");
 
         [Test]
-        public void LoadPlan_ShowsThatItWaits_StartsWhereTheFiledPlanEnds_AndDoesNotOutliveTheWindow()
+        public void LoadPlan_WaitsForTheFiledPlan_AndStartsWhereThatEnds()
         {
-            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var root = new GameObject("LoadPlanRoot");
             try
             {
@@ -217,56 +178,29 @@ namespace TacSim.Tests
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
                 trade.ApplyPortTradeFeed(PortFeed());
-                void OpenSpreads()
+                void LoadPlan()
                 {
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                     hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
                     sent.Clear();
+                    hud.TriggerBulletinSpreadLoadPlanForTests(0);
                 }
 
                 // Nobody read the plan since login: it can end at another port, so the run waits for it.
-                OpenSpreads();
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                CollectionAssert.AreEqual(new[] { "+ship/orders", "+ship/orders" }, sent, "B-133");
-                Assert.IsFalse(Shows(root, "CONFIRM PLAN"));
-                trade.IngestServerLine("The sailing plan from order 2, as it stands now:");
-                Assert.IsFalse(trade.SailingPlanRead, "this header leaves out the orders before it");
-                ReadEmptyPlan(trade);
-                Assert.IsTrue(trade.SailingPlanRead);
+                LoadPlan();
+                CollectionAssert.IsEmpty(sent, "B-133");
+                ReadEmptyPlan(hud);
 
-                OpenSpreads();
-                Assert.IsTrue(hud.TriggerBulletinSpreadLoadPlanForTests(0));
-                Assert.IsTrue(Shows(root, "CONFIRM PLAN"), "B-132");
-                Click(root, "CLOSE [ESC]");
-                OpenSpreads();
-                Assert.IsFalse(Shows(root, "CONFIRM PLAN"));
-                Assert.IsTrue(hud.TriggerBulletinSpreadLoadPlanForTests(0));
-                Assert.AreEqual(0, sent.Count, "B-132: the first press ended with the window");
-                Time.unscaledTime += TacSimSecondPress.WindowSeconds + 0.1f;
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                Assert.AreEqual(0, sent.Count, "B-132: the first press ended with its time");
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                CollectionAssert.AreEqual(new[] { "+ship/order buy metals 25 max=210 short=hold" }, sent, "B-032: one order at a time");
+                LoadPlan();
+                CollectionAssert.AreEqual(new[] { "+ship/order check buy metals 25 short=hold max=210; depart stickney; sell metals all short=partial min=270" }, sent);
 
-                // A second run waits until the first is filed, and then buys where that one ends.
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                Assert.AreEqual(1, sent.Count);
-                string[] filed = { "buy metals, 25 t", "depart for Stickney Yards now", "sell metals, all" };
-                for (int i = 0; i < filed.Length; i++)
-                {
-                    string line = $"Order {i + 1} filed: {filed[i]}.";
-                    trade.IngestServerLine(line);
-                    hud.BatchQueue.ObserveServerLine(line);
-                }
-                sent.Clear();
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                FileOrders(hud.BatchQueue);
-                Assert.AreEqual("+ship/order depart ceres", sent[0], "B-133");
-                Assert.AreEqual("+ship/order buy metals 25 max=210 short=hold", sent[1]);
-                Assert.AreEqual("+ship/orders", sent[sent.Count - 1]);
+                // A second run buys where the filed plan ends.
+                hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0,
+                    HullsFeed.Step(1, "", HullsFeed.Buy("metals", 25), "ceres"), HullsFeed.Step(2, "", HullsFeed.Depart("stickney"), "ceres"), HullsFeed.Step(3, "", HullsFeed.Sell("metals"), "stickney"))));
+                hud.PlanDraft.Close();
+                LoadPlan();
+                Assert.AreEqual("+ship/order depart ceres", PassageFeed.Checked(sent)[0], "B-133");
+                Assert.AreEqual("+ship/order buy metals 25 short=hold max=210", PassageFeed.Checked(sent)[1]);
             }
             finally
             {
@@ -277,14 +211,10 @@ namespace TacSim.Tests
         [Test]
         public void ARunSailsToItsFirstPortOnlyWhenTheFiledPlanEndsElsewhere()
         {
-            var plan = TacSimEconomyParsers.ParseSailingPlanLines(new[]
-            {
-                "Sailing plan for Starling (rev 2, active):",
-                "  1. depart stickney — next"
-            });
+            var plan = HullsFeed.Read("running", HullsFeed.Step(1, "", HullsFeed.Depart("stickney"), "ceres"));
             Assert.AreEqual("ceres", TacSimEconomyParsers.DepartureToBuyPort(plan, "ceres", "ceres"));
             Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(plan, "ceres", "stickney"));
-            Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(new ParsedSailingPlan(), "ceres", "ceres"));
+            Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(new TacSimSailingPlan(), "ceres", "ceres"));
         }
 
         [Test]
@@ -392,33 +322,6 @@ namespace TacSim.Tests
             {
                 Object.DestroyImmediate(root);
             }
-        }
-
-        [Test]
-        public void AnotherShipsNews_MovesNothingHere()
-        {
-            var trade = new TacSimTradeAndShipState();
-            trade.ApplyPortTradeFeed(PortFeed("Kestrel"));
-            trade.IngestServerLine("Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.");
-            Assert.IsTrue(trade.HasActiveVoyage);
-            foreach (string line in new[]
-            {
-                "Lark docks at Ceres.",
-                "07:55 UTC Lark docked at Ceres, Berth Gallery.",
-                "Lark (Dray): docked Ceres, Berth Gallery.",
-                "Aboard the Lark (FPC-D-0402), docked at Ceres.",
-                "Lark (Dray): under way for Stickney, leg 1 of 1; arrives in 9.0 IC days.",
-                "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Lark is under way for Stickney, arrival in 9.0 IC days.",
-                "Lark (Dray): cleared for Stickney; the lock is sealing."
-            })
-            {
-                trade.IngestServerLine(line);
-                Assert.AreEqual("Ceres", trade.VoyageDestination, line);
-                Assert.AreEqual("3.0", trade.VoyageEtaIcDays, line);
-                Assert.IsFalse(TacSimTradeAndShipState.IsHullAtPortLine(line, trade.ShipHullName), line);
-            }
-            trade.IngestServerLine("Kestrel docks at Ceres.");
-            Assert.IsFalse(trade.HasActiveVoyage);
         }
 
         private const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;

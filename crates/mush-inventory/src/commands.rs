@@ -229,6 +229,7 @@ pub fn register(
     // class, and the ceiling of the nine switches is `Authoritative`.
     reg.classify_commands(CommandCompatibility::Authoritative);
     let families = families.clone();
+    let (of_salvage, recovery_policy) = (families.clone(), move_policy.clone());
     reg.command(
         CommandSpec {
             name: "@inv".into(),
@@ -277,14 +278,17 @@ pub fn register(
                    where.\n\
                    @salvage/recover <wreck>/<endpoint>/<lot>=<endpoint>\n\
                    \x20                                    move one stranded lot out of a \
-                   wreck you may draw from and into an endpoint you hold. The lot is the SAME \
-                   lot: its provenance, grade and quantity are untouched, and nothing is \
-                   created. Capture changes custody, never title, so a captor sees no wreck \
-                   here at all."
+                   wreck you may draw from and into a hold or a locker of yours at the port \
+                   where you stand. Cargo under a charter of the Co-op stays with her. The lot \
+                   is the SAME lot: its provenance, grade and quantity are untouched, and \
+                   nothing is created. Capture changes custody, never title, so a captor sees \
+                   no wreck here at all."
                 .to_owned(),
             ..CommandSpec::default()
         },
-        Arc::new(cmd_salvage),
+        Arc::new(move |ctx: &mut Ctx<'_>| {
+            cmd_salvage(ctx, &of_salvage, recovery_policy.as_deref())
+        }),
     )
 }
 
@@ -295,9 +299,13 @@ fn salvage_source(ctx: &Ctx<'_>) -> Option<Arc<dyn crate::salvage::SalvageSource
         .and_then(|handle| handle.0.clone())
 }
 
-fn cmd_salvage(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+fn cmd_salvage(
+    ctx: &mut Ctx<'_>,
+    families: &InventoryFamilies,
+    policy: Option<&dyn crate::provider::MovePolicy>,
+) -> Result<(), CmdError> {
     if ctx.switches.has("recover") {
-        return salvage_recover(ctx);
+        return salvage_recover(ctx, families, policy);
     }
     salvage_status(ctx)
 }
@@ -352,8 +360,13 @@ fn salvage_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// The pre-check is a *good refusal*, never the gate: the gate is the offer's own
 /// regenerated `Choice` list, which `Engine::resolve_legal_action` rebuilds
 /// immediately before preparation, so custody that moved between the command and the
-/// commit drops the site out of the list and the submission is refused.
-fn salvage_recover(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+/// commit drops the site out of the list and the submission is refused. The game's own rule
+/// (`MovePolicy::admit_recovery`) is asked here alone, as that of `@inv/move` is.
+fn salvage_recover(
+    ctx: &mut Ctx<'_>,
+    families: &InventoryFamilies,
+    policy: Option<&dyn crate::provider::MovePolicy>,
+) -> Result<(), CmdError> {
     let lhs = ctx.args.lhs().trim().to_owned();
     let mut parts = lhs.rsplitn(2, '/');
     let Some(lot_text) = parts.next() else {
@@ -380,17 +393,14 @@ fn salvage_recover(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // take from that wreck endpoint reads exactly what an actor naming a wreck that
     // never existed reads, and a captor reads it too — before and after the capture,
     // because capture does not change `may_take_from_vault`'s answer for anybody.
-    let permitted = salvage_source(ctx).is_some_and(|source| {
-        crate::salvage::sites(ctx.w, source.as_ref(), ctx.actor)
-            .0
-            .contains(&(root, from))
+    let sites = salvage_source(ctx).map_or_else(Vec::new, |source| {
+        crate::salvage::sites(ctx.w, source.as_ref(), ctx.actor).0
     });
-    if !permitted {
-        return Err(CmdError::msg(crate::salvage::NO_SUCH_WRECK));
-    }
-    if !crate::provider::may_take(ctx.w, ctx.actor, to) || to == from {
-        return Err(CmdError::msg(crate::salvage::NO_SUCH_WRECK));
-    }
+    let record = ctx.action_state(&families.lots, &lot).ok().flatten();
+    let held = is_held(ctx, families, lot);
+    crate::salvage::check_stranded_lot(ctx.w, ctx.actor, &sites, (root, from), record, held)
+        .and_then(|()| crate::salvage::check_recovery(ctx.w, ctx.actor, policy, from, to))
+        .map_err(CmdError::msg)?;
     let Some(action) = crate::salvage::action_ref(ctx.reg) else {
         return Err(CmdError::msg(crate::salvage::NO_SUCH_WRECK));
     };

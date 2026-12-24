@@ -60,6 +60,10 @@ export class RecordedServer implements WebSocketLike {
       params: { sections: TRADE_SECTIONS },
     },
     party: sample("party.json"),
+    "port.passage": sample("port_passage.json"),
+    home: sample("home.json"),
+    "atlas.travel": sample("atlas_travel.json"),
+    campaign: sample("campaign.json"),
     scenes: sample("scenes.json"),
     intel: sample("intel.json"),
     "tactics.contacts": sample("tactics_contacts.json"),
@@ -132,6 +136,10 @@ export class RecordedServer implements WebSocketLike {
   #answer(feed: string, params: Frame): unknown {
     const of = Object.keys(params).find((name) => name in this.named);
     const frame = of ? this.named[of]! : (this.frames[feed] ?? null);
+    if (feed === "port.passage" && frame && this.refusal === null) {
+      const data = { ...frame, params, passage: params["to"] ? frame["passage"] : null };
+      return { t: "panel", d: { feed, kind: "keyframe", data } };
+    }
     if (!frame?.["params"]) {
       return this.refusal === null
         ? { t: "panel", d: { feed, kind: "keyframe", data: frame } }

@@ -870,7 +870,7 @@ namespace TacSim.UI
                 ? TacSimTradeAndShipState.FormatArrivalPortDisplayName(_trade.ActiveVenue)
                 : (!string.IsNullOrEmpty(_trade.ShipDockedPort)
                     ? TacSimTradeAndShipState.FormatArrivalPortDisplayName(_trade.ShipDockedPort)
-                    : (_trade.IsVoyageUnderWay ? $"Under Way → {_trade.VoyageDestination}" : "In Space"));
+                    : _trade.VoyageLine);
             if (_bulletinMetaText != null)
             {
                 _bulletinMetaText.text =

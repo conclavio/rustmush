@@ -70,7 +70,7 @@ Nav mode (the box is closed):
                a keyboard.
   Enter        Open the input box. If the focused pane has a highlighted row
                — a mail message, an action, a channel — the box opens with
-               that row's command ready (`@mail 3`, `+act brace`, `pub `).
+               that row's command ready (`@mail id:9`, `+act brace`, `pub `).
   " : ; \      Open the box with that speech trigger already typed.
   + /          Open the box with `+` or `/` already typed, ready for a
                plus command (`+roll`) or a slash command (`/clear`).
@@ -116,7 +116,9 @@ From either mode:
                sticky mode set (shown in the input frame as `‹say›`), a line
                without an explicit prefix is sent as that kind of speech. A
                line starting with `"`, `:`, `;` or `\`, or with a channel
-               alias, is always sent as typed.
+               alias, is always sent as typed. A line that a key, a window or
+               the palette puts in the box turns the mode off, so a command
+               is not said aloud. A draft that you left keeps it.
   Ctrl-R       Open the box with `+roll ` ready (Tab completes sheet traits).
   Ctrl-N       On the channel screen, highlight the next channel of the
                focused list (wrapping); Ctrl-O swaps between the IC and OOC
@@ -130,7 +132,8 @@ From either mode:
   Ctrl-T       On the scene screen, open or close the drawer for the port
                service where you stand: the market, a locker, a sailing plan.
                `e` on its Trade tab opens the Exchange desk (see "The desks"
-               below). `H` on its Sim tab lists the last matches and their
+               below), and `o` on its Sailing tab opens it on the steps of your
+               sailing plan. `H` on its Sim tab lists the last matches and their
                replays (`help simulator`).
   F10          The mind workshop.
   F11          Your quests.
@@ -154,7 +157,9 @@ confirm with Enter. The exceptions:
   the price has not gone up. A buy from the arbitrage list shows the most that it may
   cost. `u` on the Trade tab and `w` on the Sailing tab fill the tank and the stores
   at the port's price. None of them buys again until the game has answered. Undocking
-  and clearing a sailing plan ask for a second press too;
+  and clearing a sailing plan ask for a second press too. The Sailing tab lists the ports
+  that your ship can clear for. For the one that you are on it says whether she can leave
+  now, what the voyage takes of her fuel and provisions, and why she cannot;
 - the station picture (Ctrl-G on the scene screen): walking moves you from room to
   room, `e` uses what is in front of you (it can take the helm or leave the ship),
   and `f` does the quest action shown at the bottom;
@@ -232,10 +237,30 @@ On the Squad desk:
   The first Enter shows what that costs you. Enter on a note puts it in the
   box, where you change and send it. The row below it deletes the note.
 - **Quarters & Relay**: the relays you know of and what a message costs
-  (`help relay`), and the stations you have a seat at. From there you take
-  control of one, ask for a handoff, or give your control up.
-- **Travel & Cmd**: the orders and reports you sent or got. Enter on one that
-  waits for you acknowledges it.
+  (`help relay`), your homes with who lives there and who may come in, the
+  places that let you in as a guest, and the stations you have a seat at.
+  **Admit a guest** puts the command in the box. Enter on a guest sends them
+  away, wherever they are. **Move out** says when it ends the home for everybody.
+  From a station's rows you take control of it, ask for a handoff, or give your
+  control up.
+- **Travel & Cmd**: your journey, with the time to the next checkpoint and to
+  the end, and what turning back does. Below it the checkpoint you watch and
+  those you could watch from here, the vehicle that stands where you are, whom
+  you wait for and what you hold (`help travel`). Enter ends or begins each. A
+  hold by `+intercept` shows when it ends. Then the seats of operations that are
+  offered to you, each with its unit, the NPC you would direct and the task.
+  Enter accepts one, activates one you took, or gives up the one you drive. A
+  seat you give up does not come back. Last the orders and reports you sent or
+  got. Enter on one that waits for you acknowledges it.
+- **Foundry & Muster**: the operations whose plan you may read. Enter on one
+  shows who is at each station of your units there, and which stations are
+  vacant. If you declared it, you commit your ship to it here and lock its
+  roster. Nothing says when somebody sits down, so press `r` to look again. Below
+  is the relay foundry on Luna (`help relay`): your own relay pairs and each half
+  of them that is yours, which Enter collects, loads or unloads, and the halves
+  that stand installed where you are, which it discovers. An official who stands
+  at the foundry reads its counts. Last is the program of the relief cruiser, with
+  how far it is and what you may do for it.
 - **Field & Rigs**: the fields that hold a party of yours. Its leader sees the
   others and what each is marked, and Enter on one puts `+field/mark` in the box
   (`help field`). Below are all open fields, your rigs with their leases, and
@@ -260,9 +285,15 @@ run out:
   of the goods. Enter on an open one takes its price.
 - **Debts & Credit**: what you can spend, and the debts of the Compliance tab.
   Enter on a debt pays it.
+- **Sailing Plan**: the plan that you filed for your ship: what it does next, and
+  for each step the port where it runs, why it waits and what a buy or a sale
+  would do as things stand. Enter on a step shows the rows that move, skip or
+  strike it. Below the steps are the rows that pause, resume or clear the plan. A
+  row that is not open to you says why. `o` on the drawer's Sailing tab opens it.
 
 `+market/history`, `+market/depth`, `+market/mine`, `+market/orders`, `+debts`
-and `+credit` print the same in the scrollback (`help exchange`).
+and `+credit` print the same in the scrollback (`help exchange`), and
+`+ship/orders` prints the plan with its log (`help orders`).
 
 Paying, withdrawing, taking a price, acknowledging, reporting, deleting and all
 that a row of the Squad desk sends take a second Enter: the first one says what

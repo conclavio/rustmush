@@ -430,7 +430,6 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"+ship/plan {safeVenue}");
             return true;
         }
-        public bool IsSelectedSiteRoundTripShort { get; private set; }
         public bool IsRenewClaimButtonVisible => _renewClaimBtn != null && _renewClaimBtn.gameObject.activeSelf;
         public string RenewClaimButtonLabelSnapshot => _renewClaimBtnLbl != null ? _renewClaimBtnLbl.text : string.Empty;
         public int RenewableClaimCountSnapshot => _renewableClaimCmds.Count;
@@ -1036,10 +1035,7 @@ namespace TacSim.UI
                         string pfPart = string.Empty;
                         if (hasStowage && oreQty >= 1)
                         {
-                            int tankT = Mathf.Max(0, _tradeState.TankTonnes);
-                            int storesD = Mathf.Max(0, _tradeState.StoresCrewDays);
-                            string pfBadge = TacSimQuestJournal.PreflightTag(tankT > 0 && storesD > 0);
-                            pfPart = $"  ·  <color=#FFD166><b>{pfBadge}</b> Fuel {tankT}t | Stores {storesD}d</color>";
+                            pfPart = $"  ·  {TacSimQuestJournal.DepartureMarkup(_tradeState, retPortId)}";
                         }
                         if (planBlocked)
                         {
@@ -1068,15 +1064,15 @@ namespace TacSim.UI
                             restockBtnLabel = isAboardDocked
                                 ? "STEP ASHORE"
                                 : $"RESTOCK {preRestock.CommoditySlug.ToUpperInvariant()}";
-                            leadTag = "<color=#FFD166><b>[CHECK BEFORE UNDOCK]</b></color>";
+                            leadTag = "<color=#FFD166><b>[CHECK HOLD]</b></color>";
                             string safeDesk = MushProtocol.EscapeUnityRichText(preRestock.RoomName);
                             extra = isAboardDocked
                                 ? $"  ·  <color=#FFD166>Fuel {tankT}t | Stores {storesD}d — Step ashore (+ship/leave) -> {safeDesk}</color>"
                                 : $"  ·  <color=#FFD166>Fuel {tankT}t | Stores {storesD}d — Restock {MushProtocol.EscapeUnityRichText(preRestock.CommoditySlug)} at {safeDesk} (+market/list)</color>";
                         }
-                        else if (tankT > 0 && storesD > 0)
+                        else
                         {
-                            extra = $"  ·  <color=#FFD166><b>{TacSimQuestJournal.PreflightTag(true)}</b> Fuel {tankT}t | Stores {storesD}d</color>";
+                            extra = $"  ·  {TacSimQuestJournal.DepartureMarkup(_tradeState, "commons")}";
                         }
                     }
                     if (TryGetRecommendedQuestSite(out var recSite))
@@ -1878,7 +1874,6 @@ namespace TacSim.UI
 
             if (_dossierText == null) return;
             IsSelectedSiteLowSupplies = false;
-            IsSelectedSiteRoundTripShort = false;
             bool planBlocked = IsPlanBlocked(out string planBlockedLabel);
             if (_planSiteBtn != null) _planSiteBtn.interactable = !planBlocked;
             if (_planSiteLbl != null) _planSiteLbl.text = planBlocked ? planBlockedLabel : "Plan (+ship/plan)";
@@ -1966,42 +1961,12 @@ namespace TacSim.UI
             }
             else if (hasShipVitals)
             {
-                // The server may answer with no passage ("no passage from ..."). Then its words stand, and no
-                // burn is known: only an empty tank is a lack.
-                int needFuelT = siteBurnT;
-                int roundTripFuelT = needFuelT * 2;
-                int haveFuelT = _tradeState.TankTonnes;
-                int haveStoresD = _tradeState.StoresCrewDays;
-                bool lowFuel = haveFuelT < Mathf.Max(1, needFuelT);
-                bool lowStores = haveStoresD < 1;
-                string unplanned = hasPassageTel ? string.Empty
-                    : MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(active.Passage) ? "burn not known" : active.Passage);
-                IsSelectedSiteLowSupplies = lowFuel || lowStores;
-                IsSelectedSiteRoundTripShort = !lowFuel && haveFuelT < roundTripFuelT;
-                string vitals = $"Ship: Fuel {haveFuelT}/{_tradeState.TankLimitTonnes}t · Stores {haveStoresD}d · Hold {_tradeState.HoldMassTonnes}/{_tradeState.HoldMassLimitTonnes}t";
-                if (IsSelectedSiteLowSupplies)
-                {
-                    var parts = new List<string>(3);
-                    if (!hasPassageTel) parts.Add(unplanned);
-                    if (lowFuel) parts.Add(needFuelT > 0 ? $"Low fuel {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)" : $"Low fuel {haveFuelT}t");
-                    if (lowStores) parts.Add("Low stores (0d)");
-                    sb.AppendLine($"<color=#FFBB44><b>Check Supplies:</b> {string.Join(" · ", parts)}  |  {vitals}</color>");
-                    if (_undockSiteLbl != null) _undockSiteLbl.text = lowFuel ? "Low Fuel — Undock" : "Low Stores — Undock";
-                    if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.62f, 0.34f, 0.08f);
-                }
-                else
-                {
-                    string etaNote = !string.IsNullOrEmpty(siteRealEta) ? $" · {siteRealEta}" : string.Empty;
-                    // Review B-97: Server `passage` reports one-way burn at current load; laden return burns more.
-                    string rtNote = IsSelectedSiteRoundTripShort
-                        ? $" · <color=#FFCC55>Est. Unladen RT Short ({haveFuelT}/{roundTripFuelT}t — +{roundTripFuelT - haveFuelT}t+ to return)</color>"
-                        : $" · Est. ~{roundTripFuelT}t+ RT; laden return higher";
-                    string tag = TacSimQuestJournal.PreflightTag(hasPassageTel);
-                    string passage = hasPassageTel ? $"burn {needFuelT}t (1-way){etaNote}{rtNote}" : unplanned;
-                    sb.AppendLine($"<color={TacSimQuestJournal.PreflightColorHex(tag)}><b>{tag}</b> {passage}  |  {vitals}</color>");
-                    if (_undockSiteLbl != null) _undockSiteLbl.text = "Undock to Site";
-                    if (_undockSiteBg != null) _undockSiteBg.color = UndockUncheckedColor;
-                }
+                var voyage = _tradeState.Passages.To(active.Venue);
+                IsSelectedSiteLowSupplies = voyage.IsShort || _tradeState.TankTonnes <= 0 || _tradeState.StoresCrewDays <= 0;
+                sb.AppendLine(TacSimQuestJournal.DepartureMarkup(_tradeState, active.Venue));
+                sb.AppendLine($"Ship: Fuel {_tradeState.TankTonnes}/{_tradeState.TankLimitTonnes}t · Stores {_tradeState.StoresCrewDays}d · Hold {_tradeState.HoldMassTonnes}/{_tradeState.HoldMassLimitTonnes}t");
+                if (_undockSiteLbl != null) _undockSiteLbl.text = voyage.IsShort ? $"{voyage.Tag} Undock" : "Undock to Site";
+                if (_undockSiteBg != null) _undockSiteBg.color = IsSelectedSiteLowSupplies ? new Color(0.62f, 0.34f, 0.08f) : UndockUncheckedColor;
             }
             else
             {

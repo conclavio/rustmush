@@ -40,11 +40,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mush_core::{Ctx, SubjectKey};
+use mush_core::{Ctx, ReservationBookId, SubjectKey};
 use smol_str::SmolStr;
 
 use crate::pool::InventoryFamilies;
-use crate::record::{AppliedMarker, EndpointRef, MAX_APPLIED_MARKERS, MAX_POOLS_PER_ENDPOINT};
+use crate::record::{
+    AppliedMarker, EndpointRef, LotId, MAX_APPLIED_MARKERS, MAX_POOLS_PER_ENDPOINT,
+};
 
 /// Records visited per page during boot and sweep reconciliation.
 ///
@@ -130,7 +132,9 @@ pub struct InventoryStore {
     attempt_at: i64,
     attempt_seq: u32,
     /// Which lots lie where ([`crate::places`]).
-    pub(crate) places: crate::places::LotPlaces,
+    pub(crate) places: crate::places::Places<LotId>,
+    /// Which pools lie where, by the key of their books.
+    pub(crate) pools: crate::places::Places<ReservationBookId>,
 }
 
 impl Default for InventoryStore {
@@ -146,7 +150,8 @@ impl Default for InventoryStore {
             // second is ordinal zero.
             attempt_at: i64::MIN,
             attempt_seq: 0,
-            places: crate::places::LotPlaces::default(),
+            places: crate::places::Places::default(),
+            pools: crate::places::Places::default(),
         }
     }
 }
@@ -452,6 +457,7 @@ pub fn reconcile(ctx: &mut Ctx<'_>, families: &InventoryFamilies) {
             attempt_at: store.attempt_at,
             attempt_seq: store.attempt_seq,
             places: std::mem::take(&mut store.places),
+            pools: std::mem::take(&mut store.pools),
         };
     }
 }
