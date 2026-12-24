@@ -272,11 +272,11 @@ async fn port_feed_gates_match_the_commands() {
     // ---- The report: both sides read that it was made, and neither whose it was ----
     let (said, queued) = command(&mut rig, trader, &format!("+law/report {quote} go"));
     assert!(said.contains("report is filed"), "{said}");
-    assert_eq!(told(&mut rig), settled, "it has not landed");
+    // The reboot sent everybody away, so the count began again.
+    assert_eq!(told(&mut rig), BTreeMap::new(), "it has not landed");
     land_all(&mut rig, &queued);
     crate::in10_pools::settle(&mut rig, 3);
-    let landed = BTreeMap::from([(seller, 2), (trader, 2)]);
-    assert_eq!(told(&mut rig), landed);
+    assert_eq!(told(&mut rig), settled);
     for who in [trader, seller] {
         let row = agree(&mut rig, who)[&quote].clone();
         assert_eq!(row["is_reported"], true, "{row}");
