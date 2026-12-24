@@ -375,6 +375,7 @@ namespace TacSim.Tests
             var untold = Debt(49, "fine", canPay: true);
             untold.RemoveKey("amount_text");
             debts.Add(untold);
+            debts.Add(Debt(50, "port_fine", canPay: true));
             Open(SceneIntelTab.RecordTickets);
 
             var shown = _coord.Hud.GetComponentsInChildren<Button>(true)
@@ -383,9 +384,10 @@ namespace TacSim.Tests
             {
                 "PAY CHARGE #44 (500.00cr)",
                 "PAY FINE #45 (500.00cr) — <color=#FFCC66>Your account is ‹b›short‹/b› of 500.00cr.</color>",
-                "PAY FINE #49 (unknown) — <color=#FFCC66>The server did not say how much it is.</color>"
+                "PAY FINE #49 (unknown) — <color=#FFCC66>The server did not say how much it is.</color>",
+                "PAY PORT FINE #50 (500.00cr)"
             }, shown.Select(Label));
-            CollectionAssert.AreEqual(new[] { true, false, false }, shown.Select(b => b.interactable));
+            CollectionAssert.AreEqual(new[] { true, false, false, true }, shown.Select(b => b.interactable));
 
             Press("PAY CHARGE #44 (500.00cr)");
             CollectionAssert.IsEmpty(_sent);
