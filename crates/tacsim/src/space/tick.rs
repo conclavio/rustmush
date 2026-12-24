@@ -5070,7 +5070,8 @@ fn step_active_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
     for (hull, flown) in backup_flown {
         super::backup::settle_bubble_backup(ctx, hull, flown);
     }
-    super::combat_rows::tell(ctx);
+    // Every carrier is sent her frame at the end of this step.
+    let _ = super::combat_rows::tell(ctx);
     for (hull, line) in patch_lines {
         crate::port::voyage::narrate_hull(ctx, hull, &line);
     }
@@ -6044,6 +6045,7 @@ fn promote_due_interdictions(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                 );
                 active.ship_hulls.insert(carrier_ship_id, hull);
                 active.bubble.insert_ship(carrier_ship);
+                super::combat_rows::join(active, hull, now.at);
             }
             let line = "[SPACE] Interdiction contact detected at waypoint boundary; joined active domain space bubble on 1:1 wall clock.";
             crate::port::voyage::narrate_hull(ctx, hull, line);

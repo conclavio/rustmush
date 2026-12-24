@@ -469,16 +469,29 @@ fn rows_for(
     rows
 }
 
+/// The number that the rows of a fight entered at `ic_s` start above. It is the time in ms, so it is
+/// higher than the numbers of the hull's fights before it.
+fn floor_at(ic_s: i64) -> u64 {
+    u64::try_from(ic_s).unwrap_or(0).saturating_mul(1_000)
+}
+
+/// Begin the rows of `hull`, who joins the open encounter `active` at `ic_s`. Another ship may have
+/// opened it before this hull's last fight, so its own time is no floor for her numbers.
+pub(super) fn join(active: &mut ActiveInterdictionBubble, hull: ObjId, ic_s: i64) {
+    let log = CombatLog {
+        rows: Vec::new(),
+        told: floor_at(ic_s),
+    };
+    active.combat.insert(hull, log);
+}
+
 /// File `events` for each crew of `active`, by what `before` says they held.
 pub(super) fn file(
     active: &mut ActiveInterdictionBubble,
     before: &Tracks,
     events: &[SpaceCombatEvent],
 ) {
-    // The numbers start at the encounter's own time, so those of the hull's next one are higher.
-    let floor = u64::try_from(active.opened_ic_s)
-        .unwrap_or(0)
-        .saturating_mul(1_000);
+    let floor = floor_at(active.opened_ic_s);
     for crew in &before.crews {
         let rows = rows_for(crew, before, &active.bubble, events);
         if rows.is_empty() {
@@ -495,10 +508,11 @@ pub(super) fn file(
 }
 
 /// Tell each crew the rows that they have not been told: one line each, to the people who get the
-/// frame that carries them.
-pub(super) fn tell(ctx: &mut Ctx<'_>) {
+/// frame that carries them. Answers the hulls it told: the caller sends each of them that frame now,
+/// because the next tick may close the encounter before it sends one.
+pub(super) fn tell(ctx: &mut Ctx<'_>) -> BTreeSet<ObjId> {
     let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() else {
-        return;
+        return BTreeSet::new();
     };
     let untold: Vec<(ObjId, Vec<String>)> = book
         .by_domain
@@ -507,14 +521,15 @@ pub(super) fn tell(ctx: &mut Ctx<'_>) {
         .map(|(&hull, log)| (hull, log.take_untold()))
         .filter(|(_, lines)| !lines.is_empty())
         .collect();
-    for (hull, lines) in untold {
-        for actor in crew_to_tell(ctx, hull) {
-            for line in &lines {
+    for (hull, lines) in &untold {
+        for actor in crew_to_tell(ctx, *hull) {
+            for line in lines {
                 ctx.out
                     .sys_to_actor(actor, "tacsim.space", format!("[COMBAT] {line}"));
             }
         }
     }
+    untold.into_iter().map(|(hull, _)| hull).collect()
 }
 
 #[cfg(test)]
@@ -860,5 +875,14 @@ mod tests {
         let held = Tracks::of(&next);
         file(&mut next, &held, &hit);
         assert!(next.combat[&NEAR].rows[0].seq > last + 1);
+
+        // So does one that another ship opened before the hull's last fight, and that she joins after it.
+        let last = next.combat[&NEAR].rows[0].seq;
+        let mut older = fight(true);
+        older.opened_ic_s = active.opened_ic_s - 1;
+        join(&mut older, NEAR, next.opened_ic_s + 1);
+        let held = Tracks::of(&older);
+        file(&mut older, &held, &hit);
+        assert!(older.combat[&NEAR].rows[0].seq > last);
     }
 }

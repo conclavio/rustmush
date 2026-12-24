@@ -16235,6 +16235,23 @@ fn mw9_an_escort_that_heaves_to_is_stood_down_alone_though_she_fired_and_the_run
     let escort_due = pending_escort.plan.depart_ic + i64::from(pending_escort.plan.legs[0].secs);
     let _ = to_ic(&mut rig, runner_due.max(escort_due));
 
+    // The numbers of the rows of the hull that joined start from when she joined.
+    {
+        let book = rig
+            .tw
+            .world()
+            .module_state::<tacsim::space::SpaceBubbleBook>()
+            .expect("SpaceBubbleBook");
+        let active = book.active_for_hull(hull_escort).expect("the bubble");
+        let joined = if active.hull == hull_escort {
+            hull_runner
+        } else {
+            hull_escort
+        };
+        let floor = u64::try_from(ic_now(&rig.tw)).expect("a time") * 1_000;
+        assert_eq!(active.combat[&joined].told, floor);
+    }
+
     // One bubble holds them both, each hostile to the interdictor and too fast to be let go.
     let escort_entry = at_the_interdictor(&rig.tw, hull_escort).expect("the escort's bubble");
     let runner_entry = at_the_interdictor(&rig.tw, hull_runner).expect("the runner's bubble");
@@ -16259,6 +16276,14 @@ fn mw9_an_escort_that_heaves_to_is_stood_down_alone_though_she_fired_and_the_run
         seen.contains("from Escort Hawk hit Interdictor Picket."),
         "{seen}"
     );
+    // Their frame comes with the line. The next tick may close the bubble before it sends one.
+    let frame = last_cockpit_frame(&events, pilot_runner).expect("the runner's frame");
+    let row = frame["combat"]
+        .as_array()
+        .and_then(|rows| rows.last())
+        .expect("a row of the shot");
+    let line = format!("[COMBAT] {}", row["text"].as_str().expect("the words"));
+    assert_eq!(seen.matches(&line).count(), 1, "{seen}");
     let _ = run(
         &mut rig.tw,
         pilot_escort,

@@ -5130,13 +5130,17 @@ fn tac_lock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 /// End an order to fire. Doc 48e kernel G4: a shot the kernel refused reads as refused, with why, to
-/// the person who ordered it. One that left the ship is told to her whole crew by its row (Q-53-16).
+/// the person who ordered it. One that left the ship is told by its row to each crew that sees it
+/// (Q-53-16), in text and in a frame.
 fn end_fire_order(ctx: &mut Ctx<'_>, hull: ObjId, refused: Option<String>) {
     if let Some(line) = refused {
         ctx.out.sys_to_actor(ctx.actor, "tacsim.space", line);
     }
-    super::combat_rows::tell(ctx);
-    push_space_panels(ctx, hull);
+    let mut hulls = super::combat_rows::tell(ctx);
+    hulls.insert(hull);
+    for hull in hulls {
+        push_space_panels(ctx, hull);
+    }
 }
 
 fn tac_beam(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
