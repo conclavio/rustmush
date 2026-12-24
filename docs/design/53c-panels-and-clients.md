@@ -1609,19 +1609,23 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   price asks anew.
 - **It goes out once:** no act of the desk is offered again until the bay has been read after it. A key that is held
   down is one press on the web, and in the terminal on each row that a feed gives, on every desk with tabs. There a
-  second Enter counts when half a second has passed since the last one. The terminal's fixed rows, which only the World
-  and Squad desks have, still take a held key for two.
+  second Enter counts when a second has passed since the first: a keyboard waits up to 660 ms before a held key comes
+  again. The terminal's fixed rows, which only the World and Squad desks have, still take a held key for two.
 - An act whose price the server did not send is off, and says so.
 - **Several jobs go into one order** where the client knows its price: the sum of the jobs, if no two of them load
   the same rounds into a ship's magazines and at most one takes a part from the stores. Else the button is off and
   says why. `all` has the server's own price.
 - The kinds of work have no buttons of their own any more (Rearm, Repair Armor, Mend & Unjam, Rebuild & Replace, Full
   Repair). They sent an order whose price nobody had shown. The jobs are picked, or all are ordered.
+- **A row of `fits` has its own `duration_ic_secs`,** which this unit added to the server. Away from port a crew takes
+  twice the workshop's time that the row of the job has, and nobody is paid there, so the time is the price.
+- **The fee of a canceled order goes back to whoever paid it.** Others than the one who booked it may cancel it, and the
+  feed does not say who paid, so no client promises the money to the player.
 - A part is fitted from the list of what lies in the hold. The boxes for a slot and a lot are gone.
 - A hull is shown by her number, or by a name of the list. A name that is not in it can only be typed after `+bay`.
 - Gone too, on the web and in Unity: the strip or repair card, the tariff audit and the labor schedule. The repair
-  budget puts into one order what the balance pays for, the cheapest job first. The cards for parts, rounds, spares,
-  materials and a release read the feed. Their buttons show the desk and send no `+bay`.
+  budget puts into one order what the balance pays for, the cheapest job first, and names the hull. The cards for
+  parts, rounds, spares, materials and a release read the feed. Their buttons show the desk and send no `+bay`.
 - What the bay can do depends on what is in the hold, and no hint tells the bay of that. So the clients ask for it
   again after the player's own trades and in another room, and there is a Refresh button.
 - `parseBayQuoteCreditsMinor` had readers that belong to CL.36, CL.37 and CL.39. It stays with them as
