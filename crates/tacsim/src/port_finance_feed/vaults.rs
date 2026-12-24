@@ -104,15 +104,13 @@ fn last_seen_json(w: &World, ship: ObjId) -> Option<Value> {
     Some(json!({ "site": Value::Null, "place_name": name }))
 }
 
-/// The things in `vault` that are not people, and whether `@vault/withdraw` hands each to the reader.
+/// The things in `vault`, and whether `@vault/withdraw` hands each to the reader.
 /// Null when nobody can say.
 fn objects_json(ctx: &HookReadContext<'_>, reader: Reader, vault: &Vault) -> Value {
     let w = ctx.world();
-    let person = |id: &ObjId| w.get(*id).is_none_or(|object| object.kind.is_actor());
-    let Some(mut things) = mush_economy::vault_contents(w, vault) else {
+    let Some(things) = mush_economy::vault_contents(w, vault) else {
         return Value::Null;
     };
-    things.retain(|id| !person(id));
     capped(things, MAX_OBJECTS, |id| {
         let withdraw = mush_economy::may_withdraw(ctx, reader.actor, id, vault.id);
         let thing = json!({ "object_id": id.to_string(), "object_name": display_name(w, id) });

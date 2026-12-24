@@ -1180,8 +1180,8 @@ from the table above in this:
   knows that she is lost, and not where. A port that she left is named as a port, a waypoint by its full name.
 - **`has_goods` needed an index.** `@vault/close` walked every pool in the game for one vault. The pools now have the
   index by place that CL.18 gave the lots.
-- **`objects` leaves out people,** though `@vault/show` lists who stands in a container that is a vault. A person is
-  not custody, and a player who hides there is no field of a feed.
+- **A person is no content of a vault, nor is what they carry,** for the commands as for `objects`. The stores of a
+  facility are backed by its room, so `@vault/show` listed what each visitor had in hand, and `@vault/withdraw` took it.
 - **`can_close` of a vault that is no hold, locker, escrow or store** goes over the work orders in the game, as the
   command does. A player has a few such vaults at most: one for scrap at each workshop.
 - **The event is `Written::Vault`,** beside those of CL.28c, with the vault as it was when it changes hands. Six writers

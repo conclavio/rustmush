@@ -1199,7 +1199,7 @@ offer this list, so that nobody types a number.
 | `last_seen` | Of a lost ship: `place_name`, the ground where she lies or the last point of her route that she reached, and `site` when it is a place that can be mined. Null for everything else, and for a player who may look into her hold and not see the ship |
 | `status` | `"active"`, or `"frozen"` when staff have stopped it: nothing goes in or out then |
 | `has_goods` | Whether any goods lie in it, as a lot or as a mere quantity. Null when that cannot be read. `lots` has the lots, and `stowage` and `locker` of `port.trade` the quantities |
-| `objects` | The things in it that are no goods, such as a mind's core, each with `object_id` and `object_name`. Null when nobody can say. A person who stands in the vault is not in it |
+| `objects` | The things in it that are no goods, such as a mind's core, each with `object_id` and `object_name`. Null when nobody can say. A person who stands in the vault is not in it, nor is what they carry |
 | `is_personal`, `organization_id`, `organization_name` | Whose it is, as in a row of `contracts` |
 
 | Object | Flag | Reason | The command |

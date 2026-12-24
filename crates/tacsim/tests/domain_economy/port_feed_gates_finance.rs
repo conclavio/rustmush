@@ -1357,7 +1357,7 @@ async fn the_vaults_of_a_player_answer_as_their_commands_do() {
     let seen = agree(&mut rig, owner);
     assert_eq!(only(&seen, "vaults")["has_goods"], true, "{seen}");
 
-    // ---- (2) A chest with a thing in it, and somebody who hides there ----
+    // ---- (2) A chest with a thing in it, and somebody who hides there with a purse ----
     let (made, vault) = chest(&mut rig, owner);
     assert_eq!(heard.all(&mut rig), of(owner));
     let thing = mush_core::ObjKind::Thing;
@@ -1365,6 +1365,8 @@ async fn the_vaults_of_a_player_answer_as_their_commands_do() {
     let ring = world.create(thing, "ring", owner, Some(made));
     let ring = ring.expect("a ring");
     world.move_to(heir, made).expect("into the chest");
+    let purse = world.create(thing, "purse", heir, Some(heir));
+    let purse = purse.expect("a purse");
     let seen = agree(&mut rig, owner);
     assert_eq!(seen["vaults"]["total"], 2);
     let row = vault_row(&seen, vault).clone();
@@ -1373,10 +1375,19 @@ async fn the_vaults_of_a_player_answer_as_their_commands_do() {
         (&json!("other"), &json!(false))
     );
     let [object] = &row["objects"]["rows"].as_array().expect("the things")[..] else {
-        panic!("a person is no thing in a vault: {row}");
+        panic!("neither a person nor what they carry is a thing in a vault: {row}");
     };
     assert_eq!(object["object_id"], ring.to_string());
     assert_eq!(object["object_name"], "ring");
+    let shown = run(&mut rig.tw, owner, &format!("@vault/show {}", vault.0));
+    assert!(
+        shown.contains("ring") && !shown.contains("purse"),
+        "{shown}"
+    );
+    let line = format!("@vault/withdraw {purse}={}", vault.0);
+    let _ = run(&mut rig.tw, owner, &line);
+    let held_by = rig.tw.world().get(purse).and_then(|o| o.location);
+    assert_eq!(held_by, Some(heir), "nobody takes it out of their hands");
     at_the_exchange(&mut rig, heir);
 
     // ---- (3) Frozen by staff: nothing comes out ----

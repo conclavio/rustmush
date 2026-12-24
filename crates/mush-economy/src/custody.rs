@@ -76,7 +76,7 @@ pub trait CustodyProvider: Send + Sync + std::fmt::Debug {
     /// Everything the backing holds, transitively, depth-capped at
     /// [`MAX_CONTAINMENT_DEPTH`] — a container deposited whole is not a
     /// laundering primitive: its contents stay visible and individually
-    /// withdrawable.
+    /// withdrawable. A person is no content, nor is what they carry.
     fn contents(&self, w: &World, backing: &CustodyRef) -> Option<Vec<ObjId>>;
     /// Whether the backing (transitively) holds `obj`.
     fn holds(&self, w: &World, backing: &CustodyRef, obj: ObjId) -> Option<bool>;
@@ -301,6 +301,9 @@ fn custody_movable(w: &World, o: ObjId) -> bool {
 
 /// Everything under `root`, transitively, capped at [`MAX_CONTAINMENT_DEPTH`]
 /// levels (so a cyclic or absurdly deep world cannot make this unbounded).
+///
+/// It stops at a person: neither they nor what they carry is in a vault whose backing they stand in,
+/// as in `mush-sim`'s interiors. The backing can be a room that people walk through.
 fn transitive_contents(w: &World, root: ObjId) -> Vec<ObjId> {
     let mut out: Vec<ObjId> = Vec::new();
     let mut frontier: Vec<ObjId> = vec![root];
@@ -308,6 +311,9 @@ fn transitive_contents(w: &World, root: ObjId) -> Vec<ObjId> {
         let mut next: Vec<ObjId> = Vec::new();
         for id in frontier.drain(..) {
             for &c in w.contents_of(id) {
+                if w.get(c).is_some_and(|o| o.kind.is_actor()) {
+                    continue;
+                }
                 if !out.contains(&c) {
                     out.push(c);
                     next.push(c);
