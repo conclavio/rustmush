@@ -759,6 +759,29 @@ fn e7r2_p2_the_caps_are_encoded_and_an_oversized_report_refuses() {
     );
 }
 
+/// **A lot in a wreck that somebody holds, as for a listing, is refused at once and in words** (doc 53c,
+/// CL.48a). A site that is not the asker's, and a lot that lies elsewhere, are no wreck to them.
+#[test]
+fn cl48_a_stranded_lot_that_is_held_is_refused_with_the_reason() {
+    let (mut tw, families, fx) = scene();
+    let lot = lot_of(&mut tw, &families, fx.lot);
+    let site = (fx.wreck, fx.hold);
+    let check = |sites: &[_], site, lot: Option<&Lot>, held| {
+        mush_inventory::salvage::check_stranded_lot(sites, site, lot, held)
+    };
+    assert_eq!(check(&[site], site, lot.as_ref(), Ok(false)), Ok(()));
+    let held = check(&[site], site, lot.as_ref(), Ok(true));
+    assert_eq!(held, Err(InventoryError::ExactInput.to_string()));
+    let elsewhere = (fx.wreck, fx.home);
+    for (sites, site, lot) in [
+        (&[][..], site, lot.as_ref()),
+        (&[elsewhere], elsewhere, lot.as_ref()),
+        (&[site], site, None),
+    ] {
+        assert_eq!(check(sites, site, lot, Ok(true)), Err(NO_SUCH_WRECK.into()));
+    }
+}
+
 /// **`relocate` refuses every arm** — a lot that is not there, a lot that is somewhere
 /// else, and a self-move — and writes nothing on any of them.
 #[test]

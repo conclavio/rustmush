@@ -54,9 +54,9 @@ use mush_economy::VaultId;
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
-use crate::pool::InventoryFamilies;
-use crate::provider::{PoolCapacity, PoolReadFailed, may_take};
-use crate::record::{AppliedMarker, EndpointRef, FACT_SALVAGE_RECOVERED, LotId};
+use crate::pool::{InventoryError, InventoryFamilies};
+use crate::provider::{MovePolicy, PoolCapacity, PoolReadFailed, endpoint_status, may_take};
+use crate::record::{AppliedMarker, EndpointRef, FACT_SALVAGE_RECOVERED, Lot, LotId};
 
 /// The one salvage action this crate registers. It is **not** an
 /// [`InventoryVerb`](crate::InventoryVerb) and never becomes one.
@@ -255,6 +255,53 @@ pub fn sites(
         }
     }
     (out, truncated)
+}
+
+/// **Whether `@salvage/recover` takes `lot` out of `site`** for one who may recover from `sites`
+/// ([`sites`]). `lot` is what is on record, and `held` whether somebody holds it. A feed asks it too.
+///
+/// # Errors
+///
+/// The line that the asker reads: [`NO_SUCH_WRECK`] for a site that is not theirs, and for a lot that
+/// does not lie there.
+pub fn check_stranded_lot(
+    sites: &[(ObjId, EndpointRef)],
+    site: (ObjId, EndpointRef),
+    lot: Option<&Lot>,
+    held: Result<bool, InventoryError>,
+) -> Result<(), String> {
+    if !sites.contains(&site) || lot.is_none_or(|lot| lot.endpoint() != site.1) {
+        return Err(NO_SUCH_WRECK.to_owned());
+    }
+    match held {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(InventoryError::ExactInput.to_string()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// **Whether `@salvage/recover` brings a lot from `from` into `to`** for `actor`, by the game's
+/// `policy`, which is never asked of staff. The room at `to` is asked when the act is prepared.
+///
+/// # Errors
+///
+/// The line that the asker reads: [`NO_SUCH_WRECK`] for a `to` that is not theirs to use.
+pub fn check_recovery(
+    world: &World,
+    actor: ObjId,
+    policy: Option<&dyn MovePolicy>,
+    from: EndpointRef,
+    to: EndpointRef,
+) -> Result<(), String> {
+    if to == from || !may_take(world, actor, to) || !endpoint_status(world, to).is_live() {
+        return Err(NO_SUCH_WRECK.to_owned());
+    }
+    match policy {
+        Some(policy) if !mush_core::perm::has_role(world, actor, mush_core::Role::Royalty) => {
+            policy.admit_recovery(world, actor, from, to)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The `<wreck>/<endpoint>` token one site is named by — one parameter carrying both
