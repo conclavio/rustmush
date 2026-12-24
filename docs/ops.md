@@ -3795,7 +3795,8 @@ A set without a name is refused.
 
 **What it accepts.** A set can hold any number of files of up to 1 MiB each. The studios advise at most 32 files
 and 4 MiB in one pull request, for its reader's sake. A file must be `.json` or `.rhai`, and be under
-`crates/tacsim/content/` or `crates/mush-pixel/looks/`. A signed pack must verify. A commit is made in a temporary
+`crates/tacsim/content/` or `crates/mush-pixel/looks/`. Its path is taken in one plain spelling: no `//`, no `/./`,
+and no other capitals of a file or folder that is there. A signed pack must verify. A commit is made in a temporary
 worktree, so the checkout's own files are not touched, and on a new `content-studio/<name>-<random>` branch, so a
 name can be used again. Each step first fetches the base branch and the studio branches from `origin`, if there is
 one. When a run is stopped, its worktree stays behind. The next run removes the worktrees of this kind that belong
@@ -3808,14 +3809,22 @@ so there the set is refused too; `git fetch --unshallow` mends the checkout.
 
 **A base branch that could not be fetched is named.** The step goes on with the last commit that the checkout
 knows, which may be old. The answer says so with the error of `git fetch`: preflight in `base_stale`, which both
-clients show, and the other steps in `notes`, or at the end of `error` when they refuse.
+clients show, and the other steps in `notes`, or at the end of `error` when they refuse. When the fetch only met
+that of another run in the same checkout, the step fetches once more first.
 
 **The studio branches** that preflight lists are those in the checkout and those on `origin`, without the ones
 that are merged into the base branch.
 
 **A pin on a version that is in no file is refused.** A pack loads only with the exact versions that it
 pins. So each pin of a submitted pack must name the version of a pack in the same set, or else the
-version on the base branch. Preflight marks the file `invalid`.
+version on the base branch. Preflight marks the file `invalid`. Two more sets that the game would not load are
+refused in the same way:
+- A pack with a new version, while a pack of the base branch that is not in the set still pins the old one. The
+  answer names that pack. Add it with the new pin.
+- A new file with the id of a pack that another file holds. An old version that is kept beside its pack is no such
+  file.
+
+`apply` runs no git, so it does not check these three.
 
 **The data file of the content.** `crates/tacsim/content/shipped.json` pins each pack file to a version and a
 digest, and lists the packs that the game loads. The program writes it, so a set never holds it:
@@ -3823,7 +3832,8 @@ digest, and lists the packs that the game loads. The program writes it, so a set
   moves without its version is refused.** Both studios say so before the set leaves, and `Prepare PR` (in Unity
   `Prepare Pull Request`) raises the versions. Then sign with Check.
 - A new unit, component, station, cast or quest pack also joins the list of its folder, so the next build loads it,
-  behind the packs that it requires. A new pack in another folder is pinned only, and a new file that is no pack, such
+  behind the packs that it requires. In `atlas/` that is a pack whose id starts with `neighborhood.` or `region.`; the
+  ground of an arena is there too, and is no station. Any other new pack is pinned only, and a new file that is no pack, such
   as an encounter table, is not in the data file. The `notes` of the answer say that a developer must name it in the
   code.
 - An old version that the author keeps beside the pack takes no pin. It is one when the pack shipped with its version

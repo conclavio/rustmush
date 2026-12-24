@@ -3284,7 +3284,7 @@ fn try_validate_encounter_table(
 
 /// Run one validator, and answer a panic inside it as a refusal. The release build traps arithmetic
 /// overflow and unwinds, so without this one odd number in a staff document stops the world.
-fn guarded<T>(
+pub(crate) fn guarded<T>(
     id: &str,
     validator: impl FnOnce() -> Result<T, Vec<String>>,
 ) -> Result<T, Vec<String>> {
@@ -3294,6 +3294,18 @@ fn guarded<T>(
             "{id}: the validator failed on a value in this document; look for a number far out of range"
         )])
     })
+}
+
+/// The look in `text`, once a client can draw it: it parses, and its model is one that is baked. `id` is
+/// what a refusal names.
+pub(crate) fn read_look(id: &str, text: &str) -> Result<mush_pixel::look::Look, Vec<String>> {
+    let look = mush_pixel::look::Look::parse(text).map_err(|e| vec![format!("{id}: {e}")])?;
+    match &look.model {
+        Some(model) if mush_pixel::model::entry(model).is_none() => Err(vec![format!(
+            "{id}: unknown baked model `{model}` (not listed in mush-pixel/models/index.json)"
+        )]),
+        _ => Ok(look),
+    }
 }
 
 /// The venue words of the loaded ports (`ceres`), which a crew offer and a passenger name, and not
@@ -3486,15 +3498,7 @@ fn validate_document(
             || repo_path.starts_with("crates/mush-pixel/looks/")
         {
             use sha2::{Digest as _, Sha256};
-            let parsed_look =
-                mush_pixel::look::Look::parse(&encoded).map_err(|e| vec![format!("{id}: {e}")])?;
-            if let Some(ref model_id) = parsed_look.model
-                && mush_pixel::model::entry(model_id).is_none()
-            {
-                return Err(vec![format!(
-                    "{id}: unknown baked model `{model_id}` (not listed in mush-pixel/models/index.json)"
-                )]);
-            }
+            read_look(id, &encoded)?;
             let digest_bytes: [u8; 32] = Sha256::digest(encoded.as_bytes()).into();
             let sha256: String = digest_bytes.iter().map(|b| format!("{b:02x}")).collect();
             return Ok(CheckedDocument {
@@ -3689,6 +3693,13 @@ fn validate_document(
     })
 }
 
+/// Pin `version`. The digest that a pin may hold is that of the version it named before, and a load compares
+/// the two.
+fn set_pin_version(pin: &mut serde_json::Map<String, Value>, version: u64) {
+    pin.insert("version".to_owned(), json!(version));
+    pin.remove("digest");
+}
+
 /// Automatically ensure `manifest.requires` includes any `room_pack` or `npc_pack`
 /// referenced by `entries`, and that no pin is older than what the repository holds. A newer pin is
 /// the author's own: it may name a pack that is staged and not published yet.
@@ -3793,7 +3804,7 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
         needed.remove(id);
         let held = repository_version(content_state, id).unwrap_or(1);
         if version < u64::from(held) {
-            pin.insert("version".to_owned(), json!(held));
+            set_pin_version(pin, u64::from(held));
         }
     }
 
@@ -3906,7 +3917,7 @@ fn compute_cascade(pack: &mush_content::Pack) -> Vec<Value> {
                 if let (Some(new_version), Some(pinned)) = (new_version, pinned)
                     && new_version != pinned
                 {
-                    req.insert("version".to_owned(), json!(new_version));
+                    set_pin_version(req, new_version);
                     repinned = true;
                 }
             }
@@ -5653,6 +5664,30 @@ mod tests {
                     .all(|line| line.contains("does not match sibling")
                         && line.contains("envelope_sha256"))),
                 "{refusals:?}"
+            );
+            Ok(())
+        })
+    }
+
+    /// R1-09-07: Check raises an old pin, and the digest beside it is of the version it named before.
+    #[test]
+    fn a_pin_that_check_raises_loses_its_digest() -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let old = "a".repeat(64);
+            let region = "region.ceres_freeport";
+            let (version, _) = shipped_text(region).ok_or("the region ships")?;
+            let mut doc = json!({ "manifest": { "id": "tacsim.quests.new", "requires": [
+                { "id": region, "version": version - 1, "digest": old },
+                { "id": "region.nowhere", "version": 9, "digest": old },
+            ] } });
+            reconcile_requires(ctx, &mut doc);
+            check_eq!(
+                doc["manifest"]["requires"],
+                json!([
+                    { "id": region, "version": version },
+                    // One that stays keeps its digest.
+                    { "id": "region.nowhere", "version": 9, "digest": old },
+                ])
             );
             Ok(())
         })

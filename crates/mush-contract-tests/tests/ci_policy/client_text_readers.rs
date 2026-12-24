@@ -81,7 +81,7 @@ const HIDDEN: [(&str, &str, &str); 5] = [
 ];
 
 /// How a function of the web or of Unity tests a line: with a pattern, or against a sentence.
-const TESTS: [&str; 10] = [
+const TESTS: [&str; 15] = [
     ".exec(",
     ".test(",
     ".IsMatch(",
@@ -92,6 +92,11 @@ const TESTS: [&str; 10] = [
     ".IndexOf(\"",
     ".Contains(\"",
     ".Equals(\"",
+    ".match(",
+    ".startsWith(\"",
+    ".endsWith(\"",
+    ".indexOf(\"",
+    ".includes(\"",
 ];
 
 #[derive(Debug, Deserialize)]
@@ -248,9 +253,11 @@ fn text_params(params: &str) -> Vec<&str> {
                 None => param.rsplit_once(' ').map(|(kind, name)| (name, kind))?,
             };
             let kind = kind.trim().trim_start_matches("readonly ");
-            let one = ["string", "&str", "String"].contains(&kind) || kind.starts_with("string |");
+            let one = ["string", "string?", "&str", "String"].contains(&kind)
+                || kind.starts_with("string |");
             let many = [
                 "string[]",
+                "ReadonlyArray<string>",
                 "&[String]",
                 "&[&str]",
                 "IReadOnlyList<string>",
@@ -641,6 +648,17 @@ fn a_new_reader_fails() {
             "        private",
             "        public (int, int) IngestFeeOutput(string text) => (0, 0);\n        private",
         ),
+        // R1-10-02: a list of another spelling, and a string that may be null.
+        (
+            economy,
+            "function parseDebtRow",
+            "export function foldFees(rawLines: ReadonlyArray<string>): null {\n}\nfunction parseDebtRow",
+        ),
+        (
+            panels,
+            "        private",
+            "        public bool ParseFeeLine(string? line) => false;\n        private",
+        ),
     ] {
         one_problem(&after(file, old, new), "is not on the list");
     }
@@ -648,14 +666,23 @@ fn a_new_reader_fails() {
         &after(stores, "  | \"debts\";", "  | \"debts\"\n  | \"fees\";"),
         "the family \"fees\" has no row",
     );
-    one_problem(
-        &after(
-            stores,
-            "    this.seat",
-            "    this.dock = DOCK_RE.exec(line);\n    this.seat",
-        ),
-        "`observeSys` tests a text 4 times, and its rows give 3",
-    );
+    for test in [
+        "DOCK_RE.exec(line)",
+        "line.match(DOCK_RE)",
+        "line.startsWith(\"Docked\")",
+        "line.endsWith(\"docked.\")",
+        "line.includes(\"docked\")",
+        "line.indexOf(\"docked\") > 0",
+    ] {
+        one_problem(
+            &after(
+                stores,
+                "    this.seat",
+                &format!("    this.dock = {test};\n    this.seat"),
+            ),
+            "`observeSys` tests a text 4 times, and its rows give 3",
+        );
+    }
     for (file, list) in [
         ("web/src/lib/tacsim/chatOffers.ts", "  \"+jobs\","),
         (

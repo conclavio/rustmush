@@ -118,6 +118,14 @@ namespace TacSim.UI
             return meta;
         }
 
+        // Pin `version`. The digest that a pin may hold is that of the version it named before, and the game
+        // refuses a pin whose digest is not that of the pack.
+        internal static void SetPinVersion(JsonNode pin, long version)
+        {
+            pin["version"] = JsonNode.FromLong(version);
+            pin.AsObject().Remove("digest");
+        }
+
         // Whether a pin is out of date. The catalog lists what the server was built with, and the base
         // branch may have a newer version of a pack that is not staged, so a newer pin on it is left to
         // the author.
@@ -421,7 +429,7 @@ namespace TacSim.UI
                     }
                     if (versionMap.TryGetValue(rid, out var held) && IsStalePin(req.Int("version", 0), held))
                     {
-                        req["version"] = JsonNode.FromLong(held.version);
+                        SetPinVersion(req, held.version);
                         touched = true;
                         syncedPins++;
                     }
