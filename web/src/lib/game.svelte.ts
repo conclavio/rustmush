@@ -388,8 +388,7 @@ export class GameApp {
   requests = new RequestStore();
   notifications = new NotificationStore();
   minds = new MindsStore((request, progress) => this.#mindRpc!.request(request, progress),
-    (run, page) => this.#req({ kind: "mind.bulk" }, { t: "mind_bulk", d: { run, page } }),
-    (answer) => this.tacsim.mindSaved(answer));
+    (run, page) => this.#req({ kind: "mind.bulk" }, { t: "mind_bulk", d: { run, page } }));
   mindTrace = $state<MindTrace | null>(null);
   mindReadoutOpen = $state(false);
   #mindRpc: MindRpcClient | null = null;
@@ -2002,6 +2001,12 @@ export class GameApp {
         return;
       case "marketWithdraw":
         this.market.openWithdraw();
+        return;
+      case "marketFork":
+        this.market.openFork();
+        return;
+      case "marketOrganization":
+        this.market.openOrganization();
         return;
       case "marketSection":
         this.requestMarket(this.market.flipSection());

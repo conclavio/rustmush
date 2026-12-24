@@ -96,6 +96,7 @@ describe("decodeMarketView", () => {
       open: false,
       notice: "The mind market is not open here.",
       rows: [],
+      organization: null,
       after: null,
       own: { quotes: [], waiting: [] },
     });
@@ -166,6 +167,9 @@ describe("decodeHoldingsView", () => {
       open: true,
       notice: null,
       section: "owner",
+      organization: null,
+      offers: null,
+      moreOffers: false,
       after: null,
       rows: [
         {
@@ -192,6 +196,7 @@ describe("decodeHoldingsView", () => {
       revoked: false,
       selling: false,
       renewal: "offered",
+      renewalOffer: null,
       actions: ["renew_pay", "renew_decline", "resell"],
     });
     const kept = JSON.stringify([owner, paid]);
@@ -315,6 +320,7 @@ describe("MarketStore", () => {
         "Price 1250cr: Registry 5%, venue 2%, charter owner the rest.",
         "Your quote: 1250cr, 240s left.",
       ],
+      quoted: true,
     });
     expect(formTitle(store.form!)).toBe("Buy listing 0a1b2c3d: Drift Kestrel");
     store.closeForm();
@@ -395,7 +401,9 @@ describe("MarketStore", () => {
     store.apply("mind.holdings", fixture("paid_page.json"));
     store.selectedHolding = 41;
     store.openRenew();
-    expect(store.form).toEqual({ kind: "renew", licence: 41, name: "Kestrel Line", step: "pay" });
+    expect(store.form).toMatchObject({ kind: "renew", licence: 41, name: "Kestrel Line", step: "pay" });
+    // Its price has to be on the screen: `marketOrganization.test.ts`.
+    if (store.form?.kind === "renew") store.form.priced = true;
     expect(store.build()).toEqual({ act: "renew_pay", licence: 41 });
     store.selectedHolding = 42;
     store.openRenew();
@@ -408,7 +416,7 @@ describe("MarketStore", () => {
     expect(store.notice).toBe(NOT_LISTABLE);
     store.selectedHolding = 41;
     store.openOffer();
-    expect(formTitle(store.form!)).toBe("Offer licence 41: Kestrel Line");
+    expect(formTitle(store.form!)).toBe("Offer license 41: Kestrel Line");
   });
 
   it("one pending request at a time, and the reply contract is the TUI's", () => {
