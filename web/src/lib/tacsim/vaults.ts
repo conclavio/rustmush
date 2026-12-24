@@ -13,7 +13,7 @@ export const NO_VAULTS = "You have no vault.";
 export const NO_LOST_CARGO = "No lot of yours lies aboard a lost ship.";
 
 /** The number of a thing or a vault as a command takes it, or null. */
-const idOf = (value: unknown): string | number | null => (typeof value === "number" || typeof value === "string" ? value : null);
+export const idOf = (value: unknown): string | number | null => (typeof value === "number" || typeof value === "string" ? value : null);
 
 /** What a vault is, in words. Empty for one that is nothing special. */
 function kindWords(row: Row): string {
@@ -139,21 +139,12 @@ export interface Choices {
   more: string;
 }
 
-function choicesOf(views: readonly SectionView[], rows: Choice[], prompt: string, none: string): Choices {
+export function choicesOf(views: readonly SectionView[], rows: Choice[], prompt: string, none: string): Choices {
   const lists = views.map((view) => (view.state === "data" ? view.data : undefined));
   const waits = views.some((view) => view.state === "loading");
   const unread = views.some((view, i) => view.state !== "not_here" && listOf(lists[i]) === null);
   const more = [...new Set(lists.flatMap((list) => [unreadLine(list), cutLine(list)]).filter(Boolean))].join(" ");
   return { hint: rows.length > 0 ? prompt : waits ? "Not read yet" : unread || more ? "It could not be read" : none, rows, more };
-}
-
-/** The vaults that a thing can be put into. Nothing goes into a frozen one. */
-export function vaultChoices(view: SectionView): Choices {
-  const vaults = view.state === "data" ? (listOf(view.data) ?? []) : [];
-  const rows = vaults
-    .filter((row) => typeof row["vault_id"] === "number" && row["status"] !== "frozen")
-    .map((row) => ({ value: said(row["vault_id"]), label: `${said(row["vault_name"])} (#${said(row["vault_id"])})${whose(row, "", (of) => `, of ${of}`)}` }));
-  return choicesOf([view], rows, "Choose a vault", "You have no vault");
 }
 
 /** Who sells what belongs to `organization`: the player themself, an organization by its number (a person has none), or null. */
@@ -191,5 +182,5 @@ export function saleChoices(lots: SectionView, assets: SectionView): Choices {
   return choicesOf([lots, assets], rows, "Choose what to sell", "You have nothing to sell");
 }
 
-const ownerOf = (row: Row): string =>
+export const ownerOf = (row: Row): string =>
   row["is_personal"] === true ? "" : `, of ${said(asRow(row["owner"])["name"], "an owner who is hidden from you")}`;

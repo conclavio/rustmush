@@ -38,7 +38,6 @@ import {
   foldPilotConditionLines,
   foldSailingOrderLines,
   foldSalvageDeskLines,
-  foldFleetCustodyLines,
   foldWreckAndLedgerLines,
   foldAutonomyAndCaptivesLines,
   foldMindMarketLines,
@@ -167,7 +166,6 @@ export type PendingSysParserFamily =
   | "activeRoster"
   | "activeContracts"
   | "salvageDesk"
-  | "fleetCustody"
   | "wreckAndLedger"
   | "autonomyAndCaptives"
   | "mindMarket"
@@ -276,14 +274,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+salvage" || head.startsWith("+salvage/")) {
     out.push("activeContracts");
     out.push("salvageDesk");
-  }
-  else if (
-    head === "@asset" ||
-    head.startsWith("@asset/") ||
-    head === "@unitgrant" ||
-    head.startsWith("@unitgrant/")
-  ) {
-    out.push("fleetCustody");
   }
   else if (head === "+ship/mind") out.push("wreckAndLedger");
   else if (
@@ -404,8 +394,6 @@ export class TacsimPortStore {
   activeContractLines = $state<string[]>([]);
   /** Wave OA: Latest `+salvage` claims, legal recovery, & `+salvage/forsale` dealership lines. */
   salvageDeskLines = $state<string[]>([]);
-  /** Wave OF: Latest `@asset` & `@unitgrant` fleet custody lines. */
-  fleetCustodyLines = $state<string[]>([]);
   /** Wave OI: Latest `+ship/mind` lines. */
   wreckAndLedgerLines = $state<string[]>([]);
   /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
@@ -563,8 +551,8 @@ export class TacsimPortStore {
   #lastSimulatorRefreshAt = 0;
   #playerChoseBridgeInterior = false;
   #pendingSysQueries = new Map<PendingSysParserFamily, PendingSysQuery>();
-  /** The desk lists asked for whose answer has not started, each with the line sent. */
-  #deskListsAsked = new Map<string, string>();
+  /** The desk lists asked for whose answer has not started. */
+  #deskListsAsked = new Set<string>();
   /** The line that a dialog's button asks now. Its answer goes in the dialog's log. */
   #askedInLog: string | null = null;
   /** The line that asked for what the log shows from its start. */
@@ -713,7 +701,6 @@ export class TacsimPortStore {
     this.activeRosterLines = [];
     this.activeContractLines = [];
     this.salvageDeskLines = [];
-    this.fleetCustodyLines = [];
     this.wreckAndLedgerLines = [];
     this.autonomyAndCaptivesLines = [];
     this.mindMarketLines = [];
@@ -813,7 +800,7 @@ export class TacsimPortStore {
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
     const list = deskListOf(rawCmd);
-    if (list) this.#deskListsAsked.set(list, rawCmd.trim());
+    if (list) this.#deskListsAsked.add(list);
     const mindJob = /^@mind\/(?:check|save)\s+([^=@]+)/i.exec(rawCmd.trim());
     if (mindJob) this.#mindJobDraft = mindJob[1]!.trim();
     this.#crewDischarged = /^\+sortie\/discharge\s+#?(\d+)$/i.exec(rawCmd.trim())?.[1] ?? this.#crewDischarged;
@@ -1242,14 +1229,6 @@ export class TacsimPortStore {
       if (salvage !== null) {
         this.salvageDeskLines = salvage;
         markConsumed(pSalvage);
-      }
-    }
-    const pCustody = pending("fleetCustody");
-    if (pCustody) {
-      const custody = foldFleetCustodyLines(this.#answerStart("fleetCustody", this.fleetCustodyLines, line), line);
-      if (custody !== null) {
-        this.fleetCustodyLines = custody;
-        markConsumed(pCustody);
       }
     }
     const pWreckLedger = pending("wreckAndLedger");

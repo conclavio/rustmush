@@ -596,8 +596,9 @@ describe("a desk that has moved", () => {
       "coop",
       [],
       [
-        finance(["coop", "coop_offer", "accounts", "approvals", "holds", "obligations", "contracts", "vaults", "lots", "credit"]),
+        finance(["coop", "coop_offer", "accounts", "approvals", "holds", "obligations", "contracts", "vaults", "lots", "assets", "credit"]),
         { feed: "port.operations", params: { sections: ["license"] } },
+        { feed: "port.fleet", params: { sections: ["unit_grants", "hulls"] } },
         exchange,
       ],
       [],

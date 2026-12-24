@@ -174,7 +174,6 @@ describe("the desk that a reply feeds", () => {
     activeRoster: ["+sortie/contract", "+passage", "+passage/accept 1"],
     activeContracts: ["+haul", "+escort", "+survey", "+salvage", "+salvage/jobs"],
     salvageDesk: ["+salvage", "+salvage/forsale"],
-    fleetCustody: ["@asset", "@unitgrant/list"],
     wreckAndLedger: ["+ship/mind", "+bay"],
     autonomyAndCaptives: ["+ship", "+ship/posture", "+ship/captives", "@station/handoff", "+tv"],
     mindMarket: ["+minds", "+minds/mine", "@mind/publish"],

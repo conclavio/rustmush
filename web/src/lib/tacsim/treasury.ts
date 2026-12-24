@@ -59,7 +59,7 @@ export function whose(row: Row, mine: string, of: (name: string) => string = (na
 }
 
 /** Someone or something that a row names. */
-function party(who: unknown): string {
+export function party(who: unknown): string {
   const { kind, id, name } = asRow(who);
   if (kind === "account") {
     if (text(name)) return `${said(name)} (account #${said(id)})`;
@@ -70,7 +70,7 @@ function party(who: unknown): string {
 }
 
 /** When a moment of the row comes, on its own clock. */
-function when(deadline: unknown, frame: Row): string {
+export function when(deadline: unknown, frame: Row): string {
   const { clock, at } = asRow(deadline);
   if (clock === "manual") return "when the one who is owed says so";
   const now = clock === "ic" ? frame["now_ic"] : clock === "utc" ? frame["now_utc"] : null;
@@ -91,6 +91,7 @@ export function nextDeskTime(section: unknown, frame: Row): number | null {
   return soonest(
     rows.flatMap((row) => [
       ...left(row["expires_utc"], utc, 1),
+      ...left(row["until_utc"], utc, 1),
       ...left(row["expires_ic"], ic, IC_RATE),
       ...left(row["lapses_ic"], ic, IC_RATE),
       ...[row["due"], row["expires"], row["deadline"]].flatMap((deadline) => {

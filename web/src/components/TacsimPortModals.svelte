@@ -19,6 +19,7 @@
   import TacsimDeskCards from "./TacsimDeskCards.svelte";
   import TacsimTreasury from "./TacsimTreasury.svelte";
   import TacsimVaults from "./TacsimVaults.svelte";
+  import TacsimAssets from "./TacsimAssets.svelte";
   import ChoiceBox from "./ChoiceBox.svelte";
   import {
     charterCard,
@@ -32,7 +33,7 @@
     treasuryCards,
     treasurySums,
   } from "$lib/tacsim/treasury";
-  import { saleChoices, vaultChoices } from "$lib/tacsim/vaults";
+  import { saleChoices } from "$lib/tacsim/vaults";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import { SENT, sentWords } from "$lib/tacsim/sentWords.svelte";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
@@ -131,22 +132,6 @@
     MAX_AWAIT_RIG_IC_HOURS,
     MAX_BAY_RIG_SLOTS,
     MAX_SAILING_PLAN_ORDERS,
-    parseFleetCustodyLines,
-    formatAssetAssignCommand,
-    formatAssetListCommand,
-    formatAssetMaintenanceCommand,
-    formatAssetReleaseCommand,
-    formatAssetShowCommand,
-    formatAssetStolenCommand,
-    formatAssetTransferCommand,
-    formatAssetWriteoffCommand,
-    formatUnitGrantCheckCommand,
-    formatUnitGrantIssueCommand,
-    formatUnitGrantListCommand,
-    formatVaultDepositCommand,
-    UNIT_GRANT_CAPABILITIES,
-    type AssetStolenVisibility,
-    type UnitGrantCapability,
     parseWreckAndLedgerLines,
     formatShipMindSealCommand,
     formatShipMindStatusCommand,
@@ -606,31 +591,12 @@
   let escortFieldSiteDraft = $state<string>(ESCORT_FIELD_SITES[0]!.id);
   let escortHaulJobDraft = $state<string>("");
   let escortAsOrgDraft = $state<string>("");
-  // Wave OF: Fleet Asset Custody, Vaults & Hull Unit-Grants state
-  let custodyObjIdDraft = $state<string>("");
-  let custodyPrincipalDraft = $state<string>("");
-  let custodyDetailDraft = $state<string>("");
-  let custodyUpkeepAcctDraft = $state<string>("");
-  let custodyStolenVisDraft = $state<AssetStolenVisibility>("public");
-  let custodyVaultIdDraft = $state<string>("");
-  let grantUnitIdDraft = $state<string>("");
-  let grantCharIdDraft = $state<string>("");
-  let grantCapDraft = $state<UnitGrantCapability>("operate_crew");
-  let grantDelegableDraft = $state<boolean>(false);
-  let grantReturnOnlyDraft = $state<boolean>(false);
   // Wave OI: Ship-Mind Berth Sealing
   let shipMindOpen = $state<boolean>(false);
   /** A desk's lines when the player hid it. The next answer makes new lines, which show the desk again. */
   let hiddenLines = $state.raw<ReadonlySet<readonly string[]>>(new Set());
   function hideLines(lines: readonly string[]): void {
     hiddenLines = new Set([...hiddenLines, lines]);
-  }
-  /** A release gives the later claims a lower number. So the asset is read again, and no claim has a button before that. */
-  function releaseClaim(assetId: string, cmd: string | null): void {
-    if (!twice.press(cmd)) return;
-    hideLines(app.tacsim.fleetCustodyLines);
-    onCmd(cmd!);
-    runQuery(formatAssetShowCommand(assetId)!);
   }
   let shipMindLicDraft = $state<string>("");
   let shipMindOrgDraft = $state<string>("");
@@ -1315,34 +1281,6 @@
     }
     return total;
   }
-  const parsedFleetCustody = $derived(parseFleetCustodyLines(app.tacsim.fleetCustodyLines ?? []));
-  const custodyTransferPreviewCmd = $derived(
-    formatAssetTransferCommand(custodyObjIdDraft, custodyPrincipalDraft),
-  );
-  const custodyAssignPreviewCmd = $derived(
-    formatAssetAssignCommand(custodyObjIdDraft, custodyPrincipalDraft, custodyDetailDraft),
-  );
-  const custodyUpkeepPreviewCmd = $derived(
-    formatAssetMaintenanceCommand(custodyObjIdDraft, custodyUpkeepAcctDraft || "none"),
-  );
-  const custodyStolenPreviewCmd = $derived(
-    formatAssetStolenCommand(custodyObjIdDraft, custodyStolenVisDraft, custodyDetailDraft),
-  );
-  const custodyWriteoffPreviewCmd = $derived(
-    formatAssetWriteoffCommand(custodyObjIdDraft, custodyDetailDraft),
-  );
-  const depositChoices = $derived(vaultChoices(app.portFeeds.view(FINANCE_FEED, "vaults")));
-  const depositVault = $derived(depositChoices.rows.some((row) => row.value === custodyVaultIdDraft) ? custodyVaultIdDraft : "");
-  const custodyDepositPreviewCmd = $derived(formatVaultDepositCommand(custodyObjIdDraft, depositVault));
-  const unitGrantCheckPreviewCmd = $derived(
-    formatUnitGrantCheckCommand(grantUnitIdDraft, grantCapDraft, grantDelegableDraft),
-  );
-  const unitGrantIssuePreviewCmd = $derived(
-    formatUnitGrantIssueCommand(grantUnitIdDraft, grantCharIdDraft, grantCapDraft, {
-      delegate: grantDelegableDraft,
-      returnOnly: grantReturnOnlyDraft,
-    }),
-  );
   const parsedWreckAndLedger = $derived(
     parseWreckAndLedgerLines(app.tacsim.wreckAndLedgerLines ?? []),
   );
@@ -1564,7 +1502,6 @@
   );
   const liveFleetBayReadiness = $derived(
     buildFleetBayReadinessAdvisor(
-      parsedFleetCustody,
       parsedBayReport,
       parsedWreckAndLedger,
       app.tacsim.trade.hullId || "ship",
@@ -9821,11 +9758,8 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Fleet Custody &amp; Carrier Bay Readiness</h4>
+                  <h4>Carrier Bay Readiness</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.refreshAssetsCommand)}>
-                      Fleet Assets
-                    </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.inspectBayCommand)}>
                       Inspect Bay
                     </button>
@@ -9834,7 +9768,7 @@
                     </button>
                   </div>
                 </div>
-                <div class="order-card" aria-label="fleet custody and carrier bay readiness">
+                <div class="order-card" aria-label="carrier bay readiness">
                   <div class="order-card-head">
                     <strong>
                       {liveFleetBayReadiness.readinessScorePct === null ? "Readiness not known" : `Readiness ${liveFleetBayReadiness.readinessScorePct}%`}
@@ -9846,7 +9780,7 @@
                       {liveFleetBayReadiness.verdictLabel}
                     </span>
                     <span class="muted">
-                      Assets {liveFleetBayReadiness.totalAssets} ({liveFleetBayReadiness.frozenAssetCount} frozen) · Grants {liveFleetBayReadiness.activeGrantCount} · {liveFleetBayReadiness.shipMindSummary}
+                      {liveFleetBayReadiness.shipMindSummary}
                     </span>
                   </div>
                   {#if liveFleetBayReadiness.blockers.length > 0}
@@ -11015,9 +10949,6 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Player-to-Player Hull Resale Admission Checklist</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullResaleReadiness.listAssetsCommand)}>
-                      Assets
-                    </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveHullResaleReadiness.inspectBayCommand)}>
                       Bay Ship
                     </button>
@@ -14576,220 +14507,7 @@
         <TacsimCoopDesk {app} {twice} {onCmd} bind:shipName={hullNameDraft} onRoll={rollHullName} forecast={charterForecast} />
         <TacsimTreasury {app} {twice} {onCmd} onRead={runQuery} />
         <TacsimVaults {app} {twice} {onCmd} onRead={runQuery} />
-        <!-- Wave OF: Fleet Asset Custody, Title Transfer, Upkeep Payer & Hull Unit-Grants -->
-        <section class="standing-card treasury-strip" aria-label="fleet asset custody and unit grants">
-          <div class="standing-head">
-            <strong>Fleet Assets &amp; Hull Unit-Grants</strong>
-            <div class="act-row">
-              <button type="button" class="ghost sm" onclick={() => runQuery(formatAssetListCommand())}>
-                Assets
-              </button>
-              {#if parsedFleetCustody.assetsNextAfter}
-                <button
-                  type="button"
-                  class="ghost sm"
-                  onclick={() => runQuery(formatAssetListCommand({ afterId: parsedFleetCustody.assetsNextAfter }))}
-                >
-                  More Assets
-                </button>
-              {/if}
-              <button type="button" class="ghost sm" onclick={() => runQuery(formatUnitGrantListCommand())}>
-                Unit Grants
-              </button>
-              {#if parsedFleetCustody.grantsNextAfter}
-                <button
-                  type="button"
-                  class="ghost sm"
-                  onclick={() => runQuery(formatUnitGrantListCommand(parsedFleetCustody.grantsNextAfter))}
-                >
-                  More Grants
-                </button>
-              {/if}
-            </div>
-          </div>
-          <div class="standing-body">
-            {#if parsedFleetCustody.permissionCheckNotice}
-              <span class="muted"><strong>Check:</strong> {parsedFleetCustody.permissionCheckNotice}</span>
-            {/if}
-            {#if parsedFleetCustody.latestNotice && parsedFleetCustody.latestNotice !== parsedFleetCustody.permissionCheckNotice}
-              <span class="muted">{parsedFleetCustody.latestNotice}</span>
-            {:else if !parsedFleetCustody.hasData}
-              <span class="muted">
-                Query titled assets or unit permission grants to transfer title, assign custodians, point upkeep payers, put a thing into a vault, or issue revocable hull grants.
-              </span>
-            {/if}
-          </div>
-
-          <div class="act-row" aria-label="asset title and custody composer">
-            <input type="text" class="mini-input" placeholder="Obj/Hull #" bind:value={custodyObjIdDraft} />
-            <input type="text" class="mini-input" placeholder="Principal (#id / org:slug)" bind:value={custodyPrincipalDraft} />
-            <input type="text" class="mini-input" placeholder="Purpose / Reason" bind:value={custodyDetailDraft} />
-            <input type="text" class="mini-input" placeholder="Upkeep Acct # or none" bind:value={custodyUpkeepAcctDraft} />
-            <select class="mini-input" aria-label="stolen visibility" bind:value={custodyStolenVisDraft}>
-              <option value="public">Stolen: Public</option>
-              <option value="restricted">Stolen: Restricted</option>
-              <option value="covert">Stolen: Covert</option>
-            </select>
-            <ChoiceBox label="vault to put it into" choices={depositChoices} value={depositVault} choose={(vault) => (custodyVaultIdDraft = vault)} />
-            <button
-              type="button"
-              class="buybtn sm"
-              class:armed={twice.armed(custodyTransferPreviewCmd)}
-              disabled={custodyTransferPreviewCmd === null}
-              title={custodyTransferPreviewCmd ?? "Enter Obj # and recipient principal"}
-              onclick={() => sendTwice(custodyTransferPreviewCmd)}
-            >
-              {twice.armed(custodyTransferPreviewCmd) ? "Confirm Transfer" : "Transfer Title"}
-            </button>
-            <button
-              type="button"
-              class="ghost sm"
-              disabled={custodyAssignPreviewCmd === null}
-              title={custodyAssignPreviewCmd ?? "Enter Obj # and custodian principal"}
-              onclick={() => custodyAssignPreviewCmd && onCmd(custodyAssignPreviewCmd)}
-            >
-              Assign
-            </button>
-            <button
-              type="button"
-              class="ghost sm"
-              disabled={custodyUpkeepPreviewCmd === null}
-              title={custodyUpkeepPreviewCmd ?? "Enter Obj # and upkeep account # (or blank for none)"}
-              onclick={() => custodyUpkeepPreviewCmd && onCmd(custodyUpkeepPreviewCmd)}
-            >
-              Set Upkeep
-            </button>
-            <button
-              type="button"
-              class="sellbtn sm"
-              class:armed={twice.armed(custodyStolenPreviewCmd)}
-              disabled={custodyStolenPreviewCmd === null}
-              title={custodyStolenPreviewCmd ?? "Enter Obj # to report stolen"}
-              onclick={() => sendTwice(custodyStolenPreviewCmd)}
-            >
-              {twice.armed(custodyStolenPreviewCmd) ? "Confirm Stolen" : "Report Stolen"}
-            </button>
-            <button
-              type="button"
-              class="sellbtn sm"
-              class:armed={twice.armed(custodyWriteoffPreviewCmd)}
-              disabled={custodyWriteoffPreviewCmd === null}
-              title={custodyWriteoffPreviewCmd ?? "Enter Obj # and reason for terminal write-off"}
-              onclick={() => sendTwice(custodyWriteoffPreviewCmd)}
-            >
-              {twice.armed(custodyWriteoffPreviewCmd) ? "Confirm Write-Off" : "Write Off"}
-            </button>
-            <button
-              type="button"
-              class="buybtn sm"
-              disabled={custodyDepositPreviewCmd === null}
-              title={custodyDepositPreviewCmd ?? "Enter Obj # and choose a vault"}
-              onclick={() => {
-                if (!custodyDepositPreviewCmd) return;
-                onCmd(custodyDepositPreviewCmd);
-                askFinance("vaults");
-              }}
-            >
-              Deposit -> Vault
-            </button>
-          </div>
-
-          {#if parsedFleetCustody.assetDetail}
-            {@const ad = parsedFleetCustody.assetDetail}
-            <div class="standing-body">
-              <strong>Asset #{ad.id}</strong> · Title: {ad.titleOwner} · [{ad.lifecycle}] · Custody: {ad.assignmentText} · Encumbrances: {ad.encumbranceCount}
-              {#if ad.stolenText}
-                {" "}· <strong class="warn">STOLEN: {ad.stolenText}</strong>
-              {/if}
-              {#each { length: hiddenLines.has(app.tacsim.fleetCustodyLines) ? 0 : ad.encumbranceCount }, i}
-                {@const releaseCmd = formatAssetReleaseCommand(ad.id, i + 1)}
-                <button
-                  type="button"
-                  class="sellbtn sm"
-                  class:armed={twice.armed(releaseCmd)}
-                  onclick={() => releaseClaim(ad.id, releaseCmd)}
-                >
-                  {twice.armed(releaseCmd) ? `Confirm Release #${i + 1}` : `Release Claim #${i + 1}`}
-                </button>
-              {/each}
-            </div>
-          {/if}
-
-          {#if parsedFleetCustody.assets.length > 0}
-            <div class="treasury-sublist" aria-label="titled fleet assets">
-              {#each parsedFleetCustody.assets as a (a.id)}
-                <div class="act-row">
-                  <span>
-                    <strong>#{a.id} {a.name}</strong> · {a.owner} · [{a.lifecycle}]{#if a.frozen}{" "}<strong>FROZEN</strong>{/if}
-                  </span>
-                  <button type="button" class="ghost sm" onclick={() => { custodyObjIdDraft = a.id; grantUnitIdDraft = a.id; }}>Select</button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(a.showCommand)}>Inspect</button>
-                  <button type="button" class="ghost sm" onclick={() => onCmd(a.unassignCommand)}>Unassign</button>
-                </div>
-              {/each}
-            </div>
-          {/if}
-
-          <div class="act-row" aria-label="hull unit-grant issuer">
-            <input type="text" class="mini-input" placeholder="Unit #" bind:value={grantUnitIdDraft} />
-            <input type="text" class="mini-input" placeholder="Grantee Char #" bind:value={grantCharIdDraft} />
-            <select class="mini-input" aria-label="unit grant capability" bind:value={grantCapDraft}>
-              {#each UNIT_GRANT_CAPABILITIES as cap (cap.id)}
-                <option value={cap.id}>{cap.label}</option>
-              {/each}
-            </select>
-            <label class="muted">
-              <input type="checkbox" bind:checked={grantDelegableDraft} /> Delegate
-            </label>
-            <label class="muted">
-              <input type="checkbox" bind:checked={grantReturnOnlyDraft} /> Return-Only
-            </label>
-            <button
-              type="button"
-              class="ghost sm"
-              disabled={unitGrantCheckPreviewCmd === null}
-              title={unitGrantCheckPreviewCmd ?? "Enter Unit # and capability"}
-              onclick={() => unitGrantCheckPreviewCmd && runQuery(unitGrantCheckPreviewCmd)}
-            >
-              Check Access
-            </button>
-            <button
-              type="button"
-              class="buybtn sm"
-              class:armed={twice.armed(unitGrantIssuePreviewCmd)}
-              disabled={unitGrantIssuePreviewCmd === null}
-              title={unitGrantIssuePreviewCmd ?? "Enter Unit #, Grantee Char #, and capability"}
-              onclick={() => sendTwice(unitGrantIssuePreviewCmd)}
-            >
-              {twice.armed(unitGrantIssuePreviewCmd) ? "Confirm Issue Grant" : "Issue Grant"}
-            </button>
-          </div>
-
-          {#if parsedFleetCustody.unitGrants.length > 0}
-            <div class="treasury-sublist" aria-label="active unit grants">
-              {#each parsedFleetCustody.unitGrants as g (g.id)}
-                <div class="act-row">
-                  <span>
-                    <strong>Grant #{g.id}</strong> · {g.capability} · {g.scopeLabel} · {g.grantor} → {g.granteeLabel}
-                    {#if g.delegable}{" "}[delegable]{/if}
-                    {#if g.returnOnly}{" "}[return-only]{/if}
-                    {" "}[{g.status}]
-                  </span>
-                  {#if g.isActive}
-                    <button
-                      type="button"
-                      class="sellbtn sm"
-                      class:armed={twice.armed(g.revokeCommand)}
-                      onclick={() => sendTwice(g.revokeCommand)}
-                    >
-                      {twice.armed(g.revokeCommand) ? "Confirm Revoke" : "Revoke"}
-                    </button>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </section>
+        <TacsimAssets {app} {twice} {onCmd} onRead={runQuery} />
         <section class="standing-card medical-strip" aria-label="pilot medical and condition status">
           <div class="standing-head">
             <strong>Pilot Medical &amp; Field Condition</strong>

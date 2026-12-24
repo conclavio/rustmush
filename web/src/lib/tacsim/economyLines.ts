@@ -1283,46 +1283,6 @@ function foldDeskLines(
 /** The end of a list that was cut (`emit_list` in `crates/mush-economy/src/commands.rs`). It names no list. */
 const LIST_CUT_RE = /^\((\d+) more\)$/;
 
-// A row of a typed `@vault/list` has `— owner `, and is no asset.
-export const FLEET_ASSET_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+(?!owner\s+)(.+?)\s+\[([^\]]+)\](\s+FROZEN)?$/i;
-export const FLEET_ASSET_SHOW_HEAD_RE = /^asset\s+#(\d+)\s+[—-]\s+title\s+(.+?)\s+\[([^\]]+)\]$/i;
-export const FLEET_ASSET_ASSIGNED_RE = /^assigned\s+to\s+(.+?)\s+\(([^)]*)\)$/i;
-export const FLEET_ASSET_ENC_RE = /^encumbrances:\s*(\d+)$/i;
-export const FLEET_ASSET_STOLEN_RE = /^REPORTED\s+STOLEN\s+(.+)$/i;
-export const FLEET_ASSET_MORE_RE = /^\(more\s+[—-]\s+@asset\/list\s+after=#(\d+)\)$/i;
-export const FLEET_GRANT_MORE_RE = /^More:\s+@unitgrant\/list\s+(\d+)$/i;
-export const FLEET_CUSTODY_NOTICE_RE =
-  /^(?:No assets\.|No visible unit grants\.|Unit permission is (?:currently allowed|unavailable)\.|Title transferred\b|Assigned\b|Unassigned\b|Maintenance payer\b|Reported stolen\b|Written off\b|Asset #\d+|unassigned|\(\d+\s+more\))/i;
-
-export function isUnitGrantJsonLine(trimmed: string): boolean {
-  return (
-    trimmed.startsWith("{") &&
-    trimmed.endsWith("}") &&
-    trimmed.includes('"capability"') &&
-    trimmed.includes('"grantor"') &&
-    trimmed.includes('"grantee"')
-  );
-}
-
-export function isFleetCustodyLine(rawLine: string): boolean {
-  const s = (rawLine ?? "").trim();
-  if (!s) return false;
-  return (
-    isUnitGrantJsonLine(s) ||
-    FLEET_ASSET_ROW_RE.test(s) ||
-    FLEET_ASSET_SHOW_HEAD_RE.test(s) ||
-    FLEET_ASSET_ASSIGNED_RE.test(s) ||
-    FLEET_ASSET_ENC_RE.test(s) ||
-    FLEET_ASSET_STOLEN_RE.test(s) ||
-    FLEET_ASSET_MORE_RE.test(s) ||
-    FLEET_GRANT_MORE_RE.test(s) ||
-    FLEET_CUSTODY_NOTICE_RE.test(s)
-  );
-}
-
-export const foldFleetCustodyLines = (prev: readonly string[], raw: string): string[] | null =>
-  foldDeskLines(prev, raw, isFleetCustodyLine);
-
 export const SHIP_MIND_ABOARD_RE =
   /^(.+?)\s+is\s+sealed\s+aboard\s+the\s+(.+?)\s+under\s+license\s+(\d+),\s+at\s+Class\s+(I{1,3})\.?$/i;
 export const SHIP_MIND_SEALED_RE =
@@ -1954,12 +1914,9 @@ export function foldCampaignForcesAndOpsLines(
 
 /**
  * The desk lists whose answer starts with no line of its own. A desk keeps the lines of many answers, so the
- * first line of a new answer drops the old one: its rows, its empty word and the line that offers the next page
- * (53a B-081).
+ * first line of a new answer drops the old one: its rows and its empty word (53a B-081).
  */
-const DESK_LISTS: readonly { desk: string; command: string; rows: readonly RegExp[]; more?: RegExp }[] = [
-  { desk: "fleetCustody", command: "@asset/list", rows: [FLEET_ASSET_ROW_RE, /^No assets\.$/i], more: FLEET_ASSET_MORE_RE },
-  { desk: "fleetCustody", command: "@unitgrant/list", rows: [/^\{.*"grantee".*\}$/, /^No visible unit grants\.$/i], more: FLEET_GRANT_MORE_RE },
+const DESK_LISTS: readonly { desk: string; command: string; rows: readonly RegExp[] }[] = [
   { desk: "autonomyAndCaptives", command: "+ship/captives", rows: [AUTONOMY_CAPTIVE_ROW_RE, AUTONOMY_NO_CAPTIVES_RE] },
   { desk: "campaignForcesOps", command: "@op/list", rows: [OP_HEAD_ROW_RE, /^No operations are declared\.$/i] },
 ];
@@ -1972,29 +1929,24 @@ export function deskListOf(rawCmd: string): string | null {
 
 /**
  * The lines a desk keeps when `rawLine` arrives: without the old answer, when this is the first line of the
- * answer to a list in `asked` (from each list's command to the whole line sent). The next page of a list keeps
- * the rows before it.
+ * answer to a list in `asked`.
  */
 export function startDeskList(
   desk: string,
   kept: readonly string[],
   rawLine: string,
-  asked: Map<string, string>,
+  asked: Set<string>,
 ): readonly string[] {
   let lines = kept;
   const fresh = (rawLine ?? "").split(/\r?\n/).map((line) => line.trim());
   for (const list of DESK_LISTS) {
-    const sent = list.desk === desk ? asked.get(list.command) : undefined;
-    if (sent === undefined || !fresh.some((line) => list.rows.some((row) => row.test(line)))) continue;
+    if (list.desk !== desk || !asked.has(list.command) || !fresh.some((line) => list.rows.some((row) => row.test(line)))) continue;
     asked.delete(list.command);
-    const cursor = sent.split(/\s+/).slice(1).at(-1);
-    const isMore = (line: string): boolean => list.more?.test(line) ?? false;
-    const nextPage = cursor !== undefined && lines.some((line) => isMore(line.trim()) && line.includes(cursor));
     let kept = true;
     lines = lines.filter((line) => {
       const s = line.trim();
       // The end of a cut list names no list, so it goes with the row before it.
-      if (!LIST_CUT_RE.test(s)) kept = !isMore(s) && (nextPage || !list.rows.some((row) => row.test(s)));
+      if (!LIST_CUT_RE.test(s)) kept = !list.rows.some((row) => row.test(s));
       return kept;
     });
   }

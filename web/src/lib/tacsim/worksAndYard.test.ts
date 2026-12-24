@@ -147,7 +147,7 @@ describe("the bay report", () => {
         buildQuotedBayOrder(bay, ["rearm"]),
         buildMunitionsRestockPlan(null, bay, "#7").bayRearmCommand,
         buildVoyagePreflightChecklist(null, "stickney", bay, "#7").rearmBayCommand,
-        buildFleetBayReadinessAdvisor(null, bay, null, "#7").rearmBayCommand,
+        buildFleetBayReadinessAdvisor(bay, null, "#7").rearmBayCommand,
       ];
     };
     const doll = [stands("Phoenix", 90, WORKSHOP), "  Condition: operational.", "    hull                         intact       100/100"];

@@ -42,7 +42,6 @@ import {
   parseJourneyAndMindWorkshopLines,
   parseSailingPlanLines,
   parseStationLines,
-  parseFleetCustodyLines,
   parseWreckAndLedgerLines,
   planLabel,
   SequentialBatchDispatcher,
@@ -280,22 +279,15 @@ describe("the desks", () => {
     expect(parseStationLines([directing]).drivingUnit).toBeNull();
   });
 
-  it("drop a list's old rows and its old page mark when the new answer starts (B-081)", () => {
+  it("drop a list's old rows when the new answer starts (B-081)", () => {
     const { port } = store();
-    const asset = (id: number) => `#${id} Hauler ${id} — Mara [Active]`;
-    const assets = () => {
-      const desk = parseFleetCustodyLines(port.fleetCustodyLines);
-      return [desk.assets.map((a) => a.id), desk.assetsNextAfter];
-    };
-    answer(port, "@asset/list", asset(1), asset(2), "(more — @asset/list after=#2)");
-    expect(assets()).toEqual([["1", "2"], "2"]);
-    // The next page keeps the first, and the last page has no mark of its own.
-    answer(port, "@asset/list after=#2", asset(3));
-    expect(assets()).toEqual([["1", "2", "3"], null]);
-    answer(port, "@asset/list", asset(3));
-    expect(assets()).toEqual([["3"], null]);
-    answer(port, "@asset/list", "No assets.");
-    expect(assets()).toEqual([[], null]);
+    const op = (id: number) => `Operation op${id}: window 10-20, notice 5.`;
+    answer(port, "@op/list", op(1), op(2));
+    expect(port.campaignForcesOpsLines).toEqual([op(1), op(2)]);
+    answer(port, "@op/list", op(3));
+    expect(port.campaignForcesOpsLines).toEqual([op(3)]);
+    answer(port, "@op/list", "No operations are declared.");
+    expect(port.campaignForcesOpsLines).toEqual(["No operations are declared."]);
   });
 });
 
@@ -583,7 +575,7 @@ describe("what a card says of a price", () => {
   });
 
   it("calls no hull ready before its bay report is read (B-098)", () => {
-    const card = (bay: ReturnType<typeof parseBayLines> | null) => buildFleetBayReadinessAdvisor(null, bay, null);
+    const card = (bay: ReturnType<typeof parseBayLines> | null) => buildFleetBayReadinessAdvisor(bay, null);
     expect(card(null)).toMatchObject({ readinessScorePct: null, verdict: "not_inspected", verdictLabel: "Bay Not Inspected" });
     const sound = parseBayLines(["Phoenix (#77) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing."]);
     expect(card(sound)).toMatchObject({ readinessScorePct: 100, verdict: "fleet_ready" });

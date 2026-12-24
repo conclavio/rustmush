@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "$lib/fixtures/recordedServer";
 import { GATHER_MS, type SectionView } from "$lib/stores/portFeeds.svelte";
-import { lostCargoCards, NO_LOST_CARGO, NO_VAULTS, saleChoices, vaultCards, vaultChoices } from "$lib/tacsim/vaults";
+import { lostCargoCards, NO_LOST_CARGO, NO_VAULTS, saleChoices, vaultCards } from "$lib/tacsim/vaults";
 
 type Row = Record<string, unknown>;
 type List = { rows: Row[]; total?: number | null; truncated?: boolean; record_unreadable?: boolean };
@@ -195,30 +195,6 @@ describe("the cargo of a lost ship", () => {
 
 describe("the lists to choose from", () => {
   const data = (section: unknown): SectionView => ({ state: "data", data: section, frame: {}, old: false, trouble: null });
-
-  it("offers the vaults to put a thing into, and forgets one that is gone", async () => {
-    await open();
-    const box = () => screen.getByLabelText<HTMLSelectElement>("vault to put it into");
-    const deposit = () => screen.getByRole<HTMLButtonElement>("button", { name: "Deposit -> Vault" });
-    await fireEvent.input(screen.getByPlaceholderText("Obj/Hull #"), { target: { value: "55" } });
-    await fireEvent.change(box(), { target: { value: String(locker!["vault_id"]) } });
-    await fireEvent.click(deposit());
-    expect(server.commands).toEqual([`@vault/deposit #55=#${locker!["vault_id"]}`]);
-    Object.assign(list("vaults"), { rows: [ship], total: 1 });
-    await change("vaults");
-    expect(box().value).toBe("");
-    expect(deposit().disabled).toBe(true);
-  });
-
-  it("leaves out a frozen vault, and does not call an unread list empty", () => {
-    const { rows } = vaultChoices(data({ rows: [{ ...ship, status: "frozen" }, locker] }));
-    expect(rows).toEqual([{ value: String(locker!["vault_id"]), label: `${locker!["vault_name"]} (#${locker!["vault_id"]})` }]);
-    expect(vaultChoices({ state: "loading" }).hint).toBe("Not read yet");
-    expect(vaultChoices({ state: "no_answer" }).hint).toBe("It could not be read");
-    expect(vaultChoices(data({ rows: [], total: null, record_unreadable: true })).hint).toBe("It could not be read");
-    expect(vaultChoices(data({ rows: [], total: 0 })).hint).toBe("You have no vault");
-    expect(vaultChoices(data({ rows: [locker], total: 3, truncated: true })).more).toBe("2 more not shown.");
-  });
 
   const asset = () => (sample("port_finance_assets.json")["assets"] as List).rows[0]!;
 

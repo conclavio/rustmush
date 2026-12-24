@@ -285,23 +285,6 @@ describe("TacsimPortModals desk buttons and lists", () => {
     for (const button of screen.getAllByRole("button", { name: "Collect Returned Goods" })) await fireEvent.click(button);
     expect(onCmd.mock.calls).toEqual([["+works/collect 5"], ["+works/collect 6"]]);
   });
-
-  it("releases each claim on an asset (B-270)", async () => {
-    const onCmd = vi.fn();
-    const app = makeApp(new QuestsStore(), "coop");
-    const custody = fromStore(writable(["asset #77 — title #42 [Active]", "  encumbrances: 3"]));
-    Object.defineProperty(app.tacsim, "fleetCustodyLines", { get: () => custody.current });
-    render(TacsimPortModals, { props: { app, onCmd } });
-    onCmd.mockClear();
-    await press("Release Claim #2");
-    await press("Confirm Release #2");
-    // The server numbers the claims that are left from 1 again.
-    expect(onCmd.mock.calls).toEqual([["@asset/release #77=2"], ["@asset/show #77"]]);
-    expect(screen.queryByRole("button", { name: /Release/ })).toBeNull();
-    custody.current = [...custody.current, "asset #77 — title #42 [Active]", "  encumbrances: 2"];
-    await tick();
-    expect(screen.getAllByRole("button", { name: /Release/ }).map((b) => b.textContent?.trim())).toEqual(["Release Claim #1", "Release Claim #2"]);
-  });
 });
 
 describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", () => {

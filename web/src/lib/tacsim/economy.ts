@@ -153,18 +153,9 @@ import {
   END_USER_UNLISTED_RE,
   ESCORT_ROW_RE,
   FACILITY_HEAD_RE,
-  FLEET_ASSET_ASSIGNED_RE,
-  FLEET_ASSET_ENC_RE,
-  FLEET_ASSET_MORE_RE,
-  FLEET_ASSET_ROW_RE,
-  FLEET_ASSET_SHOW_HEAD_RE,
-  FLEET_ASSET_STOLEN_RE,
-  FLEET_CUSTODY_NOTICE_RE,
-  FLEET_GRANT_MORE_RE,
   HAUL_ROW_RE,
   INDUSTRY_QUOTE_RE,
   isPageTo,
-  isUnitGrantJsonLine,
   isValidHullDbref,
   JOB_LINE_RE,
   JOB_TAKE_RE,
@@ -4085,17 +4076,14 @@ export function formatHoldPlaceCommand(
   return cmd;
 }
 
-// ---- Wave OF: Fleet Asset Title/Custody & Hull Unit-Grants Console ----
-
-export type AssetStolenVisibility = "public" | "restricted" | "covert";
+// ---- Wave OF: the commands on an asset and on a unit grant ----
 
 export type UnitGrantCapability =
   | "operate_crew"
   | "deploy"
   | "command_assigned_ai"
   | "recover_load"
-  | "maintain_refit"
-  | "transfer_abandon_title";
+  | "maintain_refit";
 
 export const UNIT_GRANT_CAPABILITIES: readonly { id: UnitGrantCapability; label: string }[] = [
   { id: "operate_crew", label: "Operate Crew" },
@@ -4103,7 +4091,6 @@ export const UNIT_GRANT_CAPABILITIES: readonly { id: UnitGrantCapability; label:
   { id: "command_assigned_ai", label: "Command Assigned AI" },
   { id: "recover_load", label: "Recover & Load" },
   { id: "maintain_refit", label: "Maintain & Refit" },
-  { id: "transfer_abandon_title", label: "Transfer / Abandon Title" },
 ];
 
 const SAFE_PRINCIPAL_TOKEN_RE = /^(?:#[1-9]\d*|org:[A-Za-z0-9_.-]+|sys:[A-Za-z0-9_.-]+|[A-Za-z][A-Za-z0-9_.-]{0,47})$/;
@@ -4119,38 +4106,6 @@ function normalizeUnitCapability(raw: string | null | undefined): UnitGrantCapab
     if (item.id === clean) return item.id;
   }
   return "";
-}
-
-export function formatAssetListCommand(opts?: {
-  owner?: string | null;
-  scope?: string | number | null;
-  afterId?: string | number | null;
-}): string {
-  const parts: string[] = ["@asset/list"];
-  const owner = normalizePrincipalToken(opts?.owner);
-  if (owner) parts.push(`owner=${owner}`);
-  const scope = normalizeNumericIdToken(opts?.scope);
-  if (scope) parts.push(`scope=${scope}`);
-  const after = normalizeNumericIdToken(opts?.afterId);
-  if (after) parts.push(`after=#${after}`);
-  return parts.join(" ");
-}
-
-export function formatAssetShowCommand(objId: string | number | null | undefined): string | null {
-  const id = normalizeNumericIdToken(objId);
-  return id ? `@asset/show #${id}` : null;
-}
-
-export function formatAssetTransferCommand(
-  objId: string | number | null | undefined,
-  principal: string | null | undefined,
-  scopeId?: string | number | null,
-): string | null {
-  const id = normalizeNumericIdToken(objId);
-  const to = normalizePrincipalToken(principal);
-  if (!id || !to) return null;
-  const scope = normalizeNumericIdToken(scopeId);
-  return scope ? `@asset/transfer #${id}=${to} scope=${scope}` : `@asset/transfer #${id}=${to}`;
 }
 
 export function formatAssetAssignCommand(
@@ -4174,50 +4129,6 @@ export function formatAssetAssignCommand(
 export function formatAssetUnassignCommand(objId: string | number | null | undefined): string | null {
   const id = normalizeNumericIdToken(objId);
   return id ? `@asset/unassign #${id}` : null;
-}
-
-export function formatAssetMaintenanceCommand(
-  objId: string | number | null | undefined,
-  accountIdOrNone: string | number | null | undefined,
-): string | null {
-  const id = normalizeNumericIdToken(objId);
-  if (!id) return null;
-  const raw = String(accountIdOrNone ?? "").trim().toLowerCase();
-  if (raw === "none") return `@asset/maintenance #${id}=none`;
-  const acct = normalizeNumericIdToken(raw);
-  return acct ? `@asset/maintenance #${id}=#${acct}` : null;
-}
-
-export function formatAssetStolenCommand(
-  objId: string | number | null | undefined,
-  visibility: AssetStolenVisibility,
-  reason?: string | null,
-): string | null {
-  const id = normalizeNumericIdToken(objId);
-  if (!id) return null;
-  if (visibility !== "public" && visibility !== "restricted" && visibility !== "covert") return null;
-  const cleanReason = (reason ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 80);
-  return cleanReason ? `@asset/stolen #${id}=${visibility} ${cleanReason}` : `@asset/stolen #${id}=${visibility}`;
-}
-
-export function formatAssetReleaseCommand(
-  objId: string | number | null | undefined,
-  encumbranceIndex: number,
-): string | null {
-  const id = normalizeNumericIdToken(objId);
-  const idx = Number.isFinite(encumbranceIndex) ? Math.trunc(encumbranceIndex) : 0;
-  if (!id || idx <= 0) return null;
-  return `@asset/release #${id}=${idx}`;
-}
-
-export function formatAssetWriteoffCommand(
-  objId: string | number | null | undefined,
-  reason: string | null | undefined,
-): string | null {
-  const id = normalizeNumericIdToken(objId);
-  const cleanReason = (reason ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 80);
-  if (!id || !cleanReason) return null;
-  return `@asset/writeoff #${id}=${cleanReason}`;
 }
 
 export function formatVaultDepositCommand(
@@ -4245,20 +4156,14 @@ export function formatVaultCloseCommand(vaultId: string | number | null | undefi
   return v ? `@vault/close #${v}` : null;
 }
 
-export function formatUnitGrantListCommand(afterId?: string | number | null): string {
-  const after = normalizeNumericIdToken(afterId);
-  return after ? `@unitgrant/list ${after}` : "@unitgrant/list";
-}
-
 export function formatUnitGrantCheckCommand(
   unitId: string | number | null | undefined,
   capability: string | null | undefined,
-  delegate = false,
 ): string | null {
   const unit = normalizeNumericIdToken(unitId);
   const cap = normalizeUnitCapability(capability);
   if (!unit || !cap) return null;
-  return delegate ? `@unitgrant/check #${unit}=${cap} delegate` : `@unitgrant/check #${unit}=${cap}`;
+  return `@unitgrant/check #${unit}=${cap}`;
 }
 
 export function formatUnitGrantIssueCommand(
@@ -4290,236 +4195,6 @@ export function formatUnitGrantIssueCommand(
 export function formatUnitGrantRevokeCommand(grantId: string | number | null | undefined): string | null {
   const id = normalizeNumericIdToken(grantId);
   return id ? `@unitgrant/revoke ${id}` : null;
-}
-
-export interface ParsedFleetAssetRow {
-  id: string;
-  name: string;
-  owner: string;
-  lifecycle: string;
-  frozen: boolean;
-  showCommand: string;
-  unassignCommand: string;
-}
-
-export interface ParsedFleetAssetDetail {
-  id: string;
-  titleOwner: string;
-  lifecycle: string;
-  assignmentText: string;
-  encumbranceCount: number;
-  stolenText: string | null;
-}
-
-export interface ParsedUnitGrantRow {
-  id: string;
-  grantor: string;
-  granteeLabel: string;
-  capability: string;
-  scopeLabel: string;
-  delegable: boolean;
-  returnOnly: boolean;
-  validUntil: number | null;
-  status: string;
-  isActive: boolean;
-  revokeCommand: string;
-}
-
-export interface ParsedFleetCustodyDesk {
-  assets: ParsedFleetAssetRow[];
-  assetDetail: ParsedFleetAssetDetail | null;
-  assetsNextAfter: string | null;
-  unitGrants: ParsedUnitGrantRow[];
-  grantsNextAfter: string | null;
-  permissionCheckNotice: string | null;
-  latestNotice: string | null;
-  hasData: boolean;
-}
-
-function tryParseUnitGrantJson(line: string): ParsedUnitGrantRow | null {
-  if (!isUnitGrantJsonLine(line)) return null;
-  try {
-    const obj = JSON.parse(line) as Record<string, unknown>;
-    const rawId = obj.id;
-    const id = typeof rawId === "number" && Number.isFinite(rawId) && rawId > 0 ? String(Math.trunc(rawId)) : "";
-    const capability = typeof obj.capability === "string" ? obj.capability : "";
-    if (!id || !capability) return null;
-    const grantor = typeof obj.grantor === "number" ? `#${Math.trunc(obj.grantor)}` : String(obj.grantor ?? "?");
-
-    let granteeLabel = "Unknown";
-    const g = obj.grantee as Record<string, unknown> | undefined;
-    if (g && typeof g === "object") {
-      if (typeof g.Character === "number") {
-        granteeLabel = `#${Math.trunc(g.Character)}`;
-      } else if (g.Organization && typeof g.Organization === "object") {
-        const orgObj = g.Organization as Record<string, unknown>;
-        granteeLabel = `org:${String(orgObj.organization ?? "?")} (scope ${String(orgObj.scope ?? "?")})`;
-      } else if (g.CurrentLeader && typeof g.CurrentLeader === "object") {
-        const mObj = g.CurrentLeader as Record<string, unknown>;
-        granteeLabel = `Mission #${String(mObj.mission ?? "?")} Leader`;
-      }
-    }
-
-    let scopeLabel = "Scope";
-    const sc = obj.scope as Record<string, unknown> | undefined;
-    if (sc && typeof sc === "object") {
-      if (sc.Units && typeof sc.Units === "object") {
-        const units = (sc.Units as Record<string, unknown>).units;
-        if (Array.isArray(units)) {
-          scopeLabel = units.map((u) => `#${String(u)}`).join(", ");
-        }
-      } else if (sc.OrganizationControlled && typeof sc.OrganizationControlled === "object") {
-        const oc = sc.OrganizationControlled as Record<string, unknown>;
-        scopeLabel = `org-controlled:${String(oc.organization ?? "?")}`;
-      }
-    }
-
-    const status = typeof obj.status === "string" ? obj.status.toLowerCase() : "active";
-    const delegable = obj.delegable === true;
-    const returnOnly = typeof obj.recovery === "string" && obj.recovery.toLowerCase() === "return_only";
-    const validUntil = typeof obj.valid_until === "number" && Number.isFinite(obj.valid_until) ? Math.trunc(obj.valid_until) : null;
-    return {
-      id,
-      grantor,
-      granteeLabel,
-      capability,
-      scopeLabel,
-      delegable,
-      returnOnly,
-      validUntil,
-      status,
-      isActive: status === "active",
-      revokeCommand: `@unitgrant/revoke ${id}`,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCustodyDesk {
-  const assetsById = new Map<string, ParsedFleetAssetRow>();
-  const grantsById = new Map<string, ParsedUnitGrantRow>();
-  let assetDetail: ParsedFleetAssetDetail | null = null;
-  let assetsNextAfter: string | null = null;
-  let grantsNextAfter: string | null = null;
-  let permissionCheckNotice: string | null = null;
-  let latestNotice: string | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    if (/^No assets\.$/i.test(s)) {
-      assetsById.clear();
-      assetsNextAfter = null;
-      latestNotice = s;
-      continue;
-    }
-    if (/^No visible unit grants\.$/i.test(s)) {
-      grantsById.clear();
-      grantsNextAfter = null;
-      latestNotice = s;
-      continue;
-    }
-    if (/^Unit permission is (?:currently allowed|unavailable)\.$/i.test(s)) {
-      permissionCheckNotice = s;
-      latestNotice = s;
-      continue;
-    }
-
-    const grant = tryParseUnitGrantJson(s);
-    if (grant) {
-      grantsById.set(grant.id, grant);
-      continue;
-    }
-
-    const mGrantMore = s.match(FLEET_GRANT_MORE_RE);
-    if (mGrantMore) {
-      grantsNextAfter = mGrantMore[1]!;
-      continue;
-    }
-
-    const mAssetMore = s.match(FLEET_ASSET_MORE_RE);
-    if (mAssetMore) {
-      assetsNextAfter = mAssetMore[1]!;
-      continue;
-    }
-
-    const mAssetHead = s.match(FLEET_ASSET_SHOW_HEAD_RE);
-    if (mAssetHead) {
-      assetDetail = {
-        id: mAssetHead[1]!,
-        titleOwner: mAssetHead[2]!.trim(),
-        lifecycle: mAssetHead[3]!.trim(),
-        assignmentText: "Unassigned",
-        encumbranceCount: 0,
-        stolenText: null,
-      };
-      continue;
-    }
-    if (assetDetail) {
-      const mAssign = s.match(FLEET_ASSET_ASSIGNED_RE);
-      if (mAssign) {
-        assetDetail.assignmentText = mAssign[2]?.trim()
-          ? `${mAssign[1]!.trim()} (${mAssign[2]!.trim()})`
-          : mAssign[1]!.trim();
-        continue;
-      }
-      if (/^unassigned$/i.test(s)) {
-        assetDetail.assignmentText = "Unassigned";
-        continue;
-      }
-      const mEnc = s.match(FLEET_ASSET_ENC_RE);
-      if (mEnc) {
-        assetDetail.encumbranceCount = Number.parseInt(mEnc[1]!, 10) || 0;
-        continue;
-      }
-      const mStolen = s.match(FLEET_ASSET_STOLEN_RE);
-      if (mStolen) {
-        assetDetail.stolenText = mStolen[1]!.trim();
-        continue;
-      }
-    }
-
-    const mAssetRow = s.match(FLEET_ASSET_ROW_RE);
-    if (mAssetRow) {
-      const id = mAssetRow[1]!;
-      assetsById.set(id, {
-        id,
-        name: mAssetRow[2]!.trim(),
-        owner: mAssetRow[3]!.trim(),
-        lifecycle: mAssetRow[4]!.trim(),
-        frozen: Boolean(mAssetRow[5]),
-        showCommand: `@asset/show #${id}`,
-        unassignCommand: `@asset/unassign #${id}`,
-      });
-      continue;
-    }
-
-    if (FLEET_CUSTODY_NOTICE_RE.test(s)) {
-      latestNotice = s;
-    }
-  }
-
-  const assets = [...assetsById.values()];
-  const unitGrants = [...grantsById.values()];
-  const hasData =
-    assets.length > 0 ||
-    unitGrants.length > 0 ||
-    assetDetail !== null ||
-    permissionCheckNotice !== null ||
-    latestNotice !== null;
-
-  return {
-    assets,
-    assetDetail,
-    assetsNextAfter,
-    unitGrants,
-    grantsNextAfter,
-    permissionCheckNotice,
-    latestNotice,
-    hasData,
-  };
 }
 
 // ---- Wave OI: the commands on a vault, and Ship-Mind Berth Sealing ----
@@ -10840,7 +10515,7 @@ export function buildCoreUpgradePlanner(
   };
 }
 
-// ── Wave PC: Ground Mining Prospector Hopper Cycle Planner & Fleet Custody / Bay Readiness Advisor ──
+// ── Wave PC: Ground Mining Prospector Hopper Cycle Planner & Bay Readiness Advisor ──
 
 export const PROSPECTOR_HOPPER_MAX_KG = UNITS.tv_prospector.hopper_kg;
 export const PROSPECTOR_HOPPER_MAX_L = UNITS.tv_prospector.hopper_l;
@@ -10962,14 +10637,10 @@ export type FleetBayReadinessVerdict =
   | "not_inspected"
   | "fleet_ready"
   | "needs_maintenance"
-  | "refit_locked"
-  | "asset_frozen";
+  | "refit_locked";
 
 export interface FleetBayReadinessPlan {
   hullRef: string;
-  totalAssets: number;
-  frozenAssetCount: number;
-  activeGrantCount: number;
   bayInspected: boolean;
   hullDamaged: boolean;
   ordnanceShort: boolean;
@@ -10981,7 +10652,6 @@ export interface FleetBayReadinessPlan {
   verdict: FleetBayReadinessVerdict;
   verdictLabel: string;
   blockers: string[];
-  refreshAssetsCommand: string;
   inspectBayCommand: string;
   checkMindCommand: string;
   unsealMindPreviewCommand: string | null;
@@ -10990,19 +10660,11 @@ export interface FleetBayReadinessPlan {
 }
 
 export function buildFleetBayReadinessAdvisor(
-  custodyDesk: ParsedFleetCustodyDesk | null | undefined,
   bayReport: ParsedBayReport | null | undefined,
   wreckDesk: ParsedWreckAndLedgerDesk | null | undefined,
   fallbackHullRef = "ship",
 ): FleetBayReadinessPlan {
   const hullRef = bayReport?.hullRef?.trim() || (fallbackHullRef ?? "").trim() || "ship";
-  const assets = custodyDesk?.assets ?? [];
-  const grants = custodyDesk?.unitGrants ?? [];
-
-  const totalAssets = assets.length;
-  const frozenAssetCount = assets.filter((a) => a.frozen).length;
-  const activeGrantCount = grants.filter((g) => g.isActive).length;
-
   const bayInspected = Boolean(bayReport?.hasReport);
   const hullDamaged = Boolean(bayReport?.hasReport && bayReport?.hasDamage);
   const ordnanceShort = Boolean(bayReport?.hasReport && bayReport?.hasShortAmmo);
@@ -11015,10 +10677,6 @@ export function buildFleetBayReadinessAdvisor(
 
   let score = 100;
   const blockers: string[] = [];
-  if (frozenAssetCount > 0) {
-    score -= 20;
-    blockers.push(`${frozenAssetCount} frozen fleet asset(s)`);
-  }
   if (shipMindSealed) {
     score -= 25;
     blockers.push("Ship mind sealed (blocks hull refit)");
@@ -11035,10 +10693,7 @@ export function buildFleetBayReadinessAdvisor(
 
   let verdict: FleetBayReadinessVerdict = bayInspected ? "fleet_ready" : "not_inspected";
   let verdictLabel = bayInspected ? "Fleet Ready" : "Bay Not Inspected";
-  if (frozenAssetCount > 0) {
-    verdict = "asset_frozen";
-    verdictLabel = "Asset Frozen";
-  } else if (shipMindSealed) {
+  if (shipMindSealed) {
     verdict = "refit_locked";
     verdictLabel = "Refit Lock";
   } else if (hullDamaged || ordnanceShort) {
@@ -11048,9 +10703,6 @@ export function buildFleetBayReadinessAdvisor(
 
   return {
     hullRef,
-    totalAssets,
-    frozenAssetCount,
-    activeGrantCount,
     bayInspected,
     hullDamaged,
     ordnanceShort,
@@ -11061,7 +10713,6 @@ export function buildFleetBayReadinessAdvisor(
     verdict,
     verdictLabel,
     blockers,
-    refreshAssetsCommand: "@asset/list",
     inspectBayCommand: `+bay ${hullRef}`,
     checkMindCommand: "+ship/mind",
     unsealMindPreviewCommand: shipMindSealed ? "+ship/mind off" : null,
@@ -16246,7 +15897,6 @@ export interface HullResaleReadinessPlan {
   status: "ready_to_price" | "blocked";
   statusLabel: string;
   advisoryNote: string;
-  listAssetsCommand: string;
   inspectBayCommand: string;
   checkCoreCommand: string;
 }
@@ -16343,7 +15993,6 @@ export function buildHullResaleReadinessAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    listAssetsCommand: "@asset/list",
     inspectBayCommand: "+bay ship",
     checkCoreCommand: "+core",
   };
