@@ -21,6 +21,7 @@ use mush_llm::{
 };
 use mush_proto::OutputEvent;
 use mush_testkit::TestWorld;
+use mush_testkit::fixtures::{has_error, ok};
 use mush_worldgen::{ProposalStatus, WorldgenConfig, WorldgenModule, run_worldgen_async};
 use serde_json::{Value, json};
 use smol_str::SmolStr;
@@ -1621,4 +1622,639 @@ async fn p2_mod_87_proposal_answer_guards_and_build_show_uniform_refusal() {
         "expected MAX_FEEDBACK refusal: {}",
         sys_to(&cap_ev, alice)
     );
+}
+
+// ----------------------------------------------------------------------
+// The `build` feed (doc 53 unit CL.46)
+// ----------------------------------------------------------------------
+
+#[path = "../../tacsim/tests/support/port_sample.rs"]
+mod port_sample;
+
+/// The `build` feed as `who`'s client asks for it with `args`.
+fn feed_of(tw: &mut TestWorld, who: ObjId, args: Value) -> Value {
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    let query = Inbound::Query {
+        conn: 1,
+        actor: who,
+        id: 1,
+        name: mush_worldgen::BUILD_FEED.into(),
+        args,
+    };
+    tw.engine_mut().step(query, &mut out, &mut fx);
+    let frame = out.events().iter().find_map(|(_, event)| match event {
+        OutputEvent::Reply { event, .. } => match event.as_ref() {
+            OutputEvent::Panel { data, .. } => Some(data.clone()),
+            _ => None,
+        },
+        _ => None,
+    });
+    frame.expect("the feed answers")
+}
+
+fn everything(tw: &mut TestWorld, who: ObjId) -> Value {
+    let sections = ["proposals", "standing", "places"];
+    feed_of(tw, who, json!({ "sections": sections }))
+}
+
+/// What the feed has under `proposals` when it is asked for one by its number.
+fn one_whole(tw: &mut TestWorld, who: ObjId, id: u64) -> Value {
+    let args = json!({ "sections": ["proposals"], "proposal_id": id });
+    feed_of(tw, who, args)["proposals"].take()
+}
+
+/// `who` types `line`, and the run that it starts gets `reply` for its one call, or for each.
+async fn planned(
+    rig: &mut (TestWorld, Arc<MockProvider>, Arc<LlmService>),
+    who: ObjId,
+    line: &str,
+    reply: CompletionResponse,
+) {
+    let (tw, mock, llm) = rig;
+    let (_, effects) = step(tw, who, line);
+    mock.set_default(Ok(reply));
+    finish(tw, llm, who, &effects).await;
+}
+
+/// A pack that leaves its ground, so that a run with it needs work.
+fn too_far() -> CompletionResponse {
+    let entries = site_entries("Far Park", "site.park", [[190.0, 190.0], [230.0, 230.0]]);
+    propose_and_validate(entries, 0.01)
+}
+
+/// The ground that the newest request of `who` holds.
+fn ground_of(tw: &TestWorld, who: ObjId) -> [[f64; 2]; 2] {
+    let atlas = tw.world().module_state::<AtlasState>().expect("atlas");
+    let mut mine = atlas.hydration.outstanding_of(who);
+    let newest = mine.find(|r| matches!(r.status, mush_atlas::RequestStatus::Generating));
+    let bbox = newest.expect("a request").footprint.to_cm().expect("cm");
+    let (bbox, m) = (bbox.bbox(), mush_atlas::geom::metres);
+    [
+        [m(bbox.min.x), m(bbox.min.y)],
+        [m(bbox.max.x - 1), m(bbox.max.y - 1)],
+    ]
+}
+
+/// Rae asks for a site called `name`, and the plan for it is ready.
+async fn ready_site(
+    rig: &mut (TestWorld, Arc<MockProvider>, Arc<LlmService>),
+    who: ObjId,
+    kind: &str,
+    name: &str,
+) {
+    let (_, effects) = step(&mut rig.0, who, &format!("+build/place {kind}=A {kind}."));
+    let site = site_entries(name, &format!("site.{kind}"), ground_of(&rig.0, who));
+    rig.1.set_default(Ok(propose_and_validate(site, 0.40)));
+    finish(&mut rig.0, &rig.2, who, &effects).await;
+}
+
+/// **The three that a client could not show before**: a proposal that failed says why, a question that
+/// holds a dash comes whole, and nobody is told of somebody else's, staff neither.
+#[tokio::test]
+async fn a_player_reads_their_own_proposals_and_nobody_elses() {
+    let mut rig = rig();
+    let [rae, bob] = ["Rae", "Bob"].map(|name| green_player(&mut rig.0, name));
+    let question = "A pond — or a fountain - by the gate?";
+    planned(&mut rig, rae, "+build/place park=A park.", ask(&[question])).await;
+    let (_, effects) = step(&mut rig.0, rae, "+build/place shop=A shop.");
+    let refused = mush_llm::LlmError::Refused { category: None };
+    rig.1.set_default(Err(refused));
+    finish(&mut rig.0, &rig.2, rae, &effects).await;
+    let tw = &mut rig.0;
+
+    let whole = one_whole(tw, rae, 1);
+    assert_eq!(whole["total"], 1);
+    let asked = &whole["rows"][0]["questions"]["rows"][0];
+    assert_eq!(asked["text"], question);
+    assert_eq!(
+        (&asked["number"], &asked["answer"]),
+        (&json!(1), &Value::Null)
+    );
+    assert_eq!(asked["can_answer"], true);
+    let failed = &one_whole(tw, rae, 2)["rows"][0];
+    assert_eq!(failed["status"], "failed");
+    assert_eq!(failed["status_text"], "the model declined");
+
+    // The list has both, without what only the whole one has.
+    let list = everything(tw, rae)["proposals"].take();
+    assert_eq!(list["total"], 2);
+    for row in list["rows"].as_array().expect("a list") {
+        for only_whole in ["pack", "changes", "findings", "questions", "feedback"] {
+            assert_eq!(row[only_whole], Value::Null, "{only_whole}");
+        }
+    }
+
+    // Somebody else's number reads as one that nobody has.
+    for reader in [bob, GOD] {
+        assert_eq!(one_whole(tw, reader, 1), one_whole(tw, reader, 99));
+        let frame = everything(tw, reader);
+        assert_eq!(frame["proposals"]["total"], 0);
+        assert_eq!(frame["standing"]["requests"]["total"], 0);
+        assert_eq!(frame["standing"]["used"], 0);
+    }
+}
+
+/// The list has the start of a long brief, and the whole proposal has all of it. The two limits in
+/// the header are those of the commands.
+#[tokio::test]
+async fn the_limits_of_the_header_are_those_of_the_commands() {
+    let mut rig = rig();
+    let rae = green_player(&mut rig.0, "Rae");
+    let bare = feed_of(&mut rig.0, rae, json!({}));
+    assert_eq!(bare["schema"], json!({ "id": "build", "version": 1 }));
+    assert_eq!(bare["proposals"], Value::Null);
+    let most = |key: &str| usize::try_from(bare[key].as_u64().expect("a limit")).expect("small");
+    let says = |tw: &mut TestWorld, line: String| {
+        let events = step(tw, rae, &line).0;
+        (!has_error(&events), sys_to(&events, rae))
+    };
+
+    let brief = "x".repeat(most("max_brief_bytes"));
+    let (did, answer) = says(&mut rig.0, format!("+build/place park={brief}x"));
+    assert!(!did && answer.contains("Keep the brief"), "{answer}");
+    planned(
+        &mut rig,
+        rae,
+        &format!("+build/place park={brief}"),
+        ask(&["Which trees?"]),
+    )
+    .await;
+    let row = everything(&mut rig.0, rae)["proposals"]["rows"][0].take();
+    assert_eq!(row["brief"], brief[..512]);
+    assert_eq!(row["brief_truncated"], true);
+    let row = one_whole(&mut rig.0, rae, 1)["rows"][0].take();
+    assert_eq!(row["brief"], brief);
+    assert_eq!(row["brief_truncated"], false);
+
+    let text = "y".repeat(most("max_answer_bytes"));
+    for verb in ["answer 1/1", "feedback 1"] {
+        let (did, answer) = says(&mut rig.0, format!("+build/{verb}={text}y"));
+        assert!(!did && answer.contains("is 1 to"), "{answer}");
+    }
+    let (did, answer) = says(&mut rig.0, format!("+build/answer 1/1={text}"));
+    assert!(did, "{answer}");
+}
+
+/// A pack that replaces one says what it would change, and leaves out what stays as it is.
+#[tokio::test]
+async fn a_pack_that_replaces_one_says_what_it_changes() {
+    let mut rig = rig();
+    let mut entries = serde_json::to_value(block()).expect("json")["entries"].clone();
+    entries["room.green"]["def"]["desc"] = json!("A wide green, freshly mown.");
+    entries["room.pond"] = json!({ "kind": "room", "def": { "name": "The Pond", "surface": "ground",
+        "footprint": { "rect": [[60, 10], [100, 60]] } } });
+    entries["exit.green_pond"] = json!({ "kind": "exit", "def": { "from": "room.green",
+        "to": "room.pond", "names": ["Pond <P>;pond", "Green <G>;g"] } });
+    let line = "@atlas/propose --from neighborhood.block";
+    planned(&mut rig, GOD, line, propose_and_validate(entries, 0.60)).await;
+    let row = one_whole(&mut rig.0, GOD, 1)["rows"][0].take();
+    assert_eq!(
+        row["from_pack"],
+        json!({ "id": "neighborhood.block", "version": 1 })
+    );
+    assert_eq!(
+        row["changes"]["rows"],
+        json!([
+            { "id": "exit.green_pond", "kind": "exit", "change": "create" },
+            { "id": "room.green", "kind": "room", "change": "update" },
+            { "id": "room.pond", "kind": "room", "change": "create" },
+        ])
+    );
+    assert_eq!(row["pack"]["version"], 2);
+}
+
+fn set_staff(tw: &mut TestWorld, who: ObjId, is_staff: bool) {
+    let who = tw.world_mut().get_mut(who).expect("them");
+    who.flags.set(mush_core::Flags::WIZARD, is_staff);
+}
+
+/// A block whose one room covers it, so that no ground is left.
+fn paved_over() -> Pack {
+    let mut doc = serde_json::to_value(block()).expect("json");
+    doc["entries"]["room.green"]["def"]["footprint"] = json!({ "rect": [[0, 0], [200, 200]] });
+    signed(doc)
+}
+
+/// Who reads in which world, and a refusal that one of their gates must hold (none where each that
+/// is there is open).
+const BUILD_CASES: [(&str, &str); 18] = [
+    ("nothing yet", ""),
+    ("a run under way", "is being planned; wait for it"),
+    ("a question", "only a ready proposal is built"),
+    ("a question past the money", "has spent its cap ($6.00"),
+    ("all rounds used", "has had its 16 rounds"),
+    ("at the cost cap", "has spent its cap; staff"),
+    ("failed for good", "failed permanently"),
+    ("ready", ""),
+    ("built", "Proposal 1 is applied"),
+    ("withdrawn", "Proposal 1 is withdrawn"),
+    ("staff no more", "staff authority you no longer hold"),
+    ("two withdrawn just now", "after withdrawing"),
+    ("four withdrawn", "You have withdrawn 4 proposals"),
+    ("both slots in use", "Your standing allows 2"),
+    ("no slot at all", "allows no requests"),
+    ("four still open", "You already have 4 open"),
+    ("eight in an hour", "You have started 8"),
+    ("a full book", "The proposal book is full"),
+];
+
+/// The same for what the place refuses.
+const PLACE_CASES: [(&str, &str); 2] = [
+    ("no ground left", "No unclaimed ground"),
+    ("a full place", "holds its allowance of 1"),
+];
+
+async fn world_of(case: &str) -> (TestWorld, ObjId) {
+    let mut rig = rig_with_block(match case {
+        "no ground left" => paved_over(),
+        "a full place" => block_with(true, 1),
+        _ => block(),
+    });
+    let rae = green_player(&mut rig.0, "Rae");
+    let cap = |tw: &mut TestWorld, cap: u32| {
+        ok(tw, GOD, &format!("@atlas/cap #{}={cap}", rae.0));
+    };
+    let place = |tw: &mut TestWorld, n: usize| {
+        ok(tw, rae, &format!("+build/place stall_{n}=A stall."));
+    };
+    // Between two withdrawals the player waits a minute.
+    let withdraw = |tw: &mut TestWorld, n: usize| {
+        ok(tw, rae, &format!("+build/withdraw {n}"));
+        let now = tw.world().now();
+        tw.set_now(now + 61);
+    };
+    match case {
+        "nothing yet" | "no ground left" => {}
+        "a run under way" => place(&mut rig.0, 1),
+        "a question" => {
+            planned(&mut rig, rae, "+build/place park=A park.", ask(&["Trees?"])).await;
+        }
+        "a question past the money" => {
+            let dear = tool_use("a1", "ask", json!({ "questions": ["Trees?"] }));
+            planned(
+                &mut rig,
+                rae,
+                "+build/place park=A park.",
+                reply(vec![dear], 6.0),
+            )
+            .await;
+        }
+        "all rounds used" => {
+            planned(&mut rig, rae, "+build/place park=A park.", ask(&["Trees?"])).await;
+            planned(&mut rig, rae, "+build/answer 1/1=Oaks.", too_far()).await;
+            for _ in 0..mush_worldgen::proposal::MAX_FEEDBACK {
+                planned(&mut rig, rae, "+build/feedback 1=Nearer.", too_far()).await;
+            }
+        }
+        "at the cost cap" => {
+            let look = tool_use("r", "atlas.read", json!({ "what": "rooms" }));
+            planned(
+                &mut rig,
+                rae,
+                "+build/place park=A park.",
+                reply(vec![look], 2.0),
+            )
+            .await;
+        }
+        "failed for good" => {
+            planned(&mut rig, rae, "+build/place park=A park.", ask(&["Trees?"])).await;
+            let (_, effects) = step(&mut rig.0, rae, "+build/answer 1/1=Oaks.");
+            let refused = mush_llm::LlmError::Refused { category: None };
+            rig.1.set_default(Err(refused));
+            finish(&mut rig.0, &rig.2, rae, &effects).await;
+        }
+        "ready" => ready_site(&mut rig, rae, "park", "Rae's Park").await,
+        "built" => {
+            ready_site(&mut rig, rae, "park", "Rae's Park").await;
+            ok(&mut rig.0, rae, "+build/go 1");
+        }
+        "withdrawn" => {
+            place(&mut rig.0, 1);
+            withdraw(&mut rig.0, 1);
+        }
+        "staff no more" => {
+            set_staff(&mut rig.0, rae, true);
+            let site = site_entries("The Bakery", "site.shop", [[100.0, 10.0], [140.0, 50.0]]);
+            let line = "@atlas/propose The Block=A bakery.";
+            planned(&mut rig, rae, line, propose_and_validate(site, 0.50)).await;
+            set_staff(&mut rig.0, rae, false);
+        }
+        "two withdrawn just now" => {
+            for n in 1..=2 {
+                place(&mut rig.0, n);
+                ok(&mut rig.0, rae, &format!("+build/withdraw {n}"));
+            }
+        }
+        "four withdrawn" => {
+            for n in 1..=4 {
+                place(&mut rig.0, n);
+                withdraw(&mut rig.0, n);
+            }
+            place(&mut rig.0, 5);
+        }
+        "both slots in use" => (1..=2).for_each(|n| place(&mut rig.0, n)),
+        "no slot at all" => cap(&mut rig.0, 0),
+        "four still open" => {
+            cap(&mut rig.0, 10);
+            (1..=4).for_each(|n| place(&mut rig.0, n));
+        }
+        "eight in an hour" => {
+            cap(&mut rig.0, 10);
+            for n in 1..=8 {
+                place(&mut rig.0, n);
+                if n <= 4 {
+                    withdraw(&mut rig.0, n);
+                }
+            }
+        }
+        "a full book" => {
+            for _ in 0..mush_worldgen::MAX_PROPOSALS {
+                ok(&mut rig.0, GOD, "@atlas/propose The Block=A bakery.");
+            }
+        }
+        "a full place" => {
+            let bob = green_player(&mut rig.0, "Bob");
+            ok(&mut rig.0, bob, "+build/place park=A park.");
+        }
+        other => panic!("no world for {other}"),
+    }
+    (rig.0, rae)
+}
+
+/// Every gate that `who` reads: its key, its answer, its reason, and the command it speaks for.
+fn build_gates(tw: &mut TestWorld, who: ObjId) -> Vec<(String, bool, Value, String)> {
+    let gate = |of: &Value, act: &str, command: String| {
+        let key = format!("can_{act}");
+        let can = of[key.as_str()].as_bool().expect("a gate");
+        (key, can, of[format!("{act}_blocked_text")].clone(), command)
+    };
+    let frame = everything(tw, who);
+    let rows = |list: &Value| list["rows"].as_array().expect("a list").clone();
+    let mut all = Vec::new();
+    for place in rows(&frame["places"]) {
+        let id = place["id"].as_str().expect("an id");
+        all.push(gate(
+            &place,
+            "place",
+            format!("+build/place shed {id}=A shed."),
+        ));
+    }
+    for listed in rows(&frame["proposals"]).iter().take(2) {
+        let id = listed["id"].as_u64().expect("a number");
+        let row = one_whole(tw, who, id)["rows"][0].take();
+        for (act, line) in [
+            ("send_feedback", format!("+build/feedback {id}=Nearer.")),
+            ("build", format!("+build/go {id}")),
+            ("withdraw", format!("+build/withdraw {id}")),
+        ] {
+            let whole = gate(&row, act, line.clone());
+            assert_eq!(whole, gate(listed, act, line), "the list says the same");
+            all.push(whole);
+        }
+        for question in rows(&row["questions"]) {
+            let line = format!("+build/answer {id}/{}=Oaks.", question["number"]);
+            all.push(gate(&question, "answer", line));
+        }
+    }
+    all
+}
+
+/// Every `can_` is what its command does in the same world, and the text beside a false one is the
+/// line that the command refuses with. Each gate of the clients' sample is seen both open and shut.
+#[tokio::test]
+async fn every_build_gate_answers_as_its_command_does() {
+    let mut seen = std::collections::BTreeSet::new();
+    for (case, refusal) in BUILD_CASES.into_iter().chain(PLACE_CASES) {
+        let (mut tw, rae) = world_of(case).await;
+        let all = build_gates(&mut tw, rae);
+        let holds = |text: &Value| text.as_str().is_some_and(|text| text.contains(refusal));
+        let held = all.iter().any(|(_, _, text, _)| holds(text));
+        assert!(held || refusal.is_empty(), "{case}: {all:?}");
+        for (key, can, text, command) in all {
+            let (mut tw, rae) = world_of(case).await;
+            let events = step(&mut tw, rae, &command).0;
+            let answer = sys_to(&events, rae);
+            let did = !has_error(&events);
+            assert_eq!(did, can, "{case}: {key}, {command}: {answer}");
+            match text.as_str() {
+                Some(text) => assert!(!can && answer.contains(text), "{case}: {text}: {answer}"),
+                None => assert!(can, "{case}: {key} has no reason"),
+            }
+            seen.insert((key, can));
+        }
+    }
+    let sample = sample_frame().await;
+    let mut in_sample = std::collections::BTreeSet::new();
+    let row = &sample["proposals"]["rows"][0];
+    for of in [
+        row,
+        &row["questions"]["rows"][0],
+        &sample["places"]["rows"][0],
+    ] {
+        let keys = of.as_object().expect("an object").keys();
+        in_sample.extend(keys.filter(|key| key.starts_with("can_")).cloned());
+    }
+    let both = in_sample
+        .into_iter()
+        .flat_map(|key| [(key.clone(), false), (key, true)]);
+    assert_eq!(seen, both.collect());
+}
+
+/// **`can_build` says less than its command**: that the plan is ready. The ground can have changed
+/// since, and only the command looks. It refuses then, and the proposal says that it needs work.
+#[tokio::test]
+async fn can_build_does_not_look_at_the_ground_again() {
+    let mut rig = rig();
+    let rae = green_player(&mut rig.0, "Rae");
+    ready_site(&mut rig, rae, "park", "Rae's Park").await;
+    let site = site_entries("The Depot", "site.shop", reserved_rect(&rig.0));
+    let line = "@atlas/propose The Block=A depot.";
+    planned(&mut rig, GOD, line, propose_and_validate(site, 0.50)).await;
+    // Bob was staff when he planned the same, and is no more.
+    let bob = green_player(&mut rig.0, "Bob");
+    set_staff(&mut rig.0, bob, true);
+    let site = site_entries("The Yard", "site.shop", reserved_rect(&rig.0));
+    planned(&mut rig, bob, line, propose_and_validate(site, 0.50)).await;
+    set_staff(&mut rig.0, bob, false);
+    ok(&mut rig.0, GOD, "+build/go 2");
+    let answer = sys_to(&step(&mut rig.0, bob, "+build/go 3").0, bob);
+    assert!(answer.contains("you no longer hold"), "{answer}");
+    assert_eq!(
+        proposal(&rig.0, 3).status,
+        ProposalStatus::Ready,
+        "whoever may not build it changes nothing by trying"
+    );
+    assert_eq!(one_whole(&mut rig.0, rae, 1)["rows"][0]["can_build"], true);
+    let events = step(&mut rig.0, rae, "+build/go 1").0;
+    let answer = sys_to(&events, rae);
+    assert!(answer.contains("no longer validates"), "{answer}");
+    let row = one_whole(&mut rig.0, rae, 1)["rows"][0].take();
+    assert_eq!(row["can_build"], false);
+    assert_eq!(row["status"], "needs_work");
+    assert_eq!(row["status_text"], "the world moved under the plan");
+}
+
+/// A place is listed when it takes sites, wherever the reader stands, and its `id` is a word that the
+/// command takes.
+#[test]
+fn a_place_can_be_asked_for_from_elsewhere() {
+    let (mut tw, _mock, _llm) = rig();
+    let rae = tw.spawn_player("Rae");
+    let place = everything(&mut tw, rae)["places"]["rows"][0].take();
+    assert_eq!(
+        (&place["is_here"], &place["can_place"]),
+        (&json!(false), &json!(true))
+    );
+    let id = place["id"].as_str().expect("an id");
+    ok(&mut tw, rae, &format!("+build/place park {id}=A park."));
+
+    let (mut tw, _mock, _llm) = rig_with_block(block_with(false, 4));
+    let rae = green_player(&mut tw, "Rae");
+    assert_eq!(everything(&mut tw, rae)["places"]["total"], 0);
+}
+
+/// The command drops proposals that nobody touched for a week, and frees what they hold. So `places`
+/// does not count them, or a button that nobody can press would keep a place shut for good.
+#[test]
+fn a_place_held_by_a_stale_proposal_is_free() {
+    let (mut tw, _mock, _llm) = rig_with_block(block_with(true, 1));
+    let [rae, bob] = ["Rae", "Bob"].map(|name| green_player(&mut tw, name));
+    ok(&mut tw, bob, "+build/place park=A park.");
+    let place = |tw: &mut TestWorld| everything(tw, rae)["places"]["rows"][0].take();
+    let full = place(&mut tw);
+    assert_eq!(
+        (&full["used"], &full["can_place"]),
+        (&json!(1), &json!(false))
+    );
+    let now = tw.world().now();
+    tw.set_now(now + mush_worldgen::STALE_PROPOSAL_TTL_SECS);
+    let free = place(&mut tw);
+    assert_eq!(
+        (&free["used"], &free["can_place"]),
+        (&json!(0), &json!(true))
+    );
+    ok(&mut tw, rae, "+build/place shop=A shop.");
+}
+
+/// `build.json`, the clients' sample, by Rae: one proposal whole, which needs work, with a question
+/// answered and one open. Her standing has a request of each kind that she can still do something
+/// about, one that waits for review and one that she withdrew.
+async fn sample_frame() -> Value {
+    let mut rig = rig();
+    let rae = green_player(&mut rig.0, "Rae");
+    ok(&mut rig.0, GOD, &format!("@atlas/cap #{}=3", rae.0));
+    ok(&mut rig.0, rae, "+build/place stall=A stall.");
+    ok(&mut rig.0, rae, "+build/withdraw 1");
+    ready_site(&mut rig, rae, "shop", "Rae's Shop").await;
+    ok(&mut rig.0, rae, "+build/go 2");
+    ready_site(&mut rig, rae, "house", "Rae's House").await;
+    let questions = ask(&["A pond — or a fountain?", "How many benches?"]);
+    planned(
+        &mut rig,
+        rae,
+        "+build/place park=A quiet park with a bench under a tree.",
+        questions,
+    )
+    .await;
+    ok(&mut rig.0, rae, "+build/answer 4/1=A pond.");
+    planned(
+        &mut rig,
+        rae,
+        "+build/feedback 4=Keep the old oak.",
+        too_far(),
+    )
+    .await;
+    let sections = ["proposals", "standing", "places"];
+    let args = json!({ "sections": sections, "proposal_id": 4 });
+    feed_of(&mut rig.0, rae, args)
+}
+
+#[tokio::test]
+async fn the_clients_sample_matches_the_live_frame() {
+    let frame = sample_frame().await;
+    let shown = [
+        "/proposals/rows/0/status_text",
+        "/proposals/rows/0/kind",
+        "/proposals/rows/0/brief",
+        "/proposals/rows/0/request_id",
+        "/proposals/rows/0/model",
+        "/proposals/rows/0/pack/entries/rows/1/name",
+        "/proposals/rows/0/findings/rows/0/text",
+        "/proposals/rows/0/questions/rows/0/answer",
+        "/proposals/rows/0/feedback/rows/0",
+        "/standing/requests/rows/0/place",
+        "/places/rows/0/name",
+    ];
+    port_sample::hold_sample("build.json", &frame, &shown).expect("the sample");
+    let open = &frame["proposals"]["rows"][0]["questions"]["rows"][1];
+    assert_eq!(open["answer"], Value::Null);
+    let requests = frame["standing"]["requests"]["rows"].as_array();
+    let by_state = |state: &str| {
+        let mut all = requests.expect("a list").iter();
+        all.find(|row| row["state"] == state).expect("the request")
+    };
+    assert_eq!(by_state("generating")["proposal_id"], Value::Null);
+    assert_eq!(by_state("proposed")["proposal_id"], 3);
+    assert_eq!(by_state("activated")["ticket_id"], 1);
+    assert_eq!(by_state("withdrawn")["reason"], "proposal withdrawn");
+}
+
+/// `panel.changed` counts a section for whoever has another answer after a write, and for nobody
+/// else. Planning ends minutes after the press, and staff act on a site whenever they like.
+#[tokio::test]
+async fn a_change_is_told_to_the_one_whose_it_is() {
+    let mut rig = rig();
+    let [rae, bob] = ["Rae", "Bob"].map(|name| green_player(&mut rig.0, name));
+    let mut last = [rae, bob].map(|who| everything(&mut rig.0, who));
+    let mut told = |tw: &mut TestWorld, what: &str, expected: [&str; 2]| {
+        for ((who, last), expected) in [rae, bob].into_iter().zip(&mut last).zip(expected) {
+            let new = everything(tw, who);
+            for section in ["proposals", "standing"] {
+                let count = |frame: &Value| frame["revisions"][format!("build/{section}")].clone();
+                let counted = count(last) != count(&new);
+                assert_eq!(counted, expected.contains(section), "{what}: {section}");
+                let same = last[section] == new[section];
+                assert!(counted || same, "{what}: {section} changed without a word");
+            }
+            *last = new;
+        }
+    };
+    let both = "proposals standing";
+    let (_, effects) = step(&mut rig.0, rae, "+build/place park=A park.");
+    told(&mut rig.0, "Rae asks for a park", [both, ""]);
+    rig.1.push_response(ask(&["Trees?"]));
+    finish(&mut rig.0, &rig.2, rae, &effects).await;
+    told(&mut rig.0, "the plan asks", ["proposals", ""]);
+    step(&mut rig.0, bob, "+build/answer 1/1=None.");
+    step(&mut rig.0, bob, "+build/withdraw 1");
+    told(&mut rig.0, "Bob tries the door", ["", ""]);
+    let (_, effects) = step(&mut rig.0, rae, "+build/answer 1/1=Oaks.");
+    told(&mut rig.0, "Rae answers", ["proposals", ""]);
+    let site = site_entries("Rae's Park", "site.park", reserved_rect(&rig.0));
+    rig.1.push_response(propose_and_validate(site, 0.40));
+    finish(&mut rig.0, &rig.2, rae, &effects).await;
+    told(&mut rig.0, "the plan is ready", [both, ""]);
+    ok(&mut rig.0, rae, "+build/go 1");
+    told(&mut rig.0, "it is built", [both, ""]);
+    ok(&mut rig.0, GOD, "+job/approve 1");
+    told(&mut rig.0, "staff approve it", ["standing", ""]);
+    ok(&mut rig.0, GOD, "@atlas/strike Rae's Park=Not here.");
+    told(&mut rig.0, "staff strike it", ["standing", ""]);
+    ok(&mut rig.0, GOD, &format!("@atlas/cap #{}=1", bob.0));
+    told(&mut rig.0, "staff set Bob's cap", ["", "standing"]);
+    ok(&mut rig.0, rae, "+build/place shop=A shop.");
+    told(&mut rig.0, "Rae asks for a shop", [both, ""]);
+    let now = rig.0.world().now();
+    rig.0.set_now(now + mush_worldgen::STALE_PROPOSAL_TTL_SECS);
+    ok(&mut rig.0, bob, "+build/place stall=A stall.");
+    told(&mut rig.0, "Bob's ask drops her stale one", [both, both]);
+    let now = rig.0.world().now();
+    rig.0.set_now(now + 1);
+    for n in 0..mush_atlas::hydrate::MAX_RETAINED_TERMINAL_REQUESTS {
+        let line = format!("+build/place kiosk_{n} neighborhood.block=A kiosk.");
+        ok(&mut rig.0, GOD, &line);
+        let last = everything(&mut rig.0, GOD)["proposals"]["rows"][0]["id"].take();
+        ok(&mut rig.0, GOD, &format!("+build/withdraw {last}"));
+    }
+    told(&mut rig.0, "her old request makes room", ["standing", ""]);
 }

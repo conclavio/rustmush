@@ -108,7 +108,24 @@ fn boot_with_vocabulary(vocab: BTreeSet<CapabilityId>) -> TestWorld {
 /// Zero keeps nothing past the next sweep and nothing at boot, which is how a
 /// campaign key that has aged out of the window is simulated.
 fn boot_windowed(secs: i64) -> TestWorld {
-    TestWorld::with_modules(vec![
+    TestWorld::with_modules(modules(secs, mush_campaign::CampaignModule::new()))
+}
+
+/// [`boot`] with the module that knows who sits at which station, and with a log of who took a
+/// seat.
+fn boot_crewed() -> TestWorld {
+    let campaign = mush_campaign::CampaignModule::new()
+        .with_seat_audit(Arc::new(common::TestAudit::default()));
+    let mut modules = modules(mush_economy::DEFAULT_IDEMPOTENCY_WINDOW_SECS, campaign);
+    modules.insert(3, Box::new(mush_sim::SimulationModule::new()));
+    TestWorld::with_modules(modules)
+}
+
+fn modules(
+    secs: i64,
+    campaign: mush_campaign::CampaignModule,
+) -> Vec<Box<dyn mush_core::GameModule>> {
+    vec![
         Box::new(
             mush_org::OrgModule::new()
                 .with_capabilities(vocabulary())
@@ -126,8 +143,8 @@ fn boot_windowed(secs: i64) -> TestWorld {
                     ..mush_economy::EconomyConfig::default()
                 }),
         ),
-        Box::new(mush_campaign::CampaignModule::new().with_formation_kinds(Arc::new(TestKinds))),
-    ])
+        Box::new(campaign.with_formation_kinds(Arc::new(TestKinds))),
+    ]
 }
 
 fn texts(events: &[(Audience, OutputEvent)]) -> String {
@@ -1542,7 +1559,7 @@ fn e7c9_o1_a_canon_objective_is_discharged_by_a_pull_not_an_observer() {
 // Wiring / projection (P)
 // ===========================================================================
 
-/// **P1. The crate's edge set is exactly `{core, economy, canon, org, sim}`** —
+/// **P1. The crate's edge set is exactly `{core, economy, canon, org, proto, sim}`** —
 /// no faction, no tactics, no propagation, no ruleset. `cargo tree -p
 /// mush-campaign` is the gate; this is the same fact read from the manifest, so a
 /// stray edge fails a unit test rather than only a human's reading.
@@ -1554,8 +1571,10 @@ fn e7c9_o1_a_canon_objective_is_discharged_by_a_pull_not_an_observer() {
 /// through exactly **two** exported `pub fn` seams —
 /// `mush_sim::{request_seat_activation, channel_lease_holder}` — and the edge is
 /// acyclic (`mush-sim -> {core, economy, scenes, proto}`, never campaign).
+///
+/// `mush-proto` is the wire types of the `campaign` feed (doc 53 unit CL.45a), and no game crate.
 #[test]
-fn e7c9_p1_the_manifest_declares_exactly_five_edges() {
+fn e7c9_p1_the_manifest_declares_exactly_six_edges() {
     let manifest = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
     )
@@ -1580,6 +1599,7 @@ fn e7c9_p1_the_manifest_declares_exactly_five_edges() {
             "mush-core",
             "mush-economy",
             "mush-org",
+            "mush-proto",
             "mush-sim",
         ]),
         "the campaign crate's edge set moved"
@@ -4610,4 +4630,918 @@ fn p2_mod_20_beneficiary_ownership_distinct_account_and_existence_hiding_oracles
         310,
         "300 bond hold + 10 contract escrow must remain intact"
     );
+}
+
+// ===========================================================================
+// The `campaign` feed (doc 53 unit CL.45a)
+// ===========================================================================
+
+mod common;
+#[path = "../../tacsim/tests/support/port_sample.rs"]
+mod port_sample;
+
+use common::ask;
+use serde_json::{Value, json};
+
+/// The operations, as `who` reads them.
+fn feed(tw: &mut TestWorld, who: ObjId) -> Value {
+    ask(tw, who, json!({ "sections": ["operations"] })).expect("the feed answers")
+}
+
+fn rows(frame: &Value) -> &[Value] {
+    frame["operations"]["rows"].as_array().expect("a list")
+}
+
+/// The one operation in `who`'s answer.
+fn row(tw: &mut TestWorld, who: ObjId) -> Value {
+    let frame = feed(tw, who);
+    assert_eq!(rows(&frame).len(), 1, "{frame}");
+    rows(&frame)[0].clone()
+}
+
+/// The people of one operation. Only Ann may set its terms, and Dan is told of its window alone.
+struct Cast {
+    ann: ObjId,
+    sid: ObjId,
+    dan: ObjId,
+    zed: ObjId,
+    tank: ObjId,
+    id: OperationId,
+}
+
+/// Ann declares an operation with a bond of 400 that goes to Dan, a side for Sid, and one unit.
+fn cast(tw: &mut TestWorld, funds: i64) -> Cast {
+    let [ann, sid, dan, zed] = ["Ann", "Sid", "Dan", "Zed"].map(|name| tw.spawn_player(name));
+    money(tw, &[(ann, funds), (dan, 0)]);
+    let id = declare(tw, ann, 400);
+    let tank = unit_of(tw, ann, "Tank");
+    let theirs = account_of(tw, dan);
+    for term in [
+        format!("bond.forfeit={dan}:{theirs}"),
+        format!("side=ally:{sid}"),
+        format!("defender={dan}"),
+        "target=structure".to_owned(),
+        "stake.front=7:orbit".to_owned(),
+    ] {
+        ok(tw, ann, &format!("@op/terms {id}/{term}"));
+    }
+    ok(tw, ann, &format!("@op/join {id}={tank}"));
+    Cast {
+        ann,
+        sid,
+        dan,
+        zed,
+        tank,
+        id,
+    }
+}
+
+/// The organization `name`, as `@op/terms` takes it.
+fn org_word(tw: &TestWorld, name: &str) -> String {
+    let orgs = tw.world().module_state::<mush_org::OrgStore>();
+    let found = orgs.and_then(|s| s.state().orgs().find(|o| o.name.as_str() == name));
+    format!("org:{}", found.expect("the organization").id.0)
+}
+
+/// Every operation is over: each drains in at most five fires.
+fn settle_all(tw: &mut TestWorld) {
+    while camp(tw)
+        .operations()
+        .any(|doc| matches!(doc.runtime.state, OperationState::Resolving { .. }))
+    {
+        fire(tw);
+    }
+}
+
+/// The declarer, a side, a defender and a stranger each read what `@op/full` tells them, but for
+/// the two numbers of the bond, which a side gets from the command alone.
+#[test]
+fn the_feed_tells_each_reader_what_op_full_tells_them() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    ok(&mut tw, c.ann, &format!("@op/activate {}", c.id));
+    let told = |tw: &mut TestWorld, who| ok(tw, who, &format!("@op/full {}", c.id));
+
+    // The declarer: the plan, their unit, and every term that they set.
+    let (text, ann) = (told(&mut tw, c.ann), row(&mut tw, c.ann));
+    let person =
+        |id: ObjId, name: &str| json!({ "kind": "object", "id": id.to_string(), "name": name });
+    assert_eq!(ann["id"], c.id.0);
+    assert_eq!(ann["lens"], "plan");
+    assert_eq!(ann["declarer"], person(c.ann, "Ann"));
+    let (opens, closes, notice) = (&ann["opens_ic"], &ann["closes_ic"], &ann["notice_ic"]);
+    let times = format!("window {opens}-{closes}, notice {notice}.");
+    assert!(text.contains(&times), "{times}: {text}");
+    for (key, value, line) in [
+        ("state", json!("activated"), "State: activated."),
+        (
+            "objective",
+            json!("hold the refinery"),
+            "Objective: hold the refinery.",
+        ),
+        ("legal_targets", json!(["structure"]), "structure."),
+        ("unit_count", json!(1), "Participants: 1 of"),
+        ("stake_count", json!(1), "Stakes: 1."),
+        ("bond_state", json!("reserved"), "Bond: reserved"),
+        ("paused_text", Value::Null, ""),
+        ("pending_count", Value::Null, ""),
+        (
+            "units",
+            json!([{ "id": c.tank.to_string(), "name": "Tank" }]),
+            "",
+        ),
+    ] {
+        assert_eq!(ann[key], value, "{key}");
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    let hold = bond_hold(&tw, c.id).expect("a hold").id.0;
+    let (mine, theirs) = (account_of(&tw, c.ann), account_of(&tw, c.dan));
+    assert_eq!(
+        ann["terms"],
+        json!({
+            "objective_kind": "window",
+            "notice_ic_hours": 672,
+            "window_ic_hours": 24,
+            "visibility": "audience",
+            "defenders": [person(c.dan, "Dan")],
+            "other_readers": [],
+            "sides": [{ "name": "ally", "principal": person(c.sid, "Sid") }],
+            "stakes": [{ "kind": "front", "region_id": 7, "control": "orbit" }],
+            "bond": {
+                "account_id": mine.0,
+                "amount_minor": 400,
+                "amount_text": "400",
+                "forfeit_to": person(c.dan, "Dan"),
+                "forfeit_account_id": theirs.0,
+                "hold_id": hold,
+            },
+        })
+    );
+
+    // A side: the plan without the terms, and no unit, because they command none of it.
+    let (text, sid) = (told(&mut tw, c.sid), row(&mut tw, c.sid));
+    assert!(!text.contains("400") && !text.contains("Terms:"), "{text}");
+    for key in [
+        "id",
+        "lens",
+        "declarer",
+        "state",
+        "objective",
+        "unit_count",
+        "bond_state",
+    ] {
+        assert_eq!(sid[key], ann[key], "{key}");
+    }
+    assert_eq!((&sid["terms"], &sid["units"]), (&Value::Null, &json!([])));
+
+    // A defender: the times. Who comes for them is not named, and nothing of the plan is.
+    let (text, dan) = (told(&mut tw, c.dan), row(&mut tw, c.dan));
+    assert!(!text.contains("declared by"), "{text}");
+    let known = ["id", "lens", "opens_ic", "closes_ic", "notice_ic"];
+    assert_eq!(dan["lens"], "notice");
+    for (key, value) in dan.as_object().expect("a row") {
+        if key.ends_with("_blocked_text") {
+            assert_eq!(value, "Permission denied.", "{key}");
+        } else if key.starts_with("can_") {
+            assert_eq!(value, false, "{key}");
+        } else if known.contains(&key.as_str()) {
+            assert!(*key == "lens" || *value == ann[key], "{key}");
+        } else {
+            assert_eq!(*value, Value::Null, "{key}");
+        }
+    }
+
+    // A stranger gets what a world without operations gives, and staff read as the declarer does.
+    err(&mut tw, c.zed, &format!("@op/full {}", c.id));
+    let nothing = json!({ "rows": [], "total": 0, "truncated": false });
+    assert_eq!(feed(&mut tw, c.zed)["operations"], nothing);
+    assert_eq!(row(&mut tw, GOD)["terms"], ann["terms"]);
+}
+
+/// Everybody reads the notice of a public operation, and it names who declared it.
+#[test]
+fn a_public_operation_names_its_declarer_to_everybody() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    ok(
+        &mut tw,
+        c.ann,
+        &format!("@op/terms {}/visibility=public", c.id),
+    );
+    for who in [c.dan, c.zed] {
+        let row = row(&mut tw, who);
+        assert_eq!(row["lens"], "notice");
+        assert_eq!(row["declarer"]["name"], "Ann");
+        assert_eq!(row["state"], Value::Null);
+    }
+}
+
+/// The rows are those of `@op/list`, for each reader.
+#[test]
+fn the_rows_are_those_that_the_list_shows() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    let open = declare_bondless(&mut tw, c.sid);
+    ok(
+        &mut tw,
+        c.sid,
+        &format!("@op/terms {open}/visibility=public"),
+    );
+    declare_bondless(&mut tw, c.zed);
+    for (who, count) in [(c.ann, 2), (c.sid, 2), (c.dan, 2), (c.zed, 2), (GOD, 3)] {
+        let text = ok(&mut tw, who, "@op/list");
+        let frame = feed(&mut tw, who);
+        assert_eq!(text.lines().count(), count, "{text}");
+        assert_eq!(rows(&frame).len(), count, "{frame}");
+        for row in rows(&frame) {
+            let line = format!("Operation op{}", row["id"]);
+            assert!(text.contains(&line), "{line}: {text}");
+        }
+    }
+}
+
+/// `@op/terms` takes any number for a side or a defender. The name behind it goes to nobody who
+/// could not learn it otherwise, or a declarer would read what is hidden by counting.
+#[test]
+fn a_term_tells_no_name_that_its_author_may_not_learn() {
+    let mut tw = boot();
+    let ann = tw.spawn_player("Ann");
+    let id = declare_bondless(&mut tw, ann);
+    let vault = unit_of(&mut tw, GOD, "Sealed Vault");
+    ok(&mut tw, GOD, "@org/create Quiet Hand");
+    ok(&mut tw, GOD, "@org/status Quiet Hand=active hidden=yes");
+    ok(&mut tw, GOD, "@org/create Dock Union");
+    let named = [
+        vault.to_string(),
+        org_word(&tw, "Quiet Hand"),
+        org_word(&tw, "Dock Union"),
+        ann.to_string(),
+        "#99999".to_owned(),
+    ];
+    for who in named {
+        ok(&mut tw, ann, &format!("@op/terms {id}/defender={who}"));
+    }
+    let names = |tw: &mut TestWorld, who| {
+        let row = row(tw, who);
+        let defenders = row["terms"]["defenders"].as_array().expect("a list");
+        defenders
+            .iter()
+            .map(|d| d["name"].clone())
+            .collect::<Vec<_>>()
+    };
+    let (null, own) = (Value::Null, json!("Ann"));
+    assert_eq!(
+        names(&mut tw, ann),
+        [
+            null.clone(),
+            null.clone(),
+            json!("Dock Union"),
+            own.clone(),
+            null.clone()
+        ]
+    );
+    // Staff may learn each of them.
+    assert_eq!(
+        names(&mut tw, GOD),
+        [
+            json!("Sealed Vault"),
+            json!("Quiet Hand"),
+            json!("Dock Union"),
+            own,
+            null
+        ]
+    );
+}
+
+/// A visibility keeps the defenders of the time when it was set, so somebody who is no defender any
+/// more can still read the notice. The declarer is told so.
+#[test]
+fn a_former_defender_who_still_reads_the_notice_is_named_to_the_declarer() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    for term in ["visibility=audience", "defenders=none"] {
+        ok(&mut tw, c.ann, &format!("@op/terms {}/{term}", c.id));
+    }
+    assert_eq!(row(&mut tw, c.dan)["lens"], "notice");
+    let terms = &row(&mut tw, c.ann)["terms"];
+    assert_eq!(terms["defenders"], json!([]));
+    assert_eq!(terms["other_readers"][0]["name"], "Dan");
+    let text = ok(&mut tw, c.ann, &format!("@op/full {}", c.id));
+    let line = format!("{} may read the notice", c.dan);
+    assert!(text.contains(&line), "{text}");
+}
+
+/// **To activate reserves money, and that is said before and after** (§1.3, against Q-53-7):
+/// `@op/full` names the amount and who gets it to whoever may set the terms, and so does the answer
+/// of the act. Nobody else is told.
+#[test]
+fn the_bond_is_named_before_it_is_reserved_and_when_it_is() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    let (mine, theirs) = (account_of(&tw, c.ann), account_of(&tw, c.dan));
+    let promise = format!(
+        "400, which goes to {} (account #{}) if the operation fails.",
+        c.dan, theirs.0
+    );
+    let before = ok(&mut tw, c.ann, &format!("@op/full {}", c.id));
+    let line = format!(
+        "Bond: reserved on account #{} (not yet placed), {promise}",
+        mine.0
+    );
+    assert!(before.contains(&line), "{line}: {before}");
+    let side = ok(&mut tw, c.sid, &format!("@op/full {}", c.id));
+    assert!(
+        side.contains("(not yet placed).") && !side.contains("400"),
+        "{side}"
+    );
+    // Every term reads back in the words that set it.
+    for term in [
+        "objective.kind=window",
+        "notice=672",
+        "window=24",
+        "visibility=audience",
+        "stake.front=7:orbit",
+        &format!("defender={}", c.dan),
+        &format!("side=ally:{}", c.sid),
+    ] {
+        assert!(before.contains(term), "{term}: {before}");
+    }
+
+    let act = ok(&mut tw, c.ann, &format!("@op/activate {}", c.id));
+    let line = format!("Reserved on account #{} as the bond: {promise}", mine.0);
+    assert!(act.contains(&line), "{line}: {act}");
+
+    // One that nobody gets comes back.
+    let back = declare(&mut tw, c.ann, 50);
+    let text = ok(&mut tw, c.ann, &format!("@op/full {back}"));
+    assert!(
+        text.contains("50, which comes back when the operation ends."),
+        "{text}"
+    );
+}
+
+/// **An account whose own rule asks for an approval**: the first `@op/activate` files the request,
+/// says so and reserves nothing, and the request is written, so a restart keeps it. The same command
+/// activates the operation once the request is approved. The feed offers the act all the while.
+#[test]
+fn an_activation_that_needs_an_approval_files_the_request_and_says_so() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    let mine = account_of(&tw, c.ann);
+    let rule = format!("@account/approval {mine}=100 named:1:{}", c.sid);
+    ok(&mut tw, GOD, &rule);
+
+    let activate = format!("@op/activate {}", c.id);
+    let first = ok(&mut tw, c.ann, &activate);
+    let request = snap(&tw).approvals().next().expect("a request").id;
+    let line = format!("Approval required: request #{request}. Nothing is reserved");
+    assert!(first.contains(&line), "{first}");
+    assert_eq!(state_of(&tw, c.id), OperationState::Declared);
+    assert_eq!(held(&tw, mine), 0);
+    assert_eq!(row(&mut tw, c.ann)["can_activate"], json!(true));
+
+    let mut kv = Kv::new();
+    fold_into(&mut tw, &mut kv);
+    reboot(&mut tw, &kv);
+    // To press again before that is the same request, and not a second one.
+    let again = ok(&mut tw, c.ann, &activate);
+    assert!(again.contains(&line), "{again}");
+    assert_eq!(snap(&tw).approvals().count(), 1);
+
+    ok(&mut tw, c.sid, &format!("@econ/approve {request}"));
+    let done = ok(&mut tw, c.ann, &activate);
+    assert!(done.contains("activated; its terms are frozen"), "{done}");
+    assert_eq!(state_of(&tw, c.id), OperationState::Activated);
+    assert_eq!(held(&tw, mine), 400);
+}
+
+/// **A fifth approval request does not fit**, since the economy keeps four of one requester. The
+/// refusal says so, and does not say that the account lacks the money, which it has.
+#[test]
+fn an_activation_whose_approval_request_does_not_fit_does_not_blame_the_money() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    let mine = account_of(&tw, c.ann);
+    let rule = format!("@account/approval {mine}=100 named:1:{}", c.sid);
+    ok(&mut tw, GOD, &rule);
+    let mut ids = vec![c.id];
+    ids.extend((0..mush_economy::MAX_PENDING_PER_REQUESTER).map(|_| declare(&mut tw, c.ann, 150)));
+    let last = ids.pop().expect("one more than fits");
+    for id in &ids {
+        let text = ok(&mut tw, c.ann, &format!("@op/activate {id}"));
+        assert!(text.contains("Approval required: request #"), "{text}");
+    }
+
+    let activate = format!("@op/activate {last}");
+    let refused = err(&mut tw, c.ann, &activate);
+    assert!(
+        refused.contains("too many approval requests from you or for that account are open"),
+        "{refused}"
+    );
+    assert!(!refused.contains("cannot fund"), "{refused}");
+    assert_eq!(state_of(&tw, last), OperationState::Declared);
+    assert_eq!(held(&tw, mine), 0);
+
+    // One of them is decided, and the next request fits.
+    let request = snap(&tw).approvals().next().expect("a request").id;
+    ok(&mut tw, c.sid, &format!("@econ/deny {request}"));
+    let text = ok(&mut tw, c.ann, &activate);
+    assert!(text.contains("Approval required: request #"), "{text}");
+}
+
+/// **A declarer drops an operation that they never activated**, and has room for another. Once it
+/// is activated they concede it, and to call it off is for staff.
+#[test]
+fn a_declarer_drops_what_they_never_activated() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    let mine = account_of(&tw, c.ann);
+    let drop = format!("@op/resolve {}=abort", c.id);
+    for who in [c.sid, c.dan] {
+        assert_eq!(row(&mut tw, who)["can_drop"], false);
+        assert!(err(&mut tw, who, &drop).contains("Permission denied."));
+    }
+    assert_eq!(state_of(&tw, c.id), OperationState::Declared);
+    assert_eq!(feed(&mut tw, c.ann)["live_count"], 1);
+    ok(&mut tw, c.ann, &drop);
+    settle_all(&mut tw);
+    assert_eq!(state_of(&tw, c.id), OperationState::Aborted);
+    assert_eq!(feed(&mut tw, c.ann)["live_count"], 0);
+    assert_eq!((bal(&tw, mine), held(&tw, mine)), (1_000, 0));
+    // The unit is free again.
+    let next = declare(&mut tw, c.ann, 400);
+    ok(&mut tw, c.ann, &format!("@op/join {next}={}", c.tank));
+
+    ok(&mut tw, c.ann, &format!("@op/activate {next}"));
+    let refused = err(&mut tw, c.ann, &format!("@op/resolve {next}=abort"));
+    assert!(refused.contains("Permission denied."), "{refused}");
+    assert_eq!(held(&tw, mine), 400);
+}
+
+/// A defender does not learn from the order of their rows, from a flag or from a hint that an
+/// operation has begun, was called off or is over.
+#[test]
+fn a_notice_does_not_tell_that_the_operation_has_ended() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    let other = declare_bondless(&mut tw, c.ann);
+    ok(
+        &mut tw,
+        c.ann,
+        &format!("@op/terms {other}/defender={}", c.dan),
+    );
+    ok(&mut tw, c.ann, &format!("@op/activate {}", c.id));
+    let read = |tw: &mut TestWorld| {
+        let frame = feed(tw, c.dan);
+        (frame["operations"].clone(), frame["revisions"].clone())
+    };
+    let before = read(&mut tw);
+    assert_eq!(before.0["total"], 2);
+    // The first of the two ends, then the other.
+    ok(&mut tw, c.ann, &format!("@op/resolve {other}=abort"));
+    settle_all(&mut tw);
+    assert_eq!(read(&mut tw), before);
+    ok(&mut tw, c.ann, &format!("@op/resolve {}=failure", c.id));
+    settle_all(&mut tw);
+    assert_eq!(state_of(&tw, other), OperationState::Aborted);
+    assert_eq!(state_of(&tw, c.id), OperationState::Resolved);
+    assert_eq!(read(&mut tw), before);
+}
+
+/// Builds one case of [`every_campaign_gate_answers_as_its_command_does`] and says who reads it.
+type Case = fn(&mut TestWorld) -> ObjId;
+
+/// The operation of `c`, with its terms changed after they were frozen.
+fn break_terms(tw: &mut TestWorld, id: OperationId) {
+    let mut kv = Kv::new();
+    fold_into(tw, &mut kv);
+    edit_op(&mut kv, id, |doc| {
+        doc["terms"]["objective"]["summary"] = json!("something else entirely");
+    });
+    reboot(tw, &kv);
+}
+
+/// Who reads, a refusal that one of their gates must hold (none where each is open), and the world.
+const CASES: [(&str, &str, Case); 16] = [
+    ("the declarer", "has not been activated yet", |tw| {
+        cast(tw, 1_000).ann
+    }),
+    ("a side", "Permission denied.", |tw| cast(tw, 1_000).sid),
+    ("a defender", "Permission denied.", |tw| cast(tw, 1_000).dan),
+    ("a stranger", "", |tw| cast(tw, 1_000).zed),
+    ("staff", "has not been activated yet", |tw| {
+        cast(tw, 1_000);
+        GOD
+    }),
+    ("somebody without the money", "cannot fund the bond", |tw| {
+        cast(tw, 399).ann
+    }),
+    (
+        "the declarer of one that is activated",
+        "Those terms froze",
+        |tw| {
+            let c = cast(tw, 1_000);
+            ok(tw, c.ann, &format!("@op/activate {}", c.id));
+            c.ann
+        },
+    ),
+    (
+        "the declarer of one that is ending",
+        "is being settled already",
+        |tw| {
+            let c = cast(tw, 1_000);
+            ok(tw, c.ann, &format!("@op/activate {}", c.id));
+            ok(tw, c.ann, &format!("@op/resolve {}=failure", c.id));
+            c.ann
+        },
+    ),
+    (
+        "the declarer of one that is over",
+        "is already resolved",
+        |tw| {
+            let c = cast(tw, 1_000);
+            ok(tw, c.ann, &format!("@op/activate {}", c.id));
+            ok(tw, c.ann, &format!("@op/resolve {}=failure", c.id));
+            settle_all(tw);
+            c.ann
+        },
+    ),
+    ("the owner of a unit in it", "Permission denied.", |tw| {
+        let c = cast(tw, 1_000);
+        let jeep = unit_of(tw, c.zed, "Jeep");
+        ok(tw, GOD, &format!("@op/join {}={jeep}", c.id));
+        c.zed
+    }),
+    ("a full roster", "as many units as it can hold", |tw| {
+        let c = cast(tw, 1_000);
+        for n in 1..mush_campaign::MAX_OPERATION_PARTICIPANTS {
+            let unit = unit_of(tw, c.ann, &format!("Truck {n}"));
+            ok(tw, c.ann, &format!("@op/join {}={unit}", c.id));
+        }
+        c.ann
+    }),
+    ("terms that no longer hash", "no longer hash", |tw| {
+        let c = cast(tw, 1_000);
+        break_terms(tw, c.id);
+        c.ann
+    }),
+    (
+        "frozen terms that no longer hash",
+        "cannot resolve right now",
+        |tw| {
+            let c = cast(tw, 1_000);
+            ok(tw, c.ann, &format!("@op/activate {}", c.id));
+            break_terms(tw, c.id);
+            c.ann
+        },
+    ),
+    (
+        "somebody who runs all they may",
+        "already running 32",
+        |tw| {
+            let ann = tw.spawn_player("Ann");
+            for _ in 0..mush_campaign::MAX_OPERATIONS_PER_ISSUER {
+                declare_bondless(tw, ann);
+            }
+            ann
+        },
+    ),
+    ("a full world", "as many operations as it can hold", |tw| {
+        for _ in 0..mush_campaign::MAX_OPERATIONS {
+            ok(tw, GOD, "@op/declare hold the refinery");
+        }
+        tw.spawn_player("Zed")
+    }),
+    ("somebody who declares too often", "recently", |tw| {
+        let ann = tw.spawn_player("Ann");
+        for _ in 0..mush_campaign::MAX_DECLARATIONS_PER_ISSUER_WINDOW {
+            let id = declare_bondless(tw, ann);
+            ok(tw, ann, &format!("@op/resolve {id}=abort"));
+            settle_all(tw);
+        }
+        ann
+    }),
+];
+
+/// One gate of a frame: its key, its answer, its reason, and a command that it speaks for.
+type Gate = (String, bool, Value, String);
+
+/// Every gate of `frame`, but of its first two rows only. `spare` is a unit of the reader's that
+/// is in no operation.
+fn gates(tw: &TestWorld, frame: &Value, spare: ObjId) -> Vec<Gate> {
+    let gate = |of: &Value, act: &str, command: String| {
+        let key = format!("can_{act}");
+        let can = of[key.as_str()].as_bool().expect("a gate");
+        (key, can, of[format!("{act}_blocked_text")].clone(), command)
+    };
+    let mut all = vec![gate(frame, "declare", "@op/declare another".into())];
+    for row in rows(frame).iter().take(2) {
+        let id = OperationId(row["id"].as_u64().expect("a number"));
+        // One that the row names, else any that is in it.
+        let named = row["units"][0]["id"].as_str().map(str::to_owned);
+        let held = camp(tw)
+            .operation(id)
+            .expect("it")
+            .runtime
+            .participants
+            .first();
+        let unit = named.unwrap_or_else(|| held.map_or(spare, |p| p.unit.0).to_string());
+        all.push(gate(
+            row,
+            "amend",
+            format!("@op/terms {id}/objective=another"),
+        ));
+        all.push(gate(row, "activate", format!("@op/activate {id}")));
+        all.push(gate(row, "join", format!("@op/join {id}={spare}")));
+        all.push(gate(row, "withdraw", format!("@op/withdraw {id}={unit}")));
+        all.push(gate(row, "concede", format!("@op/resolve {id}=failure")));
+        all.push(gate(row, "drop", format!("@op/resolve {id}=abort")));
+    }
+    all
+}
+
+/// Every `can_` is what its command does in the same world, and the text beside a false one is the
+/// line that the command refuses with. Each gate of the clients' sample is seen both open and shut.
+#[test]
+fn every_campaign_gate_answers_as_its_command_does() {
+    let world = |case: Case| {
+        let mut tw = boot();
+        let reader = case(&mut tw);
+        let spare = unit_of(&mut tw, reader, "Spare");
+        (tw, spare, reader)
+    };
+    let mut seen = BTreeSet::new();
+    for (name, refusal, case) in CASES {
+        let (mut tw, spare, reader) = world(case);
+        let frame = feed(&mut tw, reader);
+        let all = gates(&tw, &frame, spare);
+        let held = all
+            .iter()
+            .any(|(_, _, text, _)| text.as_str().is_some_and(|text| text.contains(refusal)));
+        assert_eq!(held, !refusal.is_empty(), "{name}: {all:?}");
+        for (key, can, text, command) in all {
+            let (mut tw, _, reader) = world(case);
+            let (did, answer) = run(&mut tw, reader, &command);
+            assert_eq!(did, can, "{name}: {key}, {command}: {answer}");
+            match text.as_str() {
+                Some(text) => assert!(
+                    !can && answer.contains(text),
+                    "{name}: {key} says {text:?}: {answer}"
+                ),
+                None => assert!(can, "{name}: {key} has no reason"),
+            }
+            seen.insert((key, can));
+        }
+    }
+    let mut in_sample = BTreeSet::new();
+    let sample = sample_frame();
+    for of in std::iter::once(&sample).chain(rows(&sample)) {
+        let keys = of.as_object().expect("an object").keys();
+        in_sample.extend(keys.filter(|key| key.starts_with("can_")).cloned());
+    }
+    let both = in_sample
+        .into_iter()
+        .flat_map(|key| [(key.clone(), false), (key, true)]);
+    assert_eq!(seen, both.collect());
+}
+
+/// Two units of Ann's in `c`'s operation, and four seats on them: Ann drives one, has taken another,
+/// one is open and Sid has the last. One station is empty.
+fn crew_it(tw: &mut TestWorld, c: &Cast) {
+    let field = (tw.world_mut())
+        .create(ObjKind::Room, "Field", GOD, None)
+        .expect("a room");
+    let jeep = unit_of(tw, c.ann, "Jeep");
+    ok(tw, c.ann, &format!("@op/join {}={jeep}", c.id));
+    let [ace, duce] = ["Ace", "Duce"].map(|name| {
+        (tw.world_mut())
+            .create(ObjKind::Npc, name, c.ann, Some(LIMBO))
+            .expect("an NPC")
+    });
+    common::crew(tw, field, [(c.tank, ace), (jeep, duce)]);
+    let gunner = format!("@spatial/station {jeep}=gunner,gunner,channels:fire");
+    ok(tw, GOD, &gunner);
+    let oracle = Arc::new(common::MapOracle::default());
+    for (n, who) in [(1, c.ann), (2, c.sid)] {
+        let account = mush_core::AccountId::mint(&format!("Account{n}"), n).expect("an account");
+        oracle.0.lock().expect("the map").insert(who, account);
+    }
+    common::install_oracle(tw, &oracle);
+    // The first fire reads who controls what.
+    fire(tw);
+    let id = c.id;
+    for (unit, npc, to) in [
+        (c.tank, ace, String::new()),
+        (jeep, duce, String::new()),
+        (jeep, duce, format!(",to:{}", c.sid)),
+        (jeep, duce, String::new()),
+    ] {
+        let line = format!("+seat/offer {id}/{unit}/pilot={npc},movement{to}");
+        ok(tw, c.ann, &line);
+    }
+    for (who, line) in [(c.ann, "accept"), (c.ann, "activate")] {
+        ok(tw, who, &format!("+seat/{line} {id}/1"));
+    }
+    ok(tw, c.ann, &format!("+seat/accept {id}/2"));
+    ok(tw, c.sid, &format!("+seat/accept {id}/3"));
+}
+
+/// `campaign.json`, the clients' sample, by Ann: an operation that she declared with a term of each
+/// kind, one of hers that is activated, one that is being settled, one by an ally whose plan she
+/// reads, and two notices, of which one names nobody. The seats and the muster are of the first.
+fn sample_frame() -> Value {
+    let mut tw = boot_crewed();
+    let c = cast(&mut tw, 2_000);
+    crew_it(&mut tw, &c);
+    let contract = contract_attesting(&mut tw, c.ann, c.id);
+    ok(
+        &mut tw,
+        c.ann,
+        &format!("@op/terms {}/stake.outcome={contract}:success", c.id),
+    );
+    ok(&mut tw, GOD, "@org/create Dock Union");
+    let union = org_word(&tw, "Dock Union");
+    ok(
+        &mut tw,
+        c.ann,
+        &format!("@op/terms {}/defender={union}", c.id),
+    );
+
+    let running = declare(&mut tw, c.ann, 250);
+    ok(&mut tw, c.ann, &format!("@op/activate {running}"));
+    let ending = declare(&mut tw, c.ann, 100);
+    ok(&mut tw, c.ann, &format!("@op/activate {ending}"));
+    ok(&mut tw, c.ann, &format!("@op/resolve {ending}=failure"));
+
+    let [ally, foe, open] = [c.sid, c.dan, c.zed].map(|who| declare_bondless(&mut tw, who));
+    for (who, id, term) in [
+        (c.sid, ally, format!("side=ally:{}", c.ann)),
+        (c.dan, foe, format!("defender={}", c.ann)),
+        (c.zed, open, "visibility=public".to_owned()),
+    ] {
+        ok(&mut tw, who, &format!("@op/terms {id}/{term}"));
+    }
+    let sections = ["operations", "seats", "muster"];
+    let args = json!({ "sections": sections, "operation": c.id.0 });
+    ask(&mut tw, c.ann, args).expect("the feed answers")
+}
+
+#[test]
+fn the_clients_sample_matches_the_live_frame() {
+    let shown = [
+        "/operations/rows/0/pending_count",
+        "/operations/rows/1/terms/bond/hold_id",
+        "/operations/rows/2/terms/bond/forfeit_to/name",
+        "/operations/rows/2/terms/defenders/1/name",
+        "/operations/rows/2/terms/sides/0/name",
+        "/operations/rows/2/terms/stakes/1/contract_id",
+        "/operations/rows/2/units/0/name",
+        "/operations/rows/2/legal_targets/0",
+        "/operations/rows/3/amend_blocked_text",
+        "/operations/rows/4/declarer/name",
+        "/seats/rows/0/mission_order",
+        "/seats/rows/1/accept_blocked_text",
+        "/muster/slots/rows/2/unit/name",
+    ];
+    let frame = sample_frame();
+    port_sample::hold_sample("campaign.json", &frame, &shown).expect("the sample");
+    let lenses: Vec<&Value> = rows(&frame).iter().map(|row| &row["lens"]).collect();
+    assert_eq!(lenses, ["plan", "plan", "plan", "plan", "notice", "notice"]);
+    assert_eq!(rows(&frame)[5]["declarer"], Value::Null);
+    let words = |list: &Value, key: &str| -> Vec<Value> {
+        let rows = list["rows"].as_array().expect("a list").iter();
+        rows.map(|row| row[key].clone()).collect()
+    };
+    assert_eq!(
+        words(&frame["seats"], "state"),
+        ["driving", "yours", "open", "taken"]
+    );
+    assert_eq!(
+        words(&frame["muster"]["slots"], "filled_by"),
+        ["human_directed_npc", "vacant", "human_directed_npc"]
+    );
+}
+
+/// `panel.changed` counts the section for whoever has another row after a write, and for nobody
+/// else. A public operation is no news to somebody who has no part in it.
+#[test]
+fn a_write_is_told_to_whoever_reads_it() {
+    let mut tw = boot();
+    let names = ["Ann", "Sid", "Dan", "Zed"];
+    let people = names.map(|name| tw.spawn_player(name));
+    let [ann, sid, dan, zed] = people;
+    money(&mut tw, &[(ann, 1_000)]);
+    let account = account_of(&tw, ann);
+    let tank = unit_of(&mut tw, ann, "Tank");
+
+    type Act<'a> = &'a dyn Fn(&mut TestWorld);
+    let say = |who: ObjId, line: String| {
+        move |tw: &mut TestWorld| {
+            tw.run(who, &line);
+        }
+    };
+    let terms = |term: String| say(ann, format!("@op/terms op1/{term}"));
+    let open = |tw: &mut TestWorld| {
+        let doc = camp(tw).operation(OperationId(1)).expect("it");
+        let at = doc.terms.window.0.at - tw.world().world_ic_now().at + tw.world().now();
+        jump_to(tw, at);
+    };
+    // What happens, and who is told.
+    let story: [(&str, Act<'_>, &str); 18] = [
+        (
+            "Ann declares",
+            &say(ann, "@op/declare hold it".into()),
+            "Ann",
+        ),
+        (
+            "she sets a bond",
+            &terms(format!("bond={account}:300")),
+            "Ann",
+        ),
+        (
+            "she names a side",
+            &terms(format!("side=ally:{sid}")),
+            "Ann Sid",
+        ),
+        (
+            "and a defender",
+            &terms(format!("defender={dan}")),
+            "Ann Dan",
+        ),
+        // It names her to Dan. Zed can read it now, and is not told.
+        (
+            "it is public",
+            &terms("visibility=public".into()),
+            "Ann Dan",
+        ),
+        ("it is not", &terms("visibility=audience".into()), "Ann Dan"),
+        ("a term is refused", &terms("notice=1".into()), ""),
+        ("Sid may not", &say(sid, "@op/activate op1".into()), ""),
+        (
+            "Zed tries the door",
+            &say(zed, format!("@op/join op1={tank}")),
+            "",
+        ),
+        (
+            "a unit joins",
+            &say(ann, format!("@op/join op1={tank}")),
+            "Ann Sid",
+        ),
+        (
+            "the plan is said anew",
+            &terms("objective=take it".into()),
+            "Ann Sid",
+        ),
+        ("time passes", &fire, ""),
+        // The window moves with the notice.
+        (
+            "she activates it",
+            &say(ann, "@op/activate op1".into()),
+            "Ann Sid Dan",
+        ),
+        ("the notice goes out", &fire, ""),
+        ("the window opens", &open, "Ann Sid"),
+        (
+            "she gives up",
+            &say(ann, "@op/resolve op1=failure".into()),
+            "Ann Sid",
+        ),
+        ("a part of it is settled", &fire, "Ann Sid"),
+        ("and all of it", &settle_all, "Ann Sid"),
+    ];
+    for (what, act, told) in story {
+        let before = people.map(|who| feed(&mut tw, who));
+        act(&mut tw);
+        let after = people.map(|who| feed(&mut tw, who));
+        for ((name, old), new) in names.iter().zip(&before).zip(&after) {
+            let count = |frame: &Value| frame["revisions"]["campaign/operations"].clone();
+            let counted = count(old) != count(new);
+            let expected = told.split_whitespace().any(|who| who == *name);
+            assert_eq!(counted, expected, "{what}: {name}: {new}");
+            // Nobody with a part in it keeps an old answer without a word.
+            let same = old["operations"] == new["operations"];
+            assert!(counted || same || *name == "Zed", "{what}: {name}");
+        }
+    }
+}
+
+/// What a client may ask for. The rules for a request are `mush_core::panel_wire`'s, and have their
+/// tests there.
+#[test]
+fn a_request_without_a_section_gets_the_header_alone() {
+    let mut tw = boot();
+    let ann = tw.spawn_player("Ann");
+    let bare = ask(&mut tw, ann, json!({})).expect("the header");
+    assert_eq!(bare["schema"], json!({ "id": "campaign", "version": 1 }));
+    assert_eq!(bare["operations"], Value::Null);
+    assert_eq!(
+        (&bare["live_count"], &bare["max_live"]),
+        (&json!(0), &json!(32))
+    );
+    // The limit is not for staff.
+    assert_eq!(
+        ask(&mut tw, GOD, json!({})).expect("it")["max_live"],
+        Value::Null
+    );
+    assert!(ask(&mut tw, ann, json!({ "sections": ["formations"] })).is_none());
 }
