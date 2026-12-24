@@ -692,6 +692,10 @@ pub struct MusterSlot {
     pub station: SmolStr,
     /// What the slot resolved to.
     pub fill: SlotFill,
+    /// The seat by which somebody drove its NPC then. **Whose it was is not here**: the offer is
+    /// the commander's own.
+    #[serde(default)]
+    pub seat: Option<SeatOfferId>,
 }
 
 /// **One muster report** — an exempt workflow record written by a bounded pull
@@ -977,11 +981,13 @@ mod tests {
                     unit: UnitRef(ObjId(10)),
                     station: SmolStr::new_static("pilot"),
                     fill: SlotFill::Vacant,
+                    seat: None,
                 },
                 MusterSlot {
                     unit: UnitRef(ObjId(10)),
                     station: SmolStr::new_static("gunner"),
                     fill: SlotFill::AiNpc,
+                    seat: None,
                 },
             ],
             accounts_distinct: Some(true),

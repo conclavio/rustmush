@@ -700,7 +700,8 @@ pub(crate) fn roster_locked(w: &World, operation: OperationId) -> bool {
 /// What a locked roster refuses: every seat but one that was driven when it was locked and that
 /// nobody gave up since. **Whoever drove that one takes it up again** after a restart of the server
 /// or a lost connection. After a restart nobody knows who they were, so what the lock made sure of
-/// is asked again: that their account has no other station on the roster.
+/// is asked again: that their account has no other station on the roster, and no other of the seats
+/// that were driven, or the first one to come back could take them all.
 fn roster_gate(w: &World, who: ObjId, offer: &SeatOffer) -> Result<(), CmdError> {
     let Some(store) = w.module_state::<CampaignStore>() else {
         return Ok(());
@@ -708,20 +709,25 @@ fn roster_gate(w: &World, who: ObjId, offer: &SeatOffer) -> Result<(), CmdError>
     let Some(report) = store.latest_muster(offer.operation).filter(|r| r.locked) else {
         return Ok(());
     };
-    let is_taken = store
-        .seat_grant(offer.operation, offer.id)
-        .is_some_and(|grant| !grant.state.is_terminal());
-    let was_driven = report.slots.iter().any(|slot| {
-        slot.fill == SlotFill::HumanDirectedNpc
-            && slot.unit == offer.scope.unit
-            && slot.station == offer.scope.station
-    });
-    if !is_taken || !was_driven {
+    // The seats that the lock kept and that nobody gave up since.
+    let kept: Vec<&SeatGrant> = report
+        .slots
+        .iter()
+        .filter_map(|slot| store.seat_grant(offer.operation, slot.seat?))
+        .filter(|grant| !grant.state.is_terminal())
+        .collect();
+    if !kept.iter().any(|grant| is_grant_of(grant, offer)) {
         return Err(CmdError::msg(
             "That operation's roster is locked; no further seat can be taken on it.",
         ));
     }
-    if crate::seatstate::has_a_station(w, offer.operation, who) {
+    let has_another_seat = crate::seatstate::account_of(w, who).is_some_and(|account| {
+        kept.iter().any(|grant| {
+            !is_grant_of(grant, offer)
+                && crate::seatstate::audit_is(w, grant.driver.0.as_str(), account)
+        })
+    });
+    if has_another_seat || crate::seatstate::has_a_station(w, offer.operation, who) {
         return Err(CmdError::msg(
             "That operation's roster is locked, and your account has another station on it.",
         ));

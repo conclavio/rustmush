@@ -11,8 +11,6 @@
 //! muster answers "who is actually in this seat", which is the question a muster
 //! *is*.
 
-use std::collections::BTreeMap;
-
 use mush_core::{AccountId, ObjId, SeatAudit, World};
 use smol_str::SmolStr;
 
@@ -226,18 +224,14 @@ pub(crate) fn take_muster(
     let taken_at = w.world_ic_now();
     // The grants this operation carries, so a human-directed NPC is recognised
     // as one rather than as an AI. Not one whose taker a restart forgot: nobody has that seat.
-    let driven: BTreeMap<(u32, String), ()> = w
+    let taken: Vec<(&SeatGrant, &SeatOffer)> = w
         .module_state::<CampaignStore>()
         .map(|store| {
             store
                 .seat_grants()
                 .filter(|grant| grant.operation == doc.id() && !grant.state.is_terminal())
                 .filter(|grant| audit_knows(w, grant.driver.0.as_str()))
-                .filter_map(|grant| {
-                    store
-                        .seat_offer(grant.operation, grant.offer)
-                        .map(|offer| ((offer.scope.unit.0.0, offer.scope.station.to_string()), ()))
-                })
+                .filter_map(|grant| Some((grant, store.seat_offer(grant.operation, grant.offer)?)))
                 .collect()
         })
         .unwrap_or_default();
@@ -251,18 +245,30 @@ pub(crate) fn take_muster(
     let mut characters: Vec<ObjId> = Vec::new();
     for (unit, station) in places_of(w, units).into_iter().take(MAX_MUSTER_SLOTS) {
         let holder = seat_holder(w, unit.0, &station);
-        let is_driven = driven.contains_key(&(unit.0.0, station.clone()));
+        let here: Vec<&SeatGrant> = taken
+            .iter()
+            .filter(|(_, offer)| offer.scope.unit == unit && offer.scope.station == station)
+            .map(|(grant, _)| *grant)
+            .collect();
+        let mut seat = None;
         let fill = match holder {
             None => SlotFill::Vacant,
-            Some(actor) if is_driven => {
+            Some(actor) if !here.is_empty() => {
                 // A human directs this NPC: its account is the FOCUS's, and
                 // the focus is keyed by account, so no id ever leaves RAM.
-                accounts.push(
-                    w.module_state::<mush_sim::FocusState>()
-                        .and_then(|state| state.focus_of_actor(actor))
-                        .filter(|focus| focus.proxy)
-                        .map(|focus| focus.account),
-                );
+                let account = w
+                    .module_state::<mush_sim::FocusState>()
+                    .and_then(|state| state.focus_of_actor(actor))
+                    .filter(|focus| focus.proxy)
+                    .map(|focus| focus.account);
+                // Several seats may be taken at one station. This is the one that is driven.
+                seat = account
+                    .and_then(|id| {
+                        here.iter()
+                            .find(|grant| audit_is(w, grant.driver.0.as_str(), id))
+                    })
+                    .map(|grant| grant.offer);
+                accounts.push(account);
                 SlotFill::HumanDirectedNpc
             }
             Some(actor) => match w.get(actor).map(|object| object.kind) {
@@ -279,6 +285,7 @@ pub(crate) fn take_muster(
             unit,
             station: SmolStr::new(&station),
             fill,
+            seat,
         });
     }
     // **Only the verdict is stored** (Q11A/R3/C23A/C24A). An unknown account

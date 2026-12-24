@@ -3399,6 +3399,12 @@ fn muster(tw: &mut TestWorld, who: ObjId, op: u64) -> Value {
     ask(tw, who, args).expect("the feed answers")["muster"].clone()
 }
 
+/// The seat `id`, of the several that `who` reads.
+fn seat_row_of(tw: &mut TestWorld, who: ObjId, id: u64) -> Value {
+    let mut rows = seats(tw, who).0.into_iter();
+    rows.find(|row| row["seat_id"] == id).expect("that seat")
+}
+
 /// **Each reader is told how a seat stands for them, and nobody whose a taken one is.** What it
 /// asks of them is in the row and in `+seat/list`.
 #[test]
@@ -3562,6 +3568,74 @@ fn a_seat_that_was_driven_at_the_lock_is_taken_up_again() {
     ok(&mut tw, fx.driver, &line("activate"));
     drain(&mut tw);
     assert_eq!(stands(&read(&mut tw)), ("driving", [false, false, true]));
+}
+
+/// **Of two seats at one station the lock keeps the one that was driven.** Whoever had taken the
+/// other cannot follow its driver into the roster, also not after a restart.
+#[test]
+fn a_lock_keeps_the_seat_that_was_driven_and_not_another_at_its_station() {
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
+    let op = taken(&mut tw, &fx, &["accept"]);
+    offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
+    let line = |verb: &str, id: u64| format!("+seat/{verb} {}/{id}", op.0);
+    ok(&mut tw, fx.commander, &line("accept", 2));
+    ok(&mut tw, fx.commander, &line("activate", 2));
+    drain(&mut tw);
+    ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    disconnect(&mut tw, fx.commander, 2);
+    drain(&mut tw);
+    tw.connect(fx.commander);
+
+    let shut = "That operation's roster is locked; no further seat can be taken on it.";
+    let row = seat_row_of(&mut tw, fx.driver, 1);
+    assert_eq!(stands(&row), ("yours", [false; 3]));
+    assert_eq!(row["activate_blocked_text"], shut);
+    let refused = err(&mut tw, fx.driver, &line("activate", 1));
+    assert_eq!(refused.trim(), shut);
+    ok(&mut tw, fx.commander, &line("activate", 2));
+    drain(&mut tw);
+
+    restart(&mut tw, &audit, |_| {});
+    let refused = err(&mut tw, fx.driver, &line("accept", 1));
+    assert_eq!(refused.trim(), shut);
+    let row = seat_row_of(&mut tw, fx.commander, 2);
+    assert_eq!(stands(&row), ("open", [true, false, false]));
+}
+
+/// **After a restart nobody takes two seats of a locked roster**: the other one is left for whoever
+/// drove it.
+#[test]
+fn the_first_to_come_back_does_not_take_every_seat_of_a_locked_roster() {
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
+    let op = taken(&mut tw, &fx, &["accept", "activate"]);
+    offer(&mut tw, &fx, op, fx.locust, fx.duce, "movement");
+    let line = |verb: &str, id: u64| format!("+seat/{verb} {}/{id}", op.0);
+    ok(&mut tw, fx.commander, &line("accept", 2));
+    ok(&mut tw, fx.commander, &line("activate", 2));
+    drain(&mut tw);
+    ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    restart(&mut tw, &audit, |_| {});
+
+    ok(&mut tw, fx.driver, &line("accept", 1));
+    let row = seat_row_of(&mut tw, fx.driver, 2);
+    assert_eq!(stands(&row), ("open", [false; 3]));
+    let refused = err(&mut tw, fx.driver, &line("accept", 2));
+    assert!(
+        refused.contains("your account has another station"),
+        "{refused}"
+    );
+    assert_eq!(refused.trim(), row["accept_blocked_text"]);
+    for (who, seat) in [(fx.driver, 1), (fx.commander, 2)] {
+        if who == fx.commander {
+            ok(&mut tw, who, &line("accept", seat));
+        }
+        ok(&mut tw, who, &line("activate", seat));
+        drain(&mut tw);
+        let row = seat_row_of(&mut tw, who, seat);
+        assert_eq!(stands(&row), ("driving", [false, false, true]));
+    }
 }
 
 /// A lock that is set after a restart, while nobody has the seat, shuts it. Both verbs say that: to
