@@ -181,7 +181,7 @@ impl PortWalkState {
 
     /// `u` leaves for the port on its second press, when the server lets her. The drawer says why not, and the server is
     /// asked once more.
-    pub(super) fn undock(&mut self, out: &mut WalkKeyOutcome) {
+    pub(super) fn undock(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
         let Some(Destination {
             venue: port, name, ..
         }) = self.sail_to()
@@ -204,13 +204,12 @@ impl PortWalkState {
                 passage.tag,
                 passage.why()
             ));
-        } else if self.armed_drawer_action.as_deref() == Some(arm_key.as_str()) {
-            self.armed_drawer_action = None;
+        } else if self.is_second(&arm_key, now) {
             self.picked_port = Some(port);
             self.push_drawer_log(format!("> {command}"));
             out.commands.push(command);
         } else {
-            self.armed_drawer_action = Some(arm_key);
+            self.armed_drawer_action = Some((arm_key, now));
             self.push_drawer_log(format!(
                 "[Confirm] Press u again to run {command} (any other key cancels)."
             ));

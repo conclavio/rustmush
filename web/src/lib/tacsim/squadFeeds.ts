@@ -29,7 +29,7 @@ import {
   buildPartyLeaveCommand,
   buildPartyUninviteCommand,
 } from "./squadAndLog";
-import { formatMinorCredits } from "./trade";
+import { formatMinorCredits, IC_RATE } from "./trade";
 import { buildSeatLeaveCommand } from "./travelSeatsOrders";
 import { asRow, listOf, numberIn, OPERATIONS_FEED, said, UNKNOWN, type Row } from "./worldFeeds";
 
@@ -375,7 +375,10 @@ const MARKS = [
   ["Clear Mark", "clear"],
 ] as const;
 
-function fieldParty(row: Row): FieldParty {
+/** On the marks of the parties while their list is not the last word. */
+export const FIELD_OLD = "This list may be out of date, and the letters go with the field.";
+
+function fieldParty(row: Row, field: Row, old: boolean): FieldParty {
   const letter = said(row["party"]);
   const mark = said(row["mark"], "no mark");
   const gate = gateButton(row, "can_mark");
@@ -385,7 +388,11 @@ function fieldParty(row: Row): FieldParty {
     letter,
     mark: `${mark}${stance}`,
     tone: mark === "hostile" || mark === "friendly" ? mark : "",
-    acts: MARKS.map(([label, word]) => actOf(label, gate, buildFieldMarkPartyCommand(letter, word))),
+    acts: MARKS.map(([label, word]) =>
+      old && !gate.disabled
+        ? offAct(label, FIELD_OLD)
+        : actOf(label, gate, buildFieldMarkPartyCommand(field["site"], field["ordinal"], letter, word)),
+    ),
   };
 }
 
@@ -398,9 +405,11 @@ function fieldUnit(row: Row): string {
   return `${said(row["unit_name"])}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
 }
 
-export function fieldCards(fields: unknown): FieldCard[] {
-  return (listOf(fields) ?? []).map((row) => {
-    const others = listOf(row["parties"])?.filter((party) => party["is_own"] !== true).map(fieldParty) ?? null;
+export function fieldCards(fields: SectionView): FieldCard[] {
+  if (fields.state !== "data") return [];
+  return (listOf(fields.data) ?? []).map((row) => {
+    const others =
+      listOf(row["parties"])?.filter((party) => party["is_own"] !== true).map((party) => fieldParty(party, row, fields.old)) ?? null;
     return {
       title: `Field #${said(row["ordinal"])} is open on ${said(row["port_name"])}`,
       detail: `Your party is ${said(row["party"])}; ${said(row["party_count"])} parties are on the ground.`,
@@ -423,13 +432,13 @@ export function fieldCards(fields: unknown): FieldCard[] {
 export const openFieldNames = (fields: unknown): string[] =>
   (listOf(fields) ?? []).map((row) => `${said(row["port_name"])} (field #${said(row["ordinal"])})`);
 
-/** Inside a field the server refuses the fire, and reads N, E, S and W as parties. */
+/** Inside a field the server refuses both. */
 export const IN_FIELD = "This opens a field, and you are in one: mark a party of it, and fire from your cockpit.";
 export const FIELD_UNKNOWN = "It is not known whether you are in a field, and this opens one.";
 
 /** Why no contact can be marked or fired on from the window, or null. Both open a field. */
 export function noContactAct(fields: SectionView): string | null {
-  if (fields.state !== "data") return FIELD_UNKNOWN;
+  if (fields.state !== "data" || fields.old) return FIELD_UNKNOWN;
   const rows = listOf(fields.data);
   if (rows !== null && rows.length > 0) return IN_FIELD;
   return rows === null || unreadLine(fields.data) ? FIELD_UNKNOWN : null;
@@ -474,6 +483,8 @@ function leaseOf(row: Row): Pick<RigCard, "lease" | "tone"> {
 
 /** Why a lease or a return is off while `settles` is null. */
 const UNSETTLED = "It is not known what Occator takes first for rigs past their term.";
+/** The same from the end of a term until the list has been read again. */
+const TERM_ENDED = "The term of a rig has ended since this list was read.";
 
 /** The name of a rig in a sentence. */
 function rigName(row: Row): string {
@@ -498,6 +509,22 @@ function settles(rigs: unknown): string | null {
     : ` First Occator takes what you owe for rigs past their term: ${each}. It keeps the deposit of each that your account cannot pay for.`;
 }
 
+/**
+ * When the next term of each rig ends, by the player's own clock. For one that is past its term the sum grows then. A
+ * lease that is over and a rig that is held by title have none.
+ */
+export const rigTermTimes = (rigs: unknown, frame: Row): { expiresUtc: number | null }[] =>
+  (listOf(rigs) ?? [])
+    .filter((row) => typeof row["past_term"] === "boolean" && row["lease_ended"] !== true && row["status"] === "active")
+    .map((row) => {
+      const [ends, due, since, paid] = [row["term_ends_ic"], row["terms_due"], row["leased_at_ic"], row["terms_paid"]].map(numberIn);
+      const [nowIc, nowUtc] = [numberIn(frame["now_ic"]), numberIn(frame["now_utc"])];
+      if (ends == null || due == null || nowIc === null || nowUtc === null) return { expiresUtc: null };
+      if (due > 0 && (since == null || !paid)) return { expiresUtc: null };
+      const next = due > 0 ? ends + (due * (ends - since!)) / paid! : ends;
+      return { expiresUtc: nowUtc + (next - nowIc) / IC_RATE };
+    });
+
 /** What a return comes to, or null when the server did not say all of it. */
 function returnNames(rig: string, value: unknown): string | null {
   const terms = asRow(value);
@@ -521,8 +548,9 @@ function sharesNumber(rigs: unknown, row: Row): boolean {
   return rows.some(isOther) || slots.some((it) => it["holder"] !== "empty" && isOther(it));
 }
 
-export function rigCards(rigs: unknown): RigCard[] {
-  const first = settles(rigs);
+/** With `termEnded` the term of a rig has ended since, and nobody can agree to what the list says. */
+export function rigCards(rigs: unknown, termEnded = false): RigCard[] {
+  const first = termEnded ? null : settles(rigs);
   return (listOf(rigs) ?? []).map((row) => {
     const slot = numberIn(row["slot"]);
     const mark = said(row["mark"]);
@@ -555,7 +583,7 @@ export function rigCards(rigs: unknown): RigCard[] {
     // Nobody gives up what they were not told of (Q-53-7).
     const handBack =
       !gate.disabled && (names === null || first === null)
-        ? offAct("Hand Back", names === null ? "The server did not say what the return costs." : UNSETTLED)
+        ? offAct("Hand Back", names === null ? "The server did not say what the return costs." : termEnded ? TERM_ENDED : UNSETTLED)
         : actOf("Hand Back", gate, numbered(buildTvReturnCommand));
     const [load, room] = [row["hopper_kg"], row["hopper_capacity_kg"]].map(numberIn);
     const detail = [
@@ -610,8 +638,8 @@ export interface LeaseOffer {
   names: string;
 }
 
-export function leaseOffers(rigs: unknown): LeaseOffer[] | null {
-  const first = settles(rigs);
+export function leaseOffers(rigs: unknown, termEnded = false): LeaseOffer[] | null {
+  const first = termEnded ? null : settles(rigs);
   return (
     listOf(asRow(rigs)["lease_offers"])?.map((row) => {
       const [fee, deposit, days] = [row["fee_minor"], row["deposit_minor"], row["term_ic_days"]].map(numberIn);
@@ -625,7 +653,7 @@ export function leaseOffers(rigs: unknown): LeaseOffer[] | null {
         // Nobody pays what they were not told (Q-53-7).
         lease:
           !gate.disabled && (!told || first === null)
-            ? offAct("Lease", told ? UNSETTLED : "The server did not say how much it is.")
+            ? offAct("Lease", !told ? "The server did not say how much it is." : termEnded ? TERM_ENDED : UNSETTLED)
             : actOf("Lease", gate, buildTvLeaseCommand(typeof word === "string" ? word : null)),
         names: told && first !== null ? `takes ${formatMinorCredits(fee + deposit)}: ${price}.${first}` : "",
       };

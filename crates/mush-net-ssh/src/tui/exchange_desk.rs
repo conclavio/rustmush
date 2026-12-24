@@ -420,6 +420,7 @@ fn listings(view: &SectionView, now: i64) -> Vec<DeskLine<'_>> {
                 gate: Gate::of(row, "can_withdraw"),
                 act: "Withdraw".to_owned(),
                 command: format!("+market/withdraw {id}"),
+                terms: String::new(),
             };
             Some(FeedRow {
                 key: format!("listing {id}"),
@@ -492,6 +493,7 @@ fn orders(view: &SectionView, now: i64) -> Vec<DeskLine<'_>> {
                 },
                 act: format!("Accept for {total}"),
                 command: format!("+market/accept {id}"),
+                terms: String::new(),
             };
             let act = row["id"].as_u64().filter(|_| row["state"] == "open");
             Some(FeedRow {

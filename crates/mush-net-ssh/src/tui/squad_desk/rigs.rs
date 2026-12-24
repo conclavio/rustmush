@@ -1,8 +1,10 @@
 //! The player's rigs, the bay that `+tv` reads and what Occator leases, from `port.operations` (doc 53 unit
 //! CL.38a).
 
-use super::super::desk::span_words;
+use super::super::desk::{rows_of, span_words};
+use super::super::port_feeds::{Section, SectionView};
 use super::super::trade_desk::format_minor_credits;
+use super::travel::Clock;
 use super::*;
 
 pub(super) fn lines(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
@@ -10,18 +12,58 @@ pub(super) fn lines(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
     section_rows("Rigs", view, |section| {
         let list = section.data();
         let mut lines = vec![DeskLine::Note(note(&bay(list)))];
-        let first = settles(list);
+        let settled = settles(list);
+        let first = if term_ends(section, feeds.now).any(|left| left <= 0) {
+            Err(TERM_ENDED)
+        } else {
+            settled.as_deref().ok_or(UNSETTLED)
+        };
         lines.extend(grouped_rows(list, "You have no rig.", |row| {
-            rig(row, first.as_deref())
+            rig(row, first)
         }));
         lines.push(quiet(list));
         lines.push(DeskLine::Heading("Occator's Leases".into()));
         match list["lease_offers"].as_array() {
             None => lines.push(DeskLine::Note(note("What Occator leases is unknown."))),
-            Some(offers) => lines.extend(offers.iter().map(|row| offer(row, first.as_deref()))),
+            Some(offers) => lines.extend(offers.iter().map(|row| offer(row, first))),
         }
         lines
     })
+}
+
+/// The real seconds until the next term of each rig ends. For one that is past its term the sum grows then. A lease that
+/// is over and a rig that is held by title have none.
+fn term_ends(section: &Section, now: i64) -> impl Iterator<Item = i64> {
+    let clock = Clock::of(section, now);
+    let read = section.frame()["now_ic"].as_i64();
+    let running = rows_of(section.data()).filter(|row| {
+        row["past_term"].is_boolean() && row["lease_ended"] != true && row["status"] == "active"
+    });
+    running.filter_map(move |row| {
+        let ends = row["term_ends_ic"].as_i64()?;
+        let next = match row["terms_due"].as_i64()? {
+            0 => ends,
+            due => {
+                let paid = ends.checked_sub(row["leased_at_ic"].as_i64()?)?;
+                let term = paid.checked_div(row["terms_paid"].as_i64()?)?;
+                ends.checked_add(term.checked_mul(due)?)?
+            }
+        };
+        clock
+            .to_ic(&Value::from(next))
+            .filter(|_| Some(next) > read)
+    })
+}
+
+/// When the last term of a rig ended that the list has as a running one. The clocks count whole seconds, so the game is
+/// asked two seconds later, and has the new sum by then.
+pub(super) fn ran_out(feeds: DeskFeeds<'_>) -> Option<i64> {
+    let view = feeds.port.view(OPERATIONS, "rigs", &Params::new());
+    let SectionView::Data(section) = view else {
+        return None;
+    };
+    let asks = term_ends(section, feeds.now).map(|left| feeds.now.saturating_add(left + 2));
+    asks.filter(|at| *at <= feeds.now).max()
 }
 
 /// The slots of the bay that `+tv` reads, or why it reads none.
@@ -107,11 +149,13 @@ fn rig_name(row: &Value) -> String {
 
 /// Why a lease or a return is off while [`settles`] answers `None`.
 const UNSETTLED: &str = "It is not known what Occator takes first for rigs past their term.";
+/// The same from the end of a term until the list has been read again.
+const TERM_ENDED: &str = "The term of a rig has ended since this list was read.";
 
 /// What a lease and a return settle before anything else, in words: what the player owes for each of their
 /// rigs past its term. Empty when nothing is owed, and `None` when the list does not tell all of it. No sum:
 /// for a rig that the account cannot pay for, Occator takes the deposit and nothing from the account.
-fn settles(list: &Value) -> Option<Vec<String>> {
+fn settles(list: &Value) -> Option<String> {
     if list["truncated"] == true || list["record_unreadable"] == true {
         return None;
     }
@@ -125,17 +169,18 @@ fn settles(list: &Value) -> Option<Vec<String>> {
         let owed = clean(row["owed_text"].as_str()?);
         each.push(format!("{owed} for {}", rig_name(row)));
     }
-    let words = (!each.is_empty()).then(|| {
-        format!(
-            "First Occator takes what you owe for rigs past their term: {}. It keeps the deposit of each \
-             that your account cannot pay for.",
-            each.join(", ")
-        )
-    });
-    Some(words.into_iter().collect())
+    if each.is_empty() {
+        return Some(String::new());
+    }
+    Some(format!(
+        "First Occator takes what you owe for rigs past their term: {}. It keeps the deposit of each \
+         that your account cannot pay for.",
+        each.join(", ")
+    ))
 }
 
-fn rig<'a>(row: &'a Value, first: Option<&[String]>) -> Vec<DeskLine<'a>> {
+/// `first` is what [`settles`] says, or why nobody can tell.
+fn rig<'a>(row: &'a Value, first: Result<&str, &str>) -> Vec<DeskLine<'a>> {
     let slot = row["slot"].as_u64();
     let mark = word(row, "mark");
     let rig = rig_name(row);
@@ -187,24 +232,28 @@ fn rig<'a>(row: &'a Value, first: Option<&[String]>) -> Vec<DeskLine<'a>> {
         }
     }
     let terms = return_terms(&row["return_terms"]);
-    let gate = match (Gate::of(row, "can_return"), &terms) {
+    let gate = match (Gate::of(row, "can_return"), &terms, first) {
         // Nobody gives up what they were not told of (Q-53-7).
-        (Gate::Open, None) => {
+        (Gate::Open, None, _) => {
             Gate::Shut("The server did not say what the return costs.".to_owned())
         }
-        (Gate::Open, _) if first.is_none() => Gate::Shut(UNSETTLED.to_owned()),
-        (gate, _) => gate,
+        (Gate::Open, _, Err(why)) => Gate::Shut(why.to_owned()),
+        (gate, ..) => gate,
     };
     if gate != Gate::NotOffered {
         let act = format!("Hand {rig} back to Occator");
         lines.push(act_row(
             format!("return {key}"),
             act.clone(),
-            sends(gate, act, command("lease return go")),
-            terms
-                .into_iter()
-                .chain(first.unwrap_or_default().iter().cloned())
-                .collect(),
+            costs(
+                sends(gate, act, command("lease return go")),
+                &format!(
+                    "{}\n{}",
+                    terms.unwrap_or_default(),
+                    first.unwrap_or_default()
+                ),
+            ),
+            Vec::new(),
         ));
     }
     lines
@@ -264,13 +313,14 @@ fn quiet(list: &Value) -> DeskLine<'_> {
             gate,
             act: label.to_owned(),
             command: format!("+tv/quiet {turn}"),
+            terms: String::new(),
         },
         detail: Box::new(Vec::new),
     })
 }
 
 /// One design that Occator leases.
-fn offer<'a>(row: &'a Value, first: Option<&[String]>) -> DeskLine<'a> {
+fn offer<'a>(row: &'a Value, first: Result<&str, &str>) -> DeskLine<'a> {
     let unit = word(row, "unit");
     let name = unit.rsplit('.').next().unwrap_or_default();
     let name = name.strip_prefix("tv_").unwrap_or(name).replace('_', " ");
@@ -295,24 +345,23 @@ fn offer<'a>(row: &'a Value, first: Option<&[String]>) -> DeskLine<'a> {
         Some(Value::String(word)) if is_word(word) => Some(format!("+tv/lease {word} go")),
         _ => None,
     };
-    let gate = match Gate::of(row, "can_lease") {
+    let gate = match (Gate::of(row, "can_lease"), first) {
         // Nobody pays what they were not told (Q-53-7).
-        Gate::Open if total.is_none() || command.is_none() => {
+        (Gate::Open, _) if total.is_none() || command.is_none() => {
             Gate::Shut("The server did not say how much it is.".to_owned())
         }
-        Gate::Open if first.is_none() => Gate::Shut(UNSETTLED.to_owned()),
-        gate => gate,
+        (Gate::Open, Err(why)) => Gate::Shut(why.to_owned()),
+        (gate, _) => gate,
     };
     let act = match (&gate, total) {
         (Gate::Open, Some(total)) => format!("Lease it for {total}: {price}"),
         _ => "Lease".to_owned(),
     };
-    let settles = first.unwrap_or_default().to_vec();
     DeskLine::Row(FeedRow {
         key: format!("lease {unit}"),
         label: format!("{} {price}", column(&name, 14)),
         title: format!("Lease: {name}"),
-        act: sends(gate, act, command),
-        detail: Box::new(move || settles.iter().cloned().map(Line::raw).collect()),
+        act: costs(sends(gate, act, command), first.unwrap_or_default()),
+        detail: Box::new(Vec::new),
     })
 }

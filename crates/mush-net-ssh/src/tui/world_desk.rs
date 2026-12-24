@@ -609,6 +609,7 @@ fn debts(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
                 gate,
                 act: format!("Pay {amount}"),
                 command: format!("+debts/pay {id}"),
+                terms: String::new(),
             };
             Some(FeedRow {
                 key: format!("debt {id}"),

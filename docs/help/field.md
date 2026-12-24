@@ -88,6 +88,12 @@ drops your mark. Only your own party's book changes. Party B is never told,
 and nobody else sees your marks. Inside a field a lone `N`, `E`, `S` or `W` is a
 party's letter, not a bearing.
 
+The web, Unity and SSH clients send two longer forms that cannot be read another
+way. `+field/mark bearing E=hostile` is always the flight to the east, and is
+refused inside a field. `+field/mark ahuna_port#2/B=hostile` is always party B of
+field 2 on that site, and is refused when your marks do not go to that field. You
+can type them too.
+
 What your party believes of another is decided in this order, and the first
 that applies wins:
 
