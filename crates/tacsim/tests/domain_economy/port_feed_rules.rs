@@ -1133,7 +1133,7 @@ fn the_header_carries_the_numbers_of_its_sections() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 27] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 30] = [
     (
         "port.trade/simulator_history/matches/can_replay",
         "tacsim/tests/domain_arena/cockpit.rs",
@@ -1205,6 +1205,17 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 27] = [
         "mush-housing/tests/e5b.rs",
         "every_gate_answers_as_its_command_does",
     ),
+    ("atlas.travel/journey/can_cancel", TRAVEL, TRAVEL_GATES),
+    (
+        "atlas.travel/watch/checkpoints/can_watch",
+        TRAVEL,
+        TRAVEL_GATES,
+    ),
+    (
+        "atlas.travel/watch/vehicle_here/can_hold",
+        TRAVEL,
+        TRAVEL_GATES,
+    ),
 ];
 const WORKS: &str = "tacsim/tests/domain_economy/security_t1b_port.rs";
 const PRECHECKS: &str =
@@ -1217,6 +1228,8 @@ const PASSENGERS: &str = "tacsim/tests/domain_world/passengers.rs";
 const SHIP: &str = "the_feed_says_which_ship_the_commands_take_and_why_not";
 const PARTY: &str = "mush-party/tests/e6a_party.rs";
 const PARTY_GATES: &str = "every_gate_answers_as_its_command_does";
+const TRAVEL: &str = "mush-atlas/tests/travel.rs";
+const TRAVEL_GATES: &str = "every_gate_answers_as_its_command_does";
 
 /// **Every `can_` and `may_` in the clients' samples is held to its command** (doc 53c §3, rule 3): it
 /// has a row in exactly one of the tables, and no row is of a gate that no sample shows. A gate that
