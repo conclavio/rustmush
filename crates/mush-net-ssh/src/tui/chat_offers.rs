@@ -731,7 +731,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+operation",
     "+enduser",
     "+enduser/show",
-    "+travel/status",
     "+seat/list",
     "+crewcall/list",
     "+claim/list",
@@ -746,8 +745,6 @@ const SILENT_BARE_ONLY_VERBS: &[&str] = &[
     "+escort",
     "+survey",
     "+passage",
-    "+travel",
-    "+stakeout",
     "+relayfleet",
     "+build",
     "+avatar",
@@ -923,6 +920,9 @@ mod tests {
         assert!(!is_background_ui_query("+market/history tacsim:metals"));
         // Their desks read feeds, so who types one reads the answer in the log.
         for typed in [
+            "+travel",
+            "+travel/status",
+            "+stakeout",
             "+home",
             "+guest",
             "+party",

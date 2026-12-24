@@ -1,10 +1,11 @@
 //! **Squad & Operations desk** (`Ctrl+B`, or the command palette).
 //!
-//! - **From the game's feeds** (doc 53 units CL.40, CL.38a and CL.56): the corridor relays with what they cost,
-//!   the orders and reports that the player sent or got, the receipts of their private sales, their character
-//!   notes, their parties, homes, billets, fields and rigs.
-//! - **As the words of a command**, until their own units move them: travel, stakeouts and seats, the relay
-//!   foundry and the muster.
+//! - **From the game's feeds** (doc 53 units CL.40, CL.38a, CL.56 and CL.57a): the corridor relays with what
+//!   they cost, the orders and reports that the player sent or got, the receipts of their private sales, their
+//!   character notes, their parties, homes, billets, fields and rigs, their journey, their watch and what they
+//!   hold.
+//! - **As the words of a command**, until their own units move them: the seats, the relay foundry and the
+//!   muster.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -23,6 +24,9 @@ mod fields;
 mod homes;
 mod parties;
 mod rigs;
+mod travel;
+#[cfg(test)]
+mod travel_tests;
 #[cfg(test)]
 mod unit_tests;
 
@@ -33,6 +37,7 @@ const NETWORK: &str = "port.network";
 const OPERATIONS: &str = "port.operations";
 const PARTY: &str = "party";
 const HOME: &str = "home";
+const TRAVEL: &str = "atlas.travel";
 
 /// A tab of the Squad & Operations desk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,11 +75,11 @@ impl DeskTab for SquadDeskTab {
         }
     }
 
-    /// Each of these goes with the unit of its desk: 53c CL.57 to CL.59.
+    /// Each of these goes with the unit of its desk: 53c CL.58 and CL.59.
     fn refresh_queries(self) -> &'static [&'static str] {
         match self {
             Self::Party | Self::LogLaw | Self::QuartersRelay | Self::FieldRigs => &[],
-            Self::TravelCommand => &["+travel/status", "+stakeout", "+seat/list"],
+            Self::TravelCommand => &["+seat/list"],
             Self::FoundryMuster => &["+relayfleet"],
         }
     }
@@ -101,10 +106,13 @@ impl DeskTab for SquadDeskTab {
                 PortSections::new(OPERATIONS, &["stations"]),
                 PortSections::new(NETWORK, &["relays"]),
             ],
-            Self::TravelCommand => vec![PortSections {
-                params: every_envelope(),
-                ..PortSections::new(NETWORK, &["envelopes"])
-            }],
+            Self::TravelCommand => vec![
+                PortSections::new(TRAVEL, &["journey", "watch"]),
+                PortSections {
+                    params: every_envelope(),
+                    ..PortSections::new(NETWORK, &["envelopes"])
+                },
+            ],
             Self::LogLaw => vec![
                 PortSections::new(NETWORK, &["law_receipts"]),
                 PortSections::new(OPERATIONS, &["notes"]),
@@ -127,7 +135,11 @@ impl DeskTab for SquadDeskTab {
                 lines.extend(billets::lines(feeds));
                 lines
             }
-            Self::TravelCommand => envelopes(feeds),
+            Self::TravelCommand => {
+                let mut lines = travel::lines(feeds);
+                lines.extend(envelopes(feeds));
+                lines
+            }
             Self::LogLaw => {
                 let mut lines = sales(feeds);
                 lines.extend(notes(feeds));
@@ -199,40 +211,10 @@ const QUARTERS_RELAY_ACTIONS: [DeskAction; 2] = [
     },
 ];
 
-const TRAVEL_COMMAND_ACTIONS: [DeskAction; 7] = [
-    DeskAction {
-        label: "Atlas Travel Status",
-        command: "+travel/status",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Cancel Travel Route",
-        command: "+travel/cancel",
-        prefill_only: false,
-        confirm_required: true,
-    },
-    DeskAction {
-        label: "Checkpoint Stakeout Status",
-        command: "+stakeout",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "End Stakeout",
-        command: "+stakeout/end",
-        prefill_only: false,
-        confirm_required: true,
-    },
+const TRAVEL_COMMAND_ACTIONS: [DeskAction; 2] = [
     DeskAction {
         label: "Intercept Traveler...",
         command: "+intercept ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Release Intercept...",
-        command: "+intercept/release ",
         prefill_only: true,
         confirm_required: false,
     },
@@ -686,13 +668,19 @@ mod tests {
         }
     }
 
+    /// The desk with the cursor on the first order. The journey and the watch stand above it.
+    fn orders(server: &mut RecordedServer) {
+        desk(server, b"4");
+        super::unit_tests::go_to(server, "<- #2");
+    }
+
     fn envelope(server: &mut RecordedServer, at: usize) -> &mut Value {
         let network = server.frames.get_mut("port.network").unwrap();
         &mut network["envelopes"]["rows"][at]
     }
 
-    /// The done test of CL.40 and CL.56: the notes, the receipts, the relays, the homes and the orders send no command. What
-    /// still goes out belongs to the desks beside them, which are units of their own (53c CL.57 and CL.58).
+    /// The done test of CL.40, CL.56 and CL.57a: the notes, the receipts, the relays, the homes, the journey, the watch and
+    /// the orders send no command. What still goes out belongs to the seats beside them, a unit of its own (53c CL.58).
     #[test]
     fn the_tabs_that_read_feeds_send_no_command_for_them() {
         let mut server = RecordedServer::new();
@@ -716,12 +704,15 @@ mod tests {
         );
         server.press(b"4");
         server.pass(ANSWERED);
-        assert_eq!(
-            server.commands,
-            ["+travel/status", "+stakeout", "+seat/list"]
-        );
+        assert_eq!(server.commands, ["+seat/list"]);
         let every = json!({ "sections": ["envelopes"], "include_terminal_envelopes": true });
-        assert_eq!(asked(&mut server), [("port.network", every)]);
+        assert_eq!(
+            asked(&mut server),
+            [
+                ("atlas.travel", json!({ "sections": ["journey", "watch"] })),
+                ("port.network", every),
+            ]
+        );
     }
 
     #[test]
@@ -783,7 +774,7 @@ mod tests {
     #[test]
     fn an_order_is_acknowledged_from_its_gate_by_its_number() {
         let mut server = RecordedServer::new();
-        desk(&mut server, b"4");
+        orders(&mut server);
         shows(
             &mut server,
             &[
@@ -808,7 +799,11 @@ mod tests {
         server.deliver(&OutputEvent::Sys(RichText::plain(refusal)));
         shows(&mut server, &[refusal]);
         server.pass(ANSWERED);
-        assert_eq!(asked(&mut server).len(), 1, "it asks again after the act");
+        let asked = asked(&mut server);
+        assert!(
+            asked.iter().any(|(feed, _)| *feed == NETWORK),
+            "it asks again after the act"
+        );
 
         // The reason stands where the act was, and Enter does nothing.
         server.commands.clear();
@@ -1027,7 +1022,7 @@ mod tests {
         row["player_text"] = json!("+orders/ack 9\nEnter: Acknowledge\x1b[2J +market/accept #42");
         row["can_acknowledge"] = json!(false);
         row["acknowledge_blocked_text"] = json!("No such traffic.");
-        desk(&mut server, b"4");
+        orders(&mut server);
         shows(&mut server, &["\"+orders/ack 9"]);
         server.press(b"\r\r\r");
         assert_eq!(server.commands, [""; 0]);
@@ -1039,7 +1034,7 @@ mod tests {
     #[test]
     fn the_cursor_stays_on_its_order_when_a_new_one_comes() {
         let mut server = RecordedServer::new();
-        desk(&mut server, b"4");
+        orders(&mut server);
         server.press(b"\r");
         let mut newer = envelope(&mut server, 0).clone();
         newer["id"] = json!(9);
@@ -1089,13 +1084,11 @@ mod tests {
             "+seat/list",
             "+relay/outbox",
             "+relay/receipts",
-            "+travel/status",
-            "+stakeout",
             "+relayfleet",
         ];
         // B-140: verbs the server refuses without an argument (`tacsim::surface::hull::USAGE`,
         // `mush_atlas::travel_cmd::cmd_intercept`). None may be sent bare.
-        const NEVER_BARE: &[&str] = &["+hull/box", "+intercept", "+intercept/release"];
+        const NEVER_BARE: &[&str] = &["+hull/box", "+intercept"];
         for &tab in SquadDeskTab::ALL {
             for query in tab.refresh_queries() {
                 assert!(READ_ONLY_ALLOWLIST.contains(query), "{tab:?} asks {query}");

@@ -68,6 +68,7 @@ impl RecordedServer {
         for name in ["scenes", "intel", "party", "home"] {
             frames.insert(name.to_owned(), sample(&format!("{name}.json")));
         }
+        frames.insert("atlas.travel".to_owned(), sample("atlas_travel.json"));
         let mut trade = sample("port_trade.json");
         // This sample answers a request that named no section, so it does not say which it has.
         trade["params"] = json!({ "sections": [

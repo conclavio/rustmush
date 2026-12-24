@@ -10,7 +10,7 @@ use super::super::recorded_server::{ANSWERED, RecordedServer, sample};
 use super::*;
 
 /// The desk on tab `number` at the time of `party.json`, with every answer there and nothing noted yet.
-fn desk(server: &mut RecordedServer, number: &[u8]) {
+pub(super) fn desk(server: &mut RecordedServer, number: &[u8]) {
     server.app.set_clock(|| 1_000);
     server.press(b"\x02");
     server.press(number);
@@ -19,21 +19,21 @@ fn desk(server: &mut RecordedServer, number: &[u8]) {
     server.asked.clear();
 }
 
-fn asked(server: &mut RecordedServer) -> Vec<(&'static str, Value)> {
+pub(super) fn asked(server: &mut RecordedServer) -> Vec<(&'static str, Value)> {
     let requests = server.asked.drain(..);
     requests
         .map(|r| (r.feed, r.params["sections"].clone()))
         .collect()
 }
 
-fn shows(server: &mut RecordedServer, texts: &[&str]) {
+pub(super) fn shows(server: &mut RecordedServer, texts: &[&str]) {
     let screen = server.screen();
     for text in texts {
         assert!(screen.contains(text), "{text:?} is not on\n{screen}");
     }
 }
 
-fn hides(server: &mut RecordedServer, texts: &[&str]) {
+pub(super) fn hides(server: &mut RecordedServer, texts: &[&str]) {
     let screen = server.screen();
     for text in texts {
         assert!(!screen.contains(text), "{text:?} is on\n{screen}");
@@ -41,7 +41,7 @@ fn hides(server: &mut RecordedServer, texts: &[&str]) {
 }
 
 /// Down until the cursor stands on a row that has `text`.
-fn go_to(server: &mut RecordedServer, text: &str) {
+pub(super) fn go_to(server: &mut RecordedServer, text: &str) {
     for _ in 0..60 {
         let screen = server.screen();
         // The border of the desk stands before the cursor.
@@ -55,7 +55,7 @@ fn go_to(server: &mut RecordedServer, text: &str) {
 }
 
 /// The list as text, however long it is.
-fn list(server: &RecordedServer, tab: SquadDeskTab) -> String {
+pub(super) fn list(server: &RecordedServer, tab: SquadDeskTab) -> String {
     let feeds = DeskFeeds {
         port: &server.app.port_feeds,
         panels: &super::super::panels::PanelStore::new(),
@@ -71,7 +71,7 @@ fn list(server: &RecordedServer, tab: SquadDeskTab) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
-fn frame<'a>(server: &'a mut RecordedServer, feed: &str) -> &'a mut Value {
+pub(super) fn frame<'a>(server: &'a mut RecordedServer, feed: &str) -> &'a mut Value {
     server.frames.get_mut(feed).unwrap()
 }
 
@@ -83,7 +83,7 @@ fn holds(server: &mut RecordedServer, file: &str, sections: &[&str]) {
     }
 }
 
-fn without(row: &mut Value, key: &str) {
+pub(super) fn without(row: &mut Value, key: &str) {
     row.as_object_mut().unwrap().remove(key);
 }
 
