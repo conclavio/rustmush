@@ -1795,7 +1795,7 @@ fn guest_only(w: &World, actor: ObjId, t: &Tenancy) -> bool {
         .is_none_or(|p| !officer_of(w, actor, &p) && p.landlord != PrincipalId::Object(actor))
 }
 
-fn property_name(w: &World, property: PropertyId) -> String {
+pub(crate) fn property_name(w: &World, property: PropertyId) -> String {
     w.module_state::<HousingStore>()
         .and_then(|s| s.property(property).map(|p| p.name.to_string()))
         .unwrap_or_else(|| format!("property #{property}"))
@@ -1804,7 +1804,7 @@ fn property_name(w: &World, property: PropertyId) -> String {
 /// The **assessment word** for an abstract tenancy: what the ladder makes of the
 /// residents' plans this period, and nothing about where the number came from
 /// (fold A2).
-fn assessment_word(
+pub(crate) fn assessment_word(
     w: &World,
     t: &Tenancy,
     plans: &BTreeMap<ObjId, crate::SupportPlan>,

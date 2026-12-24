@@ -23,9 +23,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use mush_core::engine::{Effects, Inbound};
 use mush_core::module::{GameModule, ModError, Registrar, WorldEvent};
 use mush_core::{
     ArgShape, Audience, CmdError, CommandSpec, Ctx, GOD, LIMBO, ModuleBootData, ModuleWrite, ObjId,
+    Outbox,
 };
 use mush_economy::{EconomyStore, EscalationSubject};
 use mush_housing::{
@@ -35,6 +37,7 @@ use mush_housing::{
 use mush_org::SystemPrincipalId;
 use mush_proto::OutputEvent;
 use mush_testkit::{TestWorld, text_of};
+use serde_json::{Value, json};
 use smol_str::SmolStr;
 
 const NS: &str = "housing";
@@ -5312,4 +5315,471 @@ fn p2_mod_73_pending_exact_lease_guards_and_property_show_gate() {
         !store(&tw).is_quarantined_property(p2),
         "refusing second pending lease must not trigger quarantine"
     );
+}
+
+// ---------------------------------------------------------------------------
+// The `home` feed (doc 53c §3.14, unit CL.43)
+// ---------------------------------------------------------------------------
+
+#[path = "../../tacsim/tests/support/port_sample.rs"]
+mod port_sample;
+
+/// The feed as `who`'s client asks for it with `args`, or nothing when the server refuses.
+fn ask(tw: &mut TestWorld, who: ObjId, args: Value) -> Option<Value> {
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    tw.engine_mut().step(
+        Inbound::Query {
+            conn: 1,
+            actor: who,
+            id: 1,
+            name: mush_housing::HOME_FEED.into(),
+            args,
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.events().iter().find_map(|(_, event)| match event {
+        OutputEvent::Reply { event, .. } => match event.as_ref() {
+            OutputEvent::Panel { data, .. } => Some(data.clone()),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// The whole feed, as `who` reads it.
+fn feed(tw: &mut TestWorld, who: ObjId) -> Value {
+    ask(tw, who, json!({ "sections": ["homes", "guest_of"] })).expect("the feed answers")
+}
+
+fn list(rows: Value) -> Value {
+    let total = rows.as_array().expect("rows").len();
+    json!({ "rows": rows, "total": total, "truncated": false })
+}
+
+/// Pat pays the rent of the Loft, where Rex lives too. Then Pat and Quinn move into the Flat, which
+/// Ironhold may inspect when they are behind, and let Gale in.
+struct TwoHomes {
+    r: Rig,
+    gale: ObjId,
+    flat: TenancyId,
+    loft: TenancyId,
+}
+
+fn two_homes(tw: &mut TestWorld) -> TwoHomes {
+    let mut r = rig(tw);
+    let gale = tw.spawn_player("Gale");
+    let flat = r.property;
+    let (pat, rex) = (r.pat, r.rex);
+    let (loft, ..) = bound_lease(tw, &mut r, &[pat, rex]);
+    ok(tw, GOD, "@org/create Ironhold");
+    ok(
+        tw,
+        GOD,
+        &format!(
+            "@tenancy/create {flat}=#{},#{} cadence={} inspect=org:Ironhold:delinquent",
+            r.pat.0, r.quinn.0, r.cadence
+        ),
+    );
+    let flat = store(tw).tenancies().last().expect("tenancy").id;
+    ok(tw, GOD, &format!("+plan {flat}=#{} 1", r.pat.0));
+    ok(tw, r.quinn, "+guest add Gale");
+    TwoHomes {
+        r,
+        gale,
+        flat,
+        loft,
+    }
+}
+
+/// Boot a world in which the property `other` holds `room` too, so that both are under review.
+fn boot_into_review(tw: &mut TestWorld, other: PropertyId, room: ObjId) {
+    let mut kv = fold_kv(tw);
+    patch(&mut kv, mush_housing::property_key(other).as_str(), |v| {
+        let rooms = v["rooms"].as_array_mut().expect("rooms");
+        rooms.push(json!(room.0));
+    });
+    reboot(tw, kv);
+    assert_eq!(quarantine_keys(tw).len(), 1);
+}
+
+/// The tenant who pays, another tenant, a guest, a stranger, the landlord and staff each read what
+/// `+home` tells them.
+#[test]
+fn the_feed_tells_each_reader_what_home_tells_them() {
+    let mut tw = boot();
+    let h = two_homes(&mut tw);
+    let r = &h.r;
+    let person = |id: ObjId, name: &str| json!({ "id": id.to_string(), "name": name });
+    let (pat, quinn) = (person(r.pat, "Pat"), person(r.quinn, "Quinn"));
+    let ironhold = tw
+        .world()
+        .module_state::<mush_org::OrgStore>()
+        .and_then(|s| s.state().orgs().find(|o| o.name == "Ironhold"))
+        .expect("org")
+        .id
+        .0;
+    let flat = json!({
+        "tenancy_id": h.flat.0,
+        "property": "The Flat",
+        "is_under_review": false,
+        "status": "active",
+        "is_with_staff": false,
+        "tenants": [pat, quinn],
+        "guests": [person(h.gale, "Gale")],
+        "max_guests": 16,
+        "can_admit_guest": true,
+        "admit_guest_blocked_text": null,
+        // Tier 2 on a level of 1.
+        "funding": {
+            "kind": "abstract",
+            "standing": "strained",
+            "contract_id": null,
+            "obligation_id": null,
+        },
+        "inspection": {
+            "who": { "kind": "organization", "id": ironhold, "name": "Ironhold" },
+            "when": "while_delinquent",
+        },
+        "leaving_ends_it_for_all": false,
+    });
+    let loft = |pays: bool| {
+        json!({
+            "tenancy_id": h.loft.0,
+            "property": "Loft",
+            "is_under_review": false,
+            "status": "active",
+            "is_with_staff": false,
+            "tenants": [person(r.pat, "Pat"), person(r.rex, "Rex")],
+            "guests": [],
+            "max_guests": 16,
+            "can_admit_guest": true,
+            "admit_guest_blocked_text": null,
+            "funding": {
+                "kind": "exact",
+                "standing": null,
+                "contract_id": contract_of(&tw, h.loft).0,
+                "obligation_id": obligation_of(&tw, h.loft).0,
+            },
+            "inspection": null,
+            "leaving_ends_it_for_all": pays,
+        })
+    };
+    let none = || list(json!([]));
+    let (payer, co_tenant) = (loft(true), loft(false));
+    let nowhere = "You have no home and no standing invitation.";
+    // Quinn lets the Loft, and that is not theirs to read here.
+    for (who, homes, guest_of, told) in [
+        (
+            r.pat,
+            list(json!([payer, flat])),
+            none(),
+            "abstract · strained",
+        ),
+        (r.rex, list(json!([co_tenant])), none(), "rent obligation #"),
+        (r.quinn, list(json!([flat])), none(), "guests: Gale"),
+        (
+            h.gale,
+            none(),
+            list(json!([{ "property": "The Flat" }])),
+            "The Flat: you are a guest here.",
+        ),
+        (GOD, none(), none(), nowhere),
+    ] {
+        let frame = feed(&mut tw, who);
+        assert_eq!(frame["homes"], homes, "{who}");
+        assert_eq!(frame["guest_of"], guest_of, "{who}");
+        let seen = ok(&mut tw, who, "+home");
+        assert!(seen.contains(told), "{who}: {seen}");
+    }
+
+    // A stranger reads what everybody reads in a world with no home in it.
+    let sections = |tw: &mut TestWorld, who| {
+        let frame = feed(tw, who);
+        (frame["homes"].clone(), frame["guest_of"].clone())
+    };
+    let zed = tw.spawn_player("Zed");
+    assert_eq!(sections(&mut tw, zed), (none(), none()));
+
+    // The last step before a decision, which is staff's.
+    for _ in 0..8 {
+        period(&mut tw, r, 1);
+    }
+    let behind = feed(&mut tw, r.quinn)["homes"]["rows"][0].clone();
+    assert_eq!(status(&tw, h.flat), TenancyStatusKind::EvictionPending);
+    assert_eq!(behind["status"], "eviction_pending");
+    assert_eq!(behind["is_with_staff"], true);
+    assert_eq!(behind["funding"]["standing"], "unknown");
+}
+
+/// Of a home under review its tenant reads the number and the name, and its guest nothing, as in
+/// `+home`. All of it is back with the repair.
+#[test]
+fn the_feed_tells_nothing_of_a_home_under_review() {
+    let mut tw = boot();
+    let r = rig(&mut tw);
+    let id = tenant(&mut tw, &r, r.pat, 3);
+    ok(&mut tw, r.pat, "+guest add Rex");
+    let whole = feed(&mut tw, r.pat)["homes"].clone();
+    let (other, _) = second_property(&mut tw, "Loft");
+    boot_into_review(&mut tw, other, r.spare);
+
+    let row = json!({ "tenancy_id": id.0, "property": "The Flat", "is_under_review": true });
+    assert_eq!(feed(&mut tw, r.pat)["homes"], list(json!([row])));
+    assert_eq!(feed(&mut tw, r.rex)["guest_of"], list(json!([])));
+    let seen = ok(&mut tw, r.pat, "+home");
+    assert!(seen.contains("The Flat: (under review)"), "{seen}");
+    let seen = ok(&mut tw, r.rex, "+home");
+    assert!(!seen.contains("The Flat"), "{seen}");
+
+    ok(
+        &mut tw,
+        GOD,
+        &format!("@property/rooms {other}=-#{}", r.spare.0),
+    );
+    assert_eq!(feed(&mut tw, r.pat)["homes"], whole);
+    assert_eq!(feed(&mut tw, r.rex)["guest_of"]["total"], 1);
+}
+
+/// `can_admit_guest` is what `+guest add` does with somebody new, and the text beside a false one is
+/// the line that the command refuses with. It is the one gate of the feed.
+#[test]
+fn every_gate_answers_as_its_command_does() {
+    for full in [false, true] {
+        let mut tw = boot();
+        let r = rig(&mut tw);
+        tenant(&mut tw, &r, r.pat, 3);
+        for n in 0..mush_housing::MAX_GUESTS - usize::from(!full) {
+            tw.spawn_player(&format!("Guest{n}"));
+            ok(&mut tw, r.pat, &format!("+guest add Guest{n}"));
+        }
+        let row = feed(&mut tw, r.pat)["homes"]["rows"][0].clone();
+        assert_eq!(row["can_admit_guest"], !full);
+        let events = tw.run(r.pat, &format!("+guest add #{}", r.rex.0));
+        assert_eq!(has_error(&events), full);
+        let answer = texts(&events);
+        match row["admit_guest_blocked_text"].as_str() {
+            Some(text) => assert!(full && answer.contains(text), "{text:?}: {answer}"),
+            None => assert!(!full, "no reason: {answer}"),
+        }
+    }
+    let gates: Vec<String> = sample_frame()["homes"]["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .flat_map(|row| row.as_object().expect("a row").keys().cloned())
+        .filter(|key| key.starts_with("can_") || key.starts_with("may_"))
+        .collect();
+    assert!(
+        gates.iter().all(|key| key == "can_admit_guest"),
+        "{gates:?}"
+    );
+}
+
+/// `leaving_ends_it_for_all` says what `+home/leave` does to the other tenants.
+#[test]
+fn the_feed_says_for_whom_leaving_ends_the_home() {
+    for (name, ends) in [("Pat", true), ("Rex", false)] {
+        let mut tw = boot();
+        let h = two_homes(&mut tw);
+        let who = if ends { h.r.pat } else { h.r.rex };
+        let row = feed(&mut tw, who)["homes"]["rows"][0].clone();
+        assert_eq!(row["tenancy_id"], h.loft.0, "{name}");
+        assert_eq!(row["leaving_ends_it_for_all"], ends, "{name}");
+        ok(&mut tw, who, &format!("+home/leave {}", h.loft));
+        assert_eq!(
+            status(&tw, h.loft) == TenancyStatusKind::Ended,
+            ends,
+            "{name}"
+        );
+    }
+    // Somebody who lives alone ends it for nobody else.
+    let mut tw = boot();
+    let mut r = rig(&mut tw);
+    let pat = r.pat;
+    let (id, ..) = bound_lease(&mut tw, &mut r, &[pat]);
+    let row = feed(&mut tw, pat)["homes"]["rows"][0].clone();
+    assert_eq!(row["tenancy_id"], id.0);
+    assert_eq!(row["leaving_ends_it_for_all"], false);
+}
+
+/// `panel.changed` counts a section for whoever has a new answer in it, and for nobody else. A guest
+/// does not learn what else happens in the home, and no tenant that a level of support changed
+/// which the word beside it does not show.
+#[test]
+fn a_write_is_told_to_whoever_reads_it() {
+    let mut tw = boot();
+    let r = rig(&mut tw);
+    let zed = tw.spawn_player("Zed");
+    let (other, _) = second_property(&mut tw, "Loft");
+    let people = [
+        ("Pat", r.pat),
+        ("Quinn", r.quinn),
+        ("Rex", r.rex),
+        ("Zed", zed),
+    ];
+    let let_to_both = format!(
+        "@tenancy/create {}=#{},#{} cadence={}",
+        r.property, r.pat.0, r.quinn.0, r.cadence
+    );
+    let plan = |who: ObjId, level: u8| format!("+plan 0=#{} {level}", who.0);
+    let tier = format!("@property/tier {}=5", r.property);
+    let repair = format!("@property/rooms {other}=-#{}", r.spare.0);
+
+    type Act<'a> = &'a dyn Fn(&mut TestWorld);
+    let say = |who: ObjId, line: &str| {
+        let line = line.to_owned();
+        move |tw: &mut TestWorld| {
+            tw.run(who, &line);
+        }
+    };
+    let pass = |tw: &mut TestWorld| drop(period(tw, &r, 1));
+    let review = |tw: &mut TestWorld| boot_into_review(tw, other, r.spare);
+    // What happens, who is told of `homes`, and who of `guest_of`.
+    let story: [(&str, Act<'_>, &str, &str); 18] = [
+        (
+            "staff let the Flat",
+            &say(GOD, &let_to_both),
+            "Pat Quinn",
+            "",
+        ),
+        ("Pat can pay", &say(GOD, &plan(r.pat, 3)), "Pat Quinn", ""),
+        ("Pat can pay more", &say(GOD, &plan(r.pat, 4)), "", ""),
+        ("Quinn cannot", &say(GOD, &plan(r.quinn, 1)), "", ""),
+        ("Zed tries the door", &say(zed, "+guest add Zed"), "", ""),
+        (
+            "Pat lets Rex in",
+            &say(r.pat, "+guest add Rex"),
+            "Pat Quinn",
+            "Rex",
+        ),
+        ("and again", &say(r.pat, "+guest add Rex"), "", ""),
+        ("the Flat grows", &say(GOD, &tier), "Pat Quinn", ""),
+        ("a period passes", &pass, "", ""),
+        ("another", &pass, "", ""),
+        ("nobody has said a word", &pass, "Pat Quinn", ""),
+        (
+            "Pat can pay again",
+            &say(GOD, &plan(r.pat, 4)),
+            "Pat Quinn",
+            "",
+        ),
+        ("the Flat is reviewed", &review, "Pat Quinn", "Rex"),
+        ("and in order again", &say(GOD, &repair), "Pat Quinn", "Rex"),
+        (
+            "Quinn moves out",
+            &say(r.quinn, "+home/leave"),
+            "Pat Quinn",
+            "",
+        ),
+        (
+            "Pat sends Rex away",
+            &say(r.pat, "+guest remove Rex"),
+            "Pat",
+            "Rex",
+        ),
+        (
+            "and lets Zed in",
+            &say(r.pat, "+guest add Zed"),
+            "Pat",
+            "Zed",
+        ),
+        ("Pat moves out", &say(r.pat, "+home/leave"), "Pat", "Zed"),
+    ];
+    let all = |tw: &mut TestWorld| people.map(|(_, who)| feed(tw, who));
+    for (what, act, homes, guest_of) in story {
+        let before = all(&mut tw);
+        act(&mut tw);
+        let after = all(&mut tw);
+        for (section, told) in [("homes", homes), ("guest_of", guest_of)] {
+            let key = format!("home/{section}");
+            for (((name, _), old), new) in people.iter().zip(&before).zip(&after) {
+                let counted = old["revisions"][key.as_str()] != new["revisions"][key.as_str()];
+                let expected = told.split_whitespace().any(|who| who == *name);
+                assert_eq!(counted, expected, "{what}: {section} of {name}");
+                // Nobody keeps an old answer without a word.
+                assert!(counted || old[section] == new[section], "{what}: {name}");
+            }
+        }
+    }
+}
+
+/// `home.json`, the clients' sample: Pat pays for one home, waits for staff's word on another, has a
+/// third that is under review, and is a guest in a fourth.
+fn sample_frame() -> Value {
+    let mut tw = boot();
+    let h = two_homes(&mut tw);
+    let r = &h.r;
+    let (attic, _) = second_property(&mut tw, "Attic");
+    let (cellar, cellar_room) = second_property(&mut tw, "Cellar");
+    let (garden, _) = second_property(&mut tw, "Garden");
+    for (property, who) in [(garden, r.quinn), (attic, r.pat)] {
+        ok(
+            &mut tw,
+            GOD,
+            &format!(
+                "@tenancy/create {property}=#{} cadence={}",
+                who.0, r.cadence
+            ),
+        );
+    }
+    let quinns = store(&tw).live_tenancy_of(garden).expect("tenancy").id;
+    ok(&mut tw, r.quinn, &format!("+guest add Pat home={quinns}"));
+    for _ in 0..8 {
+        period(&mut tw, r, 1);
+    }
+    boot_into_review(&mut tw, attic, cellar_room);
+    assert!(store(&tw).is_quarantined_property(cellar));
+    feed(&mut tw, r.pat)
+}
+
+#[test]
+fn the_clients_sample_matches_the_live_frame() {
+    let shown = [
+        "/homes/rows/0/tenants/1/name",
+        "/homes/rows/0/funding/obligation_id",
+        "/homes/rows/1/guests/0/name",
+        "/homes/rows/1/funding/standing",
+        "/homes/rows/1/inspection/who/name",
+        "/homes/rows/2/is_under_review",
+        "/guest_of/rows/0/property",
+    ];
+    let frame = sample_frame();
+    assert_eq!(frame["homes"]["rows"][0]["leaving_ends_it_for_all"], true);
+    assert_eq!(frame["homes"]["rows"][1]["is_with_staff"], true);
+    assert_eq!(frame["homes"]["rows"][2]["is_under_review"], true);
+    port_sample::hold_sample("home.json", &frame, &shown).expect("the sample");
+}
+
+/// What a client may ask for. The rules for a request are `mush_core::panel_wire`'s, and have their
+/// test there.
+#[test]
+fn a_client_asks_for_sections_by_name() {
+    let mut tw = boot();
+    let r = rig(&mut tw);
+    let mut keys = |args: Value| -> Option<Vec<String>> {
+        let frame = ask(&mut tw, r.pat, args)?;
+        Some(frame.as_object()?.keys().cloned().collect())
+    };
+    let header = keys(json!({})).expect("the header");
+    assert_eq!(
+        header,
+        [
+            "enabled",
+            "now_ic",
+            "now_utc",
+            "params",
+            "revisions",
+            "schema",
+            "started_utc"
+        ]
+    );
+    for section in ["homes", "guest_of"] {
+        let mut one = header.clone();
+        one.push(section.to_owned());
+        one.sort();
+        assert_eq!(keys(json!({ "sections": [section] })), Some(one));
+    }
+    assert_eq!(keys(json!({ "sections": ["tenants"] })), None);
+    assert_eq!(keys(json!({ "tenancy_id": 0 })), None);
 }

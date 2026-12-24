@@ -8,6 +8,8 @@ a command: `port.industry`, `port.finance`, `port.fleet`, `port.operations`, `po
 
 `party` follows the same rules. It sends the parties that a player is in and the invitations they
 hold, and [its own section](#parties) has the rest. The code is `crates/mush-party/src/panel.rs`.
+`home` follows them too, with the homes of a player and the places that let them in as a guest:
+[its section](#homes-and-guests), and `crates/mush-housing/src/panel.rs`.
 
 **A sample of each feed** is in `web/src/lib/fixtures/port/`: `port_industry.json`,
 `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json`. Each is the
@@ -45,6 +47,10 @@ it is about:
 `party.json` beside them is the sample of `party`, by somebody who leads one party, is in a locked
 one, and holds two invitations. `the_clients_sample_matches_the_live_frame` in
 `crates/mush-party/tests/e6a_party.rs` holds it to the server in the same way.
+
+`home.json` is the sample of `home`, by somebody who pays the rent of one home, waits for staff's
+decision on a second, has a third that is under review, and is a guest in a fourth.
+`the_clients_sample_matches_the_live_frame` in `crates/mush-housing/tests/e5b.rs` holds it.
 
 `port_trade.json` is the sample of [`port.trade`](#porttrade), and answers a request that names no section, which
 this older feed answers whole. A test in `crates/tacsim/tests/domain_economy/coop.rs` holds it to the server.
@@ -120,6 +126,7 @@ here.
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `law_receipts` |
 | `port.jobs` | `board`, `work`, `crew_for_hire`, `crew` |
 | `party` | `parties`, `invitations` |
+| `home` | `homes`, `guest_of` |
 
 Every other parameter changes only the sections named here. The other sections stay as they are.
 
@@ -168,7 +175,7 @@ which sections changed for this player:
 | `revisions` | How often each section has changed for this player since then, by the feed's name, a slash and the section's. Every section that has changed is in it, not only the new ones. One that is missing has not changed, and its number is 0. |
 
 The header of an answer carries `revisions` too, with the number of each section in it. The answers
-of the port feeds have `started_utc` as well, and those of `party` do not. They were read together
+of the port feeds and of `home` have `started_utc` as well, and those of `party` do not. They were read together
 with the data. These sections have a number:
 
 | Section | Its number goes up when |
@@ -195,6 +202,8 @@ with the data. These sections have a number:
 | `port.jobs/crew` | Somebody is hired or leaves, or a wage begins, falls behind for the first time, or is paid again. It is told to the employer. A hire who moves is not told, nor a further day unpaid |
 | `party/parties` | A party that the player is in changes in any way, or they join, leave or lose one |
 | `party/invitations` | An invitation of theirs comes or goes, its party gets another leader, or it fills up. Also when they join or leave a party, because that can change what they may accept |
+| `home/homes` | A row of the player's comes, goes or reads differently: they move in or out, somebody else does, a guest is let in or sent away, the `status` or the `standing` changes, or a home goes under review or comes back. A name that somebody changes is not told, nor that the rent is owed by somebody else now, which `leaving_ends_it_for_all` depends on |
+| `home/guest_of` | The player is let into a home or sent away, it ends, or it goes under review or comes back. What else happens there is not told |
 
 Another's claim is not told in `claims`. Neither is what a gate asks of something else: the time, the
 player's money, their license, or where their ship is.
@@ -273,7 +282,7 @@ A feed may add header values of its own. `port.fleet` adds `active_hull_id`, the
 and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/orders`, `/undock`,
 `/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
 is aboard, whichever that is. `party` has neither `started_utc` nor the four keys that name a
-port, and it adds `can_create`.
+port, and it adds `can_create`. `home` has none of those four either.
 `hull_refused_text` is null, or a line that says why `hulls` has no row for
 the `hull_id` that was asked for. The line is the same when there is no such ship and when the player may
 not see her. When the record of a yard-built ship cannot be read, a player who would have her in the list
@@ -656,6 +665,36 @@ several.
 | A row of `invitations` | `can_accept` | `+party/accept <id>` |
 | | `can_decline` | `+party/decline <id>` |
 
+## Homes and guests
+
+These rules are for `home`. Staff and landlords read no more here than anybody. They have `@tenancy`
+and `@property`.
+
+- **`homes`** are the ones that the player lives in as a tenant. An offer of a lease that is not in
+  force yet is a contract and not a home, so it is in `contracts` of `port.finance`.
+- **`guest_of`** are the places that let the player in as a guest. A row has the name of the place and
+  nothing else, so do not show who lives there or how to reach them.
+- **When `is_under_review` is true, the row has `tenancy_id` and `property` and nothing more.** The records of
+  the home contradict each other, and staff have to repair them. Until then nobody but staff gets in,
+  and no rent is taken. A guest gets no row for such a place, and `total` does not count it.
+- **`property`** is the name of the place. `tenancy_id` is the number that the commands take.
+
+| Key of a row of `homes` | Meaning |
+| --- | --- |
+| `status` | `"active"`, then `"grace"` after a period that was not covered, `"delinquent"` and `"eviction_pending"`. The tenant keeps the key in each of them |
+| `is_with_staff` | Staff were asked to decide about the home. It does not end by itself |
+| `tenants`, `guests` | Everybody who lives there and everybody who is let in, each as `{ "id": "#12", "name": "Ann" }`. `name` is null when they are gone from the game |
+| `max_guests` | How many guests one home can have |
+| `funding` | `kind` is `"exact"` where rent is paid from an account, and `contract_id` and `obligation_id` are then the lease and the rent. The amount and the next date are in `obligations` of `port.finance`. It is `"abstract"` where no money moves, and `standing` then says how the tenants carry the home: `"supported"`, `"strained"` (only just), `"unsupported"` or `"unknown"`. What does not belong to the `kind` is null |
+| `inspection` | Null, or who may come in beside the tenants and their guests: `who`, a [holder](#ids), and `when`, `"always"` or `"while_delinquent"` |
+| `can_admit_guest` | Whether `+guest add <who> home=<tenancy_id>` can take one more, with `admit_guest_blocked_text` beside it |
+| `leaving_ends_it_for_all` | The other tenants lose the home too when the player moves out, because the player pays the rent. False for somebody who lives there alone |
+
+**Two commands have no flag, because they refuse no tenant.** `+guest remove <who> home=<tenancy_id>`
+sends a guest away: take the guest's `id` for `<who>`. `+home/leave <tenancy_id>` moves the player out.
+That cannot be undone, so ask for a second press, and say there when `leaving_ends_it_for_all` is
+true.
+
 ## Null, absent and unreadable
 
 - **`null` means "not for you" or "does not apply".** The feed does not say which of the two.
@@ -716,7 +755,8 @@ starts and logs each one, or can no longer tell whose they are:
 Each of these flags is the answer of the command's own check. When it is false, the text beside it is
 the reason, in the words of the command. Where the table names no feed it is `port.industry`.
 [The bay](#the-bay), [`port.operations`](#rigs-billets-claims-and-the-license),
-[`port.jobs`](#jobs-and-crew) and [`party`](#parties) have a table of their own each:
+[`port.jobs`](#jobs-and-crew), [`party`](#parties) and [`home`](#homes-and-guests) have a table of
+their own each:
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -924,8 +964,8 @@ view of another port's board.
 A field whose name is `id` or ends in `_id` holds an id, or null. The name before `_id` says of what.
 
 - **A game object** (a person, ship, room or facility) is a string with a number sign: `"#901"`.
-- **A numbered record** (a contract, account, work order, booking, ticket, organization, faction, region
-  or party) is a JSON number: `901`.
+- **A numbered record** (a contract, account, work order, booking, ticket, organization, faction, region,
+  party or tenancy) is a JSON number: `901`.
 - **A lot of goods** is a word, `"lot#00000000000025e8"`, which the commands take as it is. A JSON number
   cannot hold every lot's number. Its field is `lot`.
 - **A code from the game's content** (a good, recipe, site, relay link or ship design) is a word:
@@ -1055,6 +1095,7 @@ cap is cut only when the frame is too large.
 | `work` | none | Hauls, escorts, surveys, retrievals; then the oldest |
 | `crew_for_hire`, `crew` | none | By the number of the person |
 | `party` `parties`, `invitations` | 20 | Lowest number of the party |
+| `home` `homes`, `guest_of` | none | Lowest number of the tenancy |
 
 ## A frame that is too large
 

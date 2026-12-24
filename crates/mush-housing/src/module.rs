@@ -650,6 +650,13 @@ pub(crate) fn push_op(out: &mut Outbox, op: ModuleWrite) {
 /// and pass 0 re-runs afterwards so a repair lifts its quarantine the moment the
 /// invariant holds again (D-LBK-1).
 pub(crate) fn put_property(ctx: &mut Ctx<'_>, p: Property) {
+    // The word for how a home is carried goes by the tier of its property.
+    let live = ctx
+        .w
+        .module_state::<HousingStore>()
+        .and_then(|store| store.live_tenancy_of(p.id))
+        .map(|t| t.id);
+    let watch = crate::panel::Watch::begin(ctx.w, live);
     if let Some(store) = ctx.w.module_state_mut::<HousingStore>() {
         let old = store.properties.insert(p.id, p.clone());
         store.index_property(old.as_ref(), &p);
@@ -662,12 +669,14 @@ pub(crate) fn put_property(ctx: &mut Ctx<'_>, p: Property) {
             value: serde_json::to_value(&p).expect("property serializes"),
         },
     );
+    watch.end(ctx.w);
     crate::quarantine::revalidate(ctx);
 }
 
 /// Install a tenancy into RAM and queue its container doc — the single write path
 /// (see [`put_property`]).
 pub(crate) fn put_tenancy(ctx: &mut Ctx<'_>, t: Tenancy) {
+    let watch = crate::panel::Watch::begin(ctx.w, [t.id]);
     if let Some(store) = ctx.w.module_state_mut::<HousingStore>() {
         // The open index is re-derived from the status on every write, so it says
         // exactly what the record says and no caller has to remember to maintain it.
@@ -689,6 +698,7 @@ pub(crate) fn put_tenancy(ctx: &mut Ctx<'_>, t: Tenancy) {
             value: serde_json::to_value(&t).expect("tenancy serializes"),
         },
     );
+    watch.end(ctx.w);
     crate::quarantine::revalidate(ctx);
 }
 
@@ -797,9 +807,12 @@ fn live_index_remove(
 
 /// Install a tenancy's assessment cursor and queue its leaf doc.
 pub(crate) fn put_assess(ctx: &mut Ctx<'_>, id: TenancyId, state: AssessState) {
+    // A plan grows too old by the period that this counts.
+    let watch = crate::panel::Watch::begin(ctx.w, [id]);
     if let Some(store) = ctx.w.module_state_mut::<HousingStore>() {
         store.assess.insert(id, state);
     }
+    watch.end(ctx.w);
     push_op(
         ctx.out,
         ModuleWrite::JsonSet {
@@ -1091,6 +1104,7 @@ impl GameModule for HousingModule {
             Arc::new(crate::tick::tick),
         )?;
         crate::commands::register(reg)?;
+        crate::panel::register(reg)?;
         Ok(())
     }
 

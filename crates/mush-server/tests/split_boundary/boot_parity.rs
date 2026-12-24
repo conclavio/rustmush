@@ -285,6 +285,8 @@ fn expected_panels() -> Vec<&'static str> {
         "tactics.vitals",
         "tactics.contacts",
         "mail",
+        // Doc 53 unit CL.43: the reader's homes and invitations, a pulled feed.
+        "home",
         // S1/S4 + CRIT-17: the atlas composes after `mush-housing` (after every
         // deny-only `MoveAttempt` hook) and before `mush-weather`, and the map
         // frame is the feed it publishes.

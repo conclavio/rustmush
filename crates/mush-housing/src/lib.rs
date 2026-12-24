@@ -12,7 +12,8 @@
 //! cadence-driven assessment tick (`src/tick.rs`), the exact-mode bridge to E4
 //! contracts and obligations (`src/econ.rs`), the story window and the `Obj.home`
 //! invariant (`src/flow.rs`), the bounded offline notices (`src/notice.rs`), and
-//! the `@property/*`, `@tenancy/*`, `+home`, `+guest` surface (`src/commands.rs`).
+//! the `@property/*`, `@tenancy/*`, `+home`, `+guest` surface (`src/commands.rs`), and the
+//! `home` feed that a client reads in place of `+home` (`src/panel.rs`).
 //!
 //! ## Design spine (08d §3, decisions D-E5-1 … D-E5-14)
 //!
@@ -83,6 +84,7 @@ mod flow;
 mod hooks;
 mod module;
 mod notice;
+mod panel;
 mod quarantine;
 mod tick;
 
@@ -123,4 +125,5 @@ pub use module::{
     enclosing_room, is_inside_property, is_staff, notice_key, property_key, render_principal,
     tenancy_key,
 };
+pub use panel::HOME_FEED;
 pub use quarantine::{Conflict, MAX_QUARANTINE_PAGES, QuarantineKey};
