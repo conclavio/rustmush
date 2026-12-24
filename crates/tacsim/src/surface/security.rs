@@ -17,7 +17,7 @@
 //! - **The fine** ([`on_docked`], the docking hook): at a port, every proven unfined offense
 //!   against the hull's answerer that the port's holder proved is fined by kind ([`fine_major`])
 //!   to the port's governing authority. The fine is a one-term debt (RS.5's `create_debt`, under
-//!   [`DEBT_NAMESPACE`] so `+debts` lists it), paid in the same step when the account covers it;
+//!   [`FINE_NAMESPACE`] so `+debts` lists it), paid in the same step when the account covers it;
 //!   the row carries the debt's id, so it is never charged twice.
 //! - **The quarantine** (`quarantine_line`, read by `prepare_departure`): while a fine of the
 //!   port's holder stands past its grace against the hull's answerer, the hull that docked does
@@ -38,7 +38,7 @@ use crate::offense::{
 };
 use crate::store::TacsimStore;
 use crate::surface::claim::UnlawfulAct;
-use crate::surface::retrieval::DEBT_NAMESPACE;
+use crate::surface::retrieval::{DEBT_NAMESPACES, FINE_NAMESPACE};
 use crate::surface::site_record::ProvenUnlawfulMark;
 
 /// Maximum site-level proven-act marks cached per site in RAM (M19).
@@ -320,14 +320,6 @@ pub(crate) fn prove(
     added
 }
 
-/// The status of the obligation `id`, when it reads.
-fn debt_status(w: &World, id: u64) -> Option<ObligationStatus> {
-    w.module_state::<mush_economy::EconomyStore>()?
-        .snapshot()
-        .obligation(ObligationId(id))
-        .map(|o| o.status.clone())
-}
-
 /// **The lane port at `entry`**: its definition and map.
 fn port_at<'w>(
     w: &'w World,
@@ -396,7 +388,7 @@ fn owed_minor(w: &World, key: &OffenseKey) -> i64 {
     if ids.is_empty() {
         return 0;
     }
-    mush_economy::debts_of(w, &debtor, &[DEBT_NAMESPACE])
+    mush_economy::debts_of(w, &debtor, DEBT_NAMESPACES)
         .iter()
         .filter(|o| ids.contains(&o.id.0))
         .fold(0_i64, |sum, o| sum.saturating_add(o.amount.minor()))
@@ -444,11 +436,10 @@ fn quarantine_total(w: &World, carrier: ObjId, entry: &CanonicalId) -> i64 {
                 .filter_map(|row| row.debt)
                 .collect();
             if !ids.is_empty() {
-                let extra =
-                    mush_economy::debts_of(w, &PrincipalId::Object(pilot), &[DEBT_NAMESPACE])
-                        .iter()
-                        .filter(|o| ids.contains(&o.id.0))
-                        .fold(0_i64, |sum, o| sum.saturating_add(o.amount.minor()));
+                let extra = mush_economy::debts_of(w, &PrincipalId::Object(pilot), DEBT_NAMESPACES)
+                    .iter()
+                    .filter(|o| ids.contains(&o.id.0))
+                    .fold(0_i64, |sum, o| sum.saturating_add(o.amount.minor()));
                 total = total.saturating_add(extra);
             }
         }
@@ -535,9 +526,18 @@ fn fine_offender(
     // The fines owed already: a delinquent one goes back to the due pool (a one-shot never
     // retries unprompted).
     for row in &record.rows {
-        if let Some(id) = row.debt
-            && matches!(debt_status(ctx.w, id), Some(ObligationStatus::Delinquent))
-            && let Err(error) = mush_economy::reinstate_debt(ctx, ObligationId(id), DEBT_NAMESPACE)
+        let Some(debt) = row.debt.and_then(|id| {
+            let economy = ctx.w.module_state::<mush_economy::EconomyStore>()?;
+            economy.snapshot().obligation(ObligationId(id)).cloned()
+        }) else {
+            continue;
+        };
+        let id = debt.id.0;
+        // The row's debt is a fine or the duty that went unpaid, each under its own name.
+        if debt.status == ObligationStatus::Delinquent
+            && let Some(mush_economy::DebtCause::Ruleset(namespace)) =
+                crate::surface::retrieval::debt_cause(&debt)
+            && let Err(error) = mush_economy::reinstate_debt(ctx, debt.id, namespace)
         {
             tracing::warn!(key = %key.doc_key(), debt = id, %error, "tacsim: a delinquent fine could not be reinstated at docking");
         }
@@ -571,7 +571,7 @@ fn fine_offender(
             ctx,
             (account, payee),
             Amount::from_minor(minor),
-            DEBT_NAMESPACE,
+            FINE_NAMESPACE,
             due,
         ) {
             Ok(id) => id,
@@ -589,7 +589,7 @@ fn fine_offender(
             .is_some_and(|a| a.minor() >= minor);
         let paid = covers
             && matches!(
-                mush_economy::pay_debt(ctx, id, DEBT_NAMESPACE),
+                mush_economy::pay_debt(ctx, id, FINE_NAMESPACE),
                 Ok(mush_economy::PostOutcome::Posted(_))
             );
         if let Some(to) = to {

@@ -8118,7 +8118,11 @@ fn feed_reads(
             &[
                 "credit",
                 "accounts",
+                "approvals",
+                "holds",
+                "lots",
                 "coop",
+                "coop_offer",
                 "obligations",
                 "contracts",
                 "my_listings",
@@ -8335,6 +8339,8 @@ fn a_pull_does_not_read_finished_business() {
     };
     put_doc(&mut rig, tacsim::NS, order.key(), &order);
     put_lots(&mut rig, order.id, 2_000_000, 3);
+    let hold = hold_vault(&rig.tw, &ship);
+    put_lots(&mut rig, hold.0, 2_000_100, 4);
 
     let mut rig = reboot_with_lots(rig);
     let fleet = tacsim::port_fleet_feed::PORT_FLEET_FEED;
@@ -8354,6 +8360,13 @@ fn a_pull_does_not_read_finished_business() {
     let few = 1..=MAX_READS_A_CRAFT;
     assert!(each.iter().all(|more| few.contains(more)), "{reads:?}");
 
+    let lots = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        json!({ "sections": ["lots"] }),
+    );
+    assert_eq!(lots["lots"]["total"], 4, "{lots}");
     let fresh = [
         feed_reads(&mut rig, captain, &[], false),
         feed_reads(&mut rig, stranger, STRANGER_HAS_NONE, true),

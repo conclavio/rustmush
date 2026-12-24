@@ -40,7 +40,7 @@ use crate::port::def::{PortDef, WorksBuyDef};
 use crate::port::map::PortMap;
 use crate::port::stock::{IC_DAY, swapped};
 use crate::port::works::WorksAct;
-use crate::port_tick::{Fire, PortTickState, Step};
+use crate::port_tick::{Fire, PortTickState, Reads, Step};
 
 /// The purchase's idempotency scope and its economic cause's kind.
 pub const SUPPLY_KEY: &str = "tacsim.works_supply";
@@ -75,9 +75,9 @@ pub(crate) fn owed_moves(w: &World, actor: ObjId) -> Vec<(u64, WorksAct)> {
 /// # Errors
 ///
 /// A move's ledger does not read, so whether its lot is still in the pool is not known.
-pub(crate) fn moving(ctx: &Ctx<'_>, vault: u64, good: &CanonicalId) -> Result<u64, String> {
+pub(crate) fn moving(ctx: &impl Reads, vault: u64, good: &CanonicalId) -> Result<u64, String> {
     let mut units = 0_u64;
-    let Some(state) = ctx.w.module_state::<PortTickState>() else {
+    let Some(state) = ctx.world().module_state::<PortTickState>() else {
         return Ok(units);
     };
     for (stores, owed) in state.supply_owed.iter().filter(|(_, o)| o.from == vault) {

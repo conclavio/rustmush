@@ -26,11 +26,13 @@ use smol_str::SmolStr;
 use crate::amount::Amount;
 use crate::custody::{CustodyError, WorldCustody};
 use crate::engine::{APPROVAL_TTL_SECS, AuthEval, ValidateEnv, plan_reversal, validate};
+use crate::gates::Asks;
 use crate::ids::{
     AccountId, ApprovalRequestId, CadenceId, HoldId, InstrumentId, ObligationId, TransactionId,
     VaultId,
 };
 use crate::module::{EconomyStore, JOURNAL_LOG, NS};
+use crate::observer::{Written, written};
 use crate::plan::{
     ApprovalNeed, AssetOp, CustodyOp, EconomyError, EconomyPlan, HoldOp, PlanResult, Prepared,
 };
@@ -631,43 +633,7 @@ impl AuthEval for WorldAuth<'_> {
         account: &Account,
         policy: &ApprovalPolicy,
     ) -> bool {
-        // Liveness first, for both policies: a recorded approval is re-qualified at
-        // post time, and a destroyed approver qualifies for nothing. The `Threshold`
-        // arm fails closed anyway (a dead object holds no capability and no live
-        // membership), but `NamedSet` asks only about identity — and an id in a
-        // stored set outlives the person, so a destroyed named approver's recorded
-        // approval would keep counting forever (A5).
-        if !approver_live(self.w, approver) {
-            return false;
-        }
-        match policy {
-            ApprovalPolicy::OneAuthorizedActor => false,
-            ApprovalPolicy::NamedSet { actors, .. } => actors.contains(&approver),
-            ApprovalPolicy::Threshold { from_role, .. } => {
-                let base = is_staff(self.w, approver)
-                    || account.scope.is_some_and(|s| {
-                        scope_coherent(self.w, Some(s), &account.owner)
-                            && holds_capability(self.w, approver, "economy.account.approve", s)
-                    });
-                if !base {
-                    return false;
-                }
-                let Some(role) = from_role else { return true };
-                let Some(scope) = account.scope else {
-                    return false;
-                };
-                let Some(store) = self.w.module_state::<mush_org::OrgStore>() else {
-                    return false;
-                };
-                let state = store.state();
-                let Some(sc) = state.scope(scope) else {
-                    return false;
-                };
-                state
-                    .membership(sc.org, approver)
-                    .is_some_and(|m| m.status == MembershipStatus::Active && m.roles.contains(role))
-            }
-        }
+        self.qualifies(approver, account, policy, is_staff(self.w, approver))
     }
 
     /// Invariant 25 / E4a's handoff: **`authorize_hold` decides everything about who
@@ -819,6 +785,63 @@ impl AuthEval for WorldAuth<'_> {
 }
 
 impl WorldAuth<'_> {
+    /// [`AuthEval::authorize_approver`] without what staff may approve for being staff.
+    pub(crate) fn approver_by_right(
+        &self,
+        approver: ObjId,
+        account: &Account,
+        policy: &ApprovalPolicy,
+    ) -> bool {
+        self.qualifies(approver, account, policy, false)
+    }
+
+    /// Whether `approver` counts under `policy`, where `staff` passes the question of standing.
+    fn qualifies(
+        &self,
+        approver: ObjId,
+        account: &Account,
+        policy: &ApprovalPolicy,
+        staff: bool,
+    ) -> bool {
+        // Liveness first, for both policies: a recorded approval is re-qualified at
+        // post time, and a destroyed approver qualifies for nothing. The `Threshold`
+        // arm fails closed anyway (a dead object holds no capability and no live
+        // membership), but `NamedSet` asks only about identity — and an id in a
+        // stored set outlives the person, so a destroyed named approver's recorded
+        // approval would keep counting forever (A5).
+        if !approver_live(self.w, approver) {
+            return false;
+        }
+        match policy {
+            ApprovalPolicy::OneAuthorizedActor => false,
+            ApprovalPolicy::NamedSet { actors, .. } => actors.contains(&approver),
+            ApprovalPolicy::Threshold { from_role, .. } => {
+                let base = staff
+                    || account.scope.is_some_and(|s| {
+                        scope_coherent(self.w, Some(s), &account.owner)
+                            && holds_capability(self.w, approver, "economy.account.approve", s)
+                    });
+                if !base {
+                    return false;
+                }
+                let Some(role) = from_role else { return true };
+                let Some(scope) = account.scope else {
+                    return false;
+                };
+                let Some(store) = self.w.module_state::<mush_org::OrgStore>() else {
+                    return false;
+                };
+                let state = store.state();
+                let Some(sc) = state.scope(scope) else {
+                    return false;
+                };
+                state
+                    .membership(sc.org, approver)
+                    .is_some_and(|m| m.status == MembershipStatus::Active && m.roles.contains(role))
+            }
+        }
+    }
+
     /// The capability path: a live, coherent compartment plus the capability on it.
     fn scoped_capability(
         &self,
@@ -1125,6 +1148,7 @@ pub fn open_account(ctx: &mut Ctx<'_>, account: Account) -> bool {
     };
     persist_account(ctx.out, &account);
     persist_meta(ctx.out, meta);
+    written(ctx.w, Written::Account(&account));
     true
 }
 
@@ -1194,6 +1218,7 @@ pub fn set_account_status(
         a.clone()
     };
     persist_account(ctx.out, &doc);
+    written(ctx.w, Written::Account(&doc));
     true
 }
 
@@ -1228,6 +1253,7 @@ pub fn set_account_approval(
         doc
     };
     persist_account(ctx.out, &doc);
+    written(ctx.w, Written::Account(&doc));
     true
 }
 
@@ -1471,41 +1497,6 @@ pub(crate) fn post_with_companions(
             .w
             .module_state::<EconomyStore>()
             .ok_or(EconomyError::EconomyFrozen)?;
-        if store.frozen {
-            return Err(EconomyError::EconomyFrozen);
-        }
-        if companions
-            .iter()
-            .any(|c| !crate::contract::managed::legacy_contract(c, store.snapshot()))
-        {
-            return Err(EconomyError::ManagedContract);
-        }
-        // P2-MOD-10 / Invariant 18 seam guard: enforce live org/scope ownership
-        // on every title creation and transfer regardless of whether `auth` is
-        // `WorldAuth` or an injected authority like `ContractAuth`.
-        for op in &plan.asset_ops {
-            match op {
-                AssetOp::Title { owner, scope, .. } if !scope_coherent(ctx.w, *scope, owner) => {
-                    return Err(EconomyError::ScopeOwnerMismatch);
-                }
-                AssetOp::TransferTitle { to, to_scope, .. }
-                    if !scope_coherent(ctx.w, *to_scope, to) =>
-                {
-                    return Err(EconomyError::ScopeOwnerMismatch);
-                }
-                _ => {}
-            }
-        }
-        let providers = store.providers();
-        let world_auth = WorldAuth { w: ctx.w };
-        let auth: &dyn AuthEval = match auth {
-            PostAuth::World => &world_auth,
-            PostAuth::Injected(a) => a,
-        };
-        let custody = WorldCustody {
-            w: ctx.w,
-            providers: providers.clone(),
-        };
         // E4c: the wiring-frozen fact table, read live. An empty table answers
         // `None` for everything, which is unknown, which is unsatisfied — exactly
         // the `NoFacts` behaviour this replaced.
@@ -1513,19 +1504,12 @@ pub(crate) fn post_with_companions(
             ctx,
             providers: store.facts(),
         };
-        let now = ctx.w.now();
-        let gate = store.key_gate();
-        let env = ValidateEnv {
-            auth,
-            custody: &custody,
-            facts: &facts,
-            now,
-            ic_now: ctx.w.game_now_unix(),
-            next_hold_id: store.peek_next_hold(),
-            spent: spent_for_plan(store, plan, now),
-            keys: &gate,
+        let world_auth = WorldAuth { w: ctx.w };
+        let auth: &dyn AuthEval = match auth {
+            PostAuth::World => &world_auth,
+            PostAuth::Injected(a) => a,
         };
-        (validate(plan, store.snapshot(), &env), providers)
+        judge(ctx.w, plan, auth, &facts, &companions)?
     };
     // Doc 13 (W-D1): a key the gate could not decide from RAM is asked of the
     // store off the world loop; this attempt is refused as transient and the
@@ -1534,6 +1518,85 @@ pub(crate) fn post_with_companions(
         crate::keys::request_key_read(ctx, &plan.idempotency);
     }
     finish(ctx, outcome, &providers, &plan.actor, companions)
+}
+
+/// **What the engine says of `plan` in the world as it is**, under `auth` and `facts`, with the
+/// providers that would move its goods. Nothing is written.
+fn judge(
+    w: &World,
+    plan: &EconomyPlan,
+    auth: &dyn AuthEval,
+    facts: &dyn crate::engine::FactEval,
+    companions: &[crate::contract::EconomicContract],
+) -> Result<(PlanResult, crate::custody::CustodyTable), EconomyError> {
+    let store = w
+        .module_state::<EconomyStore>()
+        .ok_or(EconomyError::EconomyFrozen)?;
+    if store.frozen {
+        return Err(EconomyError::EconomyFrozen);
+    }
+    if companions
+        .iter()
+        .any(|c| !crate::contract::managed::legacy_contract(c, store.snapshot()))
+    {
+        return Err(EconomyError::ManagedContract);
+    }
+    // P2-MOD-10 / Invariant 18 seam guard: enforce live org/scope ownership
+    // on every title creation and transfer regardless of whether `auth` is
+    // `WorldAuth` or an injected authority like `ContractAuth`.
+    for op in &plan.asset_ops {
+        match op {
+            AssetOp::Title { owner, scope, .. } if !scope_coherent(w, *scope, owner) => {
+                return Err(EconomyError::ScopeOwnerMismatch);
+            }
+            AssetOp::TransferTitle { to, to_scope, .. } if !scope_coherent(w, *to_scope, to) => {
+                return Err(EconomyError::ScopeOwnerMismatch);
+            }
+            _ => {}
+        }
+    }
+    let providers = store.providers();
+    let custody = WorldCustody {
+        w,
+        providers: providers.clone(),
+    };
+    let now = w.now();
+    let gate = store.key_gate();
+    let env = ValidateEnv {
+        auth,
+        custody: &custody,
+        facts,
+        now,
+        ic_now: w.game_now_unix(),
+        next_hold_id: store.peek_next_hold(),
+        spent: spent_for_plan(store, plan, now),
+        keys: &gate,
+    };
+    Ok((validate(plan, store.snapshot(), &env), providers))
+}
+
+/// **Whether [`post`] would take `plan`**, for one who only asks. A plan that needs an approval is
+/// not refused, as long as there is room for its request.
+pub(crate) fn would_post(ctx: &impl Asks, plan: &EconomyPlan) -> Result<(), EconomyError> {
+    let w = ctx.world();
+    let store = w
+        .module_state::<EconomyStore>()
+        .ok_or(EconomyError::EconomyFrozen)?;
+    let facts = crate::facts::WorldFacts {
+        w,
+        providers: store.facts(),
+    };
+    match judge(w, plan, &WorldAuth { w }, &facts, &[])?.0 {
+        PlanResult::Post(_) | PlanResult::AlreadyPosted(_) => Ok(()),
+        PlanResult::NeedsApproval(need) => {
+            let live = store.snapshot().live_approval_for_hash(&need.plan_hash);
+            if live.is_some_and(|request| w.now() < request.expires_at) {
+                return Ok(());
+            }
+            check_room_to_ask(store, &need, &plan.actor, w.now())
+        }
+        PlanResult::Refused(e) => Err(e),
+    }
 }
 
 /// What each account this plan debits or places a hold on has spent inside its
@@ -1784,18 +1847,42 @@ pub(crate) fn precheck_pay_approval(
             spent: spent_for_plan(store, plan, now),
             keys: &gate,
         };
-        crate::engine::evaluate_source_approval(
-            store.snapshot(),
-            &env,
-            crate::hash::plan_hash(plan),
-            from,
-            neg,
-        )?
+        crate::engine::evaluate_source_approval(store.snapshot(), &env, plan, from, neg)?
     };
     match need {
         Some(need) => mint_or_serve_approval(ctx, &need, &plan.actor).map(Some),
         None => Ok(None),
     }
+}
+
+/// That one more request fits under the caps of its requester and of each of its accounts.
+fn check_room_to_ask(
+    store: &EconomyStore,
+    need: &ApprovalNeed,
+    requester: &PrincipalId,
+    now: i64,
+) -> Result<(), EconomyError> {
+    let pending = || {
+        let waiting = store.snapshot().pending_approvals();
+        waiting.filter(move |r| now < r.expires_at)
+    };
+    if pending().filter(|r| r.requested_by == *requester).count()
+        >= crate::MAX_PENDING_PER_REQUESTER
+    {
+        return Err(EconomyError::TooLarge(
+            "too many pending approval requests for this requester",
+        ));
+    }
+    for account in &need.accounts {
+        if pending().filter(|r| r.accounts.contains(account)).count()
+            >= crate::MAX_PENDING_PER_ACCOUNT
+        {
+            return Err(EconomyError::TooLarge(
+                "too many pending approval requests for this account",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Serve, or mint, the [`ApprovalRequest`] a `NeedsApproval` plan needs (§4.6).
@@ -1839,28 +1926,7 @@ fn mint_or_serve_approval(
             .w
             .module_state::<EconomyStore>()
             .ok_or(EconomyError::EconomyFrozen)?;
-        let pending = || {
-            store
-                .snapshot()
-                .approvals()
-                .filter(move |r| r.status == ApprovalStatus::Pending && now < r.expires_at)
-        };
-        if pending().filter(|r| r.requested_by == *requester).count()
-            >= crate::MAX_PENDING_PER_REQUESTER
-        {
-            return Err(EconomyError::TooLarge(
-                "too many pending approval requests for this requester",
-            ));
-        }
-        for account in &need.accounts {
-            if pending().filter(|r| r.accounts.contains(account)).count()
-                >= crate::MAX_PENDING_PER_ACCOUNT
-            {
-                return Err(EconomyError::TooLarge(
-                    "too many pending approval requests for this account",
-                ));
-            }
-        }
+        check_room_to_ask(store, need, requester, now)?;
     }
 
     // A request that aged out still holds the by-hash index (its status is only
@@ -1897,6 +1963,8 @@ fn mint_or_serve_approval(
             expires_at: now.saturating_add(APPROVAL_TTL_SECS),
             status: ApprovalStatus::Pending,
             revision: 1,
+            debits: need.debits.clone(),
+            payees: need.payees.clone(),
         }
     };
     let id = request.id;
@@ -1922,6 +1990,7 @@ pub(crate) fn put_approval(ctx: &mut Ctx<'_>, request: ApprovalRequest) {
         store.snapshot.put_approval(request.clone());
     }
     persist_approval(ctx.out, &request);
+    written(ctx.w, Written::Approval(&request));
 }
 
 /// Everything [`create_system_obligation`] needs that is not the faucet itself.
@@ -3485,19 +3554,25 @@ pub(crate) fn create_cadence_with_schema(
 /// schedule and history are doc authority end to end (D-E4-5), so a status write can
 /// never make a doc disagree with the journal at a sequence it claims.
 pub(crate) fn put_obligation(ctx: &mut Ctx<'_>, o: crate::obligation::Obligation) {
-    let changed = {
+    let (changed, before) = {
         let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
             return;
         };
         // E4c: an event marks a **transition**, not a write. An obligation is
         // re-persisted on every settled period, and an observer that published one
         // canon line per rent payment would be a chronicle nobody could read.
-        let before = store.snapshot.obligation(o.id).map(|p| p.status.kind());
-        let after = o.status.kind();
+        let before = store.snapshot.obligation(o.id);
+        let changed = before.map(|p| p.status.kind()) != Some(o.status.kind());
+        let before = before.map(|p| vec![p.debtor.clone(), p.creditor.clone()]);
         store.snapshot.put_obligation(o.clone());
-        before != Some(after)
+        (changed, before.unwrap_or_default())
     };
     persist_obligation(ctx.out, &o);
+    let debt = Written::Obligation {
+        debt: &o,
+        before: &before,
+    };
+    written(ctx.w, debt);
     if changed {
         crate::observer::emit(
             ctx,
@@ -3524,11 +3599,11 @@ pub(crate) fn put_cadence(ctx: &mut Ctx<'_>, c: crate::clock::CadenceClock) {
 /// In particular, clearing a marker on a cloned record does not restore legacy
 /// mutation authority. Read-only visibility remains a separate policy.
 pub(crate) fn require_legacy_contract(
-    ctx: &Ctx<'_>,
+    ctx: &impl Asks,
     contract: &crate::contract::EconomicContract,
 ) -> Result<(), EconomyError> {
     let store = ctx
-        .w
+        .world()
         .module_state::<EconomyStore>()
         .ok_or(EconomyError::EconomyFrozen)?;
     if crate::contract::managed::legacy_contract(contract, store.snapshot()) {
@@ -3672,6 +3747,12 @@ pub(crate) fn install_contract_write(ctx: &mut Ctx<'_>, prepared: LegacyContract
         )
     };
     persist_contract(ctx.out, &c, created_by, filed_salvage_claim);
+    let before_parties = before_rec.as_ref().map(|c| c.consent.parties.as_slice());
+    let contract = Written::Contract {
+        contract: &c,
+        before: before_parties.unwrap_or_default(),
+    };
+    written(ctx.w, contract);
     if changed {
         // The **landed transaction id** is the event's dedupe key (§6.1): a
         // settlement finished a second time — by the sweep's `AlreadyPosted` retry,
@@ -4366,64 +4447,70 @@ fn install_commit(ctx: &mut Ctx<'_>, commit: PreparedEconomyCommit) -> Transacti
         hold_docs,
         contract_docs,
     } = commit;
-    let (journal_op, meta, key_doc, approval_doc, contract_creators) = {
-        let store = ctx
-            .w
-            .module_state_mut::<EconomyStore>()
-            .expect("economy store");
-        assert_eq!(
-            store.peek_next_transaction(),
-            txid.0,
-            "economy: the transaction allocator moved between prepare and install — \
+    let (journal_op, meta, key_doc, approval_doc, contract_creators) =
+        {
+            let store = ctx
+                .w
+                .module_state_mut::<EconomyStore>()
+                .expect("economy store");
+            assert_eq!(
+                store.peek_next_transaction(),
+                txid.0,
+                "economy: the transaction allocator moved between prepare and install — \
              something re-entered post() after the custody move (see install_commit)"
-        );
-        // J2: the entry goes into the chunk that is open now (a seal, if this
-        // append causes one, happens after the entry is in).
-        let chunk_now = store.journal.open_chunk(JOURNAL_LOG);
-        let (applied_seq, journal_op) =
-            store
-                .journal
-                .apply_prepared(journal)
-                .unwrap_or_else(|error| {
+            );
+            // J2: the entry goes into the chunk that is open now (a seal, if this
+            // append causes one, happens after the entry is in).
+            let chunk_now = store.journal.open_chunk(JOURNAL_LOG);
+            let (applied_seq, journal_op) = store.journal.apply_prepared(journal).unwrap_or_else(
+                |error| {
                     panic!(
                         "economy: the journal tail moved between prepare and install ({error}) — \
                  something re-entered post() after the custody move (see install_commit)"
                     )
-                });
-        assert_eq!(
-            journal_seq, applied_seq,
-            "economy: prepared journal seq is exact"
-        );
-        store.next_transaction = next_transaction;
-        // W1-F1: the delta lands on the live snapshot, the companion docs
-        // with it (B2), and the consumed approval's post-image is read back
-        // for its own doc.
-        let consumed = delta.consumed_approval;
-        delta.apply_to(&mut store.snapshot);
-        let mut contract_meta: Vec<(Option<ObjId>, bool)> = Vec::with_capacity(contract_docs.len());
-        for c in &contract_docs {
-            if store.snapshot.contract(c.id).is_none() {
-                store.snapshot.set_contract_creator(c.id, ctx.actor);
+                },
+            );
+            assert_eq!(
+                journal_seq, applied_seq,
+                "economy: prepared journal seq is exact"
+            );
+            store.next_transaction = next_transaction;
+            // The end of this function tells of it.
+            if store.next_untold == txid.0 {
+                store.next_untold = next_transaction;
             }
-            store.snapshot.put_contract(c.clone());
-            contract_meta.push((
-                store.snapshot.contract_creator(c.id),
-                store.snapshot.is_filed_salvage_claim(c.id),
-            ));
-        }
-        let approval_doc = consumed.and_then(|(id, _)| store.snapshot.approval(id).cloned());
-        store.note_chunk(chunk_now, applied_seq, txid);
-        // Doc 13 (W-D4): the key document rides in the same batch as the entry.
-        let key_doc = crate::keys::IdemDoc::of(&transaction);
-        store.index_transaction(transaction);
-        (
-            journal_op,
-            store.meta_doc(),
-            key_doc,
-            approval_doc,
-            contract_meta,
-        )
-    };
+            // W1-F1: the delta lands on the live snapshot, the companion docs
+            // with it (B2), and the consumed approval's post-image is read back
+            // for its own doc.
+            let consumed = delta.consumed_approval;
+            delta.apply_to(&mut store.snapshot);
+            let mut contract_meta = Vec::with_capacity(contract_docs.len());
+            for c in &contract_docs {
+                let before = store.snapshot.contract(c.id);
+                let before = before.map(|old| old.consent.parties.clone());
+                if before.is_none() {
+                    store.snapshot.set_contract_creator(c.id, ctx.actor);
+                }
+                store.snapshot.put_contract(c.clone());
+                contract_meta.push((
+                    before.unwrap_or_default(),
+                    store.snapshot.contract_creator(c.id),
+                    store.snapshot.is_filed_salvage_claim(c.id),
+                ));
+            }
+            let approval_doc = consumed.and_then(|(id, _)| store.snapshot.approval(id).cloned());
+            store.note_chunk(chunk_now, applied_seq, txid);
+            // Doc 13 (W-D4): the key document rides in the same batch as the entry.
+            let key_doc = crate::keys::IdemDoc::of(&transaction);
+            store.index_transaction(transaction);
+            (
+                journal_op,
+                store.meta_doc(),
+                key_doc,
+                approval_doc,
+                contract_meta,
+            )
+        };
     persist_journal(ctx.out, journal_op);
     crate::keys::persist_idem(ctx.out, &key_doc);
     for a in &account_docs {
@@ -4438,8 +4525,8 @@ fn install_commit(ctx: &mut Ctx<'_>, commit: PreparedEconomyCommit) -> Transacti
     if let Some(r) = &approval_doc {
         persist_approval(ctx.out, r);
     }
-    for (c, (created_by, filed_salvage_claim)) in contract_docs.iter().zip(contract_creators) {
-        persist_contract(ctx.out, c, created_by, filed_salvage_claim);
+    for (c, (_, created_by, filed_salvage_claim)) in contract_docs.iter().zip(&contract_creators) {
+        persist_contract(ctx.out, c, *created_by, *filed_salvage_claim);
     }
     persist_meta(ctx.out, meta);
     // E6a step 1 verify fold (R1): **a landed post is a terminal commit.**
@@ -4455,6 +4542,15 @@ fn install_commit(ctx: &mut Ctx<'_>, commit: PreparedEconomyCommit) -> Transacti
     // makes for exactly the same reason: past this line, "posted" means the same thing
     // in RAM and on disk whatever the caller does next.
     ctx.out.pin_deferred();
+    let accounts = account_docs.iter().map(Written::Account);
+    let holds = hold_docs.iter().map(Written::Hold);
+    let approval = approval_doc.iter().map(Written::Approval);
+    let contracts = contract_docs.iter().zip(&contract_creators);
+    let contracts =
+        contracts.map(|(contract, (before, ..))| Written::Contract { contract, before });
+    for record in accounts.chain(holds).chain(approval).chain(contracts) {
+        written(ctx.w, record);
+    }
     txid
 }
 
