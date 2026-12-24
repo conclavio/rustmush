@@ -1,4 +1,4 @@
-//! [`WorksTable`] — the works and yard order contracts, with who each is for (doc 53c §3.2).
+//! [`WorksTable`](crate::port::works_table::WorksTable) — the works and yard order contracts, with who each is for (doc 53c §3.2).
 
 use std::collections::{BTreeMap, BTreeSet};
 

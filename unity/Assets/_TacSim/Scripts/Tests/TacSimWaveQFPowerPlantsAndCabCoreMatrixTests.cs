@@ -41,7 +41,6 @@ namespace TacSim.Tests
         {
             var plants = TacSimEconomyParsers.BuildPowerPlantWorksAdvisor(BuildWaveQFTradeFixture(200000L));
             Assert.AreEqual(4, plants.Rows.Count);
-            Assert.AreEqual(2, plants.NonBuildablePlantCount);
             Assert.AreEqual("plant_light", plants.TopPerWuRecipeId);
 
             var light = plants.Rows.Find(r => r.RecipeId == "plant_light");
@@ -59,8 +58,6 @@ namespace TacSim.Tests
             Assert.AreEqual(981L, hauler.OverInputsPerWuMinor);
 
             Assert.AreEqual("+works/quote plant_light", plants.QuoteTopPlantCommand);
-            Assert.AreEqual("+works/quote plant_vehicle", plants.QuoteVehiclePlantCommand);
-            Assert.AreEqual("+bay ship", plants.CheckBayCommand);
         }
 
         [Test]

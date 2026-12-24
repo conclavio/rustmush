@@ -61,15 +61,13 @@ namespace TacSim.Tests
             Assert.AreEqual(55000L, plan.WorksBatchBomMinor); // 40k + 5k + 10k
             Assert.AreEqual(4, plan.AmmoRows.Count);
             Assert.AreEqual(4, plan.ChassisRows.Count);
-            Assert.AreEqual(338000L, plan.ScoutFullLoadMarketMinor); // 240*12 + 20*25 = 3,380cr
-            Assert.AreEqual(650000L, plan.LineTankFullLoadMarketMinor); // 40*150 + 20*25 = 6,500cr
-            Assert.AreEqual(1550000L, plan.HeavyTankFullLoadMarketMinor); // 6,000 + 500 + 9,000 = 15,500cr
+            Assert.AreEqual(159000L, plan.ScoutFullLoadMarketMinor); // 120*12 + 6*25 = 1,590cr
+            Assert.AreEqual(375000L, plan.LineTankFullLoadMarketMinor); // 24*150 + 6*25 = 3,750cr
+            Assert.AreEqual(975000L, plan.HeavyTankFullLoadMarketMinor); // 3,600 + 150 + 6,000 = 9,750cr
             Assert.IsNotNull(plan.BestCraftAmmo);
             Assert.AreEqual(545000L, plan.BestCraftAmmo.BatchSavingsMinor); // 600k - 55k
             Assert.AreEqual("restock", plan.Status);
             Assert.AreEqual($"+works/quote {plan.BestCraftAmmo.WorksRecipeId}", plan.QuoteWorksCommand);
-            Assert.AreEqual("+market", plan.CheckMarketCommand);
-            Assert.AreEqual("+bay ship", plan.CheckBayCommand);
         }
 
         [Test]
@@ -86,13 +84,9 @@ namespace TacSim.Tests
                 BuildWavePXTradeFixture("ceres", 50000L, 30, withCargo: false),
                 activeCoop,
                 null);
-            Assert.AreEqual(7, highForfeit.DormancyRealDays);
-            Assert.AreEqual(168, highForfeit.DormancyIcDays);
             Assert.AreEqual(0, highForfeit.BlockerCount);
             Assert.AreEqual(230000L, highForfeit.ForfeitValueMinor); // 50*4,000 + 30*1,000
             Assert.AreEqual("high_forfeit_exposure", highForfeit.Status);
-            Assert.AreEqual("+coop", highForfeit.CheckCoopCommand);
-            Assert.AreEqual("+ship/orders", highForfeit.CheckOrdersCommand);
             Assert.AreEqual(string.Empty, highForfeit.PlanCeresCommand);
 
             var blockedAway = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(

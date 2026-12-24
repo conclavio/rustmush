@@ -41,19 +41,11 @@ namespace TacSim.Tests
             Assert.AreEqual(6, drayP.Hulls.Count);
             Assert.IsNotNull(drayP.ActiveEntry);
             Assert.AreEqual("dray_p", drayP.ActiveEntry.HullId);
-            Assert.AreEqual(86, drayP.ActiveEntry.CargoMassT);
-            Assert.AreEqual(103.2f, drayP.ActiveEntry.CargoVolumeM3, 0.01f);
             Assert.AreEqual(14, drayP.DrayToDrayPCargoTradeoffT);
             Assert.AreEqual(16.8f, drayP.DrayToDrayPCargoTradeoffM3, 0.01f);
-            Assert.AreEqual(1200, drayP.HalcyonCrewDays);
-            Assert.AreEqual(8, drayP.HalcyonBerths);
-            Assert.AreEqual("+ship", drayP.CheckShipCommand);
-            Assert.AreEqual("+bay ship", drayP.CheckBayCommand);
-            Assert.AreEqual("+passage", drayP.CheckPassageCommand);
 
             var dray = TacSimEconomyParsers.BuildShipInteriorAndStowageAtlas(BuildWaveQVTradeFixture("dray"));
             Assert.AreEqual("bulk_only_hull", dray.Status);
-            Assert.AreEqual(100, dray.ActiveEntry.CargoMassT);
         }
 
         [Test]

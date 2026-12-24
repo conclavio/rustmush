@@ -1055,7 +1055,7 @@ namespace TacSim.UI
             string destPort,
             string departAt = "",
             string departUntil = "",
-            int throttlePermille = TacSimEconomyParsers.MaxDepartThrottlePermille,
+            int? throttlePermille = null,
             bool viaKirkwood = false)
         {
             _sailingLegAction = "depart";
@@ -9942,7 +9942,7 @@ namespace TacSim.UI
                     slot.TitleText.text = titleLine;
                     slot.SubText.text = subLine;
                     if (i == 0)
-                        FirstBulletinSpreadSummarySnapshot = $"{sp.GoodLabel} | Buy {sp.BuyPortName} @ {sp.BuyAskMinor / 100}cr -> Sell {sp.SellPortName} @ {sp.SellBidMinor / 100}cr | +{sp.UnitSpreadMinor / 100}cr/t (+{sp.RoiPercent:0}%) | Hold {sp.HoldLoadQty}t -> +{sp.EstLoadProfitMinor / 100}cr | Net {(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100}cr/d";
+                        FirstBulletinSpreadSummarySnapshot = $"{sp.GoodLabel} | Buy {sp.BuyPortName} @ {sp.BuyAskMinor / 100}cr -> Sell {sp.SellPortName} @ {sp.SellBidMinor / 100}cr | +{sp.UnitSpreadMinor / 100}cr/t (+{sp.RoiPercent:0}%) | Hold {sp.HoldLoadQty}t -> +{sp.EstLoadProfitMinor / 100}cr{(sp.NetProfitPerDayMinor.HasValue ? $" | Net {(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100}cr/d" : string.Empty)}";
 
                     var capturedSp = sp;
                     bool showLoadPlan = TacSimFeatureSwitches.TradeLoops && sp.IsBuyAtCurrentPort && sp.HoldLoadQty > 0;

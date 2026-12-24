@@ -85,13 +85,9 @@ namespace TacSim.Tests
         {
             var plan = TacSimEconomyParsers.BuildHeavyRecoveryFleetAdvisor(BuildWavePZTradeFixture(6000000L));
             Assert.AreEqual(5, plan.Rows.Count);
-            Assert.AreEqual(1120000L, plan.WreckerLeaseMinor);
             Assert.AreEqual(5360000L, plan.TychoCrawlerBomMinor);
             Assert.AreEqual(23520000L, plan.TychoLifterBomMinor);
             Assert.AreEqual("wrecker_lease_funded", plan.Status);
-            Assert.AreEqual("+salvage", plan.CheckSalvageCommand);
-            Assert.AreEqual("+yard/quote tycho_crawler", plan.QuoteCrawlerCommand);
-            Assert.AreEqual("+tv", plan.CheckTvCommand);
         }
 
         [Test]

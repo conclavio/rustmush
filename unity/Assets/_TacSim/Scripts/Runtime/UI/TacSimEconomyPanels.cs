@@ -11398,7 +11398,7 @@ namespace TacSim.UI
                 // Wave QE: Interplanetary Corridor Matrix & Provisions Endurance Planner + Two-Stage Entanglement Relay Chain & Coverage Planner
                 LatestInterplanetaryCorridors = TacSimEconomyParsers.BuildInterplanetaryCorridorMatrixPlanner(tradeForIndustry);
                 var icm = LatestInterplanetaryCorridors;
-                var icmc = CreateCardRow(_industryOrderCardsRoot, "InterplanetaryCorridorsCard", icm.Status == "stores_deep_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (icm.Status == "stores_core_ready" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.36f, 0.14f, 0.14f, 0.96f)), 40f);
+                var icmc = CreateCardRow(_industryOrderCardsRoot, "InterplanetaryCorridorsCard", icm.Status == "stores_deep_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (icm.Status != "stores_low" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.36f, 0.14f, 0.14f, 0.96f)), 40f);
                 var icml = CreateText(icmc.transform, $"[CORRIDORS: {icm.StatusLabel}] {icm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(icml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                 string icmChartCmd = icm.CheckChartCommand;

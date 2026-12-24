@@ -54,6 +54,13 @@ pub fn import_duty(w: &World, sale: &SaleTerms<'_>) -> Option<ImportDuty> {
     import_duty_at(w, sale.market, sale.commodity, sale.quantity, sale.gross)
 }
 
+/// The duty on goods of the catalog value `value`, in minor units: never more than the sale's `gross`,
+/// and `None` when it comes to nothing.
+pub(crate) fn duty_on(value: i128, permille: u16, gross: Amount) -> Option<i64> {
+    let duty = (value * i128::from(permille) / 1_000).min(i128::from(gross.minor()));
+    i64::try_from(duty).ok().filter(|duty| *duty > 0)
+}
+
 /// **The import duty a sale of `quantity` of `commodity` at `market` for `gross` owes**, whoever
 /// sells (doc 50b item 5: the quote reads it before any seller is known); `None` when the
 /// venue's holder levies none on the good.
@@ -78,9 +85,7 @@ pub fn import_duty_at(
         .reference_major;
     let scale = 10_i128.pow(u32::from(crate::port::apply::credit_scale(w)));
     let value = i128::from(reference) * i128::from(quantity) * scale;
-    let duty =
-        (value * i128::from(row.import_duty_permille) / 1_000).min(i128::from(gross.minor()));
-    let duty = i64::try_from(duty).ok().filter(|d| *d > 0)?;
+    let duty = duty_on(value, row.import_duty_permille, gross)?;
     let (_, to) = crate::polity::lane_org_account(w, &row.payee)?;
     let amount = Amount::from_minor(duty);
     let (whole, tenth) = (row.import_duty_permille / 10, row.import_duty_permille % 10);
