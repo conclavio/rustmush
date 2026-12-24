@@ -1,5 +1,5 @@
-//! The parties, the billets, the fields and the rigs of the Squad desk against the recorded server (doc 53
-//! unit CL.38a).
+//! The parties, the billets, the fields and the rigs (doc 53 unit CL.38a) and the homes (CL.56) of the Squad desk
+//! against the recorded server.
 
 #![cfg(test)]
 
@@ -604,4 +604,151 @@ fn a_refused_act_can_go_out_again() {
     server.pass(ANSWERED + super::super::port_feeds::ANSWER * 2);
     server.press(b"\r\r");
     assert_eq!(server.commands, ["+party/leave 0", "+party/leave 0"]);
+}
+
+// ---- the homes ----
+
+fn home(server: &mut RecordedServer, at: usize) -> &mut Value {
+    &mut frame(server, HOME)["homes"]["rows"][at]
+}
+
+#[test]
+fn the_homes_say_what_home_prints_and_a_hint_asks_again() {
+    let mut server = RecordedServer::new();
+    desk(&mut server, b"3");
+    let text = list(&server, SquadDeskTab::QuartersRelay);
+    for line in [
+        "Your Homes\nLoft (#0) [active]\n    Admit a guest to Loft (#0)\n    Move out of Loft (#0)\n",
+        "The Flat (#1) [eviction pending]\n    guest: Gale\n    Admit a guest",
+        // Nothing can be done in the home that is under review.
+        "Attic (#3) [under review]\nGuest Access\nGarden: you are a guest here.\n",
+    ] {
+        assert!(text.contains(line), "{line:?} is not in\n{text}");
+    }
+    for (row, says) in [
+        (
+            "Loft (#0) [",
+            &[
+                "Tenants: Pat, Rex",
+                "Funding: exact, contract #0, rent obligation #0",
+                "Guests: 0 of 16",
+            ][..],
+        ),
+        (
+            "The Flat (#1) [",
+            &[
+                "Funding: abstract, unknown",
+                "Inspection: Ironhold (while delinquent)",
+                "Staff were asked to decide. Nothing else will happen on its own.",
+                "Guests: 1 of 16",
+            ],
+        ),
+        (
+            "Attic (#3) [",
+            &["Staff have to repair the records of this home."],
+        ),
+    ] {
+        go_to(&mut server, row);
+        shows(&mut server, says);
+    }
+    frame(&mut server, HOME)["homes"]["rows"] = json!([]);
+    frame(&mut server, HOME)["guest_of"]["rows"] = json!([]);
+    server.change(&["home/homes", "home/guest_of"]);
+    server.pass(ANSWERED);
+    assert_eq!(asked(&mut server), [(HOME, json!(["homes", "guest_of"]))]);
+    let text = list(&server, SquadDeskTab::QuartersRelay);
+    let empty = "Your Homes\nYou have no home.\nGuest Access\nYou have no standing invitation.\n";
+    assert!(text.contains(empty), "{text}");
+    assert_eq!(server.commands, [""; 0]);
+}
+
+/// 53c §5.18: a guest in another room can be sent away, and the second press of a move says when it ends the
+/// home for everybody.
+#[test]
+fn a_tenant_moves_out_admits_and_sends_away() {
+    let mut server = RecordedServer::new();
+    home(&mut server, 1)["guests"][0]["name"] = json!(null);
+    desk(&mut server, b"3");
+    for (row, says, sends) in [
+        (
+            "Move out of Loft (#0)",
+            "Press Enter again to move out for good and end the home for everybody (+home/leave #0) — any",
+            "+home/leave #0",
+        ),
+        (
+            "guest: somebody who has left the game",
+            "Press Enter again to send somebody who has left the game away",
+            "+guest remove #11 home=#1",
+        ),
+        (
+            "Move out of The Flat (#1)",
+            "Press Enter again to move out for good (+home/leave #1)",
+            "+home/leave #1",
+        ),
+    ] {
+        go_to(&mut server, row);
+        server.press(b"\r");
+        assert_eq!(server.commands, [""; 0], "{row}");
+        shows(&mut server, &[says]);
+        server.press(b"\r\r\r");
+        assert_eq!(server.commands, [sends]);
+        server.pass(ANSWERED);
+        server.commands.clear();
+    }
+    go_to(&mut server, "Admit a guest to The Flat (#1)");
+    server.press(b"\r");
+    server.press(b"Gil\r");
+    assert_eq!(server.commands, ["+guest add home=#1 Gil"]);
+
+    let mut server = RecordedServer::new();
+    let loft = home(&mut server, 0);
+    loft["can_admit_guest"] = json!(false);
+    loft["admit_guest_blocked_text"] = json!("too many: guests per tenancy");
+    desk(&mut server, b"3");
+    go_to(&mut server, "Admit a guest to Loft (#0)");
+    shows(&mut server, &["too many: guests per tenancy"]);
+    server.press(b"\r\r");
+    shows(&mut server, &["Squad & Ops"]);
+}
+
+#[test]
+fn what_is_not_said_of_a_home_is_unknown_and_nobody_moves_out_blind() {
+    let mut server = RecordedServer::new();
+    without(home(&mut server, 0), "leaving_ends_it_for_all");
+    without(home(&mut server, 1), "tenancy_id");
+    frame(&mut server, HOME)["homes"]["rows"][2] = json!({ "tenancy_id": 3 });
+    desk(&mut server, b"3");
+    for (row, says) in [
+        (
+            "Move out of Loft (#0)",
+            "The server did not say whether it ends the home for everybody.",
+        ),
+        (
+            "Move out of The Flat (#unknown)",
+            "The server did not say which one it is.",
+        ),
+        ("guest: Gale", "The server did not say which one it is."),
+        (
+            "Admit a guest to The Flat",
+            "The server did not say which one it is.",
+        ),
+        (
+            "Admit a guest to unknown (#3)",
+            "The server did not say whether you can.",
+        ),
+    ] {
+        go_to(&mut server, row);
+        shows(&mut server, &[says]);
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [""; 0], "{row}");
+    }
+    go_to(&mut server, "unknown (#3) [unknown]");
+    let unknown = [
+        "Tenants: unknown",
+        "Funding: unknown",
+        "Inspection: unknown",
+        "Whether staff were asked to decide: unknown",
+        "Guests: unknown",
+    ];
+    shows(&mut server, &unknown);
 }

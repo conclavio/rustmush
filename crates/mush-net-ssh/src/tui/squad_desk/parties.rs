@@ -45,8 +45,8 @@ pub(super) fn ran_out(feeds: DeskFeeds<'_>) -> Option<i64> {
     ends.filter(|end| *end <= feeds.now).max()
 }
 
-/// The game no longer has everybody whom a party names.
-fn name(person: Option<&Value>) -> String {
+/// The game no longer has everybody whom a party or a home names.
+pub(super) fn name(person: Option<&Value>) -> String {
     match person {
         Some(who) if who.get("name").is_some_and(Value::is_null) => {
             "somebody who has left the game".to_owned()
@@ -57,7 +57,7 @@ fn name(person: Option<&Value>) -> String {
 }
 
 /// The number of a person for a command.
-fn number(person: &Value) -> Option<&str> {
+pub(super) fn number(person: &Value) -> Option<&str> {
     let id = person["id"].as_str()?;
     let digits = id.strip_prefix('#')?;
     (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(id)
@@ -200,7 +200,7 @@ fn party(row: &Value, now: i64) -> Vec<DeskLine<'_>> {
 }
 
 /// Puts the start of a command into the input box.
-fn fill(gate: Gate, act: &'static str, line: Option<String>) -> RowAct {
+pub(super) fn fill(gate: Gate, act: &'static str, line: Option<String>) -> RowAct {
     match (gate, line) {
         (Gate::NotOffered, _) => RowAct::Read,
         (Gate::Open, None) => RowAct::Fill {

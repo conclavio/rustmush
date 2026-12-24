@@ -1,10 +1,10 @@
 //! **Squad & Operations desk** (`Ctrl+B`, or the command palette).
 //!
-//! - **From the game's feeds** (doc 53 units CL.40 and CL.38a): the corridor relays with what they cost, the
-//!   orders and reports that the player sent or got, the receipts of their private sales, their character
-//!   notes, their parties, billets, fields and rigs.
-//! - **As the words of a command**, until their own units move them: quarters and guests, travel, stakeouts
-//!   and seats, the relay foundry and the muster.
+//! - **From the game's feeds** (doc 53 units CL.40, CL.38a and CL.56): the corridor relays with what they cost,
+//!   the orders and reports that the player sent or got, the receipts of their private sales, their character
+//!   notes, their parties, homes, billets, fields and rigs.
+//! - **As the words of a command**, until their own units move them: travel, stakeouts and seats, the relay
+//!   foundry and the muster.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -20,6 +20,7 @@ use crate::line::{MAX_LINE_BYTES, MAX_LINE_CHARS};
 
 mod billets;
 mod fields;
+mod homes;
 mod parties;
 mod rigs;
 #[cfg(test)]
@@ -31,6 +32,7 @@ pub type SquadDeskState = DeskState<SquadDeskTab>;
 const NETWORK: &str = "port.network";
 const OPERATIONS: &str = "port.operations";
 const PARTY: &str = "party";
+const HOME: &str = "home";
 
 /// A tab of the Squad & Operations desk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,11 +70,10 @@ impl DeskTab for SquadDeskTab {
         }
     }
 
-    /// Each of these goes with the unit of its desk: 53c CL.56 to CL.59.
+    /// Each of these goes with the unit of its desk: 53c CL.57 to CL.59.
     fn refresh_queries(self) -> &'static [&'static str] {
         match self {
-            Self::Party | Self::LogLaw | Self::FieldRigs => &[],
-            Self::QuartersRelay => &["+home", "+guest"],
+            Self::Party | Self::LogLaw | Self::QuartersRelay | Self::FieldRigs => &[],
             Self::TravelCommand => &["+travel/status", "+stakeout", "+seat/list"],
             Self::FoundryMuster => &["+relayfleet"],
         }
@@ -96,6 +97,7 @@ impl DeskTab for SquadDeskTab {
                 &["active_fields", "open_fields", "rigs"],
             )],
             Self::QuartersRelay => vec![
+                PortSections::new(HOME, &["homes", "guest_of"]),
                 PortSections::new(OPERATIONS, &["stations"]),
                 PortSections::new(NETWORK, &["relays"]),
             ],
@@ -121,6 +123,7 @@ impl DeskTab for SquadDeskTab {
             }
             Self::QuartersRelay => {
                 let mut lines = relays(feeds);
+                lines.extend(homes::lines(feeds));
                 lines.extend(billets::lines(feeds));
                 lines
             }
@@ -181,19 +184,7 @@ const LOG_LAW_ACTIONS: [DeskAction; 2] = [
     },
 ];
 
-const QUARTERS_RELAY_ACTIONS: [DeskAction; 4] = [
-    DeskAction {
-        label: "Quarters & Home Status",
-        command: "+home",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Guest List",
-        command: "+guest",
-        prefill_only: false,
-        confirm_required: false,
-    },
+const QUARTERS_RELAY_ACTIONS: [DeskAction; 2] = [
     DeskAction {
         label: "Relay Outbox",
         command: "+relay/outbox",
@@ -700,8 +691,8 @@ mod tests {
         &mut network["envelopes"]["rows"][at]
     }
 
-    /// The done test of CL.40: the notes, the receipts, the relays and the orders send no command. What still goes out belongs to
-    /// the desks beside them, which are units of their own (53c CL.56 to CL.58).
+    /// The done test of CL.40 and CL.56: the notes, the receipts, the relays, the homes and the orders send no command. What
+    /// still goes out belongs to the desks beside them, which are units of their own (53c CL.57 and CL.58).
     #[test]
     fn the_tabs_that_read_feeds_send_no_command_for_them() {
         let mut server = RecordedServer::new();
@@ -714,15 +705,15 @@ mod tests {
         assert_eq!(asked(&mut server), [ask_sales(), ask_notes()]);
         server.press(b"3");
         server.pass(ANSWERED);
-        assert_eq!(server.commands, ["+home", "+guest"]);
+        assert_eq!(server.commands, [""; 0]);
         assert_eq!(
             asked(&mut server),
             [
+                ("home", json!({ "sections": ["homes", "guest_of"] })),
                 ("port.operations", json!({ "sections": ["stations"] })),
                 ("port.network", json!({ "sections": ["relays"] })),
             ]
         );
-        server.commands.clear();
         server.press(b"4");
         server.pass(ANSWERED);
         assert_eq!(
@@ -1095,8 +1086,6 @@ mod tests {
     #[test]
     fn t10_no_refresh_or_single_enter_mutates() {
         const READ_ONLY_ALLOWLIST: &[&str] = &[
-            "+home",
-            "+guest",
             "+seat/list",
             "+relay/outbox",
             "+relay/receipts",

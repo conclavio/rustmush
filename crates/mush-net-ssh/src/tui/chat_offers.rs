@@ -746,8 +746,6 @@ const SILENT_BARE_ONLY_VERBS: &[&str] = &[
     "+escort",
     "+survey",
     "+passage",
-    "+home",
-    "+guest",
     "+travel",
     "+stakeout",
     "+relayfleet",
@@ -923,10 +921,16 @@ mod tests {
         assert!(is_background_ui_query("+works"));
         assert!(is_background_ui_query("+market/jobs haul"));
         assert!(!is_background_ui_query("+market/history tacsim:metals"));
-        assert!(is_background_ui_query("+home"));
-        assert!(!is_background_ui_query("+home/leave #14"));
         // Their desks read feeds, so who types one reads the answer in the log.
-        for typed in ["+party", "+field", "+tv", "+stations", "+focus"] {
+        for typed in [
+            "+home",
+            "+guest",
+            "+party",
+            "+field",
+            "+tv",
+            "+stations",
+            "+focus",
+        ] {
             assert!(!is_background_ui_query(typed), "{typed}");
         }
         assert!(!is_background_ui_query("+haul/deliver 1 go"));
