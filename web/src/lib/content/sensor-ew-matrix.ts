@@ -524,7 +524,7 @@ const CANONICAL_TERRAIN_OPACITY: ReadonlyArray<{ terrain: string; opacity: numbe
   { terrain: "road", opacity: 0 },
   { terrain: "ground", opacity: 0 },
   { terrain: "grass", opacity: 0 },
-  { terrain: "rubble", opacity: 10 },
+  { terrain: "rubble", opacity: 0 },
   { terrain: "woods_light", opacity: 25 },
   { terrain: "woods_heavy", opacity: 60 },
 ];
