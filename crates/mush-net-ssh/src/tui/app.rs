@@ -7462,7 +7462,7 @@ impl TuiApp {
                     detail: emcon_cmd.clone(),
                     quest_action: Some(PaletteQuestAction::SubmitCommands(vec![emcon_cmd.clone()])),
                 });
-                if snap.thrust_permille > 0 {
+                if snap.thrust_permille > 0 || snap.bridge.lock_guided() {
                     consider("cut torch thrust 0", &|| PaletteEntry {
                         insert: "+helm/thrust 0".to_string(),
                         label: "[Space] Cut Torch Thrust".to_string(),
@@ -7472,7 +7472,30 @@ impl TuiApp {
                         ])),
                     });
                 }
-                if !snap.is_zero_dv() && !snap.bridge.takes_no_guidance() {
+                for (order, gate, label) in [
+                    (
+                        "+helm/guidance intercept",
+                        &snap.bridge.intercept,
+                        "[Space] Intercept the Target",
+                    ),
+                    (
+                        "+helm/guidance match",
+                        &snap.bridge.match_lock,
+                        "[Space] Match the Target's Velocity",
+                    ),
+                ] {
+                    if gate.can {
+                        consider(&format!("helm guidance {label}"), &|| PaletteEntry {
+                            insert: order.to_string(),
+                            label: label.to_string(),
+                            detail: order.to_string(),
+                            quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
+                                order.to_string(),
+                            ])),
+                        });
+                    }
+                }
+                if !snap.is_zero_dv() && !snap.bridge.takes_no_course_guidance() {
                     consider("align prograde helm guidance", &|| PaletteEntry {
                         insert: "+helm/guidance prograde".to_string(),
                         label: "[Space] Align Prograde".to_string(),
@@ -17523,6 +17546,50 @@ mod tests {
                 let order = format!("+helm/guidance {mode}");
                 assert_eq!(listed.contains(&order), free, "{listed:?}");
             }
+        }
+    }
+
+    /// Q-53-15: the palette lists `intercept` and `match` where the frame opens them, and nowhere else.
+    #[test]
+    fn cl8b_the_palette_lists_the_guidance_that_the_frame_opens() {
+        for (intercept, matching) in [(true, false), (false, true), (false, false)] {
+            let mut app = app();
+            app.apply_event(&panel(
+                mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+                serde_json::json!({
+                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": "bubble", "contacts": [],
+                    "bridge": { "seat": "helm", "can_intercept": intercept, "can_match": matching }
+                }),
+            ));
+            app.feed_input(b"\x0bhelm guidance");
+            let listed = app.palette_entries();
+            for (mode, open) in [("intercept", intercept), ("match", matching)] {
+                let order = format!("+helm/guidance {mode}");
+                assert_eq!(listed.contains(&order), open, "{listed:?}");
+            }
+        }
+    }
+
+    /// CL.8b: while an order steers her against her lock, the palette lists the order that ends it,
+    /// also when she coasts.
+    #[test]
+    fn cl8b_the_palette_cuts_the_thrust_of_a_ship_under_guidance() {
+        for (mode, guidance, listed) in [
+            ("bubble", "match", true),
+            ("bubble", "manual", false),
+            ("free_flight", "match", false),
+        ] {
+            let mut app = app();
+            app.apply_event(&panel(
+                mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+                serde_json::json!({
+                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": mode, "contacts": [],
+                    "thrust_permille": 0, "bridge": { "seat": "helm", "guidance": guidance }
+                }),
+            ));
+            app.feed_input(b"\x0bcut torch");
+            let order = "+helm/thrust 0".to_owned();
+            assert_eq!(app.palette_entries().contains(&order), listed, "{mode}");
         }
     }
 

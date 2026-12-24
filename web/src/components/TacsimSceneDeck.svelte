@@ -117,6 +117,7 @@
     summarizeTorpedoInventory,
     type OrbitalContactFilter,
     type OrbitalContactSort,
+    type SpaceLockGuidance,
     type SpaceManeuver,
     type SpaceSubsystemDamageItem,
   } from "$lib/tacsim/space-fire";
@@ -1552,13 +1553,14 @@
   let minimapRadarZoomIdx = $state<number>(1);
   const inActiveSpaceBubble = $derived(app.tacsim.spaceFlightMode === "bubble");
   const inDecoupledFreeFlight = $derived(app.tacsim.spaceFlightMode === "free_flight");
+  /** `+helm/thrust 0` has nothing to end: the drive rests and no order steers her against her lock. */
+  const spaceCutIdle = $derived(
+    app.tacsim.spaceFire.thrustPermille !== null &&
+      app.tacsim.spaceFire.thrustPermille <= 0 &&
+      !app.tacsim.spaceLockGuided,
+  );
   function maneuverCmd(maneuver: SpaceManeuver): string {
-    return buildSpaceManeuverCommand(
-      maneuver,
-      inDecoupledFreeFlight,
-      app.tacsim.spaceFire,
-      app.picture?.spaceHolotankData,
-    );
+    return buildSpaceManeuverCommand(maneuver, inDecoupledFreeFlight, app.picture?.spaceHolotankData);
   }
   // In a bubble the push is a standing order at half thrust until Cut Thrust. Only free flight takes
   // a short burn.
@@ -2459,6 +2461,19 @@
 </script>
 
 <svelte:window onkeydown={onSceneWindowKeyDown} />
+
+{#snippet lockGuidanceButton(order: SpaceLockGuidance, label: string)}
+  {@const gate = app.tacsim.spaceGuidanceGates[order]}
+  <button
+    type="button"
+    class="qbtn"
+    class:active={app.tacsim.spaceGuidanceMode === order}
+    aria-pressed={app.tacsim.spaceGuidanceMode === order}
+    disabled={!gate.can}
+    title={gate.can ? `+helm/guidance ${order}` : (gate.why ?? "")}
+    onclick={() => onCmd(`+helm/guidance ${order}`)}>{label}</button
+  >
+{/snippet}
 
 {#snippet damagePill(fault: SpaceSubsystemDamageItem)}
   <span
@@ -3428,8 +3443,7 @@
                     class:active={!spaceHullWrecked && app.tacsim.spaceFire.thrustPermille === 0}
                     disabled={spaceHullWrecked ||
                       !spaceCanMove ||
-                      (app.tacsim.spaceFire.thrustPermille !== null &&
-                        app.tacsim.spaceFire.thrustPermille <= 0)}
+                      spaceCutIdle}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
                       : !spaceCanMove
@@ -3768,19 +3782,18 @@
                     class:warn={!spaceHullWrecked && !dockingActive && spaceBurnEndurance.low}
                     aria-label="ship burn endurance">{spaceBurnEndurance.label}</span
                   >
-                  {@const burnCutIdle =
-                    app.tacsim.spaceFire.thrustPermille !== null &&
-                    app.tacsim.spaceFire.thrustPermille <= 0}
+                {/if}
+                {#if spaceBurnEndurance || app.tacsim.spaceLockGuided}
                   <button
                     type="button"
                     class="qbtn"
                     aria-label="cut burn thrust to zero"
-                    disabled={spaceHullWrecked || burnCutIdle || !spaceCanMove}
+                    disabled={spaceHullWrecked || spaceCutIdle || !spaceCanMove}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
                       : !spaceCanMove
                         ? "Requires Command or Helm bridge station"
-                        : burnCutIdle
+                        : spaceCutIdle
                           ? "Throttle already at 0%"
                           : "+helm/thrust 0"}
                     onclick={() => {
@@ -3953,9 +3966,7 @@
                     <span>{alert.detail}</span>
                     {#if alert.actionLabel && alert.actionCommand}
                       {@const alertCutIdle =
-                        alert.actionCommand === "+helm/thrust 0" &&
-                        app.tacsim.spaceFire.thrustPermille !== null &&
-                        app.tacsim.spaceFire.thrustPermille <= 0}
+                        alert.actionCommand === "+helm/thrust 0" && spaceCutIdle}
                       {@const alertDockBlocked =
                         dockingActive &&
                         alert.actionCommand.startsWith("+helm/") &&
@@ -4029,9 +4040,7 @@
                     spaceFireSolution.actionCommand.startsWith("+helm/approach") ||
                     spaceFireSolution.actionCommand.startsWith("+helm/match")}
                   {@const solCutIdle =
-                    spaceFireSolution.actionCommand === "+helm/thrust 0" &&
-                    app.tacsim.spaceFire.thrustPermille !== null &&
-                    app.tacsim.spaceFire.thrustPermille <= 0}
+                    spaceFireSolution.actionCommand === "+helm/thrust 0" && spaceCutIdle}
                   {@const solSeatBlocked = !spaceSeatMaySend(
                     app.tacsim.spaceBridgeSeat,
                     spaceFireSolution.actionCommand,
@@ -4056,6 +4065,9 @@
                     >{spaceFireSolution.actionLabel}</button
                   >
                 {/if}
+                {#if spaceFireSolution.order}
+                  {@render lockGuidanceButton(spaceFireSolution.order, "Close Intercept")}
+                {/if}
               {/if}
               {#if spaceInterceptAdvisory}
                 <span
@@ -4063,6 +4075,12 @@
                   data-kind={spaceInterceptAdvisory.kind}
                   aria-label="space intercept maneuver advisory">{spaceInterceptAdvisory.label}</span
                 >
+                {#if spaceInterceptAdvisory.order}
+                  {@render lockGuidanceButton(
+                    spaceInterceptAdvisory.order,
+                    spaceInterceptAdvisory.order === "match" ? "Match Velocity" : "Chase Intercept",
+                  )}
+                {/if}
               {/if}
               {#if app.tacsim.spaceFire.mounts.length > 0}
                 <span class="readiness-pill" aria-label="space weapon readiness summary"
@@ -4563,7 +4581,7 @@
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Guidance</span>
-                {#each ["prograde", "retrograde", "intercept", "match"] as gmode (gmode)}
+                {#each ["prograde", "retrograde"] as gmode (gmode)}
                   {@const guidDisabled = spaceHullWrecked || dockingActive || !spaceCanMove || !inDecoupledFreeFlight || spaceBurnDry}
                   <button
                     type="button"
@@ -4579,7 +4597,7 @@
                         : !spaceCanMove
                           ? "Requires Command or Helm bridge station"
                           : !inDecoupledFreeFlight
-                            ? "Guidance modes work only in free flight. On a passage to a port, press Decouple first"
+                            ? "Prograde and retrograde work only in free flight. On a passage to a port, press Decouple first"
                             : spaceBurnDry
                               ? "Out of propellant (0 m/s dV)"
                               : `+helm/guidance ${gmode}`}
@@ -4587,6 +4605,8 @@
                     >{gmode.charAt(0).toUpperCase() + gmode.slice(1)}</button
                   >
                 {/each}
+                {@render lockGuidanceButton("intercept", "Intercept")}
+                {@render lockGuidanceButton("match", "Match")}
                 <button
                   type="button"
                   class="qbtn"

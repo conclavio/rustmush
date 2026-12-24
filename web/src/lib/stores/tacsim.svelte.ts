@@ -129,10 +129,13 @@ import {
   foldOrbitalMiningAssayLine,
   parsePicketEvent,
   parseSpaceCombatEvent,
+  readGuidanceGates,
   type OrbitalClusterAssayState,
   type SpaceCombatEvent,
   type SpaceCombatTally,
   type SpaceFireSnapshot,
+  type SpaceLockGuidance,
+  type SpaceOrderGate,
 } from "../tacsim/space-fire";
 import {
   buildFactionInspectCommand,
@@ -692,8 +695,14 @@ export class TacsimPortStore {
   // The bridge, from the last `space.cockpit` frame and from nothing else.
   /** `docked`, `passage`, `free_flight`, `cluster`, `bubble` or `adrift`; null before a frame. */
   spaceFlightMode = $state<string | null>(null);
-  /** The guidance mode, by the word `+helm/guidance` takes; null out of free flight. */
+  /** The guidance mode, by the word `+helm/guidance` takes; null where no mode is taken. */
   spaceGuidanceMode = $state<string | null>(null);
+  /** Whether `+helm/guidance intercept` and `+helm/guidance match` work for the player now. */
+  spaceGuidanceGates = $state<Record<SpaceLockGuidance, SpaceOrderGate>>(readGuidanceGates(null));
+  /** Whether an order steers the ship against her lock. `+helm/thrust 0` ends it, also while she coasts. */
+  get spaceLockGuided(): boolean {
+    return this.spaceFlightMode === "bubble" && ["intercept", "match"].includes(this.spaceGuidanceMode ?? "");
+  }
   /** The derelict on the tow line, as `#42`. */
   spaceTowTarget = $state<string | null>(null);
   /** The same derelict's id among the contacts, which is another word; null when none of them is hers. */
@@ -955,6 +964,7 @@ export class TacsimPortStore {
     this.spaceCombatTally = null;
     this.spaceFlightMode = null;
     this.spaceGuidanceMode = null;
+    this.spaceGuidanceGates = readGuidanceGates(null);
     this.spaceTowTarget = null;
     this.spaceTowContact = null;
     this.spaceClampedDerelict = null;
@@ -2024,6 +2034,7 @@ export class TacsimPortStore {
     this.spaceBridgeSeat = frame && "bridge" in frame ? (word(bridge?.["seat"]) ?? "none") : null;
     this.spaceSeatAssigned = bridge?.["assigned"] === true;
     this.spaceGuidanceMode = word(bridge?.["guidance"]);
+    this.spaceGuidanceGates = readGuidanceGates(bridge);
     this.spaceAutopilotDest = word(bridge?.["autopilot"]);
     const tow = asObj(frame?.["tow"]);
     this.spaceTowTarget = word(tow?.["hull_id"]);

@@ -4765,7 +4765,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
 }
 
-/// The stories of doc 53 unit CL.8a.
+/// The stories of doc 53 units CL.8a and CL.8b.
 #[path = "voyage_bridge.rs"]
 mod bridge;
 
@@ -12650,8 +12650,8 @@ pub(crate) fn drop_link(rig: &mut Rig, who: ObjId) -> Vec<u64> {
 }
 
 /// Bring `who` back on `conn` from linkdead (`Inbound::ConnUp`), so the presence hook reads the
-/// player connected again.
-fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) {
+/// player connected again. Answers what is told as they come.
+fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) -> Vec<(Audience, OutputEvent)> {
     let mut out = mush_core::Outbox::new();
     let mut fx = mush_core::Effects::new();
     rig.tw.engine_mut().step(
@@ -12664,6 +12664,7 @@ fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) {
         &mut out,
         &mut fx,
     );
+    out.take()
 }
 
 /// A Dray-P chartered at Ceres, loaded with `tank` tonnes and 90 crew-days, her pilot aboard, at

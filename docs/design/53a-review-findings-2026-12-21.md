@@ -252,6 +252,11 @@ Checked: the web builder was run in node. The Unity and server code was read onl
 **Fix.** Turn the direction by the ship's yaw and pitch before sending, and build Brake from the
 opposite of the current velocity. Change both clients together.
 
+**Since CL.8b** the server turns the direction: `+helm/thrust` and `+helm/burn` take the words ahead,
+astern, port, starboard, up and down, and both clients send the words. This mended free flight too, where
+the buttons still pushed along the axes of the map. Brake there sends `+helm/burn 5,brake 10`, which the
+server turns against her course in every guidance mode.
+
 **Where.**
 [TacSimSpaceCombatTactics.cs:118](../../unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceCombatTactics.cs#L118),
 [space-fire.ts:2216](../../web/src/lib/tacsim/space-fire.ts#L2216),
@@ -280,8 +285,8 @@ Checked by running the web advice function in node. The server and Unity code we
 **Fix.** In a fight, offer a heading order toward the target plus thrust. Enable the guidance
 buttons by free-flight state, not by target lock, in both clients.
 
-**Left.** Q-53-15 rules that `intercept` and `match` work against the lock in a fight. Unit CL.8 brings
-them, and the advice gets its button back then. Until then it is a label with no button.
+**Since CL.8b** `intercept` and `match` work against the lock in a fight (Q-53-15), and the advice has its
+button again. Every button follows `can_intercept` and `can_match` of the cockpit frame.
 
 **Where.** [space-fire.ts:3553](../../web/src/lib/tacsim/space-fire.ts#L3553),
 [TacsimSceneDeck.svelte:4546](../../web/src/components/TacsimSceneDeck.svelte#L4546),
