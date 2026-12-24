@@ -1473,6 +1473,29 @@ async fn content_pr_says_that_the_base_may_be_old_when_the_fetch_fails() {
     }
 }
 
+/// R1-09-03: two runs may fetch into one checkout at the same moment. The one that finds a branch locked asks
+/// again, and works on the new commit.
+#[tokio::test]
+async fn a_fetch_that_meets_another_run_is_tried_again() {
+    let repo = TempGitRepo::create();
+    add_origin(&repo);
+    let old = run_git(&repo.dir, &["rev-parse", "main"]);
+    commit_file(&repo, "units/newer.json", "{}\n");
+    let new = run_git(&repo.dir, &["rev-parse", "main"]);
+    run_git(&repo.dir, &["push", "origin", "main"]);
+    run_git(&repo.dir, &["update-ref", "refs/remotes/origin/main", &old]);
+    let lock = repo.dir.join(".git/refs/remotes/origin/main.lock");
+    std::fs::write(&lock, "").expect("the other run's lock");
+    let other = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        std::fs::remove_file(lock).expect("the other run is done");
+    });
+    let reply = clean_preflight(&repo).await;
+    other.join().expect("the other run");
+    assert_eq!(reply["base_stale"], Value::Null);
+    assert_eq!(reply["base_sha"], json!(new[..12]));
+}
+
 /// 53a, B-436: preflight names the commit of the base branch, whatever the checkout has checked out.
 #[tokio::test]
 async fn content_pr_preflight_names_the_commit_of_the_base_branch() {

@@ -3795,7 +3795,8 @@ so there the set is refused too; `git fetch --unshallow` mends the checkout.
 
 **A base branch that could not be fetched is named.** The step goes on with the last commit that the checkout
 knows, which may be old. The answer says so with the error of `git fetch`: preflight in `base_stale`, which both
-clients show, and the other steps in `notes`, or at the end of `error` when they refuse.
+clients show, and the other steps in `notes`, or at the end of `error` when they refuse. When the fetch only met
+that of another run in the same checkout, the step fetches once more first.
 
 **The studio branches** that preflight lists are those in the checkout and those on `origin`, without the ones
 that are merged into the base branch.

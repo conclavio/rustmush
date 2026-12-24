@@ -31,6 +31,9 @@ const LOCAL_GIT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Timeout for network-bound subprocesses (`git fetch`, `git push`, `gh pr create`).
 const REMOTE_CMD_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long a fetch waits for another run that writes the same branches.
+const FETCH_AGAIN_AFTER: Duration = Duration::from_secs(1);
+
 /// Maximum UTF-8 bytes per staged content file (1 MiB — comfortably covers
 /// `crates/tacsim/content/lane/ceres_phobos.json` and arena terrain drafts).
 const MAX_FILE_BYTES: usize = 1024 * 1024;
@@ -496,7 +499,18 @@ async fn fetch_base_sha(
             base_branch,
             STUDIO_BRANCHES_REFSPEC,
         ];
-        if let Err(err) = run_git_with_timeout(repo_dir, &fetch, REMOTE_CMD_TIMEOUT).await {
+        let mut fetched = run_git_with_timeout(repo_dir, &fetch, REMOTE_CMD_TIMEOUT).await;
+        // Another run may fetch into the same checkout at this moment, and is done with it soon. The words
+        // depend on the version of git.
+        if fetched.as_ref().is_err_and(|err| {
+            ["cannot lock ref", "fetching ref "]
+                .iter()
+                .any(|words| err.contains(words))
+        }) {
+            tokio::time::sleep(FETCH_AGAIN_AFTER).await;
+            fetched = run_git_with_timeout(repo_dir, &fetch, REMOTE_CMD_TIMEOUT).await;
+        }
+        if let Err(err) = fetched {
             stale = Some(format!(
                 "`{base_branch}` could not be fetched from origin, so its commit may be old: {err}"
             ));
