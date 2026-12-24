@@ -1879,6 +1879,10 @@ Plan and apply both, in this order:
 The good and its works recipe come with the server and need no apply. Until the lane is
 taken no port sells a canister, so a ship's spent decoys wait for one from a works.
 
+Do not deploy a build of main that has CL.13 (b44a8274d) and lacks CL.13b. Its bay records
+name no good for a decoy rearm, and a build with CL.13b cannot read such a record: the ship
+is held until staff repair it. No deployed world ran one by 2026-12-24.
+
 ### Applied-marker retention (doc 18 cut IC14)
 
 A sale settles on the inventory module's applied-marker mirror, and the marker is
