@@ -761,7 +761,7 @@ These rules are for `port.operations` too. The flags are as they are for the rig
 | A row of `custody` in `salvage` | `can_file`, for the custodian | `+salvage/claim <hull_id> go` |
 | | `can_contest`, for anybody else with a row | `+salvage/contest <hull_id> go` |
 | A row of `used_hulls` | `can_buy` | `+salvage/buy <hull_id> go` |
-| A row of `parties` in `active_fields` | `can_mark` | `+field/mark <party>=hostile`, `=friendly` or `=clear` |
+| A row of `parties` in `active_fields` | `can_mark` | `+field/mark <site>#<ordinal>/<party>=hostile`, `=friendly` or `=clear` |
 | `void_offer` in `active_fields` | `can_void` | `+field/void` |
 
 Those with `go` show what they would do when it is left out. The other two act at once.
@@ -782,8 +782,12 @@ Those with `go` show what they would do when it is left out. The other two act a
   be hostile, because it fired. The other side's marks are never told. `is_hostile_by_stance` says that
   `=clear` returns the mark to `"hostile"`, because an organization of theirs declared it.
 - **`+field/mark` marks in one field only**, the first in which the player leads a party. For the parties
-  of another one `can_mark` is false, and the text names the field that the command would reach. Do not send
-  it: it would mark a party with the same letter there.
+  of another one `can_mark` is false, and the text names the field that the command would reach.
+- **Send the form of `+field/mark` that has one meaning.** A party goes with the `site` and the `ordinal` of its
+  row, because each site counts its own fields. A contact on open ground goes as
+  `+field/mark bearing <bearing> [<band>]=hostile`. The server refuses either one where it does not fit. The
+  short forms are for people who type: `E` is a party inside a field and a bearing outside, and it names no field.
+  Offer neither mark while the list is old or its last read failed.
 - **`void_offer`** is there after a field in which the player's party fired on a friend, and null otherwise.
   Only the leader who may take it has it. **It ends with the next command that the player types, whatever
   that is,** or at `until_ic`. To ask for a feed is no command, so asking leaves it open. While it is there,

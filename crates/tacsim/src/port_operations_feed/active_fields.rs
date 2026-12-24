@@ -721,6 +721,10 @@ pub(super) mod tests {
         check_eq!(marks[1]["can_mark"], json!(false));
         let elsewhere = marks[1]["mark_blocked_text"].as_str().ok_or("a reason")?;
         check!(elsewhere.contains("Ahuna Flank"), "{elsewhere}");
+        // Both are the first field of their site, so the command that names the other one says the same.
+        let events = tw.run(ada, &format!("+field/mark {site}#1/B=hostile"));
+        let said = tw.seen_by(&events, ada).join("\n");
+        check!(said.contains(elsewhere), "{elsewhere}: {said}");
 
         // A leader who is held keeps what is theirs to know, and marks nobody.
         crew_at(&mut tw, ada, captured);
