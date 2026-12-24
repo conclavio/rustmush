@@ -607,6 +607,9 @@ namespace TacSim.UI
         public QuestJournalTab ActiveTab { get; private set; } = QuestJournalTab.Quests;
         public string ActiveQuestSubTab { get; private set; } = "active";
         public MushQuestsPanel LatestPanel { get; private set; }
+        /// <summary>From `tacsim.marks`: who has something for the player where they stand.</summary>
+        public IReadOnlyList<MushNpcQuestMarker> RoomMarkers { get; private set; } = Array.Empty<MushNpcQuestMarker>();
+        private string _marksRoomId = string.Empty;
         public string TrackedQuestKey { get; private set; } = string.Empty;
         public string DialogNpcId { get; private set; } = string.Empty;
         public string DialogQuestKey { get; private set; } = string.Empty;
@@ -624,8 +627,7 @@ namespace TacSim.UI
         {
             bestMarker = null;
             extraCount = 0;
-            var panel = LatestPanel;
-            if (panel == null || panel.RoomMarkers == null || panel.RoomMarkers.Count == 0)
+            if (RoomMarkers.Count == 0)
                 return false;
 
             string idTrim = (npcId ?? string.Empty).Trim();
@@ -638,9 +640,9 @@ namespace TacSim.UI
             var distinctKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int maxReportedCount = 0;
 
-            for (int i = 0; i < panel.RoomMarkers.Count; i++)
+            for (int i = 0; i < RoomMarkers.Count; i++)
             {
-                var m = panel.RoomMarkers[i];
+                var m = RoomMarkers[i];
                 if (m == null) continue;
                 bool idMatch = !string.IsNullOrEmpty(idTrim) &&
                                string.Equals((m.NpcId ?? string.Empty).Trim(), idTrim, StringComparison.OrdinalIgnoreCase);
@@ -708,9 +710,9 @@ namespace TacSim.UI
             var panel = LatestPanel;
             if (panel == null) return false;
 
-            for (int i = 0; i < panel.RoomMarkers.Count; i++)
+            for (int i = 0; i < RoomMarkers.Count; i++)
             {
-                var m = panel.RoomMarkers[i];
+                var m = RoomMarkers[i];
                 if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase))
                 {
                     symbol = "?";
@@ -738,9 +740,9 @@ namespace TacSim.UI
                 }
             }
 
-            for (int i = 0; i < panel.RoomMarkers.Count; i++)
+            for (int i = 0; i < RoomMarkers.Count; i++)
             {
-                var m = panel.RoomMarkers[i];
+                var m = RoomMarkers[i];
                 if (string.Equals(m.Marker, "available", StringComparison.OrdinalIgnoreCase))
                 {
                     symbol = "!";
@@ -798,9 +800,9 @@ namespace TacSim.UI
             var panel = LatestPanel;
             if (panel == null) return 0;
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < panel.RoomMarkers.Count; i++)
+            for (int i = 0; i < RoomMarkers.Count; i++)
             {
-                var m = panel.RoomMarkers[i];
+                var m = RoomMarkers[i];
                 if (m == null) continue;
                 bool isTurnIn = string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
                 if (isTurnIn ||
@@ -1825,6 +1827,22 @@ namespace TacSim.UI
             CreateButton(btnRow.transform, "NOT NOW", new Color(0.20f, 0.24f, 0.30f), CloseQuestDialog);
 
             _questDialogRoot.SetActive(false);
+        }
+
+        /// <summary>A `tacsim.marks` frame: the marks over the people in one room.</summary>
+        public void ApplyMarks(string roomId, IReadOnlyList<MushNpcQuestMarker> marks)
+        {
+            _marksRoomId = roomId ?? string.Empty;
+            RoomMarkers = marks ?? Array.Empty<MushNpcQuestMarker>();
+            SyncStructuredTrackerCard();
+            OnQuestsPanelUpdated?.Invoke();
+        }
+
+        /// <summary>The marks of a room can come before its view or after it, and never go with another room.</summary>
+        public void ObserveRoom(string roomId)
+        {
+            if (!string.Equals(_marksRoomId, roomId ?? string.Empty, StringComparison.Ordinal))
+                RoomMarkers = Array.Empty<MushNpcQuestMarker>();
         }
 
         public void ApplyQuestsPanel(MushQuestsPanel panel)
@@ -2982,9 +3000,9 @@ namespace TacSim.UI
         public bool HasQuestForNpc(string npcId)
         {
             if (LatestPanel == null || string.IsNullOrEmpty(npcId)) return false;
-            for (int i = 0; i < LatestPanel.RoomMarkers.Count; i++)
+            for (int i = 0; i < RoomMarkers.Count; i++)
             {
-                if (LatestPanel.RoomMarkers[i].NpcId == npcId && LatestPanel.RoomMarkers[i].IsQuestMarker)
+                if (RoomMarkers[i].NpcId == npcId && RoomMarkers[i].IsQuestMarker)
                     return true;
             }
             for (int i = 0; i < LatestPanel.Available.Count; i++)
@@ -3007,9 +3025,9 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(pickKey))
             {
                 int bestRank = int.MaxValue;
-                for (int i = 0; i < LatestPanel.RoomMarkers.Count; i++)
+                for (int i = 0; i < RoomMarkers.Count; i++)
                 {
-                    var m = LatestPanel.RoomMarkers[i];
+                    var m = RoomMarkers[i];
                     if (m.NpcId != npcId || string.IsNullOrEmpty(m.QuestKey)) continue;
                     int rank = m.Marker == "turn_in" ? 0 : (m.Marker == "available" ? 1 : 2);
                     if (rank < bestRank)
@@ -3162,6 +3180,8 @@ namespace TacSim.UI
                 _tabPlainLines[i].Clear();
             }
             LatestPanel = null;
+            RoomMarkers = Array.Empty<MushNpcQuestMarker>();
+            _marksRoomId = string.Empty;
             TrackedQuestKey = string.Empty;
             DialogNpcId = string.Empty;
             DialogQuestKey = string.Empty;

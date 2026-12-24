@@ -960,14 +960,14 @@ namespace TacSim.UI
         private MushNpcQuestMarker FindQuestMarkerForNpc(string npcId, string npcName, out int distinctQuestCount)
         {
             distinctQuestCount = 0;
-            var panel = _questJournal?.LatestPanel;
-            if (panel == null || panel.RoomMarkers == null) return null;
+            var marks = _questJournal?.RoomMarkers;
+            if (marks == null) return null;
             MushNpcQuestMarker best = null;
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int maxReportedCount = 0;
-            for (int i = 0; i < panel.RoomMarkers.Count; i++)
+            for (int i = 0; i < marks.Count; i++)
             {
-                var m = panel.RoomMarkers[i];
+                var m = marks[i];
                 if (m == null) continue;
                 bool matches = (!string.IsNullOrEmpty(npcId) && string.Equals(m.NpcId, npcId, StringComparison.Ordinal)) ||
                                (!string.IsNullOrEmpty(npcName) && string.Equals(m.NpcName, npcName, StringComparison.OrdinalIgnoreCase));

@@ -2358,7 +2358,8 @@ namespace TacSim.World
 
             // Sync visible NPCs & remote players in the room `rv` actually describes (filtering out disabled/dormant placeholders)
             SyncRoomOccupants(rv, selfActorId, matched ? resolvedEntry : ActiveRoomEntryId);
-            ApplyQuestMarkers(rv.QuestMarkers, _step6RigRecoveryBlocked);
+            // The people are new; the marks over them come in a frame of their own.
+            ApplyQuestMarkers(_lastQuestMarkers, _step6RigRecoveryBlocked);
         }
 
         public void RefreshQuestMarkersForRecoveryState(bool step6RigRecoveryBlocked)

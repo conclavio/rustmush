@@ -223,6 +223,8 @@ namespace TacSim.Net
         public string QuestTitle = string.Empty;
         public string Category = string.Empty;
         public int QuestCount = 1;
+        /// <summary>What the mark leads to. The server made the mark from this command's own check.</summary>
+        public string Command = string.Empty;
 
         public bool IsQuestMarker =>
             string.Equals(Marker, "turn_in", StringComparison.OrdinalIgnoreCase) ||
@@ -305,7 +307,6 @@ namespace TacSim.Net
         public int Schema = 1;
         public string RoomId = string.Empty;
         public string RoomName = string.Empty;
-        public List<MushNpcQuestMarker> RoomMarkers = new List<MushNpcQuestMarker>();
         public List<MushActiveQuest> Active = new List<MushActiveQuest>();
         public List<MushAvailableQuest> Available = new List<MushAvailableQuest>();
         public List<MushCompletedQuest> Completed = new List<MushCompletedQuest>();
@@ -324,7 +325,6 @@ namespace TacSim.Net
         public TacSimRoomAmbient TacSim;
         public IcTimeAmbient IcTime;
         public MushSceneAmbient Scene;
-        public List<MushNpcQuestMarker> QuestMarkers = new List<MushNpcQuestMarker>();
         public HashSet<string> NpcIds = new HashSet<string>(StringComparer.Ordinal);
         public HashSet<string> DormantNpcIds = new HashSet<string>(StringComparer.Ordinal);
         public HashSet<string> PlayerIds = new HashSet<string>(StringComparer.Ordinal);
@@ -1000,13 +1000,12 @@ namespace TacSim.Net
                         CurrentActor = ParseObjRef(sc["current_actor"])
                     };
                 }
-
-                rv.QuestMarkers = ParseQuestMarkers(amb["quest_markers"]);
             }
 
             return rv;
         }
 
+        /// <summary>The `marks` of a `tacsim.marks` frame: who has something for the player in its `room_id`.</summary>
         public static List<MushNpcQuestMarker> ParseQuestMarkers(JsonNode arrNode)
         {
             var outList = new List<MushNpcQuestMarker>();
@@ -1032,9 +1031,10 @@ namespace TacSim.Net
                     Marker = marker,
                     Symbol = sym,
                     QuestKey = o.Str("quest_key", string.Empty),
-                    QuestTitle = o.Str("quest_title", string.Empty),
-                    Category = o.Str("category", "optional"),
-                    QuestCount = Math.Max(1, o.Int("quest_count", 1))
+                    QuestTitle = o.Str("title", string.Empty),
+                    Category = o.Str("category", "service"),
+                    QuestCount = Math.Max(1, o.Int("count", 1)),
+                    Command = o.Str("command", string.Empty)
                 });
             }
             return outList;
@@ -1071,8 +1071,7 @@ namespace TacSim.Net
             {
                 Schema = d.Int("schema", 1),
                 RoomId = d.Str("room_id", string.Empty),
-                RoomName = d.Str("room_name", string.Empty),
-                RoomMarkers = ParseQuestMarkers(d["room_markers"])
+                RoomName = d.Str("room_name", string.Empty)
             };
 
             var actArr = d["active"].AsArray();

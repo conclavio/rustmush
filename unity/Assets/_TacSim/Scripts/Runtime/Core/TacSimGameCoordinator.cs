@@ -1134,6 +1134,8 @@ namespace TacSim.Core
                     _ws.SendPanelSubscribe("comsys");
                 if (_ws.HasAdvertisedPanel("tacsim.quests"))
                     _ws.SendPanelSubscribe("tacsim.quests");
+                if (_ws.HasAdvertisedPanel("tacsim.marks"))
+                    _ws.SendPanelSubscribe("tacsim.marks");
                 if (_ws.HasAdvertisedPanel("tacsim.avatar"))
                     _ws.SendPanelSubscribe("tacsim.avatar");
                 if (_ws.HasAdvertisedPanel("port.trade"))
@@ -5790,6 +5792,11 @@ namespace TacSim.Core
                 StationWorld?.ReconcileRemoteAvatars(presentActorIds);
                 ShipInterior?.ReconcileRemoteAvatars(presentActorIds);
             }
+            if (rv != null && Hud?.QuestJournal != null)
+            {
+                Hud.QuestJournal.ObserveRoom(rv.Id);
+                StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
+            }
             _nextMoveStepAllowedAt = Time.time + 0.22f;
             SyncRoomNpcAddressChips(rv);
 
@@ -6965,12 +6972,20 @@ namespace TacSim.Core
                     if (qp != null)
                     {
                         Hud?.QuestJournal?.ApplyQuestsPanel(qp);
-                        StationWorld?.ApplyQuestMarkers(qp.RoomMarkers, IsStep6RigRecoveryRequired());
+                        StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
                         SyncMinimapQuestObjective();
                         SyncQuestDestinationToBridgeHolo();
                     }
                     break;
                 }
+                case "tacsim.marks":
+                    if (data != null && data.IsObject && Hud?.QuestJournal != null)
+                    {
+                        Hud.QuestJournal.ApplyMarks(data.Str("room_id", string.Empty), MushProtocol.ParseQuestMarkers(data["marks"]));
+                        StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
+                        SyncMinimapQuestObjective();
+                    }
+                    break;
                 case "tacsim.avatar":
                     ApplyServerAvatarPanel(data);
                     break;

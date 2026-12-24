@@ -11224,9 +11224,9 @@ namespace TacSim.UI
 
             MushNpcQuestMarker marker = null;
             MushNpcQuestMarker serviceMarker = null;
-            for (int i = 0; i < qp.RoomMarkers.Count; i++)
+            for (int i = 0; i < QuestJournal.RoomMarkers.Count; i++)
             {
-                var cand = qp.RoomMarkers[i];
+                var cand = QuestJournal.RoomMarkers[i];
                 if (cand == null || !NpcNamesMatch(cand.NpcName, npcName)) continue;
                 if (!cand.IsQuestMarker)
                 {
@@ -11238,11 +11238,15 @@ namespace TacSim.UI
                     marker = cand;
             }
 
-            if (serviceMarker != null && string.Equals(serviceMarker.Marker, "crew_hire", StringComparison.OrdinalIgnoreCase))
+            if (serviceMarker != null && !string.IsNullOrEmpty(serviceMarker.Command))
             {
-                CreateButton(_modalButtonsRoot, "[#] Crew Terms (+sortie/crew)", new Color(0.12f, 0.36f, 0.48f), () =>
+                string serviceCommand = serviceMarker.Command;
+                string serviceLabel = string.Equals(serviceMarker.Marker, "crew_hire", StringComparison.OrdinalIgnoreCase)
+                    ? "Crew Terms"
+                    : "Ask for a Fare";
+                CreateButton(_modalButtonsRoot, $"[{serviceMarker.Symbol}] {serviceLabel} ({serviceCommand})", new Color(0.12f, 0.36f, 0.48f), () =>
                 {
-                    OnCommandSubmitted?.Invoke("+sortie/crew");
+                    OnCommandSubmitted?.Invoke(serviceCommand);
                 });
             }
 
