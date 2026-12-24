@@ -2831,8 +2831,12 @@ fn sm2_a_world_on_lane_v8_takes_v9_by_the_shelf() {
     );
     let mut rig = boot(Roster::seeded(v8));
     let shelf = run(&mut rig.tw, GOD, "@atlas/pack list");
-    for (name, _) in SITE_SOURCES {
-        assert!(shelf.contains(&format!(" {name}@1 (")), "{name}:\n{shelf}");
+    for (name, json) in SITE_SOURCES {
+        let version = support::version_of(json);
+        assert!(
+            shelf.contains(&format!(" {name}@{version} (")),
+            "{name}:\n{shelf}"
+        );
     }
     for entry in SITE_PORTS {
         assert!(

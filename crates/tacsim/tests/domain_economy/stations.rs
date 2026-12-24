@@ -77,6 +77,21 @@ fn relay_version() -> u32 {
     support::version_of(tacsim::relay_content::JSON)
 }
 
+/// An old version of a station pack, on its region as that ships now: the old one pins the region that it
+/// was published beside.
+fn on_shipped_region(old: &str) -> String {
+    let mut doc: Value = serde_json::from_str(old).expect("an old station");
+    for pin in doc["manifest"]["requires"]
+        .as_array_mut()
+        .expect("the pins")
+    {
+        let region = station_version(pin["id"].as_str().expect("a region"));
+        pin["version"] = serde_json::json!(region);
+    }
+    doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
+    sign(&doc.to_string())
+}
+
 /// The six neighborhood packs (doc 19 cut A.8: the three moon stations joined; doc 50 cut
 /// OP.1: the Isidis Concession).
 const NEIGHBORHOODS: [&str; 6] = [
@@ -555,31 +570,10 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
     let mut tw = booted();
     let events = tw.run(GOD, "@atlas/pack list");
     let out = said(&tw, &events, GOD);
-    for (name, _) in STATION_SOURCES {
-        assert!(
-            out.contains(&format!(" {name}@{} (", station_version(name))),
-            "{name}:\n{out}"
-        );
+    for pack in &full[5..] {
+        let (id, version) = (pack.manifest().id(), pack.manifest().version());
+        assert!(out.contains(&format!(" {id}@{version} (")), "{id}:\n{out}");
     }
-    for (name, _) in SITE_SOURCES.iter().chain(WIDE_SITE_SOURCES.iter()) {
-        assert!(out.contains(&format!(" {name}@1 (")), "{name}:\n{out}");
-    }
-    assert!(out.contains(" tacsim.passengers.stickney@2 ("), "{out}");
-    assert!(out.contains(" tacsim.passengers.ceres@1 ("), "{out}");
-    assert!(out.contains(" tacsim.quests.first_steps@2 ("), "{out}");
-    assert!(out.contains(" tacsim.quests.leila_followup@2 ("), "{out}");
-    assert!(out.contains(" tacsim.quests.port_connections@1 ("), "{out}");
-    assert!(out.contains(" tacsim.quests.safe_passage@1 ("), "{out}");
-    assert!(out.contains(" tacsim.quests.survey_work@2 ("), "{out}");
-    assert!(
-        out.contains(" tacsim.quests.guided_onboarding@4 ("),
-        "{out}"
-    );
-    // Doc 18 cut IC2: and the lane after them (at version 3 since cut IC8).
-    assert!(
-        out.contains(&format!(" {LANE_PACK}@{LANE_VERSION} (")),
-        "{LANE_PACK}:\n{out}"
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -2007,7 +2001,7 @@ fn ic14_stickney_v4_strikes_three_clauses_and_nothing_else() {
     old.extend(boot_packs().expect("the game packs"));
     for (name, json) in STATION_SOURCES {
         let bytes = if name == STICKNEY_PACK {
-            v3.clone()
+            on_shipped_region(&v3)
         } else {
             json.to_owned()
         };
@@ -2164,8 +2158,8 @@ fn ic12_a_world_latched_at_the_old_station_versions_takes_the_new_through_plan_a
     old.extend(boot_packs().expect("the game packs"));
     for (name, json) in STATION_SOURCES {
         let bytes = match name {
-            CERES_PACK => ceres_v1.clone(),
-            STICKNEY_PACK => stickney_v2.clone(),
+            CERES_PACK => on_shipped_region(&ceres_v1),
+            STICKNEY_PACK => on_shipped_region(&stickney_v2),
             _ => json.to_owned(),
         };
         old.push(mush_content::load_pack(&bytes).expect("the station pack verifies"));
@@ -2277,6 +2271,7 @@ fn oduya_desk_upgrade_preserves_identity_location_inventory_and_memory() {
         parsed.computed_digest().expect("digests").to_hex(),
         CERES_V2_DIGEST
     );
+    let old_ceres = on_shipped_region(&old_ceres);
     let mut packs = mush_atlas::starter::packs().expect("starter");
     packs.extend(boot_packs().expect("game packs"));
     for (name, json) in STATION_SOURCES {
@@ -2378,7 +2373,7 @@ fn qureshi_trust_upgrade_keeps_identity_memory_and_staff_affiliation() {
     });
     for pack in &mut packs {
         if pack.manifest().id().as_str() == CERES_PACK {
-            *pack = mush_content::load_pack(&old_ceres).unwrap();
+            *pack = mush_content::load_pack(&on_shipped_region(&old_ceres)).unwrap();
         }
     }
     // Qureshi must countersign the lane's initial vendor bootstrap at her authored

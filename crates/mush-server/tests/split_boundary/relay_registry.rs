@@ -4352,10 +4352,12 @@ fn ceres_v2() -> serde_json::Value {
 }
 /// The version that the relay pack ships at: it moves with the lane's.
 fn relay_version() -> u32 {
-    mush_content::parse_pack(tacsim::relay_content::JSON)
-        .unwrap()
-        .manifest()
-        .version()
+    version_of(tacsim::relay_content::JSON)
+}
+/// The version in the manifest of a pack.
+fn version_of(json: &str) -> u32 {
+    let pack = mush_content::parse_pack(json).unwrap();
+    pack.manifest().version()
 }
 /// The relay pack at version 46, which the older ones below are built from.
 const PUBLISHED_RELAY: &str = include_str!("../../../tacsim/tests/support/history/relay_v46.json");
@@ -4741,12 +4743,16 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
         .unwrap_or_else(|| panic!("no Ceres upgrade fingerprint:\n{plan}"))
         .to_owned();
     let applied = rig.run(GOD, &format!("@atlas/pack apply {fingerprint}"));
+    let shipped = version_of(tacsim::definitions::content::CERES_JSON);
     assert!(
-        applied.contains(&format!("Applied {ceres}@4: ")),
+        applied.contains(&format!("Applied {ceres}@{shipped}: ")),
         "{applied}"
     );
     assert!(!applied.contains("STOPPED"), "{applied}");
-    assert_eq!((rig.latched(ceres), rig.latched(relay)), (Some(4), Some(4)));
+    assert_eq!(
+        (rig.latched(ceres), rig.latched(relay)),
+        (Some(shipped), Some(4))
+    );
     assert_eq!(rig.registry(), original);
     let plan = rig.run(GOD, &format!("@atlas/pack plan {relay}"));
     assert!(plan.contains("Nothing to do."), "{plan}");
@@ -4769,7 +4775,7 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
     .await;
     assert_eq!(
         (rig.latched(ceres), rig.latched(relay)),
-        (Some(4), Some(relay_version()))
+        (Some(shipped), Some(relay_version()))
     );
     assert_eq!(rig.registry(), original);
     rig.flush().await;
