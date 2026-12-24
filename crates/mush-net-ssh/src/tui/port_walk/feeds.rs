@@ -12,7 +12,7 @@ use super::super::port_feeds::{Params, PortFeedStore, PortSections, SectionView,
 use super::*;
 
 /// The sections of `port.trade` that the drawer and the walk view read.
-pub const TRADE_SECTIONS: [&str; 7] = [
+pub const TRADE_SECTIONS: [&str; 8] = [
     "listings",
     "open_quotes",
     "market_bulletins",
@@ -20,6 +20,7 @@ pub const TRADE_SECTIONS: [&str; 7] = [
     "locker",
     "berth",
     "simulator",
+    "simulator_history",
 ];
 
 /// What a row of the Jobs or the Works tab does.
@@ -119,6 +120,9 @@ impl PortWalkState {
             Some(PortDrawerKind::Trade | PortDrawerKind::Sailing) => {
                 vec![trade(&["ship", "market_bulletins"])]
             }
+            Some(PortDrawerKind::Sim) if self.matches.open => {
+                vec![trade(&["simulator", "simulator_history"])]
+            }
             Some(PortDrawerKind::Sim) => vec![trade(&["simulator"])],
             Some(
                 PortDrawerKind::Jobs
@@ -156,6 +160,8 @@ impl PortWalkState {
     pub fn observe_trade_views(&mut self, feeds: &PortFeedStore) {
         self.spending.settle(feeds);
         let whole = Params::new();
+        self.matches
+            .observe(feeds.view(PORT_TRADE_FEED, "simulator_history", &whole));
         let (section, held) = match self.trade_subtab {
             0 => ("listings", !self.asks.is_empty()),
             1 => ("listings", !self.bids.is_empty()),

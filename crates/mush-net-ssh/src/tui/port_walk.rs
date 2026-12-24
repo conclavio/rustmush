@@ -24,6 +24,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::{Value, json};
 
 mod feeds;
+mod matches;
 mod spending;
 
 pub use self::feeds::TRADE_SECTIONS;
@@ -1156,7 +1157,8 @@ pub struct PortWalkState {
     sim_ai_count: u64,
     sim_ai_class_idx: usize,
     sim_doctrine_idx: usize,
-    sim_history_matches: Vec<super::ground_tactics::SimHistoryReplayEntry>,
+    /// The last matches of the simulator, in place of the Sim tab's rows while the list is open.
+    matches: matches::MatchList,
     cursor_row: usize,
     qty_preset_idx: usize,
     custom_trade_qty: Option<i64>,
@@ -1296,7 +1298,7 @@ impl PortWalkState {
             sim_ai_count: 1,
             sim_ai_class_idx: 1,
             sim_doctrine_idx: 0,
-            sim_history_matches: Vec::new(),
+            matches: matches::MatchList::default(),
             cursor_row: 0,
             qty_preset_idx: 1, // default 5 units
             custom_trade_qty: None,
@@ -1680,6 +1682,7 @@ impl PortWalkState {
         self.drawer = None;
         self.armed_drawer_action = None;
         self.editing_hull_name = false;
+        self.matches.open = false;
         self.drawer_log_scroll = 0;
     }
 
@@ -3530,24 +3533,9 @@ impl PortWalkState {
         self.speech_bubbles.insert(key, (text, exp));
     }
 
-    pub fn observe_sys(&mut self, text: &str) {
-        // Always parse `SIM HISTORY` replay rows even if drawer was briefly closed. The server
-        // sends the header and each row as events of their own, newest match first: the header
-        // starts a new list, and each row joins its end.
-        for line in text.lines() {
-            if super::ground_tactics::is_sim_history_header(line) {
-                self.sim_history_matches.clear();
-            }
-            for row in super::ground_tactics::parse_sim_history_lines(line) {
-                if !self
-                    .sim_history_matches
-                    .iter()
-                    .any(|held| held.match_id == row.match_id)
-                {
-                    self.sim_history_matches.push(row);
-                }
-            }
-        }
+    /// Puts the game's lines into the log of the open drawer. It shows them as they came and takes nothing
+    /// from them.
+    pub fn show_in_drawer(&mut self, text: &str) {
         if self.drawer.is_none() {
             return;
         }
@@ -6171,6 +6159,10 @@ impl PortWalkState {
             self.spending.let_go();
         }
 
+        if kind == PortDrawerKind::Sim && self.matches.open && self.match_list_key(&key, &mut out) {
+            return out;
+        }
+
         match key {
             Key::Esc | Key::Ctrl('t') => {
                 self.close_drawer();
@@ -6768,27 +6760,7 @@ impl PortWalkState {
                         out.commands.push(cmd);
                     }
                 }
-                Key::Char('H') => {
-                    out.commands.push("SIM HISTORY".to_string());
-                    self.push_drawer_log("> SIM HISTORY".to_string());
-                }
-                Key::Char('e' | 'E') => {
-                    // B-108: onboard ship simulators reject `SIM REPLAY` (`ship_sim.rs:1837`).
-                    if self.simulator.as_ref().is_some_and(|s| s.is_ship_sim) {
-                        self.push_drawer_log(
-                            "[Sim] Match replay is unavailable in onboard ship simulator bays."
-                                .to_string(),
-                        );
-                    } else if let Some(latest) = self.sim_history_matches.first() {
-                        let cmd = format!("SIM REPLAY {}", latest.match_id);
-                        self.push_drawer_log(format!("> {cmd}"));
-                        out.commands.push(cmd);
-                        self.close_drawer();
-                    } else {
-                        out.commands.push("SIM HISTORY".to_string());
-                        self.push_drawer_log("[Sim] Fetching recent match history...".to_string());
-                    }
-                }
+                Key::Char('H' | 'e' | 'E') => self.show_matches(true),
                 Key::Enter => {
                     if let Some(&(label, cmd)) = self.sim_loadouts().get(self.cursor_row) {
                         let running = self
@@ -9759,6 +9731,9 @@ impl PortWalkState {
                     Style::default().fg(Color::Green),
                 )));
             }
+            PortDrawerKind::Sim if self.matches.open => {
+                lines.extend(self.matches.lines(self.cursor_row, inner_w, main_budget));
+            }
             PortDrawerKind::Sim => {
                 let sim_hdr = if let Some(ref sim) = self.simulator {
                     if sim.is_ship_sim {
@@ -10088,7 +10063,7 @@ impl PortWalkState {
                 };
                 let builder_line = if is_ship_sim {
                     format!(
-                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | H:history",
+                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | H:runs",
                         self.sim_ai_count, self.sim_ai_count,
                     )
                 } else {
@@ -10096,12 +10071,8 @@ impl PortWalkState {
                     let (_, tier_lbl) = tiers[self.sim_ai_class_idx % tiers.len()];
                     let profiles = super::ground_tactics::SIM_DOCTRINE_PROFILES;
                     let doc_lbl = profiles[self.sim_doctrine_idx % profiles.len()];
-                    let replay_tag = self.sim_history_matches.first().map_or_else(
-                        || "H:history".to_string(),
-                        |m| format!("e:replay #{} ({})", m.match_id, m.badge),
-                    );
                     format!(
-                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | d:{tier_lbl} | p:{doc_lbl} | {replay_tag}",
+                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | d:{tier_lbl} | p:{doc_lbl} | H:matches & replays",
                         self.sim_ai_count, self.sim_ai_count,
                     )
                 };
@@ -12441,7 +12412,7 @@ mod tests {
             .map(|w| format!("Week {w:02}: volatiles 100.00cr"))
             .collect::<Vec<_>>()
             .join("\n");
-        st.observe_sys(&history_25);
+        st.show_in_drawer(&history_25);
         assert_eq!(st.drawer_log.len(), 25, "all 25 lines kept");
 
         // Canonical ports (`H-40`) plus lane extraction venues (`clients:G7`) — no invalid legacy slugs.
@@ -12452,36 +12423,6 @@ mod tests {
         for invalid in ["vesta", "pallas", "hygiea", "juno"] {
             assert!(!ids.contains(&invalid), "unexpected legacy slug {invalid}");
         }
-    }
-
-    /// B-142: `SIM HISTORY` answers one event a line, newest match first; `e` replays the
-    /// newest. The lines are the server's own (`tacsim::match_::record::history_lines`).
-    #[test]
-    fn b142_the_replay_key_takes_the_newest_match_of_the_history() {
-        let mut st = PortWalkState::new();
-        let say = |st: &mut PortWalkState, lines: &[&str]| {
-            for line in lines {
-                st.observe_sys(line);
-            }
-            st.sim_history_matches
-                .iter()
-                .map(|m| m.match_id)
-                .collect::<Vec<_>>()
-        };
-        let first = [
-            "The center's last 3 matches, newest first:",
-            "  #12  blue won (red eliminated)  4 m 32 s  2 v 2  2026-09-24 14:02 UTC  (you flew RA)",
-            "  #11  red won (red held the key spot) [hold]  2 m 0 s  2 v 2  2026-09-24 13:02 UTC",
-            "  #9  draw (time ran out)  9 m 0 s  1 v 1  2026-09-24 12:02 UTC",
-        ];
-        assert_eq!(say(&mut st, &first), [12, 11, 9]);
-        let second = [
-            "The center's last 2 matches, newest first:",
-            "  #13  red won (blue eliminated)  1 m 2 s  2 v 2  2026-09-24 15:02 UTC",
-            "  #12  blue won (red eliminated)  4 m 32 s  2 v 2  2026-09-24 14:02 UTC",
-        ];
-        assert_eq!(say(&mut st, &second), [13, 12]);
-        assert!(say(&mut st, &["The center has no finished match on record."]).is_empty());
     }
 
     /// The ports and their names are in the file that the server's own test writes for

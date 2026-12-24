@@ -72,7 +72,10 @@ impl RecordedServer {
         // This sample answers a request that named no section, so it does not say which it has.
         trade["params"] = json!({ "sections": [
             "listings", "open_quotes", "market_bulletins", "ship", "locker", "berth", "simulator",
+            "simulator_history",
         ] });
+        // The last matches come only when they are named, and have a sample of their own.
+        trade["simulator_history"] = sample("port_trade_matches.json")["simulator_history"].take();
         frames.insert("port.trade".to_owned(), trade);
         let caps = ClientCaps {
             kind: ClientKind::Ssh,
