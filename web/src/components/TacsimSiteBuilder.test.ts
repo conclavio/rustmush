@@ -197,6 +197,34 @@ it("B-343: each proposal keeps the words that were typed for it", async () => {
   expect([box("Answer for proposal question 2").value, box("Site proposal feedback").value]).toEqual(["Two", ""]);
 });
 
+it("empties the box of words that were taken while another proposal was open, and keeps refused ones", async () => {
+  await open();
+  rows(server.frames["build"], "proposals").push({ ...listed(), id: 5 });
+  await askAgain();
+  const four = server.named["proposal_id"]!;
+  const five = { ...four, proposals: { rows: [{ ...whole(), id: 5 }] } };
+  const sendAndLookAtTheFifth = async (words: string) => {
+    await type("Site proposal feedback", words);
+    await press("Send Feedback");
+    server.named["proposal_id"] = five;
+    await press(/^Proposal #5/);
+    await pass();
+    await type("Site proposal feedback", "Paint it");
+    expect(button("Send Feedback").disabled).toBe(false);
+    server.named["proposal_id"] = four;
+    await press(/^Proposal #4/);
+    expect([box("Site proposal feedback").value, button("Send Feedback").disabled]).toEqual([words, true]);
+  };
+  await sendAndLookAtTheFifth("Add a back door");
+  (whole()["feedback"] as { rows: string[] }).rows.push("Add a back door");
+  await pass();
+  expect(box("Site proposal feedback").value).toBe("");
+
+  await sendAndLookAtTheFifth("Add a roof");
+  await pass();
+  expect([box("Site proposal feedback").value, button("Send Feedback").disabled]).toEqual(["Add a roof", false]);
+});
+
 it("offers no box where the gate is shut, but keeps the words that are in one", async () => {
   await open();
   await type("Site proposal feedback", "Add a back door");

@@ -9,7 +9,7 @@
   import type { GameApp } from "$lib/game.svelte";
   import { WHOLE, type FeedParams, type Shown } from "$lib/stores/portFeeds.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
-  import { SENT, sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
+  import { SENT, SentWords, sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
     buildEndUserApplyCommand,
     buildNewRequestCommand,
@@ -257,18 +257,20 @@
     });
   }
 
-  const proposalView = $derived(app.portFeeds.view(BUILD_FEED, "proposals", ofProposal));
+  const viewOf = (id: string) => app.portFeeds.view(BUILD_FEED, "proposals", oneProposal(id));
+  const proposalView = $derived(viewOf(selectedProposal));
+  /** Each proposal keeps what is on its way, as it keeps its drafts: somebody can open another before the answer is there. */
+  const sentFor: Record<string, { toAgent: SentWords; build: SentWords }> = {};
+  const startSent = (id: string) => ({
+    toAgent: new SentWords(() => viewOf(id), repliesWith),
+    build: new SentWords(() => viewOf(id), () => []),
+  });
+  const sent = $derived((sentFor[selectedProposal] ??= startSent(selectedProposal)));
   /** An answer or feedback, and an act on the proposal. Each goes out once. */
-  const sentToAgent = sentWords(() => proposalView, repliesWith);
-  const sentBuild = sentWords(() => proposalView, () => []);
-
-  function selectProposal(id: string): void {
-    if (id !== selectedProposal) {
-      sentToAgent.forget();
-      sentBuild.forget();
-    }
-    selectedProposal = id;
-  }
+  const sentToAgent = $derived(sent.toAgent);
+  const sentBuild = $derived(sent.build);
+  $effect(() => sentToAgent.settle());
+  $effect(() => sentBuild.settle());
 
   function submitBuildAnswer(proposalId: string, number: string): void {
     const key = `${proposalId}/${number}`;
@@ -1413,7 +1415,7 @@
                       type="button"
                       class="wm-faction-card"
                       class:selected={selectedProposal === prop.id}
-                      onclick={() => selectProposal(prop.id)}
+                      onclick={() => (selectedProposal = prop.id)}
                     >
                       <div class="wm-card-top">
                         <span class="wm-card-name">{prop.title}</span>
