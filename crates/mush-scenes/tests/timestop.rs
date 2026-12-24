@@ -1080,6 +1080,13 @@ fn scene_survives_restart_rehydrating_paused_and_still_frozen() {
         .expect("scene rehydrated");
     assert_eq!(s.status, SceneStatus::Paused);
     assert_eq!(s.pause_reason, Some(PauseReason::ServerRestart));
+    // The panel says it too: somebody must resume the scene.
+    let (_, panel) = engine2.registry.query_handler("scenes").unwrap();
+    let frame = panel.query(&engine2.world, ObjId(3), &serde_json::json!({}));
+    let Ok(OutputEvent::Panel { data, .. }) = frame else {
+        panic!("the scenes query answers: {frame:?}");
+    };
+    assert_eq!(data["pause_reason"], "server_restart", "{data}");
     // The event log's tail survived (Started + TurnAdvanced were recorded).
     let events = scenes(&engine2).events.open_entries(&s.id.to_string());
     assert!(events.len() >= 2, "the event log rehydrated: {events:?}");

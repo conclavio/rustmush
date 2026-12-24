@@ -2990,7 +2990,7 @@
                 if (questHistoryCode) {
                   historyGood = questHistoryCode;
                 }
-                fillTab(formatMarketHistoryCommand(historyGood, historyDepthVenue));
+                fillTab(formatMarketHistoryCommand(historyGood));
               }}
             >
               24-Week History
@@ -5146,7 +5146,7 @@
                   class:quest-match={isQuestGood}
                   onclick={() => {
                     historyGood = g.code;
-                    runQuery(formatMarketHistoryCommand(g.code, historyDepthVenue));
+                    runQuery(formatMarketHistoryCommand(g.code));
                   }}
                 >
                   {isQuestGood ? `[Q] ${g.label}` : g.label}
@@ -5158,7 +5158,7 @@
               <button
                 type="button"
                 class="buybtn"
-                onclick={() => runQuery(formatMarketHistoryCommand(historyGood, historyDepthVenue))}
+                onclick={() => runQuery(formatMarketHistoryCommand(historyGood))}
               >
                 Load 24-Week Trend
               </button>
@@ -5173,13 +5173,10 @@
                 class="mini-input"
                 aria-label="public depth venue"
                 bind:value={historyDepthVenue}
-                onchange={() => {
-                  runQuery(formatMarketHistoryCommand(historyGood, historyDepthVenue));
-                  runQuery(formatMarketDepthCommand(historyGood, historyDepthVenue));
-                }}
+                onchange={() => runQuery(formatMarketDepthCommand(historyGood, historyDepthVenue))}
               >
                 {#each DEPTH_VENUES as dv (dv.id)}
-                  <option value={dv.id}>Venue: {dv.label}</option>
+                  <option value={dv.id}>Depth: {dv.label}</option>
                 {/each}
               </select>
               <button type="button" class="ghost" onclick={() => runQuery("+debts")}>

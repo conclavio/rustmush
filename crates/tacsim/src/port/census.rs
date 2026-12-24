@@ -242,7 +242,7 @@ impl MatterCensus {
 /// Every value of one family, page by page. `true` when it read the whole family; `false` when a
 /// page did not read or the page bound stopped it (doc 48e, services G30: the census says so).
 pub(crate) fn scan<K, V>(
-    ctx: &Ctx<'_>,
+    ctx: &impl crate::port_tick::Reads,
     handle: &mush_core::StateFamilyHandle<K, V>,
     mut each: impl FnMut(&V),
 ) -> bool
@@ -252,7 +252,7 @@ where
 {
     let mut cursor: Option<String> = None;
     for _ in 0..MAX_PAGES {
-        let Ok(page) = ctx.scan_action_state(handle, cursor.as_deref(), PAGE) else {
+        let Ok(page) = ctx.page(handle, cursor.as_deref(), PAGE) else {
             return false;
         };
         for entry in page.entries() {

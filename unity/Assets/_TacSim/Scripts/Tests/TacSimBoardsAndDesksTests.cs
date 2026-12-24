@@ -70,6 +70,7 @@ namespace TacSim.Tests
         private static readonly string Services = ShippedLane.Rust("mush-market/src/services.rs");
         private static readonly string Wages = ShippedLane.Rust("tacsim/src/detachment/crew/wages.rs");
         private static readonly string History = ShippedLane.Rust("mush-market/src/history.rs");
+        private static readonly string Bulletin = ShippedLane.Rust("tacsim/src/port/bulletin.rs");
         private static readonly string Take = One(Services, @"JOB_TAKE: &str = ""([^""]+)""");
         private static readonly string Hire =
             One(Wages, @"BOARD_SUBJECT: &str = ""([^""]+)""").Replace("{rank}", "rating").Replace("{duties}", "mining, technician");
@@ -472,7 +473,7 @@ namespace TacSim.Tests
             StringAssert.DoesNotContain("vs 24w", panels.HistoryLiveSummarySnapshot, "B-097");
             StringAssert.Contains("metal concentrate at Stickney Yards", panels.HistorySparkSummarySnapshot, "B-097");
             signal = TacSimEconomyParsers.BuildHistoryPriceSignalAdvisor(panels.LatestHistory, trade);
-            Assert.AreEqual(("other_port", "", "+market/history tacsim:metals market=stickney"),
+            Assert.AreEqual(("other_port", "", "+market/history tacsim:metals"),
                 (signal.Verdict, signal.BuyDipQuoteCommand, signal.RefreshHistoryCommand), "B-097");
 
             // Another good's average is not this one's.
@@ -489,6 +490,14 @@ namespace TacSim.Tests
             Assert.AreEqual("stickney", panels.HistoryReply.VenueId, "B-097");
             panels.HistoryReply.Ingest(Heading("water ice"));
             Assert.IsNull(panels.HistoryReply.VenueId, "B-097: an answer to no question names no venue");
+
+            // A player gets another port's bulletin in place of its history, and the next answer is of the port here.
+            panels.HistoryReply.Ask("+market/history tacsim:metals market=stickney", "ceres");
+            panels.HistoryReply.Ask("+market/history tacsim:metals", "ceres");
+            string bulletin = One(Bulletin, @"""(\{\}, from the daily bulletin, [^""]+)""");
+            panels.HistoryReply.Ingest(bulletin.Replace("{}, from", "Stickney Yards, from").Replace("{}", "5"));
+            panels.HistoryReply.Ingest(Heading("metal concentrate"));
+            Assert.AreEqual("ceres", panels.HistoryReply.VenueId, "Q-53-10");
         }
 
         [Test]

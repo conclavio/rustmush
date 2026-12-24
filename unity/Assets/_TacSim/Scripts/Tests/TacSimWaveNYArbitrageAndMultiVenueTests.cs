@@ -81,7 +81,6 @@ namespace TacSim.Tests
         [Test]
         public void Formatters_SupportMultiVenueHistoryAndJobs_CrewFilter_AndRemoteQuote()
         {
-            Assert.AreEqual("+market/history tacsim:metal_ore market=stickney", TacSimEconomyParsers.FormatMarketHistoryCommand("metal_ore", "stickney"));
             Assert.AreEqual("+market/history tacsim:torpedo", TacSimEconomyParsers.FormatMarketHistoryCommand("torpedo"));
             Assert.AreEqual("+market/jobs crew market=luna", TacSimEconomyParsers.FormatMarketJobsCommand("crew", "luna"));
             Assert.AreEqual("+market/jobs market=stickney", TacSimEconomyParsers.FormatMarketJobsCommand("all", "stickney"));
@@ -96,15 +95,18 @@ namespace TacSim.Tests
             var panels = _hud.EconomyPanels;
             Assert.AreEqual(19, panels.HistoryGoodsCountForTests);
 
-            // Multi-venue History with raw ore & munitions
+            // History with raw ore & munitions. The venue is of the depth alone (Q-53-10).
             panels.SetDepthVenueForTests("stickney");
             _dispatched.Clear();
             Assert.IsTrue(panels.TriggerHistoryTrendQueryForTests("metal_ore"));
-            Assert.AreEqual("+market/history tacsim:metal_ore market=stickney", _dispatched[0]);
+            Assert.AreEqual("+market/history tacsim:metal_ore", _dispatched[0]);
+            _dispatched.Clear();
+            panels.TriggerPublicDepthQueryForTests();
+            Assert.AreEqual("+market/depth tacsim:metal_ore market=stickney", _dispatched[0]);
 
             _dispatched.Clear();
             Assert.IsTrue(panels.TriggerHistoryTrendQueryForTests("torpedo"));
-            Assert.AreEqual("+market/history tacsim:torpedo market=stickney", _dispatched[0]);
+            Assert.AreEqual("+market/history tacsim:torpedo", _dispatched[0]);
 
             // Remote quote dispatch
             _dispatched.Clear();

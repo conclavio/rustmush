@@ -2842,13 +2842,17 @@ pub(crate) fn put_works(ctx: &mut Ctx<'_>, contract: &crate::port::works::WorksC
 /// **Install a retrieval record and queue its document** (doc 41 cut RS.5): the RAM row, then
 /// one whole-document `JsonSet` ([`put_bay_hull`]'s shape).
 pub(crate) fn put_retrieval(ctx: &mut Ctx<'_>, order: &crate::surface::retrieval::RetrievalOrder) {
-    let key = crate::surface::retrieval::retrieval_key(order.hull);
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
-        store.retrievals.insert(
-            order.hull,
-            crate::surface::retrieval::RetrievalSlot::Present(Box::new(order.clone())),
-        );
+    use crate::surface::retrieval::{RetrievalSlot, readers, retrieval_key};
+    let key = retrieval_key(order.hull);
+    let slot = RetrievalSlot::Present(Box::new(order.clone()));
+    let store = ctx.w.module_state_mut::<TacsimStore>();
+    let before = store.and_then(|store| store.retrievals.insert(order.hull, slot));
+    // Whoever had the job and has it no more is told too.
+    let mut told = readers(ctx.w, order);
+    if let Some(RetrievalSlot::Present(before)) = &before {
+        told.extend(readers(ctx.w, before));
     }
+    crate::port_jobs_feed::work_changed(ctx.w, told);
     let value = match serde_json::to_value(order) {
         Ok(value) => value,
         Err(error) => {
@@ -3278,11 +3282,23 @@ pub(crate) fn put_tv_prefs(ctx: &mut Ctx<'_>, prefs: &crate::port::tv::TvPrefs) 
 /// is structurally unreachable; if it ever happened, it logs and writes a minimal
 /// `{schema, hull}` body so **the key still exists** — which loads as unreadable
 /// and refuses that hull's undock until staff repair it.
+///
+/// The plan of an organization's ship says who flies her, so the other members lose their helm to
+/// that pilot, or get it back, and with it the command of another ship that they are aboard. Their
+/// `space.cockpit` frame goes with it (doc 53 unit CL.8).
 pub(crate) fn put_voyage(ctx: &mut Ctx<'_>, voyage: &crate::port::voyage::Voyage) {
     let key = crate::port::voyage::voyage_key(voyage.hull);
+    let flyer = crate::port::owned::org_flyer(ctx.w, voyage.hull);
     if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
         store.voyage_keys.insert(key.clone());
         store.voyages.insert(voyage.hull, voyage.clone());
+    }
+    if crate::port::owned::org_flyer(ctx.w, voyage.hull) != flyer {
+        crate::space::commands::push_helm_panels(
+            ctx,
+            voyage.hull,
+            crate::port::owned::may_take_out,
+        );
     }
     let value = match serde_json::to_value(voyage) {
         Ok(value) => value,

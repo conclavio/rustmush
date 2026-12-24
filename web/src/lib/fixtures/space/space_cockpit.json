@@ -35,8 +35,15 @@
       "radius_px": 12
     }
   ],
+  "bridge": {
+    "assigned": true,
+    "autopilot": null,
+    "guidance": null,
+    "seat": "tactical"
+  },
   "bubble_active": true,
   "callsign": "Salt Moth",
+  "clamp": null,
   "contacts": [
     {
       "bearing_deg": 0.0,
@@ -127,10 +134,10 @@
       }
     ]
   },
-  "free_flight": false,
   "heat_permille": 0,
   "hull_pct": 91,
   "hull_status": "operational",
+  "mode": "bubble",
   "patches": [],
   "pdc_mode": "MAN",
   "picket": {
@@ -144,5 +151,6 @@
   "roll_deg": 0,
   "speed_mps": 25,
   "thrust_permille": 0,
+  "tow": null,
   "yaw_deg": 180
 }

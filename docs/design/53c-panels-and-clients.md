@@ -457,6 +457,31 @@ typed rows, 32 at most.
 **Test:** `domain_economy/ex5_jobs.rs`, `ex6_haul.rs`, `ex7_wages.rs`, `ex7b_discharge.rs` and
 `domain_field/ex6_escort.rs`, one row of each kind; and a new sample file, `port_jobs.json`.
 
+**Built, with these differences:**
+- It is a folder, `T/port_jobs_feed/`, with a file for each section, as the others are since CL.17.
+- A row has `job`, the word that its commands take, and not `id`. A survey is known by a word and a retrieval by
+  her hull.
+- `work` has no `can_accept`. Whatever is in it was posted or taken by the reader, so nobody has it to accept. The
+  open retrievals of other ports, which `+salvage/jobs` lists too, are on those ports' boards.
+- `can_take` counts the bond and the account as well, and not only the checks inside the four commands. The join that
+  they all end in made those checks after its first write, so they left it as `may_join_job` in `mush-economy`.
+- A fare has its gate too, from the check behind `+passage/offer`. A person who offers to work has none, because no
+  command takes them.
+- The board is ranked as the clients rank it, but for the route that a player is planning, which the server does not
+  know. A client puts the jobs for that port on top by itself.
+- `services_at` answers with the whole board, and its readers cut it to 32. The feed ranks it first, and a kind that
+  is asked for is found behind any number of other jobs, by `+market/jobs` too.
+- A haul or an escort that a member posted for an organization is in that member's `work` alone, as in `+haul` and
+  `+escort`. The other officers may withdraw it by its number, and none of their own lists shows it to them.
+- `crew_for_hire` is what `+sortie/crew` offers in the room where the reader stands, and not the whole port's.
+- The index of the hires is in RAM, `T/detachment/crew/hires.rs`. It is filled at the first port fire after a boot.
+- The captor and the place of a hire in custody are left out, and so is a ship that is not the employer's. Where a
+  lost hull lies is left out once Tycho Mutual has the job, because no command tells it then.
+- Whose board a player reads (Q-53-33) is one function, `board_to_read` in `crates/mush-market/src/services.rs`, for
+  the command and the feed. It is the proposed default until the owner rules.
+- The gates are held to the commands by `domain_economy/port_feed_gates_jobs.rs`, and the samples are three:
+  `port_jobs.json`, `port_jobs_passage.json` and `port_jobs_crew.json`.
+
 ### 3.8 CL.25 — the people of `port.fleet`, and the ship's mind
 
 | Section | Field | Who knows it | Note |
@@ -536,6 +561,19 @@ Names and roles are other people's words. The page says so, as it does for `play
 **Test:** `crates/mush-party/tests/e6a_party.rs`: a member, somebody invited and a stranger each read what `+party`
 would tell them. New sample file `party.json`.
 
+**Built, with these differences:**
+- `can_kick` is on each member and not on the party. A leader cannot be kicked, and with one flag for all a client
+  would have to know that.
+- `can_uninvite` and `can_decline` are there too, because both desks have those buttons (desk 31).
+- The header carries `revisions`, since these two sections are the first that are counted. CL.19b brings it to the port
+  feeds.
+- Somebody invited is told only when their own row comes, goes or reads differently, and not of every write. Else the
+  hint would say that somebody else was invited or joined.
+- The rules for a request, the header, the list and the size of a frame are written a second time in `panel.rs`,
+  because neither crate can use the other's. Two tests in `mush-server` hold them together,
+  `the_party_feed_answers_by_the_rules_of_the_port_feeds` and
+  `the_party_feed_cuts_its_lists_by_the_rules_of_the_port_feeds`.
+
 ### 3.11 CL.28 — `port.finance`
 
 | Part | Field | Who knows it | Note |
@@ -560,6 +598,40 @@ would tell them. New sample file `party.json`.
 **Test:** `port_feed_rules.rs` for a and d; `domain_economy/coop.rs` for b; `crates/mush-economy/tests/e4b2.rs` for c,
 with a treasury that needs two approvals.
 
+**Part a as built.** The rules for a client are in
+[the feed page](../interface/08-panel-feeds.md#the-players-own-listings-and-orders). It differs from the table above in
+this:
+
+- **The market tells of its own records.** `my_listings` and `my_orders` are marked by the one writer of a listing and of
+  a quote, through a new ear that the composition installs (`MarketWatch` in `crates/mush-market/src/module.rs`), and
+  not by `ContractChanged` as §4 has it. A post, a withdrawal and a listing that runs out change no contract, and a
+  purchase that is called off leaves the buyer's orders some seconds after its contract ended. `open_quotes` of
+  `port.trade` can use the same ear. A sale into a person's bid is told to them when it is in force, and never when it
+  is refused.
+- **`obligations` is marked by `ObligationChanged`,** which the economy emits when the kind of the status changes. A
+  charge that is taken again, one that is missed again, the arrears that grow with it, and a new rate change no kind,
+  so nobody is told. **Part c must tell of each write of an obligation** that changes its amount, its `missed_total`
+  or its `next_due`, with an ear in `put_obligation` beside the event, or the inbox and the canon would have a line
+  for each payment. Until then the feed page says when a client asks again.
+- **A side's latest price is that of a house's listing on the board,** and not that of the last week: a house in
+  arrears records none though its bid stands, one that is sold out records its weeks, and `weekly_step` records a bid
+  with the premium of the week though it leaves one at a steady factor as it was posted. `+market/history` prints that
+  week too. The factor and the trend are there when the last week has the listing's price. What an authority seized and
+  sells is no house's ask.
+- **`net_unit_minor`** has the import duty taken off too, which some goods pay in any sale at some ports. The clients
+  hold that rate as a constant as well.
+- **`my_orders`** has the orders that are not settled first and then the newest, as the other lists of business have
+  it. A quote whose terms no longer stand is not in it.
+- **`my_listings`** has `is_open`, the hull of a listing, and how many of their places the player has filled. A buyer
+  whom an offer is made to is named to everybody who acts for the seller.
+- **The sentence for a charge that repeats** is the command's too: `+debts/pay` says it. One that was missed too often
+  and one that is stopped have their own.
+- **The web and Unity history tabs ask for the port here alone.** The venue that a player picks beside them is of the
+  public depth, which shows another port's bulletin.
+- **Of part b,** `in_force` is in (B-532). **Of part c,** the contracts have their parties, who has accepted, the
+  reader's money, the extended deadline and a party's own staff-only contract (B-533, B-536, B-537). `conditions[]` and
+  all the gates of contracts and obligations are still to do.
+
 ### 3.12 CL.29 — `port.network`, the ticket and the scene
 
 | Section | Field | Who knows it | Note |
@@ -579,6 +651,25 @@ that a faction condemns; and the number of hops of an order. The typed commands 
 **Test:** the feed's own tests, and `domain_world/port_feed_samples.rs`. An officer, a member and a stranger each read
 of one faction what `+faction` tells them. In `mush-scenes`, a participant reads no voter's name.
 
+**Built, with these differences:**
+- `can_acknowledge` has `acknowledge_blocked_text` beside it, by rule 1 of §3. The gate asks the allowance for
+  acknowledgements too. It cannot know whether a link on the way is full, because the way is chosen when it is sent.
+- The table test of rule 3 in §3 is not on this branch, so the gate has no row yet. The test
+  `what_a_reader_can_acknowledge_is_what_the_command_takes` in `T/port_network_feed/envelopes.rs` holds it to
+  `+orders/ack`. The merge with the units that built the table owes it the row
+  `port.network/envelopes/can_acknowledge`, which names that test. Without the row the table test fails.
+- `tariff` says too whether anything can be bought (`is_on_sale`). The board prints that in the line above the prices,
+  and the web shows both lines as one.
+- The members, the voices and the pools are null in the list of all factions, and so are the receipts. Staff read no
+  receipts of anybody else, because `+standing` shows them none.
+- The voices go to members and staff, the levels and the pools to officers and staff, as `+faction` has it.
+- `tickets` stays the reader's own: those they opened and those they are assigned. A `ticket_id` of anybody else's gets no
+  row, for staff too, who have `+jobs`. A thread has 32 rows at most.
+- `who` in `votes` is null for a voter who is dark to the facilitator, as the command says "Someone".
+- Staff read `is_hidden` on a faction (B-551).
+- Two new sample files, `port_network_faction.json` and `port_operations_ticket.json`, because the two whole samples name
+  neither a faction nor a ticket.
+
 ### 3.12b CL.29b — notes and law receipts
 
 Found while CL.30 was built: a note has Edit and Delete on its row, and a law receipt has Preview and File Report. So
@@ -586,10 +677,24 @@ the two are no reading matter, and the text parsers behind those buttons need a 
 
 | Section | Field | Who knows it | Note |
 |---|---|---|---|
-| `notes` of `port.operations` | `rows[]` {`number`, `category`, `text`, `approval`, `can_edit`, `can_delete`} | what `+notes` prints in `crates/mush-jobs/src/` | the reader's own. A note of the staff about them stays out, as in `+notes` |
-| `law_receipts` of `port.network` | `rows[]` {`quote_id`, who, what was sold, `at_utc`, `is_reported`, `can_report`, `report_blocked_text`, what the report pays} | `+law` and `+law/report` in `T/port/law_report.rs` | the reader's own side of each sale |
+| `notes` of `port.operations` | `rows[]` {`category`, `text`, `is_approved`, `can_edit`, `can_delete`} | `own_notes` in `crates/mush-jobs/src/commands.rs`, which reads what `+notes` prints | the reader's own. A note that is for staff only stays out |
+| `law_receipts` of `port.network` | `rows[]` {`quote_id`, `role`, `counterparty`, `good`, `quantity`, the port, `at_ic`, `is_reported`, `can_report`, `hands_over_goods`} | `receipts_of` and `report_terms` in `T/port/law_report.rs`, which `+law` and `+law/report` ask | the reader's own side of each sale |
 
-**Test:** as in §3.12. Each gate is the check that its command asks.
+**Built, with these differences:**
+- A note has no number, so none is sent. Its category is its key.
+- The check of `+note` is one for an edit and a deletion. It can refuse for two reasons: the category is one that nobody can
+  type any more, or a staff member has an open and a hidden note of that category.
+- A hidden note stays out for staff too, although `+notes` prints a staff member's own.
+- The time of a sale is `at_ic`, because the receipt keeps the IC clock alone.
+- `counterparty` is null for a sale that cannot be reported. `+law` names nobody, and only the preview of `+law/report` does.
+- What a report pays is not sent, because the preview does not say it. What the preview does say, that a buyer hands over
+  the goods, is `hands_over_goods`.
+- The check behind `go` asks more than the preview: the port needs an authority that takes the report. `can_report` asks
+  it all. It cannot know of an act of the reader's that has not settled.
+- The table of gates (§3, rule 3) is not on this branch. The merge owes it three rows:
+  `port.network/law_receipts/can_report`, held by `port_feed_gates_match_the_commands` in
+  `domain_economy/port_feed_gates_law.rs`, and `port.operations/notes/can_edit` and `/can_delete`, held by
+  `own_notes_are_those_of_the_character_and_say_what_the_note_command_would` in `crates/mush-jobs/tests/jobs.rs`.
 
 ### 3.13 CL.42 — the wire in one place
 
@@ -844,6 +949,14 @@ It is a section of its own, because the web asks for `simulator` again on any li
 
 **Test:** `domain_arena/replay.rs`: a hold match, one that a restart ended, one without a replay, and a ship's own bay.
 
+**Built, with these differences:**
+- The section has two arrays, `matches` in the center and `runs` in a ship's bay. The other one is null.
+- `replay_blocked_text` stands beside `can_replay`, by rule 1 of §3. `replay_gate` in `replay.rs` decides both, and
+  `SIM REPLAY` asks it first.
+- Only a request that names the section gets it. An older client names none, and a new section must not make
+  its requests dearer.
+- The test of the matches is in `domain_arena/cockpit.rs`, where the rig is that plays one.
+
 ### 3.21 CL.50 — the legs of a voyage (`port.fleet`, `hulls`)
 
 | Field | Who knows it |
@@ -870,6 +983,14 @@ The query `mail.list` takes a `message_id` and then sends `message` {`id`, `from
 box is sent. Asking does not mark it as read. The client still sends `@mail id:<n>` for that.
 
 **Test:** `crates/mush-mail/tests/mail.rs`: a letter of somebody else, and one that stays unread.
+
+**Built, with these differences:**
+- One file more: `web_bridge.rs` in `crates/mush-gateway/src/`. Neither request of a web or Unity client could carry the
+  `message_id`. `MailList` has only a folder, and a subscribe to `mail` dropped its `params`. It passes them on now, as
+  for every other feed, so CL.62 asks with a subscribe. The terminal could send any parameter already.
+- `message` is null for a letter that is not in the reader's box, and absent when none was asked for.
+- `from` and each of `to` are `id` and `name`, as `from` is in `entries`.
+- `letter` in `data.rs` decides who may read a letter, for the query and for `@mail <n>`.
 
 ## 4. How a client learns of a change
 
@@ -925,11 +1046,14 @@ changed for this reader.
 | `port.fleet/passengers` | `stage_transition:392` in `T/port/passenger/store.rs` | the captain |
 | `port.fleet/crew_status`, `/captives` | `put:591` in `T/field/crew.rs` | the person; the captor and the carrier's captain |
 | `port.industry/orders`, `/bay`, `/core_shop` | `put_works:2762`, `put_bay_hull:2882` in `T/store.rs`; the counter's own writes | as each row's reader |
-| `port.jobs/work`, `/crew` | `ActionStateChanged` for the four job families; the crew contracts | the parties; the employer |
+| `port.jobs/work` | `put` and `delete` in `T/services/haul.rs` and `escort.rs`, `put_retrieval` in `T/store.rs`; `ActionStateChanged` for the surveys, and `ContractChanged` for their pay; a docking with goods aboard | who posted it and who took it; of a docking the pilot |
+| `port.jobs/crew` | `ActionStateChanged` for the crew contracts; `ObligationChanged` for a wage and its debt | the employer |
 | `port.operations/rigs`, `/claims`, `/salvage` | `put_tv_lease:3065`, `put_tv_rec:3097` in `T/store.rs`; `ActionStateChanged` for tenure and sites | the lessee; the holder; the roles in `custody` |
 | `port.operations/active_fields` | a field opens, takes a party in, settles, offers a void | each party's leader, pilots and crew aboard |
 | `port.operations/open_fields` | the same | by Q-53-32 |
 | `port.network/envelopes` | an order arrives | the one who gets it, never the sender |
+| `port.network/law_receipts` | `put_book` in `T/port/law_report.rs`, which every write of a receipt goes through | the party whose book it is |
+| `party/parties`, `/invitations` | `put_party` in `crates/mush-party/src/module.rs`, which every write of a party goes through | members; the invited when their own row changes |
 | `party/parties`, `/invitations` | every write of a party | members and the invited |
 | `home/homes`, `/guest_of` | `put_tenancy:662` in `crates/mush-housing/src/module.rs`; `revalidate:259` in `quarantine.rs`, for a home that goes under review or comes back | the tenants, before and after; a guest only when their own row changes |
 | `atlas.travel/journey`, `/watch` | `persist:947`, `abort:1997`, `retire:2089` and `on_moved:2916` in `crates/mush-atlas/src/travel.rs`. A watch, a hold and an order to wait are written in about ten places there and in `travel_cmd.rs`: they first get two functions that write and mark | the traveler, or the players aboard; the one who watches, holds or waits, and nobody else. **When a journey ends** (`abort`, `retire`), those who wait for its traveler get none: their order stays (§3.15) |
@@ -952,7 +1076,8 @@ still see the hold.
   `relays`; `coop_offer`, whose terms are fixed; `relay_fleet` and `isidis_operation`; `simulator_history`; `places` of
   `build`.
 - *Changed by the reader's own act or by the clock:* `end_user` and `stations`. `tickets` too, and a reply of staff
-  comes with a notice. `unit_grants`: all grants are one record, so a change does not say whose. `muster`, because
+  comes with a notice. `notes` too, though staff can write or approve one without a word to the player.
+  `unit_grants`: all grants are one record, so a change does not say whose. `muster`, because
   `mush-sim` tells nobody who sits at a station. `vehicle_here` of `atlas.travel`, because the bus comes by the clock.
 - `simulator` of `port.trade` keeps today's refresh. While a player stands in the lobby, the web asks again on any
   line, but now for that section alone.

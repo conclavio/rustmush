@@ -433,6 +433,51 @@ fn b041_another_ports_board_is_read_through_the_bulletin() {
     );
 }
 
+/// **B-041: past prices are read at their own port** (Q-53-10, doc 53c §1.3). From another port and
+/// from none, `+market/history` gives the bulletin's row of the good, as `+market/depth` does, and no
+/// week's price; at Ceres, and to staff, it gives the weeks.
+#[test]
+fn b041_another_ports_past_prices_are_not_told() {
+    let mut rig = stocked();
+    let (seller, away, _) = undercut(&mut rig);
+    let week = mush_market::period_of(rig.tw.world().world_ic_now().at);
+    let metals = mush_economy::CatalogRef {
+        ruleset: "tacsim".into(),
+        code: METALS.into(),
+    };
+    let ceres = mush_market::MarketId::new("ceres").expect("a market");
+    crate::support::with_ctx(&mut rig.tw, |ctx| {
+        let point = mush_market::SidePoint {
+            price: mush_economy::Amount::from_minor(12_345),
+            factor_permille: 1_000,
+        };
+        let ask = mush_market::PriceSide::Ask;
+        mush_market::record_price(ctx, (&ceres, &metals), None, week, ask, point)
+            .expect("a week's price");
+    });
+    let ask = "+market/history tacsim:metals market=ceres";
+    let is_told = |said: &str| said.contains("House prices of") && said.contains("123.45");
+    for who in [seller, mush_core::GOD] {
+        if who == seller {
+            exchange(&mut rig, who);
+        }
+        let said = run(&mut rig.tw, who, ask);
+        assert!(is_told(&said), "#{}: {said}", who.0);
+    }
+    let bulletin = "+market/depth tacsim:metals market=ceres";
+    for _ in 0..2 {
+        let said = run(&mut rig.tw, away, ask);
+        assert!(
+            !said.contains("123.45") && !said.contains("IC week"),
+            "{said}"
+        );
+        let depth = run(&mut rig.tw, away, bulletin);
+        assert!(said.contains("for sale at 7.00cr"), "{said}");
+        assert!(depth.ends_with(&said), "{said} is not in {depth}");
+        teleport(&mut rig.tw, away, mush_core::LIMBO);
+    }
+}
+
 /// **B-041: `+market/buy` tells no live price from outside the port** (Q-53-10). Aboard a docked
 /// ship, which is no port's room, it finds nothing by name or by number, whatever the amount; in
 /// the port it answers each.

@@ -124,6 +124,7 @@ pub fn register(
     let handles = CrewHandles { contracts, action };
     reg.state(handles.clone());
     reg.state(ShownOffers::default());
+    super::hires::register(reg);
     Ok(handles)
 }
 pub(super) fn check_contract(npc: ObjId, contract: Option<&CrewContract>) -> Result<bool, String> {

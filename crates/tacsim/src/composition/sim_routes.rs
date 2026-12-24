@@ -93,6 +93,15 @@ impl CarrierHooks for TacsimCarrierHooks {
         crate::field::crew::refusal(w, actor, crate::field::crew::Gate::Operate)
     }
 
+    /// Doc 53 unit CL.8: each reader's `space.cockpit` names their own station, and a captain
+    /// who holds none has the command only while nobody else does. It names the port of her
+    /// passage too.
+    fn helm_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
+        if crate::port::ship::hull_view(ctx.w, host).is_some() {
+            crate::space::commands::push_helm_panels(ctx, host, crate::port::owned::may_take_out);
+        }
+    }
+
     fn boundary(&self, ctx: &mut Ctx<'_>, journey: &CarrierJourney, reached: u32) -> bool {
         let hull = journey.root();
         if crate::port::ship::hull_view(ctx.w, hull).is_none() {
@@ -189,6 +198,8 @@ impl CarrierHooks for TacsimCarrierHooks {
         crate::port::voyage::tell_absent_tenant(ctx, hull, &notice);
         // Doc 41 cut RS.4 (Q-41-19): the port holds a vacated hull for her owner.
         crate::port::bay_work::berth_held(ctx, hull);
+        // Doc 53c unit CL.24: goods go to a site's port too.
+        crate::services::haul::on_docked(ctx.w, hull);
         // Doc 20 cut SM.4a (lead ruling 6): a hull settled on a site's pad asks for the site's
         // ground, so the surface tick warms it before the first scan (RAM only; a no-op with the
         // geology layer dark). Doc 20 cut SM.4b (lead ruling 4, R3): and its way home from
@@ -221,6 +232,9 @@ impl CarrierHooks for TacsimCarrierHooks {
                 None => crate::surface::want_site_ground(ctx.w, &entry),
             }
         }
+        // Doc 53 unit CL.8: her crew's last `space.cockpit` frame is one of the passage. And an
+        // organization's ship is free again for every member who may take her out.
+        crate::space::commands::push_helm_panels(ctx, hull, crate::port::owned::may_take_out);
         REPLACE_GENERIC_ABOARD_LINES
     }
 }
