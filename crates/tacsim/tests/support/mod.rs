@@ -1425,6 +1425,33 @@ pub fn mark_over(
     mark
 }
 
+/// What `npc` says to `asker`, in private, who asks for work (review 53a B-569). A conversation may
+/// not read the owners' records, and this has none.
+pub fn said_of_work(tw: &mut TestWorld, asker: mush_core::ObjId, npc: mush_core::ObjId) -> String {
+    let provider = tw.engine().registry.interface_provider("quest");
+    let provider = provider.expect("the quest service");
+    let [offer, status] = ["quest.offer", "quest.status"].map(|ability| {
+        let answer = with_ctx(tw, |ctx| {
+            ctx.actor = asker;
+            let call = mush_core::AbilityCall { npc, asker };
+            provider.invoke(ctx, call, ability, &serde_json::json!({}))
+        });
+        match answer {
+            Ok(reply) => {
+                assert_eq!(reply.audience, mush_core::ReplyAudience::Asker);
+                reply.text
+            }
+            Err(mush_core::InterfaceError::Refused(why)) => why,
+            Err(error) => panic!("{error:?}"),
+        }
+    });
+    assert_eq!(offer, status);
+    offer
+}
+
+/// What somebody says who has nothing for the one who asks.
+pub const NO_ERRAND: &str = "I have no errand for you right now.";
+
 /// `hull`'s block in the bay section of `actor`'s `port.industry` (B-489), `args` naming the hull
 /// or whose business is asked for.
 pub fn bay_block(

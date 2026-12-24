@@ -22,7 +22,8 @@ use mush_proto::{OutputEvent, PanelFrameKind, RichText};
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
-use crate::port_tick::Reads;
+use crate::detachment::crew;
+use crate::port_tick::{Read, Reads};
 use crate::quest::{QuestReads, journal_of, mark_over};
 
 /// The feed that says who has something for the reader where they stand.
@@ -35,7 +36,7 @@ pub const MARKS_SCHEMA_VERSION: u32 = 1;
 const FAMILIES: [&str; 3] = [
     crate::quest::store::FAMILY,
     crate::port::passenger::store::FAMILY,
-    crate::detachment::crew::FAMILY,
+    crew::FAMILY,
 ];
 
 /// The frame that each player who is on got last.
@@ -81,7 +82,7 @@ fn frame(ctx: &impl QuestReads, reader: ObjId) -> Value {
     let w = ctx.world();
     // A journal that does not read is no journal: `+quest` refuses, so no quest has a mark.
     let journal = journal_of(ctx, reader).ok();
-    let for_hire = crate::detachment::crew::for_hire(ctx, reader);
+    let for_hire = crew::for_hire(ctx, reader, Read::Current);
     let marks: Vec<Value> = people_here(ctx, reader)
         .into_iter()
         .filter_map(|npc| {
@@ -97,18 +98,18 @@ fn frame(ctx: &impl QuestReads, reader: ObjId) -> Value {
                     "quest_key": quest.key,
                     "category": quest.category,
                 })
-            } else if let Some(line) = passage_offered(ctx, reader, npc) {
-                json!({
-                    "marker": "passenger",
-                    "title": line,
-                    "command": format!("+passage/offer #{}", npc.0),
-                    "count": 1,
-                })
             } else {
+                let service = service_of(ctx, reader, npc, &for_hire, Read::Current)?;
+                let (kind, title) = match &service {
+                    Service::Passage { to } => {
+                        ("passenger", format!("Seeking paid passage to {to}"))
+                    }
+                    Service::Hire { line } => ("crew_hire", line.clone()),
+                };
                 json!({
-                    "marker": "crew_hire",
-                    "title": for_hire.get(&npc)?,
-                    "command": "+sortie/crew",
+                    "marker": kind,
+                    "title": title,
+                    "command": service.command(npc),
                     "count": 1,
                 })
             };
@@ -125,15 +126,60 @@ fn frame(ctx: &impl QuestReads, reader: ObjId) -> Value {
     })
 }
 
-/// The passage that `npc` wants from `reader`, in a line.
-fn passage_offered(ctx: &impl Reads, reader: ObjId, npc: ObjId) -> Option<String> {
+/// What a person has for a player besides quests.
+enum Service {
+    /// They want passage to the port with this name.
+    Passage { to: String },
+    /// They are for hire, on these terms.
+    Hire { line: String },
+}
+
+impl Service {
+    /// The command that it leads to.
+    fn command(&self, npc: ObjId) -> String {
+        match self {
+            Self::Passage { .. } => format!("+passage/offer #{}", npc.0),
+            Self::Hire { .. } => "+sortie/crew".to_owned(),
+        }
+    }
+}
+
+/// **What `npc` has for `reader` besides quests**, by the check of the command that it leads to.
+/// Their mark and what they say both ask here. `for_hire` has the people for hire in the room.
+fn service_of(
+    ctx: &impl Reads,
+    reader: ObjId,
+    npc: ObjId,
+    for_hire: &BTreeMap<ObjId, String>,
+    read: Read,
+) -> Option<Service> {
     use crate::port::passenger::{may_offer, port_title, traveller};
-    may_offer(ctx, reader, npc).ok()?;
-    let to = traveller(ctx.world(), npc)?.destination;
-    Some(format!(
-        "Seeking paid passage to {}",
-        port_title(ctx.world(), &to)
-    ))
+    if may_offer(ctx, reader, npc, read).is_ok() {
+        let to = traveller(ctx.world(), npc)?.destination;
+        return Some(Service::Passage {
+            to: port_title(ctx.world(), &to),
+        });
+    }
+    let line = for_hire.get(&npc)?.clone();
+    Some(Service::Hire { line })
+}
+
+/// What `npc`, who has no quest for `reader`, says that they have for them instead.
+pub(crate) fn said_of_service(
+    ctx: &impl Reads,
+    reader: ObjId,
+    npc: ObjId,
+    read: Read,
+) -> Option<String> {
+    let for_hire = crew::for_hire(ctx, reader, read);
+    let service = service_of(ctx, reader, npc, &for_hire, read)?;
+    let command = service.command(npc);
+    Some(match service {
+        Service::Passage { to } => {
+            format!("I am looking for passage to {to}. Ask me for a fare: {command}")
+        }
+        Service::Hire { .. } => format!("I am for hire as crew. Read my terms: {command}"),
+    })
 }
 
 /// Send `reader` their marks, unless they have them.

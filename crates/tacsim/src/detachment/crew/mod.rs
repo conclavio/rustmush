@@ -10,6 +10,8 @@ pub mod wages;
 
 pub(crate) use commands::describe as describe_terms;
 pub(crate) use commands::{SWITCHES, command, handles};
+
+use crate::port_tick::{Read, Reads};
 use mush_core::{
     CanonicalHash, CanonicalId, ClockRef, ClockStamp, Flags, GOD, ObjId, ObjKind, World,
 };
@@ -198,10 +200,7 @@ fn offers(
 
 /// **The offers that `+sortie/crew` shows `viewer` where they stand**, and whether some of them cannot
 /// be read.
-pub(crate) fn offers_to(
-    ctx: &impl crate::port_tick::Reads,
-    viewer: ObjId,
-) -> (Vec<HireOffer>, bool) {
+pub(crate) fn offers_to(ctx: &impl Reads, viewer: ObjId, read: Read) -> (Vec<HireOffer>, bool) {
     let world = ctx.world();
     if present(world, viewer, ObjKind::Player).is_none() {
         return (Vec::new(), false);
@@ -209,11 +208,14 @@ pub(crate) fn offers_to(
     let Some(handles) = world.module_state::<CrewHandles>() else {
         return (Vec::new(), true);
     };
-    let found = offers(world, viewer, |npc| {
-        let contract = ctx
-            .record(&handles.contracts, &npc)
-            .map_err(|error| error.to_string())?;
-        runtime::check_contract(npc, contract)
+    let found = offers(world, viewer, |npc| match read {
+        Read::Current => {
+            let contract = ctx
+                .record(&handles.contracts, &npc)
+                .map_err(|error| error.to_string())?;
+            runtime::check_contract(npc, contract)
+        }
+        Read::Conversation => hires::is_hired(world, npc),
     });
     let dark = found.is_err();
     (found.unwrap_or_default(), dark)
@@ -221,29 +223,17 @@ pub(crate) fn offers_to(
 
 /// **Who is for hire where `viewer` stands**, each with the line their `#` mark carries.
 /// It is the list that `+sortie/crew` prints, so where the command refuses there is nobody.
-pub(crate) fn for_hire(
-    ctx: &impl crate::port_tick::Reads,
-    viewer: ObjId,
-) -> BTreeMap<ObjId, String> {
-    let world = ctx.world();
-    let Some(handles) = world.module_state::<CrewHandles>() else {
-        return BTreeMap::new();
-    };
-    offers(world, viewer, |npc| {
-        let contract = ctx
-            .record(&handles.contracts, &npc)
-            .map_err(|error| error.to_string())?;
-        runtime::check_contract(npc, contract)
-    })
-    .unwrap_or_default()
-    .into_iter()
-    .map(|offer| {
-        (
-            offer.npc,
-            format!("Available for crew ({})", describe_terms(&offer.terms)),
-        )
-    })
-    .collect()
+pub(crate) fn for_hire(ctx: &impl Reads, viewer: ObjId, read: Read) -> BTreeMap<ObjId, String> {
+    offers_to(ctx, viewer, read)
+        .0
+        .into_iter()
+        .map(|offer| {
+            (
+                offer.npc,
+                format!("Available for crew ({})", describe_terms(&offer.terms)),
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]

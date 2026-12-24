@@ -2659,6 +2659,16 @@ pub enum PoolReadError {
     Corrupt,
 }
 
+/// Which books a question is answered from.
+#[derive(Clone, Copy)]
+pub(crate) enum Read {
+    /// The owner's own records, for a command, a feed and a mark.
+    Current,
+    /// The game's copies of them, for a conversation. It runs for the NPC module, which may not read
+    /// the owner's records.
+    Conversation,
+}
+
 /// **What the port's records are read through**: a command's or the tick's context, or the one a
 /// panel feed is pulled with. A rule written over it answers both, so what a feed says an order may
 /// do is what the command does with it.

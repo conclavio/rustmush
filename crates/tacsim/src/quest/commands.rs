@@ -19,8 +19,10 @@ use super::{
     store,
 };
 use crate::port::passenger::store as passengers;
+use crate::port_tick::Read;
 
 const UNAVAILABLE: &str = "No optional quest is available for you here right now.";
+const NO_ERRAND: &str = "I have no errand for you right now";
 pub(super) const OFFER_SECONDS: i64 = 600;
 const MAX_SHOWN_OFFER_PAIRS: usize = 256;
 const HELP: &str = "+quest [<giver>[=<quest-key>]] -- your private quest journal.\n+quest/offer <giver>[=<quest-key>] -- ask a present acquaintance about available favors.\n+quest/accept <giver>[=<token|quest-key>] -- explicitly accept the offered favor/path shown to you.\n+quest/decline <giver>[=<token|quest-key>] -- permanently decline that offer, without a penalty or reward.\n+quest/check <giver>[=<quest-key>] -- verify the next objective at its named location.\n+quest/finish <giver>[=<quest-key>] -- return to the giver to compare notes.\n+quest/abandon <giver>[=<quest-key>] -- close an accepted quest from anywhere, without a penalty or reward.\nUse the quest-key shown in your journal when a giver has several active favors. Declined and abandoned quests cannot be restarted; accepting a path keeps that choice even if abandoned. Conversation can explain an offer; only these commands advance your journal. Offers expire after ten minutes.";
@@ -97,12 +99,6 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     )?;
     reg.classify_commands(CommandCompatibility::LegacyPostImage);
     Ok(())
-}
-
-#[derive(Clone, Copy)]
-enum Read {
-    Current,
-    Conversation,
 }
 
 fn rows(ctx: &impl QuestReads, actor: ObjId, read: Read) -> Result<Vec<QuestRecord>, String> {
@@ -495,6 +491,21 @@ fn offer_one(
     Ok((text, shown))
 }
 
+/// What `npc` answers when no quest of theirs is open for the one who asks: what else they have for
+/// them, by the check that makes their mark.
+///
+/// # Errors
+///
+/// They have nothing else, or are not here, or do have another quest.
+fn no_quest(ctx: &Ctx<'_>, npc: ObjId, read: Read) -> Result<String, String> {
+    if !close(ctx, ctx.actor, npc) || bases(ctx, npc, None, read).is_ok() {
+        return Err(UNAVAILABLE.into());
+    }
+    crate::marks::said_of_service(ctx, ctx.actor, npc, read)
+        .map(|service| format!("{NO_ERRAND}, but {service}"))
+        .ok_or_else(|| format!("{NO_ERRAND}."))
+}
+
 fn offer(
     ctx: &Ctx<'_>,
     npc: ObjId,
@@ -502,7 +513,10 @@ fn offer(
     read: Read,
     shown: &Mutex<ShownQuestOffers>,
 ) -> Result<String, String> {
-    let eligible = bases(ctx, npc, selector, read)?;
+    let eligible = match bases(ctx, npc, selector, read) {
+        Err(why) if why == UNAVAILABLE => return no_quest(ctx, npc, read),
+        found => found?,
+    };
     let mut texts = Vec::with_capacity(eligible.len());
     let mut recorded = Vec::with_capacity(eligible.len());
     for basis in &eligible {
@@ -607,24 +621,24 @@ fn journal(ctx: &Ctx<'_>, row: &QuestRecord) -> String {
 }
 
 fn status(ctx: &Ctx<'_>, npc: ObjId, selector: Option<&str>, read: Read) -> Result<String, String> {
-    let mut parts: Vec<_> = own_rows(ctx, npc, read)?
-        .iter()
-        .filter(|row| selector.is_none_or(|key| row.definition.key == key))
-        .map(|row| journal(ctx, row))
-        .collect();
-    if let Ok(offers) = bases(ctx, npc, selector, read) {
-        for basis in offers {
-            parts.push(format!(
-                "Optional favor available: {}. Use +quest/offer #{}={} or ask me about it.",
-                basis.definition.title, npc.0, basis.definition.key
-            ));
+    let mut own = own_rows(ctx, npc, read)?;
+    own.retain(|row| selector.is_none_or(|key| row.definition.key == key));
+    let mut parts: Vec<_> = own.iter().map(|row| journal(ctx, row)).collect();
+    let offers = bases(ctx, npc, selector, read).unwrap_or_default();
+    if offers.is_empty() && !own.iter().any(QuestRecord::is_active) {
+        match no_quest(ctx, npc, read) {
+            Ok(said) => parts.push(said),
+            Err(why) if parts.is_empty() => return Err(why),
+            Err(_) => {}
         }
     }
-    if parts.is_empty() {
-        Err(UNAVAILABLE.into())
-    } else {
-        Ok(parts.join("\n\n"))
+    for basis in offers {
+        parts.push(format!(
+            "Optional favor available: {}. Use +quest/offer #{}={} or ask me about it.",
+            basis.definition.title, npc.0, basis.definition.key
+        ));
     }
+    Ok(parts.join("\n\n"))
 }
 
 fn accept(
@@ -1045,10 +1059,7 @@ impl InterfaceAbilityProvider for QuestInterface {
         if !matches!(name, "quest.status" | "quest.offer") {
             return Err(InterfaceError::Unknown(name.into()));
         }
-        if ctx.actor != call.asker
-            || !close(ctx, ctx.actor, call.npc)
-            || definitions(ctx.w, call.npc).is_empty()
-        {
+        if ctx.actor != call.asker || !close(ctx, ctx.actor, call.npc) {
             return Err(InterfaceError::Refused(UNAVAILABLE.into()));
         }
         if !input.as_object().is_some_and(|o| {

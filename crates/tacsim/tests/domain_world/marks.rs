@@ -8,7 +8,7 @@ use super::onboarding_quests::{giver, visit};
 use super::port_feed_samples::port_sample::hold_sample;
 use super::*;
 use serde_json::{Value, json};
-use support::{mark_over, pull_feed};
+use support::{NO_ERRAND, mark_over, pull_feed, said_of_work};
 
 /// The room ids and the marks of the frames that `events` push to `reader`.
 pub(super) fn pushed(events: &[(Audience, OutputEvent)], reader: ObjId) -> Vec<Value> {
@@ -186,4 +186,38 @@ fn a_room_view_carries_no_marks() {
         _ => None,
     });
     assert!(!room.unwrap().ambient.contains_key("quest_markers"));
+}
+
+/// **What a traveler says agrees with the mark over them** (review 53a B-569). She speaks for the
+/// quest service too. When she has no quest for the captain who asks, she says that she wants passage,
+/// by the check of her mark. Whoever sees no mark hears of no errand, and not of the passage. The hire
+/// has its part in `port_feed_gates_match_the_commands_for_a_hire`.
+#[test]
+fn a_traveler_without_a_quest_says_what_their_mark_says() {
+    let (mut rig, captain, _, leila) = passengers::at_stickney();
+    let walker = pilot(&mut rig, "Walker", 202);
+    visit(&mut rig, walker, leila);
+    let _ = fire(&mut rig);
+    let mark = mark_over(&mut rig.tw, captain, leila).expect("she wants passage");
+    assert_eq!(mark["marker"], "passenger", "{mark}");
+    let said = said_of_work(&mut rig.tw, captain, leila);
+    let fare = mark["command"].as_str().unwrap();
+    assert_eq!(
+        said,
+        format!(
+            "I have no errand for you right now, but I am looking for passage to Ceres Freeport. \
+             Ask me for a fare: {fare}"
+        )
+    );
+    for line in ["+quest/offer", "+quest"] {
+        let (answer, _) = command(&mut rig, captain, &format!("{line} #{}", leila.0));
+        assert!(answer.contains(&said), "{line}: {answer}");
+    }
+    assert_eq!(mark_over(&mut rig.tw, walker, leila), None);
+    assert_eq!(said_of_work(&mut rig.tw, walker, leila), NO_ERRAND);
+
+    let _ = passengers::book(&mut rig, captain, leila, "350.00");
+    let _ = fire(&mut rig);
+    assert_eq!(mark_over(&mut rig.tw, captain, leila), None);
+    assert_eq!(said_of_work(&mut rig.tw, captain, leila), NO_ERRAND);
 }
