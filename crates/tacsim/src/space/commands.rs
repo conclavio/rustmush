@@ -838,10 +838,11 @@ fn space_panel_pair_for_hull(
     {
         Some(active) => {
             let own_ship_id = active.carrier_ship_id_for(hull);
-            (
-                active.bubble.holotank_feed(own_ship_id),
-                active.bubble.cockpit_feed(own_ship_id)?,
-            )
+            let mut cockpit = active.bubble.cockpit_feed(own_ship_id)?;
+            if let Some(log) = active.combat.get(&hull) {
+                cockpit.combat.clone_from(&log.rows);
+            }
+            (active.bubble.holotank_feed(own_ship_id), cockpit)
         }
         None => build_tier1_space_panel_payloads(w, hull, viewer, ctx)?,
     };
@@ -898,16 +899,22 @@ impl mush_core::QueryHandler for SpaceCockpitQuery {
     }
 }
 
+/// Everybody aboard `hull`, with the acting person: who gets her frames, and the lines of her fight.
+pub(super) fn crew_to_tell(ctx: &Ctx<'_>, hull: ObjId) -> Vec<ObjId> {
+    let mut crew = all_aboard_crew_for_hull(ctx.w, hull);
+    if hull_aboard_for_actor(ctx.w, ctx.actor) == Some(hull) && !crew.contains(&ctx.actor) {
+        crew.push(ctx.actor);
+    }
+    crew
+}
+
 /// Emit viewer-filtered `space.holotank`, `space.cockpit`, and `space.docking` panel frames to
 /// every crew member aboard `hull` (`SF.R13`, `SF.R16`, `D-35-10`, `D-35-14`, `D-35-15`).
 ///
 /// A hull with neither a berth nor a passage has no frame, and her crew get `{ "active": false }`
 /// as the queries answer them, so no client keeps the frame before it.
 pub(crate) fn push_space_panels(ctx: &mut Ctx<'_>, hull: ObjId) {
-    let mut recipients = all_aboard_crew_for_hull(ctx.w, hull);
-    if hull_aboard_for_actor(ctx.w, ctx.actor) == Some(hull) && !recipients.contains(&ctx.actor) {
-        recipients.push(ctx.actor);
-    }
+    let recipients = crew_to_tell(ctx, hull);
     let is_tier1_cluster = ctx.w.module_state::<SpaceBubbleBook>().is_some_and(|b| {
         b.active_for_hull(hull).is_none() && b.cluster_sessions.contains_key(&hull)
     });
@@ -992,10 +999,7 @@ pub(crate) fn push_docking_closed_panel(
     session_id: &str,
     outcome: &'static str,
 ) {
-    let mut recipients = all_aboard_crew_for_hull(ctx.w, hull);
-    if hull_aboard_for_actor(ctx.w, ctx.actor) == Some(hull) && !recipients.contains(&ctx.actor) {
-        recipients.push(ctx.actor);
-    }
+    let recipients = crew_to_tell(ctx, hull);
     let data = serde_json::json!({
         "refused": true,
         "closed": true,
@@ -1460,6 +1464,7 @@ fn build_tier1_space_panel_payloads(
         active_decoy_ms: tier1_ship.active_decoy_ms,
         bodies,
         contacts: Vec::new(),
+        combat: Vec::new(),
         fire: None,
         cluster: cluster_feed,
     };
@@ -5124,6 +5129,16 @@ fn tac_lock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// End an order to fire. Doc 48e kernel G4: a shot the kernel refused reads as refused, with why, to
+/// the person who ordered it. One that left the ship is told to her whole crew by its row (Q-53-16).
+fn end_fire_order(ctx: &mut Ctx<'_>, hull: ObjId, refused: Option<String>) {
+    if let Some(line) = refused {
+        ctx.out.sys_to_actor(ctx.actor, "tacsim.space", line);
+    }
+    super::combat_rows::tell(ctx);
+    push_space_panels(ctx, hull);
+}
+
 fn tac_beam(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, Some("fire"))?;
     let raw = ctx.args.raw().trim();
@@ -5131,21 +5146,22 @@ fn tac_beam(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         resolve_detected_contact(ctx.w, hull, (!raw.is_empty()).then_some(raw))?;
     verify_hostile_fire_allowed(ctx.w, hull, &shooter_id, &target_id)?;
 
+    let held = mount_hold(ctx.w, hull, &shooter_id, super::view::MountFamily::Laser);
     let cmd = BubbleInputCommand::FireOffensiveLasers {
         shooter_id,
-        target_id: target_id.clone(),
+        target_id,
     };
-    let events = apply_bubble_command(ctx.w, hull, cmd.clone());
+    let refused = apply_bubble_command(ctx.w, hull, cmd.clone())
+        .is_empty()
+        .then(|| {
+            let why = match held {
+                None => "she has none in offense".to_owned(),
+                held => held_words(held),
+            };
+            format!("No laser fired: {why}.")
+        });
     let _ = super::tick::submit_bubble_input(ctx, hull, "beam", Some(cmd));
-    ctx.out.sys_to_actor(
-        ctx.actor,
-        "tacsim.space",
-        format!(
-            "Laser battery fired on `{target_id}` ({} combat event(s)).",
-            events.len()
-        ),
-    );
-    push_space_panels(ctx, hull);
+    end_fire_order(ctx, hull, refused);
     Ok(())
 }
 
@@ -5171,23 +5187,14 @@ fn tac_torp(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let held = mount_hold(ctx.w, hull, &shooter_id, super::view::MountFamily::Tubes);
     let cmd = BubbleInputCommand::FireTorpedoSalvo {
         shooter_id,
-        target_id: target_id.clone(),
+        target_id,
         count,
     };
-    let events = apply_bubble_command(ctx.w, hull, cmd.clone());
-    let launched = events
-        .iter()
-        .filter(|e| matches!(e, super::bubble::SpaceCombatEvent::TorpedoLaunched { .. }))
-        .count();
+    let refused = apply_bubble_command(ctx.w, hull, cmd.clone())
+        .is_empty()
+        .then(|| format!("No torpedo left her tubes: {}.", held_words(held)));
     let _ = super::tick::submit_bubble_input(ctx, hull, "torp", Some(cmd));
-    // Doc 48e kernel G4: a salvo the kernel refused reads as refused, with why.
-    let said = if launched == 0 {
-        format!("No torpedo left her tubes: {}.", held_words(held))
-    } else {
-        format!("Launched torpedo salvo (x{launched}) at `{target_id}`.")
-    };
-    ctx.out.sys_to_actor(ctx.actor, "tacsim.space", said);
-    push_space_panels(ctx, hull);
+    end_fire_order(ctx, hull, refused);
     Ok(())
 }
 
@@ -5201,21 +5208,13 @@ fn tac_railgun(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let held = mount_hold(ctx.w, hull, &shooter_id, super::view::MountFamily::Spinal);
     let cmd = BubbleInputCommand::FireRailgun {
         shooter_id,
-        target_id: target_id.clone(),
+        target_id,
     };
-    let events = apply_bubble_command(ctx.w, hull, cmd.clone());
-    let fired = events
-        .iter()
-        .any(|e| matches!(e, super::bubble::SpaceCombatEvent::RailgunFired { .. }));
+    let refused = apply_bubble_command(ctx.w, hull, cmd.clone())
+        .is_empty()
+        .then(|| format!("No round left her spinal gun: {}.", held_words(held)));
     let _ = super::tick::submit_bubble_input(ctx, hull, "railgun", Some(cmd));
-    // Doc 48e kernel G4: a round the kernel refused reads as refused, with why.
-    let said = if fired {
-        format!("Railgun salvo fired at `{target_id}`.")
-    } else {
-        format!("No round left her spinal gun: {}.", held_words(held))
-    };
-    ctx.out.sys_to_actor(ctx.actor, "tacsim.space", said);
-    push_space_panels(ctx, hull);
+    end_fire_order(ctx, hull, refused);
     Ok(())
 }
 
@@ -5399,7 +5398,8 @@ fn set_laser_modes(
 }
 
 /// **What holds her first mount of `family` back**, read before the order (doc 48e kernel G4):
-/// the state the fire picture gives it, and the seconds to its next cycle.
+/// the state the fire picture gives it, and the seconds to its next cycle. A laser in point defense
+/// answers no order to fire, so it is not one of them.
 fn mount_hold(
     w: &World,
     hull: ObjId,
@@ -5412,7 +5412,7 @@ fn mount_hold(
     picture
         .mounts
         .iter()
-        .find(|m| m.family == family)
+        .find(|m| m.family == family && m.mode != Some(LaserMode::Defense))
         .map(|m| (m.state, m.ready_in_ms))
 }
 
@@ -8915,6 +8915,7 @@ mod space_engineering_tests {
             carriers: BTreeMap::new(),
             ship_hulls: BTreeMap::new(),
             stood_down: BTreeSet::new(),
+            combat: BTreeMap::new(),
         };
         let Some(book) = tw.world_mut().module_state_mut::<SpaceBubbleBook>() else {
             return crate::test_checks::failed("SpaceBubbleBook missing");

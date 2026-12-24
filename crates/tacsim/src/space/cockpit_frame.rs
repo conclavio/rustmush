@@ -9,6 +9,7 @@ use mush_core::{ObjId, World};
 use serde::Serialize;
 use serde_json::Value;
 
+use super::combat_rows::CombatRow;
 use super::commands::{assigned_role, guidance_gate, seat_role_for_actor};
 use super::tick::{FreeFlightGuidanceMode, SpaceBubbleBook};
 use crate::port::voyage::{Passage, passage_of, venue_name};
@@ -224,6 +225,8 @@ pub struct CockpitFrame {
     pub bodies: Vec<Value>,
     /// The ships and torpedoes that her sensors hold.
     pub contacts: Vec<Value>,
+    /// The last rows of her fight, oldest first. Empty outside a bubble (Q-53-16).
+    pub combat: Vec<CombatRow>,
     /// Her mounts and her lock (doc 49 unit CC.9). Only in a bubble.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fire: Option<Value>,

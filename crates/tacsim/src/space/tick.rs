@@ -46,6 +46,7 @@ use super::bubble::{
     BubbleId, BubbleInputCommand, BubbleInputTape, BubbleSnapshot, DERELICT_LIFE_SUPPORT_S,
     EmconPosture, HullStatus, LocalSpaceBubble, SpaceShipState, admitted_party,
 };
+use super::combat_rows::Tracks;
 use super::custody::{
     check_in_space_unit, check_out_space_unit, instantiate_stock_space_unit,
     record_space_combat_to_black_box, space_ship_from_tactical_unit,
@@ -228,6 +229,13 @@ pub struct ActiveInterdictionBubble {
     /// hull once, on its own state.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub stood_down: std::collections::BTreeSet<ObjId>,
+    /// What each carrier's crew was told of the shots (Q-53-16).
+    #[serde(
+        default,
+        with = "super::bubble::vec_tuple_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub combat: BTreeMap<ObjId, super::combat_rows::CombatLog>,
     /// **The thinks this bubble owes its next step** (doc 44 unit MW.11): set when a step
     /// collects its minds' thinks, cleared when their answers land at the head of the next.
     /// The batch itself is in RAM ([`super::thinks::ThinkHost`]); a bubble read back with
@@ -1582,8 +1590,8 @@ impl SpaceBubbleBook {
 }
 
 /// Apply an authoritative [`BubbleInputCommand`] to the active interdiction bubble for `hull`,
-/// recording the command on its deterministic [`BubbleInputTape`], appending a snapshot, and
-/// logging any resulting combat impacts to both hulls' black-box flight recorders in
+/// recording the command on its deterministic [`BubbleInputTape`], appending a snapshot, filing
+/// what each crew is told of it ([`super::combat_rows`]), and logging any resulting combat impacts to both hulls' black-box flight recorders in
 /// [`SalvageClaimBook`] (`SF.R2`, `SF.R3`, `D-35-1`, `D-35-12`).
 pub fn apply_bubble_command(
     w: &mut World,
@@ -1597,7 +1605,9 @@ pub fn apply_bubble_command(
     let Some(active) = book.active_for_hull_mut(hull) else {
         return Vec::new();
     };
+    let held = Tracks::of(active);
     let events = active.tape.record_and_apply(&mut active.bubble, cmd);
+    super::combat_rows::file(active, &held, &events);
     active.compact_tape_if_needed();
     if events.is_empty() {
         return events;
@@ -4835,6 +4845,7 @@ fn step_bubble(
         }
     }
     // The answers land, in the order they were collected, through the one applier.
+    let held = Tracks::of(active);
     let mut events = Vec::new();
     for mut answer in answers {
         // A ship that has left the bubble since the think was collected names nothing now:
@@ -4852,6 +4863,7 @@ fn step_bubble(
             dt_wall_ms,
         );
     }
+    super::combat_rows::file(active, &held, &events);
     for (chull, cship_id, _, _) in active.all_carrier_hulls() {
         if linkdead_hulls
             .get(&chull)
@@ -4917,13 +4929,16 @@ fn step_bubble(
             );
         }
     }
-    events.extend(active.tape.record_and_apply(
+    let held = Tracks::of(active);
+    let flown = active.tape.record_and_apply(
         &mut active.bubble,
         BubbleInputCommand::StepWall {
             dt_wall_ms,
             ic_now_s,
         },
-    ));
+    );
+    super::combat_rows::file(active, &held, &flown);
+    events.extend(flown);
     if active.approaching_derelict || active.carriers.values().any(|c| c.approaching_derelict) {
         step_derelict_approach_in_bubble(active, dt_wall_ms);
     }
@@ -5055,6 +5070,7 @@ fn step_active_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
     for (hull, flown) in backup_flown {
         super::backup::settle_bubble_backup(ctx, hull, flown);
     }
+    super::combat_rows::tell(ctx);
     for (hull, line) in patch_lines {
         crate::port::voyage::narrate_hull(ctx, hull, &line);
     }
@@ -6353,6 +6369,7 @@ fn build_interdiction_bubble(
         interdictor_seal,
         interdictor_contacts: super::view::ContactBook::default(),
         stood_down: std::collections::BTreeSet::new(),
+        combat: BTreeMap::new(),
         thinks_owed: None,
     })
 }
@@ -6763,6 +6780,7 @@ pub(super) mod interdictor_tests {
             ),
             interdictor_contacts: super::super::view::ContactBook::default(),
             stood_down: std::collections::BTreeSet::new(),
+            combat: BTreeMap::new(),
             thinks_owed: None,
         }
     }
@@ -7853,6 +7871,7 @@ pub(super) mod interdictor_tests {
             carriers,
             ship_hulls: BTreeMap::new(),
             stood_down: std::collections::BTreeSet::new(),
+            combat: BTreeMap::new(),
         };
 
         // 1. Ordnance in flight pauses approach stepping (no teleport while missiles fly).
