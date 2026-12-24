@@ -162,8 +162,8 @@ client reads its text any more.
 | | **Sailing** | | | | | | |
 | 1 | Filed sailing plan | `E:2788`, `:2731`; `trade.ts:5926` | `U:1729`; `TacSimTradeAndShipState.cs:5626` | `trade_desk.rs:1105` | `port.fleet` `hulls` | fields | CL.33 |
 | 2 | Choosing a passage | no text: a port table (`trade.ts:449`) and sums | `TacSimCharacterSheet.cs:1747`, sums | `port_walk.rs:2319`, a rule | `port.passage` | feed | CL.34 |
-| 3 | Voyage strip: cleared, sealed, under way, docked | `tacsim.svelte.ts:304-326` | `TacSimTradeAndShipState.cs:288-305` | — | `port.trade` `ship`, with the hint | fields | CL.32 |
-| 4 | Ship status and her posture | `E:9896` | `U:8585` | — | `port.fleet` `hulls` | fields | CL.32, CL.38b |
+| 3 | Voyage strip: cleared, held, under way, docked, stopped | — | — | — | `port.trade` `ship`, with the hint | fields | CL.32, built |
+| 4 | Ship status and her posture | `E:9896` | `U:8585` | — | `port.fleet` `hulls` | fields | where she is: CL.32, built. Her posture: CL.38b |
 | 5 | Hold, tank and stores | — | — | — | `port.trade` `ship.stowage` | ready | CL.31, built |
 | 6 | Berths, and what is owed for them | — | — | — | `port.trade` `berth`; `port.fleet` `hulls` | fields | CL.31, built. What an organization's ship owes waits for CL.21 |
 | 7 | Hard dock and tow of a derelict | `tacsim.svelte.ts:327-331` | `TacSimMissionOverlays.cs:978-1067` | — | `space.docking`, `space.cockpit` | later | CL.8 |
@@ -1536,7 +1536,6 @@ name first:
 | Parser | Also read in | Goes with |
 |---|---|---|
 | `parseDebtLines` and its twin | `TacsimWorldModal.svelte:184`; `TacSimSceneAndIntelModal.cs:2351`. Both take the amount of a fine | CL.31 |
-| `ShipAtPortRegex`, through `IsHullAtPortLine` | `TacSimMissionOverlays.cs:1066` | CL.32 |
 | `ParseSailingPlanLines` | `TacSimHudController.cs:8322` | CL.33 |
 | `parseMiningClaimsLines` | `QuarryScreen.svelte` | CL.38b |
 | `parseAccountStandingLines` and its twin | for the license: `ChartScreen.svelte:108`, `TacsimSceneDeck.svelte:2094`, `TacSimMissionOverlays.cs:2865`, `TacSimSolarSystemMap.cs:1221`. For the credit line and the license: `TacSimCharacterSheet.cs:1265` | CL.31 the credit, CL.39 the rest |
@@ -1643,6 +1642,32 @@ none is named:
 **The strip shows the ship that a player is aboard, and not the one they command.** That is why it reads `port.trade`
 and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (`may_see:318` in
 `T/port_fleet_feed/hulls.rs`), and for somebody who flies in another's ship the first row can be their own at a berth.
+
+**Built, with these differences.** Each of these holds on all three clients where none is named:
+- **The words are the same on all three,** and `web/src/lib/fixtures/voyage_strip.json` holds them beside the frames
+  that they are of. The three tests read that file. Its frames are what the server sent to a guest aboard in the
+  voyages of `domain_world/voyage.rs`. No sample file of `port.trade` has a ship under way.
+- **The strip follows `berth_state`.** `voyage` alone does not say where she is. Off the lanes it still names the passage
+  that she left, and it is null for a ship that has stopped as well as for one that lies at a berth.
+- **"Stopped" is all that it says of a ship at no port and on no passage,** also while she is towed. The feed has no reason
+  and no tow for those aboard. Her `stopped_text` is in `port.fleet/hulls`, for whoever has that row, and comes with
+  CL.53. When she is towed in, that is an arrival like any other.
+- **There is no "sealed".** The lock seals when she leaves, and the feed says `under_way` from then on.
+- **The departure view opens when she leaves her berth.** It opened at the clearance, and a clearance that is held stayed
+  in it. The arrival card comes when she lies at a port again, and not whenever her voyage ends: a ship that stopped
+  had one. It stays away on a pad. The terminal has a line for the arrival and no view.
+- **An answer that was asked for ashore is of the ship that the player commands.** So the clients compare its `hull_id` with
+  the one of the room. Until the right one comes, the room says whether she lies at a berth, and nothing else.
+- **Her time and her progress count on from the answer,** because hints are rare now. `port.trade` has no clock in its
+  header: `eta_real_seconds` is the time left when the answer was made. Nothing tells that something on the way holds her,
+  so when her time has passed the clients ask for her once.
+- **The web and the terminal ask for the ship aboard on every screen,** and not in the scene alone: the chart, the quarry and
+  the palette go by her too. Unity asked for her always.
+- **At a berth Unity and the terminal clear the flight too.** The view of the room cleared it in Unity only when the player
+  went ashore. The mode becomes `docked`, as the frame of the bridge has it.
+- **What a voyage forbids is as it was:** the buttons still go by `voyage`, which is there from the clearance on.
+- `TacSimMissionOverlays.cs` had no reader of the arrival line any more, since CL.8 took the tow and the clamp from the
+  cockpit's frame.
 
 ### 5.6 CL.33 — the filed plan (part two)
 
@@ -2269,7 +2294,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.29b** | Notes and law receipts (§3.12) | a new file of `port.operations` for `notes`, with a read function in `crates/mush-jobs/`; a new file of `port.network` for `law_receipts`, with one in `T/port/law_report.rs` | CL.29 |
 | **CL.30** | Subtraction (§5.3): **built** | the trade files, the World and Squad windows, the quest journal; the terminal's desk files | nothing |
 | **CL.31** | Exchange and history (§5.4) | the trade files; one lookup in each World window | the first half: CL.18, CL.19b, CL.20 and the first lines of CL.28a. The second: the rest of CL.28a, and CL.21 |
-| **CL.32** | Voyage strip (§5.5) | the trade files; the scene deck; the bridge with `TacSimMissionOverlays.cs` | CL.19b, CL.20, CL.21 |
+| **CL.32** | Voyage strip (§5.5): **built** | the trade files; the scene deck; the bridge with `TacSimMissionOverlays.cs` | CL.19b, CL.20, CL.21 |
 | **CL.33** | The filed plan (§5.6) | the trade files; `TacSimHudController.cs` | CL.32 |
 | **CL.34** | Choosing a passage (§5.7) | the trade files; the character sheet | CL.7, CL.33 |
 | **CL.35** | The bay (§5.8) | the trade files | CL.22, CL.34 |
