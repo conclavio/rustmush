@@ -22,8 +22,11 @@ namespace TacSim.Tests
             Assert.AreEqual("+tv/1 plan C117 go",
                 TacSimEconomyParsers.FormatSurfaceRoutePlanCommand(1, new[] { "C117", "C-NW" }, "auto", true));
             Assert.AreEqual("+tv/3 plan show", TacSimEconomyParsers.FormatSurfacePlanShowCommand(3));
-            Assert.AreEqual("+tv/1 launch mind=filed:kestrel_1 org=house_kestrel go",
+            Assert.AreEqual("+tv/1/launch mind=filed:kestrel_1 org=house_kestrel go",
                 TacSimEconomyParsers.FormatSurfaceMindLaunchCommand(1, "filed:kestrel_1", "house_kestrel", true));
+            // The server takes no organization without a mind, and a name with a space is two words to it (53a B-247).
+            Assert.AreEqual("+tv/1 launch go", TacSimEconomyParsers.FormatSurfaceMindLaunchCommand(1, " ", "house_kestrel", true));
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatSurfaceMindLaunchCommand(1, "draft:my scout", string.Empty, true));
             Assert.AreEqual("+tv/2 posture guard", TacSimEconomyParsers.FormatSurfacePostureCommand(2, "guard"));
             Assert.AreEqual("+tv/1/permissions go", TacSimEconomyParsers.FormatSurfacePermissionsCommand(1, true));
             Assert.AreEqual("+tv/forget occator go", TacSimEconomyParsers.FormatSurfaceForgetCommand("occator", true));
@@ -49,7 +52,7 @@ namespace TacSim.Tests
             Assert.AreEqual("+tv/1 pickup 44 go", TacSimGameCoordinator.ResolveSurfaceCommand("surface:pickup:44", 1));
             Assert.AreEqual("+tv/1 scrap 44 go", TacSimGameCoordinator.ResolveSurfaceCommand("surface:scrap:44", 1));
             Assert.AreEqual("+tv/1 mine metals 4 go", TacSimGameCoordinator.ResolveSurfaceCommand("surface:mine_targeted:metals:4", 1));
-            Assert.AreEqual("+tv/1 launch mind=filed:k1 org=kestrel go", TacSimGameCoordinator.ResolveSurfaceCommand("surface:launch_mind:filed:k1|kestrel", 1));
+            Assert.AreEqual("+tv/1/launch mind=filed:k1 org=kestrel go", TacSimGameCoordinator.ResolveSurfaceCommand("surface:launch_mind:filed:k1|kestrel", 1));
         }
 
         [Test]

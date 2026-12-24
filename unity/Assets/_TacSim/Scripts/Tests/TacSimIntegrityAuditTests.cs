@@ -155,7 +155,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(62, rep.CheckedPacks);
                 Assert.AreEqual(100, rep.ReadinessScore);
                 Assert.IsTrue(rep.ReleaseReady);
-                Assert.That(modal.InspectorSummaryText, Does.Contain("Readiness 100%"));
+                Assert.That(modal.InspectorSummaryText, Does.Contain("Audit: advice score 100% (No error found here)"));
             }
 
             UnityEngine.Object.DestroyImmediate(go);

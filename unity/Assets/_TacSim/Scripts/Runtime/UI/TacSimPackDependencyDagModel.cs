@@ -567,7 +567,6 @@ namespace TacSim.UI
             public readonly List<StudioPackCycleBackEdge> CycleBackEdges = new List<StudioPackCycleBackEdge>();
             public readonly List<string> UnsortedRequiresPackIds = new List<string>();
             public int ReleaseReadinessScore = 100;
-            public string ReleaseReadinessGrade = "A";
         }
 
         public static StudioPackReleaseWavePlan PlanReleaseWaves(
@@ -864,7 +863,7 @@ namespace TacSim.UI
                 }
             }
 
-            // 6. Score & grade
+            // 6. Score
             int penalty = 0;
             penalty += Math.Min(35, dag.CyclePackIds.Count * 15 + dag.SelfCycleCount * 15);
             penalty += Math.Min(25, dag.MissingCount * 15);
@@ -873,15 +872,6 @@ namespace TacSim.UI
             penalty += Math.Min(5, dag.DuplicateRequiresCount * 5);
 
             plan.ReleaseReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            plan.ReleaseReadinessGrade = plan.ReleaseReadinessScore >= 90
-                ? "A"
-                : plan.ReleaseReadinessScore >= 75
-                    ? "B"
-                    : plan.ReleaseReadinessScore >= 60
-                        ? "C"
-                        : plan.ReleaseReadinessScore >= 40
-                            ? "D"
-                            : "F";
             return plan;
         }
 
@@ -889,7 +879,7 @@ namespace TacSim.UI
         {
             if (plan == null) return string.Empty;
             var sb = new StringBuilder();
-            sb.AppendLine($"### Staged Release Wave Plan (Grade {plan.ReleaseReadinessGrade} · {plan.ReleaseReadinessScore}%)");
+            sb.AppendLine($"### Staged Release Wave Plan (advice score {plan.ReleaseReadinessScore}%)");
             sb.AppendLine($"- **Waves**: {plan.WaveCount} · **Max Parallelism**: {plan.MaxParallelism} · **Blocked**: {plan.BlockedPackIds.Count} · **Diamond Conflicts**: {plan.DiamondConflicts.Count}");
             if (plan.CriticalPath.Count > 0)
             {

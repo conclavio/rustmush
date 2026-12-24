@@ -170,32 +170,28 @@ describe("the desk that a reply feeds", () => {
     salvageDesk: ["+salvage", "+salvage/forsale"],
     treasuryDesk: ["@account", "@econ/pay", "@hold", "@obligation", "@contract"],
     fleetCustody: ["@asset", "@vault", "@unitgrant/list"],
-    facilityWorkOrders: ["@facility", "@wo"],
-    extractionDesk: ["@deposit", "@survey", "@claim", "@extract", "@license"],
     wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1", "+ship/mind", "+bay"],
     autonomyAndCaptives: ["+ship", "+ship/posture", "+ship/captives", "@station/handoff", "+tv"],
-    corridorAtlas: ["@corridor", "@tacsim/time", "@tacsim/pack", "+market/sell"],
     mindMarket: ["+minds", "+minds/mine", "@mind/publish"],
-    sortiePlanning: ["+sortie/plan", "@station/show", "+stations"],
+    stations: ["@station/show", "+stations"],
     journeyWorkshop: ["@journey", "@mind", "@mind/show 1"],
-    recoveryAndContacts: ["@recovery", "+contacts", "+order/report", "@prop/envelopes"],
-    campaignForcesOps: ["@formation", "@force", "@op"],
+    contactsAndTraffic: ["+contacts", "+order/report", "@prop/envelopes"],
+    campaignForcesOps: ["@op", "@op/full op1"],
     personalMarket: ["+market/mine", "+market/quote 1", "+market/orders"],
     inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
-    marketDirectory: ["+market/show 1", "+market/vendors"],
+    marketDirectory: ["+market/show 1"],
     bayReport: ["+bay", "+bay/order #1=all"],
     coreDesk: ["+core", "+core/offers", "+enduser", "+enduser/show", "+enduser/apply"],
     accountStanding: ["+credit", "+license", "+license/buy", "+standing"],
-    sortieBoard: ["+sortie", "+sortie/crew"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],
     miningClaims: ["+mine", "+claim/list", "+registry"],
     orbitalAssay: ["+mine/status"],
-    worldAffairs: ["+factions", "+standing", "+clocks", "+territory", "+operation", "+chronicle"],
-    squadAndLog: ["+party", "+law", "+hull/box", "+notes", "+note/del 1"],
+    worldAffairs: ["+factions", "+standing", "+territory", "+operation"],
+    squadAndLog: ["+party", "+law", "+notes", "+note/del 1"],
     quartersAndRelay: ["+home", "+guest", "+stations", "+focus", "+relay"],
     complianceAndTickets: ["+record", "+jobs", "+job/show 1", "+request", "+enduser", "+enduser/apply"],
     travelSeatsOrders: ["+travel", "+stakeout", "+intercept", "+seat", "+orders", "+order", "+crewcall"],
-    sceneAndNpcIntel: ["+scene", "+recap", "+intel", "+npc", "+timestop"],
+    sceneAndNpcIntel: ["+scene", "+intel", "+timestop"],
     relayFoundryAndMuster: ["+relaypair", "+relayfleet", "+muster"],
     fieldAndRigs: ["+field", "+tv", "+tv/1"],
     worldgenBuilder: ["+build"],
@@ -205,6 +201,16 @@ describe("the desk that a reply feeds", () => {
   it("is reached from each of its own verbs (B-125)", () => {
     for (const [family, verbs] of Object.entries(VERBS))
       for (const verb of verbs) expect(classifyPendingParserFamilies(verb), verb).toContain(family);
+  });
+
+  it("has no reader for what is only read, nor for a desk that is gone", () => {
+    for (const verb of [
+      "+clocks", "+chronicle", "+chronicle/archive 0", "+recap", "+npc/lore Ilse=charter", "+hull/box #91 24", "+relay/receipts",
+      "@corridor/show ceres_stickney", "@tacsim/time show", "@tacsim/pack list", "@mind/doctrine Line",
+      "@facility/list", "@wo/list", "@deposit/list", "@license/show", "@recovery/status", "+market/vendors",
+      "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88",
+    ])
+      expect(classifyPendingParserFamilies(verb), verb).toEqual([]);
   });
 
   it("offers to confirm the end-user registration once the server shows its fee (B-125)", () => {

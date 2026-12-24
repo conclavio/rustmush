@@ -122,7 +122,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastRelayCoverageReadiness);
                 Assert.IsTrue(view.LastRelayCoverageReadiness.NeedsHealing);
                 CollectionAssert.AreEqual(new[] { "ceres" }, view.LastRelayCoverageReadiness.OrphanPlaceNodeIds);
-                StringAssert.Contains("Coverage Readiness", view.TelemetryText);
+                StringAssert.Contains("Coverage advice score 64%", view.TelemetryText);
             }
             finally
             {

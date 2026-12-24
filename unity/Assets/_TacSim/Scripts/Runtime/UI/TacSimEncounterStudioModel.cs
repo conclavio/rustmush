@@ -147,7 +147,6 @@ namespace TacSim.UI
         public int CooldownWarningCount;
         public int DuplicateGateCount;
         public int CampaignCurveScore = 100;
-        public string CurveGrade = "A";
         public readonly List<StudioRaiderCampaignWavePoint> OrderedWaves = new List<StudioRaiderCampaignWavePoint>();
         public readonly List<StudioRaiderCampaignFinding> Findings = new List<StudioRaiderCampaignFinding>();
     }
@@ -1492,7 +1491,6 @@ namespace TacSim.UI
             if (raiders.Parties.Count == 0)
             {
                 rep.CampaignCurveScore = 100;
-                rep.CurveGrade = "A";
                 return rep;
             }
 
@@ -1608,13 +1606,6 @@ namespace TacSim.UI
 
             int lesserCount = rep.SpikeCount + rep.CooldownWarningCount + rep.DuplicateGateCount;
             rep.CampaignCurveScore = Math.Max(0, 100 - rep.InvertedGateCount * 22 - lesserCount * 10);
-            rep.CurveGrade = rep.CampaignCurveScore >= 90
-                ? "A"
-                : rep.CampaignCurveScore >= 75
-                    ? "B"
-                    : rep.CampaignCurveScore >= 55
-                        ? "C"
-                        : "D";
             return rep;
         }
 
@@ -1624,15 +1615,6 @@ namespace TacSim.UI
         // =========================================================================
 
         private static readonly string[] CanonicalProvingModes = { "skirmish", "hold" };
-
-        private static string ComputeEncounterSuiteGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
 
         public sealed class StudioEncounterSuiteReadinessReport
         {
@@ -1648,7 +1630,6 @@ namespace TacSim.UI
             public int TotalWarnings;
             public int AutoFixableCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioEncounterAuditFinding> Findings = new List<StudioEncounterAuditFinding>();
         }
@@ -1827,7 +1808,6 @@ namespace TacSim.UI
             res.TotalWarnings = warns;
             RepairEncounterSuite(doc, kind, doctrineSources, out res.AutoFixableCount);
             res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            res.Grade = ComputeEncounterSuiteGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
         }
@@ -1890,7 +1870,6 @@ namespace TacSim.UI
             public int ItemCount;
             public int DistinctHullCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public int ErrorCount;
             public int WarningCount;
@@ -1919,7 +1898,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int PortfolioScore;
-            public string Grade = "F";
             public readonly List<StudioEncounterCatalogPackEntry> Packs = new List<StudioEncounterCatalogPackEntry>();
             public readonly List<StudioEncounterCatalogFinding> Findings = new List<StudioEncounterCatalogFinding>();
             public string Summary = string.Empty;
@@ -2112,7 +2090,6 @@ namespace TacSim.UI
                         ItemCount = itemCount,
                         DistinctHullCount = packHulls.Count,
                         ReadinessScore = readiness.ReadinessScore,
-                        Grade = readiness.Grade,
                         ReadyForRelease = readiness.ReadyForRelease,
                         ErrorCount = readiness.TotalErrors,
                         WarningCount = readiness.TotalWarnings,
@@ -2287,7 +2264,6 @@ namespace TacSim.UI
             rep.PortfolioScore = rep.TotalPacks == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
-            rep.Grade = ComputeEncounterSuiteGrade(rep.PortfolioScore);
 
             rep.Summary = $"Encounter portfolio advice score {rep.PortfolioScore}% · {rep.TotalPacks} pack(s) · {rep.ReadyPackCount}/{rep.TotalPacks} with no fault found · {rep.CoveredKinds.Count}/3 pillars · {rep.TotalRaiderParties} raider(s) · {rep.TotalProvingScenarios} scenario(s) · {rep.TotalPicketActors} picket(s) · {rep.DistinctUnitHulls.Count} hull(s) · {rep.ErrorCount}e/{rep.WarningCount}w";
 

@@ -1086,8 +1086,6 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
-    drop(reg.panel_feed("relay.board")?);
-    reg.query_handler("relay.board", Arc::new(BoardQuery))?;
     // The mixed verb includes real reservation/settlement commands.
     reg.classify_commands(mush_core::CommandCompatibility::EconomyCarveOut);
     reg.command(
@@ -1108,23 +1106,6 @@ pub fn units(envelope: &Envelope) -> u32 {
         Some(d) if d.bytes > crate::dispatch::SHORT_MESSAGE_BYTES => u32::MAX,
         Some(d) => d.bytes.div_ceil(128),
         None => (envelope.payload().len() as u32).div_ceil(128),
-    }
-}
-
-/// Query hydration uses the exact same player-safe board as line clients.
-pub struct BoardQuery;
-impl mush_core::QueryHandler for BoardQuery {
-    fn query(
-        &self,
-        world: &World,
-        actor: ObjId,
-        _params: &serde_json::Value,
-    ) -> Result<mush_proto::OutputEvent, mush_proto::RichText> {
-        Ok(mush_proto::OutputEvent::Panel {
-            feed: "relay.board".into(),
-            kind: mush_proto::PanelFrameKind::Keyframe,
-            data: serde_json::json!({"lines":board(world,actor)}),
-        })
     }
 }
 

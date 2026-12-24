@@ -476,7 +476,6 @@ describe("mind-envelope-studio", () => {
 
     const empty = auditMindDoctrineFleetMatrix([]);
     expect(empty.fleetScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.findings[0]?.code).toBe("EMPTY_MIND_FLEET");
   });
 

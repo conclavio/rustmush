@@ -172,7 +172,6 @@ describe("unit-compare workbench model", () => {
     expect(tune1.tunedThermal).toBe(true);
     expect(tune1.tunedHullScale).toBe(true);
     expect(tune1.afterReport.meetsGoal).toBe(true);
-    expect(tune1.afterReport.grade).toBe("A");
     expect(tune1.afterReport.matchupScore).toBe(100);
 
     const tune2 = autoTuneUnitDocForMatchup(tune1.doc, heavy, { rangeM: 1000, facet: "front", goalMode: "parity" });

@@ -434,6 +434,8 @@ namespace TacSim.UI
         public const int MaxAtlasNameBytes = 128;
         public const int MaxAtlasShortDescBytes = 256;
         public const int MaxAtlasTextBytes = 8192;
+        /// <summary>One examine detail of a room: `MAX_DETAIL_BYTES` in `crates/mush-atlas/src/apply.rs`.</summary>
+        public const int MaxAtlasDetailBytes = 2048;
 
         private static bool IsValidAtlasRoomKind(string kind) =>
             string.Equals(kind, "indoor", StringComparison.Ordinal) ||
@@ -1099,7 +1101,8 @@ namespace TacSim.UI
             float y1,
             out string createdRoomId,
             string kind = "indoor",
-            string access = "")
+            string access = "",
+            string id = "")
         {
             createdRoomId = string.Empty;
             if (doc == null || !doc.IsObject) return doc;
@@ -1108,7 +1111,7 @@ namespace TacSim.UI
             var entries = next["entries"];
             var bp = ParseBlueprint(doc);
 
-            string baseId = "room." + SlugifyToken(name, "chamber");
+            string baseId = id.StartsWith("room.", StringComparison.Ordinal) ? id : "room." + SlugifyToken(name, "chamber");
             string roomId = baseId;
             int suffix = 2;
             while (entries.ContainsKey(roomId))

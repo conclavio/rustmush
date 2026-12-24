@@ -9,9 +9,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use common::{MockWebHooks, spawn_server, test_config};
+use mush_net_web::{AppliedBundle, apply_content_bundle};
+use mush_storykit::{STEP_TIMEOUT, wait_until, within};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 const TEST_TOKEN_1: &str = "studio-secret-token-42-padding-for-32-bytes";
 const TEST_TOKEN_2: &str = "preflight-secret-99-padding-for-32-bytes-ok";
@@ -1358,6 +1361,45 @@ async fn post(url: &str, body: &Value) -> (StatusCode, Value) {
     (status, resp.json().await.expect("reply"))
 }
 
+async fn repo_status(url: &str) -> Value {
+    let resp = reqwest::Client::new()
+        .get(format!("{url}/repo-status"))
+        .bearer_auth(TEST_TOKEN_7)
+        .send()
+        .await
+        .expect("repo-status");
+    assert_eq!(resp.status(), StatusCode::OK);
+    resp.json().await.expect("reply")
+}
+
+/// A preflight of a new label for the dray, which is clean while `main` has the old one.
+async fn clean_preflight(url: &str) -> Value {
+    let (status, reply) = post(
+        &format!("{url}/preflight"),
+        &json!({ "files": [{
+            "path": "units/dray.json",
+            "baseline_content": DRAY_ON_MAIN,
+            "content": pretty(&json!({ "label": "Dray II" }))
+        }] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    reply
+}
+
+/// Give `repo` an `origin` that has its `main`: a folder, which is the answer.
+fn add_origin(repo: &TempGitRepo) -> PathBuf {
+    let origin = repo.dir.join(".git/test-origin.git");
+    run_git(&repo.dir, &["init", "--bare", ".git/test-origin.git"]);
+    run_git(
+        &repo.dir,
+        &["remote", "add", "origin", &origin.to_string_lossy()],
+    );
+    run_git(&repo.dir, &["push", "origin", "main"]);
+    origin
+}
+
 fn commit_file(repo: &TempGitRepo, path: &str, text: &str) {
     let at = repo.dir.join("crates/tacsim/content").join(path);
     std::fs::create_dir_all(at.parent().expect("folder")).expect("mkdir");
@@ -1622,13 +1664,7 @@ async fn content_pr_writes_a_file_whole_when_its_layout_cannot_stay_and_says_so(
 #[tokio::test]
 async fn content_pr_pushes_twice_under_one_name_and_reports_a_missing_pull_request() {
     let repo = TempGitRepo::create();
-    let origin = repo.dir.join(".git/test-origin.git");
-    run_git(&repo.dir, &["init", "--bare", ".git/test-origin.git"]);
-    run_git(
-        &repo.dir,
-        &["remote", "add", "origin", &origin.to_string_lossy()],
-    );
-    run_git(&repo.dir, &["push", "origin", "main"]);
+    let origin = add_origin(&repo);
     let url = studio_server(&repo, true).await;
 
     let mut branches = Vec::new();
@@ -1666,4 +1702,441 @@ async fn content_pr_pushes_twice_under_one_name_and_reports_a_missing_pull_reque
         run_git(&repo.dir, &["branch", "--list", "content-studio/*"]),
         ""
     );
+}
+
+/// 53a, B-433: a pushed branch is only on origin, and its pull request is open until the branch is merged
+/// or deleted there.
+#[tokio::test]
+async fn content_pr_lists_the_studio_branches_of_origin_until_they_are_merged_or_deleted() {
+    let repo = TempGitRepo::create();
+    let origin = add_origin(&repo);
+    let url = studio_server(&repo, true).await;
+    let mut pushed = Vec::new();
+    for slug in ["first", "second"] {
+        let (status, reply) = post(
+            &format!("{url}/pr"),
+            &json!({ "branch_slug": slug, "files": [{
+                "path": format!("units/{slug}.json"),
+                "content": pretty(&json!({ "label": slug }))
+            }] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{reply}");
+        assert_eq!(reply["pushed"], json!(true));
+        pushed.push(reply["branch"].as_str().expect("branch").to_owned());
+    }
+    // Another server pushed this one, so the checkout has never seen it.
+    let elsewhere = "content-studio/elsewhere".to_owned();
+    run_git(&origin, &["branch", &elsewhere, &pushed[0]]);
+
+    let listed = |reply: &Value| -> Vec<String> {
+        let mut names: Vec<String> = reply["studio_branches"]
+            .as_array()
+            .expect("studio_branches")
+            .iter()
+            .map(|branch| {
+                assert_eq!(branch["ahead_of_base"], json!(1), "{branch}");
+                branch["branch"].as_str().expect("name").to_owned()
+            })
+            .collect();
+        names.sort();
+        names
+    };
+    let open = vec![elsewhere.clone(), pushed[0].clone(), pushed[1].clone()];
+    assert_eq!(listed(&clean_preflight(&url).await), open);
+    let mut on_status: Vec<String> =
+        serde_json::from_value(repo_status(&url).await["open_studio_branches"].clone())
+            .expect("names");
+    on_status.sort();
+    assert_eq!(on_status, open);
+
+    // The first is merged and its branch stays; the last is closed and its branch goes.
+    run_git(&origin, &["branch", "-f", "main", &pushed[0]]);
+    run_git(&origin, &["branch", "-D", &pushed[1]]);
+    assert_eq!(listed(&clean_preflight(&url).await), Vec::<String>::new());
+    assert_eq!(repo_status(&url).await["open_studio_branches"], json!([]));
+}
+
+/// 53a, B-434: a comparison with a base branch that could not be fetched says that it may be old.
+#[tokio::test]
+async fn content_pr_says_that_the_base_may_be_old_when_the_fetch_fails() {
+    let repo = TempGitRepo::create();
+    let origin = add_origin(&repo);
+    let url = studio_server(&repo, false).await;
+    assert_eq!(clean_preflight(&url).await["base_stale"], Value::Null);
+
+    std::fs::rename(&origin, origin.with_extension("gone")).expect("take origin away");
+    let reply = clean_preflight(&url).await;
+    let said = reply["base_stale"].as_str().expect("a reason");
+    assert!(
+        said.starts_with(
+            "The server could not fetch `main` from origin, so its commit may be old: "
+        ),
+        "{said}"
+    );
+    let (status, reply) = post(
+        &format!("{url}/pr"),
+        &json!({ "dry_run": true, "files": [{ "path": "units/new.json", "content": "{}" }] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    assert!(
+        reply["notes"][0]
+            .as_str()
+            .is_some_and(|note| note.contains("its commit may be old")),
+        "{reply}"
+    );
+
+    // What the old commit refuses may be right on origin.
+    let edit = |baseline: &str, content: &str| {
+        json!({ "files": [{
+            "path": "units/dray.json", "baseline_content": baseline, "content": content
+        }] })
+    };
+    let newer = pretty(&json!({ "label": "Dray of a newer build" }));
+    for (request, status) in [
+        (edit(&newer, "{}"), StatusCode::CONFLICT),
+        (edit(DRAY_ON_MAIN, DRAY_ON_MAIN), StatusCode::BAD_REQUEST),
+    ] {
+        let (got, reply) = post(&format!("{url}/pr"), &request).await;
+        assert_eq!(got, status, "{reply}");
+        assert!(
+            reply["error"]
+                .as_str()
+                .is_some_and(|error| error.contains("its commit may be old")),
+            "{reply}"
+        );
+    }
+}
+
+/// 53a, B-435: a client that is still sending a large body gets the text of the refusal.
+#[tokio::test]
+async fn content_pr_refusal_reaches_a_client_that_sends_a_large_body() {
+    let repo = TempGitRepo::create();
+    let on = studio_server(&repo, false).await;
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    let addr = spawn_server(Arc::new(MockWebHooks::new()), cfg).await;
+    let off = format!("http://{addr}/api/content-studio");
+    let body = json!({ "files": [], "body": "x".repeat(3 * 1024 * 1024) }).to_string();
+
+    for (url, status, error) in [
+        (
+            &on,
+            StatusCode::UNAUTHORIZED,
+            "Invalid Content Studio PR token.",
+        ),
+        (
+            &off,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "is not enabled on this server.",
+        ),
+    ] {
+        for route in ["pr", "preflight"] {
+            // One connection may be lucky.
+            for _ in 0..4 {
+                let resp = reqwest::Client::new()
+                    .post(format!("{url}/{route}"))
+                    .bearer_auth("wrong")
+                    .header("content-type", "application/json")
+                    .body(body.clone())
+                    .send()
+                    .await
+                    .expect("an answer and no reset");
+                assert_eq!(resp.status(), status);
+                let reply: Value = resp.json().await.expect("reply");
+                assert!(
+                    reply["error"]
+                        .as_str()
+                        .is_some_and(|text| text.ends_with(error)),
+                    "{reply}"
+                );
+            }
+        }
+    }
+}
+
+/// 53a, B-435: a request with a bad token is refused before its body is read, and a body that does not
+/// come is not waited for.
+#[tokio::test]
+async fn content_pr_checks_the_token_before_the_body_and_ends_a_slow_body() {
+    let repo = TempGitRepo::create();
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_7.to_owned());
+    cfg.request_timeout_ms = 200;
+    let addr = spawn_server(Arc::new(MockWebHooks::new()), cfg).await;
+
+    for route in ["pr", "preflight"] {
+        for (token, status) in [("wrong", "401"), (TEST_TOKEN_7, "408")] {
+            let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
+            let head = format!(
+                "POST /api/content-studio/{route} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: 4000000\r\n\r\n{{"
+            );
+            stream.write_all(head.as_bytes()).await.expect("send");
+            let mut start = [0_u8; 12];
+            within("an answer without the body", stream.read_exact(&mut start))
+                .await
+                .expect("read");
+            assert_eq!(
+                String::from_utf8_lossy(&start),
+                format!("HTTP/1.1 {status}"),
+                "{route} with {token}"
+            );
+        }
+    }
+}
+
+/// 53a, B-436: the status names the commit of the base branch, whatever the checkout has checked out.
+#[tokio::test]
+async fn content_pr_status_names_the_commit_of_the_base_branch() {
+    let repo = TempGitRepo::create();
+    let url = studio_server(&repo, false).await;
+    let old_main = run_git(&repo.dir, &["rev-parse", "main"]);
+    run_git(&repo.dir, &["checkout", "-b", "work"]);
+    commit_file(&repo, "units/work.json", "{}\n");
+    assert_eq!(repo_status(&url).await["head_sha"], json!(old_main[..12]));
+
+    // Origin's main is ahead of the local one.
+    add_origin(&repo);
+    run_git(&repo.dir, &["push", "origin", "work:main"]);
+    commit_file(&repo, "units/more_work.json", "{}\n");
+    let new_main = run_git(&repo.dir, &["rev-parse", "origin/main"]);
+    assert_ne!(new_main, old_main);
+    assert_eq!(repo_status(&url).await["head_sha"], json!(new_main[..12]));
+}
+
+/// 53a, B-437: a start removes the worktree that a stopped server left. The module's own test says which
+/// ones stay.
+#[tokio::test]
+async fn content_pr_removes_a_leftover_worktree_at_a_start() {
+    let repo = TempGitRepo::create();
+    // No system gives a process this id.
+    let left = std::env::temp_dir().join(format!(
+        "rustmush-cs-pr-{}-1-start-of-{}",
+        u32::MAX,
+        std::process::id()
+    ));
+    let left_name = left.to_string_lossy().into_owned();
+    run_git(&repo.dir, &["worktree", "add", "--detach", &left_name]);
+    studio_server(&repo, false).await;
+    wait_until(STEP_TIMEOUT, "the leftover's removal", async || {
+        !left.exists() && !run_git(&repo.dir, &["worktree", "list"]).contains("start-of-")
+    })
+    .await;
+}
+
+/// Apply the bundle that a studio client gives out for `files` to the folder of `repo`.
+fn apply_bundle(repo: &TempGitRepo, files: &Value) -> Result<AppliedBundle, String> {
+    apply_content_bundle(&bundle_text(files), &repo.dir)
+}
+
+fn bundle_text(files: &Value) -> String {
+    pretty(&json!({
+        "schema": 1, "branch": "content-studio/x", "base_branch": "main", "title": "x", "body": "x",
+        "files": files
+    }))
+}
+
+/// 53a, B-044 and B-045: with the service off, a bundle is applied by hand. One new price in the shipped
+/// lane pack changes the line of the price and that of the digest, and applied again it changes nothing.
+#[test]
+fn an_offline_bundle_moves_only_the_edited_line_and_the_digest() {
+    let shipped = shipped_lane();
+    let repo = TempGitRepo::create();
+    commit_file(&repo, LANE, &shipped);
+    let baseline = as_browser(&serde_json::from_str(&shipped).expect("lane JSON"));
+    let mut edited = baseline.clone();
+    *price_in(&mut edited["entries"]).expect("a price") = json!(987_654);
+    let files = json!([
+        { "path": LANE, "baseline_content": pretty(&baseline), "content": sign(&mut edited) },
+        { "path": "lane/ceres_phobos-v1.json", "content": pretty(&baseline) }
+    ]);
+
+    let applied = apply_bundle(&repo, &files).expect("applied");
+    let (lane_path, kept_path) = (
+        "crates/tacsim/content/lane/ceres_phobos.json",
+        "crates/tacsim/content/lane/ceres_phobos-v1.json",
+    );
+    assert_eq!(applied.written, [lane_path, kept_path]);
+    let read = |path: &str| std::fs::read_to_string(repo.dir.join(path)).expect("read back");
+    let lane = read(lane_path);
+    let changed = changed_lines(&shipped, &lane);
+    assert_eq!(changed.len(), 2, "{changed:?}");
+    assert!(changed[0].starts_with("\"digest\""), "{changed:?}");
+    assert!(changed[1].contains("987654"), "{changed:?}");
+    assert_eq!(
+        run_git(&repo.dir, &["diff", "--numstat"]),
+        format!("2\t2\t{lane_path}")
+    );
+    let digest = mush_content::load_pack(&lane)
+        .expect("the pack in the checkout verifies")
+        .manifest()
+        .digest()
+        .to_hex();
+    assert!(applied.notes[0].contains(&digest), "{:?}", applied.notes);
+    assert_eq!(read(kept_path), shipped);
+
+    let again = apply_bundle(&repo, &files).expect("applied again");
+    assert_eq!(again.written, Vec::<String>::new());
+    assert_eq!(again.unchanged, [lane_path, kept_path]);
+    assert_eq!(read(lane_path), lane);
+}
+
+/// 53a, B-044: a bundle that would undo newer work in the checkout names the file and writes nothing, not
+/// even its other files.
+#[test]
+fn an_offline_bundle_is_refused_by_file_name_when_the_checkout_moved_on() {
+    // The hash that both clients send for this text; see `content_pr_takes_a_client_hash_of_whole_number_floats`.
+    const CLIENT_HASH: &str = "deb4a117b88c55182e3feea84bee06212918918f5b3355ce2b0a1c89a74490d2";
+    let shipped = "{ \"b\": [10.0, -0.5, 0.0, 12, 0.000063129, -1.5e-7, 2e22], \"a\": { \"9\": 1.25, \"10\": \"caf\u{e9}\" } }\n";
+    let sent = shipped.replace("10.0", "11").replace("0.0,", "0,");
+    let repo = TempGitRepo::create();
+    let dray = repo.dir.join("crates/tacsim/content/units/dray.json");
+    let bundle = json!([
+        { "path": "units/new.json", "content": "{}\n" },
+        { "path": "units/dray.json", "baseline_sha256": CLIENT_HASH, "content": sent }
+    ]);
+    let refused = |files: &Value, reasons: &[&str]| {
+        let err = apply_bundle(&repo, files).expect_err(reasons[0]);
+        for reason in reasons.iter().chain(&["Nothing was written."]) {
+            assert!(err.contains(reason), "{reason}: {err}");
+        }
+        assert_eq!(run_git(&repo.dir, &["status", "--porcelain"]), "", "{err}");
+    };
+
+    // Git takes a folder away with its last file, so there is one more.
+    commit_file(&repo, "units/other.json", "{}\n");
+    // Overnight a row came in that the author never saw.
+    let newer = shipped.replace("12,", "12, 13,");
+    commit_file(&repo, "units/dray.json", &newer);
+    refused(
+        &bundle,
+        &["`crates/tacsim/content/units/dray.json`: Base branch file changed"],
+    );
+    // A bundle from a client that sent no baselines cannot say what its author saw.
+    refused(
+        &json!([{ "path": "units/dray.json", "content": sent }]),
+        &["units/dray.json`: File exists", "no baseline"],
+    );
+    run_git(&repo.dir, &["rm", "crates/tacsim/content/units/dray.json"]);
+    run_git(&repo.dir, &["commit", "-m", "dray is gone"]);
+    refused(&bundle, &["units/dray.json` started from a text"]);
+
+    commit_file(&repo, "units/dray.json", shipped);
+    let applied = apply_bundle(&repo, &bundle).expect("the text that the author started from");
+    assert_eq!(applied.written.len(), 2);
+    assert_eq!(
+        std::fs::read_to_string(&dray).expect("dray"),
+        shipped.replace("10.0", "11")
+    );
+}
+
+/// The paths and packs of a bundle are held to the rules of `/pr`, and a text that was only sent before is
+/// no sign that the file was ever merged.
+#[test]
+fn an_offline_bundle_keeps_to_the_content_folders() {
+    let repo = TempGitRepo::create();
+    let outside = repo.dir.join("outside");
+    std::fs::create_dir_all(&outside).expect("mkdir");
+    link_folder(&outside, &repo.dir.join("crates/tacsim/content/link"));
+    let unsigned = json!({ "manifest": { "id": "tacsim.pack.x", "version": 1 }, "entries": {} });
+    for (path, content, reason) in [
+        ("../Cargo.toml", "{}".to_owned(), "must end with one of"),
+        ("../evil.json", "{}".to_owned(), "path traversal"),
+        ("crates/tacsim/src/x.json", "{}".to_owned(), "allowlist"),
+        ("link/x.json", "{}".to_owned(), "through the symlink"),
+        ("units/x.json", "{ no".to_owned(), "not valid JSON"),
+        ("units/x.json", pretty(&unsigned), "pack verification"),
+    ] {
+        let err = apply_bundle(&repo, &json!([{ "path": path, "content": content }]))
+            .expect_err("refused");
+        assert!(err.contains(reason), "{path}: {err}");
+    }
+    assert_eq!(std::fs::read_dir(&outside).expect("outside").count(), 0);
+
+    let design = json!([{
+        "path": "units/design_x.json", "accepted_sha256": ["0".repeat(64)], "content": "{}\n"
+    }]);
+    let elsewhere = apply_content_bundle(&bundle_text(&design), &outside).expect_err("no checkout");
+    assert!(
+        elsewhere.contains("not the root of a checkout"),
+        "{elsewhere}"
+    );
+    let applied = apply_bundle(&repo, &design).expect("a design that is not merged yet");
+    let design_path = "crates/tacsim/content/units/design_x.json";
+    assert_eq!(applied.written, [design_path]);
+    // Nor is it a sign that the file was never there.
+    let [note] = applied.notes.as_slice() else {
+        panic!("one note: {:?}", applied.notes);
+    };
+    assert!(
+        note.contains(design_path) && note.contains("deleted or renamed"),
+        "{note}"
+    );
+}
+
+/// A raised pack takes every pack that pins it along, and that can be more files than one request to the
+/// server may hold.
+#[tokio::test]
+async fn an_offline_bundle_can_hold_more_files_than_a_request() {
+    let files: Vec<Value> = (0..33)
+        .map(|n| json!({ "path": format!("units/many_{n}.json"), "content": "{}\n" }))
+        .collect();
+    let files = json!(files);
+    let repo = TempGitRepo::create();
+    let applied = apply_bundle(&repo, &files).expect("applied");
+    assert_eq!(applied.written.len(), 33);
+
+    let url = studio_server(&repo, false).await;
+    let (status, reply) = post(&format!("{url}/pr"), &json!({ "files": files })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        reply["error"]
+            .as_str()
+            .is_some_and(|err| err.contains("maximum 32")),
+        "{reply}"
+    );
+}
+
+/// The commands that a client copies go on only after the program succeeds.
+#[test]
+fn the_offline_program_fails_when_the_bundle_is_refused() {
+    let repo = TempGitRepo::create();
+    let bundle = repo.dir.join("content-studio-pr-bundle.json");
+    let run = |baseline: &str| {
+        let files = json!([{
+            "path": "units/dray.json", "baseline_content": baseline, "content": "{ \"label\": \"Dray II\" }"
+        }]);
+        std::fs::write(&bundle, bundle_text(&files)).expect("write bundle");
+        Command::new(env!("CARGO_BIN_EXE_apply-content-bundle"))
+            .args([&bundle, &repo.dir])
+            .output()
+            .expect("run the program")
+    };
+    let refused = run("{ \"label\": \"Dray 0\" }");
+    assert!(!refused.status.success());
+    let said = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(said.contains("units/dray.json"), "{said}");
+    let applied = run(DRAY_ON_MAIN);
+    assert!(applied.status.success());
+    let said = String::from_utf8_lossy(&applied.stdout).into_owned();
+    assert_eq!(said.trim(), "wrote crates/tacsim/content/units/dray.json");
+}
+
+/// Link a folder: a symlink, or on Windows a junction, which needs no special right.
+fn link_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).expect("symlink");
+    #[cfg(windows)]
+    {
+        // To `cmd` a slash starts a switch.
+        let path = |at: &Path| at.to_string_lossy().replace('/', "\\");
+        let made = Command::new("cmd")
+            .args(["/C", "mklink", "/J", &path(link), &path(target)])
+            .output()
+            .expect("mklink");
+        assert!(made.status.success(), "{made:?}");
+    }
 }

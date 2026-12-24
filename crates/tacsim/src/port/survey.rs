@@ -13,6 +13,7 @@ use mush_economy::{
 use mush_org::{OrgId, PrincipalId};
 
 use crate::port::families::PortHandles;
+use crate::port_tick::Reads;
 use crate::store::TacsimStore;
 use crate::surface::survey::{SurveyKey, SurveyRecord};
 
@@ -440,13 +441,16 @@ pub(crate) fn contract_replaceable(w: &World, row: &SurveyRecord) -> bool {
         })
 }
 
-pub(crate) fn records(ctx: &Ctx<'_>) -> Result<Vec<SurveyRecord>, String> {
-    let handles = ctx.w.module_state::<PortHandles>().ok_or(UNAVAILABLE)?;
+pub(crate) fn records(ctx: &impl Reads) -> Result<Vec<SurveyRecord>, String> {
+    let handles = ctx
+        .world()
+        .module_state::<PortHandles>()
+        .ok_or(UNAVAILABLE)?;
     let mut result = Vec::new();
     for offer in offers() {
         let key = SurveyKey::parse(offer.id).ok_or(UNAVAILABLE)?;
         if let Some(row) = ctx
-            .action_state(&handles.families.surveys, &key)
+            .record(&handles.families.surveys, &key)
             .map_err(|_| UNAVAILABLE)?
         {
             row.check().map_err(|_| UNAVAILABLE)?;
@@ -569,13 +573,26 @@ pub fn services(w: &World, venue: &mush_market::MarketId) -> Vec<mush_market::Se
                 ic_secs: offer.term_ic_s,
             },
             contract: None,
-            take: format!("+survey/accept {}", offer.id).into(),
+            take: format!("{TAKE}{}", offer.id).into(),
         })
         .collect()
 }
 
-fn plan(ctx: &Ctx<'_>, offer: &SurveyOffer) -> Result<SurveyRecord, String> {
-    let w: &World = ctx.w;
+/// The command that takes an offer, before its name.
+const TAKE: &str = "+survey/accept ";
+
+/// The offer that [`services`] put on the board as `service`.
+pub(crate) fn offer_on_board(service: &mush_market::Service) -> Option<&'static SurveyOffer> {
+    service.take.strip_prefix(TAKE).and_then(offer)
+}
+
+/// **The commission that `+survey/accept` would file for `actor` now**, or the line it refuses with.
+pub(crate) fn plan(
+    ctx: &impl Reads,
+    actor: ObjId,
+    offer: &SurveyOffer,
+) -> Result<SurveyRecord, String> {
+    let w = ctx.world();
     if !mush_economy::has_fact_provider(w, FACT_PROVIDER) || !site_available(w, offer) {
         return Err(UNAVAILABLE.into());
     }
@@ -583,8 +600,8 @@ fn plan(ctx: &Ctx<'_>, offer: &SurveyOffer) -> Result<SurveyRecord, String> {
     if handles.survey_accept.is_none() {
         return Err(UNAVAILABLE.into());
     }
-    let account = crate::port::licence::gateway_account(w, ctx.actor).ok_or(NO_ACCOUNT)?;
-    let payee = crate::port::credit::own_account(w, ctx.actor)
+    let account = crate::port::licence::gateway_account(w, actor).ok_or(NO_ACCOUNT)?;
+    let payee = crate::port::credit::own_account(w, actor)
         .ok_or(NO_ACCOUNT)?
         .id;
     for row in records(ctx)? {
@@ -615,7 +632,7 @@ fn plan(ctx: &Ctx<'_>, offer: &SurveyOffer) -> Result<SurveyRecord, String> {
         offer: SurveyKey::parse(offer.id).ok_or(UNAVAILABLE)?,
         revision: offer.revision,
         account,
-        pilot: ctx.actor,
+        pilot: actor,
         sponsor,
         sponsor_account: sponsor_account.0,
         payee: payee.0,
@@ -637,11 +654,52 @@ fn plan(ctx: &Ctx<'_>, offer: &SurveyOffer) -> Result<SurveyRecord, String> {
 /// **The pockets in an offer's block** (doc 32 cut S.1): its site's scheme's, 256 on every
 /// shipped site. A record's coverage holds 256 (`crate::surface::survey::SurveyRecord`), so
 /// commissions are authored on shipped sites only, and a sounding on any other credits none.
-fn block_pocket_count(w: &World, offer: &SurveyOffer) -> i64 {
+pub(crate) fn block_pocket_count(w: &World, offer: &SurveyOffer) -> i64 {
     CanonicalId::new(offer.site).map_or(
         crate::surface::address::Scheme::SHIPPED.pockets_in_block(),
         |site| crate::surface::chart::site_scheme(w, &site).pockets_in_block(),
     )
+}
+
+/// Whether the reward of `row` was paid, or came back to Occator.
+fn is_settled(w: &World, row: &SurveyRecord) -> bool {
+    w.module_state::<EconomyStore>()
+        .and_then(|s| s.snapshot().contract(ContractId(row.contract)))
+        .is_some_and(|c| matches!(c.state, ContractState::Settled { .. }))
+}
+
+/// Whether `row` still keeps its offer from everybody else, unpaid.
+pub(crate) fn is_under_way(w: &World, row: &SurveyRecord) -> bool {
+    !contract_replaceable(w, row) && !is_settled(w, row)
+}
+
+/// **Where a commission under way stands with its pilot**: a word for a panel, and the one that
+/// `+survey` prints.
+pub(crate) fn standing_of(w: &World, row: &SurveyRecord) -> (&'static str, &'static str) {
+    let contract = w
+        .module_state::<EconomyStore>()
+        .and_then(|s| s.snapshot().contract(ContractId(row.contract)));
+    if !contract_valid(w, row) {
+        ("needs_review", "contract needs staff review")
+    } else if matches!(
+        contract.map(|c| c.state),
+        Some(ContractState::Cancelled | ContractState::Expired)
+    ) {
+        ("ended", "contract ended; refund pending")
+    } else if row.cancelled.is_some() {
+        ("canceled", "canceled; refund pending")
+    } else if row.completed.is_some() {
+        ("logged", "survey logged; settlement pending")
+    } else if w.world_ic_now().at > row.deadline_ic {
+        (
+            "overdue",
+            "work deadline passed; awaiting expiry and refund",
+        )
+    } else if contract_active(w, row) {
+        ("funded", "reward escrowed")
+    } else {
+        ("awaiting_funds", "waiting for funding")
+    }
 }
 
 fn say(ctx: &mut Ctx<'_>, line: impl Into<String>) {
@@ -663,44 +721,14 @@ fn show(ctx: &mut Ctx<'_>, id: Option<&str>) -> Result<(), CmdError> {
         let state = match row {
             None => "open".to_owned(),
             Some(row) if contract_replaceable(ctx.w, row) => "open".to_owned(),
-            Some(row) => {
-                let contract = ctx
-                    .w
-                    .module_state::<EconomyStore>()
-                    .and_then(|s| s.snapshot().contract(ContractId(row.contract)));
-                if matches!(
-                    contract.map(|c| c.state),
-                    Some(ContractState::Settled { .. })
-                ) {
-                    "completed and paid".to_owned()
-                } else if row.pilot != ctx.actor {
-                    "taken".to_owned()
-                } else {
-                    let funding = if !contract_valid(ctx.w, row) {
-                        "contract needs staff review"
-                    } else if matches!(
-                        contract.map(|c| c.state),
-                        Some(ContractState::Cancelled | ContractState::Expired)
-                    ) {
-                        "contract ended; refund pending"
-                    } else if row.cancelled.is_some() {
-                        "canceled; refund pending"
-                    } else if row.completed.is_some() {
-                        "survey logged; settlement pending"
-                    } else if ctx.w.world_ic_now().at > row.deadline_ic {
-                        "work deadline passed; awaiting expiry and refund"
-                    } else if contract_active(ctx.w, row) {
-                        "reward escrowed"
-                    } else {
-                        "waiting for funding"
-                    };
-                    format!(
-                        "yours: {}/{pockets} pockets; {funding}; due {}",
-                        row.covered(),
-                        crate::port::licence::ic_stamp(row.deadline_ic)
-                    )
-                }
-            }
+            Some(row) if is_settled(ctx.w, row) => "completed and paid".to_owned(),
+            Some(row) if row.pilot != ctx.actor => "taken".to_owned(),
+            Some(row) => format!(
+                "yours: {}/{pockets} pockets; {}; due {}",
+                row.covered(),
+                standing_of(ctx.w, row).1,
+                crate::port::licence::ic_stamp(row.deadline_ic)
+            ),
         };
         let reward = crate::port::coop::money_minor(ctx, offer.reward_minor);
         say(
@@ -748,7 +776,7 @@ fn accept(ctx: &mut Ctx<'_>, id: &str, go: bool) -> Result<(), CmdError> {
     if go {
         crate::port::relationships::reconcile(ctx).map_err(CmdError::msg)?;
     }
-    let row = plan(ctx, offer).map_err(CmdError::msg)?;
+    let row = plan(ctx, ctx.actor, offer).map_err(CmdError::msg)?;
     if !go {
         let pockets = block_pocket_count(ctx.w, offer);
         let reward = crate::port::coop::money_minor(ctx, row.reward_minor);
@@ -825,20 +853,30 @@ fn accept(ctx: &mut Ctx<'_>, id: &str, go: bool) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// **Whether `+survey/cancel` takes `row` from `actor` now.**
+///
+/// # Errors
+///
+/// The line the verb would answer.
+pub(crate) fn may_cancel(w: &World, actor: ObjId, row: &SurveyRecord) -> Result<(), &'static str> {
+    if row.pilot == actor
+        && row.completed.is_none()
+        && row.cancelled.is_none()
+        && contract_valid(w, row)
+        && !contract_replaceable(w, row)
+    {
+        return Ok(());
+    }
+    Err(NOT_YOURS)
+}
+
 fn cancel(ctx: &mut Ctx<'_>, id: &str, go: bool) -> Result<(), CmdError> {
     let row = records(ctx)
         .map_err(CmdError::msg)?
         .into_iter()
-        .find(|r| {
-            r.offer.key_text() == id
-                && r.pilot == ctx.actor
-                && r.completed.is_none()
-                && r.cancelled.is_none()
-        })
+        .find(|r| r.offer.key_text() == id)
         .ok_or_else(|| CmdError::msg(NOT_YOURS))?;
-    if !contract_valid(ctx.w, &row) || contract_replaceable(ctx.w, &row) {
-        return Err(CmdError::msg(NOT_YOURS));
-    }
+    may_cancel(ctx.w, ctx.actor, &row).map_err(CmdError::msg)?;
     if !go {
         say(
             ctx,

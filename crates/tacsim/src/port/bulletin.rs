@@ -93,9 +93,9 @@ pub struct MarketBulletinBoard {
     pub published_ic_day: i64,
     /// Exact IC timestamp (seconds) when this bulletin was published.
     pub published_ic_secs: i64,
-    /// Whether every port with authored asks had stocked at least one ask when published.
-    /// Allows a freshly-seeded world's day-0 bulletin to finalize once initial clerks finish
-    /// stocking, after which publications occur strictly once per IC day.
+    /// Whether the first stocking is over: every authored ask was on sale once, or the IC day of
+    /// the first bulletin has passed. Until then a new world's bulletin follows its clerks; after
+    /// that there is one publication an IC day.
     #[serde(default)]
     pub bootstrap_complete: bool,
     /// Published public port bid/ask rows, sorted deterministically by `(good, venue)`.
@@ -813,8 +813,8 @@ fn all_authored_asks_stocked(w: &World, board: &MarketBulletinBoard) -> bool {
     true
 }
 
-/// Periodic port-tick hook: publishes a fresh public market bulletin once per IC day
-/// (finalizing the initial day-0 bulletin once all port stock clerks finish seeding asks).
+/// Periodic port-tick hook: publishes a fresh public market bulletin once per IC day. The first
+/// day's follows the port stock clerks until all their asks are seeded.
 pub(crate) fn tick(ctx: &mut Ctx<'_>) {
     let now_ic = ctx.w.world_ic_now().at;
     let today = ic_day(now_ic);
@@ -826,7 +826,7 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
             (
                 b.published_ic_secs > 0 && b.published_ic_day >= today,
                 b.entries.is_empty(),
-                b.bootstrap_complete,
+                b.bootstrap_complete || (b.published_ic_secs > 0 && b.published_ic_day < today),
                 b.entries
                     .iter()
                     .filter(|e| e.best_ask_minor.is_some())
@@ -837,7 +837,10 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
         return;
     }
 
-    let snapshot = build_snapshot(ctx.w);
+    let mut snapshot = build_snapshot(ctx.w);
+    // The first stocking ends once, with its IC day at the latest: a house good that is never
+    // restocked would hold it open for good (B-429).
+    snapshot.bootstrap_complete |= prev_complete;
     if snapshot.entries.is_empty() && was_empty {
         return;
     }

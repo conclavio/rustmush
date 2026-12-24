@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -295,7 +296,7 @@ namespace TacSim.Tests
             {
                 var modal = modalGo.AddComponent<TacSimContentStudioModal>();
                 var stBase = JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.ceres_freeport"",""version"":4,""requires"":[]},""entries"":{""room.c01"":{""def"":{""name"":""Old""}}}}");
-                var stEdit = JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.ceres_freeport"",""version"":4,""requires"":[]},""entries"":{""room.c01"":{""def"":{""name"":""New""}}}}");
+                var stEdit = JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.ceres_freeport"",""version"":4,""requires"":[]},""entries"":{""room.c01"":{""def"":{""name"":""Dock 5’s 'Rim'""}}}}");
                 var castBase = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.cast.ceres_freeport"",""version"":1,""requires"":[{""id"":""neighborhood.ceres_freeport"",""version"":4}]},""entries"":{""npc.a"":{""def"":{""name"":""A""}}}}");
                 var castEdit = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.cast.ceres_freeport"",""version"":1,""requires"":[{""id"":""neighborhood.ceres_freeport"",""version"":4}]},""entries"":{""npc.a"":{""def"":{""name"":""A2""}}}}");
                 var noopDoc = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.noop"",""version"":1,""requires"":[]},""entries"":{}}");
@@ -337,10 +338,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, wavePlan.TotalWaves);
                 Assert.AreEqual(1, wavePlan.IndependentWaveCount);
                 Assert.AreEqual(1, wavePlan.StackedWaveCount);
-                Assert.AreEqual("A", wavePlan.Grade);
                 Assert.AreEqual(100, wavePlan.PlanScore);
                 Assert.AreEqual("content/wave-1-station", wavePlan.Waves[1].BaseBranch);
-                StringAssert.Contains("PR Wave Plan Grade A", modal.StatusMessage);
+                StringAssert.Contains("PR Wave Plan: advice score 100%", modal.StatusMessage);
 
                 // Stacked PR Wave Script & Manifest Exporter via modal (PR 272)
                 var stackExp = modal.BuildWorkspacePrWaveStackExport(maxFilesPerWave: 4);
@@ -349,21 +349,36 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, stackExp.UnsignedTotalCount);
                 Assert.IsFalse(stackExp.ReadyToExecute);
                 StringAssert.Contains("# [blocked]", stackExp.BashScript);
-                StringAssert.Contains("PR Wave Stack Export Grade", modal.StatusMessage);
+                StringAssert.Contains("PR Wave Stack Export: advice score", modal.StatusMessage);
 
                 modal.Workspace.Get("neighborhood.ceres_freeport").IsChecked = true;
                 modal.Workspace.Get("tacsim.cast.ceres_freeport").IsChecked = true;
                 var signedExp = modal.BuildWorkspacePrWaveStackExport(maxFilesPerWave: 4);
                 Assert.IsTrue(signedExp.ReadyToExecute);
                 Assert.AreEqual(2, signedExp.ExecutableWaveCount);
-                Assert.AreEqual("A", signedExp.Grade);
+                Assert.AreEqual(100, signedExp.ExportScore);
                 StringAssert.Contains("git checkout -B 'content/wave-2-cast' 'content/wave-1-station'", signedExp.BashScript);
                 StringAssert.Contains("Start-Sleep -Seconds 3", signedExp.PowershellScript);
-                // B-183: a clean checkout has none of the edits, so the scripts write them, snapshots included.
+                // B-183: a clean checkout has none of the edits, so the scripts bring them, snapshots included.
                 const string snapshot = "crates/tacsim/content/world/neighborhood.ceres_freeport-v4.json";
                 CollectionAssert.Contains(signedExp.Steps[0].SourcePaths, snapshot);
-                StringAssert.Contains($"> '{snapshot}'\ngit add -- ", signedExp.BashScript);
-                StringAssert.Contains($"WriteAllBytes((Join-Path $PWD '{snapshot}')", signedExp.PowershellScript);
+                // 53a, B-044 and B-045: they come as a bundle with the baselines, and the program puts it into the checkout.
+                // Windows PowerShell reads such a script as ANSI text, and the author may have to edit the bundle in it.
+                var bundle = Regex.Match(signedExp.PowershellScript, @"\[IO\.File\]::WriteAllText\(\$bundle, '(\{[\x20-\x7e]+\})'\)\n(.*)\ngit add -- ");
+                Assert.AreEqual(TacSimContentPrCoordinator.ApplyBundleProgram + " $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }", bundle.Groups[2].Value);
+                var files = JsonNode.Parse(bundle.Groups[1].Value.Replace("''", "'"))["files"];
+                Assert.AreEqual(64, files[0].Str("baseline_sha256").Length);
+                StringAssert.Contains("Dock 5\\u2019s ''Rim''", bundle.Groups[1].Value);
+                StringAssert.Contains("Dock 5’s 'Rim'", files[0].Str("content"));
+                Assert.AreEqual(snapshot, files[1].Str("path"));
+                StringAssert.Contains($"> \"$bundle\"\n{TacSimContentPrCoordinator.ApplyBundleProgram} \"$bundle\" .\ngit add -- ", signedExp.BashScript);
+                // A wave that is refused stops the script with nothing pushed, so the script can be run again.
+                foreach (string script in new[] { signedExp.BashScript, signedExp.PowershellScript })
+                {
+                    var order = new List<string>();
+                    foreach (Match m in Regex.Matches(script, "^(git commit|git push|gh pr create) ", RegexOptions.Multiline)) order.Add(m.Groups[1].Value);
+                    CollectionAssert.AreEqual(new[] { "git commit", "git commit", "git push", "gh pr create", "git push", "gh pr create" }, order);
+                }
                 StringAssert.Contains("\"schema\": \"tacsim.studio.pr_wave_stack.v1\"", signedExp.ManifestJson);
             }
             finally

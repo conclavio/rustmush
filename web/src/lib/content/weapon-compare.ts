@@ -292,7 +292,6 @@ export function compareWeaponDefs(
 export const WEAPON_THERMAL_CANONICAL_RANGES_M: readonly number[] = [250, 500, 1000, 1500, 2000];
 
 export type WeaponThermalStatus = "sustainable" | "throttled" | "lockout";
-export type WeaponThermalGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface WeaponRangeThroughputSample {
   rangeM: number;
@@ -340,7 +339,6 @@ export interface WeaponThermalEnvelopeReport {
   closestBenchmarkLabel: string;
   throughputRatioVsPeerPct: number;
   balanceScore: number;
-  balanceGrade: WeaponThermalGrade;
 }
 
 function roundAwayFromZeroWeapon(val: number): number {
@@ -366,7 +364,6 @@ type CoreThermalSim = Omit<
   | "closestBenchmarkLabel"
   | "throughputRatioVsPeerPct"
   | "balanceScore"
-  | "balanceGrade"
 >;
 
 function simulateCoreThermalEnvelope(
@@ -543,16 +540,6 @@ export function analyzeWeaponThermalEnvelope(
     penalty += Math.min(20, roundAwayFromZeroWeapon(Math.abs(throughputRatioVsPeerPct - 100) * 0.2));
   }
   const balanceScore = Math.max(0, Math.min(100, 100 - penalty));
-  const balanceGrade: WeaponThermalGrade =
-    balanceScore >= 90
-      ? "A"
-      : balanceScore >= 75
-        ? "B"
-        : balanceScore >= 60
-          ? "C"
-          : balanceScore >= 40
-            ? "D"
-            : "F";
 
   return {
     ...sim,
@@ -561,6 +548,5 @@ export function analyzeWeaponThermalEnvelope(
     closestBenchmarkLabel: closest.label,
     throughputRatioVsPeerPct,
     balanceScore,
-    balanceGrade,
   };
 }

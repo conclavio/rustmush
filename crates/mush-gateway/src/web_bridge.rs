@@ -932,9 +932,10 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
         Box::pin(async move {
             let conn_id = ConnId(conn);
             // Every structured query — local (`NarrativeBacklog`) or
-            // world-routed — charges the strict query flood bucket so
+            // world-routed — charges the query flood bucket, so that
             // `flood_exempt` (mail compose, chargen) can never be abused to
-            // bypass flood control (HIGH-2). Queries do NOT stamp idle time.
+            // bypass flood control (HIGH-2). It is not the bucket of typed
+            // lines. Queries do NOT stamp idle time.
             if self.core.sessions.check_query_flood(conn_id) == FloodVerdict::Throttled {
                 self.direct_error_reply(conn_id, id, "You're doing that too fast.");
                 return;
@@ -1786,6 +1787,14 @@ mod tests {
             .filter(|m| matches!(m, ToServer::Inbound(WireInbound::Composing { .. })))
             .count();
         assert_eq!(composing_sent, 1);
+
+        // The queries have used up their own allowance and none of the player's.
+        sessions.set_flood_exempt(char_key(actor), false);
+        bridge.line(conn.0, "look".to_owned()).await;
+        assert!(link.input_msgs.lock().unwrap().iter().any(|m| matches!(
+            m,
+            ToServer::Inbound(WireInbound::Cmd { line, .. }) if line == "look"
+        )));
     }
 
     /// A link that pauses on the first `ConnUp` so tests can deterministically

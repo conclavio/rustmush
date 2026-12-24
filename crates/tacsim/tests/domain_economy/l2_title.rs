@@ -220,7 +220,7 @@ fn l2_a_hull_is_listed_where_she_lies_and_stays_while_listed() {
         &mut rig.tw,
         seller,
         tacsim::port_fleet_feed::PORT_FLEET_FEED,
-        serde_json::json!({}),
+        serde_json::json!({ "sections": ["hulls"] }),
     );
     let her = &frame["hulls"]["rows"][0];
     assert_eq!(her["can_undock"], false, "{her}");

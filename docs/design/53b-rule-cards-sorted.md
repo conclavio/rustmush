@@ -91,11 +91,6 @@ the page. When a constant moves, the test prints the sentence the page should no
 
 Two lines that gave away what Q-53-4 keeps for play were taken off `hardware` and `mining`.
 
-**Two server lines are wrong and were not changed here.** Both are in
-`crates/tacsim/src/surface/retrieval.rs`. `TOLD_LAPSED` tells a lapsed taker of a retrieval "Nothing
-is charged", while the lapse gives their bond to the poster. `POST_PREVIEW` says that Tycho Mutual
-takes any job nobody accepts, while it takes only those bound for Ceres.
-
 **For the second half.** Fifteen more builders read only the port or the hull class, so most of their
 text is fixed too. Doc 53 counts them as planners and they are not in these tables. §6 says which two
 went. Raids run only where a server turns the raid director on, and Houses buy only where a server

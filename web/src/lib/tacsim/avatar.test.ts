@@ -181,6 +181,11 @@ describe("Wave N: Server-Synced 3D Character Customizer", () => {
     expect(sent.length).toBe(1);
     expect(sent[0]).toMatch(/^\+avatar\/set v1:a=astra;.*;h=1;/);
 
+    // B-342: the look is synced when the feed says so, not when the button is pressed.
+    expect(screen.queryByText("Synced with server")).toBeNull();
+    store.observeAvatarPanel({ schema_version: 1, updates: { "#10": sent[0]!.slice("+avatar/set ".length) } });
+    await screen.findByText("Synced with server");
+
     // Switch to Celeste
     await fireEvent.click(screen.getByRole("button", { name: "Celeste" }));
     expect(store.selfAvatar.archetype).toBe("celeste");

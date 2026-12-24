@@ -14,7 +14,7 @@ import {
   resolveImportDutyReferencePriceMinor,
   type GoodItemDef,
   type MarketBulletinSnapshot,
-} from "./trade";
+} from "./tradePlans";
 
 function makeStowage(
   cargoLines: StowageSnapshot["cargoLines"],

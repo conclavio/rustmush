@@ -1,0 +1,188 @@
+#![cfg(test)]
+//! A server for tests of the windows that read the port feeds (doc 53 unit CL.20c), the twin of
+//! `web/src/lib/fixtures/recordedServer.ts`. It answers each request from the server's own sample
+//! files, as `docs/interface/08-panel-feeds.md` says, and it notes every command that goes out. A
+//! window that has moved onto a feed sends none when it opens.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use mush_proto::{
+    ClientCaps, ClientKind, ColorDepth, ObjRef, OutputEvent, PanelFrameKind, RichText,
+};
+use serde_json::{Map, Value, json};
+
+use super::pixel::FRAME_INTERVAL;
+use super::port_feeds::{GATHER, PANEL_CHANGED_FEED, PortRequest};
+use super::{TuiApp, frame_text};
+
+/// How long an answer takes, unless a test makes it longer.
+const LATENCY: Duration = Duration::from_millis(50);
+/// How long after a window opens its sections are there: the pump sees the window at its next tick.
+pub const ANSWERED: Duration = FRAME_INTERVAL
+    .saturating_add(GATHER)
+    .saturating_add(LATENCY);
+
+/// One sample file, such as `port_fleet.json`.
+pub fn sample(file: &str) -> Value {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../web/src/lib/fixtures/port"
+    );
+    let text = std::fs::read_to_string(format!("{dir}/{file}")).expect(file);
+    serde_json::from_str(&text).expect(file)
+}
+
+pub struct RecordedServer {
+    pub app: TuiApp,
+    /// Every command that went out, typed or hidden.
+    pub commands: Vec<String>,
+    /// Every request for a port feed.
+    pub asked: Vec<PortRequest>,
+    /// What each feed answers with: a frame with every section that a request may name.
+    pub frames: BTreeMap<String, Value>,
+    pub latency: Duration,
+    /// Leave requests without an answer.
+    pub silent: bool,
+    /// Refuse every request with this line.
+    pub refusal: Option<&'static str>,
+    /// Put the sections' numbers into the header of an answer.
+    pub numbers_in_header: bool,
+    pub started_utc: i64,
+    /// How often each section has changed, as `panel.changed` counts it.
+    pub revisions: BTreeMap<&'static str, u64>,
+    now: Instant,
+    on_the_way: Vec<(Instant, OutputEvent)>,
+}
+
+impl RecordedServer {
+    pub fn new() -> RecordedServer {
+        let mut frames: BTreeMap<_, _> = ["industry", "finance", "fleet", "operations", "network"]
+            .map(|name| (format!("port.{name}"), sample(&format!("port_{name}.json"))))
+            .into();
+        let mut trade = sample("port_trade.json");
+        // This sample answers a request that named no section, so it does not say which it has.
+        trade["params"] = json!({ "sections": [
+            "listings", "open_quotes", "market_bulletins", "ship", "locker", "berth", "simulator",
+        ] });
+        frames.insert("port.trade".to_owned(), trade);
+        let caps = ClientCaps {
+            kind: ClientKind::Ssh,
+            color: ColorDepth::Ansi16,
+            width: 120,
+            height: 34,
+            utf8: true,
+            structured: false,
+        };
+        RecordedServer {
+            app: TuiApp::new(caps),
+            commands: Vec::new(),
+            asked: Vec::new(),
+            frames,
+            latency: LATENCY,
+            silent: false,
+            refusal: None,
+            numbers_in_header: false,
+            started_utc: 1_797_967_200,
+            revisions: BTreeMap::new(),
+            now: Instant::now(),
+            on_the_way: Vec::new(),
+        }
+    }
+
+    /// Keys of the player.
+    pub fn press(&mut self, keys: &[u8]) {
+        self.commands.extend(self.app.feed_input(keys).submit);
+    }
+
+    pub fn screen(&mut self) -> String {
+        frame_text(&mut self.app, 120, 34)
+    }
+
+    pub fn deliver(&mut self, event: &OutputEvent) {
+        let _ = self.app.apply_event(event);
+    }
+
+    pub fn log_in(&mut self, id: &str, name: &str) {
+        self.deliver(&OutputEvent::SessionInfo {
+            character: ObjRef::new(id, name),
+            account: "ann".to_owned(),
+            connections: 1,
+        });
+    }
+
+    /// Something changed these sections for the player, and `panel.changed` says so.
+    pub fn change(&mut self, sections: &[&'static str]) {
+        for key in sections {
+            *self.revisions.entry(key).or_default() += 1;
+        }
+        let data = json!({
+            "schema": { "id": PANEL_CHANGED_FEED, "version": 1, "retain": "latest" },
+            "started_utc": self.started_utc,
+            "revisions": self.revisions,
+        });
+        self.deliver(&panel(PANEL_CHANGED_FEED, data));
+    }
+
+    /// Time passes, at the rate of the pump's clock.
+    pub fn pass(&mut self, time: Duration) {
+        let end = self.now + time;
+        while self.now + FRAME_INTERVAL <= end {
+            self.now += FRAME_INTERVAL;
+            let now = self.now;
+            let (come, on_the_way) = std::mem::take(&mut self.on_the_way)
+                .into_iter()
+                .partition(|(at, _)| *at <= now);
+            self.on_the_way = on_the_way;
+            for (_, event) in come {
+                self.deliver(&event);
+            }
+            let (requests, _) = self.app.port_feeds_tick(now);
+            for request in requests {
+                if !self.silent {
+                    let reply = OutputEvent::Reply {
+                        id: request.id,
+                        event: Box::new(self.answer(&request)),
+                    };
+                    self.on_the_way.push((now + self.latency, reply));
+                }
+                self.asked.push(request);
+            }
+            self.commands.extend(self.app.pixel_take_orders());
+        }
+    }
+
+    fn answer(&self, request: &PortRequest) -> OutputEvent {
+        let feed = request.feed;
+        let Value::Object(frame) = &self.frames[feed] else {
+            panic!("{feed} has no frame");
+        };
+        let names = |params: &Value| -> Vec<String> {
+            serde_json::from_value(params["sections"].clone()).expect(feed)
+        };
+        let (known, asked) = (names(&frame["params"]), names(&request.params));
+        let unknown = asked.iter().any(|name| !known.contains(name));
+        let invalid = unknown.then(|| format!("Invalid {} query.", feed.replace('.', " ")));
+        if let Some(line) = self.refusal.map(str::to_owned).or(invalid) {
+            return OutputEvent::Sys(RichText::plain(line));
+        }
+        let mut data: Map<String, Value> = frame
+            .iter()
+            .filter(|(key, _)| !known.contains(key) || asked.contains(key))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        data.insert("params".to_owned(), request.params.clone());
+        if self.numbers_in_header {
+            data.insert("revisions".to_owned(), json!(self.revisions));
+        }
+        panel(feed, Value::Object(data))
+    }
+}
+
+pub fn panel(feed: &str, data: Value) -> OutputEvent {
+    OutputEvent::Panel {
+        feed: feed.into(),
+        kind: PanelFrameKind::Keyframe,
+        data,
+    }
+}

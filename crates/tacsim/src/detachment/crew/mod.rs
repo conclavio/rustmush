@@ -1,8 +1,9 @@
 //! Port hiring records for real NPCs. Boarding remains ordinary movement.
-mod boarding;
+pub(crate) mod boarding;
 mod commands;
 pub mod content;
 pub mod discharge;
+pub(crate) mod hires;
 pub(crate) mod personnel;
 mod runtime;
 pub mod wages;
@@ -88,11 +89,11 @@ impl CrewContract {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct HireOffer {
-    npc: ObjId,
+pub(crate) struct HireOffer {
+    pub(crate) npc: ObjId,
     room: ObjId,
-    terms: HireTerms,
-    terms_hash: CanonicalHash,
+    pub(crate) terms: HireTerms,
+    pub(crate) terms_hash: CanonicalHash,
 }
 fn present(world: &World, actor: ObjId, kind: ObjKind) -> Option<ObjId> {
     let object = world.get(actor)?;
@@ -193,6 +194,29 @@ fn offers(
     }
     result.sort_by_key(|offer| offer.npc);
     Ok(result)
+}
+
+/// **The offers that `+sortie/crew` shows `viewer` where they stand**, and whether some of them cannot
+/// be read.
+pub(crate) fn offers_to(
+    ctx: &impl crate::port_tick::Reads,
+    viewer: ObjId,
+) -> (Vec<HireOffer>, bool) {
+    let world = ctx.world();
+    if present(world, viewer, ObjKind::Player).is_none() {
+        return (Vec::new(), false);
+    }
+    let Some(handles) = world.module_state::<CrewHandles>() else {
+        return (Vec::new(), true);
+    };
+    let found = offers(world, viewer, |npc| {
+        let contract = ctx
+            .record(&handles.contracts, &npc)
+            .map_err(|error| error.to_string())?;
+        runtime::check_contract(npc, contract)
+    });
+    let dark = found.is_err();
+    (found.unwrap_or_default(), dark)
 }
 
 /// **Who is for hire where `viewer` stands**, each with the line their `#` mark carries.

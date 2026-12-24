@@ -1202,18 +1202,22 @@ fn build_tier1_space_panel_payloads(
                 let families: Vec<&'static str> =
                     spec.spectral.families().iter().map(|f| f.id()).collect();
 
-                let (tenure_kind, tenure_holder, tenure_expires_ic, contestable) = if spec.tenure
-                    == crate::port::def::Tenure::Commons
-                {
-                    ("commons", None, None, false)
-                } else if let (Some(c), Some(handles)) = (ctx, port_handles) {
+                // `None` when the claims cannot be read, as in a pulled frame (B-422): the next
+                // space tick reads them.
+                let claims_read = ctx.zip(port_handles).and_then(|(c, handles)| {
                     let key = crate::surface::claims::BlockKey {
                         site: cluster.id.clone(),
                         letter: spec.letter,
                     };
-                    if let Ok(Some(record)) = c.action_state(&handles.families.claims, &key)
-                        && let Some(claim) = record.claim.as_ref()
-                        && claim.live(now_ic)
+                    c.action_state(&handles.families.claims, &key).ok()
+                });
+                let (tenure_kind, tenure_holder, tenure_expires_ic, contestable) =
+                    if spec.tenure == crate::port::def::Tenure::Commons {
+                        (Some("commons"), None, None, Some(false))
+                    } else if let Some(claim) = claims_read
+                        .flatten()
+                        .and_then(|record| record.claim.as_ref())
+                        .filter(|claim| claim.live(now_ic))
                     {
                         let yours = viewer
                             .is_some_and(|v| super::mining::claim_covers(w, claim, v, now_ic));
@@ -1223,21 +1227,20 @@ fn build_tier1_space_panel_payloads(
                         let can_contest = !yours
                             && claim.player_held()
                             && crate::surface::tenure::contest_open(claim.registered_ic, now_ic);
-                        (kind, holder, expires, can_contest)
+                        (Some(kind), holder, expires, Some(can_contest))
                     } else if spec.tenure == crate::port::def::Tenure::Held
                         && let Some(org) = spec.holder_org.as_ref()
                     {
-                        ("held", Some(org.as_str().to_owned()), None, false)
+                        (
+                            Some("held"),
+                            Some(org.as_str().to_owned()),
+                            None,
+                            Some(false),
+                        )
                     } else {
-                        ("open", None, None, false)
-                    }
-                } else if spec.tenure == crate::port::def::Tenure::Held
-                    && let Some(org) = spec.holder_org.as_ref()
-                {
-                    ("held", Some(org.as_str().to_owned()), None, false)
-                } else {
-                    ("open", None, None, false)
-                };
+                        let read = claims_read.is_some();
+                        (read.then_some("open"), None, None, read.then_some(false))
+                    };
 
                 // Never leak unpinged ore deposit reserves before the viewer pings or matches.
                 let reserves_t = if pinged
@@ -6976,6 +6979,8 @@ fn helm_dock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                         crate::field::crew::hand_over(ctx, hull);
                         super::tick::deliver_active_tow_at_port(ctx, hull, &now);
                         super::tick::deliver_own_retrieval_at_port(ctx, hull);
+                        // Out of free flight she was still under way when the arrival was told.
+                        crate::services::haul::on_docked(ctx.w, hull);
                         let line = format!(
                             "[DOCKING] Hard dock and magnetic collar seal confirmed at {port_name} on frame {} (dz={} mm, vz={} mm/s, spent {} kg RCS propellant; berth transitioned to `Berth::Docked`).",
                             report.frames_replayed,

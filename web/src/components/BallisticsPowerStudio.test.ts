@@ -121,7 +121,7 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
   });
 
   it("renders Pack Readiness scorecard and heals a broken compute core without adding stock cores", async () => {
-    let currentDoc: JsonValue = {
+    const firstDoc: JsonValue = {
       manifest: { id: "tacsim.pack.cores", version: 1, kind: "rules_definition" },
       entries: {
         "tacsim.core.doctrine": {
@@ -130,6 +130,7 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
         },
       },
     };
+    let currentDoc: JsonValue = firstDoc;
     const handleChange = (next: JsonValue) => {
       currentDoc = next;
     };
@@ -138,12 +139,16 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
     });
 
     const barBefore = getByTestId("ballistics-power-readiness-bar");
-    expect(barBefore.textContent).not.toContain("Grade A (100%)");
+    expect(barBefore.textContent).not.toContain("score: 100%");
     await fireEvent.click(getByTestId("ballistics-power-heal-btn"));
+    // The change is shown first (Q-53-21).
+    expect(currentDoc).toBe(firstDoc);
+    expect(getByTestId("heal-preview").textContent).toContain("governed");
+    await fireEvent.click(getByTestId("heal-accept-btn"));
 
     await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange: handleChange });
     const barAfter = getByTestId("ballistics-power-readiness-bar");
-    expect(barAfter.textContent).toContain("Grade A (100%)");
+    expect(barAfter.textContent).toContain("Pack advice score: 100%");
     expect(barAfter.textContent).toContain("Cores: 1/3 classes");
     expect(queryByTestId("ballistics-power-heal-btn")).toBeNull();
   });

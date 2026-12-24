@@ -92,7 +92,7 @@ describe("goods-catalog-audit", () => {
     expect(auditGoodsCatalog(ultraLight).findings.some((f) => f.code === "EXTREME_BULK_DENSITY")).toBe(true);
   });
 
-  it("audits shipped market/goods.json value-chain at 100% Grade A", () => {
+  it("audits shipped market/goods.json value-chain at 100%", () => {
     const goodsPath = path.resolve(process.cwd(), "../crates/tacsim/content/market/goods.json");
     const shipped = JSON.parse(fs.readFileSync(goodsPath, "utf-8")) as JsonValue;
     const rep = analyzeGoodsValueChain(shipped);
@@ -101,7 +101,6 @@ describe("goods-catalog-audit", () => {
     expect(rep.underBreakEvenCount).toBe(0);
     expect(rep.holdOutlierCount).toBe(0);
     expect(rep.valueChainScore).toBe(100);
-    expect(rep.valueChainGrade).toBe("A");
 
     const ready = analyzeGoodsCatalogReadiness(shipped);
     expect(ready.isGoodsTable).toBe(true);
@@ -111,7 +110,6 @@ describe("goods-catalog-audit", () => {
     expect(ready.totalErrors).toBe(0);
     expect(ready.totalWarnings).toBe(0);
     expect(ready.readinessScore).toBe(100);
-    expect(ready.grade).toBe("A");
     expect(ready.readyForRelease).toBe(true);
   });
 
@@ -126,7 +124,6 @@ describe("goods-catalog-audit", () => {
     const empty = benchmarkGoodsEconomyDensity(null);
     expect(empty.totalBenchmarkedGoods).toBe(0);
     expect(empty.diversityScore).toBe(0);
-    expect(empty.diversityGrade).toBe("F");
 
     const goodsPath = path.resolve(process.cwd(), "../crates/tacsim/content/market/goods.json");
     const shipped = JSON.parse(fs.readFileSync(goodsPath, "utf-8")) as JsonValue;

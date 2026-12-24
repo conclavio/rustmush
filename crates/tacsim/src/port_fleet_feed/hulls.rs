@@ -1,0 +1,1041 @@
+//! The `hulls` section of `port.fleet`: the ships the reader sails or crews, with their voyages,
+//! sailing plans and berth debts.
+
+use mush_core::{CanonicalId, HookReadContext, ObjId, World};
+use mush_economy::Amount;
+use mush_org::PrincipalId;
+use serde_json::{Value, json};
+
+use crate::port::apply::{credit_scale, minor_of};
+use crate::port::berth::{berth_debtor, berth_debts};
+use crate::port::board::money;
+use crate::port::coop::{helm_of, name_of, titled_to, trade_hulls};
+use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, RunsAt, What};
+use crate::port::owned;
+use crate::port::passenger::store as passenger_store;
+use crate::port::ship::{
+    Berth, HullView, berth_of, command_refusal, damage_line, hull_view, is_hangar_port,
+    may_view_stowage, off_the_lanes, operates, ship_line, standing_for_hull,
+};
+use crate::port::voyage::{self, VoyageState};
+use crate::port::when::{NotBefore, hhmm_minutes};
+use crate::port_feed_wire::{NO_CAP, capped, marked, merged, port_of_entry, port_of_venue_word};
+use crate::store::TacsimStore;
+
+/// Maximum authorized hulls included in one frame.
+const MAX_FLEET_HULLS: usize = 16;
+/// Maximum recent sailing-plan log lines returned per hull.
+const MAX_RECENT_ORDER_LOGS: usize = 8;
+
+fn plan_state_label(state: PlanState) -> &'static str {
+    match state {
+        PlanState::Running => "running",
+        PlanState::Paused => "paused",
+        PlanState::Held => "held",
+    }
+}
+
+fn order_state_label(state: OrderState) -> &'static str {
+    match state {
+        OrderState::Pending => "pending",
+        OrderState::Inflight => "inflight",
+        OrderState::Done => "done",
+        OrderState::Skipped => "skipped",
+        OrderState::Held => "held",
+    }
+}
+
+fn order_is_unfinished(state: OrderState) -> bool {
+    matches!(
+        state,
+        OrderState::Pending | OrderState::Inflight | OrderState::Held
+    )
+}
+
+/// The passage `port.trade` sends, with its times and its ports under this feed's names. Clients
+/// read the other spelling there, so the shared object keeps it.
+fn build_passage_json(w: &World, hull: ObjId) -> Option<Value> {
+    let mut passage = voyage::passage_summary_json(w, hull)?;
+    if let Some(fields) = passage.as_object_mut() {
+        for (shared, sent) in [
+            ("origin", "from_port_name"),
+            ("destination", "to_port_name"),
+            ("eta_ic_days", "eta_ic_days_text"),
+            ("eta_real_seconds", "remaining_utc_secs"),
+            ("eta_utc", "eta_text"),
+        ] {
+            if let Some(value) = fields.remove(shared) {
+                fields.insert(sent.to_owned(), value);
+            }
+        }
+    }
+    Some(passage)
+}
+
+fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) -> Value {
+    // Off the lanes her journey is only paused, and its arrival moves back with the clock (B-540).
+    let passage = (!off_the_lanes(w, hull))
+        .then(|| build_passage_json(w, hull))
+        .flatten();
+    let (record_unreadable, voyage_doc) = match store.voyage_state(hull) {
+        VoyageState::Absent => (false, None),
+        VoyageState::Unreadable => (true, None),
+        VoyageState::Present(v) => (false, Some(v)),
+    };
+
+    let pending_json = voyage_doc.and_then(|v| {
+        v.pending.as_ref().map(|p| {
+            // The step and its attempt are the sailing plan's, so its author's alone (B-503). The
+            // pilot of a planned departure is that author.
+            let own = p.pilot == actor;
+            json!({
+                "seq": p.seq,
+                "pilot_id": p.pilot.to_string(),
+                "to": port_of_venue_word(w, Some(p.to_venue.as_str())),
+                "occupants": p.occupants,
+                "payload_kg": p.payload_kg,
+                "filed_ic": p.filed_ic,
+                "filed_utc": p.filed_at,
+                "step_id": p.order.filter(|_| own),
+                "attempt": own.then_some(p.attempt),
+                "carried_rig_count": p.carried.len(),
+                "left_behind_count": p.left_behind.len(),
+                "plan": {
+                    "route": p.plan.route.as_str(),
+                    "law": p.plan.law.as_str(),
+                    "depart_ic": p.plan.depart_ic,
+                    "total_ic_secs": p.plan.total_s,
+                    "burn_t": p.plan.burn_t,
+                    "crew_days": p.plan.crew_days,
+                    "landed_crew_days": p.plan.landed_crew_days,
+                    "throttle_permille": p.plan.throttle_permille,
+                    "leg_count": p.plan.legs.len(),
+                },
+            })
+        })
+    });
+
+    let departed_json = voyage_doc.and_then(|v| {
+        // Only while she is out: the record outlives her arrival (B-543).
+        voyage::departed_now(w, v).map(|d| {
+            json!({
+                "seq": d.seq,
+                "pilot_id": d.pilot.to_string(),
+                "depart_ic": d.depart_ic,
+                "from": port_of_entry(w, Some(&d.from)),
+                "to": port_of_venue_word(w, Some(d.to_venue.as_str())),
+                "burn_t": d.burn_t,
+                "crew_days": d.crew_days,
+            })
+        })
+    });
+
+    json!({
+        "passage": passage,
+        "record_unreadable": record_unreadable,
+        "last_seq": (!record_unreadable).then(|| voyage_doc.map_or(0, |v| v.last_seq)),
+        "pending": pending_json,
+        "departed": departed_json,
+    })
+}
+
+/// What one step of a plan does. The stored form keeps whole credits and bare object numbers, so the
+/// step is written out here in the feed's own.
+fn build_step_what_json(w: &World, what: &What) -> Value {
+    let unit_price = |major: Option<u64>| major.and_then(|m| minor_of(m, credit_scale(w)));
+    match what {
+        What::Buy {
+            good,
+            qty,
+            max_major,
+            on_short,
+        } => json!({
+            "kind": "buy",
+            "good": good.as_str(),
+            "qty": qty,
+            "max_unit_price_minor": unit_price(*max_major),
+            "on_short": on_short,
+        }),
+        What::Sell {
+            good,
+            qty,
+            min_major,
+            on_short,
+        } => json!({
+            "kind": "sell",
+            "good": good.as_str(),
+            "qty": qty,
+            "min_unit_price_minor": unit_price(*min_major),
+            "on_short": on_short,
+        }),
+        What::Depart {
+            to,
+            not_before,
+            not_after_s,
+            on_fail,
+            crew,
+            throttle_permille,
+            via,
+        } => {
+            let (when, not_before_utc, daily_utc_time) = match not_before {
+                NotBefore::Now => ("now", None, None),
+                NotBefore::Utc(at) => ("at", Some(at), None),
+                NotBefore::UtcDaily(hhmm) => ("daily", None, Some(hhmm)),
+            };
+            json!({
+                "kind": "depart",
+                "to": port_of_venue_word(w, Some(to.as_str())),
+                "when": when,
+                "not_before_utc": not_before_utc,
+                "daily_utc_text": daily_utc_time,
+                "daily_utc_secs": daily_utc_time
+                    .and_then(|hhmm| hhmm_minutes(hhmm))
+                    .map(|minutes| minutes.saturating_mul(60)),
+                "window_utc_secs": not_after_s,
+                "on_fail": on_fail,
+                "crew_ids": crew.iter().map(ObjId::to_string).collect::<Vec<_>>(),
+                "throttle_permille": throttle_permille,
+                "via": via.as_ref().map(CanonicalId::as_str),
+            })
+        }
+        What::Stop => json!({ "kind": "stop" }),
+        What::AwaitTv { slot, until_ic_h } => json!({
+            "kind": "await_tv",
+            "slot": slot,
+            "wait_ic_secs": i64::from(*until_ic_h).saturating_mul(3_600),
+        }),
+    }
+}
+
+/// The hull's sailing plan as `+ship/orders` reads it to `actor`: only its author may read it, so
+/// the next captain, a crew member and staff get null (B-503). The steps still to do go before the
+/// finished ones, which a cut may take, and each says its place in the queue.
+fn build_orders_plan_json(
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    hull: ObjId,
+    include_completed: bool,
+) -> Option<Value> {
+    let doc = match store.orders_state(hull).read_by(actor) {
+        OrdersState::Absent => return None,
+        OrdersState::Unreadable => {
+            return Some(json!({
+                "record_unreadable": true,
+            }));
+        }
+        OrdersState::Present(o) => o,
+    };
+
+    let goods = store.goods();
+    let next_departure = orders::next_departure(w, doc);
+    let mut steps: Vec<(usize, &Order, Option<RunsAt>)> = (1..)
+        .zip(&doc.orders)
+        .zip(orders::ports_of_orders(w, doc))
+        .map(|((position, step), at)| (position, step, at))
+        .filter(|(_, step, _)| include_completed || order_is_unfinished(step.state))
+        .collect();
+    steps.sort_by_key(|(_, step, _)| !order_is_unfinished(step.state));
+    let steps = capped(steps, NO_CAP, |(position, step, at)| {
+        let summary = goods.map(|g| orders::order_summary(w, g, &step.what));
+        let venue = at.as_ref().and_then(|at| at.venue.as_ref());
+        let port = merged(
+            port_of_venue_word(w, venue.map(CanonicalId::as_str)),
+            json!({ "port_name": at.as_ref().map(|at| at.name.as_str()) }),
+        );
+        let row = json!({
+            "id": step.id,
+            "position": position,
+            "state": order_state_label(step.state),
+            "attempt": step.attempt,
+            "refusals": step.refusals,
+            "retry_utc": step.retry_at,
+            "due_utc": next_departure.filter(|_| doc.cursor == Some(step.id)),
+            "awaited_ic": step.awaited,
+            "summary": summary,
+            "what": build_step_what_json(w, &step.what),
+        });
+        merged(row, port)
+    });
+
+    let recent_log = capped(
+        doc.log.iter().rev().collect(),
+        MAX_RECENT_ORDER_LOGS,
+        |line| {
+            json!({
+                "at_utc": line.utc,
+                "at_ic": line.ic,
+                "step_id": line.order,
+                "text": line.text.as_str(),
+            })
+        },
+    );
+
+    let hold_json = doc.hold.as_ref().map(|h| {
+        json!({
+            "step_id": h.order,
+            "reason": h.reason.as_str(),
+            "since_utc": h.since,
+            "retry": h.retry,
+        })
+    });
+
+    let inflight_json = doc.inflight.as_ref().map(|inf| {
+        json!({
+            "step_id": inf.order,
+            "attempt": inf.attempt,
+            "staged_utc": inf.staged_utc,
+            "issued_ic": inf.issued_ic,
+            "restaged": inf.restaged,
+            "want": inf.want,
+            "qty": inf.qty,
+            "quote_id": inf.refs.quote,
+            "contract_id": inf.refs.contract,
+            "ticket": inf.refs.ticket.as_deref(),
+            "line": inf.line.as_deref(),
+        })
+    });
+
+    Some(json!({
+        "record_unreadable": false,
+        "author_id": doc.author.to_string(),
+        "rev": doc.rev,
+        "state": plan_state_label(doc.state),
+        "cursor_step_id": doc.cursor,
+        "next_step_id": doc.next_id,
+        "departs_utc": orders::departs_at(w, hull),
+        "total_step_count": doc.orders.len(),
+        "unfinished_step_count": doc.orders.iter().filter(|s| order_is_unfinished(s.state)).count(),
+        "hold": hold_json,
+        "inflight": inflight_json,
+        "steps": steps,
+        "recent_log": recent_log,
+    }))
+}
+
+/// Whether `actor` may see `hull`. A captive sees the ships that are theirs, as `+ship` has it, and
+/// not one they had a station on (B-504).
+pub(super) fn may_see(w: &World, actor: ObjId, hull: ObjId) -> bool {
+    operates(w, actor, hull) || may_view_stowage(w, actor, hull)
+}
+
+/// The hulls the reader sails, the active one first, then the one their commands go to, then their
+/// own (chartered, assigned or titled to them), then those they hold title to for an organization.
+/// Each group goes by number.
+fn hulls_of(w: &World, actor: ObjId, active: Option<ObjId>) -> Vec<ObjId> {
+    let owner = PrincipalId::Object(actor);
+    let commanded = helm_of(w, actor).map(|helm| helm.hull);
+    let first: Vec<ObjId> = active
+        .into_iter()
+        .chain(commanded.filter(|hull| Some(*hull) != active))
+        .collect();
+    let mut others = trade_hulls(w, actor);
+    others.retain(|hull| !first.contains(hull));
+    others.sort_by_cached_key(|hull| {
+        let own = titled_to(w, *hull, &owner)
+            || standing_for_hull(w, actor, *hull).standing_word != "title";
+        !own
+    });
+    first.into_iter().chain(others).collect()
+}
+
+/// The hulls the reader may see, in the order of [`hulls_of`]: the one asked for alone when they
+/// named one.
+pub(super) fn hulls_in_view(
+    w: &World,
+    actor: ObjId,
+    active: Option<ObjId>,
+    requested: Option<ObjId>,
+) -> Vec<(ObjId, HullView<'_>)> {
+    let mut hulls: Vec<ObjId> = match requested {
+        Some(hull) => vec![hull],
+        None => hulls_of(w, actor, active),
+    };
+    hulls.retain(|hull| may_see(w, actor, *hull));
+    hulls
+        .into_iter()
+        .filter_map(|hull| Some((hull, hull_view(w, hull)?)))
+        .collect()
+}
+
+/// What is owed for `hull`'s berths at every port, or null when the debts are not the reader's: they
+/// are the debtor, or act for the organization that is.
+fn build_berth_arrears_json(w: &World, actor: ObjId, hull: ObjId) -> Option<Value> {
+    let debtor = berth_debtor(w, hull).filter(|who| match who {
+        PrincipalId::Object(id) => *id == actor,
+        PrincipalId::Organization(_) => mush_economy::acts_for(w, actor, who),
+        PrincipalId::System(_) => false,
+    })?;
+    let debts = berth_debts(w, &debtor, hull);
+    let sum = |minor: i64, fields: &str| {
+        json!({
+            format!("{fields}_minor"): minor,
+            format!("{fields}_text"): money(w, Amount::from_minor(minor)),
+        })
+    };
+    let total = debts
+        .values()
+        .fold(0_i64, |sum, minor| sum.saturating_add(*minor));
+    let ports: Vec<Value> = debts
+        .iter()
+        .map(|(port, minor)| {
+            let entry = CanonicalId::new(port.as_str()).ok();
+            merged(sum(*minor, "amount"), port_of_entry(w, entry.as_ref()))
+        })
+        .collect();
+    Some(merged(sum(total, "total"), json!({ "ports": ports })))
+}
+
+/// Whether `+ship/order` and `+ship/undock` take `hull` from the reader now, and the line that
+/// refuses when they do not (B-505).
+fn build_commands_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    hull: ObjId,
+) -> Value {
+    let refused = command_refusal(w, actor, hull);
+    let order_blocked = refused.clone().or_else(|| {
+        let refusal = orders::filing_open(w, actor, hull).err()?;
+        Some(refusal.to_string())
+    });
+    let undock_blocked = refused.or_else(|| {
+        let book = || ctx.map_or(Err(String::new()), passenger_store::list_in);
+        let refusal = voyage::clearance_open(w, actor, hull, book).err()?;
+        Some(refusal.line)
+    });
+    json!({
+        "can_order": order_blocked.is_none(),
+        "order_blocked_text": order_blocked,
+        "can_undock": undock_blocked.is_none(),
+        "undock_blocked_text": undock_blocked,
+        "may_trade_hold": trade_hulls(w, actor).contains(&hull),
+    })
+}
+
+/// Where a ship is, in one word (B-540).
+fn berth_word(w: &World, hull: ObjId, berth: &Berth<'_>) -> &'static str {
+    match berth {
+        Berth::Docked { def, .. } if is_hangar_port(def) => "docked",
+        Berth::Docked { .. } => "settled",
+        Berth::UnderWay if off_the_lanes(w, hull) => "free_flight",
+        Berth::UnderWay => "under_way",
+        Berth::Elsewhere => "elsewhere",
+    }
+}
+
+fn build_hull_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    active: Option<ObjId>,
+    (hull, view): (ObjId, HullView<'_>),
+    include_completed_orders: bool,
+) -> Value {
+    let berth = berth_of(w, hull);
+    let docked_port = match berth {
+        Berth::Docked { map, .. } => Some(&map.entry),
+        Berth::UnderWay | Berth::Elsewhere => None,
+    };
+    let row = json!({
+        "hull_id": hull.to_string(),
+        "hull_name": name_of(w, hull),
+        "mark": view.row.mark,
+        "unit": view.unit.to_string(),
+        "class": view.class_word(),
+        "standing": standing_for_hull(w, actor, hull).standing_word,
+        "is_active": active == Some(hull),
+        "is_commanded": helm_of(w, actor).is_some_and(|helm| helm.hull == hull),
+        "berth": berth_word(w, hull, &berth),
+        "aboard": voyage::aboard(w, hull, actor),
+        "berth_arrears": build_berth_arrears_json(w, actor, hull),
+        "status_line": ship_line(w, &view),
+        "damage_summary": damage_line(w, hull),
+        "voyage": build_voyage_json(w, store, actor, hull),
+        "orders_plan": build_orders_plan_json(w, store, actor, hull, include_completed_orders),
+    });
+    let row = merged(row, build_commands_json(ctx, w, actor, hull));
+    merged(row, port_of_entry(w, docked_port))
+}
+
+/// The `hulls` section: the ships of [`hulls_in_view`].
+pub(super) fn build_hulls_section(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    active: Option<ObjId>,
+    requested: Option<ObjId>,
+    include_completed_orders: bool,
+) -> Value {
+    let seen = hulls_in_view(w, actor, active, requested);
+    let list = capped(seen, MAX_FLEET_HULLS, |hull| {
+        build_hull_json(ctx, w, store, actor, active, hull, include_completed_orders)
+    });
+    // Whoever would have a yard-built ship in their list is told when her register row does not
+    // read.
+    let unreadable = owned::dark_hulls_of(w, actor)
+        .into_iter()
+        .any(|hull| requested.is_none_or(|asked| asked == hull));
+    marked(list, unreadable)
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use mush_core::ObjKind;
+    use smol_str::SmolStr;
+
+    use crate::field::crew::{self, CrewLocation};
+    use crate::port::orders::{HoldNote, LogLine, OnShort, Orders};
+    use crate::port_feed_wire::enabled_store;
+    use crate::port_feed_wire::test_rig::{
+        self, name_faults, port_map_at_ceres, rows, stage_lane, wired_world, with_ctx, yard_ship,
+    };
+    use crate::port_fleet_feed::crew_status::tests::crew_record;
+    use crate::port_fleet_feed::tests::{TestResult, enabled_world, said};
+    use crate::port_fleet_feed::{NO_SUCH_HULL, PORT_FLEET_FEED};
+
+    #[test]
+    fn orders_plan_projection_filters_completed_steps_and_bounds_log_tail() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let hull = ObjId(888);
+
+        let mut plan = Orders::fresh(hull, alice, 1);
+        plan.state = PlanState::Held;
+        plan.cursor = Some(2);
+        plan.hold = Some(HoldNote {
+            order: 2,
+            reason: "Hold full.".to_owned(),
+            since: 100,
+            retry: false,
+        });
+        plan.orders.push(Order {
+            id: 1,
+            state: OrderState::Done,
+            attempt: 1,
+            refusals: 0,
+            retry_at: None,
+            announced: false,
+            reached: None,
+            what: What::Depart {
+                to: CanonicalId::new("ceres")?,
+                not_before: NotBefore::Now,
+                not_after_s: None,
+                on_fail: OnShort::Hold,
+                crew: Vec::new(),
+                throttle_permille: None,
+                via: None,
+            },
+            awaited: None,
+        });
+        plan.orders.push(Order {
+            id: 2,
+            state: OrderState::Held,
+            attempt: 1,
+            refusals: 1,
+            retry_at: None,
+            announced: false,
+            reached: None,
+            what: What::Depart {
+                to: CanonicalId::new("stickney")?,
+                not_before: NotBefore::Now,
+                not_after_s: None,
+                on_fail: OnShort::Hold,
+                crew: Vec::new(),
+                throttle_permille: None,
+                via: None,
+            },
+            awaited: None,
+        });
+        for i in 1..=12_u32 {
+            plan.log.push(LogLine {
+                utc: i64::from(i) * 10,
+                ic: i64::from(i) * 240,
+                order: 2,
+                text: format!("step {i}"),
+            });
+        }
+
+        if let Some(store) = tw.world_mut().module_state_mut::<TacsimStore>() {
+            store.orders.insert(hull, plan);
+        }
+
+        let w = &tw.engine().world;
+        let Some(store) = w.module_state::<TacsimStore>() else {
+            return crate::test_checks::failed("missing TacsimStore");
+        };
+
+        let active_only = build_orders_plan_json(w, store, alice, hull, false)
+            .ok_or("missing active orders plan")?;
+        check_eq!(active_only["state"], json!("held"));
+        check_eq!(active_only["total_step_count"], json!(2));
+        check_eq!(active_only["unfinished_step_count"], json!(1));
+        check_eq!(
+            active_only["steps"]["rows"].as_array().map(Vec::len),
+            Some(1)
+        );
+        check_eq!(
+            active_only["recent_log"]["rows"].as_array().map(Vec::len),
+            Some(MAX_RECENT_ORDER_LOGS)
+        );
+        check_eq!(active_only["hold"]["reason"], json!("Hold full."));
+        check_eq!(active_only["hold"]["step_id"], json!(2));
+        // The newest lines, the last one first, and how many there are.
+        let log = &active_only["recent_log"];
+        check_eq!(log["rows"][0]["text"], json!("step 12"));
+        check_eq!(log["total"], json!(12));
+        check_eq!(log["truncated"], json!(true));
+        check_eq!(name_faults(&active_only), Vec::<String>::new());
+
+        let with_done = build_orders_plan_json(w, store, alice, hull, true)
+            .ok_or("missing full orders plan")?;
+        // The step still to do is first, since a cut takes the last, and each has its place.
+        let steps: Vec<Value> = rows(&with_done["steps"])?
+            .iter()
+            .map(|step| json!([step["id"], step["position"], step["state"]]))
+            .collect();
+        check_eq!(steps, [json!([2, 2, "held"]), json!([1, 1, "done"])]);
+        Ok(())
+    }
+
+    /// **B-553**: past the cap an organization's ship goes before one of the reader's own, though hers
+    /// has the highest number. The ship they are aboard is first of all.
+    #[test]
+    fn a_cut_hull_list_keeps_the_readers_own() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        // Staff act for every organization, so they hold title to its ships as an officer does.
+        let staff = ObjId(1);
+        let mut hulls = Vec::new();
+        for n in 1..=u32::try_from(MAX_FLEET_HULLS)? + 2 {
+            let owner = if n == u32::try_from(MAX_FLEET_HULLS)? + 2 {
+                PrincipalId::Object(staff)
+            } else {
+                PrincipalId::Organization(mush_org::OrgId(7))
+            };
+            hulls.push(yard_ship(&mut tw, n, &format!("Dray {n}"), owner)?);
+        }
+        let own = hulls.pop().ok_or("the reader's own")?;
+        let listed = hulls_of(tw.world(), staff, None);
+        check_eq!(listed.first(), Some(&own));
+        check_eq!(listed.get(1..), Some(hulls.as_slice()));
+
+        // The same through the engine. A plan's log is cut too, its newest lines first.
+        let mut plan = Orders::fresh(own, staff, 1);
+        for i in 1..=12_u32 {
+            plan.log.push(LogLine {
+                utc: i64::from(i) * 10,
+                ic: i64::from(i) * 240,
+                order: 2,
+                text: format!("step {i}"),
+            });
+        }
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .orders
+            .insert(own, plan);
+        let frame = test_rig::pull(&mut tw, staff, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+        let list = &frame["hulls"];
+        check_eq!(rows(list)?.len(), MAX_FLEET_HULLS);
+        check_eq!(list["total"], json!(MAX_FLEET_HULLS + 2));
+        check_eq!(list["truncated"], json!(true));
+        check_eq!(list["rows"][0]["hull_id"], json!(own.to_string()));
+        let log = &list["rows"][0]["orders_plan"]["recent_log"];
+        check_eq!(rows(log)?.len(), MAX_RECENT_ORDER_LOGS);
+        check_eq!(log["rows"][0]["text"], json!("step 12"));
+        check_eq!(log["total"], json!(12));
+
+        // A stranger who asks for a hull by its number learns nothing, not even that there is one.
+        let bob = tw.spawn_player("Bob");
+        let no_hulls =
+            json!({ "rows": [], "total": 0, "truncated": false, "record_unreadable": false });
+        for hull in [own, ObjId(4_000_000)] {
+            let asked = json!({ "hull_id": hull.to_string() });
+            let frame = test_rig::pull(&mut tw, bob, PORT_FLEET_FEED, asked).ok_or("answers")?;
+            check_eq!(frame["hulls"], no_hulls);
+            check_eq!(frame["hull_refused_text"], json!(NO_SUCH_HULL));
+        }
+        // Who asks for no hull, or for one that is theirs to see, is refused nothing.
+        for (who, args) in [
+            (bob, json!({})),
+            (staff, json!({ "hull_id": own.to_string() })),
+        ] {
+            let frame = test_rig::pull(&mut tw, who, PORT_FLEET_FEED, args).ok_or("answers")?;
+            check_eq!(frame["hull_refused_text"], Value::Null);
+        }
+
+        let aboard = hulls.remove(4);
+        let listed = hulls_of(tw.world(), staff, Some(aboard));
+        check_eq!(listed.get(..2), Some([aboard, own].as_slice()));
+        check_eq!(listed.get(2..), Some(hulls.as_slice()));
+
+        // B-552: a ship whose register row does not read has no row here, so whoever holds her
+        // title is told that the list is not whole. A stranger who asks for her still learns
+        // nothing.
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .yard
+            .owned
+            .insert(own, crate::port::owned::Held::Unreadable);
+        let ask = |hull: ObjId| json!({ "hull_id": hull.to_string() });
+        for (args, unreadable) in [(json!({}), true), (ask(own), true), (ask(aboard), false)] {
+            let frame = test_rig::pull(&mut tw, staff, PORT_FLEET_FEED, args).ok_or("answers")?;
+            check_eq!(frame["hulls"]["record_unreadable"], json!(unreadable));
+            check_eq!(frame["hulls"]["total"].is_null(), unreadable);
+            check_eq!(frame["hull_refused_text"], Value::Null);
+        }
+        let frame = test_rig::pull(&mut tw, bob, PORT_FLEET_FEED, ask(own)).ok_or("answers")?;
+        check_eq!(frame["hulls"], no_hulls);
+        check_eq!(frame["hull_refused_text"], json!(NO_SUCH_HULL));
+        // Her owner still is, once taken: the ship is theirs (B-504).
+        let taken = CrewLocation::Captured {
+            carrier: aboard,
+            captor: bob,
+            since_ic: 0,
+        };
+        crew::hold_for_tests(tw.world_mut(), crew_record(staff, taken));
+        let frame = test_rig::pull(&mut tw, staff, PORT_FLEET_FEED, ask(own)).ok_or("answers")?;
+        check_eq!(frame["hulls"]["record_unreadable"], json!(true));
+        Ok(())
+    }
+
+    /// Put `debtor` in arrears for `hull`'s berth at `port`, as the port's tick does.
+    pub(crate) fn owe_berth(
+        tw: &mut mush_testkit::TestWorld,
+        debtor: &PrincipalId,
+        port: &str,
+        hull: ObjId,
+        minor: i64,
+    ) -> TestResult {
+        use mush_economy::{Account, AccountId, AccountStatus, InstrumentId};
+        let (debit, credit) = match debtor {
+            PrincipalId::Object(id) => (u64::from(id.0), 9_000),
+            _ => (8_000, 9_000),
+        };
+        for (id, owner) in [
+            (debit, debtor.clone()),
+            (credit, PrincipalId::Object(mush_core::GOD)),
+        ] {
+            let account = Account {
+                id: AccountId(id),
+                owner,
+                instrument: InstrumentId::new(crate::economy::CREDIT).ok_or("the credit")?,
+                scope: None,
+                name: SmolStr::new("purse"),
+                status: AccountStatus::Active,
+                posted_balance: Amount::ZERO,
+                held_amount: Amount::ZERO,
+                last_hold_seq: 0,
+                credit: mush_economy::CreditPolicy::forbid(),
+                last_journal_seq: 0,
+                revision: 1,
+                approval: None,
+            };
+            check!(with_ctx(tw, |ctx| mush_economy::open_account(ctx, account)));
+        }
+        let ns = crate::port::berth::berth_namespace(port, hull);
+        let (debit, credit) = (AccountId(debit), AccountId(credit));
+        let amount = Amount::from_minor(minor);
+        let _ = with_ctx(tw, |ctx| {
+            mush_economy::create_debt(ctx, debit, credit, amount, &ns)
+        })
+        .map_err(|e| format!("the debt: {e}"))?;
+        Ok(())
+    }
+
+    fn mates_station() -> Result<mush_sim::StationId, &'static str> {
+        mush_sim::StationId::new("mate").ok_or("a station id")
+    }
+
+    /// Give `hull` a cabin with `who` in it, at a station of hers.
+    pub(crate) fn seat_aboard(
+        tw: &mut mush_testkit::TestWorld,
+        hull: ObjId,
+        who: ObjId,
+    ) -> TestResult {
+        let w = tw.world_mut();
+        let cabin = w.create(ObjKind::Room, "Cabin", ObjId(1), None)?;
+        let dock = w.create(ObjKind::Room, "Dock", ObjId(1), None)?;
+        let yard = &mut w.module_state_mut::<TacsimStore>().ok_or("the store")?.yard;
+        if let Some(owned::Held::Present(row)) = yard.owned.get_mut(&hull)
+            && let owned::OwnedBody::Ship(row) = &mut row.body
+        {
+            row.rooms.insert(CanonicalId::new("cabin")?, cabin.0);
+        }
+        w.move_to(who, cabin)?;
+        let station = mates_station()?;
+        let posture = mush_sim::passive_rules_value(json!({}))?;
+        let channels = [mush_core::ChannelId::new("comms").ok_or("a channel")?].into();
+        with_ctx(tw, |ctx| -> Result<(), String> {
+            let domain =
+                mush_sim::open_passive_domain(ctx, dock, dock).map_err(|e| e.to_string())?;
+            let pose = mush_sim::data::Pose::passive(posture);
+            mush_sim::place(ctx, hull, domain, pose).map_err(|e| e.to_string())?;
+            mush_sim::declare_station(ctx, hull, &station, "mate", &channels, None, 1)
+                .map_err(|e| e.to_string())?;
+            mush_sim::commands::assign_station(ctx, hull, &station, who)
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// **B-552**: a member who may only fly an organization's ship has her in the list, so they too
+    /// are told when her register row does not read. Another member is told nothing.
+    #[test]
+    fn a_pilot_without_office_is_told_that_the_ship_does_not_read() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let staff = ObjId(1);
+        let _ = tw.run(staff, "@org/create Harbor House");
+        let house = tw
+            .world()
+            .module_state::<mush_org::OrgStore>()
+            .and_then(|store| store.state().orgs().find(|org| org.name == "Harbor House"))
+            .map(|org| org.id)
+            .ok_or("the house")?;
+        let (pilot, clerk) = (tw.spawn_player("Pilot"), tw.spawn_player("Clerk"));
+        for (who, capability) in [(pilot, "unit.deploy"), (clerk, "relay.speak")] {
+            let _ = tw.run(staff, &format!("@org/grant {who}={} {capability}", house.0));
+        }
+        let friends = yard_ship(&mut tw, 1, "Grey Tern", PrincipalId::Object(staff))?;
+        let hull = yard_ship(&mut tw, 2, "Dray 1", PrincipalId::Organization(house))?;
+        check!(!owned::titled_for(tw.world(), hull, pilot));
+
+        // B-510: at a station of a friend's ship they still have the House's, and it is theirs to fly
+        // and not to trade from. An officer trades from it.
+        let officer = tw.spawn_player("Officer");
+        let _ = tw.run(
+            staff,
+            &format!("@org/grant {officer}={} economy.account.post", house.0),
+        );
+        check!(owned::titled_for(tw.world(), hull, officer));
+        let home = tw.world().get(pilot).and_then(|o| o.location);
+        seat_aboard(&mut tw, friends, pilot)?;
+        for (who, want) in [
+            (
+                pilot,
+                json!([
+                    [friends.to_string(), "crew", false, false],
+                    [hull.to_string(), "title", true, false],
+                ]),
+            ),
+            (officer, json!([[hull.to_string(), "title", true, true]])),
+        ] {
+            let frame =
+                test_rig::pull(&mut tw, who, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+            let sent: Vec<Value> = rows(&frame["hulls"])?
+                .iter()
+                .map(|row| {
+                    json!([
+                        row["hull_id"],
+                        row["standing"],
+                        row["is_commanded"],
+                        row["may_trade_hold"]
+                    ])
+                })
+                .collect();
+            check_eq!((who, json!(sent)), (who, want));
+        }
+        // As a visitor the friend's ship is not theirs to see.
+        let station = mates_station()?;
+        with_ctx(&mut tw, |ctx| {
+            mush_sim::vacate_station(ctx, friends, &station, pilot).map_err(|e| e.to_string())
+        })?;
+        let frame = test_rig::pull(&mut tw, pilot, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+        check_eq!(frame["active_hull_id"], json!(hull.to_string()));
+        check_eq!(frame["hulls"]["total"], json!(1));
+        tw.world_mut().move_to(pilot, home.ok_or("a room")?)?;
+
+        for (dark, pilots) in [
+            (false, json!([1, 1, false])),
+            (true, json!([0, null, true])),
+        ] {
+            if dark {
+                tw.world_mut()
+                    .module_state_mut::<TacsimStore>()
+                    .ok_or("the store")?
+                    .yard
+                    .owned
+                    .insert(hull, owned::Held::Unreadable);
+            }
+            for (who, seen) in [(pilot, pilots), (clerk, json!([0, 0, false]))] {
+                let frame =
+                    test_rig::pull(&mut tw, who, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+                let list = &frame["hulls"];
+                let sent = json!([rows(list)?.len(), list["total"], list["record_unreadable"]]);
+                check_eq!((who, dark, sent), (who, dark, seen));
+            }
+        }
+
+        // With a ship of their own their commands would not go to the House's, so she would not be in
+        // their list and it is whole. An officer would trade from her.
+        for who in [pilot, officer] {
+            yard_ship(&mut tw, 2 + who.0, "Own", PrincipalId::Object(who))?;
+        }
+        for (who, unreadable) in [(pilot, false), (officer, true)] {
+            let frame =
+                test_rig::pull(&mut tw, who, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+            let list = &frame["hulls"];
+            check_eq!(rows(list)?.len(), 1);
+            check_eq!((who, &list["record_unreadable"]), (who, &json!(unreadable)));
+        }
+        Ok(())
+    }
+
+    /// **B-506**: what is owed for a ship's berths is her debtor's, at every port, wherever she lies.
+    /// Whoever acts for an organization reads its debts; a pilot of its ship, her crew and staff do
+    /// not.
+    #[test]
+    fn berth_arrears_are_the_debtors_at_every_port() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let staff = ObjId(1);
+        let _ = tw.run(staff, "@org/create Harbor House");
+        let house = tw
+            .world()
+            .module_state::<mush_org::OrgStore>()
+            .and_then(|store| store.state().orgs().find(|org| org.name == "Harbor House"))
+            .map(|org| org.id)
+            .ok_or("the house")?;
+        let (alice, mate) = (tw.spawn_player("Alice"), tw.spawn_player("Mate"));
+        let (officer, pilot) = (tw.spawn_player("Officer"), tw.spawn_player("Pilot"));
+        for (who, capability) in [(officer, "economy.account.post"), (pilot, "unit.deploy")] {
+            let _ = tw.run(staff, &format!("@org/grant {who}={} {capability}", house.0));
+        }
+        let own = PrincipalId::Object(alice);
+        let hull = yard_ship(&mut tw, 1, "Salt Moth", own.clone())?;
+        let other = yard_ship(&mut tw, 2, "Brine Lark", own.clone())?;
+        let houses = yard_ship(&mut tw, 3, "Dray 1", PrincipalId::Organization(house))?;
+        seat_aboard(&mut tw, hull, mate)?;
+        let org = PrincipalId::Organization(house);
+        owe_berth(&mut tw, &own, "ceres_port", hull, 1_500)?;
+        owe_berth(&mut tw, &own, "stickney_port", hull, 500)?;
+        owe_berth(&mut tw, &own, "ceres_port", other, 70_000)?;
+        owe_berth(&mut tw, &org, "ceres_port", houses, 2_500)?;
+
+        let owed = |tw: &mut mush_testkit::TestWorld, who, hull: ObjId| -> Result<Value, String> {
+            let ask = json!({ "hull_id": hull.to_string() });
+            let frame = test_rig::pull(tw, who, PORT_FLEET_FEED, ask).ok_or("answers")?;
+            let list = rows(&frame["hulls"])?;
+            Ok(list.first().ok_or("her row")?["berth_arrears"].clone())
+        };
+        let sent = owed(&mut tw, alice, hull)?;
+        check_eq!(sent["total_minor"], json!(2_000));
+        let by_port: Vec<Value> = sent["ports"]
+            .as_array()
+            .ok_or("the ports")?
+            .iter()
+            .map(|row| json!([row["port"], row["venue"], row["amount_minor"]]))
+            .collect();
+        check_eq!(
+            by_port,
+            [
+                json!(["ceres_port", "ceres", 1_500]),
+                json!(["stickney_port", "stickney", 500])
+            ]
+        );
+        check_eq!(name_faults(&sent), Vec::<String>::new());
+        // The same debts as the command lists.
+        let listed = said(&mut tw, alice, "+debts");
+        for row in sent["ports"].as_array().into_iter().flatten() {
+            let text = row["amount_text"].as_str().ok_or("a text")?;
+            check!(listed.contains(text), "{listed}: {text}");
+        }
+        check_eq!(owed(&mut tw, officer, houses)?["total_minor"], json!(2_500));
+        for (who, hull) in [(mate, hull), (staff, hull), (pilot, houses)] {
+            check_eq!((who, owed(&mut tw, who, hull)?), (who, Value::Null));
+        }
+        Ok(())
+    }
+
+    /// **B-556**: a step's prices are in minor units, its crew are object ids, and its times say
+    /// their clock.
+    #[test]
+    fn a_step_is_written_by_the_wire_rules() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let _ = tw.spawn_player("Alice");
+        let w = &tw.engine().world;
+        let buy = build_step_what_json(
+            w,
+            &What::Buy {
+                good: CanonicalId::new("metals")?,
+                qty: orders::Qty::Fill,
+                max_major: Some(40),
+                on_short: OnShort::Partial,
+            },
+        );
+        let scale = 10_u64.pow(u32::from(credit_scale(w)));
+        check_eq!(buy["max_unit_price_minor"], json!(40 * scale));
+        check_eq!(buy["qty"], json!("fill"));
+        let depart = build_step_what_json(
+            w,
+            &What::Depart {
+                to: CanonicalId::new("stickney")?,
+                not_before: NotBefore::Utc(900),
+                not_after_s: Some(3_600),
+                on_fail: OnShort::Hold,
+                crew: vec![ObjId(12)],
+                throttle_permille: None,
+                via: None,
+            },
+        );
+        check_eq!(depart["crew_ids"], json!(["#12"]));
+        check_eq!(depart["to"]["port"], json!("stickney_port"));
+        check_eq!(depart["to"]["venue"], json!("stickney"));
+        check_eq!(depart["not_before_utc"], json!(900));
+        check_eq!(depart["window_utc_secs"], json!(3_600));
+        let wait = What::AwaitTv {
+            slot: Some(1),
+            until_ic_h: 2,
+        };
+        let wait = build_step_what_json(w, &wait);
+        check_eq!(wait["wait_ic_secs"], json!(7_200));
+        // The hour of a daily departure can be read without taking the text apart.
+        let daily = What::Depart {
+            to: CanonicalId::new("stickney")?,
+            not_before: NotBefore::UtcDaily("19:30".to_owned()),
+            not_after_s: None,
+            on_fail: OnShort::Hold,
+            crew: Vec::new(),
+            throttle_permille: None,
+            via: None,
+        };
+        let daily = build_step_what_json(w, &daily);
+        check_eq!(daily["daily_utc_text"], json!("19:30"));
+        check_eq!(daily["daily_utc_secs"], json!(70_200));
+        for step in [buy, depart, wait, daily] {
+            check_eq!(name_faults(&step), Vec::<String>::new());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_voyage_record_that_does_not_read_has_no_last_sequence() -> TestResult {
+        let hull = ObjId(888);
+        for (state, unreadable, last) in [
+            (VoyageState::Absent, false, json!(0)),
+            (VoyageState::Unreadable, true, Value::Null),
+        ] {
+            let mut tw = enabled_world();
+            let alice = tw.spawn_player("Alice");
+            if matches!(state, VoyageState::Unreadable)
+                && let Some(store) = tw.world_mut().module_state_mut::<TacsimStore>()
+            {
+                store.voyage_keys.insert(voyage::voyage_key(hull));
+            }
+            let w = &tw.engine().world;
+            let store = enabled_store(w).ok_or("the store")?;
+            let row = build_voyage_json(w, store, alice, hull);
+            check_eq!(row["record_unreadable"], json!(unreadable));
+            check_eq!(row["last_seq"], last);
+        }
+        Ok(())
+    }
+}

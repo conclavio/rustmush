@@ -160,6 +160,31 @@ describe("quest-editor (Cut CS.2)", () => {
     expect(wire("npc.nadia")).toMatchObject({ npc: "npc.nadia", origin: "ceres", destination: "stickney" });
   });
 
+  it("leaves a filled-in detail as the author wrote it, and names one only for a step without its own (B-193)", () => {
+    const catalog = emptyCatalog();
+    // The names as the server lists them for a running station.
+    const room = { id: "room.c07_exchange", name: "Exchange Hall", zone: "", tags: [], markers: [], details: ["price_board", "sample_tap"] };
+    catalog.stations = [{ pack_id: "neighborhood.ceres_freeport", version: 1, latched_version: 1, rooms: [room] }];
+    const [quest] = extractQuestModels(SAMPLE_QUEST_DOC);
+    const wire = (detail: string, roomEntry = room.id) => {
+      const step = {
+        ...quest!.checkpoints[0]!,
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry,
+        detail,
+        objective: { ...quest!.checkpoints[0]!.objective, kind: "observation" as const },
+      };
+      const wired = autoWireQuestCheckpoints({ ...quest!, checkpoints: [step] }, catalog);
+      return [wired.changedCount, wired.quest.checkpoints[0]!.detail];
+    };
+    expect(wire("sample tap")).toEqual([0, "sample tap"]);
+    // The audit reports an unknown one, and the author mends it.
+    expect(wire("sample tab")).toEqual([0, "sample tab"]);
+    expect(wire(" ")).toEqual([1, "price_board"]);
+    expect(wire("Sample Tap", "room.gone")).toEqual([1, "Sample Tap"]);
+    expect(wire("sample tab", "room.gone")).toEqual([1, "price_board"]);
+  });
+
   it("extracts quest models, choice groups, and cross-pack DAG edges", () => {
     const quests = extractQuestModels(SAMPLE_QUEST_DOC);
     expect(quests).toHaveLength(1);

@@ -192,9 +192,8 @@ namespace TacSim.Tests
 
                 view.Refresh(broken, catalog);
                 Assert.IsNotNull(view.LastVisualReadiness);
-                Assert.AreEqual("F", view.LastVisualReadiness.Grade);
                 Assert.AreEqual(9, view.LastVisualReadiness.AutoFixableCount);
-                StringAssert.Contains("Visual Readiness: Grade F", view.SummaryText);
+                StringAssert.Contains($"Look advice score {view.LastVisualReadiness.ReadinessScore}%", view.SummaryText);
             }
             finally
             {

@@ -70,8 +70,9 @@ namespace TacSim.Tests
             Assert.AreEqual("atlas/region.vesta_outpost.json", defaultStation.Companions[1].RepoPath);
 
             // B-202: the preview is advice, and never says that a pack is ready.
-            StringAssert.StartsWith(
-                "Advice only, not checked by the server",
+            // It gives a score and counts, with no letter.
+            StringAssert.IsMatch(
+                @"^Advice only, not checked by the server: Quality \d+% \(3/3 audited, \d+ err, \d+ warn\) · Refs \d+%$",
                 TacSimContentWizardModel.PreviewDraftQuality(defaultStation, null).Summary);
 
             // All 6 Unit & Ship archetypes pass hardpoint, logistics rail, and ship interior auditors at 100%
@@ -228,7 +229,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void StorefrontBundleEconomics_DetectsInsolvencyAndAutoTunesIdempotentlyToGradeA()
+        public void StorefrontBundleEconomics_DetectsInsolvencyAndAutoTunesIdempotentlyTo100Percent()
         {
             var cat = ContentStudioCatalog.Empty();
             var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Name = "Ceres Freeport", Version = 4 };
@@ -252,7 +253,6 @@ namespace TacSim.Tests
 
             var tuned = TacSimStorefrontBundleModel.AutoTuneBundleSpec(spec, cat);
             Assert.IsTrue(tuned.Changed);
-            Assert.AreEqual("A", tuned.AfterReport.Grade);
             Assert.AreEqual(100, tuned.AfterReport.ReadinessScore);
             Assert.AreEqual("room.c10_exchange", tuned.TunedSpec.RoomId);
             Assert.AreEqual("ceres_port", tuned.TunedSpec.PortId);
@@ -260,7 +260,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorWizard_GeneratesStronglyConnectedGradeACorridorsAcrossAllArchetypes()
+        public void CorridorWizard_GeneratesStronglyConnectedCorridorsAcrossAllArchetypes()
         {
             string[] archetypes = { "belt_trade_spur", "outer_mining_loop", "patrol_escort_lane" };
             for (int i = 0; i < archetypes.Length; i++)
@@ -279,7 +279,6 @@ namespace TacSim.Tests
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
                 Assert.IsTrue(prev.ClientAuditsClean);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
 
                 var net = TacSimCorridorNetworkAuditModel.Audit(draft.Primary.Doc);
@@ -290,18 +289,16 @@ namespace TacSim.Tests
 
                 var svc = TacSimCorridorNetworkAuditModel.AnalyzeServiceReadiness(draft.Primary.Doc);
                 Assert.AreEqual(100, svc.ReadinessScore);
-                Assert.AreEqual("A", svc.ReadinessGrade);
 
                 var arb = TacSimCorridorArbitrageModel.AuditArbitrageStability(draft.Primary.Doc);
                 Assert.AreEqual(100, arb.Score);
-                Assert.AreEqual("A", arb.Grade);
                 Assert.AreEqual(4, arb.ProfitableCommodityCount);
                 Assert.AreEqual(0, arb.Findings.Count);
             }
         }
 
         [Test]
-        public void QuestPackWizard_GeneratesBalancedGradeAQuestChainsAcrossAllArchetypes()
+        public void QuestPackWizard_GeneratesBalancedQuestChainsAcrossAllArchetypes()
         {
             string[] archetypes = { "station_onboarding", "trade_delivery", "branching_choice_arc" };
             for (int i = 0; i < archetypes.Length; i++)
@@ -318,7 +315,6 @@ namespace TacSim.Tests
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
                 Assert.IsTrue(prev.ClientAuditsClean);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
 
                 var quests = TacSimContentStudioModel.ExtractQuestModels(draft.Primary.Doc);
@@ -331,13 +327,12 @@ namespace TacSim.Tests
 
                 var camp = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(quests, null, draft.Primary.Id);
                 Assert.AreEqual(100, camp.CampaignReadinessScore);
-                Assert.AreEqual("A", camp.CampaignReadinessGrade);
                 Assert.IsFalse(camp.NeedsHealing);
             }
         }
 
         [Test]
-        public void ArenaWizard_GeneratesSymmetricGradeATacticalArenasAcrossAllArchetypes()
+        public void ArenaWizard_GeneratesSymmetricTacticalArenasAcrossAllArchetypes()
         {
             string[] archetypes = { "crossroads_skirmish", "twin_ridge_assault", "proving_duel_ground" };
             for (int i = 0; i < archetypes.Length; i++)
@@ -350,12 +345,10 @@ namespace TacSim.Tests
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
                 Assert.IsTrue(prev.ClientAuditsClean);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
 
                 var ready = TacSimArenaRouteAuditModel.AnalyzeArenaReadiness(draft.Primary.Doc);
                 Assert.IsTrue(ready.ReadyForRelease);
-                Assert.AreEqual("A", ready.Grade);
                 Assert.AreEqual(100, ready.ReadinessScore);
                 Assert.AreEqual(100, ready.RouteHealthScore);
                 Assert.AreEqual(100, ready.MatchFairnessScore);
@@ -365,7 +358,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EncounterWizard_GeneratesGradeAFrontierRaiderTablesAcrossAllArchetypes()
+        public void EncounterWizard_GeneratesCleanFrontierRaiderTablesAcrossAllArchetypes()
         {
             string[] archetypes = { "frontier_skirmish", "convoy_interdiction", "heavy_raider_gauntlet" };
             for (int i = 0; i < archetypes.Length; i++)
@@ -378,7 +371,6 @@ namespace TacSim.Tests
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
                 Assert.IsTrue(prev.ClientAuditsClean);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
 
                 var parsed = TacSimEncounterStudioModel.AnalyzeRaiders(draft.Primary.Doc);
@@ -393,12 +385,10 @@ namespace TacSim.Tests
 
                 var curve = TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(draft.Primary.Doc, null);
                 Assert.AreEqual(100, curve.CampaignCurveScore);
-                Assert.AreEqual("A", curve.CurveGrade);
                 Assert.LessOrEqual(curve.MaxStepRatio, 2.2);
 
                 var ready = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(draft.Primary.Doc, "raiders_table", null);
                 Assert.IsTrue(ready.ReadyForRelease);
-                Assert.AreEqual("A", ready.Grade);
                 Assert.AreEqual(100, ready.ReadinessScore);
                 Assert.AreEqual(0, ready.TotalErrors);
                 Assert.AreEqual(0, ready.TotalWarnings);
@@ -406,7 +396,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void BuildNewCastPackDraft_AllArchetypesScoreGradeA100AcrossCastReleaseGateAndPreview()
+        public void BuildNewCastPackDraft_AllArchetypesScore100AcrossCastReleaseGateAndPreview()
         {
             string[] archetypes = { "station_operations", "trade_consortium", "frontier_garrison" };
             for (int i = 0; i < archetypes.Length; i++)
@@ -425,7 +415,6 @@ namespace TacSim.Tests
 
                 var gate = TacSimCastPackAuditModel.AnalyzeReleaseGate(draft.Primary.Doc, null);
                 Assert.IsTrue(gate.ReadyForRelease);
-                Assert.AreEqual("A", gate.Grade);
                 Assert.AreEqual(100, gate.ReadinessScore);
                 Assert.AreEqual(0, gate.ErrorCount);
                 Assert.AreEqual(0, gate.WarningCount);
@@ -434,13 +423,12 @@ namespace TacSim.Tests
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
                 Assert.IsTrue(prev.ClientAuditsClean);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
             }
         }
 
         [Test]
-        public void BuildNewRegionBiomeDraft_AllArchetypesScoreGradeA100AcrossRegionReadinessAndPreview()
+        public void BuildNewRegionBiomeDraft_AllArchetypesScore100AcrossRegionReadinessAndPreview()
         {
             string[] archetypes = { "regolith_crater_basin", "orbital_belt_cluster", "canyon_ice_shelf" };
             for (int i = 0; i < archetypes.Length; i++)
@@ -453,7 +441,6 @@ namespace TacSim.Tests
 
                 var ready = TacSimRegionBiomeAuditModel.AnalyzeReadiness(draft.Primary.Doc);
                 Assert.IsTrue(ready.ReadyForRelease);
-                Assert.AreEqual("A", ready.Grade);
                 Assert.AreEqual(100, ready.ReadinessScore);
                 Assert.AreEqual(0, ready.ErrorCount);
                 Assert.AreEqual(0, ready.WarningCount);
@@ -462,13 +449,12 @@ namespace TacSim.Tests
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
                 Assert.IsTrue(prev.ClientAuditsClean);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
             }
         }
 
         [Test]
-        public void BuildNewMindDoctrineDraft_AllArchetypesScoreGradeA100AcrossTriadAndFleetMatrix()
+        public void BuildNewMindDoctrineDraft_AllArchetypesScore100AcrossTriadAndFleetMatrix()
         {
             string[] archetypes = { "skirmish_picket", "armored_vanguard", "command_overwatch" };
             var fleet = new System.Collections.Generic.List<TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput>();
@@ -503,7 +489,6 @@ namespace TacSim.Tests
 
                 var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
                 Assert.IsTrue(prev.ClientAuditsClean);
-                Assert.AreEqual("A", prev.Rollup.OverallGrade);
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
 
                 fleet.Add(new TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput
@@ -517,7 +502,6 @@ namespace TacSim.Tests
 
             var fleetReport = TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(fleet);
             Assert.AreEqual(100, fleetReport.FleetScore);
-            Assert.AreEqual("A", fleetReport.Grade);
             Assert.AreEqual(3, fleetReport.CoveredClassCount);
         }
     }

@@ -45,8 +45,8 @@ use mush_core::{
 };
 use mush_economy::{AccountId, AccountStatus, Amount, CustodyRef, EconomyStore, VaultId};
 use mush_industry::{
-    FacilityRecord, IndustryHandles, IndustryVerb, RecipeAuthority, WorkOrder, WorkOrderId,
-    WorkOrderState,
+    FacilityRecord, IndustryHandles, IndustryVerb, OreDepositId, RecipeAuthority, RunState,
+    WorkOrder, WorkOrderId, WorkOrderState,
 };
 use mush_inventory::record::EndpointRef;
 use mush_inventory::{InventoryFamilies, Lot, LotId};
@@ -916,13 +916,14 @@ fn walk<'a, V: 'a, T>(
 /// The lots standing in some escrows. One that does not read is not in it, and the log says why.
 pub(crate) type EscrowLots = BTreeMap<EndpointRef, LotLines>;
 
-/// **The lots in each of `escrows`** (its outputs and any part lot delivered into it), at most a
-/// move's worth each, in one walk of the lot family for them all. The family holds every lot in the
+/// **The lots in each of `escrows`** (its outputs and any part lot delivered into it), at most
+/// `most` each, in one walk of the lot family for them all. The family holds every lot in the
 /// game, so the inventory's own count of an escrow's lots (`inventory.lot_census`, which each lot
 /// verb writes with the lot) is read first: the walk stops when it has found them, and there is
 /// none when no escrow holds any.
 fn lots_in_each<'a>(
     escrows: impl IntoIterator<Item = EndpointRef>,
+    most: usize,
     mut count: impl FnMut(EndpointRef) -> Result<u32, ModuleActionStateReadError>,
     page: impl FnMut(Option<&str>) -> Result<StateFamilyPage<'a, Lot>, ModuleActionStateReadError>,
 ) -> EscrowLots {
@@ -934,8 +935,8 @@ fn lots_in_each<'a>(
                 found.insert(escrow, Vec::new());
             }
             Ok(held) => {
-                let held = usize::try_from(held).unwrap_or(MAX_MOVE_LOTS);
-                wanted.insert(escrow, held.min(MAX_MOVE_LOTS));
+                let held = usize::try_from(held).unwrap_or(most);
+                wanted.insert(escrow, held.min(most));
             }
             Err(error) => {
                 unread(ORDER_DARK, &error);
@@ -964,10 +965,18 @@ fn lots_in_each<'a>(
     found
 }
 
-/// [`lots_in_each`] of this world.
+/// [`lots_in_each`] of this world, at most a move's worth each.
 pub(crate) fn lots_of(
     ctx: &impl Reads,
     escrows: impl IntoIterator<Item = EndpointRef>,
+) -> EscrowLots {
+    read_lots(ctx, escrows, MAX_MOVE_LOTS)
+}
+
+fn read_lots(
+    ctx: &impl Reads,
+    escrows: impl IntoIterator<Item = EndpointRef>,
+    most: usize,
 ) -> EscrowLots {
     let Some((_, inventory)) = handles(ctx.world()) else {
         unread(ORDER_DARK, &"no inventory cell");
@@ -975,6 +984,7 @@ pub(crate) fn lots_of(
     };
     lots_in_each(
         escrows,
+        most,
         |at| {
             let census = ctx.record(&inventory.lot_census, &at)?;
             Ok(census.map_or(0, |count| count.get()))
@@ -992,6 +1002,19 @@ pub(crate) fn escrow_lots(ctx: &impl Reads, escrow: EndpointRef) -> Result<LotLi
     lots_of(ctx, [escrow])
         .remove(&escrow)
         .ok_or_else(|| ORDER_DARK.to_owned())
+}
+
+/// **Every lot standing where a delivery comes from.** The parts that an order wants may lie behind
+/// more than a move's worth of others, so the bound of a move is for what is picked of these
+/// (B-458).
+///
+/// # Errors
+///
+/// The count or the lots do not read.
+pub(crate) fn all_lots(ctx: &impl Reads, from: EndpointRef) -> Result<LotLines, String> {
+    read_lots(ctx, [from], usize::MAX)
+        .remove(&from)
+        .ok_or_else(|| HOLD_DARK.to_owned())
 }
 
 /// **Whether a part lot may go into a build** (doc 38a/b F-07): its provenance reads, it was
@@ -1807,7 +1830,7 @@ fn collect_all_held_deliveries(
             }
             let take_cap = usize::try_from(need).unwrap_or(usize::MAX).min(room_lots);
             if source_lots.is_none() {
-                source_lots = Some(lots(from).map_err(|_| HOLD_DARK)?);
+                source_lots = Some(lots(from)?);
             }
             let lots: Vec<_> = source_lots
                 .iter()
@@ -1880,7 +1903,7 @@ fn delivery_source(
 
 /// **Whether `/deliver <order>=all` would move anything into `c` now** (B-485), for a feed. The
 /// command goes through the same two steps. `lots` is the feed's own reading of a source's lots
-/// ([`escrow_lots`]), because one frame asks this of many orders and each reading may walk them all.
+/// ([`all_lots`]), because one frame asks this of many orders and each reading may walk them all.
 ///
 /// # Errors
 ///
@@ -1957,7 +1980,7 @@ fn collect_explicit_deliveries(
         // Doc 39 cut IN.9: a part moves as its lots, one each, never as a pool.
         if crate::port_tick::is_part(&good) {
             if source_lots.is_none() {
-                source_lots = Some(escrow_lots(ctx, from).map_err(|_| HOLD_DARK)?);
+                source_lots = Some(all_lots(ctx, from)?);
             }
             let lots: Vec<_> = source_lots
                 .iter()
@@ -1998,7 +2021,7 @@ fn deliver(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
         None => EndpointRef(stores(ctx, &desk.1)?),
     };
     let (moved, summary) = if right.trim().eq_ignore_ascii_case("all") {
-        collect_all_held_deliveries(ctx, &c, from, |at| escrow_lots(ctx, at))?
+        collect_all_held_deliveries(ctx, &c, from, |at| all_lots(ctx, at))?
     } else {
         collect_explicit_deliveries(ctx, &c, from, right)?
     };
@@ -3318,6 +3341,48 @@ fn bind(ctx: &Ctx<'_>, c: &WorksContract) -> Result<Option<u64>, String> {
     )
 }
 
+/// **The work order that still delivers into `vault`**, if any (doc 53c §3.19). A draft counts: only
+/// drafting asks for a live vault, and neither the submission nor the delivery asks again.
+///
+/// # Errors
+///
+/// As [`walk`]'s.
+pub(crate) fn open_order_into(
+    ctx: &impl Reads,
+    vault: VaultId,
+) -> Result<Option<&WorkOrder>, String> {
+    let (industry, _) =
+        handles(ctx.world()).ok_or_else(|| unread(ORDER_DARK, &"no industry cell"))?;
+    walk(
+        |after| ctx.page(&industry.work_orders, after, LOT_PAGE),
+        |order| {
+            (order.destination().endpoint() == EndpointRef(vault) && !order.state().is_terminal())
+                .then_some(order)
+        },
+    )
+}
+
+/// **The ore body whose extraction still delivers into `vault`**, if any (doc 53c §3.19): only the
+/// start of a run asks for a live vault, and no cycle asks again.
+///
+/// # Errors
+///
+/// As [`walk`]'s.
+pub(crate) fn running_extraction_into(
+    ctx: &impl Reads,
+    vault: VaultId,
+) -> Result<Option<OreDepositId>, String> {
+    let (industry, _) =
+        handles(ctx.world()).ok_or_else(|| unread(ORDER_DARK, &"no industry cell"))?;
+    walk(
+        |after| ctx.page(&industry.runs, after, LOT_PAGE),
+        |run| {
+            (run.facility_endpoint() == EndpointRef(vault) && run.state() == RunState::Running)
+                .then(|| run.deposit())
+        },
+    )
+}
+
 /// A cancelled or failed order's escrow back to the requester's docked hold (the house's to its
 /// stores); with nothing in it, the contract closes.
 fn return_bill(
@@ -4311,6 +4376,7 @@ mod tests {
             let mut pages = 0;
             let found = lots_in_each(
                 escrows.iter().map(|vault| at(*vault)),
+                MAX_MOVE_LOTS,
                 |escrow| match escrow.0.0 {
                     10 => Ok(2),
                     11 => Ok(1),

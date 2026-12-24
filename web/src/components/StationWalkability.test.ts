@@ -26,9 +26,9 @@ const TEST_STATION = {
 };
 
 describe("StationLayoutStudio Walkability & Pathfinder", () => {
-  it("displays walkability score, shortest path, and repairs asymmetric 1-way exit in one click", async () => {
+  it("displays walkability score, shortest path, and repairs asymmetric 1-way exit once the author accepts", async () => {
     const onChange = vi.fn();
-    const { getByLabelText, getByRole } = render(StationLayoutStudio, {
+    const { getByLabelText, getByRole, getByTestId } = render(StationLayoutStudio, {
       documentJson: TEST_STATION,
       onChange,
     });
@@ -39,6 +39,8 @@ describe("StationLayoutStudio Walkability & Pathfinder", () => {
 
     const fixBtn = getByRole("button", { name: /Fix 1-Way Exit/ });
     await fireEvent.click(fixBtn);
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0]![0] as {
       entries: Record<string, { kind: string; def: { from: string; to: string; names: string[] } }>;

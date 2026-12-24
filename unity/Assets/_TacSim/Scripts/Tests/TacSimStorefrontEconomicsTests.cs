@@ -262,7 +262,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastStorefrontReadiness);
                 Assert.AreEqual(6, view.LastStorefrontReadiness.TotalErrors);
                 Assert.AreEqual(4, view.LastStorefrontReadiness.TotalWarnings);
-                Assert.AreEqual("F", view.LastStorefrontReadiness.Grade);
             }
             finally
             {

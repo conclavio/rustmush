@@ -80,7 +80,10 @@ export function findBannedTermsInText(
   return hits;
 }
 
-/** Lint every room description, short_desc, and observation detail across a StationBlueprint. */
+/**
+ * Lint every room description, short_desc, and observation detail across a StationBlueprint. A banned term is a
+ * warning, as it is for the server's Check (`policy.banned_word` of mush-atlas).
+ */
 export function lintStationProse(
   blueprint: StationBlueprint | null,
   bannedTerms: readonly string[] = DEFAULT_THEME_BANNED_TERMS,
@@ -152,7 +155,7 @@ export function lintStationProse(
 
     for (const hit of findBannedTermsInText(desc, bannedTerms)) {
       findings.push({
-        severity: "error",
+        severity: "warning",
         roomId: rm.id,
         roomName: rm.name,
         deckIndex: rm.floorIndex,
@@ -164,7 +167,7 @@ export function lintStationProse(
 
     for (const hit of findBannedTermsInText(shortDesc, bannedTerms)) {
       findings.push({
-        severity: "error",
+        severity: "warning",
         roomId: rm.id,
         roomName: rm.name,
         deckIndex: rm.floorIndex,
@@ -178,7 +181,7 @@ export function lintStationProse(
       detailsChecked++;
       for (const hit of findBannedTermsInText(prose, bannedTerms)) {
         findings.push({
-          severity: "error",
+          severity: "warning",
           roomId: rm.id,
           roomName: rm.name,
           deckIndex: rm.floorIndex,
@@ -532,45 +535,15 @@ export function normalizeRegionBiomeBounds(
   return { def: next, fixedCount };
 }
 
-export const THEME_BANNED_REPLACEMENTS: ReadonlyArray<readonly [string, string]> = [
-  ["gravity plating", "spin-deck flooring"],
-  ["you see", "ahead lies"],
-  ["hyperspace", "deep-corridor transit"],
-  ["teleport", "shuttle transfer"],
-  ["android", "automaton"],
-  ["alien", "unfamiliar"],
-  ["warp", "brachistochrone burn"],
-  ["ftl", "high-delta-v"],
-];
-
-export interface StationProseSanitizeResult {
+export interface StationProseCutResult {
   doc: JsonValue;
   roomsTouched: number;
-  termsReplaced: number;
-  stubsFilled: number;
-  shortExpanded: number;
-  truncatedCount: number;
   totalFixes: number;
 }
 
-function isWordBoundaryChar(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return (
-    (code >= 97 && code <= 122) ||
-    (code >= 65 && code <= 90) ||
-    (code >= 48 && code <= 57) ||
-    code === 95
-  );
-}
-
-function isUpperAscii(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return code >= 65 && code <= 90;
-}
-
-function truncateUtf8Bytes(text: string, maxBytes: number): { text: string; truncated: boolean } {
+function truncateUtf8Bytes(text: string, maxBytes: number): string {
   const enc = new TextEncoder();
-  if (enc.encode(text).length <= maxBytes) return { text, truncated: false };
+  if (enc.encode(text).length <= maxBytes) return text;
   let out = "";
   let used = 0;
   for (const ch of text) {
@@ -579,160 +552,34 @@ function truncateUtf8Bytes(text: string, maxBytes: number): { text: string; trun
     out += ch;
     used += b;
   }
-  return { text: out, truncated: true };
+  return out;
 }
 
 /**
- * Deterministically replace banned sci-fi cliché terms in a single prose string
- * using whole-phrase word boundaries and matching TacSim 2350 canon replacements.
+ * Cut each room description that is over its mush-atlas byte limit, for the loader refuses it. Every
+ * other finding needs words, and those are the author's to write: an empty or a short description,
+ * and a banned term, which the server only warns of.
  */
-export function sanitizeProseText(text: string): { text: string; replacements: number } {
-  if (!text) return { text: "", replacements: 0 };
-  let current = text;
-  let total = 0;
-  for (const [termKey, baseRep] of THEME_BANNED_REPLACEMENTS) {
-    const lower = current.toLowerCase();
-    const tLen = termKey.length;
-    let cursor = 0;
-    let out = "";
-    let changedThisTerm = false;
-    while (cursor < current.length) {
-      const idx = lower.indexOf(termKey, cursor);
-      if (idx < 0) {
-        out += current.slice(cursor);
-        break;
-      }
-      const leftOk = idx === 0 || !isWordBoundaryChar(current[idx - 1]!);
-      const end = idx + tLen;
-      const rightOk = end >= current.length || !isWordBoundaryChar(current[end]!);
-      if (leftOk && rightOk) {
-        out += current.slice(cursor, idx);
-        const cap = termKey !== "ftl" && isUpperAscii(current[idx]!);
-        out += cap ? baseRep[0]!.toUpperCase() + baseRep.slice(1) : baseRep;
-        total++;
-        changedThisTerm = true;
-        cursor = end;
-      } else {
-        out += current.slice(cursor, idx + 1);
-        cursor = idx + 1;
-      }
-    }
-    if (changedThisTerm) current = out;
-  }
-  return { text: current, replacements: total };
-}
-
-/**
- * Immutably sanitize every room's `desc`, `short_desc`, and `details` prose across
- * a station document: replaces banned clichés, fills empty descriptions, expands
- * under-length stubs, and enforces mush-atlas UTF-8 byte limits.
- */
-export function autoSanitizeStationProse(doc: JsonValue): StationProseSanitizeResult {
-  if (!isRecord(doc) || !isRecord(doc.entries)) {
-    return {
-      doc,
-      roomsTouched: 0,
-      termsReplaced: 0,
-      stubsFilled: 0,
-      shortExpanded: 0,
-      truncatedCount: 0,
-      totalFixes: 0,
-    };
-  }
+export function cutLongStationProse(doc: JsonValue): StationProseCutResult {
+  if (!isRecord(doc) || !isRecord(doc.entries)) return { doc, roomsTouched: 0, totalFixes: 0 };
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = clone.entries as Record<string, unknown>;
-  const entryIds = Object.keys(entries).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-
   let roomsTouched = 0;
-  let termsReplaced = 0;
-  let stubsFilled = 0;
-  let shortExpanded = 0;
-  let truncatedCount = 0;
-
-  for (const id of entryIds) {
-    const raw = entries[id];
-    if (!isRecord(raw) || raw.kind !== "room" || !isRecord(raw.def)) continue;
-    const def = raw.def;
-    const roomName = String(def.name ?? id).trim() || id;
-    let touched = false;
-
-    // 1. desc
-    const rawDesc = typeof def.desc === "string" ? def.desc : "";
-    const sanDesc = sanitizeProseText(rawDesc);
-    let nextDesc = sanDesc.text;
-    if (sanDesc.replacements > 0) {
-      termsReplaced += sanDesc.replacements;
-      touched = true;
+  let totalFixes = 0;
+  for (const entry of Object.values(clone.entries as Record<string, unknown>)) {
+    if (!isRecord(entry) || entry.kind !== "room" || !isRecord(entry.def)) continue;
+    const before = totalFixes;
+    for (const [field, limit] of [
+      ["desc", MAX_ATLAS_TEXT_BYTES],
+      ["short_desc", MAX_ATLAS_SHORT_DESC_BYTES],
+    ] as const) {
+      const text = entry.def[field];
+      if (typeof text !== "string") continue;
+      const cut = truncateUtf8Bytes(text, limit);
+      if (cut === text) continue;
+      entry.def[field] = cut;
+      totalFixes++;
     }
-    const trimmedDesc = nextDesc.trim();
-    if (trimmedDesc.length === 0) {
-      nextDesc = `${roomName} occupies a pressurized bay along the station deck, fitted with deck plates and service conduits.`;
-      stubsFilled++;
-      touched = true;
-    } else if (trimmedDesc.length < 24) {
-      nextDesc = `${trimmedDesc} Deck plates and service conduits line the pressurized bay.`;
-      shortExpanded++;
-      touched = true;
-    }
-    const truncDesc = truncateUtf8Bytes(nextDesc, MAX_ATLAS_TEXT_BYTES);
-    if (truncDesc.truncated) {
-      nextDesc = truncDesc.text;
-      truncatedCount++;
-      touched = true;
-    }
-    if (touched || def.desc !== nextDesc) {
-      if (def.desc !== nextDesc) {
-        def.desc = nextDesc;
-        touched = true;
-      }
-    }
-
-    // 2. short_desc
-    if (typeof def.short_desc === "string") {
-      const sanShort = sanitizeProseText(def.short_desc);
-      let nextShort = sanShort.text;
-      if (sanShort.replacements > 0) {
-        termsReplaced += sanShort.replacements;
-        touched = true;
-      }
-      const truncShort = truncateUtf8Bytes(nextShort, MAX_ATLAS_SHORT_DESC_BYTES);
-      if (truncShort.truncated) {
-        nextShort = truncShort.text;
-        truncatedCount++;
-        touched = true;
-      }
-      if (def.short_desc !== nextShort) {
-        def.short_desc = nextShort;
-        touched = true;
-      }
-    }
-
-    // 3. details
-    if (isRecord(def.details)) {
-      const detKeys = Object.keys(def.details).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-      for (const dk of detKeys) {
-        const val = def.details[dk];
-        if (typeof val !== "string") continue;
-        const sanDet = sanitizeProseText(val);
-        if (sanDet.replacements > 0) {
-          def.details[dk] = sanDet.text;
-          termsReplaced += sanDet.replacements;
-          touched = true;
-        }
-      }
-    }
-
-    if (touched) roomsTouched++;
+    if (totalFixes > before) roomsTouched++;
   }
-
-  const totalFixes = termsReplaced + stubsFilled + shortExpanded + truncatedCount;
-  return {
-    doc: totalFixes > 0 ? (clone as JsonValue) : doc,
-    roomsTouched,
-    termsReplaced,
-    stubsFilled,
-    shortExpanded,
-    truncatedCount,
-    totalFixes,
-  };
+  return { doc: totalFixes > 0 ? (clone as JsonValue) : doc, roomsTouched, totalFixes };
 }

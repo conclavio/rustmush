@@ -95,33 +95,6 @@
     "truncated": false
   },
   "enabled": true,
-  "jobs": {
-    "rows": [
-      {
-        "assignee_name": null,
-        "comment_count": 1,
-        "id": 1,
-        "is_assignee": false,
-        "is_opener": true,
-        "latest_comment": {
-          "at_utc": 5092,
-          "text": "The mast lamp is out.",
-          "text_truncated": false,
-          "who_id": "#890",
-          "who_name": "Digger"
-        },
-        "opened_utc": 5092,
-        "opener_name": "Digger",
-        "queue": "REQ",
-        "status": "open",
-        "tags": [],
-        "title": "Rig lamp",
-        "updated_utc": 5092
-      }
-    ],
-    "total": 1,
-    "truncated": false
-  },
   "license": {
     "authorized": true,
     "entitlement_account_id": 40,
@@ -135,8 +108,48 @@
     "status": "in_force",
     "terms_bought": 1
   },
+  "notes": {
+    "rows": [
+      {
+        "can_delete": true,
+        "can_edit": true,
+        "category": "route",
+        "delete_blocked_text": null,
+        "edit_blocked_text": null,
+        "is_approved": false,
+        "text": "Block C first, then home by way of Ceres."
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
   "now_ic": 5110,
   "now_utc": 5110,
+  "open_fields": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "opened_ic": 4604,
+        "ordinal": 1,
+        "port_name": "Occator Rim",
+        "site": "occator_port"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "params": {
+    "sections": [
+      "license",
+      "rigs",
+      "claims",
+      "salvage",
+      "open_fields",
+      "active_fields",
+      "tickets",
+      "notes"
+    ]
+  },
   "port": null,
   "port_name": null,
   "rigs": {
@@ -247,24 +260,39 @@
       ],
       "total": 1,
       "truncated": false
-    },
-    "promoted_sites": {
-      "record_unreadable": false,
-      "rows": [
-        {
-          "opened_ic": 4604,
-          "ordinal": 1,
-          "port_name": "Occator Rim",
-          "site": "occator_port"
-        }
-      ],
-      "total": 1,
-      "truncated": false
     }
   },
   "schema": {
     "id": "port.operations",
     "version": 1
+  },
+  "tickets": {
+    "rows": [
+      {
+        "assignee_name": null,
+        "comment_count": 1,
+        "comments": null,
+        "id": 1,
+        "is_assignee": false,
+        "is_opener": true,
+        "latest_comment": {
+          "at_utc": 5092,
+          "text": "The mast lamp is out.",
+          "text_truncated": false,
+          "who_id": "#890",
+          "who_name": "Digger"
+        },
+        "opened_utc": 5092,
+        "opener_name": "Digger",
+        "queue": "REQ",
+        "status": "open",
+        "tags": [],
+        "title": "Rig lamp",
+        "updated_utc": 5092
+      }
+    ],
+    "total": 1,
+    "truncated": false
   },
   "venue": null
 }

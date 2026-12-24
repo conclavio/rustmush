@@ -37,7 +37,6 @@ namespace TacSim.Tests
             }");
 
             var before = TacSimNpcDialogueSimModel.RunCastPackDialogueQa(doc);
-            Assert.AreEqual("D", before.Grade);
             Assert.IsFalse(before.ReadyForRelease);
             Assert.AreEqual(0, before.CleanNpcCount);
             Assert.AreEqual(7, before.BannedTermHitCount);

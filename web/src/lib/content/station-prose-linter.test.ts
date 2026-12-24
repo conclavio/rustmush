@@ -69,7 +69,9 @@ describe("station-prose-linter & region-biome-studio", () => {
     const report = lintStationProse(bp);
     expect(report.roomsChecked).toBe(2);
     expect(report.detailsChecked).toBe(2);
-    expect(report.proseScore).toBeLessThan(60);
+    // The server's Check only warns of a banned term (`policy.banned_word`).
+    expect(report.findings.filter((f) => f.matchedTerm).every((f) => f.severity === "warning")).toBe(true);
+    expect(report.proseScore).toBe(100 - 5 * 6);
     const terms = report.findings.map((f) => f.matchedTerm.toLowerCase());
     expect(terms).toContain("you see");
     expect(terms).toContain("alien");

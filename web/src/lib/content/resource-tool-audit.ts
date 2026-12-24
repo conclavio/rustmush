@@ -884,7 +884,6 @@ export interface MiningToolBenchmarkReport {
   revenueDeltaVsBestPresetCr: number;
   currentRank: number;
   benchmarkScore: number;
-  efficiencyGrade: "A" | "B" | "C" | "D";
 }
 
 function evaluateNineCellEnvelope(
@@ -1037,15 +1036,6 @@ export function benchmarkMiningToolMatrix(
     benchmarkScore = Math.max(0, Math.min(100, roundAwayFromZero(revPct * 0.7 + reachPct * 0.3)));
   }
 
-  const efficiencyGrade: "A" | "B" | "C" | "D" =
-    benchmarkScore >= 90
-      ? "A"
-      : benchmarkScore >= 75
-        ? "B"
-        : benchmarkScore >= 55
-          ? "C"
-          : "D";
-
   return {
     roleKind,
     shiftHours,
@@ -1067,7 +1057,6 @@ export function benchmarkMiningToolMatrix(
     revenueDeltaVsBestPresetCr,
     currentRank,
     benchmarkScore,
-    efficiencyGrade,
   };
 }
 
@@ -1099,8 +1088,6 @@ export function applyOptimalMiningPreset(
 // Resource Table & Mining Tool Readiness Scorecards (PR 205)
 // =========================================================================
 
-export type ResourceToolReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface ResourceTableReadinessReport {
   audit: ResourceTableAuditReport;
   resourceCount: number;
@@ -1112,7 +1099,6 @@ export interface ResourceTableReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: ResourceToolReadinessGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
 }
@@ -1128,21 +1114,12 @@ export interface MiningToolReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: ResourceToolReadinessGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
 }
 
 function ordinalCompareRt(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function rtGradeFromScore(score: number): ResourceToolReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 function isScaleValid(rawScale: unknown): boolean {
@@ -1209,7 +1186,6 @@ export function analyzeResourceTableReadiness(
     resourceCount === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - totalErrors * 15 - totalWarnings * 6));
-  const grade = rtGradeFromScore(readinessScore);
   const readyForRelease =
     resourceCount > 0 && totalErrors === 0 && autoFixableCount === 0 && readinessScore >= 90;
 
@@ -1245,7 +1221,6 @@ export function analyzeResourceTableReadiness(
     totalWarnings,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction,
   };
@@ -1314,7 +1289,6 @@ export function analyzeMiningToolReadiness(
   const readinessScore = unknownRole
     ? 0
     : Math.max(0, Math.min(100, 100 - totalErrors * 18 - totalWarnings * 8));
-  const grade = rtGradeFromScore(readinessScore);
   const readyForRelease =
     !unknownRole && totalErrors === 0 && totalWarnings === 0 && readinessScore >= 90;
 
@@ -1328,7 +1302,7 @@ export function analyzeMiningToolReadiness(
   } else if (totalWarnings > 0) {
     nextPriorityAction = `Resolve ${totalWarnings} mining tool sortie warning(s) (yield order, reserve floor, recharge, or scan radius).`;
   } else {
-    nextPriorityAction = `Mining tool '${sortie.label}' passes all Doc 20 sortie compliance checks (9-cell benchmark ${benchmark.benchmarkScore}% Grade ${benchmark.efficiencyGrade}).`;
+    nextPriorityAction = `Nothing found here in mining tool '${sortie.label}' (9-cell benchmark ${benchmark.benchmarkScore}%).`;
   }
 
   return {
@@ -1342,7 +1316,6 @@ export function analyzeMiningToolReadiness(
     totalWarnings,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction,
   };
@@ -1389,7 +1362,6 @@ export interface FieldOpsPackSummaryRow {
   subKind: string;
   itemCount: number;
   readinessScore: number;
-  grade: ResourceToolReadinessGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -1418,7 +1390,6 @@ export interface CatalogFieldOpsSuiteReport {
   errorCount: number;
   warningCount: number;
   suiteScore: number;
-  grade: ResourceToolReadinessGrade;
   packs: FieldOpsPackSummaryRow[];
   findings: FieldOpsSuiteFinding[];
   summary: string;
@@ -1518,7 +1489,7 @@ export function auditCatalogFieldOpsSuite(
           severity: "error",
           code: "MINING_TOOL_NOT_READY",
           targetId: packId,
-          message: `Mining tool pack '${packId}' is not release-ready (Grade ${ready.grade} ${ready.readinessScore}%, ${ready.totalErrors}e/${ready.totalWarnings}w).`,
+          message: `Mining tool pack '${packId}' needs work (advice score ${ready.readinessScore}%, ${ready.totalErrors}e/${ready.totalWarnings}w).`,
         });
       }
 
@@ -1547,7 +1518,6 @@ export function auditCatalogFieldOpsSuite(
         subKind: rk,
         itemCount: 1,
         readinessScore: ready.readinessScore,
-        grade: ready.grade,
         readyForRelease: ready.readyForRelease,
         errorCount: ready.totalErrors,
         warningCount: ready.totalWarnings,
@@ -1561,7 +1531,7 @@ export function auditCatalogFieldOpsSuite(
           severity: "error",
           code: "RESOURCE_TABLE_NOT_READY",
           targetId: packId,
-          message: `Resource table '${packId}' is not release-ready (Grade ${ready.grade} ${ready.readinessScore}%, ${ready.totalErrors}e/${ready.totalWarnings}w).`,
+          message: `Resource table '${packId}' needs work (advice score ${ready.readinessScore}%, ${ready.totalErrors}e/${ready.totalWarnings}w).`,
         });
       }
       packRows.push({
@@ -1570,7 +1540,6 @@ export function auditCatalogFieldOpsSuite(
         subKind: "resources",
         itemCount: ready.resourceCount,
         readinessScore: ready.readinessScore,
-        grade: ready.grade,
         readyForRelease: ready.readyForRelease,
         errorCount: ready.totalErrors,
         warningCount: ready.totalWarnings,
@@ -1589,7 +1558,7 @@ export function auditCatalogFieldOpsSuite(
           severity: "error",
           code: "WORKSHOP_TARIFF_NOT_READY",
           targetId: packId,
-          message: `Workshop tariff '${packId}' is not release-ready (Grade ${ready.grade} ${ready.readinessScore}%, ${ready.audit.errorCount}e/${ready.audit.warnCount}w).`,
+          message: `Workshop tariff '${packId}' needs work (advice score ${ready.readinessScore}%, ${ready.audit.errorCount}e/${ready.audit.warnCount}w).`,
         });
       }
       packRows.push({
@@ -1598,7 +1567,6 @@ export function auditCatalogFieldOpsSuite(
         subKind: "tariff",
         itemCount: 1,
         readinessScore: ready.readinessScore,
-        grade: ready.grade,
         readyForRelease: ready.readyForRelease,
         errorCount: ready.audit.errorCount,
         warningCount: ready.audit.warnCount,
@@ -1612,7 +1580,7 @@ export function auditCatalogFieldOpsSuite(
           severity: "error",
           code: "CAB_TEMPLATES_NOT_READY",
           targetId: packId,
-          message: `Cab templates pack '${packId}' is not release-ready (Grade ${ready.grade} ${ready.readinessScore}%, ${ready.audit.errorCount}e/${ready.audit.warnCount}w).`,
+          message: `Cab templates pack '${packId}' needs work (advice score ${ready.readinessScore}%, ${ready.audit.errorCount}e/${ready.audit.warnCount}w).`,
         });
       }
       packRows.push({
@@ -1621,7 +1589,6 @@ export function auditCatalogFieldOpsSuite(
         subKind: "cabs",
         itemCount: ready.audit.templateCount,
         readinessScore: ready.readinessScore,
-        grade: ready.grade,
         readyForRelease: ready.readyForRelease,
         errorCount: ready.audit.errorCount,
         warningCount: ready.audit.warnCount,
@@ -1751,9 +1718,8 @@ export function auditCatalogFieldOpsSuite(
     totalFieldOpsPacks === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 16 - warningCount * 5));
-  const grade = rtGradeFromScore(suiteScore);
 
-  const summary = `Field-Ops Suite Matrix Grade ${grade} (${suiteScore}%) · ${readyPackCount}/${totalFieldOpsPacks} packs · Tools ${coveredToolRoles.length}/3 · Paired ${pairedDrillCycles} cycles / ${pairedRichOrePerSortieT}t (${pairedSortieHours}h) · ${totalResourcesDefined} resources · ${templatedGroundUnits} cabs · ${errorCount}e/${warningCount}w`;
+  const summary = `Field-Ops Suite Matrix: advice score ${suiteScore}% · ${readyPackCount}/${totalFieldOpsPacks} packs · Tools ${coveredToolRoles.length}/3 · Paired ${pairedDrillCycles} cycles / ${pairedRichOrePerSortieT}t (${pairedSortieHours}h) · ${totalResourcesDefined} resources · ${templatedGroundUnits} cabs · ${errorCount}e/${warningCount}w`;
 
   const rolesStr = coveredToolRoles.length > 0 ? coveredToolRoles.join(", ") : "none";
   const workshopStatusStr =
@@ -1766,8 +1732,8 @@ export function auditCatalogFieldOpsSuite(
   const mdLines: string[] = [
     "## Multi-Pack Surface Mining Triad, Resource Table & Field-Ops Suite Matrix",
     "",
-    `- **Score:** Grade ${grade} (${suiteScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Packs:** ${totalFieldOpsPacks} field-ops pack(s) (${readyPackCount}/${totalFieldOpsPacks} release-ready) · ${toolPackCount} tool(s) (${coveredToolRoles.length}/3 roles: ${rolesStr}) / ${resourceTableCount} resource table(s) / ${workshopTariffCount} workshop tariff(s) / ${cabTemplatesCount} cab template pack(s)`,
+    `- **Advice score:** ${suiteScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Packs:** ${totalFieldOpsPacks} field-ops pack(s) (${readyPackCount}/${totalFieldOpsPacks} clear) · ${toolPackCount} tool(s) (${coveredToolRoles.length}/3 roles: ${rolesStr}) / ${resourceTableCount} resource table(s) / ${workshopTariffCount} workshop tariff(s) / ${cabTemplatesCount} cab template pack(s)`,
     `- **Paired Rig Endurance:** Battery ${bestBatteryUsableCu} cu usable · ${pairedDrillCycles} drill cycles (${pairedRichOrePerSortieT} t rich ore, ${pairedSortieHours} h) · ${pairedScansPerBattery} scans / ${pairedSoundingsPerBattery} soundings`,
     `- **Extraction & Bay Support:** ${totalResourcesDefined} resource definition(s) · ${templatedGroundUnits} cab-templated unit(s) · Workshop max refit ${workshopMaxRefitCr} cr (${workshopStatusStr})`,
   ];
@@ -1777,12 +1743,12 @@ export function auditCatalogFieldOpsSuite(
       "",
       "### Field-Ops Packs (Weakest First)",
       "",
-      "| Pack | Role | Sub-Kind | Items | Readiness | Status |",
+      "| Pack | Role | Sub-Kind | Items | Advice score | Status |",
       "| :--- | :--- | :---: | :---: | :---: | :---: |",
     );
     for (const pr of packRows) {
       mdLines.push(
-        `| \`${pr.packId}\` | ${pr.role} | ${pr.subKind} | ${pr.itemCount} | ${pr.grade} (${pr.readinessScore}%) | ${pr.readyForRelease ? "ready" : "blocked"} |`,
+        `| \`${pr.packId}\` | ${pr.role} | ${pr.subKind} | ${pr.itemCount} | ${pr.readinessScore}% | ${pr.readyForRelease ? "clear" : "needs work"} |`,
       );
     }
   }
@@ -1817,7 +1783,6 @@ export function auditCatalogFieldOpsSuite(
     errorCount,
     warningCount,
     suiteScore,
-    grade,
     packs: packRows,
     findings,
     summary,

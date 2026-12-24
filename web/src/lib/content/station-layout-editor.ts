@@ -678,6 +678,8 @@ export const VALID_ATLAS_ROOM_ACCESS: readonly string[] = ["public", "restricted
 export const MAX_ATLAS_NAME_BYTES = 128;
 export const MAX_ATLAS_SHORT_DESC_BYTES = 256;
 export const MAX_ATLAS_TEXT_BYTES = 8192;
+/** One examine detail of a room: `MAX_DETAIL_BYTES` in `crates/mush-atlas/src/apply.rs`. */
+export const MAX_ATLAS_DETAIL_BYTES = 2048;
 
 /** True when two axis-aligned room footprints share a wall segment of positive length (mush-atlas `shared_threshold`). */
 export function rectsShareEdge(a: Rect2D, b: Rect2D): boolean {

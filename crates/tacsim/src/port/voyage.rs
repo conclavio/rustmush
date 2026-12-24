@@ -690,12 +690,24 @@ fn port_of_venue<'a>(w: &'a World, venue: &CanonicalId) -> Option<(String, Optio
         .map(|(def, map)| (port_name(def), map))
 }
 
-/// The port whose map's domain host is `host`: its name and map.
-fn port_of_host(w: &World, host: ObjId) -> Option<(String, &PortMap)> {
+/// The port whose map's domain host is `host`: its entry and map.
+fn port_at_host(w: &World, host: ObjId) -> Option<(&PortDef, &PortMap)> {
     lane_ports(w).into_iter().find_map(|(def, map)| {
         let map = map?;
-        (map.host == Some(host.0)).then(|| (port_name(def), map))
+        (map.host == Some(host.0)).then_some((def, map))
     })
+}
+
+/// [`port_at_host`], by its name.
+fn port_of_host(w: &World, host: ObjId) -> Option<(String, &PortMap)> {
+    port_at_host(w, host).map(|(def, map)| (port_name(def), map))
+}
+
+/// The venue of the lane port `hull`'s journey ends at. [`passage_of`] has the port's name.
+pub(crate) fn journey_venue(w: &World, hull: ObjId) -> Option<CanonicalId> {
+    let journey = w.module_state::<mush_sim::JourneyBook>()?.get(hull)?;
+    let (def, _) = port_at_host(w, journey.route().endpoints().1)?;
+    Some(def.venue.clone())
 }
 
 /// A venue's player-facing port name, else the venue word.

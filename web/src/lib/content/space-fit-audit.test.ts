@@ -257,7 +257,7 @@ describe("space-fit-audit", () => {
     expect(rep.readinessScore).toBe(100);
   });
 
-  it("scores the real shipped space/fits.json at 100% Grade A against shipped ship units", () => {
+  it("scores the real shipped space/fits.json at 100% against shipped ship units", () => {
     const shippedPath = path.resolve(
       __dirname,
       "../../../../crates/tacsim/content/space/fits.json",
@@ -287,7 +287,6 @@ describe("space-fit-audit", () => {
     expect(rep.totalErrors).toBe(0);
     expect(rep.totalWarnings).toBe(0);
     expect(rep.readinessScore).toBe(100);
-    expect(rep.grade).toBe("A");
     expect(rep.readyForRelease).toBe(true);
     expect(rep.autoFixableCount).toBe(0);
     expect(healSpaceFitPack(shippedDoc, shippedUnits).changed).toBe(false);
@@ -306,7 +305,6 @@ describe("space-fit-audit", () => {
     const before = analyzeSpaceFitPackReadiness(emptyPack, fleet);
     expect(before.fitCount).toBe(0);
     expect(before.readinessScore).toBe(0);
-    expect(before.grade).toBe("F");
     expect(before.uncoveredShipUnitIds).toEqual(["tacsim.unit.cruiser_mk2", "tacsim.unit.dray"]);
     // An unfitted hull is shown. A stock fit is the shipped pack's own entry.
     const heal = healSpaceFitPack(emptyPack, fleet);
@@ -343,7 +341,7 @@ describe("space-fit-audit", () => {
     expect(withCustom.readyForRelease).toBe(true);
   });
 
-  it("cross-audits shipped space/fits.json x space/mounts.json as Grade A 100% with 34/34 slots linked (PR 270)", () => {
+  it("cross-audits shipped space/fits.json x space/mounts.json at 100% with 34/34 slots linked (PR 270)", () => {
     const fitsPath = path.resolve(__dirname, "../../../../crates/tacsim/content/space/fits.json");
     const mountsPath = path.resolve(__dirname, "../../../../crates/tacsim/content/space/mounts.json");
     const fitsDoc = JSON.parse(readFileSync(fitsPath, "utf-8")) as JsonValue;
@@ -374,13 +372,11 @@ describe("space-fit-audit", () => {
     expect(rep.resolvedSlotCount).toBe(34);
     expect(rep.unresolvedSlotCount).toBe(0);
     expect(rep.suiteScore).toBe(100);
-    expect(rep.grade).toBe("A");
     expect(rep.findings).toHaveLength(0);
     expect(rep.markdownReport).toContain("## Space Ship-Fit & Mount Cross-Pack Ordnance Matrix");
 
     const empty = auditCatalogSpaceOrdnanceSuite([]);
     expect(empty.suiteScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_SPACE_ORDNANCE_SUITE"]);
   });
 

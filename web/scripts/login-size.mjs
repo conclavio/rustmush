@@ -1,5 +1,5 @@
 // Doc 53 unit CL.15 (ruling Q-53-27): what a browser loads before the login form shows stays under
-// 5 MB, and holds no studio code. Run it after `npm run build`, as CI's `web` job does:
+// 5 MB, and holds no studio code and no trade planners. Run it after `npm run build`, as CI's `web` job does:
 //
 //   npm run size            measures web/dist
 //   node scripts/login-size.mjs <dist folder>
@@ -14,8 +14,9 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 export const BUDGET_BYTES = 5_000_000;
-/** Source that only staff use: it must sit behind an `import()`. */
-const STUDIO = /(?<=\/web\/)src\/(?:lib\/(?:content|designer)\/|components\/\w*Studio\w*\.svelte).*/;
+/** The studios' source, and the planners of the windows over the scene: it must sit behind an `import()`. */
+const ON_DEMAND =
+  /(?<=\/web\/)src\/(?:lib\/(?:content\/|designer\/|map-editor\.ts|tacsim\/(?:economy|tradePlans)\.ts)|components\/\w*Studio\w*\.svelte).*/;
 
 /** The files that the built page loads by itself: the page first, then each script with its styles. */
 export function filesBeforeLogin(dist) {
@@ -32,14 +33,14 @@ export function filesBeforeLogin(dist) {
   return [...files];
 }
 
-/** The studio's source files inside the given scripts, read from their source maps. */
-export function studioSources(dist, files) {
+/** The source files inside the given scripts that must wait, read from the source maps. */
+export function onDemandSources(dist, files) {
   return files
     .filter((file) => file.endsWith('.js'))
     .flatMap((file) => {
       const map = join(dist, `${file}.map`);
       const { sources } = JSON.parse(readFileSync(map, 'utf8'));
-      return sources.flatMap((source) => resolve(dirname(map), source).replaceAll('\\', '/').match(STUDIO) ?? []);
+      return sources.flatMap((source) => resolve(dirname(map), source).replaceAll('\\', '/').match(ON_DEMAND) ?? []);
     });
 }
 
@@ -66,12 +67,12 @@ export function measure(dist) {
         'src/components/LazyPanel.svelte, so that it loads when it is opened: web/README.md, "What loads when".',
     );
   }
-  const studio = studioSources(dist, files);
-  if (studio.length > 0) {
+  const early = onDemandSources(dist, files);
+  if (early.length > 0) {
     problems.push(
-      `The login page loads studio code, which only staff use: ${studio.slice(0, 5).join(', ')}` +
-        `${studio.length > 5 ? ` and ${studio.length - 5} more` : ''}. Something outside the ` +
-        'studio imports it at once: import the type alone, move the shared part out, or use ' +
+      `The login page loads code that must wait until its screen is opened: ${early.slice(0, 5).join(', ')}` +
+        `${early.length > 5 ? ` and ${early.length - 5} more` : ''}. Something that loads at once ` +
+        'imports it: import the type alone, move the shared part out, or use ' +
         'src/components/LazyPanel.svelte.',
     );
   }

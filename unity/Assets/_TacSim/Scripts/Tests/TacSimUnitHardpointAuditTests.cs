@@ -180,7 +180,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, view.LastLoadoutReadiness.DuplicateIdCount);
                 Assert.AreEqual(1, view.LastLoadoutReadiness.OrphanSectionCount);
                 Assert.AreEqual(1, view.LastLoadoutReadiness.EmptyRefCount);
-                StringAssert.Contains("Hardpoints (F", view.TelemetryText);
+                StringAssert.Contains("Hardpoints (9%", view.TelemetryText);
                 StringAssert.Contains("EW unprotected", view.TelemetryText);
 
                 var res = view.TriggerHealHardpointLoadout();

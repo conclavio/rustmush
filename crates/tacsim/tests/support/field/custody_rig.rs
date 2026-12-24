@@ -896,6 +896,18 @@ pub(crate) fn beds_at_ceres() {
     let waiter = who[beds.iter().position(|medical| !medical).expect("one waits")];
     let status = run(&mut rig.tw, waiter, "+sortie/condition");
     assert!(status.contains("waiting for a bed"), "{status}");
+    // `port.fleet` says it to each of the three of themselves (doc 53 unit CL.25).
+    for (character, medical) in who.iter().zip(&beds) {
+        let frame = crate::support::pull_feed(
+            &mut rig.tw,
+            *character,
+            tacsim::port_fleet_feed::PORT_FLEET_FEED,
+            serde_json::json!({ "sections": ["crew_status"] }),
+        );
+        let treatment = &frame["crew_status"]["treatment"];
+        assert_eq!(treatment["medical"], *medical, "{treatment}");
+        assert_eq!(treatment["waiting_for_bed"], !medical, "{treatment}");
+    }
     let full = treatment(&rig, waiter).expect("waiting").due_ic;
     let first = who
         .iter()
