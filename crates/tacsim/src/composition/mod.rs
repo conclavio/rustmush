@@ -387,6 +387,8 @@ impl PortMarketSeamsExt for mush_market::MarketModule {
                 // Doc 48 cut EX.4: a port's authority operates its venue's fees.
                 .with_venue_fees(Arc::new(crate::port::berth::PortFees))
                 .with_service_board(Arc::new(crate::port::jobs::PortJobs))
+                // Doc 53 unit CL.28a: a player's own listings and orders are told of.
+                .with_watch(Arc::new(crate::port_finance_feed::FinanceWatch))
         } else {
             self
         }
@@ -458,6 +460,8 @@ pub fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
         Arc::new(crate::port_fleet_feed::FareObserver),
         // Doc 53 unit CL.24: what a contract or a wage changes in `port.jobs` is told.
         Arc::new(crate::port_jobs_feed::JobEconomyObserver),
+        // Doc 53 unit CL.28a: what changes a player's debts is told.
+        Arc::new(crate::port_finance_feed::FinanceWatch),
     ]
 }
 

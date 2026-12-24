@@ -230,6 +230,153 @@ fn the_order_book_is_the_public_board_and_the_same_for_everybody() {
     }
 }
 
+/// The row for `good` in `list`.
+fn row_of(frame: &Value, list: &str, good: &str) -> Value {
+    let rows = frame[list]["rows"].as_array().expect("a list");
+    let row = rows.iter().find(|row| row["good"] == good);
+    row.cloned().unwrap_or_default()
+}
+
+/// **B-500, B-534**: a good is asked for by its code or as the commands take it, and a word that is no
+/// good's is refused. A good that no house has on the board has no latest price and no trend, though
+/// its weeks are still in the history, this one too. What the houses' own weeks give is in
+/// `ex8_prices`.
+#[test]
+fn a_good_is_asked_for_by_name_and_has_no_price_while_nobody_posts_it() {
+    let mut rig = stocked();
+    let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    let who = rig.tw.spawn_player("Reader");
+    rig.tw.world_mut().move_to(who, exchange).expect("a room");
+    let ceres = MarketId::new("ceres").expect("a market");
+    let week = mush_market::period_of(rig.tw.world().world_ic_now().at);
+    // A good whose price no house at Ceres keeps.
+    let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+    let kept: Vec<_> = market
+        .history_for_venue(&ceres)
+        .map(|series| &series.catalog)
+        .collect();
+    let good = market
+        .entries()
+        .map(|entry| &entry.catalog)
+        .find(|good| !kept.contains(good));
+    let good = good.expect("a good without a price at Ceres").clone();
+    crate::support::with_ctx(&mut rig.tw, |ctx| {
+        use mush_market::PriceSide::{Ask, Bid};
+        for (weeks_ago, side, minor) in [(3, Ask, 900), (3, Bid, 700), (2, Bid, 750), (0, Ask, 950)]
+        {
+            let point = SidePoint {
+                price: Amount::from_minor(minor),
+                factor_permille: 1_000,
+            };
+            let at = (&ceres, &good);
+            mush_market::record_price(ctx, at, None, week - weeks_ago, side, point).expect("kept");
+        }
+    });
+    let feed = tacsim::port_finance_feed::PORT_FINANCE_FEED;
+    let asked =
+        |word: String| json!({ "sections": ["market_history", "order_depth"], "good": word });
+    let shown = pull(&mut rig, who, feed, asked(good.code.to_string()));
+    assert_eq!(shown["market_history"]["total"], 1, "{shown}");
+    let row = row_of(&shown, "market_history", good.code.as_str());
+    for (key, value) in [
+        ("latest_ask_minor", Value::Null),
+        ("latest_ask_factor_permille", Value::Null),
+        ("ask_delta_minor", Value::Null),
+        ("latest_bid_minor", Value::Null),
+        ("latest_bid_factor_permille", Value::Null),
+        ("bid_delta_minor", Value::Null),
+        ("period_count", json!(3)),
+    ] {
+        assert_eq!(row[key], value, "{key}: {row}");
+    }
+    assert_eq!(row["periods"][1]["bid_minor"], 750, "{row}");
+    assert_eq!(row["periods"][2]["ask_minor"], 950, "{row}");
+
+    let long = asked(format!("{}:{}", good.ruleset, good.code));
+    let long = pull(&mut rig, who, feed, long);
+    assert_eq!(long["market_history"], shown["market_history"]);
+    for word in ["metalz", "tacsim:metalz", "other:metals", "tacsim:"] {
+        let answer = crate::support::query(&mut rig.tw, who, feed, asked(word.to_owned()));
+        assert_eq!(answer, None, "{word}");
+    }
+}
+
+/// **The order book has the public record of each good** (doc 53c §3.11): the last price it was sold
+/// at and how much was, and the lowest and highest that it is offered at, as `+market/depth` prints
+/// them. A good that nobody offers any more keeps its last price; a hidden seller's sale is not told.
+#[test]
+fn the_order_book_has_what_the_depth_command_prints() {
+    let mut rig = stocked();
+    let captain = captain_at_the_exchange(&mut rig);
+    crate::in5_production::mint(&mut rig, captain);
+    let before = book(&finance(&mut rig, captain), "metals");
+    assert_eq!(before["last_trade_minor"], Value::Null, "{before}");
+    assert_eq!(before["traded_minor"], 0);
+    assert!(before["band_low_minor"].as_i64() > Some(0), "{before}");
+    crate::in5_production::buy(
+        &mut rig,
+        captain,
+        "ceres_port",
+        "freeport_exchange",
+        "metals",
+        20,
+    );
+
+    let shown = finance(&mut rig, captain);
+    let metals = book(&shown, "metals");
+    let price = metals["last_trade_minor"].as_i64().expect("the last price");
+    assert_eq!(metals["traded_minor"], price * 20, "{metals}");
+    assert_eq!(shown["order_depth"]["window_utc_secs"], 7 * 86_400);
+    let printed = run(&mut rig.tw, captain, "+market/depth tacsim:metals");
+    let money = |key: &str| {
+        let minor = metals[key]
+            .as_i64()
+            .unwrap_or_else(|| panic!("{key}: {metals}"));
+        format!("{}.{:02}cr", minor / 100, minor % 100)
+    };
+    let [last, low, high, traded] = [
+        "last_trade_minor",
+        "band_low_minor",
+        "band_high_minor",
+        "traded_minor",
+    ]
+    .map(money);
+    let line = format!("  last trade: {last}   band: {low}..{high}   volume (7 d): {traded}");
+    assert!(
+        printed.replace(',', "").contains(&line),
+        "{line}: {printed}"
+    );
+
+    // With every offer of the good gone, its record stays.
+    let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+    let offers = market
+        .live_listings()
+        .filter(|l| l.market.as_str() == "ceres" && l.catalog.code == "metals");
+    let offers: Vec<ListingId> = offers.map(|l| l.id).collect();
+    crate::support::with_ctx(&mut rig.tw, |ctx| {
+        for id in offers {
+            mush_market::withdraw_listing(ctx, id).expect("taken down");
+        }
+    });
+    let sold = book(&finance(&mut rig, captain), "metals");
+    assert_eq!(sold["last_trade_minor"], price, "{sold}");
+    assert_eq!(sold["asks"]["total"], 0, "{sold}");
+    for edge in ["band_low_minor", "band_high_minor", "best_ask_minor"] {
+        assert_eq!(sold[edge], Value::Null, "{edge}: {sold}");
+    }
+    // Of a house that is hidden nobody is told a sale.
+    let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+    let sale = market.quotes_of_buyer(&PrincipalId::Object(captain)).next();
+    let sale = sale.expect("the sale");
+    let PrincipalId::Organization(house) = sale.seller else {
+        panic!("a house sold it: {sale:?}");
+    };
+    let hide = format!("@org/status {}=active hidden=yes", house.0);
+    let out = run(&mut rig.tw, GOD, &hide);
+    let told = book(&finance(&mut rig, captain), "metals");
+    assert_eq!(told, Value::Null, "{out}: {told}");
+}
+
 /// **B-492, B-493**: a bid counts for what its house can pay. One that cannot pay for a unit makes
 /// no best price and stands last, and one that can pay for one of its many units buys one.
 #[test]
