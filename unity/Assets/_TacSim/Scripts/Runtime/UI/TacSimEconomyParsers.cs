@@ -53,6 +53,8 @@ namespace TacSim.UI
         public bool IsBid;
         /// <summary>One that has run out or is sold stays until its goods are out of it.</summary>
         public bool IsOpen;
+        /// <summary>How long it stands, or why it does not.</summary>
+        public string Standing = string.Empty;
         public string GoodCode = string.Empty;
         public string ItemName = string.Empty;
         public long? Quantity;

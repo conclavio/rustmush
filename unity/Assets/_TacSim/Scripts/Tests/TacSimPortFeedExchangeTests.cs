@@ -741,6 +741,34 @@ namespace TacSim.Tests
             Assert.AreEqual(2, Desk.ParsedPersonalListingCount);
         }
 
+        // No hint tells that a listing has run out.
+        [Test]
+        public void AListingSaysHowLongItStands_AndIsReadAgainWhenItHasRunOut()
+        {
+            var row = Section("port.finance", "my_listings")["rows"][0];
+            long now = _server.Frames["port.finance"].Long("now_utc");
+            row["expires_utc"] = JsonNode.FromLong(now + 7200);
+            var silent = BookFeed.Listing(89, "bid", "metals", "metal concentrate", 5, 20000);
+            silent.RemoveKey("is_open");
+            Section("port.finance", "my_listings")["rows"].Add(silent);
+            Rows("my_orders");
+            Rows("obligations");
+            OpenTrade(TradeTerminalTab.History);
+            StringAssert.Contains("[Stickney Yards] · open for 2h", Words("MyListingCard_88"));
+            StringAssert.Contains(" · unknown", Words("MyListingCard_89"));
+            Time.unscaledTime += 7190;
+            Follow();
+            CollectionAssert.IsEmpty(_server.Asked);
+            row["is_open"] = JsonNode.FromBool(false);
+            Time.unscaledTime += 12;
+            Follow();
+            CollectionAssert.AreEqual(new[] { @"port.finance {""sections"":[""my_listings""]}" }, _server.Asked);
+            StringAssert.Contains("[Stickney Yards] · run out or sold", Words("MyListingCard_88"));
+            Time.unscaledTime += 7200;
+            Follow();
+            Assert.AreEqual(1, _server.Asked.Count, "it asks once");
+        }
+
         private InputField[] OpenBid()
         {
             Section("port.trade", "locker")["open"] = JsonNode.FromBool(true);

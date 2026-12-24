@@ -134,7 +134,7 @@ namespace TacSim.Tests
             secret["private_to"] = JsonNode.Parse(@"{""id"":""#9"",""name"":""Vex""}");
             var theirs = BookFeed.Listing(902, "ask", "structural_alloys", "Structural Alloys", 5, 42000, "stickney", "Stickney Yards");
             theirs["organization_name"] = JsonNode.FromString("House Kestrel");
-            var listings = TacSimMarketBooks.ListingsOf(BookFeed.List(secret, theirs));
+            var listings = TacSimMarketBooks.ListingsOf(BookFeed.List(secret, theirs), JsonNode.Null);
             Assert.AreEqual(2, listings.Count);
             Assert.IsTrue(listings[0].IsPrivate);
             Assert.IsFalse(listings[1].IsPrivate);

@@ -4309,7 +4309,8 @@ namespace TacSim.UI
 
         // ---- The books: what the feeds brought for the History tab, and for the advisor on the Industry tab
 
-        private readonly PortFeedPane _booksFeed = new PortFeedPane(TacSimMarketBooks.Feed, "obligations", "my_listings", "my_orders");
+        private readonly PortFeedPane _booksFeed = new PortFeedPane(TacSimMarketBooks.Feed, BookSections);
+        private static readonly string[] BookSections = { "obligations", "my_listings", "my_orders" };
         private readonly PortFeedPane _pricesFeed = new PortFeedPane(TacSimMarketBooks.Feed, "market_history", "order_depth");
         private readonly PortFeedPane _provingFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
         private readonly PortFeedPane _reportFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
@@ -4334,7 +4335,7 @@ namespace TacSim.UI
             FollowVaults(feeds, tab == TradeTerminalTab.History);
             FollowAssets(feeds, tab == TradeTerminalTab.History);
             FollowOperations(feeds, tab == TradeTerminalTab.Industry);
-            foreach (string section in new[] { "obligations", "my_orders" })
+            foreach (string section in BookSections)
             {
                 if (!books || !_askBooksAt.TryGetValue(section, out var next) || Time.unscaledTime < next.At) continue;
                 _askBooksAt[section] = (next.Frame, float.MaxValue);
@@ -4398,26 +4399,27 @@ namespace TacSim.UI
             }
             if (books)
             {
-                foreach (string section in new[] { "obligations", "my_listings", "my_orders" })
+                foreach (string section in BookSections)
                 {
                     if (_sentBookSection == section) _sentBook.Settle(_booksFeed.View(section));
                 }
                 var debts = _booksFeed.View("obligations").Data;
                 _debts = debts != null ? TacSimMarketBooks.DebtsOf(debts) : new List<ParsedDebtCard>();
                 _lastParsedDebts = debts != null ? _debts.FindAll(debt => debt.IsPaidByHand) : null;
-                var listings = _booksFeed.View("my_listings").Data;
+                var listingsView = _booksFeed.View("my_listings");
+                var listings = listingsView.Data;
                 var orders = _booksFeed.View("my_orders");
                 _lastPersonalMarketDesk = new ParsedPersonalMarketDesk
                 {
                     SlotSummary = listings != null && listings["open_listing_count"].IsNumber
                         ? $"{listings.Long("open_listing_count")}/{TacSimFeedWords.Of(listings, "max_listings")} listings"
                         : string.Empty,
-                    Listings = TacSimMarketBooks.ListingsOf(listings),
+                    Listings = TacSimMarketBooks.ListingsOf(listings, listingsView.Frame),
                     Quotes = TacSimMarketBooks.OrdersOf(orders.Data)
                 };
                 // A frame tells the time at which it was made, so its times are reckoned once, when it comes. A hint can bring
-                // one of the two lists alone.
-                foreach (string section in new[] { "obligations", "my_orders" })
+                // one of the lists alone.
+                foreach (string section in BookSections)
                 {
                     var view = _booksFeed.View(section);
                     if (view.Frame == null || (_askBooksAt.TryGetValue(section, out var held) && ReferenceEquals(held.Frame, view.Frame))) continue;
@@ -4718,7 +4720,7 @@ namespace TacSim.UI
                     : string.Empty;
                 string auditSuffix = hasAudit ? $" · [{audit.BadgeText}]{targetHint}" : string.Empty;
                 var lbl = CreateText(card.transform,
-                    $"[{tag} #{l.ListingId}]{privTag}{orgTag} {l.ItemName} · {(l.Quantity.HasValue ? l.Quantity.Value.ToString(CultureInfo.InvariantCulture) : TacSimFeedWords.Unknown)} x {l.UnitPriceText} [{l.PortName}]{auditSuffix}{Because(l.Withdraw)}",
+                    $"[{tag} #{l.ListingId}]{privTag}{orgTag} {l.ItemName} · {(l.Quantity.HasValue ? l.Quantity.Value.ToString(CultureInfo.InvariantCulture) : TacSimFeedWords.Unknown)} x {l.UnitPriceText} [{l.PortName}] · {l.Standing}{auditSuffix}{Because(l.Withdraw)}",
                     11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
                 FitWords(lbl);
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));

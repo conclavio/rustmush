@@ -46,12 +46,13 @@ namespace TacSim.UI
                 PayCommand = $"+debts/pay {row.Str("id")}"
             }).ToList();
 
-        public static List<ParsedPersonalListingCard> ListingsOf(JsonNode listings) =>
+        public static List<ParsedPersonalListingCard> ListingsOf(JsonNode listings, JsonNode frame) =>
             TacSimFeedWords.Rows(listings).Select(row => new ParsedPersonalListingCard
             {
                 ListingId = row.Str("id"),
                 IsBid = row.Str("side") == "bid",
                 IsOpen = row.Bool("is_open", true),
+                Standing = StandingOf(row, frame),
                 GoodCode = row.Str("good"),
                 ItemName = row.Str("object_name", row.Str("good_label", row.Str("good", TacSimFeedWords.Unknown))),
                 Quantity = Minor(row, "quantity"),
@@ -65,6 +66,15 @@ namespace TacSim.UI
                 WithdrawCommand = $"+market/withdraw {row.Str("id")}",
                 InspectCommand = $"+market/show {row.Str("id")}"
             }).ToList();
+
+        private static string StandingOf(JsonNode row, JsonNode frame)
+        {
+            if (row["is_open"].Kind != JsonKind.Bool) return TacSimFeedWords.Unknown;
+            if (!row.Bool("is_open")) return "run out or sold";
+            return row["expires_utc"].IsNumber && frame["now_utc"].IsNumber
+                ? $"open for {TacSimSquadFeeds.Span(row.Long("expires_utc") - frame.Long("now_utc"))}"
+                : $"open for {TacSimFeedWords.Unknown}";
+        }
 
         /// <summary>What the player buys: open, paid until the goods are in, and settled after that.</summary>
         public static List<ParsedOpenQuoteCard> OrdersOf(JsonNode orders) =>
@@ -96,7 +106,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// In how many real seconds a time in this list has passed that no hint tells of, or null: in `my_orders` the price of an
-        /// open order runs out, and the server takes a charge of `obligations` within a minute after it falls due.
+        /// open order runs out, in `my_listings` an open listing does, and the server takes a charge of `obligations` within a minute after it falls due.
         /// </summary>
         /// <param name="frame">The answer that the list came with.</param>
         public static double? NextTimeIn(JsonNode list, JsonNode frame)
@@ -104,7 +114,7 @@ namespace TacSim.UI
             var times = new List<double>();
             foreach (var row in TacSimFeedWords.Rows(list))
             {
-                if (row.Str("state") == "open" && row["expires_utc"].IsNumber) times.Add(row.Long("expires_utc") - frame.Long("now_utc"));
+                if ((row.Str("state") == "open" || row.Bool("is_open")) && row["expires_utc"].IsNumber) times.Add(row.Long("expires_utc") - frame.Long("now_utc"));
                 string clock = row["due"].Str("clock");
                 if (clock == "utc") times.Add(row["due"].Long("at") - frame.Long("now_utc") + 60);
                 else if (clock == "ic") times.Add((row["due"].Long("at") - frame.Long("now_ic")) / IcRate + 60);
