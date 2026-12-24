@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.31", "CL.40a", "CL.40b", "CL.55b"]
+landed = ["CL.30", "CL.31", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -96,9 +96,6 @@ fieldAndRigs = { functions = ["foldFieldAndRigsOutput", "isUnsolicitedFieldPushL
 
 [readers."web/src/lib/tacsim/worldgenBuilder.ts"]
 worldgenBuilder = { functions = ["foldWorldgenBuilderOutput"], units = ["CL.61"] }
-
-[readers."web/src/lib/tacsim/groundCombatTactics.ts"]
-simHistory = { functions = ["parseSimHistoryMatchLines"], units = ["CL.52"] }
 
 [readers."web/src/lib/tacsim/space-fire.ts"]
 orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
@@ -235,7 +232,6 @@ worldgenBuilder = { functions = ["IngestOutput"], units = ["CL.61"] }
 "any line that names a mind or a license" = { functions = ["HandleSystemLine"], units = ["CL.36"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMissionOverlays.cs"]
-simHistory = { functions = ["IngestSimHistoryOutput"], units = ["CL.52"] }
 "the posture of a rig" = { functions = ["ObserveRigPostureLine"], units = ["CL.38b"] }
 "the words of the quarry's frames" = { functions = ["RefreshSurfacePipelineStrip"], units = ["CL.38b"] }
 
@@ -309,12 +305,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 [readers."crates/mush-net-ssh/src/tui/trade_desk.rs"]
 "the sailing plan" = { functions = ["parse_sailing_orders"], units = ["CL.33"] }
 "the words of the quarry's frames" = { functions = ["classify_sounding_yield_grade"], units = ["CL.38b"] }
-
-[readers."crates/mush-net-ssh/src/tui/ground_tactics.rs"]
-"simulator history" = { functions = ["is_sim_history_header", "parse_sim_history_lines"], units = ["CL.52"] }
-
-[readers."crates/mush-net-ssh/src/tui/port_walk.rs"]
-"the drawer's log" = { functions = ["observe_sys"], units = ["CL.52"] }
 
 [readers."crates/mush-net-ssh/src/tui/desk.rs"]
 "the panes of the World and Squad desks" = { functions = ["observe_sys_line"], units = ["CL.38a", "CL.56", "CL.57a", "CL.58", "CL.59", "CL.61", "CL.62"] }
