@@ -1759,7 +1759,9 @@ fn plan_order(
     // it carries them, and buy the shortfall from the workshop's stores at the goods' price.
     let mut store_goods = Vec::new();
     let mut store_vault = None;
-    if let Some(rounds) = magazines::rounds(ctx, hull, facility, &mut picked)? {
+    if let Some(rounds) = magazines::rounds(ctx, hull, facility, &mut picked)
+        .map_err(|why| format!("{why}\n{}", magazines::LOAD_OR_ORDER_ALONE))?
+    {
         if !rounds.split.hold.is_empty() {
             let from = rounds
                 .hold

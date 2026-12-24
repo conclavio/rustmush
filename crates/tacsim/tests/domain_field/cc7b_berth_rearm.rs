@@ -14,13 +14,15 @@ use mush_economy::VaultId;
 use mush_inventory::LotId;
 use tacsim::port::HullRow;
 use tacsim::port::bay_work::OrderStatus;
-use tacsim::port::bay_work::magazines::{Magazine, SHORT_OF_ROUNDS, magazines};
+use tacsim::port::bay_work::magazines::{
+    LOAD_OR_ORDER_ALONE, Magazine, SHORT_OF_ROUNDS, magazines,
+};
 
 use crate::bay_gates::agree;
-use crate::bay_gc8::{damage, mint, order_of, section_id, unit};
+use crate::bay_gc8::{STICKNEY, damage, mint, order_of, section_id, unit};
 use crate::driving_rig::{
-    Rig, advance_to, board, cid, fire, hold_pool, hold_vault_of, land_quietly, pilot, port_map,
-    run, seed_hold, seed_pool, staff_hand, stocked, store, to_ic,
+    Rig, advance_to, board, cid, file_and_launch, fire, hold_pool, hold_vault_of, land_quietly,
+    load, pilot, port_map, run, seed_hold, seed_pool, staff_hand, stocked, store, to_ic,
 };
 
 /// The census line's terms, by name (`ex0_matter_sinks`').
@@ -382,6 +384,61 @@ async fn cl13b_a_pilot_with_no_money_is_told_what_her_canisters_cost() {
         "{refused}"
     );
     assert_eq!(held(&rig, hull)["decoys"].left, 0);
+}
+
+/// **The lane's own stock** (CL.13b). Ceres' workshop has no canisters, so an order for all her
+/// rounds is refused there and says what to do, and her boxes are loaded alone. Stickney's sells
+/// her the canisters of the yard's stock.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn cl13b_ceres_has_no_canisters_and_stickney_sells_the_yards() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    let full = held(&rig, hull);
+    let (rack, drum) = (full["decoys"].stow, full["pdc_dorsal"].stow);
+    spend(
+        &mut rig,
+        hull,
+        &[("decoys", rack - 2), ("pdc_dorsal", drum - 500)],
+    );
+    seed_hold(&mut rig, &row, "pd_box", 1, 9_602);
+    load(&mut rig, &row, 60, 40, 9_600);
+    board(&mut rig, pilot);
+    let order = |word: &str| format!("+bay/order #{}={word}", hull.0);
+
+    let refused = run(&mut rig.tw, pilot, &order("rearm"));
+    let want = SHORT_OF_ROUNDS
+        .replace("{need}", "2")
+        .replace("{good}", "decoy_canister")
+        .replace("{hold}", "0")
+        .replace("{store}", "0");
+    assert!(
+        refused.contains(&want) && refused.contains(LOAD_OR_ORDER_ALONE),
+        "{refused}"
+    );
+    let taken = run(&mut rig.tw, pilot, &order("rearm:pdc_dorsal"));
+    assert!(taken.contains("taken in the workshop"), "{taken}");
+    let due = order_of(&rig, hull).due_ic;
+    let _ = to_ic(&mut rig, due + 60);
+    let _ = to_ic(&mut rig, due + 600);
+    assert_eq!(held(&rig, hull)["pdc_dorsal"].left, drum);
+
+    let trip = file_and_launch(&mut rig, pilot, hull, "+ship/undock stickney");
+    let arrive = trip.plan.depart_ic + trip.plan.total_s;
+    let _ = to_ic(&mut rig, arrive);
+    let _ = to_ic(&mut rig, arrive + 3_600);
+    let yards = VaultId(port_map(&rig.tw, STICKNEY).vendors[&cid("stickney_yards")].vault);
+    let stock = hold_pool(&mut rig.tw, yards, "decoy_canister");
+    let taken = run(&mut rig.tw, pilot, &order("rearm"));
+    assert!(
+        taken.contains("Bought from the workshop's stores: 2 decoy_canister."),
+        "{taken}"
+    );
+    let due = order_of(&rig, hull).due_ic;
+    let _ = to_ic(&mut rig, due + 60);
+    let _ = to_ic(&mut rig, due + 600);
+    assert_eq!(held(&rig, hull)["decoys"].left, rack);
+    assert_eq!(hold_pool(&mut rig.tw, yards, "decoy_canister"), stock - 2);
 }
 
 /// **A hull with tubes** (the corvette's fit on her unit): torpedoes from her hold and from the

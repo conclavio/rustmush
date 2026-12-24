@@ -52,6 +52,9 @@ pub const DECOY_AMMUNITION: &str = "tacsim.ammunition.decoy";
 pub const SHORT_OF_ROUNDS: &str =
     "The rearm needs {need} {good}: her hold carries {hold} and the workshop's stores {store}.";
 
+/// What to do about it, after a refused order: one short good need not hold up the other work.
+pub const LOAD_OR_ORDER_ALONE: &str = "Buy the rest at a port's market into her hold, or order the other work by name, as `rearm:pdc_dorsal`.";
+
 /// **One magazine of a space hull's unit**: her mount, the rounds it holds, what her fit stows,
 /// and the ammunition that loads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,8 +194,8 @@ fn unit_price(goods: &GoodsTable, good: &CanonicalId) -> u64 {
 /// is bought** (the module head). For each good: as many units as `hold` carries come from it,
 /// and the rest from `stores` at the good's catalogue price. That price is set on each job's
 /// `part_minor` for the units it buys, so the order's fee holds it in escrow. Both are read as
-/// the draw reads them, by what is free: units a market listing holds (the stock clerk's asks)
-/// are not for the bay to sell.
+/// the draw reads them, by what is free of holds. The stock clerk's asks hold nothing until a buyer
+/// accepts, so the rounds on the operator's own board are in its stores too.
 ///
 /// # Errors
 ///
