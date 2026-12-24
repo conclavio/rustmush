@@ -240,7 +240,11 @@ On the Squad desk:
   shows who is at each station of your units there, and which stations are
   vacant. If you declared it, you commit your ship to it here and lock its
   roster. Nothing says when somebody sits down, so press `r` to look again. Below
-  are the commands of the relay foundry and the relief cruiser.
+  is the relay foundry on Luna (`help relay`): your own relay pairs and each half
+  of them that is yours, which Enter collects, loads or unloads, and the halves
+  that stand installed where you are, which it discovers. An official who stands
+  at the foundry reads its counts. Last is the program of the relief cruiser, with
+  how far it is and what you may do for it.
 - **Field & Rigs**: the fields that hold a party of yours. Its leader sees the
   others and what each is marked, and Enter on one puts `+field/mark` in the box
   (`help field`). Below are all open fields, your rigs with their leases, and

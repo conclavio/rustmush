@@ -240,8 +240,8 @@ client reads its text any more.
 | 78 | Order of battle | `economyLines.ts:3198-3203` | `U:11435-11444` | — | nothing: no pack authors a kind of formation, so nobody can make one, staff included | delete (Q-53-35) | CL.55b |
 | 79 | Sale of one object to a vendor | `economyLines.ts:2370` | `U:8977` | — | nothing: the server refuses it to everybody | delete (Q-53-35) | CL.55b |
 | 80 | The Isidis operation | `worldAffairs.ts:149-156` | `TacSimWorldAffairsParser.cs:163-184` | a row that sends `+territory` | `port.network` `isidis_operation` | section | CL.60 |
-| 81 | Relay foundry | `relayFoundryAndMuster.ts:156-162` | `TacSimRelayFoundryAndMusterParser.cs:75-87` | raw | `port.network` `relay_foundry` | section | CL.59 |
-| 82 | The relief cruiser's program (`+relayfleet`) | `relayFoundryAndMuster.ts:163` | `TacSimRelayFoundryAndMusterParser.cs:91` | raw | `port.network` `relay_fleet` | section | CL.59 |
+| 81 | Relay foundry | — | — | — | `port.network` `relay_foundry` | section | CL.59, built |
+| 82 | The relief cruiser's program (`+relayfleet`) | — | — | — | `port.network` `relay_fleet` | section | CL.59, built |
 | 83 | Assets | `economyLines.ts:2087-2092` | `U:6874-6894` | — | `port.finance` `assets` | section | CL.54b |
 | 84 | Vaults, with those of a lost ship | `economyLines.ts:2086`, `:2093-2095`, `:2196` | `U:6870`, `:6898-6906`, `:8156` | — | `port.finance` `vaults`, `lots` | section | CL.54a |
 | 85 | Unit grants | `economy.ts:6458` | `U:7106` | — | `port.fleet` `unit_grants` | section | CL.54b |
@@ -1961,6 +1961,31 @@ Two parts, as in CL.55, and for the same reason.
 | Tests | the other cases of `relayFoundryAndMuster.test.ts` and `TacSimRelayFoundryAndMusterTests` |
 | Done when | a player who is no official sees no count, and not zero; the owner of a pair gets the Collect button, and an official who does not own it gets none; somebody at one end of a private pair can press Discover and reads nothing about the other end |
 
+**Built, with these differences.** Each of these holds on all three clients where none is named:
+- **The three relay planner cards are left for whoever holds the trade files:** their buttons that send `+relaypair` and
+  `+relayfleet`, and the words that a player can make a pair there. They keep no reader alive. The family is gone, and the
+  two commands are hidden no more, so a press on such a button shows the server's answer in the log.
+- **Nothing is typed any more.** A pair and a half are rows, and a command takes its number from the row. A half has the one
+  act of where it is: Load, or Unload while it is aboard, and none once it stands installed. The other gate is false then for
+  a reason that says nothing there.
+- **A half is "your half", with its number.** When a player has one half of a pair, no line says that there is another. The
+  name of a half that stands installed is the one that `look` shows, and it says which of the two it is.
+- **The first refit asks twice too** (Q-53-7). The cruiser takes no other pair after it, and that pair can be put up nowhere
+  else. When it goes back after a removal, one press does it. In the terminal each act takes the second Enter.
+- The second press of Fund Fleet has the number and the size of the payments from the feed.
+- Whether the cruiser relays has no line when the server sends null. That is no "unknown", because the feed then says that it
+  is not for this player.
+- **The vault of the foundry and the lot of each pair show in no window.** The feed has neither, and both are in the answer of
+  `+relaypair`, which an official needs for the orders of the industry anyway.
+- The two sections are asked for again in another room, because no hint says that a player came to the foundry or to a half.
+- In Unity the foundry and the cruiser stand between the relay board and the receipts, on the tab of the homes, and each act
+  of the program has a row of its own. In the terminal they stand below the muster, and the six rows of commands there are
+  gone: `/install`, `/claim` and `/receive` were never among them, and stay typed.
+- In Unity `IngestSystemLineScoped` and `IngestMailReadOutput` went too, since the foundry was the last desk of that window
+  that read a line. The letter still takes every line for 4 seconds, and the list names that until CL.62.
+- Tests that used the foundry as an example of a desk that reads text use the site builder or the Isidis operation now. One of
+  them is in a test file of the World window.
+
 ### 5.22 CL.60 — the Isidis operation
 
 Of the small desks this one matters most to a player today.
@@ -1995,7 +2020,7 @@ The last unit of the second chain. By now no desk of the two windows reads a lin
 |---|---|
 | Server must have | CL.51 |
 | Web | the World and the Squad window get the strip of replies that the trade window has (`serverLines`, `TacsimPortModals.svelte:3061`), if CL.40 has not brought it. Nothing to delete |
-| Unity deletes | `IngestServerOutput`, `IngestServerOutputScoped`, `IngestRecapLineOnly` in `TacSimSceneAndIntelModal.cs`; `IngestSystemLineScoped`, `IngestMailReadOutput` and the 4 seconds of `AppendMailReaderLineOnly` in `TacSimSocialAndMailModal.cs`. The mail reader shows `message` of the feed |
+| Unity deletes | `IngestServerOutput`, `IngestServerOutputScoped`, `IngestRecapLineOnly` in `TacSimSceneAndIntelModal.cs`; the 4 seconds of `AppendMailReaderLineOnly` in `TacSimSocialAndMailModal.cs`. The other two ways into that window went with CL.59. The mail reader shows `message` of the feed |
 | Terminal | both `observe_sys_line` only append now, and get a name that says so |
 | Tests | the scoped cases of the Unity tests of both windows |
 | Done when | somebody who arrives right after a letter is opened does not stand in the letter |
@@ -2287,7 +2312,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.56** | Home and guests (§5.18): **built** | the Squad files | CL.38a, CL.40, CL.43 |
 | **CL.57** | Travel and stakeout; the roads, in two parts (§5.19): **built** | the Squad files | a: CL.40, CL.44. b: nothing |
 | **CL.58** | Seats and muster (§5.20) | the Squad files | CL.40, CL.45b |
-| **CL.59** | Relay foundry and relief cruiser (§5.21) | the Squad files; three cards in the trade files | CL.40, CL.47a |
+| **CL.59** | Relay foundry and relief cruiser (§5.21): **built**, but for the three cards | the Squad files; three cards in the trade files | CL.40, CL.47a |
 | **CL.60** | The Isidis operation (§5.22) | the World files | CL.40, CL.47b |
 | **CL.61** | The site builder (§5.23) | the World files | CL.40, CL.46 |
 | **CL.62** | The ways in, and the letter (§5.24) | the World and Squad files | CL.38a, CL.40, CL.51, CL.56 to CL.61 |
