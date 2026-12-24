@@ -338,9 +338,9 @@ what a login sends, a dozen feeds and 50 packs at the web's pace, with none refu
 contracts and orders, and a count of the records that each feed reads. It counts reads and not time.
 
 **As built.** The test pulls all seven port feeds, for a captain and for somebody with no business. Rig leases have an
-index by pilot too, debts one by party that has the finished ones last, and the register one of its rigs. `port.network`
-reads none of the records that the test counts, so of that feed it says nothing. These still read more than their
-reader has now:
+index by pilot too, debts one by party that has the finished ones last, and the register one of its rigs. Every section
+of later units is in the test too. Of `port.network` it counts only what the two relay sections read, so of the
+other sections of that feed it says nothing. These still read more than their reader has now:
 
 - *The board of `port.jobs`* reads every contract that Occator is a party to, the finished ones too, for each survey on
   offer: a finished survey takes the offer off the board, and only the contract says so there.

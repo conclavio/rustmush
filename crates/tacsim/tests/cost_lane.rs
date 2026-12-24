@@ -8328,10 +8328,8 @@ fn a_pull_does_not_read_finished_business() {
     ];
     let industry = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
     let fresh_staff = feed_reads(&mut rig, GOD, false)[industry];
-    // What `port.network` sends is in none of the tables that count.
-    let network = tacsim::port_network_feed::PORT_NETWORK_FEED;
     for (feed, read) in &fresh[0] {
-        assert_eq!(*read > 0, *feed != network, "{feed}: {read}");
+        assert!(*read > 0, "{feed}: {read}");
     }
     for n in 1..=FINISHED {
         let id = 1_000_000 + n;
