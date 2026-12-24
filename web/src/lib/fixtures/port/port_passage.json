@@ -30,14 +30,14 @@
   },
   "hull_id": "#449",
   "hull_name": "Passenger Moth",
-  "now_ic": 292997,
-  "now_utc": 292997,
+  "now_ic": 293009,
+  "now_utc": 293009,
   "params": {
     "to": "ceres",
     "via": "kirkwood"
   },
   "passage": {
-    "arrival_ic": 643775,
+    "arrival_ic": 643787,
     "burn_t": 51,
     "can_depart": true,
     "crew_days": 10,

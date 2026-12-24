@@ -326,6 +326,7 @@ fn commit_landed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     };
     if !places.is_empty() {
         goods_changed(ctx.w, &places);
+        crate::port_finance_feed::goods_changed(ctx.w, &places);
     }
 }
 
@@ -606,11 +607,24 @@ mod tests {
         let [owner, tugs] = ["Owner", "Tugs"].map(|name| tw.spawn_player(name));
         let hull = test_rig::yard_ship(&mut tw, 1, "Quiet Finch", PrincipalId::Object(owner))?;
         let tug = test_rig::yard_ship(&mut tw, 2, "Grey Tern", PrincipalId::Object(tugs))?;
+        let room = mush_core::ObjKind::Room;
+        let hold = tw.world_mut().create(room, "Stowage", ObjId(1), None)?;
+        test_rig::lay_room(tw.world_mut(), hull, "stowage", hold)?;
         let dock = tw
             .world_mut()
             .create(mush_core::ObjKind::Room, "Dock", ObjId(1), None)?;
         let posture = mush_sim::passive_rules_value(serde_json::json!({}))?;
         test_rig::with_ctx(&mut tw, |ctx| -> Result<(), String> {
+            let hold = mush_economy::Vault {
+                id: VaultId(700),
+                owner: PrincipalId::Object(owner),
+                scope: None,
+                name: "her hold".into(),
+                backing: mush_economy::CustodyRef::SpatialInterior(hold),
+                status: mush_economy::VaultStatus::Active,
+                revision: 1,
+            };
+            mush_economy::create_vault(ctx, hold);
             let domain =
                 mush_sim::open_passive_domain(ctx, dock, dock).map_err(|e| e.to_string())?;
             mush_sim::place(ctx, tug, domain, mush_sim::data::Pose::passive(posture))
@@ -642,9 +656,12 @@ mod tests {
         })?;
         check!(matches!(berth_of(tw.world(), hull), Berth::Docked { .. }));
         let told = [owner, tugs].map(|who| {
-            ["port.fleet/hulls", "port.trade/ship", "port.jobs/work"].map(|s| number(&tw, who, s))
+            // Her hold was opened, and is that of a ship in port now (doc 53c, CL.48a).
+            let hold = number(&tw, who, "port.finance/vaults");
+            let seen = ["port.fleet/hulls", "port.trade/ship", "port.jobs/work"];
+            (seen.map(|s| number(&tw, who, s)), hold)
         });
-        check_eq!(told, [[1, 1, 1], [0, 0, 0]]);
+        check_eq!(told, [([1, 1, 1], 2), ([0, 0, 0], 0)]);
         Ok(())
     }
 }
