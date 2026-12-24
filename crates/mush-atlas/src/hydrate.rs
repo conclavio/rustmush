@@ -34,7 +34,7 @@
 //! all derived from the outstanding set, and the authoritative family arrives when
 //! the atlas takes an authoritative action.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use mush_canon::{CanonDraft, CanonScope};
@@ -47,7 +47,7 @@ use smol_str::SmolStr;
 use crate::geom::{Point2, Polygon2, Rect2, Shape};
 use crate::module::{AtlasState, del_doc, put_doc};
 use crate::raster::overlap;
-use crate::record::{KIND_SITE, RecordKey, ReviewState, SiteOrigin, record_key};
+use crate::record::{KIND_SITE, NeighborhoodRec, RecordKey, ReviewState, SiteOrigin, record_key};
 
 /// The review queue.
 pub const BUILD_QUEUE: &str = "BUILD";
@@ -294,11 +294,14 @@ pub struct HydrationState {
 }
 
 impl HydrationState {
+    /// The character's requests, those that are over too.
+    pub fn requests_of(&self, who: ObjId) -> impl Iterator<Item = &RequestRec> {
+        self.requests.values().filter(move |r| r.character == who)
+    }
+
     /// The character's outstanding requests.
     pub fn outstanding_of(&self, who: ObjId) -> impl Iterator<Item = &RequestRec> {
-        self.requests
-            .values()
-            .filter(move |r| r.character == who && r.status.outstanding())
+        self.requests_of(who).filter(|r| r.status.outstanding())
     }
 
     /// The outstanding requests in a neighborhood.
@@ -321,8 +324,8 @@ impl HydrationState {
 
     /// Prune excess terminal (`Withdrawn` / `Struck`) requests down to at most
     /// `max_retained`, evicting `Withdrawn` before `Struck` and oldest `updated`
-    /// first. Returns the pruned request ids so the caller can delete them on disk.
-    pub fn prune_terminal_requests(&mut self, max_retained: usize) -> Vec<String> {
+    /// first. Returns the pruned requests so the caller can delete them on disk.
+    pub fn prune_terminal_requests(&mut self, max_retained: usize) -> Vec<RequestRec> {
         let mut prunable: Vec<(u8, i64, String)> = self
             .requests
             .values()
@@ -342,9 +345,7 @@ impl HydrationState {
         let excess = prunable.len().saturating_sub(max_retained);
         let mut evicted = Vec::with_capacity(excess);
         for (_, _, id) in prunable.into_iter().take(excess) {
-            if self.requests.remove(&id).is_some() {
-                evicted.push(id);
-            }
+            evicted.extend(self.requests.remove(&id));
         }
         evicted
     }
@@ -395,12 +396,12 @@ pub fn hydrate(kv: &[(SmolStr, serde_json::Value)]) -> (HydrationState, Vec<Smol
     for (_, rec) in decoded_requests {
         state.requests.insert(rec.id.clone(), rec);
     }
-    for id in state.prune_terminal_requests(MAX_RETAINED_TERMINAL_REQUESTS) {
-        dropped.push(request_key(&id));
+    for rec in state.prune_terminal_requests(MAX_RETAINED_TERMINAL_REQUESTS) {
+        dropped.push(request_key(&rec.id));
     }
     if state.requests.len() > MAX_REQUESTS {
-        for id in state.prune_terminal_requests(0) {
-            dropped.push(request_key(&id));
+        for rec in state.prune_terminal_requests(0) {
+            dropped.push(request_key(&rec.id));
         }
     }
     if state.requests.len() > MAX_REQUESTS {
@@ -459,6 +460,26 @@ pub fn cap_of(st: &AtlasState, who: ObjId) -> u32 {
         .unwrap_or(st.limits.hydration_cap)
 }
 
+/// Write a request through, and tell whoever watches for its character's sake.
+fn put_request(ctx: &mut Ctx<'_>, rec: &RequestRec) {
+    put_doc(ctx, request_key(&rec.id), rec);
+    tell_standing_changed(ctx, rec.character);
+}
+
+/// Write a standing whose cap or strikes changed through, and tell whoever watches. The times of
+/// recent asks are written without a word: nobody is shown them.
+fn put_standing(ctx: &mut Ctx<'_>, rec: &StandingRec) {
+    put_doc(ctx, standing_key(rec.character), rec);
+    tell_standing_changed(ctx, rec.character);
+}
+
+fn tell_standing_changed(ctx: &mut Ctx<'_>, who: ObjId) {
+    let hooks = ctx.w.module_state::<AtlasHooks>();
+    if let Some(told) = hooks.and_then(|h| h.standing_changed.clone()) {
+        told(ctx.w, who);
+    }
+}
+
 /// The standing as `+build/status` and `@atlas/standing` print it.
 #[must_use]
 pub fn standing_lines(st: &AtlasState, w: &World, who: ObjId) -> Vec<String> {
@@ -478,12 +499,7 @@ pub fn standing_lines(st: &AtlasState, w: &World, who: ObjId) -> Vec<String> {
             ""
         }
     )];
-    let mut all: Vec<&RequestRec> = st
-        .hydration
-        .requests
-        .values()
-        .filter(|r| r.character == who)
-        .collect();
+    let mut all: Vec<&RequestRec> = st.hydration.requests_of(who).collect();
     all.sort_by_key(|r| std::cmp::Reverse(r.updated));
     for r in all.iter().take(12) {
         let nb = st
@@ -540,7 +556,7 @@ pub fn set_cap(ctx: &mut Ctx<'_>, who: ObjId, cap: u32) -> Result<StandingRec, S
         entry.revision = entry.revision.saturating_add(1);
         entry.clone()
     };
-    put_doc(ctx, standing_key(who), &rec);
+    put_standing(ctx, &rec);
     Ok(rec)
 }
 
@@ -563,7 +579,7 @@ fn add_strike(ctx: &mut Ctx<'_>, who: ObjId) -> Result<StandingRec, String> {
         entry.revision = entry.revision.saturating_add(1);
         entry.clone()
     };
-    put_doc(ctx, standing_key(who), &rec);
+    put_standing(ctx, &rec);
     Ok(rec)
 }
 
@@ -644,8 +660,9 @@ fn prune_requests(ctx: &mut Ctx<'_>, max_retained: usize) {
     let evicted = state_mut(ctx)
         .map(|st| st.hydration.prune_terminal_requests(max_retained))
         .unwrap_or_default();
-    for id in evicted {
-        del_doc(ctx, request_key(&id));
+    for rec in evicted {
+        del_doc(ctx, request_key(&rec.id));
+        tell_standing_changed(ctx, rec.character);
     }
 }
 
@@ -714,6 +731,159 @@ pub fn derive_id(
         .map_err(|e| e.to_string())
 }
 
+// What [`request`] refuses whatever is asked for. A panel asks the same through [`request_gate`], so
+// they take no `Ctx`. `released` names requests that count as withdrawn already.
+
+fn takes_sites(nb: &NeighborhoodRec) -> Result<(), String> {
+    if nb.hydration.enabled {
+        return Ok(());
+    }
+    Err(format!(
+        "{} does not take player-built sites; ask staff, or build where the policy allows it.",
+        nb.name
+    ))
+}
+
+/// The ground that a request without a footprint gets.
+fn unclaimed_ground(
+    st: &AtlasState,
+    nb: &NeighborhoodRec,
+    released: &BTreeSet<String>,
+) -> Result<Polygon2, String> {
+    free_ground(st, nb, DEFAULT_SITE_M, released).ok_or_else(|| {
+        format!(
+            "No unclaimed ground of {DEFAULT_SITE_M} m square is left in {}; name a footprint, or build elsewhere.",
+            nb.name
+        )
+    })
+}
+
+/// STRAG-M9: per-player non-staff rate limits and withdrawal cooldown.
+fn rate_gate(st: &AtlasState, w: &World, who: ObjId) -> Result<(), String> {
+    let now = w.now();
+    if crate::module::is_staff(w, who) {
+        return Ok(());
+    }
+    let Some(standing) = st.hydration.standing.get(&who) else {
+        return Ok(());
+    };
+    let recent_req = recent_timestamps(&standing.request_history, now, REQUEST_WINDOW_SECS);
+    if recent_req.len() >= MAX_REQUESTS_PER_PLAYER_WINDOW {
+        return Err(format!(
+            "You have placed {} build requests in the last hour (limit {MAX_REQUESTS_PER_PLAYER_WINDOW}). Wait before asking again.",
+            recent_req.len()
+        ));
+    }
+    let recent_wd = recent_timestamps(&standing.withdraw_history, now, REQUEST_WINDOW_SECS);
+    if recent_wd.len() >= 2
+        && let Some(&last_wd) = recent_wd.iter().max()
+    {
+        let elapsed = now.saturating_sub(last_wd);
+        if elapsed < WITHDRAW_COOLDOWN_SECS {
+            let wait = WITHDRAW_COOLDOWN_SECS.saturating_sub(elapsed);
+            return Err(format!(
+                "Please wait {wait}s after withdrawing before starting another build request."
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The character's slot.
+fn slot_gate(st: &AtlasState, who: ObjId, released: &BTreeSet<String>) -> Result<(), String> {
+    let cap = cap_of(st, who);
+    let outstanding: Vec<&str> = (st.hydration.outstanding_of(who))
+        .map(|r| r.id.as_str())
+        .filter(|id| !released.contains(*id))
+        .collect();
+    if outstanding.len() < usize::try_from(cap).unwrap_or(usize::MAX) {
+        return Ok(());
+    }
+    Err(if cap == 0 {
+        "Your standing allows no requests until staff reset it. See +build/status.".to_string()
+    } else {
+        format!(
+            "Your standing allows {cap} outstanding request{}; you have {} ({}). See +build/status.",
+            if cap == 1 { "" } else { "s" },
+            outstanding.len(),
+            outstanding.join(", ")
+        )
+    })
+}
+
+/// How many of the neighborhood's player-built sites stand or are spoken for.
+#[must_use]
+pub fn units_used(st: &AtlasState, neighborhood: &RecordKey, released: &BTreeSet<String>) -> usize {
+    let standing_sites = st
+        .records
+        .sites_in(neighborhood)
+        .filter(|s| matches!(s.origin, SiteOrigin::Hydrated { .. }))
+        .count();
+    let generating = st
+        .hydration
+        .outstanding_in(neighborhood)
+        .filter(|r| r.status.site().is_none() && !released.contains(&r.id))
+        .count();
+    standing_sites.saturating_add(generating)
+}
+
+/// The neighborhood's unit.
+fn unit_gate(
+    st: &AtlasState,
+    nb: &NeighborhoodRec,
+    released: &BTreeSet<String>,
+) -> Result<(), String> {
+    let allowed = usize::try_from(nb.hydration.max_player_sites).unwrap_or(usize::MAX);
+    if units_used(st, &nb.key, released) < allowed {
+        return Ok(());
+    }
+    Err(format!(
+        "{} holds its allowance of {} player-built site{}; build elsewhere, or wait for a review.",
+        nb.name,
+        nb.hydration.max_player_sites,
+        if nb.hydration.max_player_sites == 1 {
+            ""
+        } else {
+            "s"
+        }
+    ))
+}
+
+/// Whether the book has room, once the requests that a prune may drop are gone.
+fn book_gate(st: &AtlasState) -> Result<(), String> {
+    let kept = st.hydration.requests.values().filter(|r| {
+        !matches!(
+            r.status,
+            RequestStatus::Withdrawn { .. } | RequestStatus::Struck { .. }
+        )
+    });
+    if kept.count() >= MAX_REQUESTS {
+        return Err("The request book is full; ask staff.".to_string());
+    }
+    Ok(())
+}
+
+/// **Whether `who` could ask for a site in `nb` now**, without naming a footprint, or the line with
+/// which [`request`] refuses. It reserves nothing.
+///
+/// # Errors
+///
+/// The refusal, as the player reads it.
+pub fn request_gate(
+    w: &World,
+    st: &AtlasState,
+    who: ObjId,
+    nb: &NeighborhoodRec,
+    released: &BTreeSet<String>,
+) -> Result<(), String> {
+    takes_sites(nb)?;
+    unclaimed_ground(st, nb, released)?;
+    rate_gate(st, w, who)?;
+    slot_gate(st, who, released)?;
+    unit_gate(st, nb, released)?;
+    book_gate(st)
+}
+
 /// Ask for a site. Reserves the character's slot, the neighborhood's unit and the
 /// footprint, or says why not; converges on the same character's outstanding request
 /// for the same site.
@@ -729,17 +899,13 @@ pub fn request(
 ) -> Result<Requested, String> {
     let now = ctx.w.now();
     let staff = crate::module::is_staff(ctx.w, who);
+    let released = BTreeSet::new();
     let rec = {
         let st = state(ctx)?;
         let Some(nb) = st.records.neighborhoods.get(neighborhood) else {
             return Err("That neighborhood is not on the atlas.".to_string());
         };
-        if !nb.hydration.enabled {
-            return Err(format!(
-                "{} does not take player-built sites; ask staff, or build where the policy allows it.",
-                nb.name
-            ));
-        }
+        takes_sites(nb)?;
         let kind = placement.kind.trim().to_lowercase();
         if kind.is_empty() || kind.len() > crate::record::MAX_WORD_BYTES {
             return Err("Name a site kind, like site.park.".to_string());
@@ -749,12 +915,7 @@ pub fn request(
         }
         let footprint = match placement.footprint.clone() {
             Some(f) => f,
-            None => free_ground(st, nb, DEFAULT_SITE_M).ok_or_else(|| {
-                format!(
-                    "No unclaimed ground of {DEFAULT_SITE_M} m square is left in {}; name a footprint, or build elsewhere.",
-                    nb.name
-                )
-            })?,
+            None => unclaimed_ground(st, nb, &released)?,
         };
         let shape = Shape::Polygon(
             footprint
@@ -771,48 +932,8 @@ pub fn request(
         {
             return Ok(Requested::Converged(existing.clone()));
         }
-        // STRAG-M9: per-player non-staff rate limits and withdrawal cooldown.
-        if !staff && let Some(standing) = st.hydration.standing.get(&who) {
-            let recent_req = recent_timestamps(&standing.request_history, now, REQUEST_WINDOW_SECS);
-            if recent_req.len() >= MAX_REQUESTS_PER_PLAYER_WINDOW {
-                return Err(format!(
-                    "You have placed {} build requests in the last hour (limit {MAX_REQUESTS_PER_PLAYER_WINDOW}). Wait before asking again.",
-                    recent_req.len()
-                ));
-            }
-            let recent_wd = recent_timestamps(&standing.withdraw_history, now, REQUEST_WINDOW_SECS);
-            if recent_wd.len() >= 2
-                && let Some(&last_wd) = recent_wd.iter().max()
-            {
-                let elapsed = now.saturating_sub(last_wd);
-                if elapsed < WITHDRAW_COOLDOWN_SECS {
-                    let wait = WITHDRAW_COOLDOWN_SECS.saturating_sub(elapsed);
-                    return Err(format!(
-                        "Please wait {wait}s after withdrawing before starting another build request."
-                    ));
-                }
-            }
-        }
-        // The character's slot.
-        let cap = cap_of(st, who);
-        let outstanding: Vec<String> = st
-            .hydration
-            .outstanding_of(who)
-            .map(|r| r.id.clone())
-            .collect();
-        if outstanding.len() >= usize::try_from(cap).unwrap_or(usize::MAX) {
-            return Err(if cap == 0 {
-                "Your standing allows no requests until staff reset it. See +build/status."
-                    .to_string()
-            } else {
-                format!(
-                    "Your standing allows {cap} outstanding request{}; you have {} ({}). See +build/status.",
-                    if cap == 1 { "" } else { "s" },
-                    outstanding.len(),
-                    outstanding.join(", ")
-                )
-            });
-        }
+        rate_gate(st, ctx.w, who)?;
+        slot_gate(st, who, &released)?;
         // The footprint: nothing standing and no other request under it.
         // Overlap rejections are returned as `Err(msg)` out of this block so
         // non-staff coordinate probes consume request rate-limit budget (P2-MOD-33).
@@ -866,30 +987,7 @@ pub fn request(
         if let Some(err) = overlap_err {
             Err(err)
         } else {
-            // The neighborhood's unit.
-            let standing_sites = st
-                .records
-                .sites_in(neighborhood)
-                .filter(|s| matches!(s.origin, SiteOrigin::Hydrated { .. }))
-                .count();
-            let generating = st
-                .hydration
-                .outstanding_in(neighborhood)
-                .filter(|r| r.status.site().is_none())
-                .count();
-            let allowed = usize::try_from(nb.hydration.max_player_sites).unwrap_or(usize::MAX);
-            if standing_sites.saturating_add(generating) >= allowed {
-                return Err(format!(
-                    "{} holds its allowance of {} player-built site{}; build elsewhere, or wait for a review.",
-                    nb.name,
-                    nb.hydration.max_player_sites,
-                    if nb.hydration.max_player_sites == 1 {
-                        ""
-                    } else {
-                        "s"
-                    }
-                ));
-            }
+            unit_gate(st, nb, &released)?;
             Ok(RequestRec {
                 id,
                 character: who,
@@ -922,14 +1020,12 @@ pub fn request(
         if state(ctx).is_ok_and(|st| st.hydration.requests.len() >= MAX_REQUESTS) {
             prune_requests(ctx, 0);
         }
-        if state(ctx).is_ok_and(|st| st.hydration.requests.len() >= MAX_REQUESTS) {
-            return Err("The request book is full; ask staff.".to_string());
-        }
+        book_gate(state(ctx)?)?;
     }
-    put_doc(ctx, request_key(&rec.id), &rec);
     if let Ok(st) = state_mut(ctx) {
         st.hydration.requests.insert(rec.id.clone(), rec.clone());
     }
+    put_request(ctx, &rec);
     if !crate::module::is_staff(ctx.w, who) {
         record_request_timestamp(ctx, who, now);
     }
@@ -938,11 +1034,12 @@ pub fn request(
 
 /// An unclaimed square of `side` metres in the neighborhood: the first, scanning
 /// from the south-west corner in [`SEARCH_STEP_M`] steps, that lies inside the
-/// footprint and overlaps no site, room or outstanding request.
+/// footprint and overlaps no site, room or outstanding request but those in `released`.
 fn free_ground(
     st: &AtlasState,
-    nb: &crate::record::NeighborhoodRec,
+    nb: &NeighborhoodRec,
     side: f64,
+    released: &BTreeSet<String>,
 ) -> Option<Polygon2> {
     let poly = nb.footprint.to_cm().ok()?;
     let bbox = poly.bbox();
@@ -958,6 +1055,7 @@ fn free_ground(
         .chain(
             st.hydration
                 .outstanding_in(&nb.key)
+                .filter(|r| !released.contains(&r.id))
                 .filter_map(|r| r.footprint.to_cm().ok().map(Shape::Polygon)),
         )
         .collect();
@@ -1003,7 +1101,7 @@ fn update_request(
         rec.revision = rec.revision.saturating_add(1);
         rec.clone()
     };
-    put_doc(ctx, request_key(id), &rec);
+    put_request(ctx, &rec);
     Ok(rec)
 }
 
@@ -1797,17 +1895,24 @@ pub fn may_review(st: &AtlasState, w: &World, who: ObjId, neighborhood: &RecordK
 pub type ProposeFn =
     Arc<dyn Fn(&mut Ctx<'_>, ProposeRequest) -> Result<String, String> + Send + Sync>;
 
+/// Told of a character when what `+build/status` says of their requests, cap or strikes has changed.
+/// The write is done by then.
+pub type StandingChangedFn = Arc<dyn Fn(&mut World, ObjId) + Send + Sync>;
+
 /// The functions other modules register with the atlas.
 #[derive(Clone, Default)]
 pub struct AtlasHooks {
     /// `@atlas/propose`'s planner.
     pub propose: Option<ProposeFn>,
+    /// Who hears of a changed standing: the `build` panel feed of mush-worldgen.
+    pub standing_changed: Option<StandingChangedFn>,
 }
 
 impl std::fmt::Debug for AtlasHooks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AtlasHooks")
             .field("propose", &self.propose.is_some())
+            .field("standing_changed", &self.standing_changed.is_some())
             .finish()
     }
 }
@@ -1858,6 +1963,20 @@ pub fn register_proposer(w: &mut World, f: ProposeFn) -> Result<(), String> {
         return Err("a planner is already registered".to_string());
     }
     hooks.propose = Some(f);
+    Ok(())
+}
+
+/// Register who hears of a changed standing. Called from the worldgen module's boot; the last one
+/// registered is told.
+///
+/// # Errors
+///
+/// A message when the atlas is not composed.
+pub fn register_standing_observer(w: &mut World, f: StandingChangedFn) -> Result<(), String> {
+    let hooks = w
+        .module_state_mut::<AtlasHooks>()
+        .ok_or_else(|| "the atlas module is not loaded".to_string())?;
+    hooks.standing_changed = Some(f);
     Ok(())
 }
 

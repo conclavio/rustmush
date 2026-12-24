@@ -7,7 +7,7 @@ authors.workspace = true
 description = "mush-campaign (E7 cut 9): declared operations with terms frozen at activation, formations and task forces, the funded bond as an E4 money hold, and idempotent terminal resolution over a closed consumer set."
 
 # 10b §3.9 / D-E7-18, -19, -20, -30, -32: `mush-campaign -> {mush-core,
-# mush-economy, mush-canon, mush-org}` and NOTHING else. `cargo tree -p
+# mush-economy, mush-canon, mush-org}`, and the two that say why below, and NOTHING else. `cargo tree -p
 # mush-campaign` is the test.
 #
 # There is deliberately **no `mush-faction` edge** (OPEN 2): the front/control
@@ -35,6 +35,9 @@ mush-canon.workspace = true
 # `force.*` authority resolves through `mush_org::authorize_in_world`, and every
 # economy seam is typed in `mush_org::{PrincipalId, OrgScopeId}`.
 mush-org.workspace = true
+# The wire types that a panel frame is made of (the `campaign` feed, doc 53 unit CL.45a). It is no
+# game crate, and `mush-sim` brings it in already.
+mush-proto.workspace = true
 # E7 cut 10 (10b §3.10 OPEN 1, as the owner decided): the ONE new edge. Cut 10's
 # mechanical half — the billet write, the narrowed `ChannelGrant`, the K6
 # activation request and the `Disconnected` hook — lives in `mush-sim`, because
@@ -60,7 +63,6 @@ mush-testkit.workspace = true
 mush-faction.workspace = true
 mush-canon.workspace = true
 mush-org.workspace = true
-mush-proto.workspace = true
 serde_json.workspace = true
 smol_str.workspace = true
 
