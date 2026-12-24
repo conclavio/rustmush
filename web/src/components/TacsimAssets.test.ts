@@ -72,6 +72,7 @@ const open = async () => {
   await pass();
   server.asked.length = 0;
 };
+const walkTo = (id: string) => server.deliver("room", { id, name: "Arrivals", desc: "", zone: null, exits: [], contents: [] });
 const askedFor = (section: string) => server.asked.filter(({ params }) => (params["sections"] as string[]).includes(section)).length;
 const data = (section: unknown, frame: Row = {}): SectionView => ({ state: "data", data: section, frame, old: false, trouble: null });
 const named = (row: Row, what = "object") => `${row[`${what}_name`]} (${row[`${what}_id`]})`;
@@ -165,7 +166,6 @@ describe("the assets", () => {
   });
 
   it("are asked for again when the player comes to another room, and when a vault or a contract changes", async () => {
-    const walkTo = (id: string) => server.deliver("room", { id, name: "Arrivals", desc: "", zone: null, exits: [], contents: [] });
     walkTo("#1");
     await open();
     await pass();
@@ -181,6 +181,14 @@ describe("the assets", () => {
     server.change("port.finance/coop");
     await pass();
     expect(askedFor("assets")).toBe(0);
+  });
+
+  it("are asked for again in another room also when the vaults cannot be shown", async () => {
+    finance["vaults"] = null;
+    await open();
+    walkTo("#2");
+    await pass();
+    expect(askedFor("assets")).toBe(1);
   });
 
   it("call nothing free, clear or known that the server did not say", () => {
