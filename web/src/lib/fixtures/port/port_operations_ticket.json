@@ -1,8 +1,8 @@
 {
   "aboard_docked_port_name": "Ahuna Flank",
   "enabled": true,
-  "now_ic": 5122,
-  "now_utc": 5122,
+  "now_ic": 5140,
+  "now_utc": 5140,
   "params": {
     "sections": [
       "tickets"
@@ -18,7 +18,7 @@
     "id": "port.operations",
     "version": 1
   },
-  "started_utc": 372,
+  "started_utc": 390,
   "tickets": {
     "rows": [
       {
@@ -27,13 +27,13 @@
         "comments": {
           "rows": [
             {
-              "at_utc": 5092,
+              "at_utc": 5110,
               "text": "The mast lamp is out.",
               "who_id": "#890",
               "who_name": "Digger"
             },
             {
-              "at_utc": 5110,
+              "at_utc": 5128,
               "text": "Swap it at the Ceres yard.",
               "who_id": "#1",
               "who_name": "God"
@@ -46,19 +46,19 @@
         "is_assignee": false,
         "is_opener": true,
         "latest_comment": {
-          "at_utc": 5110,
+          "at_utc": 5128,
           "text": "Swap it at the Ceres yard.",
           "text_truncated": false,
           "who_id": "#1",
           "who_name": "God"
         },
-        "opened_utc": 5092,
+        "opened_utc": 5110,
         "opener_name": "Digger",
         "queue": "REQ",
         "status": "open",
         "tags": [],
         "title": "Rig lamp",
-        "updated_utc": 5110
+        "updated_utc": 5128
       }
     ],
     "total": 1,

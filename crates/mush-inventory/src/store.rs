@@ -40,7 +40,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mush_core::{Ctx, ReservationBookId, SubjectKey};
+use mush_core::{Ctx, ObjId, ReservationBookId, SubjectKey};
 use smol_str::SmolStr;
 
 use crate::pool::InventoryFamilies;
@@ -131,6 +131,8 @@ pub struct InventoryStore {
     /// intents are two requests; one submission driven twice is still one.
     attempt_at: i64,
     attempt_seq: u32,
+    /// The site of a wreck that each actor last named to `@salvage/recover`, for its offer.
+    named_wreck_sites: BTreeMap<ObjId, (ObjId, EndpointRef)>,
     /// Which lots lie where ([`crate::places`]).
     pub(crate) places: crate::places::Places<LotId>,
     /// Which pools lie where, by the key of their books.
@@ -150,6 +152,7 @@ impl Default for InventoryStore {
             // second is ordinal zero.
             attempt_at: i64::MIN,
             attempt_seq: 0,
+            named_wreck_sites: BTreeMap::new(),
             places: crate::places::Places::default(),
             pools: crate::places::Places::default(),
         }
@@ -239,6 +242,17 @@ impl InventoryStore {
             self.attempt_seq = 0;
         }
         self.attempt_seq
+    }
+
+    /// `actor` named `site` to `@salvage/recover` and may recover from it. The offer is made again
+    /// before the act, and lists the site also when it is past the end of the list.
+    pub(crate) fn name_wreck_site(&mut self, actor: ObjId, site: (ObjId, EndpointRef)) {
+        self.named_wreck_sites.insert(actor, site);
+    }
+
+    /// The site that `actor` last named ([`Self::name_wreck_site`]).
+    pub(crate) fn named_wreck_site(&self, actor: ObjId) -> Option<(ObjId, EndpointRef)> {
+        self.named_wreck_sites.get(&actor).copied()
     }
 }
 
@@ -456,6 +470,7 @@ pub fn reconcile(ctx: &mut Ctx<'_>, families: &InventoryFamilies) {
             reconciliations: store.reconciliations.saturating_add(1),
             attempt_at: store.attempt_at,
             attempt_seq: store.attempt_seq,
+            named_wreck_sites: std::mem::take(&mut store.named_wreck_sites),
             places: std::mem::take(&mut store.places),
             pools: std::mem::take(&mut store.pools),
         };

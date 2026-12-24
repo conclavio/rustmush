@@ -72,13 +72,13 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void BuildWorkshopThroughputOptimizer_RanksAllTwelveWorksRecipesByCreditsPerWorkUnit()
+        public void BuildWorkshopThroughputOptimizer_RanksAllThirteenWorksRecipesByCreditsPerWorkUnit()
         {
             var trade = BuildWavePLTradeFixture();
             var wt = TacSimEconomyParsers.BuildWorkshopThroughputOptimizer(trade);
 
             Assert.AreEqual("inputs_ready", wt.Status);
-            Assert.AreEqual(12, wt.Rows.Count);
+            Assert.AreEqual(13, wt.Rows.Count);
             Assert.IsNotNull(wt.TopCraftableNow);
             Assert.AreEqual("metals", wt.TopCraftableNow.RecipeId);
             Assert.AreEqual(3, wt.TopCraftableNow.StowedCraftableBatches);

@@ -798,11 +798,37 @@ fn at_counter(tw: &TestWorld, template: &str) -> String {
         .replace("{port}", "Ceres Freeport")
 }
 
+/// `+coop/refit <word>` where `pilot` is. The `refit` of the ship that they command in `port.fleet`
+/// says before it what the yard then answers (doc 53 unit CL.22b).
+fn refit_here(rig: &mut Rig, pilot: ObjId, word: &str) -> String {
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let asked = serde_json::json!({ "sections": ["hulls"] });
+    let frame = support::pull_feed(&mut rig.tw, pilot, feed, asked);
+    let out = run(&mut rig.tw, pilot, &format!("+coop/refit {word}"));
+    let ships = frame["hulls"]["rows"].as_array().expect("the ships");
+    // Who commands none now, as while a buyout is entered, has no row to be told in.
+    let Some(ship) = ships.iter().find(|ship| ship["is_commanded"] == true) else {
+        return out;
+    };
+    let mut choices = ship["refit"].as_array().expect("the refits").iter();
+    let Some(choice) = choices.find(|choice| choice["to"] == word) else {
+        assert_eq!(out.trim(), REFIT_NOT_OFFERED);
+        return out;
+    };
+    let why = choice["refit_blocked_text"].as_str();
+    assert_eq!(choice["can_refit"], why.is_none(), "{choice}");
+    match why {
+        Some(why) => assert_eq!(out.trim(), why),
+        None => assert!(out.contains("yard refits the"), "{choice}: {out}"),
+    }
+    out
+}
+
 /// `+coop/refit <word>` at the desk.
 fn refit(rig: &mut Rig, pilot: ObjId, word: &str) -> String {
     let desk = desk(&rig.tw);
     teleport(&mut rig.tw, pilot, desk);
-    run(&mut rig.tw, pilot, &format!("+coop/refit {word}"))
+    refit_here(rig, pilot, word)
 }
 
 /// A chartered pilot whose hull the yard has made a Dray-P.
@@ -1745,13 +1771,17 @@ fn rounds_g2_a_refit_keeps_her_magazines_and_refuses_a_hull_that_needs_repair() 
 /// **The refit checks** (A5): refuses away from the desk, with cargo, with a rig
 /// in the bay and under way — each with its exact line, and nothing written (the unit
 /// unchanged) — while permitting provisions and propellant to stay aboard across a refit.
+/// `port.fleet` says each of these before the command does, to the pilot who commands her. Staff may
+/// see her and are told nothing of it, because the yard would not take her from them.
 #[test]
 #[allow(clippy::too_many_lines)]
 fn sm3a_refit_refuses_under_way_with_cargo_with_provisions_with_a_rig_and_away_from_the_desk() {
     let mut rig = stocked();
     // Away from the desk.
     let (a, row_a) = chartered(&mut rig, "Ann", 1, "Salt Moth");
-    let out = at_occator(&mut rig, a, "+coop/refit prospector");
+    let counter = counter(&rig.tw);
+    teleport(&mut rig.tw, a, counter);
+    let out = refit_here(&mut rig, a, "prospector");
     let want = REFIT_WHERE
         .replace("{office}", &name_of(&rig.tw, desk(&rig.tw)))
         .replace("{port}", "Ceres Freeport");
@@ -1796,12 +1826,18 @@ fn sm3a_refit_refuses_under_way_with_cargo_with_provisions_with_a_rig_and_away_f
         "{out}"
     );
     assert_eq!(unit_id(&rig.tw, ObjId(row_d.hull)), DRAY_P);
+    let asked = serde_json::json!({ "sections": ["hulls"], "hull_id": format!("#{}", row_d.hull) });
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let staff = support::pull_feed(&mut rig.tw, GOD, feed, asked);
+    let row = &staff["hulls"]["rows"][0];
+    assert_eq!(row["hull_name"], "Dry Moth", "{staff}");
+    assert_eq!(row.get("refit"), Some(&Value::Null), "{row}");
     // Under way, bound for Ahuna Flank.
     let (e, row_e) = chartered(&mut rig, "Eve", 5, "Even Moth");
     load(&mut rig, &row_e, 0, 20, 20, 9_400);
     board(&mut rig, e);
     let _ = file_and_launch(&mut rig, e, ObjId(row_e.hull), "+ship/undock ahuna");
-    let out = run(&mut rig.tw, e, "+coop/refit prospector");
+    let out = refit_here(&mut rig, e, "prospector");
     let want = REFIT_UNDER_WAY
         .replace("{name}", "Even Moth")
         .replace("{port}", "Ceres Freeport");
@@ -1810,7 +1846,7 @@ fn sm3a_refit_refuses_under_way_with_cargo_with_provisions_with_a_rig_and_away_f
     // And settled elsewhere.
     let t = ticket(&mut rig.tw, ObjId(row_e.hull), 1).expect("the ticket");
     let _ = to_ic(&mut rig, arrival_of(&t));
-    let out = run(&mut rig.tw, e, "+coop/refit prospector");
+    let out = refit_here(&mut rig, e, "prospector");
     let want = REFIT_NOT_HERE
         .replace("{name}", "Even Moth")
         .replace("{port}", "Ceres Freeport");

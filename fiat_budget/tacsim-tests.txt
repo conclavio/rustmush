@@ -7,6 +7,7 @@
 # raised tests/domain_arena/cockpit.rs to 27: docs/interface/08-panel-feeds.md § The last matches (53c CL.49): a match from before replays and one on another ground, which no verb can make
 # raised tests/domain_economy/in3_order_contract.rs to 3: docs/interface/08-panel-feeds.md § Null, absent and unreadable (53a B-552): a record that does not read, which no verb can make
 # raised tests/domain_economy/port_feed_rules.rs to 1: docs/interface/08-panel-feeds.md § Lists (53a B-553): a book and a price history longer than the feed's caps, which no story could trade up in its run
+# raised tests/domain_economy/salvage_recover_cl48.rs to 1: docs/design/53c-panels-and-clients.md §3.19 (unit SF1): forty ships lost before hers, which no story could sail and lose in its run
 # raised tests/domain_world/port_feed_samples.rs to 1: docs/interface/08-panel-feeds.md § Null, absent and unreadable (53a B-557): an order caught in flight, a state that no verb leaves standing
 27 26 tests/domain_arena/cockpit.rs
 1 1 tests/domain_arena/definitions.rs
@@ -27,6 +28,7 @@
 1 1 tests/domain_economy/quarry.rs
 4 4 tests/domain_economy/reset.rs
 1 1 tests/domain_economy/sale.rs
+1 0 tests/domain_economy/salvage_recover_cl48.rs
 1 1 tests/domain_economy/sites.rs
 1 1 tests/domain_economy/unloading.rs
 1 1 tests/domain_field/crew_treatment.rs

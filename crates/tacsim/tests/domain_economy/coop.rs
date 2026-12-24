@@ -741,6 +741,8 @@ fn load_cells(indent: &str) -> Vec<String> {
         format!("{indent}space torpedoes, canistered: 0 t · 0.0 m³"),
         format!("{indent}spinal gun rounds: 0 t · 0.0 m³"),
         format!("{indent}point-defense rounds, boxed: 0 t · 0.0 m³"),
+        // Doc 53 unit CL.13b: the decoy canister.
+        format!("{indent}decoy canister, crated: 0 t · 0.0 m³"),
         format!("{indent}TOTAL: 100 t · 120.0 m³"),
         format!("{indent}LIMIT: 100 t · 120 m³"),
         format!("{indent}FULL: mass and packed volume"),

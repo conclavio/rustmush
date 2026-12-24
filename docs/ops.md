@@ -1869,6 +1869,20 @@ changed. Plan and apply all eleven, in this order:
 
 No person, booking or quest is touched. Until then the world runs as before.
 
+The lane is at version 56 since doc 53 unit CL.13b: Stickney Yards makes and sells
+decoy canisters. The relay pack moved with it, and none of its entries changed.
+Plan and apply both, in this order:
+
+1. `tacsim.lane.ceres_phobos`
+2. `tacsim.relay.luna_ceres` (after the packs above, if the world has not taken them)
+
+The good and its works recipe come with the server and need no apply. Until the lane is
+taken no port sells a canister, so a ship's spent decoys wait for one from a works.
+
+Do not deploy a build of main that has CL.13 (b44a8274d) and lacks CL.13b. Its bay records
+name no good for a decoy rearm, and a build with CL.13b cannot read such a record: the ship
+is held until staff repair it. No deployed world ran one by 2026-12-24.
+
 ### Applied-marker retention (doc 18 cut IC14)
 
 A sale settles on the inventory module's applied-marker mirror, and the marker is

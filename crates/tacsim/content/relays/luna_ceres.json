@@ -341,7 +341,7 @@
     }
   },
   "manifest": {
-    "digest": "fa5ca12332575991837b4164320fa3c2403859dd7a68ba71369aa7bf8c655702",
+    "digest": "68d20778635c51064e5a96b5b0d4fe457f5d89ba6e614747f2d8ffa442f1d1fe",
     "id": "tacsim.relay.luna_ceres",
     "kind": "campaign_seed",
     "requires": [
@@ -379,9 +379,9 @@
       },
       {
         "id": "tacsim.lane.ceres_phobos",
-        "version": 55
+        "version": 56
       }
     ],
-    "version": 47
+    "version": 48
   }
 }

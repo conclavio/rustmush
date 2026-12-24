@@ -303,7 +303,7 @@ describe("industry-facility-audit", () => {
       fs.readFileSync(path.join(repoRoot, "crates/tacsim/content/industry/recipes-v2.json"), "utf8"),
     ) as JsonValue;
     const recipesBefore = analyzeIndustryPackReadiness(recipesDoc, shippedGoods);
-    expect(recipesBefore.recipeCount).toBe(28);
+    expect(recipesBefore.recipeCount).toBe(29);
     expect(recipesBefore.totalErrors).toBe(0);
     expect(recipesBefore.underwaterCount).toBe(1);
     expect(recipesBefore.outlierCount).toBe(5);
