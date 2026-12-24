@@ -153,7 +153,7 @@ pub const NO_GROUND: &str =
 pub const CONTESTED_ALREADY: &str =
     "You have contested the claim on the {name} on that ground already.";
 /// The challenger is no party to the claim: `{name}`.
-pub const NO_STANDING: &str = "On that ground only the {name}'s prior owner, or the holder of the land it was taken from, may contest the claim.";
+pub const NO_STANDING: &str = "On that ground only somebody who answers for the {name}'s title, or the holder of the land it was taken from, may contest the claim.";
 /// The claimant contests their own claim: `{name}`.
 pub const OWN_CLAIM: &str = "The claim on the {name} is your own.";
 /// The claim takes no more contests: `{name}`.
@@ -1623,7 +1623,7 @@ pub(crate) fn prepare(
                 return Err("claim_window_closed");
             }
             let file = custody.file.as_deref().ok_or("claim_not_filed")?;
-            let file = contested(file, actor, ground, (*now_real, *window_end))
+            let file = contested(custody, file, actor, ground, (*now_real, *window_end))
                 .map_err(|_| "claim_contest_refused")?;
             custody.file = Some(Box::new(file));
             Ok("contested".to_owned())
@@ -2178,7 +2178,7 @@ fn apply_space_claim_order(ctx: &mut Ctx<'_>, actor: ObjId, order: &ClaimOrder) 
                 return Some(false);
             }
             let file = custody.file.as_deref()?;
-            let Ok(file) = contested(file, actor, ground, (*now_real, *window_end)) else {
+            let Ok(file) = contested(custody, file, actor, ground, (*now_real, *window_end)) else {
                 return Some(false);
             };
             custody.file = Some(Box::new(file));
@@ -3057,8 +3057,10 @@ fn bare_ground(row: &SalvageCustody, who: ObjId) -> Option<ContestGround> {
     }
 }
 
-/// **The claim `file` with `who`'s contest on it**, filed at `now` in the window that runs to `end`.
+/// **The claim `file` on `row`'s hull with `who`'s contest on it**, filed at `now` in the window that
+/// runs to `end`. Everybody who answers for the title may contest as its owner does (Q-41-28).
 fn contested(
+    row: &SalvageCustody,
     file: &SalvageClaim,
     who: ObjId,
     ground: &ContestGround,
@@ -3066,7 +3068,7 @@ fn contested(
 ) -> Result<SalvageClaim, SalvageError> {
     let mut file = file.clone();
     file.deadline_real_s = end;
-    file.contest(who, ground.clone(), now)?;
+    file.contest(who, answers(row, who), ground.clone(), now)?;
     Ok(file)
 }
 
@@ -3080,7 +3082,7 @@ fn contestable(
 ) -> Result<(), String> {
     let refused = match row.file.as_deref() {
         None => NOT_FILED,
-        Some(file) => match contested(file, who, ground, window) {
+        Some(file) => match contested(row, file, who, ground, window) {
             Ok(_) => return Ok(()),
             Err(SalvageError::DuplicateContest { .. }) => CONTESTED_ALREADY,
             Err(SalvageError::ChallengerLacksStanding { .. }) => NO_STANDING,
@@ -4449,9 +4451,10 @@ mod tests {
 
     /// **A contest that the claim would refuse is refused in words of its own** (doc 53 unit CL.26c):
     /// a second one on the same ground, a witness who is no party, the claimant, and one too many.
+    /// Everybody who answers for an organization's title is a party, not only the first.
     #[test]
     fn cl26c_a_contest_that_the_claim_refuses_says_why() {
-        let (owner, lander, witness) = (ObjId(30), ObjId(40), ObjId(50));
+        let (owner, member, lander, witness) = (ObjId(30), ObjId(35), ObjId(40), ObjId(50));
         let (owned, open) = (
             GroundTenure::Owned {
                 landholder: lander,
@@ -4462,7 +4465,8 @@ mod tests {
         let window = (1_000, 2_000);
         let filed = |tenure: &GroundTenure| {
             let mut pin = pin_on(tenure.clone());
-            pin.witnesses = [ObjId(20), lander, witness]
+            pin.answerers = vec![owner, member];
+            pin.witnesses = [ObjId(20), member, lander, witness]
                 .map(|holder| Witness {
                     holder,
                     unit: ObjId(31),
@@ -4484,12 +4488,13 @@ mod tests {
         assert_eq!(asks(&row, witness), line(NO_STANDING));
         assert_eq!(asks(&row, lander), Ok(()));
         assert_eq!(asks(&row, owner), Ok(()));
+        assert_eq!(asks(&row, member), Ok(()));
         let file = row.file.take().expect("the claim");
         assert_eq!(
             contestable(&row, owner, &ContestGround::BarePriorTitle, window, "Moth"),
             line(NOT_FILED)
         );
-        let bare = contested(&file, owner, &ContestGround::BarePriorTitle, window);
+        let bare = contested(&row, &file, owner, &ContestGround::BarePriorTitle, window);
         row.file = Some(Box::new(bare.expect("the owner's contest")));
         assert_eq!(asks(&row, owner), line(CONTESTED_ALREADY));
 
@@ -4499,7 +4504,7 @@ mod tests {
         for n in 0..mush_tactics::field_ops::MAX_NON_VACATING_CONTESTS {
             let who = ObjId(100 + u32::try_from(n).expect("a few"));
             let file = row.file.take().expect("the claim");
-            let more = contested(&file, who, &ContestGround::BarePriorTitle, window);
+            let more = contested(&row, &file, who, &ContestGround::BarePriorTitle, window);
             row.file = Some(Box::new(more.expect("there is room")));
         }
         assert_eq!(asks(&row, witness), line(CONTESTS_FULL));

@@ -486,7 +486,7 @@ fn story(venue: &str, entry: &str, side: u16) {
     let theirs = feed_row(&mut rig, p, a);
     assert_eq!(theirs["can_contest"], false, "{theirs}");
     let said = theirs["contest_blocked_text"].as_str().expect("a reason");
-    assert!(said.contains("prior owner"), "{said}");
+    assert!(said.contains("somebody who answers for"), "{said}");
     assert!(feed_row(&mut rig, stranger, a).is_null());
 
     // 4. `a`: procedure fails on the registry's own records (everyone told, the pin O's tug's,
