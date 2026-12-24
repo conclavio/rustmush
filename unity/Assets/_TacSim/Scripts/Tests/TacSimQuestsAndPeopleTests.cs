@@ -42,9 +42,9 @@ namespace TacSim.Tests
             return hud;
         }
 
-        private static MushQuestsPanel Panel(string active = "", string markers = "", string completed = "")
+        private static MushQuestsPanel Panel(string active = "", string completed = "")
             => MushProtocol.ParseQuestsPanel(JsonNode.Parse(
-                "{\"schema\":1,\"available\":[],\"active\":[" + active + "],\"completed\":[" + completed + "],\"room_markers\":[" + markers + "]}"));
+                "{\"schema\":1,\"available\":[],\"active\":[" + active + "],\"completed\":[" + completed + "]}"));
 
         private static string Quest(string key, string title, string nextStep, string instructions = "")
             => $"{{\"key\":\"{key}\",\"title\":\"{title}\",\"next_step\":\"{nextStep}\",\"checkpoints\":[{{\"id\":\"one\"," +
@@ -205,9 +205,10 @@ namespace TacSim.Tests
         public void B566_ATravelerIsAskedForAFareAndTheQuoteShowsInTheirWindow()
         {
             var hud = Hud();
-            hud.QuestJournal.ApplyQuestsPanel(Panel(markers:
-                "{\"npc_id\":\"#805\",\"npc_name\":\"Nadia Okafor-Sato\",\"marker\":\"passenger\",\"symbol\":\"$\",\"quest_title\":\"Seeking paid passage\"}," +
-                "{\"npc_id\":\"#806\",\"npc_name\":\"Tomas Lindholm\",\"marker\":\"crew_hire\",\"symbol\":\"#\",\"quest_title\":\"For hire\"}"));
+            hud.QuestJournal.ApplyQuestsPanel(Panel());
+            hud.QuestJournal.ApplyMarks("#2", MushProtocol.ParseQuestMarkers(JsonNode.Parse("[" +
+                "{\"npc_id\":\"#805\",\"npc_name\":\"Nadia Okafor-Sato\",\"marker\":\"passenger\",\"title\":\"Seeking paid passage\",\"command\":\"+passage/offer #805\"}," +
+                "{\"npc_id\":\"#806\",\"npc_name\":\"Tomas Lindholm\",\"marker\":\"crew_hire\",\"title\":\"For hire\",\"command\":\"+sortie/crew\"}]")));
             hud.ShowDetailModal("TOMAS LINDHOLM", "Yes?", npcName: "Tomas Lindholm");
             Assert.IsFalse(hud.TriggerDetailModalButtonContaining("Ask for a fare"));
 

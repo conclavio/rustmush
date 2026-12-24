@@ -61,7 +61,6 @@ import {
   PERSONAL_SALE_LEVY_PERMILLE,
   formatOneClickSellCommand,
   formatVaultMoveCommand,
-  goodCodeNamed,
   isLockerUnread,
   LOCKER_UNREAD,
   lastVenueIn,
@@ -72,10 +71,12 @@ import {
   resolveGoodReferencePriceMinor,
   sellableUnits,
   venueNamed,
-  type GoodItemDef,
   type PricedUnits,
 } from "./tradePlans";
 import type { PassageHere, PassagesInView } from "./trade";
+import type { GateButton } from "../stores/portFeeds.svelte";
+import type { DebtCard, DepthBook, MyListing, MyOrder, PriceHistory } from "./tradeFeeds";
+import { UNKNOWN } from "./worldFeeds";
 import {
   AUTONOMY_BAY_ACCESS_RE,
   AUTONOMY_CAPTIVE_ROW_RE,
@@ -149,10 +150,6 @@ import {
   CREW_STRANDED_RE,
   CREW_TREAT_BEGUN_RE,
   CREW_WAGE_LINE_RE,
-  DEBT_ROW_RE,
-  DEPTH_HEAD_RE,
-  DEPTH_LINE_RE,
-  DEPTH_TAPE_RE,
   END_USER_DONE_RE,
   END_USER_LISTED_RE,
   END_USER_PREVIEW_RE,
@@ -161,7 +158,6 @@ import {
   END_USER_UNLISTED_RE,
   ESCORT_ROW_RE,
   FACILITY_HEAD_RE,
-  FINE_ROW_RE,
   FLEET_ASSET_ASSIGNED_RE,
   FLEET_ASSET_ENC_RE,
   FLEET_ASSET_MORE_RE,
@@ -194,8 +190,6 @@ import {
   isValidHullDbref,
   JOB_LINE_RE,
   JOB_TAKE_RE,
-  MARKET_SHOW_SUPPLY_RE,
-  type MarketHistorySource,
   matchBayReasonHead,
   MIND_CHARTER_ACCEPT_HOW_RE,
   MIND_CHARTER_OFFER_RE,
@@ -215,9 +209,6 @@ import {
   MIND_TERMS_LINE_RE,
   MIND_YOUR_ESCROW_RE,
   MIND_YOUR_QUOTE_RE,
-  MINE_ASK_ROW_RE,
-  MINE_BID_ROW_RE,
-  MINE_COUNT_RE,
   NO_PASSAGE_RE,
   normalizeTvSlot,
   OP_BOND_ROW_RE,
@@ -230,15 +221,12 @@ import {
   OP_RESOLVING_ROW_RE,
   OP_STAKES_ROW_RE,
   OP_STATE_ROW_RE,
-  OPEN_QUOTE_ROW_RE,
   ORDER_LINE_RE,
   parseCreditsMinor,
   type ParsedClaimsPortfolio,
   type ParsedJourneyAndMindWorkshopDesk,
   type ParsedMiningClaim,
-  type ParsedPriceHistory,
   PASSAGE_ROW_RE,
-  PERSONAL_MARKET_NOTICE_RE,
   PRIVATE_ASK_LISTED_RE,
   resolveGroundSiteVenueKey,
   RETRIEVAL_ROW_RE,
@@ -431,17 +419,6 @@ export function formatJobCommand(verb: string, jobId: string, go: boolean): stri
   return go ? `${verb} ${id} go` : `${verb} ${id}`;
 }
 
-/** Past prices are read at the port here alone: of another the server tells only its daily bulletin (Q-53-10). */
-export function formatMarketHistoryCommand(goodCode: string): string {
-  return `+market/history tacsim:${goodCode.trim().replace(/^tacsim:/i, "") || "volatiles"}`;
-}
-
-export function formatMarketDepthCommand(goodCode: string, venueId?: string | null): string {
-  const clean = goodCode.trim().replace(/^tacsim:/i, "") || "volatiles";
-  const ven = (venueId ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
-  return ven ? `+market/depth tacsim:${clean} market=${ven}` : `+market/depth tacsim:${clean}`;
-}
-
 /**
  * Wave NY: Formats `+market/jobs [kind] [market=<venue>]` matching `crates/mush-market/src/services.rs:119-136`.
  */
@@ -474,143 +451,6 @@ export function formatMarketQuoteCommand(
       : null;
   const head = qty !== null ? `+market/quote ${id}=${qty}` : `+market/quote ${id}`;
   return remote ? `${head} remote` : head;
-}
-
-// ── Wave NL: Public Market Depth Order-Book Ladder (`+market/depth`) ────────
-
-export interface ParsedMarketDepthLevel {
-  priceText: string;
-  priceMinor: number;
-  quantity: number;
-  cumulativeQty: number;
-  sharePct: number;
-}
-
-export interface ParsedMarketDepthBook {
-  hasData: boolean;
-  goodCode: string;
-  venue: string;
-  lastTradeText: string;
-  bandLoText: string;
-  bandHiText: string;
-  windowDays: number;
-  volumeText: string;
-  emptyDepth: boolean;
-  totalDepthQty: number;
-  weightedAvgMinor: number;
-  levels: ParsedMarketDepthLevel[];
-}
-const DEPTH_BUCKET_RE = /([^\s×x]+)[×x](\d+)/g;
-
-function parseDepthPriceMinor(text: string): number {
-  const cleaned = text.replace(/,/g, "");
-  const m = /(\d+(?:\.\d+)?)/.exec(cleaned);
-  if (!m || !m[1]) return 0;
-  const v = Number.parseFloat(m[1]);
-  return Number.isFinite(v) && v > 0 ? Math.round(v * 100) : 0;
-}
-
-/**
- * Wave NL: Parses `+market/depth` output (`<ns>:<code> in <venue>`, trade tape, and depth ladder).
- */
-export function parseMarketDepthLines(rawLines: readonly string[]): ParsedMarketDepthBook {
-  let book: ParsedMarketDepthBook = {
-    hasData: false,
-    goodCode: "",
-    venue: "",
-    lastTradeText: "—",
-    bandLoText: "—",
-    bandHiText: "—",
-    windowDays: 7,
-    volumeText: "0.00cr",
-    emptyDepth: false,
-    totalDepthQty: 0,
-    weightedAvgMinor: 0,
-    levels: [],
-  };
-
-  for (const rawBlock of rawLines) {
-    for (const rawLine of rawBlock.replace(/\r\n/g, "\n").split("\n")) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      const hm = DEPTH_HEAD_RE.exec(line);
-      if (hm && hm[2] && hm[3]) {
-        book = {
-          hasData: true,
-          goodCode: hm[2].trim().toLowerCase(),
-          venue: hm[3].trim().toLowerCase(),
-          lastTradeText: "—",
-          bandLoText: "—",
-          bandHiText: "—",
-          windowDays: 7,
-          volumeText: "0.00cr",
-          emptyDepth: false,
-          totalDepthQty: 0,
-          weightedAvgMinor: 0,
-          levels: [],
-        };
-        continue;
-      }
-
-      if (!book.hasData) continue;
-
-      const tm = DEPTH_TAPE_RE.exec(line);
-      if (tm && tm[1] && tm[2] && tm[3] && tm[4] && tm[5]) {
-        book.lastTradeText = tm[1].trim();
-        book.bandLoText = tm[2].trim();
-        book.bandHiText = tm[3].trim();
-        const wDays = Number.parseInt(tm[4], 10);
-        book.windowDays = Number.isFinite(wDays) && wDays > 0 ? wDays : 7;
-        book.volumeText = tm[5].trim();
-        continue;
-      }
-
-      const dm = DEPTH_LINE_RE.exec(line);
-      if (dm && dm[1]) {
-        const rest = dm[1].trim();
-        book.levels = [];
-        book.totalDepthQty = 0;
-        book.weightedAvgMinor = 0;
-        if (rest === "—" || rest === "-" || rest.toLowerCase() === "none") {
-          book.emptyDepth = true;
-          continue;
-        }
-        book.emptyDepth = false;
-        DEPTH_BUCKET_RE.lastIndex = 0;
-        let bm: RegExpExecArray | null;
-        let maxQty = 0;
-        let cumQty = 0;
-        let weightedSum = 0;
-        while ((bm = DEPTH_BUCKET_RE.exec(rest)) !== null) {
-          const priceText = (bm[1] ?? "").trim();
-          const qty = Number.parseInt(bm[2] ?? "0", 10) || 0;
-          if (!priceText || qty <= 0) continue;
-          const priceMinor = parseDepthPriceMinor(priceText);
-          cumQty += qty;
-          if (qty > maxQty) maxQty = qty;
-          if (priceMinor > 0) weightedSum += priceMinor * qty;
-          book.levels.push({
-            priceText,
-            priceMinor,
-            quantity: qty,
-            cumulativeQty: cumQty,
-            sharePct: 100,
-          });
-        }
-        book.totalDepthQty = cumQty;
-        book.weightedAvgMinor = cumQty > 0 ? Math.round(weightedSum / cumQty) : 0;
-        for (const lv of book.levels) {
-          lv.sharePct = maxQty > 0 ? Math.max(8, Math.round((lv.quantity * 100) / maxQty)) : 100;
-        }
-        if (book.levels.length === 0) {
-          book.emptyDepth = true;
-        }
-      }
-    }
-  }
-
-  return book;
 }
 
 export interface HaulPostOptions {
@@ -871,19 +711,6 @@ export interface ParsedIndustryBoard {
   latestQuote: ParsedIndustryQuote | null;
   commissionedHull: ParsedCommissionedHull | null;
   privateAskNotice: ParsedPrivateAskNotice | null;
-}
-
-export interface ParsedDebtCard {
-  id: string;
-  amountText: string;
-  creditor: string;
-  state: "due" | "delinquent";
-  payCommand: string;
-}
-
-export interface ParsedDebtLedger {
-  settledEmpty: boolean;
-  debts: ParsedDebtCard[];
 }
 
 export interface PriceChartSeriesPoint {
@@ -1956,62 +1783,10 @@ export function auditIndustryOrder(
 }
 
 /**
- * Parses `+debts` and fine notices into interactive 1-click Pay cards.
- */
-export function parseDebtLines(lines: readonly string[]): ParsedDebtLedger {
-  let settledEmpty = false;
-  const debts: ParsedDebtCard[] = [];
-  const seen = new Set<string>();
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-      if (/^You owe nothing\.?$/i.test(line)) {
-        settledEmpty = true;
-        continue;
-      }
-      const dm = DEBT_ROW_RE.exec(line);
-      if (dm && dm[1] && dm[2] && dm[3] && dm[4]) {
-        const id = dm[1];
-        if (!seen.has(id)) {
-          seen.add(id);
-          settledEmpty = false;
-          debts.push({
-            id,
-            amountText: dm[2].trim(),
-            creditor: dm[3].trim(),
-            state: dm[4].toLowerCase() === "delinquent" ? "delinquent" : "due",
-            payCommand: `+debts/pay ${id}`,
-          });
-        }
-        continue;
-      }
-      const fm = FINE_ROW_RE.exec(line);
-      if (fm && fm[1] && fm[2] && fm[3]) {
-        const id = fm[1];
-        if (!seen.has(id)) {
-          seen.add(id);
-          settledEmpty = false;
-          debts.push({
-            id,
-            amountText: fm[2].trim(),
-            creditor: "Port Registry Fine",
-            state: fm[3].toLowerCase().includes("past") ? "delinquent" : "due",
-            payCommand: `+debts/pay ${id}`,
-          });
-        }
-      }
-    }
-  }
-  return { settledEmpty: settledEmpty && debts.length === 0, debts };
-}
-
-/**
  * Computes SVG polyline and marker coordinates for the graphical 24-week Ask & Bid chart.
  */
 export function buildPriceChartGeometry(
-  parsed: ParsedPriceHistory,
+  parsed: PriceHistory | null,
   width = 380,
   height = 108,
 ): PriceChartGeometry | null {
@@ -2629,37 +2404,6 @@ export function parseActiveContractsLines(
   };
 }
 
-export interface ParsedPersonalListingCard {
-  listingId: string;
-  side: "ask" | "bid";
-  itemName: string;
-  quantityText: string;
-  unitPriceText: string;
-  venue: string;
-  withdrawCommand: string;
-  inspectCommand: string;
-  isPrivate?: boolean;
-  orgLabel?: string | null;
-}
-
-export interface ParsedOpenQuoteCard {
-  quoteId: string;
-  summary: string;
-  stateText: string;
-  isOpen: boolean;
-  quantity: number;
-  totalMinor: number;
-  acceptCommand: string;
-}
-
-export interface ParsedPersonalMarketDesk {
-  slotSummary: string | null;
-  notice?: string | null;
-  emptyListings: boolean;
-  emptyOrders: boolean;
-  listings: ParsedPersonalListingCard[];
-  quotes: ParsedOpenQuoteCard[];
-}
 // Review B-58: Server `+market/post` (`crates/mush-market/src/commands.rs:1258-1266`,
 // `crates/mush-inventory/src/record.rs:231-240`) accepts ONLY a 16-hex lot id (`lot#<16hex>` or `<16hex>`)
 // or a titled `#<object>` id — never a bare commodity slug such as `metals`.
@@ -2930,224 +2674,6 @@ export function parseInventoryLotsLines(lines: readonly string[]): ParsedInvento
     continuationCmd,
     inspectedDetail,
     notice,
-  };
-}
-
-export interface ParsedListingShowDetail {
-  listingId: string;
-  side: "ask" | "bid";
-  itemName: string;
-  quantityText: string;
-  unitPriceText: string;
-  venue: string;
-  shopName: string | null;
-  isPrivate: boolean;
-  supplyText: string;
-}
-
-export interface ParsedMarketDirectoryView {
-  listingDetail: ParsedListingShowDetail | null;
-  notice: string | null;
-}
-
-export function parseMarketDirectoryLines(lines: readonly string[]): ParsedMarketDirectoryView {
-  let listingDetail: ParsedListingShowDetail | null = null;
-  let pendingShow: ParsedListingShowDetail | null = null;
-  let notice: string | null = null;
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      if (/^No such listing\.?$/i.test(line)) {
-        notice = line;
-        pendingShow = null;
-        continue;
-      }
-      const sm = MARKET_SHOW_SUPPLY_RE.exec(line);
-      if (sm && sm[1] && pendingShow) {
-        listingDetail = { ...pendingShow, supplyText: sm[1].trim() };
-        pendingShow = null;
-        continue;
-      }
-      const bm = MINE_BID_ROW_RE.exec(line);
-      if (bm && bm[1] && bm[2] && bm[3] && bm[4] && bm[5]) {
-        const tail = (bm[6] ?? "").trim();
-        const atM = /\bat\s+([^(]+?)(?:\s*\(|$)/i.exec(tail);
-        pendingShow = {
-          listingId: bm[1],
-          side: "bid",
-          itemName: bm[2].trim(),
-          quantityText: bm[3].trim(),
-          unitPriceText: bm[4].trim(),
-          venue: bm[5].trim(),
-          shopName: atM && atM[1] ? atM[1].trim() : null,
-          isPrivate: /\(private offer\)/i.test(tail),
-          supplyText: "",
-        };
-        continue;
-      }
-      const am = MINE_ASK_ROW_RE.exec(line);
-      if (am && am[1] && am[2] && am[3] && am[4] && am[5]) {
-        const tail = (am[6] ?? "").trim();
-        const atM = /\bat\s+([^(]+?)(?:\s*\(|$)/i.exec(tail);
-        pendingShow = {
-          listingId: am[1],
-          side: "ask",
-          itemName: am[2].trim(),
-          quantityText: am[3].trim(),
-          unitPriceText: am[4].trim(),
-          venue: am[5].trim(),
-          shopName: atM && atM[1] ? atM[1].trim() : null,
-          isPrivate: /\(private offer\)/i.test(tail),
-          supplyText: "",
-        };
-      }
-    }
-  }
-
-  return {
-    listingDetail,
-    notice,
-  };
-}
-
-/**
- * Wave G: Parses `+market/mine` & `+market/orders` lines into interactive cards.
- */
-export function parsePersonalMarketLines(lines: readonly string[]): ParsedPersonalMarketDesk {
-  const listingsById = new Map<string, ParsedPersonalListingCard>();
-  const quotesById = new Map<string, ParsedOpenQuoteCard>();
-  let slotSummary: string | null = null;
-  let notice: string | null = null;
-  let emptyListings = false;
-  let emptyOrders = false;
-  // Review B-20: Only accept listing rows inside an active `"Your listings:"` or `"Listed as <org>:"` block.
-  let inPersonalListings = false;
-  let activeOrgLabel: string | null = null;
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      if (/^Your listings:?$/i.test(line)) {
-        inPersonalListings = true;
-        activeOrgLabel = null;
-        listingsById.clear();
-        emptyListings = false;
-        continue;
-      }
-      const orgHeadM = /^Listed as\s+(.+):$/i.exec(line);
-      if (orgHeadM && orgHeadM[1]) {
-        inPersonalListings = true;
-        activeOrgLabel = orgHeadM[1].trim();
-        continue;
-      }
-
-      if (/^You have nothing listed\.?$/i.test(line)) {
-        inPersonalListings = false;
-        emptyListings = true;
-        listingsById.clear();
-        continue;
-      }
-      if (/^You have no orders\.?$/i.test(line)) {
-        inPersonalListings = false;
-        emptyOrders = true;
-        quotesById.clear();
-        continue;
-      }
-      if (PERSONAL_MARKET_NOTICE_RE.test(line)) {
-        inPersonalListings = false;
-        notice = line;
-        continue;
-      }
-
-      const cm = MINE_COUNT_RE.exec(line);
-      if (cm && cm[1] && cm[2]) {
-        inPersonalListings = false;
-        slotSummary = `${cm[1]}/${cm[2]} listings`;
-        continue;
-      }
-
-      const bm = inPersonalListings ? MINE_BID_ROW_RE.exec(line) : null;
-      if (bm && bm[1] && bm[2] && bm[3] && bm[4] && bm[5]) {
-        const id = bm[1];
-        const tail = (bm[6] ?? "").trim();
-        listingsById.set(id, {
-          listingId: id,
-          side: "bid",
-          itemName: bm[2].trim(),
-          quantityText: bm[3].trim(),
-          unitPriceText: bm[4].trim(),
-          venue: bm[5].trim(),
-          withdrawCommand: `+market/withdraw ${id}`,
-          inspectCommand: `+market/show ${id}`,
-          isPrivate: /\(private offer\)/i.test(tail),
-          orgLabel: activeOrgLabel,
-        });
-        emptyListings = false;
-        continue;
-      }
-
-      const am = inPersonalListings ? MINE_ASK_ROW_RE.exec(line) : null;
-      if (am && am[1] && am[2] && am[3] && am[4] && am[5]) {
-        const id = am[1];
-        const tail = (am[6] ?? "").trim();
-        listingsById.set(id, {
-          listingId: id,
-          side: "ask",
-          itemName: am[2].trim(),
-          quantityText: am[3].trim(),
-          unitPriceText: am[4].trim(),
-          venue: am[5].trim(),
-          withdrawCommand: `+market/withdraw ${id}`,
-          inspectCommand: `+market/show ${id}`,
-          isPrivate: /\(private offer\)/i.test(tail),
-          orgLabel: activeOrgLabel,
-        });
-        emptyListings = false;
-        continue;
-      }
-
-      inPersonalListings = false;
-      const qm = OPEN_QUOTE_ROW_RE.exec(line);
-      if (qm && qm[1] && qm[2] && qm[3]) {
-        const id = qm[1];
-        const summary = qm[2].trim();
-        const stateText = qm[3].trim();
-        const qtyM = /^(\d+)/.exec(summary);
-        const quantity = qtyM && qtyM[1] ? Number.parseInt(qtyM[1], 10) : 0;
-        const eqM = /=\s*([0-9,]+(?:\.[0-9]+)?)/.exec(summary);
-        let totalMinor = 0;
-        if (eqM && eqM[1]) {
-          const parsedCr = Number.parseFloat(eqM[1].replace(/,/g, ""));
-          if (Number.isFinite(parsedCr) && parsedCr > 0) {
-            totalMinor = Math.round(parsedCr * 100);
-          }
-        }
-        quotesById.set(id, {
-          quoteId: id,
-          summary,
-          stateText,
-          isOpen: stateText.toLowerCase().startsWith("open"),
-          quantity: Number.isFinite(quantity) ? quantity : 0,
-          totalMinor,
-          acceptCommand: `+market/accept #${id}`,
-        });
-        emptyOrders = false;
-      }
-    }
-  }
-
-  return {
-    slotSummary,
-    notice,
-    emptyListings: emptyListings && listingsById.size === 0,
-    emptyOrders: emptyOrders && quotesById.size === 0,
-    listings: [...listingsById.values()],
-    quotes: [...quotesById.values()],
   };
 }
 
@@ -7415,28 +6941,6 @@ export function formatMindDoctrineCommand(preset?: string | null): string {
   return match ? `@mind/doctrine ${match}` : "@mind/doctrine";
 }
 
-export function formatMindProvesCommand(): string {
-  return "@mind/proves";
-}
-
-export function formatMindProvingCommand(runId: string | number): string | null {
-  const id = cleanPositiveIntStr(runId);
-  return id ? `@mind/proving ${id}` : null;
-}
-
-export function formatMindReportCommand(
-  runId: string | number,
-  page?: number | null,
-): string | null {
-  const id = cleanPositiveIntStr(runId);
-  if (!id) return null;
-  if (page !== undefined && page !== null && Number.isFinite(page)) {
-    const p = Math.max(1, Math.trunc(page));
-    return `@mind/report ${id} ${p}`;
-  }
-  return `@mind/report ${id}`;
-}
-
 export function formatMindProveCommand(
   candidate: string,
   opponent: string,
@@ -10161,9 +9665,7 @@ export interface LockerEconomicsAdvisor {
   status: LockerEconomicsStatus;
   statusLabel: string;
   advisoryNote: string;
-  checkLockerCommand: string;
   openLockerCommand: string | null;
-  checkDebtsCommand: string | null;
 }
 
 /** What a cargo is best milled into: one good alone, but for alloys, whose fittings take some carbon ore too. */
@@ -10428,9 +9930,7 @@ export function buildLockerEconomicsAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    checkLockerCommand: "+locker",
     openLockerCommand: !isOpen && !unread ? "+locker/open" : null,
-    checkDebtsCommand: arrearsMinor > 0 ? "+debts" : null,
   };
 }
 
@@ -10669,8 +10169,6 @@ export interface MarketMakerSpreadRow {
   estFlipProfitMinor: number;
   tier: MarketMakerSpreadTier;
   tierLabel: string;
-  depthCommand: string;
-  historyCommand: string;
 }
 
 function formatPlainCreditsMajor(minor: number): string {
@@ -10771,8 +10269,6 @@ export function buildMarketMakerSpreadAdvisor(
       estFlipProfitMinor,
       tier,
       tierLabel,
-      depthCommand: formatMarketDepthCommand(slug),
-      historyCommand: formatMarketHistoryCommand(slug),
     });
   }
 
@@ -10810,9 +10306,10 @@ export interface DebtPaydownItem {
   delinquent: boolean;
   affordableNow: boolean;
   payCommand: string;
+  pay: GateButton;
 }
 
-export type SolvencyStatus = "debt_free" | "clearable_now" | "delinquent_urgent" | "servicing";
+export type SolvencyStatus = "unread" | "debt_free" | "clearable_now" | "delinquent_urgent" | "servicing";
 
 export interface DebtSolvencyPlan {
   debtCount: number;
@@ -10830,7 +10327,6 @@ export interface DebtSolvencyPlan {
   statusLabel: string;
   priorityDebt: DebtPaydownItem | null;
   orderedDebts: DebtPaydownItem[];
-  refreshDebtsCommand: string;
 }
 
 /**
@@ -10873,11 +10369,11 @@ export function buildVoyagePreflightChecklist(
 }
 
 /**
- * @param debts what `+debts` listed, or null while no list has been read. The list holds the rent of
+ * @param debts what the reader pays by hand, or null while no list has been read. The list holds the rent of
  *   every locker too, so the open locker's own arrears count only without one.
  */
 export function buildDebtSolvencyPlan(
-  debts: readonly ParsedDebtCard[] | null | undefined,
+  debts: readonly DebtCard[] | null | undefined,
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): DebtSolvencyPlan {
   const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
@@ -10890,7 +10386,8 @@ export function buildDebtSolvencyPlan(
   let delinquentTotalMinor = 0;
 
   for (const d of debts ?? []) {
-    const amt = parseBayQuoteCreditsMinor(d.amountText);
+    // The amount of a debt is always sent. One without it is counted and not summed, and its button is off.
+    const amt = d.amountMinor ?? 0;
     const delinquent = d.state === "delinquent";
     totalDebtMinor += amt;
     if (delinquent) {
@@ -10903,8 +10400,9 @@ export function buildDebtSolvencyPlan(
       amountText: d.amountText,
       amountMinor: amt,
       delinquent,
-      affordableNow: creditsMinor >= amt,
+      affordableNow: d.amountMinor !== null && creditsMinor >= amt,
       payCommand: d.payCommand,
+      pay: d.pay,
     });
   }
 
@@ -10916,13 +10414,17 @@ export function buildDebtSolvencyPlan(
 
   const totalObligationsMinor = totalDebtMinor + lockerArrearsMinor;
   const canClearDelinquentNow = creditsMinor >= delinquentTotalMinor;
-  const canClearAllNow = creditsMinor >= totalObligationsMinor;
+  const isSummed = items.every((item) => item.amountText !== UNKNOWN);
+  const canClearAllNow = isSummed && creditsMinor >= totalObligationsMinor;
   const shortfallToDebtFreeMinor = Math.max(0, totalObligationsMinor - creditsMinor);
   const postClearanceCashMinor = Math.max(0, creditsMinor - totalObligationsMinor);
 
-  let status: SolvencyStatus = "debt_free";
-  let statusLabel = "Debt Free";
-  if (totalObligationsMinor > 0) {
+  let status: SolvencyStatus = debts ? "debt_free" : "unread";
+  let statusLabel = debts ? "Debt Free" : "Not Read";
+  if (!isSummed) {
+    status = "servicing";
+    statusLabel = "Amount Unknown";
+  } else if (totalObligationsMinor > 0) {
     if (delinquentCount > 0 && !canClearDelinquentNow) {
       status = "delinquent_urgent";
       statusLabel = "Delinquent Hold Risk";
@@ -10951,7 +10453,6 @@ export function buildDebtSolvencyPlan(
     statusLabel,
     priorityDebt: items[0] ?? null,
     orderedDebts: items,
-    refreshDebtsCommand: "+debts",
   };
 }
 
@@ -11772,7 +11273,6 @@ export type HistorySignalVerdict = "buy_dip" | "sell_peak" | "fair_band" | "no_h
 export interface HistoryQuickScanGood {
   goodId: string;
   label: string;
-  historyCommand: string;
 }
 
 export interface HistoryPriceSignalPlan {
@@ -11801,16 +11301,12 @@ export interface HistoryPriceSignalPlan {
   /** The locker's part of a port house's bid, which buys from the hold only. */
   loadLockerQty: number;
   loadLockerCommand: string | null;
-  depthCommand: string | null;
-  refreshHistoryCommand: string | null;
   quickScanGoods: HistoryQuickScanGood[];
 }
 
 export function buildHistoryPriceSignalAdvisor(
-  history: ParsedPriceHistory | null | undefined,
+  history: PriceHistory | null | undefined,
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  source: MarketHistorySource | null | undefined,
-  goodsById?: ReadonlyMap<string, GoodItemDef> | null,
 ): HistoryPriceSignalPlan {
   const quickScanGoods: HistoryQuickScanGood[] = [];
   const seenScan = new Set<string>();
@@ -11820,7 +11316,6 @@ export function buildHistoryPriceSignalAdvisor(
     quickScanGoods.push({
       goodId: slug,
       label: label || slug.replace(/_/g, " "),
-      historyCommand: `+market/history tacsim:${slug}`,
     });
   };
   for (const row of trade?.asks ?? []) {
@@ -11834,8 +11329,7 @@ export function buildHistoryPriceSignalAdvisor(
   }
 
   const rows = history?.rowsNewestFirst ?? [];
-  const hasHistory = Boolean(history?.goodLabel && rows.length >= 2);
-  if (!hasHistory || !history?.goodLabel) {
+  if (!history || rows.length < 2) {
     return {
       hasHistory: false,
       goodId: null,
@@ -11860,21 +11354,18 @@ export function buildHistoryPriceSignalAdvisor(
       sellLockerCommand: null,
       loadLockerQty: 0,
       loadLockerCommand: null,
-      depthCommand: null,
-      refreshHistoryCommand: quickScanGoods[0]?.historyCommand ?? "+market/history tacsim:metals",
       quickScanGoods,
     };
   }
 
-  const goodLabel = history.goodLabel.trim();
-  const goodId = source?.goodId ?? goodCodeNamed(goodLabel, goodsById);
-  const at = source && source.venueId !== (trade?.venueId ?? "").trim().toLowerCase() ? source.venueId : null;
-  if (!goodId || at) {
-    const where = venueNamed(at)?.label ?? at;
+  const { goodId, goodLabel, venueId } = history;
+  // The prices were read at the port before this one.
+  if (venueId !== (trade?.venueId ?? "").trim().toLowerCase()) {
+    const where = venueNamed(venueId)?.label ?? venueId;
     return {
       hasHistory: true,
       goodId,
-      goodLabel: where ? `${goodLabel} at ${where}` : goodLabel,
+      goodLabel: `${goodLabel} at ${where}`,
       sampledWeeks: rows.length,
       askAvgMinor: history.askAvgMajor ? Math.round(history.askAvgMajor * 100) : null,
       bidAvgMinor: history.bidAvgMajor ? Math.round(history.bidAvgMajor * 100) : null,
@@ -11886,9 +11377,7 @@ export function buildHistoryPriceSignalAdvisor(
       stowedQty: 0,
       verdict: "other_port",
       verdictLabel: "Not Compared",
-      advisoryNote: where
-        ? `This is the history of ${where}. The prices here are another port's, so they are not compared with it.`
-        : "No good on this board is known by that name, so nothing is compared.",
+      advisoryNote: `This is the history of ${where}. The prices here are another port's, so they are not compared with it.`,
       recommendedBuyQty: 0,
       buyDipQuoteCommand: null,
       recommendedSellQty: 0,
@@ -11897,8 +11386,6 @@ export function buildHistoryPriceSignalAdvisor(
       sellLockerCommand: null,
       loadLockerQty: 0,
       loadLockerCommand: null,
-      depthCommand: goodId ? formatMarketDepthCommand(goodId, at) : null,
-      refreshHistoryCommand: goodId ? formatMarketHistoryCommand(goodId) : null,
       quickScanGoods,
     };
   }
@@ -11937,16 +11424,9 @@ export function buildHistoryPriceSignalAdvisor(
       ? Math.round(history.bidAvgMajor * 100)
       : null;
 
-  const refAskMinor =
-    liveAskMinor ??
-    (rows[0]?.askMajor !== null && rows[0]?.askMajor !== undefined
-      ? Math.round(rows[0].askMajor * 100)
-      : null);
-  const refBidMinor =
-    liveBidMinor ??
-    (rows[0]?.bidMajor !== null && rows[0]?.bidMajor !== undefined
-      ? Math.round(rows[0].bidMajor * 100)
-      : null);
+  // The price that a house posts now, and not that of the last week: it can be sold out.
+  const refAskMinor = liveAskMinor ?? history.latestAskMinor;
+  const refBidMinor = liveBidMinor ?? history.latestBidMinor;
 
   const liveAskVsAvgPct =
     refAskMinor !== null && askAvgMinor !== null && askAvgMinor > 0
@@ -12033,8 +11513,6 @@ export function buildHistoryPriceSignalAdvisor(
     sellLockerCommand: sale.sellLockerCommand,
     loadLockerQty: sale.loadQty,
     loadLockerCommand: sale.loadCommand,
-    depthCommand: `+market/depth tacsim:${goodId}`,
-    refreshHistoryCommand: `+market/history tacsim:${goodId}`,
     quickScanGoods,
   };
 }
@@ -12551,7 +12029,9 @@ export interface PersonalListingAuditRow {
   status: PersonalListingCompStatus;
   statusLabel: string;
   withdrawCommand: string;
-  depthCommand: string;
+  withdraw: GateButton;
+  /** The market whose book it is in, or "" for the one here. */
+  depthVenue: string;
 }
 
 export interface PersonalOrderBookAdvisorPlan {
@@ -12562,19 +12042,15 @@ export interface PersonalOrderBookAdvisorPlan {
   openQuoteCount: number;
   totalAskInventoryMinor: number;
   totalEscrowedBidMinor: number;
-  slotSummary: string | null;
-  refreshMineCommand: string;
-  refreshOrdersCommand: string;
   rows: PersonalListingAuditRow[];
 }
 
 export function buildPersonalOrderBookAdvisor(
-  personalDesk: ParsedPersonalMarketDesk | null | undefined,
+  listings: readonly MyListing[] | null | undefined,
+  orders: readonly MyOrder[] | null | undefined,
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  goodsById?: ReadonlyMap<string, GoodItemDef> | null,
 ): PersonalOrderBookAdvisorPlan {
-  const listings = personalDesk?.listings ?? [];
-  const openQuoteCount = personalDesk?.quotes?.length ?? 0;
+  const openQuoteCount = (orders ?? []).filter((order) => order.isOpen).length;
   const here = resolveCanonicalVenuePortId(trade?.venueId);
 
   let undercutCount = 0;
@@ -12583,12 +12059,11 @@ export function buildPersonalOrderBookAdvisor(
   let totalEscrowedBidMinor = 0;
   const rows: PersonalListingAuditRow[] = [];
 
-  for (const item of listings) {
-    const qty = Math.max(1, Number.parseInt(item.quantityText.replace(/,/g, ""), 10) || 1);
-    const unitMinor = parseBayQuoteCreditsMinor(item.unitPriceText);
+  for (const item of listings ?? []) {
+    const { goodId, quantity: qty, unitPriceMinor: unitMinor } = item;
+    // Nothing is reckoned from a row that the server did not send whole.
+    if (qty === null || unitMinor === null) continue;
     const exposure = qty * unitMinor;
-    // Null for a titled object, which is sold by its own name and has no good's book.
-    const goodId = goodCodeNamed(item.itemName, goodsById);
     // The server lists what is on sale at every port, and only the board here is read (53a B-083).
     const at = resolveCanonicalVenuePortId(item.venue);
     const onBoardHere = here !== "" && at === here;
@@ -12651,8 +12126,9 @@ export function buildPersonalOrderBookAdvisor(
       suggestedPriceMinor,
       status,
       statusLabel,
-      withdrawCommand: item.withdrawCommand || `+market/withdraw ${item.listingId}`,
-      depthCommand: goodId ? formatMarketDepthCommand(goodId, onBoardHere ? null : at) : `+market/show ${item.listingId}`,
+      withdrawCommand: item.withdrawCommand,
+      withdraw: item.withdraw,
+      depthVenue: onBoardHere ? "" : at,
     });
   }
 
@@ -12670,9 +12146,6 @@ export function buildPersonalOrderBookAdvisor(
     openQuoteCount,
     totalAskInventoryMinor,
     totalEscrowedBidMinor,
-    slotSummary: personalDesk?.slotSummary ?? null,
-    refreshMineCommand: "+market/mine",
-    refreshOrdersCommand: "+market/orders",
     rows,
   };
 }
@@ -13374,7 +12847,6 @@ export interface CommoditySpreadMatrixRow {
   estExecutableProfitMinor: number;
   plotSourceCommand: string | null;
   plotSellCommand: string | null;
-  depthCommand: string;
 }
 
 export type CommoditySpreadMatrixStatus = "arbitrage_ready" | "sourcing_only" | "no_bulletins";
@@ -13389,7 +12861,6 @@ export interface CommoditySpreadMatrixPlan {
   status: CommoditySpreadMatrixStatus;
   statusLabel: string;
   advisoryNote: string;
-  refreshBulletinCommand: string;
 }
 
 function classifyCommoditySpreadRole(slug: string): { role: CommoditySpreadRole; label: string } {
@@ -13498,7 +12969,6 @@ export function buildCommoditySpreadMatrixAdvisor(
         estExecutableProfitMinor,
         plotSourceCommand: planTo(trade, ask?.portId) || null,
         plotSellCommand: planTo(trade, bid?.portId) || null,
-        depthCommand: `+market/depth tacsim:${slug}`,
       });
     }
   }
@@ -13554,7 +13024,6 @@ export function buildCommoditySpreadMatrixAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    refreshBulletinCommand: "+market/list",
   };
 }
 
@@ -13579,7 +13048,9 @@ export interface SupplyChainMaterialRow {
   coverageStatus: SupplyChainCoverageStatus;
   coverageLabel: string;
   actionLabel: string | null;
+  /** What the button sends, or null when it opens a desk of the window. */
   actionCommand: string | null;
+  actionOpens: "locker" | "depth" | null;
 }
 
 export type SupplyChainBottleneckStatus =
@@ -13602,8 +13073,7 @@ export interface SupplyChainBottleneckPlan {
   status: SupplyChainBottleneckStatus;
   statusLabel: string;
   advisoryNote: string;
-  topActionLabel: string | null;
-  topActionCommand: string | null;
+  topAction: SupplyChainMaterialRow | null;
 }
 
 export function buildSupplyChainBottleneckAdvisor(
@@ -13692,6 +13162,7 @@ export function buildSupplyChainBottleneckAdvisor(
     let coverageStatus: SupplyChainCoverageStatus;
     let coverageLabel: string;
     let actionLabel: string | null = null;
+    let actionOpens: SupplyChainMaterialRow["actionOpens"] = null;
     let actionCommand: string | null = null;
 
     const isRawOre =
@@ -13711,7 +13182,7 @@ export function buildSupplyChainBottleneckAdvisor(
         actionCommand = move.command;
       } else {
         actionLabel = "Check Locker";
-        actionCommand = "+locker";
+        actionOpens = "locker";
       }
     } else if (localFillQty >= shortfallQty || (localFillQty > 0 && !trade?.venueId)) {
       coverageStatus = "buy_local";
@@ -13737,7 +13208,7 @@ export function buildSupplyChainBottleneckAdvisor(
       shortfallMaterialCount += 1;
       totalLocalProcurementMinor += localFillMinor;
       actionLabel = "Market Depth";
-      actionCommand = `+market/depth tacsim:${slug}`;
+      actionOpens = "depth";
     }
 
     materials.push({
@@ -13754,6 +13225,7 @@ export function buildSupplyChainBottleneckAdvisor(
       coverageLabel,
       actionLabel,
       actionCommand,
+      actionOpens,
     });
   }
 
@@ -13779,7 +13251,7 @@ export function buildSupplyChainBottleneckAdvisor(
       ? Math.round(((coveredCount + needsLockerStageCount * 0.6) * 100) / totalMaterialsCount)
       : 100;
 
-  const topActionRow = materials.find((m) => m.actionCommand !== null) ?? null;
+  const topAction = materials.find((m) => m.actionCommand !== null || m.actionOpens !== null) ?? null;
 
   let status: SupplyChainBottleneckStatus = "no_demand";
   let statusLabel = "No Active BOM";
@@ -13818,8 +13290,7 @@ export function buildSupplyChainBottleneckAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    topActionLabel: topActionRow?.actionLabel ?? null,
-    topActionCommand: topActionRow?.actionCommand ?? null,
+    topAction,
   };
 }
 
@@ -14197,9 +13668,6 @@ export interface NetWorthAllocationPlan {
   status: NetWorthAllocationStatus;
   statusLabel: string;
   advisoryNote: string;
-  checkDebtsCommand: string;
-  checkLockerCommand: string;
-  checkMineCommand: string;
   checkAccountsCommand: string;
 }
 
@@ -14295,9 +13763,6 @@ export function buildNetWorthAllocationAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    checkDebtsCommand: "+debts",
-    checkLockerCommand: "+locker",
-    checkMineCommand: "+market/mine",
     checkAccountsCommand: "@account/list",
   };
 }
@@ -14669,21 +14134,18 @@ export interface MarketDepthSlippagePlan {
   liquidityGrade: MarketDepthLiquidityGrade;
   gradeLabel: string;
   advisoryNote: string;
-  refreshDepthCommand: string;
   safeBuyQuoteCommand: string | null;
 }
 
 export function buildMarketDepthSlippageAdvisor(
-  depthBook: ParsedMarketDepthBook | null | undefined,
+  depthBook: DepthBook | null | undefined,
   trade?: TradeAnalyzerSnapshotLike | null,
 ): MarketDepthSlippagePlan {
   const slug = (depthBook?.goodCode || "").trim().toLowerCase().replace(/^tacsim:/, "");
   const venue = (depthBook?.venue || trade?.venueId || "").trim().toLowerCase();
-  const refreshDepthCommand = slug
-    ? `+market/depth tacsim:${slug}`
-    : "+market/depth tacsim:metals";
-
-  if (!depthBook || !depthBook.hasData || !slug || depthBook.levels.length === 0) {
+  // A lot that is sold only whole fills no part of a hold.
+  const levels = depthBook?.levels.filter((level) => level.cumulativeQty !== null) ?? [];
+  if (!slug || levels.length === 0) {
     return {
       hasDepth: false,
       goodSlug: slug,
@@ -14700,8 +14162,7 @@ export function buildMarketDepthSlippageAdvisor(
       lowSlippageQty: 0,
       liquidityGrade: "no_depth",
       gradeLabel: "No Depth Loaded",
-      advisoryNote: `Run ${refreshDepthCommand} to inspect multi-level VWAP slippage before sweeping a full hold.`,
-      refreshDepthCommand,
+      advisoryNote: `Scan the depth to inspect multi-level VWAP slippage before sweeping a full hold.`,
       safeBuyQuoteCommand: null,
     };
   }
@@ -14716,7 +14177,7 @@ export function buildMarketDepthSlippageAdvisor(
     Math.min(Math.floor(cargoMaxKg / 1_000), Math.floor(cargoMaxL / Math.max(1, unitVolL))),
   );
 
-  const sorted = depthBook.levels
+  const sorted = levels
     .filter((l) => l.priceMinor > 0 && l.quantity > 0)
     .slice()
     .sort((a, b) => a.priceMinor - b.priceMinor);
@@ -14739,7 +14200,6 @@ export function buildMarketDepthSlippageAdvisor(
       liquidityGrade: "no_depth",
       gradeLabel: "Empty Book",
       advisoryNote: `Order book for ${slug} at ${venue || "port"} has no priced depth levels.`,
-      refreshDepthCommand,
       safeBuyQuoteCommand: null,
     };
   }
@@ -14807,7 +14267,6 @@ export function buildMarketDepthSlippageAdvisor(
     liquidityGrade,
     gradeLabel,
     advisoryNote,
-    refreshDepthCommand,
     safeBuyQuoteCommand,
   };
 }
@@ -15657,7 +15116,6 @@ export interface RelayManufacturingPlan {
   status: "ready_to_craft" | "buy_inputs" | "negative_spread";
   statusLabel: string;
   advisoryNote: string;
-  relayBlankDepthCommand: string;
 }
 
 const BLANK_ALLOYS = inputQty("relay_blank", "structural_alloys");
@@ -15737,7 +15195,6 @@ export function buildRelayManufacturingAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    relayBlankDepthCommand: "+market/depth tacsim:relay_blank",
   };
 }
 
@@ -15845,7 +15302,6 @@ export interface BidVsAskNetProceedsRow {
   extraNetFromAskMinor: number;
   decision: BidVsAskDecision;
   decisionLabel: string;
-  depthCommand: string;
 }
 
 export interface BidVsAskNetProceedsPlan {
@@ -15858,7 +15314,6 @@ export interface BidVsAskNetProceedsPlan {
   status: "post_ask_edge" | "hit_bids" | "no_inventory";
   statusLabel: string;
   advisoryNote: string;
-  checkMineCommand: string;
 }
 
 /** The Co-op's part of a sale at `unitMinor`. It takes a share of the `sharedQty` that lies in its own ship's hold (53a B-235). */
@@ -15994,7 +15449,6 @@ export function buildBidVsAskNetProceedsAdvisor(
         extraNetFromAskMinor: netAsk,
         decision: "no_bid_post_ask",
         decisionLabel: "Post Ask (No Bid)",
-        depthCommand: `+market/depth tacsim:${slug}`,
       });
       continue;
     }
@@ -16031,7 +15485,6 @@ export function buildBidVsAskNetProceedsAdvisor(
       extraNetFromAskMinor: extraNet,
       decision,
       decisionLabel,
-      depthCommand: `+market/depth tacsim:${slug}`,
     });
   }
 
@@ -16071,7 +15524,6 @@ export function buildBidVsAskNetProceedsAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    checkMineCommand: "+market/mine",
   };
 }
 
@@ -16338,7 +15790,6 @@ export interface EmergencyReachPremiumPlan {
   statusLabel: string;
   advisoryNote: string;
   checkChartCommand: string;
-  refreshBulletinCommand: string;
 }
 
 function isEmergencyGoodAtPort(portId: string, goodSlug: string): boolean {
@@ -16504,7 +15955,6 @@ export function buildEmergencyReachPremiumAdvisor(
     statusLabel,
     advisoryNote,
     checkChartCommand: "+chart",
-    refreshBulletinCommand: "+market",
   };
 }
 
@@ -16578,7 +16028,8 @@ export interface VendorOreIntakeRow {
   refinePremiumPerOreMinor: number;
   verdict: OreIntakeRowVerdict;
   verdictLabel: string;
-  depthCommand: string;
+  /** The market that the bid is of, or "" for the one here. */
+  depthVenue: string;
   worksQuoteCommand: string;
 }
 
@@ -16625,7 +16076,7 @@ function oreSoldElsewhere(
     verdictLabel: bid.isLive
       ? `${bid.portName} pays ${formatMinorCreditsCompact(bid.bidMinor)}/t for ${bid.bidQty}t`
       : "no bid is known",
-    depthCommand: formatMarketDepthCommand(spec.oreSlug, venueNamed(bid.portName)?.id),
+    depthVenue: venueNamed(bid.portName)?.id ?? "",
     worksQuoteCommand: spec.worksRecipeId ? `+works/quote ${spec.worksRecipeId}` : "",
   };
 }
@@ -16731,7 +16182,7 @@ export function buildVendorOreIntakeSaturationAdvisor(
       refinePremiumPerOreMinor: refinePremPerOre,
       verdict,
       verdictLabel,
-      depthCommand: `+market/depth tacsim:${spec.oreSlug}`,
+      depthVenue: "",
       worksQuoteCommand: spec.worksRecipeId ? `+works/quote ${spec.worksRecipeId}` : "",
     });
   }
@@ -18782,7 +18233,6 @@ export interface PortServicesAndReleaseFeePlan {
   statusLabel: string;
   advisoryNote: string;
   checkBayCommand: string;
-  checkLockerCommand: string;
   planWorkshopPortCommand: string;
 }
 
@@ -18868,7 +18318,6 @@ export function buildPortServicesAndReleaseFeeAdvisor(
     statusLabel,
     advisoryNote,
     checkBayCommand: "+bay ship",
-    checkLockerCommand: "+locker",
     planWorkshopPortCommand: planTo(trade, "stickney", "ceres"),
   };
 }
@@ -19311,7 +18760,7 @@ export interface ProcessMillFeedstockPlan {
   advisoryNote: string;
   planBestMillCommand: string;
   checkMarketCommand: string;
-  checkDepthCommand: string;
+  depthGood: string;
 }
 
 export function buildProcessMillFeedstockAdvisor(
@@ -19404,7 +18853,7 @@ export function buildProcessMillFeedstockAdvisor(
     advisoryNote,
     planBestMillCommand: target?.planCommand ?? "",
     checkMarketCommand: "+market",
-    checkDepthCommand: `+market/depth tacsim:${target?.feedstockSlug ?? "volatiles"}`,
+    depthGood: target?.feedstockSlug ?? "volatiles",
   };
 }
 
@@ -20676,7 +20125,6 @@ export interface ShipyardHullCommissionPlan {
   statusLabel: string;
   advisoryNote: string;
   quoteBestHullCommand: string;
-  checkAlloysDepthCommand: string;
   planHeavyYardCommand: string;
 }
 
@@ -20756,7 +20204,6 @@ export function buildShipyardHullCommissionScheduler(
     statusLabel,
     advisoryNote,
     quoteBestHullCommand: `+yard/quote ${recommendedHullId}`,
-    checkAlloysDepthCommand: "+market/depth tacsim:structural_alloys",
     planHeavyYardCommand: planTo(trade, "stickney"),
   };
 }
@@ -21605,7 +21052,6 @@ export interface OuterSystemArbitragePlan {
   advisoryNote: string;
   checkMarketCommand: string;
   planTopRunCommand: string;
-  checkDepthBoardsCommand: string;
 }
 
 /** A full Dray's hold of two goods, from the posted ask of one port to the posted bid of the other. */
@@ -21697,7 +21143,6 @@ export function buildOuterSystemArbitragePlanner(
         : `Outer-system density-mix arbitrage at posted prices: Luna -> Deimos pays +${margin(lunaDeimos)}; Luna -> Titan pays +${margin(lunaTitan)} (+${formatWholeCredits(lunaTitan.mixBonusMinor)} over the better good alone); Titan -> Deimos nets +${margin(titanDeimos)}. ${relief}`,
     checkMarketCommand: "+market",
     planTopRunCommand,
-    checkDepthBoardsCommand: "+market/depth tacsim:instrument_boards",
   };
 }
 
@@ -21729,8 +21174,6 @@ export interface FivePortPriceAtlasPlan {
   statusLabel: string;
   advisoryNote: string;
   checkMarketVendorsCommand: string;
-  checkPropellantDepthCommand: string;
-  checkProvisionsDepthCommand: string;
 }
 
 /** A port's name with the world that it is at, where the name does not say it. */
@@ -21800,8 +21243,6 @@ export function buildFivePortPriceAtlas(
           : `Inner Port: ${formatWholeCredits(fuel("luna"))} Fuel · ${formatWholeCredits(stores("luna"))} Stores (Top Up Before Titan)`,
     advisoryNote: `Posted bunkering atlas: propellant is ${formatWholeCredits(fuel("titan"))}/t at Titan, ${formatWholeCredits(fuel("ceres"))}/t at Ceres, and ${formatWholeCredits(fuel("luna"))}/t at Stickney/Luna/Deimos (40t fill saves ${formatWholeCredits(tank40tBunkerSavingsAtTitanMinor)} at Titan or ${formatWholeCredits(40 * (fuel("luna") - fuel("ceres")))} at Ceres); Isidis has no fuel/stores asks. Provisions are ${formatWholeCredits(stores("luna"))}/d everywhere EXCEPT Titan at ${formatWholeCredits(stores("titan"))}/d (fill the ${lockerDays}d locker before departing Luna to save ${formatWholeCredits(locker120dFillSavingsVsTitanMinor)}). Scarcity premium scales up to +${REACH_PREMIUM_CAP_PERMILLE / 10}% (k=${REACH_PREMIUM_K_PERMILLE}‰); emergency buyback pays ${EMERGENCY_REACH_RATIO_PERMILLE / 1000}x (Titan: provisions only); impound release is ${formatWholeCredits(releaseFeeMinor)} everywhere.`,
     checkMarketVendorsCommand: "+market/vendors",
-    checkPropellantDepthCommand: "+market/depth tacsim:propellant",
-    checkProvisionsDepthCommand: "+market/depth tacsim:provisions",
   };
 }
 

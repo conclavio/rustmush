@@ -85,6 +85,7 @@ fn active_over(
         interdictor_seal,
         interdictor_contacts: super::super::view::ContactBook::default(),
         stood_down: std::collections::BTreeSet::new(),
+        combat: BTreeMap::new(),
         thinks_owed: None,
     }
 }

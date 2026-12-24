@@ -57,6 +57,7 @@ import {
   type PortTradeSnapshot,
 } from "./tradePlans";
 import { emptyStowageSnapshot } from "./trade";
+import { debtsOf, historyOf } from "../fixtures/heldFeeds";
 
 type Json = Record<string, unknown>;
 
@@ -367,12 +368,7 @@ describe("sales and deliveries take from where the server takes them (B-042)", (
   }
   const metals = (qty: number, loose = qty): Json[] => (qty > 0 ? [{ good: "metals", qty, movable_qty: loose }] : []);
   const signal = (trade: PortTradeSnapshot) => {
-    const week = { week: "w1", askMajor: null, bidMajor: 1 };
-    return buildHistoryPriceSignalAdvisor(
-      { goodLabel: "metal concentrate", rowsNewestFirst: [week, week], askAvgMajor: null, bidAvgMajor: 100 } as never,
-      trade,
-      { goodId: "metals", venueId: trade.venueId },
-    );
+    return buildHistoryPriceSignalAdvisor(historyOf("metals", [[null, 100], [null, 100]], { venue: trade.venueId }), trade);
   };
 
   it("loads the locker's goods for a port house, which buys from a docked hold only", () => {
@@ -669,11 +665,14 @@ describe("what the cargo is worth", () => {
 
 it("the debt list already holds the locker's rent (B-087)", () => {
   const trade: TradeAnalyzerSnapshotLike = { creditsMinor: 30_000, locker: { open: true, arrearsMinor: 20_000 } };
-  const debts = [
-    { id: "L", amountText: "200.00cr", creditor: "Ceres port locker", state: "due" as const, payCommand: "+debts/pay L" },
-  ];
+  const debts = debtsOf({ id: 3, amount_minor: 20_000, amount_text: "200.00cr" });
   expect(buildDebtSolvencyPlan(debts, trade)).toMatchObject({ totalObligationsMinor: 20_000, canClearAllNow: true });
   expect(buildDebtSolvencyPlan(null, trade)).toMatchObject({ totalObligationsMinor: 20_000, lockerArrearsMinor: 20_000 });
+  // Nobody is free of debt before the list is read, nor when it does not say how much one is.
+  expect(buildDebtSolvencyPlan(null, {})).toMatchObject({ status: "unread", statusLabel: "Not Read" });
+  expect(buildDebtSolvencyPlan([], {})).toMatchObject({ status: "debt_free" });
+  const unsaid = debtsOf({ amount_minor: undefined, amount_text: undefined });
+  expect(buildDebtSolvencyPlan(unsaid, {})).toMatchObject({ statusLabel: "Amount Unknown", canClearAllNow: false });
 });
 
 it("stow all and load all take loose goods only (B-223)", () => {

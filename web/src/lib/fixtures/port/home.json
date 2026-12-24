@@ -1,0 +1,110 @@
+{
+  "enabled": true,
+  "guest_of": {
+    "rows": [
+      {
+        "property": "Garden"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "homes": {
+    "rows": [
+      {
+        "admit_guest_blocked_text": null,
+        "can_admit_guest": true,
+        "funding": {
+          "contract_id": 0,
+          "kind": "exact",
+          "obligation_id": 0,
+          "standing": null
+        },
+        "guests": [],
+        "inspection": null,
+        "is_under_review": false,
+        "is_with_staff": false,
+        "leaving_ends_it_for_all": true,
+        "max_guests": 16,
+        "property": "Loft",
+        "status": "active",
+        "tenancy_id": 0,
+        "tenants": [
+          {
+            "id": "#2",
+            "name": "Pat"
+          },
+          {
+            "id": "#4",
+            "name": "Rex"
+          }
+        ]
+      },
+      {
+        "admit_guest_blocked_text": null,
+        "can_admit_guest": true,
+        "funding": {
+          "contract_id": null,
+          "kind": "abstract",
+          "obligation_id": null,
+          "standing": "unknown"
+        },
+        "guests": [
+          {
+            "id": "#11",
+            "name": "Gale"
+          }
+        ],
+        "inspection": {
+          "when": "while_delinquent",
+          "who": {
+            "id": 0,
+            "kind": "organization",
+            "name": "Ironhold"
+          }
+        },
+        "is_under_review": false,
+        "is_with_staff": true,
+        "leaving_ends_it_for_all": false,
+        "max_guests": 16,
+        "property": "The Flat",
+        "status": "eviction_pending",
+        "tenancy_id": 1,
+        "tenants": [
+          {
+            "id": "#2",
+            "name": "Pat"
+          },
+          {
+            "id": "#3",
+            "name": "Quinn"
+          }
+        ]
+      },
+      {
+        "is_under_review": true,
+        "property": "Attic",
+        "tenancy_id": 3
+      }
+    ],
+    "total": 3,
+    "truncated": false
+  },
+  "now_ic": 86760,
+  "now_utc": 86760,
+  "params": {
+    "sections": [
+      "homes",
+      "guest_of"
+    ]
+  },
+  "revisions": {
+    "home/guest_of": 1,
+    "home/homes": 13
+  },
+  "schema": {
+    "id": "home",
+    "version": 1
+  },
+  "started_utc": 0
+}

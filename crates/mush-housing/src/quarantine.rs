@@ -257,14 +257,20 @@ pub(crate) fn compute(store: &HousingStore) -> BTreeMap<QuarantineKey, Conflict>
 /// pool only when no other holder remains, which is what makes two overlapping
 /// conflicts on one tenancy safe. Returns whether the set changed.
 pub(crate) fn revalidate(ctx: &mut Ctx<'_>) -> bool {
+    let Some(store) = ctx.w.module_state::<HousingStore>() else {
+        return false;
+    };
+    let next = compute(store);
+    if next == store.quarantine {
+        return false;
+    }
+    let conflicts = store.quarantine.values().chain(next.values());
+    let involved = conflicts.flat_map(|c| c.tenancies.iter().copied());
+    let watch = crate::panel::Watch::begin(ctx.w, involved);
     let (added, removed) = {
         let Some(store) = ctx.w.module_state_mut::<HousingStore>() else {
             return false;
         };
-        let next = compute(store);
-        if next == store.quarantine {
-            return false;
-        }
         let mut added: Vec<Conflict> = Vec::new();
         let mut removed: Vec<Conflict> = Vec::new();
         for (key, conflict) in &next {
@@ -304,6 +310,7 @@ pub(crate) fn revalidate(ctx: &mut Ctx<'_>) -> bool {
         store.population_version = store.population_version.saturating_add(1);
         (added, removed)
     };
+    watch.end(ctx.w);
     for conflict in &removed {
         resume_rent(ctx, conflict);
         tracing::warn!(key = %conflict.key, "housing: a quarantine lifted (the invariant holds again)");

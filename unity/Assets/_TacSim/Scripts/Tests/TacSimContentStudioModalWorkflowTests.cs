@@ -68,7 +68,7 @@ namespace TacSim.Tests
                     Assert.GreaterOrEqual(modal.Workspace.Count, 5);
 
                     // Clone active document
-                    bool cloned = modal.CloneActiveDocument("clipper_look_v2", "Clipper Look Mk2");
+                    bool cloned = modal.CloneActiveDocumentWithFreshEntryIds("clipper_look_v2", "Clipper Look Mk2") != null;
                     Assert.IsTrue(cloned);
 
                     // Workspace exports: combined diff, PR markdown, DAG summary, release notes, audit, PR bundle JSON
@@ -113,7 +113,7 @@ namespace TacSim.Tests
                     modal.OpenToWorkspace();
                     modal.OpenPackInEditor(createdUnitPackId);
                     Assert.AreEqual(createdUnitPackId, modal.SelectedDocumentId);
-                    modal.SetActivePreserveHistorical(true);
+                    modal.SetPreserveHistorical(createdUnitPackId, true);
 
                     bool jumpedUnit = modal.OpenToUnit("line_tank");
                     Assert.IsTrue(jumpedUnit);
@@ -173,7 +173,7 @@ namespace TacSim.Tests
                     Assert.AreEqual("Server Checked (abcdef12)", modal.ActiveCheckStatusLabel);
                     Assert.AreEqual(0, modal.UncheckedStagedCount);
 
-                    // UnitDesignerView catalog duel target picker & facet cycling
+                    // UnitDesignerView catalog duel target
                     var unitHost = new GameObject("UnitDuelHost");
                     try
                     {
@@ -200,9 +200,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(1200.0, view.LastDuelResult.RangeM, 0.01);
                         Assert.AreEqual(100, view.LastDuelResult.TargetArmor); // 1600/4=400 per sec * 0.25 side = 100
 
-                        Assert.AreEqual("rear", view.CycleDuelFacet());
-                        string nextTarget = view.CycleDuelTarget();
-                        Assert.IsFalse(string.IsNullOrEmpty(nextTarget));
                     }
                     finally
                     {
@@ -272,7 +269,6 @@ namespace TacSim.Tests
                     view.ToggleConnectExitMode();
                     Assert.IsTrue(view.ConnectExitMode);
                     Assert.AreEqual("room.c01_berth", view.ConnectSourceRoomId);
-                    Assert.AreEqual("door", view.CycleConnectPortalMode());
                     view.SetConnectExitOptions("hatch", true);
                     Assert.AreEqual("hatch", view.ConnectPortalMode);
                     Assert.IsTrue(view.ConnectOneWay);
@@ -439,10 +435,6 @@ namespace TacSim.Tests
                 StringAssert.Contains("### Unit Comparison: Line Tank vs Heavy Tank Mk1 (1000 m, front)", md);
                 StringAssert.Contains("| Total Armor |", md);
                 StringAssert.Contains("| Head-to-Head TTK |", md);
-
-                string nextId = view.CycleCompareTarget();
-                Assert.IsFalse(string.IsNullOrEmpty(nextId));
-                Assert.IsNotNull(view.LastComparisonReport);
 
                 // Tactical loadout preset replaces hardpoint rack, tunes thermal sink, and syncs requires
                 JsonNode presetDoc = null;

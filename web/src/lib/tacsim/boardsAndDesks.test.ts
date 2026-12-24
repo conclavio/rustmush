@@ -21,8 +21,6 @@ import {
   buildRoundTripCircuitPlan,
   buildVendorOreIntakeSaturationAdvisor,
   parseBayLines,
-  parseMarketHistoryLines,
-  parsePersonalMarketLines,
   PASSAGE_NOT_KNOWN,
   rankCorridorTradeOpportunities,
   salvageAuthorityEnd,
@@ -50,7 +48,8 @@ import {
   planLabel,
   SequentialBatchDispatcher,
 } from "./economy";
-import { CORRIDOR_DESTINATIONS, goodCodeNamed, parseGoodsJson, venueNamed } from "./trade";
+import { historyOf, listingsOf } from "../fixtures/heldFeeds";
+import { CORRIDOR_DESTINATIONS, parseGoodsJson, venueNamed } from "./trade";
 
 const rust = (path: string) => readFileSync(resolve(process.cwd(), "../crates", path), "utf8");
 const one = (source: string, pattern: RegExp): string => {
@@ -400,19 +399,6 @@ describe("lists and buttons of the desks (unit T-2)", () => {
     expect([port.mindCheckedDraft, reports()]).toEqual(["hunter two", ["none"]]);
   });
 
-  it("offers a cancel only for a run that can take one (B-249)", () => {
-    const model = rust("tacsim/src/minds/bulk/model.rs");
-    const words = (source: string) => [...source.matchAll(/\b([A-Z][A-Za-z]+)\b/g)].map((m) => m[1]!);
-    const all = words(one(model, /enum Status \{([^}]+)\}/));
-    const over = words(one(model, /fn terminal[\s\S]*?matches!\(\s*self,([^)]+)\)/)).filter((w) => w !== "Self");
-    expect(all.length).toBeGreaterThan(over.length);
-    for (const status of all) {
-      const desk = parseJourneyAndMindWorkshopLines([`Run 4: ${status}; 32 games; 1.500 unit-minutes.`]);
-      const takesOne = !over.includes(status) && status !== "CancelRequested";
-      expect([status, desk.provingRuns[0]!.cancelCommand]).toEqual([status, takesOne ? "@mind/cancel 4" : null]);
-    }
-  });
-
   it("keeps the order that is being carried out when the plan is cleared (B-250)", () => {
     const ORDERS = rust("tacsim/src/port/orders.rs");
     const cleared = one(ORDERS, /pub const CLEARED: &str = "([^"]+)"/);
@@ -446,30 +432,8 @@ describe("lists and buttons of the desks (unit T-2)", () => {
     expect(cards()).toEqual(["Haul 17", "Escort 27"]);
   });
 
-  const SELLER = rust("mush-market/src/seller.rs");
-  it("keeps every listing of the longest reply (B-253)", () => {
+  it("drops a crew contract that is over (B-254)", () => {
     const { port } = store();
-    const ask = (n: number) => `#${n} Metals — 5 × 100cr [ceres]`;
-    const own = Array.from({ length: Number(one(rust("mush-market/src/record.rs"), /MAX_LISTINGS_PER_SELLER: usize = (\d+)/)) }, (_, i) => ask(i + 1));
-    const theirs = Array.from({ length: 32 }, (_, i) => ask(i + 101));
-    const head = one(SELLER, /pub const MINE_HEAD: &str = "([^"]+)"/);
-    const org = one(SELLER, /pub const MINE_AS_ORG: &str = "([^"]+)"/);
-    answer(port, "+market/mine", head, ...own, ...["Acme", "Belt Co"].flatMap((o) => [say(org, { org: o }), ...theirs]));
-    const desk = parsePersonalMarketLines(port.personalMarketLines);
-    expect(desk.listings).toHaveLength(own.length + theirs.length);
-    expect(desk.listings[0]!.listingId).toBe("1");
-  });
-
-  it("drops a quote and a crew contract that are over (B-254)", () => {
-    const { port } = store();
-    const quote = (n: number) => `#${n} 5 × 1.00cr = 5.00cr — open until 900`;
-    const quotes = () => parsePersonalMarketLines(port.personalMarketLines).quotes.map((q) => q.quoteId);
-    answer(port, "+market/orders", quote(4), quote(5));
-    answer(port, "+market/orders", quote(5));
-    expect(quotes()).toEqual(["5"]);
-    answer(port, "+market/orders", "You have no orders.");
-    expect(quotes()).toEqual([]);
-
     const DISCHARGE = rust("tacsim/src/detachment/crew/discharge.rs");
     const debt = one(DISCHARGE, /pub const STANDING_DEBT: &str = "([^"]+)"/);
     const returned = one(DISCHARGE, /pub const RETURNED: &str = "([^"]+)"/);
@@ -533,7 +497,7 @@ describe("what a card says of a price", () => {
     });
     expect(away).toMatchObject({ status: "sold_elsewhere", overflowCount: 0, saturatedCount: 0, totalOverflowTonnes: 0 });
     expect(away.advisoryNote).toBe("86t Metal Ore: Ceres Freeport pays 70cr/t for 240t.");
-    expect(away.topAttentionRow).toMatchObject({ oreSlug: "metal_ore", depthCommand: "+market/depth tacsim:metal_ore market=ceres" });
+    expect(away.topAttentionRow).toMatchObject({ oreSlug: "metal_ore", depthVenue: "ceres" });
     const unknown = buildVendorOreIntakeSaturationAdvisor({ venueId: "kerwan", stowage: hold });
     expect(unknown.advisoryNote).toBe("86t Metal Ore: no bid is known.");
     // At Ceres the card is about the buyers there, as before.
@@ -642,81 +606,42 @@ describe("what a card says of a price", () => {
     expect(buildPortServicesAndReleaseFeeAdvisor({ venueId: "kerwan", creditsMinor: 10_000_000 }, bay).stickneyLaborSavingsMinor).toBe(0);
   });
 
-  it("knows each shipped good by the name that the server prints (B-083)", () => {
-    expect(goods.size).toBeGreaterThan(50);
-    for (const good of goods.values()) expect(goodCodeNamed(good.label, goods), good.label).toBe(good.id);
-    // Before the whole table is here the bulk goods are still known, and no name makes a code up.
-    expect(goodCodeNamed("metal concentrate", null)).toBe("metals");
-    expect(goodCodeNamed("line tank hull kit", null)).toBeNull();
-    expect(goodCodeNamed("", goods)).toBeNull();
-
-    const listing = parsePersonalMarketLines(["Your listings:", "#5 metal concentrate — 20 × 180.00cr [ceres]", "#6 Slack Water — 1 × 9,000.00cr [ceres]"]);
+  it("weighs the player's own listings against the board here, and no other port's (B-083)", () => {
+    const listings = listingsOf({ id: 5 }, { id: 6, object_id: "#6", object_name: "Slack Water", unit_price_minor: 900_000 });
     const asks = [
       { listingId: 5, goodId: "metals", quantity: 20, unitPriceMinor: 18_000 },
       { listingId: 9, goodId: "metals", quantity: 50, unitPriceMinor: 16_000 },
     ];
-    const book = buildPersonalOrderBookAdvisor(listing, { venueId: "ceres", asks }, goods);
-    expect(book.rows.find((row) => row.listingId === "5")).toMatchObject({ status: "undercut", depthCommand: "+market/depth tacsim:metals" });
-    expect(book.rows.find((row) => row.listingId === "6")).toMatchObject({ goodId: null, depthCommand: "+market/show 6" });
+    const book = buildPersonalOrderBookAdvisor(listings, null, { venueId: "ceres", asks });
+    expect(book.rows.find((row) => row.listingId === "5")).toMatchObject({ status: "undercut", goodId: "metals", depthVenue: "" });
+    expect(book.rows.find((row) => row.listingId === "6")).toMatchObject({ goodId: null, itemName: "Slack Water" });
 
     // The list has the player's listings at every port. Another port's is not weighed against the board here.
-    const away = parsePersonalMarketLines(["Your listings:", "#5 metal concentrate — 20 × 200.00cr [stickney]"]);
+    const away = listingsOf({ unit_price_minor: 20_000, venue: "stickney" });
     for (const venueId of ["ceres", ""]) {
-      const other = buildPersonalOrderBookAdvisor(away, { venueId, asks }, goods);
+      const other = buildPersonalOrderBookAdvisor(away, null, { venueId, asks });
       expect(other, venueId).toMatchObject({ undercutCount: 0, notComparedCount: 1 });
       expect(other.rows[0]).toMatchObject({
-        statusLabel: "Not Compared", bestCompetitorMinor: null, suggestedPriceMinor: null,
-        depthCommand: "+market/depth tacsim:metals market=stickney",
+        statusLabel: "Not Compared", bestCompetitorMinor: null, suggestedPriceMinor: null, depthVenue: "stickney",
       });
     }
-    expect(buildPersonalOrderBookAdvisor(away, { venueId: "stickney", asks }, goods).rows[0]?.statusLabel).toBe("Undercut");
+    expect(buildPersonalOrderBookAdvisor(away, null, { venueId: "stickney", asks }).rows[0]?.statusLabel).toBe("Undercut");
+    // A row without its price is no listing at nothing.
+    expect(buildPersonalOrderBookAdvisor(listingsOf({ unit_price_minor: undefined }), null, { venueId: "ceres", asks }).rows).toEqual([]);
   });
 
   it("weighs a history against the prices here only when it is of the port here (B-083, B-097)", () => {
-    const HISTORY = rust("mush-market/src/history.rs");
-    const head = (name: string) => say(one(HISTORY, /HISTORY_HEAD: &str = "([^"]+)"/), { good: name, n: "2" });
-    const row = one(HISTORY, /HISTORY_ROW: &str = "([^"]+)"/);
-    const rows = ["this IC week", "last IC week"].map((when) => say(row, { when, ask: "200.00cr", bid: "180.00cr" }));
-    const { port } = store();
-    port.goodsById = goods;
-    port.trade = {
-      ...port.trade, venueId: "ceres",
-      asks: [{ listingId: 9, side: "ask", goodId: "metals", itemName: "metal concentrate", quantity: 50, unitPriceMinor: 15_000 }] as never,
-    };
-    const card = () =>
-      buildHistoryPriceSignalAdvisor(parseMarketHistoryLines(port.marketHistoryLines), port.trade, port.marketHistorySource, goods);
-    answer(port, "+market/history tacsim:metals", head("metal concentrate"), ...rows);
-    expect(card()).toMatchObject({
-      goodId: "metals", liveAskMinor: 15_000, liveAskVsAvgPct: -25, verdict: "buy_dip", depthCommand: "+market/depth tacsim:metals",
+    const ask = { listingId: 9, goodId: "metals", quantity: 50, unitPriceMinor: 15_000 };
+    const card = (over: object = {}, asks = [ask]) =>
+      buildHistoryPriceSignalAdvisor(historyOf("metals", [[200, 180], [200, 180]], { ...over }), { venueId: "ceres", asks });
+    expect(card()).toMatchObject({ goodId: "metals", liveAskMinor: 15_000, liveAskVsAvgPct: -25, verdict: "buy_dip" });
+    expect(card({ venue: "stickney" })).toMatchObject({
+      goodLabel: "metals at Stickney Yards", verdict: "other_port", liveAskVsAvgPct: null, buyDipQuoteCommand: null,
     });
-    answer(port, "+market/history tacsim:metals market=stickney", head("metal concentrate"), ...rows);
-    expect(port.marketHistorySource).toEqual({ goodId: "metals", venueId: "stickney" });
-    expect(card()).toMatchObject({
-      goodLabel: "metal concentrate at Stickney Yards", verdict: "other_port", liveAskVsAvgPct: null, buyDipQuoteCommand: null,
-      refreshHistoryCommand: "+market/history tacsim:metals",
+    // B-500: a good that nobody asks or bids for now has no price, whatever its last week says.
+    expect(card({ latest_ask_minor: null, latest_bid_minor: null }, [])).toMatchObject({
+      liveAskVsAvgPct: null, liveBidVsAvgPct: null, askBandPositionPct: null, verdict: "fair_band",
     });
-    // Two questions at once: each answer goes with its own, and the first can have none.
-    port.recordOutboundCommand("+market/history tacsim:torpedo");
-    port.recordOutboundCommand("+market/history tacsim:volatiles");
-    port.observeSys(head("water ice"));
-    expect(port.marketHistorySource).toEqual({ goodId: "volatiles", venueId: "ceres" });
-    // A port that keeps no history of a good says so, and that question is not left for the next answer.
-    port.recordOutboundCommand("+market/history tacsim:metals");
-    port.recordOutboundCommand("+market/history tacsim:metals market=stickney");
-    port.observeSys(say(one(HISTORY, /HISTORY_NONE: &str = "([^"]+)"/), { good: "metal concentrate" }));
-    port.observeSys(head("metal concentrate"));
-    expect(port.marketHistorySource).toEqual({ goodId: "metals", venueId: "stickney" });
-    // A player gets another port's bulletin in place of its history, and the next answer is of the port here.
-    port.recordOutboundCommand("+market/history tacsim:metals market=stickney");
-    port.recordOutboundCommand("+market/history tacsim:metals");
-    const bulletin = one(rust("tacsim/src/port/bulletin.rs"), /"(\{\}, from the daily bulletin, [^"]+)"/);
-    port.observeSys(bulletin.replace("{}", "Stickney Yards").replace("{}", "5"));
-    port.observeSys(head("metal concentrate"));
-    expect(port.marketHistorySource).toEqual({ goodId: "metals", venueId: "ceres" });
-    // An answer to no question names no venue.
-    port.recordOutboundCommand("+market/history tacsim:metals");
-    port.observeSys(head("water ice"));
-    expect(port.marketHistorySource).toBeNull();
   });
 
   it("calls no hull ready before its bay report is read (B-098)", () => {

@@ -27,22 +27,16 @@ import {
   type PlayerText,
 } from "../tacsim/chatOffers";
 import {
-  BULLETIN_HEAD_RE,
   foldAccountStandingLines,
   foldActiveContractsLines,
   foldActiveRosterLines,
   foldBayLines,
   foldCoopStatementLines,
   foldCoreLines,
-  foldDebtLines,
   foldIndustryOrderLines,
   foldJobBoardLines,
-  foldMarketDepthLines,
-  foldMarketHistoryLine,
   foldMiningClaimsLines,
-  foldPersonalMarketLines,
   foldInventoryLotsLines,
-  foldMarketDirectoryLines,
   foldPilotConditionLines,
   foldSailingOrderLines,
   foldSalvageDeskLines,
@@ -60,12 +54,8 @@ import {
   foldCampaignForcesAndOpsLines,
   deskListOf,
   isValidHullDbref,
-  marketHistoryAsked,
-  MARKET_HISTORY_NONE_RE,
-  parseMarketHistoryLines,
   SequentialBatchDispatcher,
   startDeskList,
-  type MarketHistorySource,
 } from "../tacsim/economyLines";
 import {
   mergeSimHistoryReplays,
@@ -97,7 +87,6 @@ import {
   type VisibleRoomActor,
 } from "../tacsim/spatial";
 import {
-  beginOneClickBuy,
   buildFallbackGoodsTable,
   computeTradeStateDeltas,
   CORRIDOR_DESTINATIONS,
@@ -108,14 +97,11 @@ import {
   isPartGood,
   parseGoodsJson,
   PORT_TRADE_FEED,
-  resolvePendingQuoteFromFeed,
-  goodCodeNamed,
   suggestUniqueHullName,
   venueNamed,
   TACSIM_CONTENT_FEED,
   type GoodItemDef,
   type PassageHere,
-  type PendingQuoteLatch,
   type PortListingRow,
   type PortTradeSnapshot,
   type TradeStateDelta,
@@ -123,12 +109,14 @@ import {
 import { isHelpPage } from "../tacsim/tradeHelp";
 import {
   accumulateSpaceCombatTally,
+  combatRowEvent,
   decodeSpaceFireFeed,
   emptyOrbitalClusterAssayState,
   emptySpaceFireSnapshot,
   foldOrbitalMiningAssayLine,
   parsePicketEvent,
   parseSpaceCombatEvent,
+  readCombatRows,
   readGuidanceGates,
   type OrbitalClusterAssayState,
   type SpaceCombatEvent,
@@ -205,6 +193,8 @@ export type TacsimModalKind =
 export interface TacsimTransportHooks {
   hasPanel: (feed: string) => boolean;
   subscribePanel: (feed: string, params?: Record<string, unknown>) => boolean;
+  /** Asks again for the sections of a port feed that a window shows. */
+  refreshFeed?: (feed: string, sections: readonly string[]) => void;
   sendCommand: (line: string) => void;
   /** Optional silent read-only UI query path (skips echoing raw CLI commands to scrollback). */
   sendSilentQuery?: (line: string) => void;
@@ -216,11 +206,8 @@ export interface TacsimTransportHooks {
 }
 
 export type PendingSysParserFamily =
-  | "marketHistory"
-  | "marketDepth"
   | "jobBoard"
   | "industry"
-  | "debts"
   | "sailingOrders"
   | "coopStatement"
   | "activeRoster"
@@ -234,9 +221,7 @@ export type PendingSysParserFamily =
   | "stations"
   | "journeyWorkshop"
   | "campaignForcesOps"
-  | "personalMarket"
   | "inventoryLots"
-  | "marketDirectory"
   | "bayReport"
   | "coreDesk"
   | "accountStanding"
@@ -253,7 +238,7 @@ export type PendingSysParserFamily =
   | "worldgenBuilder"
   | "simHistory";
 
-/** The panels that list another person's words: parties and notes. */
+/** The panels that list another person's words. */
 const PLAYER_TEXT_PANELS: ReadonlySet<PendingSysParserFamily> = new Set(["squadAndLog"]);
 
 export interface ObserveSysResult {
@@ -307,6 +292,11 @@ const AT_PORT_RES = [
   ),
 ];
 
+/** The teaching library is only read, and the proving bench reads `mind.bulk`. */
+const MIND_VERBS_OF_NO_DESK: ReadonlySet<string> = new Set(
+  ["doctrine", "prove", "proves", "proving", "report", "cancel", "forget"].map((verb) => `@mind/${verb}`),
+);
+
 /**
  * Review B-01: Maps an outbound command sent by this client to the specific text-parser
  * families authorized to consume its system reply lines.
@@ -316,20 +306,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   if (!trimmed) return [];
   const head = (trimmed.split(/\s+/)[0] ?? "").toLowerCase();
   const out: PendingSysParserFamily[] = [];
-  if (head === "+market/history") out.push("marketHistory");
-  else if (head === "+market/depth") out.push("marketDepth");
-  else if (head === "+market/jobs") out.push("jobBoard");
-  // Review B-161: Include `+market/orders` & `+market/accept` so Open Quotes populate under reply-window scoping.
-  else if (
-    head === "+market/mine" ||
-    head === "+market/post" ||
-    head === "+market/bid" ||
-    head === "+market/quote" ||
-    head === "+market/withdraw" ||
-    head === "+market/orders" ||
-    head === "+market/accept"
-  ) out.push("personalMarket");
-  else if (head === "+market/show") out.push("marketDirectory");
+  if (head === "+market/jobs") out.push("jobBoard");
   else if (
     head === "@inv/lots" ||
     head === "@inv/lot" ||
@@ -339,7 +316,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@inv/crystallize"
   ) out.push("inventoryLots");
   else if (head === "+works" || head.startsWith("+works/") || head === "+yard" || head.startsWith("+yard/")) out.push("industry");
-  else if (head === "+debts" || head.startsWith("+debts/")) out.push("debts");
   // Review B-161: Include `+ship/plan`, `+ship`, `+ship/hold`, `+ship/undock`, `+ship/lift`.
   else if (
     head === "+ship/orders" ||
@@ -430,7 +406,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@journey" ||
     head.startsWith("@journey/") ||
     head === "@mind" ||
-    (head.startsWith("@mind/") && head !== "@mind/doctrine")
+    (head.startsWith("@mind/") && !MIND_VERBS_OF_NO_DESK.has(head))
   ) {
     out.push("journeyWorkshop");
   }
@@ -444,7 +420,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head.startsWith("+core/")
   )
     out.push("coreDesk");
-  else if (head === "+credit" || head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
+  else if (head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
   // Review B-161: Include `+claim`, `+claim/*`, and `+registry` so Web Mining Claims Portfolio receives replies.
   else if (
     head === "+mine" ||
@@ -455,8 +431,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head.startsWith("+registry/")
   ) out.push("miningClaims", "orbitalAssay");
   else if (head === "+operation" || head.startsWith("+operation/")) out.push("worldAffairs");
-  // Review B-161: Include `+note/*` (e.g. `+note/del`).
-  else if (head === "+party" || head.startsWith("+party/") || head === "+law" || head.startsWith("+law/") || head === "+notes" || head === "+note" || head.startsWith("+note/")) out.push("squadAndLog");
+  else if (head === "+party" || head.startsWith("+party/")) out.push("squadAndLog");
   // Review B-161: Include `+guest`/`+guest/*` and `+focus`/`+focus/*`.
   else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/") || head === "+stations" || head === "+focus" || head.startsWith("+focus/")) {
     out.push("quartersAndRelay");
@@ -526,19 +501,10 @@ export class TacsimPortStore {
   modalLog = $state<string[]>([]);
   /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
   helpPage = $state.raw<{ title: string; body: string } | null>(null);
-  /** The latest whole `+market/history` reply (heading plus every week row). */
-  marketHistoryLines = $state<string[]>([]);
-  /** The good and the venue of `marketHistoryLines`, from the question that they answer. */
-  marketHistorySource = $state<MarketHistorySource | null>(null);
-  #marketHistoryAsked: MarketHistorySource[] = [];
-  /** Latest `+market/depth` order-book ladder & 7d trade tape reply lines. */
-  marketDepthLines = $state<string[]>([]);
   /** Latest `+market/jobs` and `+sortie/crew` reply lines for interactive Job Board cards. */
   jobBoardLines = $state<string[]>([]);
   /** Latest `+works` and `+yard` facility status + active orders for interactive Industry cards. */
   industryOrderLines = $state<string[]>([]);
-  /** Latest `+debts` ledger lines for interactive 1-click Pay Debt cards. */
-  debtLines = $state<string[]>([]);
   /** Latest `+ship/orders` & `+ship/order` sailing plan itinerary lines. */
   sailingOrderLines = $state<string[]>([]);
   /** Latest `+coop/statement` ledger lines for the visual buyout progress meter. */
@@ -570,7 +536,9 @@ export class TacsimPortStore {
   /** Wave OP: Latest `@op/*` lines. */
   campaignForcesOpsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
-  batchDispatcher = new SequentialBatchDispatcher();
+  batchDispatcher = new SequentialBatchDispatcher(undefined, (busy) => (this.batchOut = busy));
+  /** Whether a run of commands is going out, each after the server's answer to the one before. */
+  batchOut = $state(false);
   batchReceiptSeq = $state(0);
 
   notifyBatchReceipt(line?: string, isError = false): boolean {
@@ -585,17 +553,13 @@ export class TacsimPortStore {
     }
   }
 
-  /** Latest `+market/mine` & `+market/orders` lines for Player Market Desk cards. */
-  personalMarketLines = $state<string[]>([]);
   /** Wave NX: Latest `@inv/lots` & `@inv/lot` lines for the Lot Inspector & Operations drawer. */
   inventoryLotsLines = $state<string[]>([]);
-  /** Wave NX: Latest `+market/show` lines for Listing Detail. */
-  marketDirectoryLines = $state<string[]>([]);
   /** Wave J: Latest `+bay` / `+bay/order` lines for Visual Ship Bay & Ordnance panel. */
   bayReportLines = $state<string[]>([]);
   /** Wave J: Latest `+core` & `+core/offers` lines for Governed Core Shop cards. */
   coreDeskLines = $state<string[]>([]);
-  /** Wave J: Latest `+credit` & `+license` lines for Account Standing badges. */
+  /** Wave J: Latest `+license` lines for the license badge. */
   accountStandingLines = $state<string[]>([]);
   /** Wave K: Latest `+sortie/condition` & medical/extraction lines for Pilot Medical Strip. */
   pilotConditionLines = $state<string[]>([]);
@@ -653,9 +617,9 @@ export class TacsimPortStore {
   orbitalClusterAssay = $state<OrbitalClusterAssayState>(emptyOrbitalClusterAssayState());
   /** Review B-92: Last observed authoritative orbital cluster id from `space.cockpit.mining.cluster`. */
   #lastOrbitalClusterId: string | null = null;
-  /** Wave AA: Bounded ring of live space combat engagement events parsed from `tacsim.space` Sys lines. */
+  /** Wave AA: The last events of the space log: the combat rows of the frame, and the answers to orders. */
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
-  /** Review B-52: Cumulative space combat engagement tally covering the full battle beyond the 24-event ring. */
+  /** Review B-52: The count of all combat rows, also of those that left the 24-event ring. */
   spaceCombatTally = $state<SpaceCombatTally | null>(null);
   // The bridge, from the last `space.cockpit` frame and from nothing else.
   /** `docked`, `passage`, `free_flight`, `cluster`, `bubble` or `adrift`; null before a frame. */
@@ -684,10 +648,14 @@ export class TacsimPortStore {
   recentSimReplays = $state<SimHistoryReplayEntry[]>([]);
   lastSpaceCombatPulse = $state<{
     seq: number;
-    kind: "beam" | "railgun" | "torpedo" | "pdc" | "impact";
+    kind: "railgun" | "torpedo" | "pdc" | "impact";
     isKill?: boolean;
+    /** On an `impact`: a laser made it, so its beam is drawn too. */
+    beam?: boolean;
   } | null>(null);
   #spaceCombatSeq = 0;
+  /** The number of the last combat row counted, by ship. */
+  #lastCombatRow: Record<string, number> = {};
 
   /** Active speech bubbles & composing flags keyed by actor id or lowercase name. */
   actorSpeech = $state<Record<string, { text: string; expiresAt: number }>>({});
@@ -697,6 +665,8 @@ export class TacsimPortStore {
   selfAvatar = $state<AvatarProfile>(loadLocalAvatar());
   avatarSyncedWire = $state<string | null>(null);
   remoteAvatars = $state<Record<string, AvatarProfile>>({});
+  /** What people read when they look at this player: the game's line about the saved look, and the player's `own` text below it. */
+  lookParts = $state<{ line: string | null; own: string | null } | null>(null);
 
   /** Focused 3D interactable prompt (`[E] ...`). */
   focusedPrompt = $state<{ title: string; subtitle: string } | null>(null);
@@ -718,13 +688,14 @@ export class TacsimPortStore {
   #packQueue: string[] = [];
   #packDrainTimer: ReturnType<typeof setTimeout> | null = null;
   #packRetryTimer: ReturnType<typeof setTimeout> | null = null;
-  #pendingQuote: PendingQuoteLatch | null = null;
-  /** The highest listing id that a further market page was asked after. Such a page holds only lower ids. */
-  #tradePageAskedAfter = 0;
+  /** The further page of the board that the window shows, by the listing that it was asked after. */
+  tradePage = $state<number | null>(null);
   #hasHydratedTrade = false;
+  /** Whether a hold was read, so that the first one is no purchase. */
+  #hasReadHold = false;
   #deltaCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   #voidOfferTimer: ReturnType<typeof setTimeout> | null = null;
-  #lastAutoTradeRefreshAt = 0;
+  #lastSimulatorRefreshAt = 0;
   #playerChoseBridgeInterior = false;
   #pendingSysQueries = new Map<PendingSysParserFamily, PendingSysQuery>();
   /** The desk lists asked for whose answer has not started, each with the line sent. */
@@ -828,7 +799,6 @@ export class TacsimPortStore {
     storageSet(SCENE_3D_PREF_KEY, next ? "1" : "0");
     if (next) {
       this.ensurePacksSynced();
-      this.#maybeAutoRefreshTrade(Date.now());
     } else {
       this.physicalLocationKey = this.isAboardShip
         ? this.serverShipCompartment
@@ -872,13 +842,8 @@ export class TacsimPortStore {
     this.detailModal = null;
     this.modalLog = [];
     this.helpPage = null;
-    this.marketHistoryLines = [];
-    this.marketHistorySource = null;
-    this.#marketHistoryAsked = [];
-    this.marketDepthLines = [];
     this.jobBoardLines = [];
     this.industryOrderLines = [];
-    this.debtLines = [];
     this.sailingOrderLines = [];
     this.coopStatementLines = [];
     this.activeRosterLines = [];
@@ -893,9 +858,7 @@ export class TacsimPortStore {
     this.journeyWorkshopLines = [];
     this.mindCheckedDraft = "";
     this.campaignForcesOpsLines = [];
-    this.personalMarketLines = [];
     this.inventoryLotsLines = [];
-    this.marketDirectoryLines = [];
     this.batchDispatcher.clear();
     this.bayReportLines = [];
     this.coreDeskLines = [];
@@ -937,14 +900,14 @@ export class TacsimPortStore {
     this.recentSimReplays = [];
     this.lastSpaceCombatPulse = null;
     this.#spaceCombatSeq = 0;
+    this.#lastCombatRow = {};
     this.actorSpeech = {};
     this.actorComposing = {};
     this.focusedPrompt = null;
     this.recentArrivalPort = null;
     this.#lastVoyageDestination = null;
     this.#activeSessionScopeKey = null;
-    this.#pendingQuote = null;
-    this.#tradePageAskedAfter = 0;
+    this.tradePage = null;
     this.#pendingSysQueries.clear();
     this.#deskListsAsked.clear();
     this.#chart = null;
@@ -972,6 +935,7 @@ export class TacsimPortStore {
     this.#avatarCharacterKey = charId;
     this.avatarSyncedWire = null;
     this.remoteAvatars = {};
+    this.lookParts = null;
     this.#savedAvatar = loadLocalAvatar(charId);
     this.selfAvatar = this.#savedAvatar;
     this.#avatarEdited = false;
@@ -996,11 +960,6 @@ export class TacsimPortStore {
     }
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
-    const asked = marketHistoryAsked(rawCmd, this.trade.venueId);
-    if (asked) {
-      const waiting = this.#pendingQueryEntry("marketHistory", nowMs) ? this.#marketHistoryAsked : [];
-      this.#marketHistoryAsked = [...waiting, asked].slice(-8);
-    }
     const list = deskListOf(rawCmd);
     if (list) this.#deskListsAsked.set(list, rawCmd.trim());
     const mindJob = /^@mind\/(?:check|save)\s+([^=@]+)/i.exec(rawCmd.trim());
@@ -1022,16 +981,6 @@ export class TacsimPortStore {
         deskAsked,
       });
     }
-  }
-
-  /**
-   * The question about `good` that the server answers now. It takes them in turn, so the ones before this one got a
-   * refusal or no answer at all.
-   */
-  #historyAnswered(good: string | null): MarketHistorySource | null {
-    const code = goodCodeNamed(good, this.goodsById);
-    const at = this.#marketHistoryAsked.findIndex((asked) => asked.goodId === code);
-    return at < 0 ? null : (this.#marketHistoryAsked.splice(0, at + 1).pop() ?? null);
   }
 
   /** A desk's kept lines, without the old answer when `line` starts the new one. */
@@ -1115,6 +1064,8 @@ export class TacsimPortStore {
     this.roomView = view;
     this.roomRevision += 1;
     if (prevRoomId !== null && prevRoomId !== view.id) {
+      // The board and its prices are those of the port where the player stands.
+      this.requestPortTrade();
       this.actorComposing = {};
       this.chatOffers = [];
       // Review B-38: Prune stale remote avatars from prior rooms upon room transition.
@@ -1229,13 +1180,37 @@ export class TacsimPortStore {
 
     if (this.view3dOpen) {
       this.ensurePacksSynced();
-      this.#maybeAutoRefreshTrade(Date.now());
     }
   }
 
+  /**
+   * Counts each combat row of the frame once, whatever frames were lost. The rows of a ship's first frame
+   * make no flash, because they may be old: the page was loaded again, or the player came aboard.
+   */
+  #takeCombatRows(frame: unknown): void {
+    const ship = String(asObj(frame)?.["callsign"] ?? "");
+    const known = Object.hasOwn(this.#lastCombatRow, ship);
+    const last = known ? (this.#lastCombatRow[ship] ?? 0) : 0;
+    const rows = readCombatRows(frame).filter((row) => row.seq > last);
+    this.#lastCombatRow = { ...this.#lastCombatRow, [ship]: rows.at(-1)?.seq ?? last };
+    const events = rows.map((row) => {
+      this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, row);
+      const event = combatRowEvent(row, ++this.#spaceCombatSeq);
+      this.#pushSpaceCombatEvent(event);
+      return event;
+    });
+    if (!known) return;
+    const has = (kind: SpaceCombatEvent["kind"]) => events.some((ev) => ev.kind === kind);
+    const beam = has("beam");
+    // One pulse for a frame, the one that says most.
+    const kind =
+      beam || has("impact") ? "impact" : (["pdc", "torpedo", "railgun"] as const).find((word) => has(word));
+    if (!kind) return;
+    const isKill = events.some((ev) => ev.isKill);
+    this.lastSpaceCombatPulse = { seq: this.#spaceCombatSeq, kind, isKill, beam };
+  }
+
   #pushSpaceCombatEvent(ev: SpaceCombatEvent): void {
-    // Review B-52: Accumulate full cumulative engagement tally before slicing the 24-item display ring.
-    this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, ev);
     // Who submits or runs hears the picket's line twice: in the room and as their own reply.
     const last = this.spaceCombatEvents.at(-1);
     const repeat =
@@ -1298,7 +1273,7 @@ export class TacsimPortStore {
         this.chatOffers = nextOffers;
       }
     }
-    this.#maybeAutoRefreshTrade(now);
+    this.#refreshSimulator(now);
   }
 
   observeComposing(ev: { actor: ObjRef; active: boolean }): void {
@@ -1402,29 +1377,6 @@ export class TacsimPortStore {
       if (entry.deskAsked) answersDesk = true;
     };
 
-    const pHist = pending("marketHistory");
-    if (pHist) {
-      const history = foldMarketHistoryLine(this.marketHistoryLines, line);
-      const none = MARKET_HISTORY_NONE_RE.exec(line);
-      if (none) this.#historyAnswered(none[1]!);
-      // Who reads a bulletin reads no other port's history, so none of those questions gets one.
-      if (BULLETIN_HEAD_RE.test(line)) {
-        this.#marketHistoryAsked = this.#marketHistoryAsked.filter((asked) => asked.venueId === this.trade.venueId);
-      }
-      if (history !== null) {
-        if (history.length === 1) this.marketHistorySource = this.#historyAnswered(parseMarketHistoryLines(history).goodLabel);
-        this.marketHistoryLines = history;
-        markConsumed(pHist);
-      }
-    }
-    const pDepth = pending("marketDepth");
-    if (pDepth) {
-      const depth = foldMarketDepthLines(this.marketDepthLines, line);
-      if (depth !== null) {
-        this.marketDepthLines = depth;
-        markConsumed(pDepth);
-      }
-    }
     const pJobs = pending("jobBoard");
     if (pJobs) {
       const jobs = foldJobBoardLines(this.jobBoardLines, line, serverOffers);
@@ -1439,14 +1391,6 @@ export class TacsimPortStore {
       if (industry !== null) {
         this.industryOrderLines = industry;
         markConsumed(pInd);
-      }
-    }
-    const pDebts = pending("debts");
-    if (pDebts) {
-      const debts = foldDebtLines(this.debtLines, line);
-      if (debts !== null) {
-        this.debtLines = debts;
-        markConsumed(pDebts);
       }
     }
     const pSail = pending("sailingOrders");
@@ -1558,28 +1502,12 @@ export class TacsimPortStore {
         markConsumed(pCampaignOps);
       }
     }
-    const pPersonal = pending("personalMarket");
-    if (pPersonal) {
-      const personal = foldPersonalMarketLines(this.#answerStart("personalMarket", this.personalMarketLines, line), line);
-      if (personal !== null) {
-        this.personalMarketLines = personal;
-        markConsumed(pPersonal);
-      }
-    }
     const pLots = pending("inventoryLots");
     if (pLots) {
       const invLots = foldInventoryLotsLines(this.inventoryLotsLines, line);
       if (invLots !== null) {
         this.inventoryLotsLines = invLots;
         markConsumed(pLots);
-      }
-    }
-    const pDir = pending("marketDirectory");
-    if (pDir) {
-      const dir = foldMarketDirectoryLines(this.marketDirectoryLines, line);
-      if (dir !== null) {
-        this.marketDirectoryLines = dir;
-        markConsumed(pDir);
       }
     }
     const pBay = pending("bayReport");
@@ -1645,7 +1573,7 @@ export class TacsimPortStore {
       this.squadAndLog = nextSquad.next;
       if (nextSquad.changed) {
         markConsumed(pSquad);
-        // Review B-165: `+notes` and `+party` render player-authored strings as `Sys`.
+        // Review B-165: `+party` renders player-authored strings as `Sys`.
         consumedPlayerAuthoredSys = true;
       }
     }
@@ -1699,7 +1627,7 @@ export class TacsimPortStore {
       this.worldgenBuilder = nextBuilder.next;
       if (nextBuilder.changed) markConsumed(pBuild);
     }
-    // Review B-165: Fence player-authored `Sys` surfaces (`+notes`, `+party`)
+    // Review B-165: Fence player-authored `Sys` surfaces (`+party`)
     // from unfenced voyage state transitions.
     if (consumedPlayerAuthoredSys || !serverLine) {
       if (!answersDesk) this.#showInDialog(line);
@@ -1804,25 +1732,7 @@ export class TacsimPortStore {
       }
     }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
-    if (spaceEv !== null) {
-      this.#pushSpaceCombatEvent(spaceEv);
-      const isPdcConfigToggle =
-        spaceEv.kind === "pdc" &&
-        /(auto-intercept (enabled|disabled)|mode set)/i.test(spaceEv.summary);
-      if (
-        !isPdcConfigToggle &&
-        (spaceEv.kind === "beam" ||
-          spaceEv.kind === "railgun" ||
-          spaceEv.kind === "torpedo" ||
-          spaceEv.kind === "pdc" ||
-          spaceEv.kind === "impact")
-      ) {
-        const isKill =
-          spaceEv.kind === "impact" &&
-          /\b(disabled|derelict|destroyed|hulk)\b/i.test(spaceEv.summary);
-        this.lastSpaceCombatPulse = { seq: spaceEv.seq, kind: spaceEv.kind, isKill };
-      }
-    }
+    if (spaceEv !== null) this.#pushSpaceCombatEvent(spaceEv);
     if (!answersDesk) this.#showInDialog(line);
     return { consumedBySilentQuery };
   }
@@ -1870,14 +1780,14 @@ export class TacsimPortStore {
     if (prevTrade.voyage?.destination) {
       this.#lastVoyageDestination = prevTrade.voyage.destination;
     }
-    const alone = decodePortTradeFeed(data, this.goodsById, prevTrade);
-    if (alone.venueId !== prevTrade.venueId) this.#tradePageAskedAfter = 0;
-    // The reply to a refresh may land before the further page. It begins at the newest listing, so its ids tell.
-    const after = this.#tradePageAskedAfter;
-    const append = after > 0 && [...alone.asks, ...alone.bids].every((r) => r.listingId < after);
-    const updated = this.#withClearedVenues(
-      append ? decodePortTradeFeed(data, this.goodsById, prevTrade, true) : alone,
-    );
+    const frame = asObj(data);
+    const after = asObj(frame?.["params"])?.["after"];
+    const append = typeof after === "number";
+    // A further page goes under the ones before it. When the first one was read again meanwhile, it can leave a gap.
+    if (append && after !== prevTrade.nextAfterId) return;
+    const updated = this.#withClearedVenues(decodePortTradeFeed(data, this.goodsById, prevTrade, append));
+    // The first page begins at the newest listing again, so the further ones go. So do those of another port.
+    if ((!append && frame !== null && "listings" in frame) || updated.venueId !== prevTrade.venueId) this.tradePage = null;
     if (updated.voyage?.destination) {
       this.#lastVoyageDestination = updated.voyage.destination;
     }
@@ -1885,7 +1795,8 @@ export class TacsimPortStore {
 
     if (this.#hasHydratedTrade && !append) {
       const now = Date.now();
-      const fresh = computeTradeStateDeltas(prevTrade, updated, now);
+      const before = this.#hasReadHold ? prevTrade : { ...prevTrade, stowage: updated.stowage };
+      const fresh = computeTradeStateDeltas(before, updated, now);
       if (fresh.length > 0) {
         const active = this.tradeDeltas.filter((d) => d.expiresAtMs > now);
         this.tradeDeltas = [...active, ...fresh].slice(-6);
@@ -1906,6 +1817,7 @@ export class TacsimPortStore {
     if (!append) {
       this.#hasHydratedTrade = true;
     }
+    if (frame !== null && "ship" in frame) this.#hasReadHold = true;
     const nowHasVoyage = updated.voyage !== null;
     if (nowHasVoyage !== prevHasVoyage || updated.hullDocked !== prevDocked) {
       const hadKnownHullState = prevHullId !== null || this.roomRevision > 0;
@@ -1918,22 +1830,11 @@ export class TacsimPortStore {
       );
     }
 
-    const res = resolvePendingQuoteFromFeed(updated, this.#pendingQuote, Date.now());
-    if (res.clearLatch) {
-      this.#pendingQuote = null;
-    }
-    if (res.acceptCommand) {
-      this.#pushModalLine(`[QUOTE VERIFIED] ${res.acceptCommand}`);
-      tacsimAudio.playMarketFillChime();
-      this.#hooks.sendCommand(res.acceptCommand);
-      this.requestPortTrade();
-    } else if (res.priceWarning) {
-      this.#pushModalLine(`[PRICE MOVED] ${res.priceWarning}`);
-    }
   }
 
   observeSpaceCockpit(data: unknown): void {
     this.spaceFire = decodeSpaceFireFeed(data);
+    this.#takeCombatRows(data);
     // Review B-92: Clear cached orbital cluster assay whenever the ship changes cluster or leaves a cluster.
     const nextClusterId = this.spaceFire.mining?.clusterId?.trim().toLowerCase() || null;
     if (nextClusterId !== null) {
@@ -2162,19 +2063,32 @@ export class TacsimPortStore {
     this.#schedulePackMaintenance(now);
   }
 
-  requestPortTrade(afterListingId?: number): void {
-    if (this.#hooks.hasPanel(PORT_TRADE_FEED)) {
-      if (afterListingId && afterListingId > 0) {
-        this.#tradePageAskedAfter = Math.max(this.#tradePageAskedAfter, afterListingId);
-        this.#hooks.subscribePanel(PORT_TRADE_FEED, { after: afterListingId });
-      } else {
-        this.#hooks.subscribePanel(PORT_TRADE_FEED);
-      }
-    } else if (!this.fieldAndRigs.friendlyFireVoidPending) {
-      this.#hooks.sendCommand("+market/list");
-      this.#hooks.sendCommand("+credit");
-      this.#hooks.sendCommand("+ship");
-    }
+  /**
+   * Asks again for what the window shows of the exchange, whichever sections those are: after the player's own act, in
+   * another room, and for a Refresh button.
+   */
+  requestPortTrade(): void {
+    this.#hooks.refreshFeed?.(PORT_TRADE_FEED, ["balance", "listings", "market_bulletins", "ship", "locker", "simulator"]);
+    this.#hooks.refreshFeed?.("port.finance", [
+      "my_listings", "my_orders", "obligations", "market_history", "order_depth", "credit",
+    ]);
+  }
+
+  /** Shows the next page of the board under the ones before it. */
+  loadMoreListings(): void {
+    this.tradePage = this.trade.nextAfterId;
+  }
+
+  /** The sections of `port.trade` that the room itself shows: its berths, or the pods of the simulator lobby. */
+  get roomSections(): readonly string[] {
+    if (!this.#hooks.hasPanel(PORT_TRADE_FEED)) return [];
+    if (this.#inSimulatorLobby) return ["simulator"];
+    const inGallery = !this.isAboardShip && (this.serverStationRoomEntry ?? "").toLowerCase().includes("berth_gallery");
+    return inGallery ? ["berth", "ship", "market_bulletins"] : [];
+  }
+
+  get #inSimulatorLobby(): boolean {
+    return !this.isAboardShip && (this.serverStationRoomEntry ?? "").toLowerCase() === "room.simulator_lobby";
   }
 
   openModal(kind: TacsimModalKind): void {
@@ -2183,14 +2097,11 @@ export class TacsimPortStore {
     this.ensurePacksSynced();
     if (kind === "coop") {
       this.coopSuggestedHull = suggestUniqueHullName();
-    } else if (kind === "trade" || kind === "inventory" || kind === "sailing" || kind === "sim") {
-      this.requestPortTrade();
-      if (kind === "sailing") {
-        this.#dispatchUiQuery("+ship/orders");
-      }
+    } else if (kind === "sailing") {
+      this.#dispatchUiQuery("+ship/orders");
     } else if (kind === "squad") {
       // Review B-26: Query ONLY the default active tab on open instead of flooding 17 commands at once.
-      this.refreshSquadAndLog("party");
+      this.refreshSquadAndLog();
     }
   }
 
@@ -2231,16 +2142,8 @@ export class TacsimPortStore {
     this.#dispatchUiQuery(cmd, true);
   }
 
-  refreshSquadAndLog(scope: "all" | "party" | "law" | "notes", force = false): void {
-    if (scope === "all" || scope === "party") {
-      this.#dispatchUiQuery("+party", force);
-    }
-    if (scope === "all" || scope === "law") {
-      this.#dispatchUiQuery("+law", force);
-    }
-    if (scope === "all" || scope === "notes") {
-      this.#dispatchUiQuery("+notes", force);
-    }
+  refreshSquadAndLog(force = false): void {
+    this.#dispatchUiQuery("+party", force);
   }
 
   refreshOperation(force = false): void {
@@ -2507,15 +2410,6 @@ export class TacsimPortStore {
     this.#hooks.sendCommand(action);
   }
 
-  buyListing(row: PortListingRow, qty: number): void {
-    const started = beginOneClickBuy(row, qty, Date.now(), this.trade.quotes);
-    if (!started) return;
-    this.#pendingQuote = started.latch;
-    this.#pushModalLine(`> ${started.quoteCommand}`);
-    this.#hooks.sendCommand(started.quoteCommand);
-    this.requestPortTrade();
-  }
-
   buyListingAtomic(row: PortListingRow, qty: number): void {
     const cmd = formatOneClickAtomicBuyCommand(row, qty);
     if (!cmd) return;
@@ -2528,8 +2422,9 @@ export class TacsimPortStore {
   /**
    * Review B-154: Commit-paced batch buy for multi-item Top Up All (fuel + stores),
    * dispatching item 0 immediately and holding items 1..N-1 until each server `"Done."` receipt.
+   * `onEnd` runs when the last one is through or the run has stopped, after the board was asked for again.
    */
-  buyListingsAtomicBatch(items: ReadonlyArray<{ ask: PortListingRow; qty: number }>): void {
+  buyListingsAtomicBatch(items: ReadonlyArray<{ ask: PortListingRow; qty: number }>, onEnd: () => void): void {
     const clean: Array<{ cmd: string; ask: PortListingRow; qty: number }> = [];
     for (const item of items) {
       const cmd = formatOneClickAtomicBuyCommand(item.ask, item.qty);
@@ -2538,6 +2433,7 @@ export class TacsimPortStore {
     if (clean.length === 0) return;
     if (clean.length === 1) {
       this.buyListingAtomic(clean[0]!.ask, clean[0]!.qty);
+      onEnd();
       return;
     }
     const byCmd = new Map<string, { ask: PortListingRow; qty: number }>();
@@ -2555,10 +2451,14 @@ export class TacsimPortStore {
         tacsimAudio.playMarketFillChime();
         this.#hooks.sendCommand(cmd);
       },
-      () => this.requestPortTrade(),
+      () => {
+        this.requestPortTrade();
+        onEnd();
+      },
       (reason, dropped) => {
         this.logStoppedBatch(reason, dropped);
         this.requestPortTrade();
+        onEnd();
       },
     );
   }
@@ -2620,20 +2520,12 @@ export class TacsimPortStore {
     this.modalLog = next;
   }
 
-  #maybeAutoRefreshTrade(nowMs: number): void {
-    if (this.isAboardShip || !this.#hooks.hasPanel(PORT_TRADE_FEED)) return;
-    const entry = (this.serverStationRoomEntry ?? "").toLowerCase();
-    const inLiveRoom =
-      entry === "room.simulator_lobby" || entry.includes("berth_gallery");
-    const modalWantsTrade =
-      this.activeModal === "trade" ||
-      this.activeModal === "inventory" ||
-      this.activeModal === "sailing" ||
-      this.activeModal === "sim";
-    if ((inLiveRoom || modalWantsTrade) && nowMs - this.#lastAutoTradeRefreshAt >= 650) {
-      this.#lastAutoTradeRefreshAt = nowMs;
-      this.requestPortTrade();
-    }
+  /** Nothing counts the simulator's section, so each line that comes while it is on the screen asks for it again. */
+  #refreshSimulator(nowMs: number): void {
+    const shows = this.#inSimulatorLobby || (this.activeModal === "sim" && !this.isAboardShip);
+    if (!shows || nowMs - this.#lastSimulatorRefreshAt < 650) return;
+    this.#lastSimulatorRefreshAt = nowMs;
+    this.#hooks.refreshFeed?.(PORT_TRADE_FEED, ["simulator"]);
   }
 
   #currentSessionScopeKey(): string | null {
@@ -2657,6 +2549,7 @@ export class TacsimPortStore {
 
   #resetPackCaches(): void {
     this.#hasHydratedTrade = false;
+    this.#hasReadHold = false;
     this.tradeDeltas = [];
     if (this.#deltaCleanupTimer !== null) {
       clearTimeout(this.#deltaCleanupTimer);
@@ -2853,6 +2746,11 @@ export class TacsimPortStore {
     this.#hooks.sendCommand("+avatar/reset");
   }
 
+  /** Saves the player's own description, on one line. The feed answers with the text as it is stored. */
+  saveSelfDescription(text: string): void {
+    this.#hooks.sendCommand(`@desc me=${text}`);
+  }
+
   observeAvatarPanel(raw: unknown): void {
     const obj = asObj(raw);
     if (!obj) return;
@@ -2861,6 +2759,15 @@ export class TacsimPortStore {
         ? obj["self_id"].trim()
         : this.#hooks.selfCharacterId();
     if (selfId && selfId !== this.#avatarCharacterKey) this.#scopeAvatars(selfId);
+    // A change brings the part that changed, and a keyframe brings both.
+    const part = (key: string, held: string | null | undefined): string | null =>
+      key in obj ? (typeof obj[key] === "string" ? obj[key] : null) : (held ?? null);
+    if ("self_line" in obj || "self_description" in obj) {
+      this.lookParts = {
+        line: part("self_line", this.lookParts?.line),
+        own: part("self_description", this.lookParts?.own),
+      };
+    }
     const adoptOwn = (look: AvatarProfile | null): void => {
       this.#savedAvatar = look ?? createDefaultAvatar("trooper_f");
       this.avatarSyncedWire = look ? encodeAvatarSpec(look) : null;

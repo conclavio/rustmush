@@ -1314,11 +1314,13 @@ pub struct SpaceCombatEvent {
     pub text: String,
 }
 
-/// 24-entry ring buffer for naval space combat engagement events.
-/// Excludes `[salvage]` and tow lines from combat tallies (Wave IJ guard).
+/// 24-entry ring buffer of the fight: the combat rows of `space.cockpit` (Q-53-16), and the lines
+/// that warn or refuse. The lines `[COMBAT]` say what the rows say, so the log does not take them.
 #[derive(Clone, Debug, Default)]
 pub struct SpaceEngagementLog {
     entries: VecDeque<SpaceCombatEvent>,
+    /// The number of the last row taken, by ship.
+    last_row: std::collections::BTreeMap<String, u64>,
 }
 
 impl SpaceEngagementLog {
@@ -1330,44 +1332,54 @@ impl SpaceEngagementLog {
             return;
         }
         let low = trimmed.to_ascii_lowercase();
-        // Wave IJ guard: salvage/tow lines are not combat events.
-        if low.contains("[salvage]") || low.contains("tow cable") || low.contains("salvage tow") {
+        if low.starts_with("[combat]") {
             return;
         }
-        let cat = if low.contains("pdc")
-            || low.contains("point defense")
-            || low.contains("intercepted")
-        {
-            Some(SpaceEventCategory::Pdc)
-        } else if low.contains("laser")
-            || low.contains("beam")
-            || low.contains("railgun")
-            || low.contains("torpedo")
-            || low.contains("salvo")
-            || low.contains("direct hit")
-            || low.contains("struck")
-            || low.contains("disabled")
-        {
-            Some(SpaceEventCategory::Weapon)
-        } else if low.contains("picket")
-            || low.contains("overheat")
-            || low.contains("hull breach")
-            || low.contains("warning")
-            || low.contains("incoming")
-        {
-            Some(SpaceEventCategory::Alert)
-        } else {
-            None
-        };
-        if let Some(category) = cat {
-            if self.entries.len() >= Self::CAP {
-                self.entries.pop_front();
-            }
-            self.entries.push_back(SpaceCombatEvent {
-                category,
-                text: trimmed.to_string(),
-            });
+        let alert = [
+            "picket",
+            "overheat",
+            "hull breach",
+            "warning",
+            "incoming",
+            "no laser fired",
+            "no torpedo left",
+            "no round left",
+        ];
+        if alert.iter().any(|word| low.contains(word)) {
+            self.push(SpaceEventCategory::Alert, trimmed);
         }
+    }
+
+    /// Take the combat rows of a `space.cockpit` frame that it has not taken yet.
+    pub fn observe_frame(&mut self, frame: &Value) {
+        let ship = frame["callsign"].as_str().unwrap_or_default();
+        let mut last = self.last_row.get(ship).copied().unwrap_or(0);
+        for row in frame["combat"].as_array().into_iter().flatten() {
+            let (Some(seq), Some(text)) = (row["seq"].as_u64(), row["text"].as_str()) else {
+                continue;
+            };
+            if seq <= last {
+                continue;
+            }
+            last = seq;
+            let category = if row["stopped_by"].is_string() {
+                SpaceEventCategory::Pdc
+            } else {
+                SpaceEventCategory::Weapon
+            };
+            self.push(category, text);
+        }
+        self.last_row.insert(ship.to_owned(), last);
+    }
+
+    fn push(&mut self, category: SpaceEventCategory, text: &str) {
+        if self.entries.len() >= Self::CAP {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(SpaceCombatEvent {
+            category,
+            text: text.to_owned(),
+        });
     }
 
     #[must_use]
@@ -1515,16 +1527,52 @@ mod tests {
     }
 
     #[test]
-    fn engagement_log_excludes_salvage_and_exports_report() {
+    fn engagement_log_takes_each_combat_row_once_and_exports_report() {
         let mut log = SpaceEngagementLog::default();
-        log.observe_sys("[salvage] Attached tow cable to Hulk-1.");
+        // B-117: an order about point defense and an approach to a wreck are no result of a shot, and
+        // the lines of the rows are the rows again.
+        for line in [
+            "[SALVAGE] Attached tow cable to Hulk-1.",
+            "PDC auto-intercept enabled.",
+            "Braking approach ordered toward disabled derelict `Hulk` (#42).",
+            "[COMBAT] A laser shot from your ship hit Raider.",
+        ] {
+            log.observe_sys(line);
+        }
         assert!(log.entries().is_empty());
-        log.observe_sys("PDC auto intercepted incoming torpedo T-1.");
-        log.observe_sys("Railgun direct hit on Corsair-2.");
-        assert_eq!(log.entries().len(), 2);
-        let export = log.format_export();
-        assert!(export.contains("[PDC]"));
-        assert!(export.contains("[WPN]"));
+        let row = |seq: u64, stopped_by: Option<&str>, text: &str| json!({ "seq": seq, "stopped_by": stopped_by, "text": text });
+        let hit = row(7, None, "A laser shot from your ship hit Raider.");
+        let stop = row(8, Some("laser"), "Your ship's laser stopped a torpedo.");
+        log.observe_frame(&json!({ "callsign": "Lark", "combat": [hit] }));
+        log.observe_frame(&json!({ "callsign": "Lark", "combat": [hit, stop] }));
+        log.observe_frame(&json!({ "callsign": "Lark", "combat": [hit, stop] }));
+        // Another ship numbers her rows for herself.
+        log.observe_frame(
+            &json!({ "callsign": "Kestrel", "combat": [row(2, None, "Raider was hit.")] }),
+        );
+        log.observe_sys("No torpedo left her tubes: the magazine is empty.");
+        assert_eq!(
+            log.format_export(),
+            "Space Engagement Log:\n\
+             [WPN] A laser shot from your ship hit Raider.\n\
+             [PDC] Your ship's laser stopped a torpedo.\n\
+             [WPN] Raider was hit.\n\
+             [ALT] No torpedo left her tubes: the magazine is empty.\n"
+        );
+    }
+
+    /// The server's own frame fills the log.
+    #[test]
+    fn engagement_log_reads_the_servers_frame() {
+        let frame: Value = serde_json::from_str(include_str!(
+            "../../../../web/src/lib/fixtures/space/space_cockpit.json"
+        ))
+        .expect("the sample");
+        let mut log = SpaceEngagementLog::default();
+        log.observe_frame(&frame);
+        let rows = frame["combat"].as_array().expect("rows");
+        assert!(!rows.is_empty());
+        assert_eq!(log.entries().len(), rows.len());
     }
 
     #[test]

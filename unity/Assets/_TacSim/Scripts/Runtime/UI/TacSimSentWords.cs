@@ -13,6 +13,8 @@ namespace TacSim.UI
     {
         /// <summary>The numbers of the rows that have these words.</summary>
         private readonly Func<string, JsonNode, List<string>> _rowsWith;
+        /// <summary>The words name their row, as a note's category does. One that has them already is what was asked for.</summary>
+        private readonly bool _nameTheirRow;
         private string _words;
         /// <summary>Rows with the same words that were there before. They do not say that these were taken.</summary>
         private List<string> _before;
@@ -20,9 +22,10 @@ namespace TacSim.UI
         private PortSectionView _atSend;
         private Action _taken;
 
-        public TacSimSentWords(Func<string, JsonNode, List<string>> rowsWith)
+        public TacSimSentWords(Func<string, JsonNode, List<string>> rowsWith, bool nameTheirRow = false)
         {
             _rowsWith = rowsWith;
+            _nameTheirRow = nameTheirRow;
         }
 
         /// <summary>The words of a command that is `+name what=words`, as they went out.</summary>
@@ -34,7 +37,7 @@ namespace TacSim.UI
         public void Send(string words, PortSectionView view, Action taken)
         {
             _words = words;
-            _before = view.Data != null ? _rowsWith(words, view.Data) : new List<string>();
+            _before = view.Data != null && !_nameTheirRow ? _rowsWith(words, view.Data) : new List<string>();
             _atSend = view;
             _taken = taken;
         }
@@ -55,5 +58,37 @@ namespace TacSim.UI
         /// when the read after them failed.
         /// </summary>
         public bool IsOut(PortSectionView view) => _words != null && (view.Trouble == null || view == _atSend);
+    }
+
+    /// <summary>
+    /// The purchases and sales of every window that are on their way, until the board of the port has been read again. A button
+    /// whose command is among them says so and does nothing.
+    /// </summary>
+    internal sealed class TacSimSentTrades
+    {
+        private readonly TacSimSentWords _sent = new TacSimSentWords((_, _) => new List<string>());
+        private readonly List<string> _commands = new List<string>();
+
+        public bool IsOut(string sends, PortSectionView board) =>
+            _sent.IsOut(board) && !string.IsNullOrEmpty(sends) && Array.Exists(sends.Split('\n'), _commands.Contains);
+
+        public string All(PortSectionView board) => _sent.IsOut(board) ? string.Join("\n", _commands) : string.Empty;
+
+        public void Send(string sends, PortSectionView board)
+        {
+            if (board.State != PortSectionState.Data) return;
+            if (!_sent.IsOut(board)) _commands.Clear();
+            _commands.AddRange(sends.Split('\n'));
+            _sent.Send(sends, board, () => { });
+        }
+
+        /// <summary>True when they were on their way until now.</summary>
+        public bool Settle(PortSectionView board)
+        {
+            _sent.Settle(board);
+            if (_commands.Count == 0 || _sent.IsOut(board)) return false;
+            _commands.Clear();
+            return true;
+        }
     }
 }

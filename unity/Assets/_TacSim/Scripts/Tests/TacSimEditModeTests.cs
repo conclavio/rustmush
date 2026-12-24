@@ -209,72 +209,36 @@ namespace TacSim.Tests
             // Metal concentrate (400 L/t) weighs out at 100 t before 120 m³ volume!
             Assert.AreEqual(100, state.ComputeMaxAdditionalUnitsForHold("metals"));
 
-            // Parse canonical crates/mush-market listing_line() ask & standing-bid strings
-            state.NotifyMarketRefreshRequested();
-            Assert.IsTrue(state.IngestServerLine("#4 water ice — 120 × 100.00cr [ceres] at Occator Water", 1f, out _));
-            Assert.IsTrue(state.IngestServerLine("#9 structural alloy stock — wanted 80 × 410.00cr [ceres] by Freeport Works", 1f, out _));
-            Assert.IsTrue(state.IngestServerLine("#11 yard fittings, crated — wanted 40 × 395.00cr [ceres] by Freeport Works — not buying", 1f, out _));
-
+            // What is for sale and what is wanted, as `port.trade` sends them
+            state.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""balance_minor"":37500,""balance_text"":""375.00cr"",""listings"":[
+                {""id"":4,""side"":""ask"",""good"":""volatiles"",""good_label"":""water ice"",""available_qty"":120,""unit_price_minor"":10000,""price_text"":""100.00cr"",""vendor_name"":""Occator Water"",""funded"":true},
+                {""id"":9,""side"":""bid"",""good"":""structural_alloys"",""good_label"":""structural alloy stock"",""available_qty"":80,""unit_price_minor"":41000,""price_text"":""410.00cr"",""vendor_name"":""Freeport Works"",""funded"":true},
+                {""id"":11,""side"":""bid"",""good"":""industrial_parts"",""good_label"":""yard fittings, crated"",""available_qty"":0,""unit_price_minor"":39500,""price_text"":""395.00cr"",""vendor_name"":""Freeport Works"",""funded"":false}]}"));
             Assert.AreEqual(3, state.Listings.Count);
-            Assert.AreEqual(4UL, state.Listings[0].ListingId);
-            Assert.AreEqual("volatiles", state.Listings[0].GoodCode);
-            Assert.IsFalse(state.Listings[0].IsWantedBid);
             Assert.AreEqual("Occator Water", state.Listings[0].VendorName);
+            Assert.IsTrue(state.Listings[1].IsWantedBid && state.Listings[1].IsFunded);
+            Assert.IsFalse(state.Listings[2].IsFunded);
+            Assert.AreEqual("375.00cr", state.CreditsText);
+            Assert.AreEqual("+market/buy #4=15 go max=150000", state.FormatOneClickAtomicBuyCommand(4UL, 15, 10000));
 
-            Assert.AreEqual(9UL, state.Listings[1].ListingId);
-            Assert.AreEqual("structural_alloys", state.Listings[1].GoodCode);
-            Assert.IsTrue(state.Listings[1].IsWantedBid);
-            Assert.IsTrue(state.Listings[1].IsFunded);
-
-            Assert.IsTrue(state.Listings[2].IsWantedBid);
-            Assert.IsFalse(state.Listings[2].IsFunded, "Standing bid with '— not buying' must mark IsFunded=false");
+            // A line that looks like any of it changes nothing.
+            foreach (string line in new[]
+            {
+                "#5 water ice — 120 × 1.00cr [ceres] at Occator Water", "Nothing is for sale.",
+                "Hold: cargo 29/100 t · 11.6/120 m³ · tank 42/80 t · locker 20/120 crew-days.",
+                "Credit: 500.00cr posted, 125.00cr held, 9999.00cr available.", "Agreed. Contract #12 carries it; your payment is escrowed and the goods arrive in a moment."
+            })
+                Assert.IsFalse(state.IngestServerLine(line), line);
+            Assert.AreEqual((3, "375.00cr", 0), (state.Listings.Count, state.CreditsText, state.TankTonnes));
 
             // Standing-bid sell MUST omit '#' prefix per lot_sell_args()
             Assert.AreEqual("+market/sell 9=25", TacSimTradeAndShipState.FormatOneClickSellCommand(9UL, 25, sellAll: false));
             Assert.AreEqual("+market/sell 9=all", TacSimTradeAndShipState.FormatOneClickSellCommand(9UL, 25, sellAll: true));
 
-            // Correlated 1-click buy Quote -> Accept verification (never blind text-scraping!)
-            // `mush-market` reads quantity from the `=` right-hand side (`+market/quote #<id>=<qty>`)
-            string quoteCmd = state.BeginOneClickBuy(4UL, 15, currentTimeS: 10f, displayedUnitPriceMinor: 10000);
-            Assert.AreEqual("+market/quote #4=15", quoteCmd);
-
-            // Unrelated text quote MUST NOT trigger blind auto-accept
-            Assert.IsFalse(state.IngestServerLine("Quote #987: 999 × 500.00cr = 499500.00cr — good until 2026-11-17T03:00:00Z.", 11f, out var unrelatedFollowUps));
-            Assert.IsNull(unrelatedFollowUps);
-
-            // Unrelated open_quotes row in port.trade MUST NOT match pending intent (#4, qty 15)
-            var unrelatedFeed = JsonNode.Parse(@"{""enabled"":true,""open_quotes"":[{""quote_id"":987,""listing_id"":99,""quantity"":999,""total_minor"":49950000}]}");
-            Assert.IsFalse(state.TryResolvePendingQuoteFromFeed(unrelatedFeed, 11f, out string badAccept, out _));
-            Assert.IsNull(badAccept);
-
-            // Price move upward above displayed max total MUST hold auto-accept and warn pilot
-            var movedPriceFeed = JsonNode.Parse(@"{""enabled"":true,""open_quotes"":[{""quote_id"":26,""listing_id"":4,""quantity"":15,""total_minor"":165000,""total_text"":""1650.00cr""}]}");
-            Assert.IsTrue(state.TryResolvePendingQuoteFromFeed(movedPriceFeed, 11f, out string heldAccept, out string priceWarn));
-            Assert.IsNull(heldAccept);
-            Assert.IsNotNull(priceWarn);
-
-            // Exact correlated quote within displayed price emits `+market/accept #27`
-            state.BeginOneClickBuy(4UL, 15, currentTimeS: 12f, displayedUnitPriceMinor: 10000);
-            var validQuoteFeed = JsonNode.Parse(@"{""enabled"":true,""open_quotes"":[{""quote_id"":27,""listing_id"":4,""quantity"":15,""total_minor"":150000,""total_text"":""1500.00cr""}]}");
-            Assert.IsTrue(state.TryResolvePendingQuoteFromFeed(validQuoteFeed, 13f, out string goodAccept, out string noWarn));
-            Assert.AreEqual("+market/accept #27", goodAccept);
-            Assert.IsNull(noWarn);
-
-            // Parse canonical crates/tacsim/src/port/gauges.rs +ship & +credit lines
-            Assert.IsTrue(state.IngestServerLine("Hold: cargo 29/100 t · 11.6/120 m³ · tank 42/80 t · locker 20/120 crew-days.", 12f, out _));
-            Assert.AreEqual(29, state.HoldMassTonnes);
-            Assert.AreEqual(11.6f, state.HoldVolumeM3, 0.01f);
-            Assert.AreEqual(42, state.TankTonnes);
-            Assert.AreEqual(20, state.StoresCrewDays);
-
-            // Must parse AVAILABLE balance (375.00cr), not POSTED balance (500.00cr)!
-            Assert.IsTrue(state.IngestServerLine("Credit: 500.00cr posted, 125.00cr held, 375.00cr available.", 12f, out _));
-            Assert.AreEqual("375.00cr", state.CreditsText);
-
             // Canonical sailing plan clear phrase ("The sailing plan is cleared.")
-            Assert.IsTrue(state.IngestServerLine("Order 1 filed: buy volatiles 10. The sailing plan is at revision 1.", 12f, out _));
+            Assert.IsTrue(state.IngestServerLine("Order 1 filed: buy volatiles 10. The sailing plan is at revision 1."));
             Assert.AreEqual(1, state.SailingOrderLines.Count);
-            Assert.IsTrue(state.IngestServerLine("The sailing plan is cleared.", 13f, out _));
+            Assert.IsTrue(state.IngestServerLine("The sailing plan is cleared."));
             Assert.AreEqual(0, state.SailingOrderLines.Count);
         }
 
@@ -1059,23 +1023,23 @@ namespace TacSim.Tests
             Assert.IsFalse(outsideHasMining);
             Assert.AreEqual(string.Empty, outsideMatched);
 
-            // 10. Zero/unknown buy price refuses to arm auto-accept; sailing-plan header reset, `struck`, & `No sailing plan`
+            // 10. A price that is not known buys nothing; sailing-plan header reset, `struck`, & `No sailing plan`
             var ts = new TacSimTradeAndShipState();
-            Assert.IsNull(ts.BeginOneClickBuy(99UL, 5, 1.0f, displayedUnitPriceMinor: 0), "Zero displayed price must never arm an unbounded auto-accept");
-            Assert.IsTrue(ts.IngestServerLine("The Salt Moth's sailing plan (FPC-D-0401), revision 3: running.", 1f, out _));
-            Assert.IsTrue(ts.IngestServerLine("  1. buy 20 t water ice — next", 1f, out _));
-            Assert.IsTrue(ts.IngestServerLine("  2. depart Stickney Yards — pending", 1f, out _));
+            Assert.IsNull(ts.FormatOneClickAtomicBuyCommand(99UL, 5, displayedUnitPriceMinor: 0), "a purchase needs a price that it may not go over");
+            Assert.IsTrue(ts.IngestServerLine("The Salt Moth's sailing plan (FPC-D-0401), revision 3: running."));
+            Assert.IsTrue(ts.IngestServerLine("  1. buy 20 t water ice — next"));
+            Assert.IsTrue(ts.IngestServerLine("  2. depart Stickney Yards — pending"));
             Assert.AreEqual(2, ts.SailingOrderLines.Count);
             // New listing header resets previous rows instead of duplicating
-            Assert.IsTrue(ts.IngestServerLine("The Salt Moth's sailing plan (FPC-D-0401), revision 4: running.", 2f, out _));
+            Assert.IsTrue(ts.IngestServerLine("The Salt Moth's sailing plan (FPC-D-0401), revision 4: running."));
             Assert.AreEqual(0, ts.SailingOrderLines.Count);
-            Assert.IsTrue(ts.IngestServerLine("  1. buy 20 t water ice — next", 2f, out _));
-            Assert.IsTrue(ts.IngestServerLine("  2. depart Stickney Yards — pending", 2f, out _));
+            Assert.IsTrue(ts.IngestServerLine("  1. buy 20 t water ice — next"));
+            Assert.IsTrue(ts.IngestServerLine("  2. depart Stickney Yards — pending"));
             // Striking order 2 removes only order 2
-            Assert.IsTrue(ts.IngestServerLine("Order 2 is struck from the sailing plan.", 3f, out _));
+            Assert.IsTrue(ts.IngestServerLine("Order 2 is struck from the sailing plan."));
             Assert.AreEqual(1, ts.SailingOrderLines.Count);
             // "No sailing plan" clears remaining rows
-            Assert.IsTrue(ts.IngestServerLine("No sailing plan is filed for the Salt Moth.", 4f, out _));
+            Assert.IsTrue(ts.IngestServerLine("No sailing plan is filed for the Salt Moth."));
             Assert.AreEqual(0, ts.SailingOrderLines.Count);
         }
 
@@ -3060,11 +3024,10 @@ namespace TacSim.Tests
             var rootGo = new UnityEngine.GameObject("TestSpaceDockSurface");
             try
             {
-                // U-H12: Trade state berth.docked_hulls, stale quote exclusion, full-hold == 0
+                // U-H12: Trade state berth.docked_hulls, full-hold == 0
                 var trade = new TacSimTradeAndShipState();
                 var berthFeed = JsonNode.Parse(@"{
                     ""enabled"": true,
-                    ""open_quotes"": [{""quote_id"": 10, ""listing_id"": 4, ""quantity"": 5, ""total_minor"": 50000}],
                     ""berth"": {
                         ""docked_hulls"": [{""id"":""#301"",""name"":""Copper Lantern"",""mark"":""FPC-D-0411"",""unit"":""dray""}]
                     },
@@ -3075,11 +3038,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, trade.BerthDockedHulls.Count);
                 Assert.AreEqual("Copper Lantern", trade.BerthDockedHulls[0].Name);
                 Assert.AreEqual(0, trade.ComputeMaxAdditionalUnitsForHold("volatiles"), "Full hold must return 0 max buy units");
-
-                // Pre-existing open quote #10 must NOT auto-accept for a newly started BeginOneClickBuy!
-                trade.BeginOneClickBuy(4UL, 5, currentTimeS: 20f, displayedUnitPriceMinor: 10000);
-                Assert.IsFalse(trade.TryResolvePendingQuoteFromFeed(berthFeed, 21f, out string staleAccept, out _));
-                Assert.IsNull(staleAccept);
 
                 // U-H12: 0 docked hulls hides all placeholder cradles
                 var stationGo = new UnityEngine.GameObject("BerthStation");
@@ -7949,6 +7907,7 @@ namespace TacSim.Tests
                     ""contacts"": [
                         { ""designator"": ""B1"", ""class"": ""line_tank"", ""unit_type"": ""tacsim.unit.line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [115, 100], ""range_m"": 150, ""bearing_deg"": 90, ""facing"": ""front"", ""health"": ""crippled"" }
                     ],
+                    ""score"": { ""shots"": 2, ""hits"": 1, ""kills"": 1, ""text"": ""1/2 shots hit (50%), 1 kill"" },
                     ""notices"": [
                         { ""kind"": ""slot_fired"", ""slot"": 2, ""weapon"": ""main_gun"", ""designator"": ""B1"", ""percent"": 84, ""aspect"": ""rear"", ""text"": ""Rule #2 fired main_gun at B1."" },
                         { ""kind"": ""hit"", ""weapon"": ""main_gun"", ""designator"": ""B1"", ""section"": ""turret"", ""text"": ""Hit B1 turret."" },
@@ -7963,9 +7922,8 @@ namespace TacSim.Tests
 
                 // Structured notice parsing & match gunnery counters
                 Assert.AreEqual(6, noticesSeen.Count);
-                Assert.AreEqual(1, arena.State.MatchHits);
-                Assert.AreEqual(1, arena.State.MatchMisses);
-                Assert.AreEqual(1, arena.State.MatchKills);
+                Assert.AreEqual("1/2 shots hit (50%), 1 kill", arena.State.ScoreText);
+                Assert.AreEqual(1, arena.State.ScoreKills);
                 Assert.IsFalse(arena.State.HasDriveWaypoint, "drive_arrived notice must clear active drive waypoint");
 
                 // Hitmarker triggered and decays cleanly
@@ -8096,6 +8054,7 @@ namespace TacSim.Tests
                     ""match"": 115, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""off"",
                     ""wreck"": true,
+                    ""score"": { ""shots"": 2, ""hits"": 1, ""kills"": 1, ""text"": ""1/2 shots hit (50%), 1 kill"" },
                     ""weapons"": [],
                     ""contacts"": []
                 }"));
@@ -8103,8 +8062,7 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(hud.Overlays.IsDebriefCardVisible, "Wrecked hull must open Match Debrief card");
                 StringAssert.Contains("MATCH #115", hud.Overlays.DebriefSummarySnapshot);
-                StringAssert.Contains("KILLS: <b>1</b>", hud.Overlays.DebriefSummarySnapshot);
-                StringAssert.Contains("100%", hud.Overlays.DebriefSummarySnapshot);
+                StringAssert.Contains("SCORE: <b>1/2 shots hit (50%), 1 kill</b>", hud.Overlays.DebriefSummarySnapshot);
 
                 emitted.Clear();
                 hud.Overlays.ClickDebriefExitForTests();
@@ -8209,8 +8167,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(14000f, arena.ReplayCursorMs, 1f);
                 hud.ReplayHud.ClickNextEventForTests();
                 Assert.AreEqual(15000f, arena.ReplayCursorMs, 1f);
-                StringAssert.Contains("3 SHOTS", hud.ReplayHud.ReplayStatsSnapshot);
-                StringAssert.Contains("1 WRECK", hud.ReplayHud.ReplayStatsSnapshot);
 
                 // 3. Spectator Minimap renders both replay units and supports click-to-focus-camera!
                 int clickedUnitIdx = -1;
@@ -9480,31 +9436,26 @@ namespace TacSim.Tests
                         [3000, 0, 1, ""miss""],
                         [6000, 0, 1, ""hit""]
                     ],
+                    ""best_unit"": 0, ""score_text"": { ""units"": [""2/3 shots hit (66%), 1 kill"", ""no shots"", ""no shots""], ""red"": ""Red: r"", ""blue"": ""Blue: b"", ""best"": ""Top Gun: R1, 2/3 shots hit (66%), 1 kill"", ""report"": ""Match 210: red won (blue eliminated)."" },
                     ""destroyed"": [
                         [6000, 1]
                     ]
                 }"));
 
-                // 1. Scrub to t=0 -> 0 hits/kills; scrub to t=7000 -> R1 shows 2H/3S and 1K + TOP GUN summary
-                arena.SeekReplayMs(0f);
-                hud.ReplayHud.RefreshView();
-                StringAssert.DoesNotContain("1K", hud.ReplayHud.GetRosterRowSnapshotForTests(0));
-
-                arena.SeekReplayMs(7000f);
-                hud.ReplayHud.RefreshView();
-                string r1Row = hud.ReplayHud.GetRosterRowSnapshotForTests(0);
-                StringAssert.Contains("2H/3S", r1Row);
-                StringAssert.Contains("1K", r1Row);
-                StringAssert.Contains("R1", hud.ReplayHud.TopGunSummarySnapshot);
-                StringAssert.Contains("TOP GUN", hud.ReplayHud.ReplayStatsSnapshot);
-                StringAssert.Contains("FOCUS: R1 (2/3 67% · 1K)", hud.ReplayHud.FocusUnitSummarySnapshot);
+                // 1. The score is the server's and the whole match's, wherever the playback stands
+                foreach (float at in new[] { 0f, 7000f })
+                {
+                    arena.SeekReplayMs(at);
+                    hud.ReplayHud.RefreshView();
+                    StringAssert.Contains("2/3 shots hit (66%), 1 kill", hud.ReplayHud.GetRosterRowSnapshotForTests(0));
+                    Assert.AreEqual("Top Gun: R1, 2/3 shots hit (66%), 1 kill", hud.ReplayHud.TopGunSummarySnapshot);
+                    StringAssert.Contains("Top Gun: R1", hud.ReplayHud.ReplayStatsSnapshot);
+                    Assert.AreEqual("FOCUS: R1 · 2/3 shots hit (66%), 1 kill", hud.ReplayHud.FocusUnitSummarySnapshot);
+                }
                 StringAssert.Contains("FOCUS: R1", hud.ReplayHud.ReplayStatsSnapshot);
                 // Wave CF: 1-click Copy AAR formats shareable match after-action report
                 Assert.IsTrue(hud.ReplayHud.ClickCopyAarForTests());
-                StringAssert.Contains("Match #", hud.ReplayHud.LastCopiedAarSummary);
-                StringAssert.Contains("Red", hud.ReplayHud.LastCopiedAarSummary);
-                StringAssert.Contains("Blue", hud.ReplayHud.LastCopiedAarSummary);
-                StringAssert.Contains("TOP GUN", hud.ReplayHud.LastCopiedAarSummary);
+                Assert.AreEqual("Match 210: red won (blue eliminated).", hud.ReplayHud.LastCopiedAarSummary);
 
                 // 2. [2] jumps camera directly to roster index 1 (B1); [R] rewinds replay to 0ms and resumes playing
                 Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Alpha2));
@@ -10252,6 +10203,7 @@ namespace TacSim.Tests
                         [5000, 2, 0, ""miss""],
                         [8000, 1, 3, ""hit""]
                     ],
+                    ""best_unit"": 1, ""score_text"": { ""units"": [], ""red"": ""Red: r"", ""blue"": ""Blue: b"", ""best"": ""Top Gun: R2, x"", ""report"": ""The report."" },
                     ""destroyed"": [
                         [9500, 3]
                     ]
@@ -10340,7 +10292,7 @@ namespace TacSim.Tests
             var rootGo = new UnityEngine.GameObject("WowQuestSystemTest");
             try
             {
-                // 1. Parse RoomView ambient.quest_markers and spawn 3D floating '!' marker over Maren Halvorsen
+                // 1. The marks come after the room view and spawn a 3D floating '!' marker over Maren Halvorsen
                 var roomJson = JsonNode.Parse(@"{
                     ""room"": { ""id"": ""#10"", ""name"": ""Port Watch Arrivals"" },
                     ""desc"": ""Arrivals gantry overlooking the dock ring."",
@@ -10350,26 +10302,11 @@ namespace TacSim.Tests
                     ""exits"": [],
                     ""ambient"": {
                         ""atlas"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c03_arrivals"" },
-                        ""npc_ids"": [""#42""],
-                        ""quest_markers"": [
-                            {
-                                ""npc_id"": ""#42"",
-                                ""npc_name"": ""Maren Halvorsen"",
-                                ""marker"": ""available"",
-                                ""symbol"": ""!"",
-                                ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                                ""quest_title"": ""First Berth: Enroll in the Belt Co-op"",
-                                ""category"": ""guided"",
-                                ""quest_count"": 1
-                            }
-                        ]
+                        ""npc_ids"": [""#42""]
                     }
                 }");
                 var rv = MushProtocol.ParseRoomView(roomJson);
                 Assert.IsNotNull(rv);
-                Assert.AreEqual(1, rv.QuestMarkers.Count);
-                Assert.AreEqual("available", rv.QuestMarkers[0].Marker);
-                Assert.AreEqual("!", rv.QuestMarkers[0].Symbol);
 
                 var stGo = new UnityEngine.GameObject("StationQuestMarkersTest");
                 stGo.transform.SetParent(rootGo.transform, false);
@@ -10377,6 +10314,22 @@ namespace TacSim.Tests
                 station.BuildStation(null, "neighborhood.ceres_freeport");
                 station.ApplyRoomView(rv, selfActorId: "#1");
 
+                var marks = MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                            {
+                                ""npc_id"": ""#42"",
+                                ""npc_name"": ""Maren Halvorsen"",
+                                ""marker"": ""available"",
+                                ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                                ""title"": ""First Berth: Enroll in the Belt Co-op"",
+                                ""category"": ""guided"",
+                                ""count"": 1
+                            }
+                        ]"));
+                Assert.AreEqual(1, marks.Count);
+                Assert.AreEqual("available", marks[0].Marker);
+                Assert.AreEqual("!", marks[0].Symbol);
+                Assert.AreEqual(0, station.ActiveQuestMarkerCount, "a room view carries no marks");
+                station.ApplyQuestMarkers(marks);
                 Assert.AreEqual(1, station.ActiveQuestMarkerCount, "NPC with available quest must display a 3D overhead '!' marker");
                 var liveMarker = station.GetNpcQuestMarker("#42");
                 Assert.IsNotNull(liveMarker);
@@ -10393,13 +10346,13 @@ namespace TacSim.Tests
                 hud.QuestJournal.OnCommandRequested += cmds.Add;
                 hud.QuestJournal.OnWayfinderRoomRequested += r => wayfinderRoom = r;
 
+                hud.QuestJournal.ApplyMarks("#10", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                        { ""npc_id"": ""#42"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""First Berth: Enroll in the Belt Co-op"", ""category"": ""guided"", ""count"": 1 }
+                    ]")));
                 var questsJson = JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_id"": ""#10"",
                     ""room_name"": ""Port Watch Arrivals"",
-                    ""room_markers"": [
-                        { ""npc_id"": ""#42"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""quest_title"": ""First Berth: Enroll in the Belt Co-op"", ""category"": ""guided"", ""quest_count"": 1 }
-                    ],
                     ""available"": [
                         {
                             ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
@@ -10551,13 +10504,13 @@ namespace TacSim.Tests
                 var milestones = new List<(string kind, string title)>();
                 hud.QuestJournal.OnQuestMilestoneReached += (k, t) => milestones.Add((k, t));
 
+                hud.QuestJournal.ApplyMarks("#10", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                        { ""npc_id"": ""#42"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""quest_key"": ""q.enroll"", ""title"": ""First Berth"", ""category"": ""guided"", ""count"": 1 }
+                    ]")));
                 var initialJson = JsonNode.Parse($@"{{
                     ""schema"": 1,
                     ""room_id"": ""#10"",
                     ""room_name"": ""Port Watch Arrivals"",
-                    ""room_markers"": [
-                        {{ ""npc_id"": ""#42"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""q.enroll"", ""quest_title"": ""First Berth"", ""category"": ""guided"", ""quest_count"": 1 }}
-                    ],
                     ""available"": [
                         {{
                             ""key"": ""q.enroll"",
@@ -10586,7 +10539,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#10"",
                     ""room_name"": ""Port Watch Arrivals"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""active"": [
                         {{
@@ -10658,7 +10610,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#10"",
                     ""room_name"": ""Port Watch Arrivals"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""active"": [
                         {{
@@ -10707,7 +10658,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#10"",
                     ""room_name"": ""Port Watch Arrivals"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""active"": [],
                     ""completed"": [
@@ -10759,7 +10709,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#20"",
                     ""room_name"": ""Co-op Chandlery"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""active"": [
                         {
@@ -10800,7 +10749,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#30"",
                     ""room_name"": ""Service Counter"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""active"": [
                         {
@@ -10826,7 +10774,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#22"",
                     ""room_name"": ""Occator Rim"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""active"": [
                         {
@@ -10930,21 +10877,20 @@ namespace TacSim.Tests
                 hud.OpsDirectory.UpdateLiveRoom(rv, TacSimActiveStage.StationWalk);
 
                 // Feed active Step 3 quest targeting Stickney Yards + room objective + Maren available marker
-                var panelJson = JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""room_id"": ""#10"",
-                    ""room_name"": ""Port Watch Arrivals"",
-                    ""room_markers"": [
+                hud.QuestJournal.ApplyMarks("#10", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
                         {
                             ""npc_id"": ""#42"",
                             ""npc_name"": ""Maren Halvorsen"",
                             ""marker"": ""available"",
-                            ""symbol"": ""!"",
                             ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                            ""quest_title"": ""First Papers at the Registry"",
+                            ""title"": ""First Papers at the Registry"",
                             ""category"": ""guided""
                         }
-                    ],
+                    ]")));
+                var panelJson = JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_id"": ""#10"",
+                    ""room_name"": ""Port Watch Arrivals"",
                     ""available"": [
                         {
                             ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
@@ -11079,7 +11025,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#10"",
                     ""room_name"": ""Ceres Concourse"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""active"": [
                         {
@@ -11166,7 +11111,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#10"",
                     ""room_name"": ""Port Watch Arrivals"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""active"": [
                         {
@@ -11296,7 +11240,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#12"",
                     ""room_name"": ""Registry & Co-op Desk"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""completed"": [
                         { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""Step 1"" },
@@ -11334,7 +11277,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#12"",
                     ""room_name"": ""Registry & Co-op Desk"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""completed"": [],
                     ""active"": [
@@ -11373,7 +11315,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#12"",
                     ""room_name"": ""Registry & Co-op Desk"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""completed"": [],
                     ""active"": [
@@ -11398,7 +11339,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#22"",
                     ""room_name"": ""Service Counter"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""active"": [],
                     ""completed"": [
@@ -11510,7 +11450,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#10"",
                     ""room_name"": ""Visiting Berth Gallery"",
-                    ""room_markers"": [],
                     ""available"": [],
                     ""completed"": [
                         { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""First Papers"" }
@@ -11541,7 +11480,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#12"",
                     ""room_name"": ""Port Watch Arrivals"",
-                    ""room_markers"": [],
                     ""active"": [],
                     ""completed"": [],
                     ""available"": [
@@ -11566,7 +11504,6 @@ namespace TacSim.Tests
                     ""schema"": 1,
                     ""room_id"": ""#22"",
                     ""room_name"": ""Service Counter"",
-                    ""room_markers"": [],
                     ""active"": [],
                     ""available"": [],
                     ""completed"": [
@@ -13076,16 +13013,15 @@ namespace TacSim.Tests
                 string sentCmd = string.Empty;
                 hud.OnCommandSubmitted += c => sentCmd = c;
 
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""room_markers"": [{
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
                         ""npc_id"": ""#18"",
                         ""npc_name"": ""Maren Halvorsen"",
                         ""marker"": ""available"",
-                        ""symbol"": ""!"",
                         ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""quest_title"": ""First Papers at the Registry""
-                    }],
+                        ""title"": ""First Papers at the Registry""
+                    }]")));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
                     ""available"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
                         ""title"": ""First Papers at the Registry"",
@@ -13110,16 +13046,15 @@ namespace TacSim.Tests
                 Assert.AreEqual("#18", hud.QuestJournal.DialogNpcId);
 
                 // Ready-to-finish active quest on Ilse -> shows [?] TURN IN QUEST + [?] COMPLETE NOW
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""room_markers"": [{
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
                         ""npc_id"": ""#19"",
                         ""npc_name"": ""Ilse Oduya-Brandt"",
                         ""marker"": ""turn_in"",
-                        ""symbol"": ""?"",
                         ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""quest_title"": ""First Papers at the Registry""
-                    }],
+                        ""title"": ""First Papers at the Registry""
+                    }]")));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
                         ""title"": ""First Papers at the Registry"",
@@ -13560,16 +13495,15 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.IsRoomQuestBannerVisible);
 
                 // 1. Enter room with an available quest offer -> [J] ! and clickable gold room banner
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""room_markers"": [{
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
                         ""npc_id"": ""#11"",
                         ""npc_name"": ""Maren Halvorsen"",
                         ""marker"": ""available"",
-                        ""symbol"": ""!"",
                         ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""quest_title"": ""First Papers""
-                    }],
+                        ""title"": ""First Papers""
+                    }]")));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
                     ""available"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
                         ""title"": ""First Papers"",
@@ -13589,26 +13523,24 @@ namespace TacSim.Tests
                 hud.QuestJournal.CloseQuestDialog();
 
                 // 2. Room with BOTH an offer and a turn-in -> prioritizes turn-in (?) over offer (!)
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""room_markers"": [
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
                         {
                             ""npc_id"": ""#11"",
                             ""npc_name"": ""Maren Halvorsen"",
                             ""marker"": ""available"",
-                            ""symbol"": ""!"",
                             ""quest_key"": ""q.side"",
-                            ""quest_title"": ""Side Job""
+                            ""title"": ""Side Job""
                         },
                         {
                             ""npc_id"": ""#18"",
                             ""npc_name"": ""Ilse Oduya-Brandt"",
                             ""marker"": ""turn_in"",
-                            ""symbol"": ""?"",
                             ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                            ""quest_title"": ""First Papers""
+                            ""title"": ""First Papers""
                         }
-                    ],
+                    ]")));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
                         ""title"": ""First Papers"",
@@ -13636,9 +13568,10 @@ namespace TacSim.Tests
                 hud.QuestJournal.CloseQuestDialog();
 
                 // 3. Leave room while an active quest remains -> [J] Q(1) and room banner hides
+                hud.QuestJournal.ObserveRoom("#20");
+                Assert.AreEqual(0, hud.QuestJournal.RoomMarkers.Count, "the marks of one room never go with another");
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"",
                         ""title"": ""Stock the Locker and Tanks"",
@@ -13749,9 +13682,9 @@ namespace TacSim.Tests
                 }
 
                 // Step 1: Maren offer at Arrivals -> Enroll Co-op -> Between-steps Step 2 locator
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{ ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""quest_key"": """ + keys[0] + @""", ""title"": ""First Papers"" }]")));
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [{ ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": """ + keys[0] + @""", ""quest_title"": ""First Papers"" }],
                     ""available"": [{ ""key"": """ + keys[0] + @""", ""title"": ""First Papers"", ""giver_id"": ""#11"", ""giver_name"": ""Maren Halvorsen"", ""accept_cmd"": ""+quest/accept #11 tok1"" }],
                     ""active"": [], ""completed"": []
                 }")));
@@ -13906,7 +13839,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("metals", hud.EconomyPanels.SelectedHistoryGood);
                 Assert.IsTrue(hud.EconomyPanels.IsHistoryQuestBannerVisible);
                 StringAssert.Contains("24-WEEK TREND: METALS", hud.EconomyPanels.HistoryQuestBannerTextForTests);
-                CollectionAssert.Contains(emitted, "+market/history tacsim:metals");
+                CollectionAssert.IsEmpty(emitted);
 
                 // 2. Step 7 mined carbon_ore -> History queries exact tacsim:carbon_ore
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -13925,7 +13858,7 @@ namespace TacSim.Tests
                 emitted.Clear();
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.History, autoQuery: true);
                 Assert.AreEqual("carbon_ore", hud.EconomyPanels.SelectedHistoryGood);
-                CollectionAssert.Contains(emitted, "+market/history tacsim:carbon_ore");
+                CollectionAssert.IsEmpty(emitted);
 
                 // 3. Step 5 Dray-P Refit -> Industry (Works & Yard) shows refit banner + live hold check + 1-click refit
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -14086,22 +14019,22 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 journal.OnCommandRequested += cmd => emitted.Add(cmd);
 
+                journal.ApplyMarks("#15", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                        {
+                            ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"",
+                            ""marker"": ""available"",
+                            ""quest_key"": ""side.one_shot"", ""title"": ""One-Shot Audit""
+                        },
+                        {
+                            ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"",
+                            ""marker"": ""turn_in"",
+                            ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""First Papers at the Registry""
+                        }
+                    ]")));
                 journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_id"": ""#15"",
                     ""room_name"": ""Registry & Co-op Desk"",
-                    ""room_markers"": [
-                        {
-                            ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"",
-                            ""marker"": ""available"", ""symbol"": ""!"",
-                            ""quest_key"": ""side.one_shot"", ""quest_title"": ""One-Shot Audit""
-                        },
-                        {
-                            ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"",
-                            ""marker"": ""turn_in"", ""symbol"": ""?"",
-                            ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""quest_title"": ""First Papers at the Registry""
-                        }
-                    ],
                     ""active"": [
                         {
                             ""key"": ""side.in_progress"", ""title"": ""In-Progress Favor"",
@@ -14488,15 +14421,15 @@ namespace TacSim.Tests
                         ""contents"": [{ ""id"": ""#50"", ""name"": ""Ilse Oduya-Brandt"" }],
                         ""ambient"": {
                             ""atlas"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c05_registry"" },
-                            ""npcs"": [""#50""],
-                            ""quest_markers"": [
-                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"", ""quest_key"": ""q.active"", ""quest_title"": ""Active Check"" },
-                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""symbol"": ""?"", ""quest_key"": ""q.turnin"", ""quest_title"": ""First Papers at the Registry"" },
-                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""q.next"", ""quest_title"": ""Stock the Hold"" }
-                            ]
+                            ""npcs"": [""#50""]
                         }
                     }"))
                 });
+                coord.StationWorld.ApplyQuestMarkers(MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""quest_key"": ""q.active"", ""title"": ""Active Check"" },
+                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""quest_key"": ""q.turnin"", ""title"": ""First Papers at the Registry"" },
+                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""quest_key"": ""q.next"", ""title"": ""Stock the Hold"" }
+                            ]")));
 
                 // 1. StationWorldController 3D overhead marker keeps turn_in (?) over later available (!) / in_progress (?)
                 var overheadMarker = coord.StationWorld.GetNpcQuestMarker("#50");
@@ -14517,13 +14450,13 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                coord.Hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""quest_key"": ""q.active"", ""title"": ""Active Check"" },
+                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""quest_key"": ""q.next"", ""title"": ""Stock the Hold"" },
+                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""quest_key"": ""q.turnin"", ""title"": ""First Papers at the Registry"" }
+                    ]")));
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [
-                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"", ""quest_key"": ""q.active"", ""quest_title"": ""Active Check"" },
-                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""q.next"", ""quest_title"": ""Stock the Hold"" },
-                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""symbol"": ""?"", ""quest_key"": ""q.turnin"", ""quest_title"": ""First Papers at the Registry"" }
-                    ],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
                         ""title"": ""Metals Down the Corridor"",
@@ -14591,8 +14524,8 @@ namespace TacSim.Tests
                 var onRoom = typeof(TacSimGameCoordinator).GetMethod("HandleServerRoomView", flags);
                 Assert.IsNotNull(onRoom);
 
-                // The server sends one marker per NPC with the total in `quest_count`
-                // (crates/tacsim/src/quest/panel.rs): 3 turn-ins -> 3D [E] subtitle carries (+2 more)
+                // The server sends one marker per NPC with the total in `count`
+                // (crates/tacsim/src/marks.rs): 3 turn-ins -> 3D [E] subtitle carries (+2 more)
                 onRoom.Invoke(coord, new object[]
                 {
                     MushProtocol.ParseRoomView(JsonNode.Parse(@"{
@@ -14600,13 +14533,13 @@ namespace TacSim.Tests
                         ""contents"": [{ ""id"": ""#50"", ""name"": ""Ilse Oduya-Brandt"" }],
                         ""ambient"": {
                             ""atlas"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c05_registry"" },
-                            ""npcs"": [""#50""],
-                            ""quest_markers"": [
-                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""symbol"": ""?"", ""quest_key"": ""q.turnin"", ""quest_title"": ""First Papers at the Registry"", ""quest_count"": 3 }
-                            ]
+                            ""npcs"": [""#50""]
                         }
                     }"))
                 });
+                coord.StationWorld.ApplyQuestMarkers(MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""quest_key"": ""q.turnin"", ""title"": ""First Papers at the Registry"", ""count"": 3 }
+                            ]")));
 
                 var targetables = coord.StationWorld.GetActiveRoomTargetables();
                 var ilseWi = targetables.Find(w => w.actorId == "#50");
@@ -14615,14 +14548,14 @@ namespace TacSim.Tests
                 Assert.AreEqual("First Papers at the Registry (+2 more)", ilseWi.promptSubtitle);
 
                 // NPC Talk modal with BOTH a ready turn-in AND an available offer must prioritize [?] TURN IN QUEST (+1 more)
+                coord.Hud.QuestJournal.ApplyMarks("#15", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""quest_key"": ""q.next"", ""title"": ""Locker & Tanks"" },
+                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""quest_key"": ""q.turnin"", ""title"": ""First Papers at the Registry"" }
+                    ]")));
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_id"": ""#15"",
                     ""room_name"": ""Registry & Co-op Desk"",
-                    ""room_markers"": [
-                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""q.next"", ""quest_title"": ""Locker & Tanks"" },
-                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""symbol"": ""?"", ""quest_key"": ""q.turnin"", ""quest_title"": ""First Papers at the Registry"" }
-                    ],
                     ""available"": [
                         { ""key"": ""q.next"", ""title"": ""Locker & Tanks"", ""giver_id"": ""#50"", ""giver_name"": ""Ilse Oduya-Brandt"", ""accept_cmd"": ""+quest/accept #50=tok2"" }
                     ],
@@ -14818,14 +14751,14 @@ namespace TacSim.Tests
                 Assert.AreEqual("6,6", hud.TacticalOverview.FirstRowId);
 
                 // 3. Room Quest Banner shows TURN IN prioritized and appends (+1 more) when multiple quests are present
+                hud.QuestJournal.ApplyMarks("#15", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""quest_key"": ""q.offer"", ""title"": ""Locker & Tanks"" },
+                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""quest_key"": ""q.turnin"", ""title"": ""First Papers at the Registry"" }
+                    ]")));
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_id"": ""#15"",
                     ""room_name"": ""Registry & Co-op Desk"",
-                    ""room_markers"": [
-                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""q.offer"", ""quest_title"": ""Locker & Tanks"" },
-                        { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""symbol"": ""?"", ""quest_key"": ""q.turnin"", ""quest_title"": ""First Papers at the Registry"" }
-                    ],
                     ""available"": [
                         { ""key"": ""q.offer"", ""title"": ""Locker & Tanks"", ""giver_id"": ""#50"", ""giver_name"": ""Ilse Oduya-Brandt"" }
                     ],
@@ -15731,12 +15664,12 @@ namespace TacSim.Tests
                 hud.OpsDirectory.BindSources(station, null, null, tradeState, null, null, null);
                 hud.OpsDirectory.BindQuestJournal(hud.QuestJournal);
 
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                        { ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""quest_key"": ""q.avail"", ""title"": ""Offer"" },
+                        { ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""quest_key"": ""q.turnin"", ""title"": ""Turn In"" }
+                    ]")));
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [
-                        { ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""q.avail"", ""quest_title"": ""Offer"" },
-                        { ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""symbol"": ""?"", ""quest_key"": ""q.turnin"", ""quest_title"": ""Turn In"" }
-                    ],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
                         ""title"": ""First Papers at the Registry"",
@@ -16144,6 +16077,13 @@ namespace TacSim.Tests
                 StringAssert.Contains("[Step 3/7]", hud.EconomyPanels.JobsQuestBannerTextForTests);
 
                 // Step 5: Works & Shipyard refit banner shows [Step 5/7]
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
+                        ""npc_id"": ""#11"",
+                        ""npc_name"": ""Maren Halvorsen"",
+                        ""marker"": ""available"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""title"": ""First Papers at the Registry""
+                    }]")));
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -16163,14 +16103,6 @@ namespace TacSim.Tests
                         ""giver_id"": ""#11"",
                         ""giver_name"": ""Maren Halvorsen"",
                         ""accept_cmd"": ""+quest/accept #11=tok1""
-                    }],
-                    ""room_markers"": [{
-                        ""npc_id"": ""#11"",
-                        ""npc_name"": ""Maren Halvorsen"",
-                        ""marker"": ""available"",
-                        ""symbol"": ""!"",
-                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""quest_title"": ""First Papers at the Registry""
                     }],
                     ""completed"": []
                 }")));
@@ -18045,7 +17977,8 @@ namespace TacSim.Tests
                 rv.Contents.Add(new MushObjRef { Id = "#42", Name = "Maren Halvorsen" });
                 rv.NpcIds.Add("#88");
                 rv.NpcIds.Add("#42");
-                rv.QuestMarkers.Add(new MushNpcQuestMarker
+                var marks = new List<MushNpcQuestMarker>();
+                marks.Add(new MushNpcQuestMarker
                 {
                     NpcId = "#88",
                     NpcName = "Dockside Broker",
@@ -18055,7 +17988,7 @@ namespace TacSim.Tests
                     QuestTitle = "Optional Dockside Errand",
                     Category = "optional"
                 });
-                rv.QuestMarkers.Add(new MushNpcQuestMarker
+                marks.Add(new MushNpcQuestMarker
                 {
                     NpcId = "#42",
                     NpcName = "Maren Halvorsen",
@@ -18065,7 +17998,7 @@ namespace TacSim.Tests
                     QuestTitle = "Optional Shift",
                     Category = "optional"
                 });
-                rv.QuestMarkers.Add(new MushNpcQuestMarker
+                marks.Add(new MushNpcQuestMarker
                 {
                     NpcId = "#42",
                     NpcName = "Maren Halvorsen",
@@ -18075,6 +18008,7 @@ namespace TacSim.Tests
                     QuestTitle = "First Papers at the Registry",
                     Category = "guided"
                 });
+                station.ApplyQuestMarkers(marks);
                 station.ApplyRoomView(rv, "#1");
 
                 // 1. StationWorldController selects guided Step 1/7 over optional on Maren (#42) and writes [Step 1/7] + (+1 more)
@@ -18088,13 +18022,13 @@ namespace TacSim.Tests
                 StringAssert.Contains("First Papers at the Registry (+1 more)", marenWi.promptSubtitle);
 
                 // 2. OpsDirectory Room Presence floats Maren ahead of Dockside Broker at equal urgency, shows [Step 1/7] + (+1 more), and labels button OFFER
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                        { ""npc_id"": ""#88"", ""npc_name"": ""Dockside Broker"", ""marker"": ""available"", ""quest_key"": ""side.errand"", ""title"": ""Optional Errand"", ""category"": ""optional"" },
+                        { ""npc_id"": ""#42"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""quest_key"": ""side.extra_shift"", ""title"": ""Optional Shift"", ""category"": ""optional"" },
+                        { ""npc_id"": ""#42"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""First Papers at the Registry"", ""category"": ""guided"" }
+                    ]")));
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [
-                        { ""npc_id"": ""#88"", ""npc_name"": ""Dockside Broker"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""side.errand"", ""quest_title"": ""Optional Errand"", ""category"": ""optional"" },
-                        { ""npc_id"": ""#42"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""side.extra_shift"", ""quest_title"": ""Optional Shift"", ""category"": ""optional"" },
-                        { ""npc_id"": ""#42"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""quest_title"": ""First Papers at the Registry"", ""category"": ""guided"" }
-                    ],
                     ""active"": [],
                     ""available"": [],
                     ""completed"": []
@@ -18110,11 +18044,11 @@ namespace TacSim.Tests
                 Assert.AreEqual("OFFER", hud.OpsDirectory.FirstPresenceRowButtonLabel);
 
                 // 3. Turn-in marker switches action button label to TURN IN
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
+                        { ""npc_id"": ""#42"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""turn_in"", ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""First Papers at the Registry"", ""category"": ""guided"" }
+                    ]")));
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [
-                        { ""npc_id"": ""#42"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""turn_in"", ""symbol"": ""?"", ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""quest_title"": ""First Papers at the Registry"", ""category"": ""guided"" }
-                    ],
                     ""active"": [],
                     ""available"": [],
                     ""completed"": []
@@ -19204,7 +19138,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("CLEAR HOLD AT EXCHANGE", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
                 Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Exchange, hud.ActiveTradeTab);
-                Assert.IsTrue(emitted.Contains("+market/list"), "Expected +market/list on CLEAR HOLD AT EXCHANGE");
+                Assert.IsFalse(emitted.Contains("+market/list"), "the board asks its feed");
                 Assert.IsFalse(emitted.Contains("+coop/refit prospector"), "Must not emit refit while hold has cargo/stores");
 
                 // Registry quick actions highlight [Q] Clear Hold (Exchange) while blocked
@@ -19269,15 +19203,15 @@ namespace TacSim.Tests
                 hud.BindTradeState(tradeState);
 
                 // 1. Available offer from Maren -> NPC Talk modal body includes first OBJECTIVE and REWARD
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""room_markers"": [{
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
                         ""npc_id"": ""#11"",
                         ""npc_name"": ""Maren Halvorsen"",
                         ""marker"": ""available"",
                         ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""quest_title"": ""First Papers at the Registry""
-                    }],
+                        ""title"": ""First Papers at the Registry""
+                    }]")));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
                     ""available"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
                         ""title"": ""First Papers at the Registry"",
@@ -19311,15 +19245,15 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""room_markers"": [{
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
                         ""npc_id"": ""#18"",
                         ""npc_name"": ""Ilse Oduya-Brandt"",
                         ""marker"": ""in_progress"",
                         ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
-                        ""quest_title"": ""Refit the Dray for Surface Mining""
-                    }],
+                        ""title"": ""Refit the Dray for Surface Mining""
+                    }]")));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
                         ""title"": ""Refit the Dray for Surface Mining"",
@@ -19488,13 +19422,13 @@ namespace TacSim.Tests
                 hud.ShowLoginOverlay(false);
 
                 // 1. Guided Step 1 offer in room -> Room Quest Banner includes [Step 1/7]
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
+                        ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""title"": ""First Papers at the Registry""
+                    }]")));
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [{
-                        ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""symbol"": ""!"",
-                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""quest_title"": ""First Papers at the Registry""
-                    }],
                     ""available"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
                         ""title"": ""First Papers at the Registry"", ""giver_id"": ""#11"", ""giver_name"": ""Maren Halvorsen""
@@ -19505,9 +19439,10 @@ namespace TacSim.Tests
                 StringAssert.Contains("[Step 1/7]", hud.RoomQuestBannerLabelForTests);
 
                 // 2. Between guided steps (Step 1 done, walking in Concourse with no room markers) -> Next Step 2/7 banner + [J] ! 2/7 button
+                hud.QuestJournal.ObserveRoom("#20");
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [], ""available"": [], ""active"": [],
+                    ""available"": [], ""active"": [],
                     ""completed"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
                         ""title"": ""First Papers at the Registry""
@@ -19525,7 +19460,7 @@ namespace TacSim.Tests
                 // 3. All 7 guided steps completed -> [J] ★ 7/7 top button, room banner stays unobstructed
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [], ""available"": [], ""active"": [],
+                    ""available"": [], ""active"": [],
                     ""completed"": [
                         { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""1"" },
                         { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"", ""title"": ""2"" },
@@ -19578,13 +19513,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
 
                 // 2. Guided Step 1 offer arrives -> Target Frame updates reactively to [!] Offer [Step 1/7] + QUEST primary button
+                coord.Hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
+                        ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""title"": ""First Papers at the Registry""
+                    }]")));
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [{
-                        ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""symbol"": ""!"",
-                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""quest_title"": ""First Papers at the Registry""
-                    }],
                     ""available"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
                         ""title"": ""First Papers at the Registry"", ""giver_id"": ""#11"", ""giver_name"": ""Maren Halvorsen"",
@@ -19601,13 +19536,13 @@ namespace TacSim.Tests
                 coord.Hud.QuestJournal.CloseQuestDialog();
 
                 // 3. Turn-in ready -> flips reactively to [?] Turn In [Step 1/7] + TURN IN primary button
+                coord.Hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
+                        ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""turn_in"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""title"": ""First Papers at the Registry""
+                    }]")));
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [{
-                        ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""turn_in"", ""symbol"": ""?"",
-                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""quest_title"": ""First Papers at the Registry""
-                    }],
                     ""available"": [],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
@@ -20037,16 +19972,15 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.QuestJournal.ObserveRigStatus(RigOut);
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""room_markers"": [{
+                hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
                         ""npc_id"": ""#31"",
                         ""npc_name"": ""Rosalind Qureshi-Mbeki"",
                         ""marker"": ""turn_in"",
-                        ""symbol"": ""?"",
                         ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
-                        ""quest_title"": ""Scan, Sound, and Mine a Landing Site""
-                    }],
+                        ""title"": ""Scan, Sound, and Mine a Landing Site""
+                    }]")));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
                         ""title"": ""Scan, Sound, and Mine a Landing Site"",
@@ -20138,21 +20072,21 @@ namespace TacSim.Tests
                     {
                         new MushObjRef { Id = "#31", Name = "Rosalind Qureshi-Mbeki" }
                     },
-                    NpcIds = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { "#31" },
-                    QuestMarkers = new System.Collections.Generic.List<MushNpcQuestMarker>
-                    {
-                        new MushNpcQuestMarker
-                        {
-                            NpcId = "#31",
-                            NpcName = "Rosalind Qureshi-Mbeki",
-                            Marker = "turn_in",
-                            Symbol = "?",
-                            QuestKey = "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                            QuestTitle = "Scan, Sound, and Mine a Landing Site"
-                        }
-                    }
+                    NpcIds = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { "#31" }
                 };
                 station.ApplyRoomView(room, selfActorId: "#1");
+                station.ApplyQuestMarkers(new List<MushNpcQuestMarker>
+                {
+                    new MushNpcQuestMarker
+                    {
+                        NpcId = "#31",
+                        NpcName = "Rosalind Qureshi-Mbeki",
+                        Marker = "turn_in",
+                        Symbol = "?",
+                        QuestKey = "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                        QuestTitle = "Scan, Sound, and Mine a Landing Site"
+                    }
+                });
 
                 // 1. Guard active (0t ore stowed) -> coral '!' crest + Recover Rig First prompt + coral [E] banner
                 station.RefreshQuestMarkersForRecoveryState(true);
@@ -20271,7 +20205,6 @@ namespace TacSim.Tests
                 hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
                         ""title"": ""Scan, Sound, and Mine a Landing Site"",
@@ -20327,7 +20260,6 @@ namespace TacSim.Tests
                 // 3. Step 5 Registry: non-empty hold -> amber [Q] Clear Hold (Exchange), empty hold -> LIVE emerald [Q] Refit Dray-P
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
                         ""title"": ""Refit to a Dray-P Prospector"",
@@ -20394,7 +20326,6 @@ namespace TacSim.Tests
                 hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
                         ""title"": ""Scan, Sound, and Mine a Landing Site"",
@@ -20480,7 +20411,6 @@ namespace TacSim.Tests
                 hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
                         ""title"": ""Scan, Sound, and Mine a Landing Site"",
@@ -20573,7 +20503,6 @@ namespace TacSim.Tests
                 hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
                         ""title"": ""Scan, Sound, and Mine a Landing Site"",
@@ -20593,7 +20522,6 @@ namespace TacSim.Tests
                 // 2. Mine completes + ReadyToFinish flips while 0t ore stowed -> recover_rig, NOT ready
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
                         ""title"": ""Scan, Sound, and Mine a Landing Site"",
@@ -20667,7 +20595,6 @@ namespace TacSim.Tests
                 hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [],
                     ""active"": [
                         {
                             ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
@@ -20780,21 +20707,20 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.QuestJournal.ObserveRigStatus(RigOut);
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""room_id"": ""#19"",
-                    ""room_name"": ""Exchange Hall"",
-                    ""room_markers"": [
+                hud.QuestJournal.ApplyMarks("#19", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
                         {
                             ""npc_id"": ""#31"",
                             ""npc_name"": ""Rosalind Qureshi-Mbeki"",
                             ""marker"": ""in_progress"",
-                            ""symbol"": ""?"",
                             ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
-                            ""quest_title"": ""Scan, Sound, and Mine a Landing Site"",
+                            ""title"": ""Scan, Sound, and Mine a Landing Site"",
                             ""category"": ""guided""
                         }
-                    ],
+                    ]")));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_id"": ""#19"",
+                    ""room_name"": ""Exchange Hall"",
                     ""active"": [
                         {
                             ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
@@ -20832,7 +20758,7 @@ namespace TacSim.Tests
                 // 2. Rig recovered (1t carbon_ore stowed via live port.trade) -> top badge, room banner, count, and minimap flip to emerald Turn-In
                 // The rig is home and the player stands with the quest giver.
                 hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
-                hud.QuestJournal.LatestPanel.RoomMarkers[0].Marker = "turn_in";
+                hud.QuestJournal.RoomMarkers[0].Marker = "turn_in";
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -21763,13 +21689,13 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                coord.Hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
+                        ""npc_id"": ""#31"", ""npc_name"": ""Rosalind Qureshi-Mbeki"", ""marker"": ""in_progress"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site""
+                    }]")));
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [{
-                        ""npc_id"": ""#31"", ""npc_name"": ""Rosalind Qureshi-Mbeki"", ""marker"": ""in_progress"", ""symbol"": ""?"",
-                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
-                        ""quest_title"": ""Scan, Sound, and Mine a Landing Site""
-                    }],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
                         ""title"": ""Scan, Sound, and Mine a Landing Site"",
@@ -22268,13 +22194,13 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                coord.Hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
+                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""title"": ""Refit to a Dray-P Prospector""
+                    }]")));
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [{
-                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"",
-                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
-                        ""quest_title"": ""Refit to a Dray-P Prospector""
-                    }],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
                         ""title"": ""Refit to a Dray-P Prospector"",
@@ -22364,13 +22290,13 @@ namespace TacSim.Tests
                 Assert.IsNotNull(ilseWi);
 
                 // 1. Step 1 (no ship chartered yet) -> Target Frame [Q] + CO-OP, NPC Modal offers Open Co-op Desk (+coop)
+                coord.Hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
+                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""title"": ""First Papers at the Registry""
+                    }]")));
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [{
-                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"",
-                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""quest_title"": ""First Papers at the Registry""
-                    }],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
                         ""title"": ""First Papers at the Registry"",
@@ -22407,13 +22333,13 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                coord.Hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
+                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Metals Down the Corridor""
+                    }]")));
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [{
-                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"",
-                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
-                        ""quest_title"": ""Metals Down the Corridor""
-                    }],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
                         ""title"": ""Metals Down the Corridor"",
@@ -22480,13 +22406,13 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                coord.Hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
+                        ""npc_id"": ""#44"", ""npc_name"": ""Jonas Achterberg-Nkemelu"", ""marker"": ""in_progress"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Metals Down the Corridor""
+                    }]")));
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [{
-                        ""npc_id"": ""#44"", ""npc_name"": ""Jonas Achterberg-Nkemelu"", ""marker"": ""in_progress"", ""symbol"": ""?"",
-                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
-                        ""quest_title"": ""Metals Down the Corridor""
-                    }],
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
                         ""title"": ""Metals Down the Corridor"",
@@ -22866,9 +22792,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("17:04 UTC today", coord.TradeState.FormatCompactVoyageEta());
 
                 // Also verify text-line fallback clears on dock and parses `+ship` under way line
-                coord.TradeState.IngestServerLine("phoenix (Dray): docked Ceres Freeport, Berth Gallery.", 1f, out _);
+                coord.TradeState.IngestServerLine("phoenix (Dray): docked Ceres Freeport, Berth Gallery.");
                 Assert.IsFalse(coord.TradeState.HasActiveVoyage, "Docking line must clear active voyage ETA");
-                coord.TradeState.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 2f, out _);
+                coord.TradeState.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
                 Assert.IsTrue(coord.TradeState.IsVoyageUnderWay);
                 Assert.AreEqual("11.4", coord.TradeState.VoyageEtaIcDays);
                 Assert.AreEqual("19:20 UTC today", coord.TradeState.VoyageEtaUtc);
@@ -23619,13 +23545,13 @@ namespace TacSim.Tests
 
                 // 1. Cold arrival in room.c03_arrivals with 0 active/completed quests and Maren offer -> ArrivalWelcomeCard visible
                 coord.Hud.RefreshContextualQuickActions("room.c03_arrivals", isSeatedAtHelm: false);
+                coord.Hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
+                        ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""title"": ""Charter a Hull""
+                    }]")));
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
-                    ""room_markers"": [{
-                        ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""symbol"": ""!"",
-                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""quest_title"": ""Charter a Hull""
-                    }],
                     ""active"": [],
                     ""available"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
@@ -24044,6 +23970,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("LOAD 20 METALS (4000.00cr)", coord.Hud.ExchangeProfitLoadButtonLabelSnapshot);
 
                 Assert.IsTrue(coord.Hud.TriggerExchangeProfitLoadForTests());
+                CollectionAssert.IsEmpty(emitted);
+                Assert.AreEqual("CONFIRM (4000.00cr)", coord.Hud.ExchangeProfitLoadButtonLabelSnapshot);
+                Assert.IsTrue(coord.Hud.TriggerExchangeProfitLoadForTests());
                 CollectionAssert.AreEqual(new[] { "+market/buy #201=20 go max=400000" }, emitted);
 
                 // 2. Step 5 Refit Dray-P suppresses [CORRIDOR CARGO] so players emptying their hold are never tempted to buy cargo
@@ -24410,6 +24339,9 @@ namespace TacSim.Tests
                     "[SELL CARGO] must sit cleanly above [CORRIDOR CARGO] without overlap");
 
                 Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
+                CollectionAssert.IsEmpty(emitted);
+                Assert.AreEqual("CONFIRM (1630.00cr)", coord.Hud.ExchangeRouteTopUpAllLabelSnapshot);
+                Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
                 // Review B-154 / B-150: Fuel dispatches first; Stores waits for "Queued." -> "Done."
                 CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
                 coord.SimulateServerSystemLineForTests("Queued.");
@@ -24444,6 +24376,7 @@ namespace TacSim.Tests
                 }"));
                 Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpVisible);
                 Assert.IsFalse(coord.Hud.IsExchangeRouteTopUpAllVisible, "Top Up All must hide when combined cost exceeds liquid credits");
+                Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpFuel());
                 Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpFuel());
                 CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
 
@@ -24565,6 +24498,8 @@ namespace TacSim.Tests
                 }
 
                 OpenVendorModal("#31", "Rosalind Qureshi-Mbeki");
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[QUEST + ROUTE] 40"));
+                CollectionAssert.IsEmpty(emitted, "the first press asks again");
                 Assert.IsTrue(
                     coord.Hud.TriggerDetailModalButtonContaining("[QUEST + ROUTE] 40"),
                     "Rosalind must boost Step 2 10t fuel quest to cover the 50t Stickney route (+40t)");
@@ -24576,6 +24511,8 @@ namespace TacSim.Tests
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
                     @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
                 OpenVendorModal("#32", "Margit Søndergaard");
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[BUY] 20 METALS · fuel reserved (4000.00cr)"));
+                CollectionAssert.IsEmpty(emitted, "the first press asks again");
                 Assert.IsTrue(
                     coord.Hud.TriggerDetailModalButtonContaining("[BUY] 20 METALS · fuel reserved (4000.00cr)"),
                     "Margit commercial cargo quick-buy must reserve 1600cr for missing route fuel");
@@ -24607,6 +24544,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 OpenVendorModal("#44", "Jonas Achterberg-Nkemelu");
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[SELL] 30 METAL CONCENTRATE (+8400.00cr)"));
+                CollectionAssert.IsEmpty(emitted, "the first press asks again");
                 Assert.IsTrue(
                     coord.Hud.TriggerDetailModalButtonContaining("[SELL] 30 METAL CONCENTRATE (+8400.00cr)"),
                     "Vendor quick-sell must skip unfunded higher bid #500 and select funded 280cr bid #501");
@@ -24963,6 +24902,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("Top Up All (1630.00cr)", coord.Hud.SailingQuickTopUpLabelSnapshot);
                 StringAssert.Contains("1-click top-up ready:", coord.Hud.SailingOutputSnapshot);
 
+                Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
+                CollectionAssert.IsEmpty(emitted);
                 Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
                 // Review B-154 / B-150: Fuel dispatches first; Stores waits for "Queued." -> "Done."
                 CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
@@ -27774,25 +27715,25 @@ namespace TacSim.Tests
         {
             // 1. Arrival text parsing covers ARRIVAL_NOTICE, STATUS_DOCKED, SHIP_DOCKED, and ignores refusal lines.
             var ts = new TacSimTradeAndShipState();
-            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days, about 07:55 UTC today.", 1f, out _);
+            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days, about 07:55 UTC today.");
             Assert.IsTrue(ts.IsVoyageUnderWay);
-            ts.IngestServerLine("07:55 UTC Phoenix docked at Stickney Yards, Berth Gallery.", 2f, out _);
+            ts.IngestServerLine("07:55 UTC Phoenix docked at Stickney Yards, Berth Gallery.");
             Assert.IsFalse(ts.HasActiveVoyage, "ARRIVAL_NOTICE must clear stale under-way voyage");
             Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
 
-            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.", 3f, out _);
+            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.");
             Assert.IsTrue(ts.IsVoyageUnderWay);
-            ts.IngestServerLine("Aboard the Phoenix (FPC-D-0401), docked at Stickney Yards.", 4f, out _);
+            ts.IngestServerLine("Aboard the Phoenix (FPC-D-0401), docked at Stickney Yards.");
             Assert.IsFalse(ts.HasActiveVoyage, "STATUS_DOCKED must clear stale under-way voyage");
             Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
 
-            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.", 5f, out _);
+            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.");
             Assert.IsTrue(ts.IsVoyageUnderWay);
-            ts.IngestServerLine("Phoenix (Dray): docked Stickney Yards, Berth Gallery.", 6f, out _);
+            ts.IngestServerLine("Phoenix (Dray): docked Stickney Yards, Berth Gallery.");
             Assert.IsFalse(ts.HasActiveVoyage, "SHIP_DOCKED must clear stale under-way voyage");
             Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
 
-            ts.IngestServerLine("The Phoenix cannot be cleared for Stickney Yards right now. Nothing was burned.", 7f, out _);
+            ts.IngestServerLine("The Phoenix cannot be cleared for Stickney Yards right now. Nothing was burned.");
             Assert.IsFalse(ts.HasActiveVoyage, "Departure refusal must never set IsVoyageDeparting");
 
             // 2. Full coordinator verification: docked room sync, stairs walk, StandFromHelm, +ship/leave auto-walk,
@@ -27909,7 +27850,7 @@ namespace TacSim.Tests
 
                 // Even if a fresh departing clearance is active while docked, walking bridge -> passage must NEVER re-fire
                 // BERTH CLAMPS RELEASED or yank the player back into the helm seat / orbital camera.
-                coord.TradeState.IngestServerLine("Phoenix (Dray): cleared for Ceres Freeport; the lock is sealing.", 301f, out _);
+                coord.TradeState.IngestServerLine("Phoenix (Dray): cleared for Ceres Freeport; the lock is sealing.");
                 Assert.IsTrue(coord.TradeState.IsVoyageDeparting);
                 coord.Hud.FloatingCallouts.ResetSessionState();
 #if !UNITY_5_3_OR_NEWER
@@ -29169,11 +29110,11 @@ namespace TacSim.Tests
                 hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
                 StringAssert.Contains("T-25s", hud.TacticalOverview.FirstRowDistanceText);
 
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_cd` (1 combat event(s)).", out var cdEv1));
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Launched torpedo salvo (x2) at `raider_cd`.", out var cdEv2));
                 Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("PDC auto-intercept enabled.", out var cdEv4));
-                hud.Overlays.AppendSpaceCombatEvent(cdEv1);
-                hud.Overlays.AppendSpaceCombatEvent(cdEv2);
+                hud.Overlays.TakeSpaceCombatRows(JsonNode.Parse(@"{ ""combat"": [
+                    { ""seq"": 1, ""kind"": ""hit"", ""arm"": ""laser"", ""count"": 1, ""shooter"": { ""id"": ""self"", ""you"": true }, ""target"": { ""id"": ""raider_cd"" }, ""text"": ""A laser shot from your ship hit Raider."" },
+                    { ""seq"": 2, ""kind"": ""launch"", ""arm"": ""torpedo"", ""count"": 2, ""shooter"": { ""id"": ""self"", ""you"": true }, ""target"": { ""id"": ""raider_cd"" }, ""text"": ""Your ship launched 2 torpedoes at Raider."" }
+                ] }"));
                 hud.Overlays.AppendSpaceCombatEvent(cdEv4);
                 StringAssert.Contains("1 FIRED", hud.Overlays.SpaceCombatTallySnapshot);
                 StringAssert.Contains("1 SALVO", hud.Overlays.SpaceCombatTallySnapshot);
@@ -29368,13 +29309,14 @@ namespace TacSim.Tests
                     ""seated"": true, ""match"": 77, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
                     ""power"": ""online"", ""wreck"": true, ""t_ms"": 75000,
                     ""heat"": { ""heat"": 82, ""max"": 100 },
+                    ""score"": { ""shots"": 2, ""hits"": 1, ""kills"": 1, ""text"": ""1/2 shots hit (50%), 1 kill"" },
                     ""notices"": [{ ""kind"": ""hit"", ""designator"": ""B1"" }, { ""kind"": ""kill"", ""designator"": ""B1"" }]
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsTrue(hud.Overlays.IsDebriefCardVisible);
                 Assert.IsTrue(hud.Overlays.ClickDebriefCopyForTests());
                 StringAssert.Contains("Match #77 Debrief (SKIRMISH)", hud.Overlays.LastCopiedDebriefSummary);
-                StringAssert.Contains("Kills 1", hud.Overlays.LastCopiedDebriefSummary);
+                StringAssert.Contains(" · 1/2 shots hit (50%), 1 kill · ", hud.Overlays.LastCopiedDebriefSummary);
                 StringAssert.Contains("Heat 82/100", hud.Overlays.LastCopiedDebriefSummary);
 
                 // Wave CL: Orbital Radar ±6° Spinal Boresight Aim Cone & On-Bore Glow
@@ -29864,10 +29806,11 @@ namespace TacSim.Tests
                 StringAssert.Contains("[J]</b> Aim/Lead", hud.KeybindHelp.SpaceKeybindCardSnapshot);
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""score"": { ""shots"": 2, ""hits"": 1, ""kills"": 1, ""text"": ""1/2 shots hit (50%), 1 kill"" },
                     ""notices"": [ { ""kind"": ""hit"", ""designator"": ""B1"" }, { ""kind"": ""kill"", ""designator"": ""B1"" } ]
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
-                StringAssert.Contains("1K 1/1H", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                StringAssert.Contains("1/2 shots hit (50%), 1 kill", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
 
                 // Wave DK: Space reticle live closing velocity (`+140 m/s`), low-ammo `!` on space mounts, & unlocked Ground Optics nearest foe cue
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
@@ -31767,6 +31710,7 @@ namespace TacSim.Tests
                     ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
                     ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
                     ""shots"": [ [10000, 0, 1, ""hit""] ],
+                    ""best_unit"": 0, ""score_text"": { ""units"": [], ""red"": ""Red: r"", ""blue"": ""Blue: b"", ""best"": ""Top Gun: R1, x"", ""report"": ""The report."" },
                     ""destroyed"": [ [20000, 1] ]
                 }"));
                 arena.SeekReplayMs(0f);
@@ -33100,12 +33044,13 @@ namespace TacSim.Tests
                     ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
                     ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
                     ""shots"": [ [5000, 0, 1, ""miss""], [10000, 0, 1, ""hit""] ],
+                    ""score_text"": { ""units"": [""1/2 shots hit (50%), 1 kill"", ""no shots""] },
                     ""destroyed"": [ [15000, 1] ]
                 }"));
                 coord.ArenaStage.SeekReplayMs(20000f);
                 coord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam: null);
                 Assert.AreEqual(2, coord.Hud.TacticalBrackets.ActiveBracketCount);
-                StringAssert.Contains("1H/2S 1K", coord.Hud.TacticalBrackets.GetActiveBracketSubSnapshot(0));
+                StringAssert.Contains("1/2 shots hit (50%), 1 kill", coord.Hud.TacticalBrackets.GetActiveBracketSubSnapshot(0));
                 StringAssert.Contains("WRECK", coord.Hud.TacticalBrackets.GetActiveBracketSubSnapshot(1));
             }
             finally
@@ -33150,8 +33095,9 @@ namespace TacSim.Tests
                 coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem
                 {
                     Kind = "impact",
-                    Summary = "Corsair drive disabled — target hulk derelict",
+                    Summary = "Corsair is disabled.",
                     TargetId = "raider_gj",
+                    IsKill = true,
                 });
                 Assert.IsTrue(coord.SpaceStage.IsNavalImpactBurstActive);
                 Assert.IsTrue(coord.SpaceStage.LastNavalImpactWasKill, "Disabled/derelict impact must flag LastNavalImpactWasKill");
@@ -33299,7 +33245,8 @@ namespace TacSim.Tests
                 {
                     Kind = "impact",
                     TargetId = "raider_gm",
-                    Summary = "Corsair drive disabled — derelict hulk",
+                    Summary = "Corsair is disabled.",
+                    IsKill = true,
                 });
                 Assert.IsTrue(coord.ShipInterior.IsHoloImpactBurstActive, "Impact event must activate Bridge Holo-Tank explosion burst");
                 Assert.IsTrue(coord.ShipInterior.LastHoloImpactWasKill);
@@ -33441,6 +33388,7 @@ namespace TacSim.Tests
                     ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
                     ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
                     ""shots"": [ [5000, 0, 1, ""miss""], [10000, 0, 1, ""hit""] ],
+                    ""score_text"": { ""units"": [""1/2 shots hit (50%), 1 kill"", ""no shots""] },
                     ""destroyed"": [ [15000, 1] ]
                 }"));
                 coord.ArenaStage.SeekReplayMs(20000f);
@@ -33451,7 +33399,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("RED (1)", coord.Hud.TacticalOverview.GetFilterTabLabelForTests(1));
                 Assert.AreEqual("BLUE (1)", coord.Hud.TacticalOverview.GetFilterTabLabelForTests(2));
                 Assert.AreEqual(2, coord.Hud.TacticalOverview.VisibleRowCount);
-                StringAssert.Contains("1H/2S 1K", coord.Hud.TacticalOverview.GetRowLabelSnapshotForTests(0));
+                StringAssert.Contains("1/2 shots hit (50%), 1 kill", coord.Hud.TacticalOverview.GetRowLabelSnapshotForTests(0));
                 StringAssert.Contains("B1 (WRECK)", coord.Hud.TacticalOverview.GetRowLabelSnapshotForTests(1));
                 Assert.AreEqual("FOLLOW", coord.Hud.TacticalOverview.GetRowSecondaryLabelSnapshotForTests(0));
 
@@ -34327,8 +34275,7 @@ namespace TacSim.Tests
                 // 3. Space combat engagement log surfaces 1-click LOCK button for newest filtered event with valid TargetId
                 overlays.ClearSpaceCombatLogForTests();
                 Assert.IsFalse(overlays.IsSpaceLogLockVisible);
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_gz`.", out var beamEv));
-                overlays.AppendSpaceCombatEvent(beamEv);
+                overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", Summary = "A laser shot from your ship hit Raider.", TargetId = "raider_gz" });
                 Assert.IsTrue(overlays.IsSpaceLogLockVisible);
                 Assert.AreEqual("raider_gz", overlays.SpaceLogLockTargetSnapshot);
                 cmds.Clear();
@@ -35704,8 +35651,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceTowInteractable, "The release opens the collar too");
 
                 overlays.ClearSpaceCombatLogForTests();
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_hq`.", out var ev));
-                overlays.AppendSpaceCombatEvent(ev);
+                overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", Summary = "A laser shot from your ship hit Raider.", TargetId = "raider_hq" });
                 Assert.IsTrue(overlays.IsSpaceLogLockTargetAlreadyLocked);
                 Assert.AreEqual("LOCKED RAIDER", overlays.SpaceLogLockLabelSnapshot);
             }
@@ -35737,6 +35683,7 @@ namespace TacSim.Tests
                     ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
                     ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
                     ""shots"": [ [5000, 0, 1, ""hit""] ],
+                    ""best_unit"": 0, ""score_text"": { ""units"": [], ""red"": ""Red: r"", ""blue"": ""Blue: b"", ""best"": ""Top Gun: R1, x"", ""report"": ""The report."" },
                     ""destroyed"": [ [6000, 1] ]
                 }"));
                 arena.ReplayPlaying = true;
@@ -39372,8 +39319,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 overlays.ClearSpaceCombatLogForTests();
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_jg`.", out var wpnEv));
-                overlays.AppendSpaceCombatEvent(wpnEv);
+                overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", Summary = "A laser shot from your ship hit Raider.", TargetId = "raider_jg" });
                 Assert.IsTrue(overlays.IsSpaceLogFilterInteractableForTests(0));
                 Assert.IsTrue(overlays.IsSpaceLogFilterInteractableForTests(1), "WPN filter with 1 event must be interactable");
                 Assert.IsFalse(overlays.IsSpaceLogFilterInteractableForTests(2), "Empty PDC filter must be disabled");
@@ -40639,7 +40585,7 @@ namespace TacSim.Tests
 
                 // 1. Intact underway transit bar with locked derelict labels HULK (not LOCK) & keeps BRIDGE VIEW
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 2f, out _);
+                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_jv"",
                     ""contacts"": [
@@ -40803,7 +40749,7 @@ namespace TacSim.Tests
                 space.StopDockingSession();
 
                 // 3. Under way disables SolarMap QUEUE DEPART and Sailing Plan Clear & Undock
-                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 7f, out _);
+                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
                 hud.SolarMap.RefreshQuestGuidance();
                 Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
                 Assert.AreEqual("UNDER WAY", hud.SolarMap.DepartButtonLabelSnapshot);
@@ -41060,7 +41006,7 @@ namespace TacSim.Tests
                 space.StopDockingSession();
 
                 // 3. Under way disables Undock & Queue Depart
-                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 5f, out _);
+                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
                 gc.SelectSite("ahuna", "A");
                 Assert.IsFalse(gc.IsUndockSiteButtonInteractable);
                 Assert.AreEqual("Under Way", gc.UndockSiteLabelSnapshot);
@@ -41371,6 +41317,7 @@ namespace TacSim.Tests
                         [2000, 1, 2, ""hit""],
                         [4000, 1, 2, ""hit""]
                     ],
+                    ""best_unit"": 1, ""score_text"": { ""best"": ""Top Gun: R2, x"" },
                     ""destroyed"": [
                         [4000, 2]
                     ]
@@ -42774,6 +42721,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(inv.IsTurnaroundFuelButtonVisible);
                 Assert.IsTrue(inv.IsTurnaroundStoresButtonVisible);
                 Assert.IsTrue(inv.IsTurnaroundAllButtonVisible);
+                Assert.IsTrue(inv.TriggerTurnaroundAll());
                 Assert.IsTrue(inv.TriggerTurnaroundAll());
                 Assert.AreEqual(2, turnaroundCmds.Count);
 
@@ -46003,6 +45951,7 @@ namespace TacSim.Tests
                 goA.transform.SetParent(rootGo.transform, false);
                 var spawnerA = goA.AddComponent<TacSim.Character.CharacterVisualSpawner>();
                 var profA = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarTrooperMale);
+                profA.Outfit = TacSimAvatarProfile.MaxOutfitIndex; // the one that shows the player's own colors
                 profA.PrimaryHex = "E03030";
                 profA.AccentHex = "00FFEE";
                 spawnerA.BuildAvatarVisual(null, profA);
@@ -46011,12 +45960,13 @@ namespace TacSim.Tests
                 goB.transform.SetParent(rootGo.transform, false);
                 var spawnerB = goB.AddComponent<TacSim.Character.CharacterVisualSpawner>();
                 var profB = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarTrooperMale);
+                profB.Outfit = TacSimAvatarProfile.MaxOutfitIndex;
                 profB.PrimaryHex = "2080F0";
                 profB.AccentHex = "FFAA00";
                 spawnerB.BuildAvatarVisual(null, profB);
 
-                UnityEngine.Color colorA = UrpMaterialFactory.GetOpaque("CustomFallbackSuit", profA.GetPrimaryColor(), 0.48f, 0.35f).GetColor("_BaseColor");
-                UnityEngine.Color colorB = UrpMaterialFactory.GetOpaque("CustomFallbackSuit", profB.GetPrimaryColor(), 0.48f, 0.35f).GetColor("_BaseColor");
+                UnityEngine.Color colorA = UrpMaterialFactory.GetOpaque("CustomFallbackSuit", profA.GetSuitColor(), 0.48f, 0.35f).GetColor("_BaseColor");
+                UnityEngine.Color colorB = UrpMaterialFactory.GetOpaque("CustomFallbackSuit", profB.GetSuitColor(), 0.48f, 0.35f).GetColor("_BaseColor");
                 Assert.Greater(UnityEngine.Mathf.Abs(colorA.r - colorB.r) + UnityEngine.Mathf.Abs(colorA.b - colorB.b), 0.5f,
                     "B-39: Distinct fallback avatar colors must not collide in UrpMaterialFactory cache");
 
@@ -46287,8 +46237,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(1, CardCount(card), card);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.History, autoQuery: false);
                 foreach (string line in forged) coord.SimulateServerSystemLineForTests(line);
-                Assert.AreEqual(1, CardCount("OpenQuoteCard_"));
-                Assert.AreEqual(1, CardCount("DebtCard_"));
+                Assert.AreEqual(0, CardCount("OpenQuoteCard_") + CardCount("DebtCard_"), "the books come from the feed alone, whoever prints the line");
                 Assert.AreEqual(1, hud.SocialModal.SquadState.Invitations.Count);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
 
@@ -46362,20 +46311,13 @@ namespace TacSim.Tests
         /// from a server that does not set it: the pattern alone must refuse them.
         /// </summary>
         [Test]
-        public void CL0_PartyNamedLikeAServerLine_MakesNoDebtCardAndMovesNoHull()
+        public void CL0_PartyNamedLikeAServerLine_MovesNoHull()
         {
             string[] Lines(string name) => new[]
             {
                 $"Griefer invited you to {name} (party 3). +party/accept 3 or +party/decline 3.",
                 $"You joined {name} (party 3)."
             };
-            foreach (string fine in new[]
-            {
-                "fine #12 of 5.00 cr, due (+debts/pay 12)",
-                "A: b, proven by c IC; fine #12 of 5.00 cr, due (+debts/pay 12)."
-            })
-                Assert.AreEqual(0, TacSim.UI.TacSimEconomyParsers.ParseDebtLines(Lines(fine), out _).Count, fine);
-
             const string underWay = "Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.";
             var ts = new TacSimTradeAndShipState();
             foreach (string name in new[]
@@ -46386,10 +46328,10 @@ namespace TacSim.Tests
                 "Kestrel (Dray): cleared for Ceres Halo (ceres_halo)"
             })
             {
-                foreach (string line in Lines(name)) ts.IngestServerLine(line, 1f, out _);
+                foreach (string line in Lines(name)) ts.IngestServerLine(line);
                 Assert.IsFalse(ts.HasActiveVoyage, name);
             }
-            ts.IngestServerLine(underWay, 2f, out _);
+            ts.IngestServerLine(underWay);
             Assert.IsTrue(ts.HasActiveVoyage);
             string[] arrivals =
             {
@@ -46403,13 +46345,13 @@ namespace TacSim.Tests
             {
                 foreach (string line in Lines(name))
                 {
-                    ts.IngestServerLine(line, 3f, out _);
+                    ts.IngestServerLine(line);
                     Assert.IsFalse(TacSimTradeAndShipState.IsHullAtPortLine(line), line);
                 }
             }
             Assert.IsTrue(ts.HasActiveVoyage);
             foreach (string line in arrivals) Assert.IsTrue(TacSimTradeAndShipState.IsHullAtPortLine(line), line);
-            ts.IngestServerLine(arrivals[3], 4f, out _);
+            ts.IngestServerLine(arrivals[3]);
             Assert.IsFalse(ts.HasActiveVoyage);
             StringAssert.StartsWith("Ceres", ts.RecentArrivalPort);
 
@@ -46443,7 +46385,7 @@ namespace TacSim.Tests
             })
             {
                 var ts = new TacSimTradeAndShipState();
-                ts.IngestServerLine(line, 1f, out _);
+                ts.IngestServerLine(line);
                 Assert.IsTrue(ts.HasActiveVoyage, line);
                 Assert.AreEqual("Ceres Halo (ceres_halo)", ts.VoyageDestination, line);
             }
@@ -46465,11 +46407,11 @@ namespace TacSim.Tests
             {
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
-                coord.DispatchCommandForTests("+notes");
-                coord.SimulateServerSystemLineForTests("Your notes:");
-                coord.SimulateServerSystemLineForTests("  deal             [unapproved]  Hold here", playerText: PlayerText.Part);
-                Assert.AreEqual(1, coord.Hud.SocialModal.SquadState.Notes.Count);
-                Assert.AreEqual("Hold here", coord.Hud.SocialModal.SquadState.Notes[0].Text);
+                coord.DispatchCommandForTests("+party");
+                coord.SimulateServerSystemLineForTests("Parties you are in:");
+                coord.SimulateServerSystemLineForTests("  4 Hold here — forming, led by Griefer", playerText: PlayerText.Part);
+                Assert.AreEqual(1, coord.Hud.SocialModal.SquadState.Parties.Count);
+                Assert.AreEqual("Hold here", coord.Hud.SocialModal.SquadState.Parties[0].Name);
 
                 // The mail reader keeps the body after its own "----".
                 var mail = coord.Hud.SocialModal;
@@ -46906,11 +46848,9 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("OtherCrew now holds `helm` on Phoenix.", null);
                 Assert.AreEqual(string.Empty, coord.SpaceStage.ActiveBridgeSeat);
 
-                // B-165: Player-authored Sys lines inside `+notes`, and a player's words in `+jobs`, are fenced from chat-offer scraping
+                // B-165: A player's words in `+notes` and in `+jobs` are fenced from chat-offer scraping
                 coord.Hud.ClearChatOffers();
-                coord.RecordOutboundPendingParsers("+notes", isSilent: false);
-                coord.HandleServerSystemLine("Your notes:", null);
-                coord.HandleServerSystemLine("  memo [approved] +market/accept 4444 go and +core/accept #55=go", null);
+                coord.HandleServerSystemLine("  memo [approved] +market/accept 4444 go and +core/accept #55=go", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +notes must not spawn chat offers");
 
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
@@ -47035,9 +46975,9 @@ namespace TacSim.Tests
 
                 // 6. Feature: Overhead passenger ($) and crew_hire (#) markers parse below quest priority
                 var parsed = MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
-                    { ""npc_id"": ""#805"", ""npc_name"": ""Nadia Okafor-Sato"", ""marker"": ""passenger"", ""symbol"": ""$"", ""quest_title"": ""Seeking paid passage to Stickney Yards"" },
-                    { ""npc_id"": ""#802"", ""npc_name"": ""Tomas Lindholm"", ""marker"": ""crew_hire"", ""symbol"": ""#"", ""quest_title"": ""Available for crew (mining)"" },
-                    { ""npc_id"": ""#801"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""q.1"", ""quest_title"": ""First Charter"" }
+                    { ""npc_id"": ""#805"", ""npc_name"": ""Nadia Okafor-Sato"", ""marker"": ""passenger"", ""title"": ""Seeking paid passage to Stickney Yards"" },
+                    { ""npc_id"": ""#802"", ""npc_name"": ""Tomas Lindholm"", ""marker"": ""crew_hire"", ""title"": ""Available for crew (mining)"" },
+                    { ""npc_id"": ""#801"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""quest_key"": ""q.1"", ""title"": ""First Charter"" }
                 ]"));
                 Assert.AreEqual(3, parsed.Count);
                 Assert.AreEqual("$", parsed[0].Symbol);

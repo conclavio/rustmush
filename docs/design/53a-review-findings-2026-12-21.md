@@ -50,7 +50,8 @@ B-149.
 §10 at `42fa47325`. They will drift. "Studio" is the web Content Studio.
 
 **What "Unity" means on a studio entry.** It means that the C# copy holds the same fault. It does not
-always mean that a Unity user can reach it.
+always mean that a Unity user can reach it. The list is that of 2026-12-21. Since CS.10b (2026-12-23) a Unity user
+reaches every method that is left ([doc 53 §7.1](53-clients-and-studio-retrospective.md#71-the-units)).
 - **No Unity control reaches these.** The faults are latent there: the heals and rebalance tools in
   B-009, B-010, B-011, B-012, B-056, B-150, B-157, B-164, B-165, B-175, B-181, B-186, B-190, B-191, B-193
   and B-393, the cloner in B-182, and the wizards in B-019, B-020, B-021, B-022 and B-023.
@@ -1786,7 +1787,8 @@ server. §2 gives the order to fix them.
   the kernel's hit and intercept events as structured rows and count those.
   [space-fire.ts:4158](../../web/src/lib/tacsim/space-fire.ts#L4158),
   [space-fire.ts:2434](../../web/src/lib/tacsim/space-fire.ts#L2434),
-  [space-fire.ts:2472](../../web/src/lib/tacsim/space-fire.ts#L2472)
+  [space-fire.ts:2472](../../web/src/lib/tacsim/space-fire.ts#L2472). **Since CL.8c** the server sends the
+  results as rows of `space.cockpit`, and the tallies count those and no line of text.
 - **B-118. The web docking time readout stays at 60.0s left until the server aborts the approach.**
   (web; since [#1587](https://github.com/conclavio/rustmush/pull/1587)) The docking display subtracts
   `frames_stepped` from `max_frames`, but the docking feed never carries `frames_stepped`. The local
@@ -6436,9 +6438,9 @@ only judged from the picture is said so.
 | Where they are mended | Bugs |
 |---|---|
 | The Unity scene | B-563, B-567, B-571, B-572, B-573; then B-570 |
-| Quests and people | B-564, B-565, B-566, B-568 |
+| Quests and people | B-564, B-565, B-566, B-568; then B-569 with CL.14 |
 | The terminal | B-576 |
-| After the units that hold the same files | B-569 after CL.14 and CL.24; B-575 after CL.21 and CL.7; B-574 with CL.7 and CL.34 |
+| After the units that hold the same files | B-575 after CL.21 and CL.7; B-574 with CL.7 and CL.34 |
 
 ### P2
 

@@ -49,6 +49,16 @@ namespace TacSim.UI
         public int SolvencyHorizonDays { get; private set; } = 30;
         public int SolvencyDemandFillPct { get; private set; } = 50;
         public int ActiveTileCount { get; private set; }
+        internal string DetailText => _detailText != null ? _detailText.text : string.Empty;
+        /// <summary>The open pack is that of the outer bodies. The trade lane has bodies too, but its ports are edited with it.</summary>
+        internal bool ShowsOuterBodies
+        {
+            get
+            {
+                var map = TacSimCorridorArbitrageModel.BuildCorridorMapSummary(_doc);
+                return map.Ports.Count == 0 && map.Routes.Count == 0 && TacSimOuterBodiesModel.Analyze(_doc).Bodies.Count > 0;
+            }
+        }
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public StudioRelayNetworkReport LastRelayReport { get; private set; }
         public StudioRelayCoverageAuditReport LastRelayCoverageAudit { get; private set; }
@@ -347,7 +357,10 @@ namespace TacSim.UI
             }
             LastRelayReport = null;
             LastRelayFailover = null;
-            if (TryFindRegionDef(out var regionId, out var regionDef))
+            var map = TacSimCorridorArbitrageModel.BuildCorridorMapSummary(_doc);
+            bool lane = map.Ports.Count > 0 || map.Routes.Count > 0;
+            // The trade lane has a region too, the space between its ports. The map shows the lane until the author picks that entry.
+            if (TryFindRegionDef(out var regionId, out var regionDef) && (!lane || regionId == _selectedEntryId))
             {
                 LastOuterBodiesReport = null;
                 LastOuterBodiesAudit = null;
@@ -358,8 +371,7 @@ namespace TacSim.UI
             }
             LastRegionBiomeAudit = null;
             LastRegionAtlas = null;
-            var map = TacSimCorridorArbitrageModel.BuildCorridorMapSummary(_doc);
-            if (map.Ports.Count == 0 && map.Routes.Count == 0)
+            if (!lane)
             {
                 var outer = TacSimOuterBodiesModel.Analyze(_doc);
                 if (outer.Bodies.Count > 0)
@@ -604,14 +616,6 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : $"Region biome & 2350 theme guardrails healthy ({summary.BannedTerms.Count} banned terms).";
-        }
-
-        public int TriggerNormalizeRegionBiome()
-        {
-            if (_doc == null) return 0;
-            var next = TacSimStationProseLinterModel.NormalizeRegionBiomeBounds(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} region biome / theme field(s).");
-            return fixedCount;
         }
 
         private void RenderOuterBodies(StudioOuterBodiesReport report)

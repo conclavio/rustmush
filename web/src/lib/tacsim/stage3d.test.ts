@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { TacsimStage3D } from "./stage3d";
-import { decodeTacsimRoomAmbient, parseNeighborhoodPack, parseShipUnitJson } from "./spatial";
+import { computePackGeometrySignature, decodeTacsimRoomAmbient, parseNeighborhoodPack, parseShipUnitJson } from "./spatial";
 
 function readRepoContent(rel: string): string {
   const full = path.resolve(process.cwd(), "..", "crates", "tacsim", "content", rel);
@@ -201,6 +201,125 @@ describe("faults of the scenes that players reported (docs/design/53a)", () => {
     // The last row of the map lies at v = 1, and that is the tip.
     const { position, uv } = geometry.attributes as Record<string, THREE.BufferAttribute>;
     for (let i = 0; i < uv!.count; i++) expect(uv!.getY(i) === 1).toBe(position!.getY(i) > 0);
+    stage.dispose();
+  });
+});
+
+describe("B-570: a room with a window has a view", () => {
+  type Wi = { kind: string; title: string; actionOrKey: string; detailBody?: string; worldPos: THREE.Vector3; meshTargets: THREE.Object3D[] };
+  type Intern = {
+    stationRoot: THREE.Group;
+    interactables: Wi[];
+    wallObstacles: THREE.Box3[];
+    viewPlanets: THREE.Mesh[];
+    atlasToWorld(ax: number, y: number, ay: number): THREE.Vector3;
+    onFrame(nowMs: number): void;
+  };
+
+  function stand(pack: ReturnType<typeof parseNeighborhoodPack>, room: string) {
+    const stage = new TacsimStage3D(document.createElement("canvas"), {
+      onSendCommand: () => {},
+      onPhysicalLocationChanged: () => {},
+      onFocusedPromptChanged: () => {},
+      onInteractableTriggered: () => {},
+      isUiBlockingInput: () => false,
+      createRenderer: () => makeMockRenderer(),
+    });
+    stage.syncWorldState({
+      stationPack: pack,
+      shipTemplate: parseShipUnitJson(readRepoContent("units/dray_p.json"), "tacsim.unit.dray_p"),
+      isAboardShip: false,
+      serverStationRoomEntry: room,
+      serverShipCompartment: null,
+      roomRevision: 1,
+      ambient: decodeTacsimRoomAmbient(null),
+      visibleActors: [],
+      actorSpeech: {},
+      actorComposing: {},
+      stowageCargoKg: 0,
+      holotankData: null,
+    } as unknown as Parameters<TacsimStage3D["syncWorldState"]>[0]);
+    return { stage, intern: stage as unknown as Intern };
+  }
+
+  /** What a line from inside the room at (ax, ay) to the outside meets first. */
+  function firstHit(intern: Intern, from: THREE.Vector3, to: THREE.Vector3): THREE.Mesh | undefined {
+    intern.stationRoot.updateMatrixWorld(true);
+    const meshes: THREE.Object3D[] = [];
+    intern.stationRoot.traverse((o) => {
+      const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if ((o as THREE.Mesh).isMesh && !mat?.transparent) meshes.push(o);
+    });
+    const ray = new THREE.Raycaster(from, to.clone().sub(from).normalize());
+    return ray.intersectObjects(meshes, false)[0]?.object as THREE.Mesh | undefined;
+  }
+
+  it("shows Mars through the two windows of the Yard Observation Gallery and labels the view", () => {
+    const pack = parseNeighborhoodPack(readRepoContent("atlas/neighborhood.stickney_yards.json"), "neighborhood.stickney_yards");
+    const { stage, intern } = stand(pack, "room.p12_observation");
+    const [mars, ...more] = intern.viewPlanets;
+    expect(more).toHaveLength(0);
+
+    // From the middle of the room the eye reaches Mars through each window, and rock beside them.
+    const eye = intern.atlasToWorld(188.5, 7 + 1.7, 167.5);
+    expect(firstHit(intern, eye, intern.atlasToWorld(184, 7 + 3, 180))?.name).toBe("WindowViewPlanet");
+    expect(firstHit(intern, eye, intern.atlasToWorld(193, 7 + 3, 180))?.name).toBe("WindowViewPlanet");
+    expect(firstHit(intern, eye, intern.atlasToWorld(188.5, 7 + 3, 180))?.name).toBe("");
+    const angle = 2 * Math.asin(75 / eye.distanceTo(mars!.position)) * THREE.MathUtils.RAD2DEG;
+    expect(angle).toBeGreaterThan(38);
+    expect(angle).toBeLessThan(46);
+    expect((mars!.material as THREE.MeshStandardMaterial).map).not.toBeNull();
+    // Glass stops the player as a wall does.
+    const glass = intern.atlasToWorld(184, 8, 180);
+    expect(intern.wallObstacles.some((b) => b.containsPoint(glass))).toBe(true);
+
+    // It turns, but slowly.
+    const before = mars!.rotation.y;
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    intern.onFrame(performance.now() + 50);
+    vi.unstubAllGlobals();
+    expect(mars!.rotation.y).toBeGreaterThan(before);
+    expect(mars!.rotation.y - before).toBeLessThan(0.001);
+
+    // All four details can be looked at. None stands on a console.
+    const seen = intern.interactables.filter((wi) => wi.worldPos.z < intern.atlasToWorld(0, 0, 179).z && wi.worldPos.x > intern.atlasToWorld(177, 0, 0).x);
+    expect(seen.map((wi) => wi.actionOrKey).sort()).toEqual(["look Guard pad", "look Mars", "look drydocks", "look refinery"]);
+    for (const wi of seen) expect(wi.meshTargets.every((m) => (m as THREE.Sprite).isSprite)).toBe(true);
+    stage.dispose();
+  });
+
+  it("gives the same to a window in any wall of any port, and keeps the berth gallery as it was", () => {
+    const doc = JSON.parse(readRepoContent("atlas/neighborhood.voltaire_anchorage.json"));
+    const room = Object.entries<{ kind: string; def: { footprint: { rect: number[][] }; surface: unknown; details?: object } }>(doc.entries)
+      .find(([id, e]) => e.kind === "room" && !id.includes("berth"))!;
+    const [[x0, y0], [, y1]] = room[1].def.footprint.rect as [[number, number], [number, number]];
+    doc.entries["feature.window_test"] = {
+      kind: "feature",
+      def: {
+        feature_kind: "window", polyline: [[x0, y0 + 1], [x0, y1 - 1]], room: room[0],
+        surface: room[1].def.surface, z_range: [0.8, 3], blocks: { movement: true, sight: false },
+      },
+    };
+    const id = "neighborhood.voltaire_anchorage";
+    const plain = stand(parseNeighborhoodPack(readRepoContent("atlas/neighborhood.voltaire_anchorage.json"), id), room[0]);
+    expect(plain.intern.viewPlanets).toHaveLength(0);
+    const plaques = (i: Intern) => i.interactables.filter((wi) => wi.kind === "plaque" && wi.meshTargets.some((m) => (m as THREE.Mesh).isMesh)).length;
+    const details = Object.keys(room[1].def.details ?? {}).length;
+    const pack = parseNeighborhoodPack(JSON.stringify(doc), id);
+    const { stage, intern } = stand(pack, room[0]);
+    expect(intern.viewPlanets).toHaveLength(1);
+    // Outside the west wall.
+    expect(intern.viewPlanets[0]!.position.x).toBeLessThan(intern.atlasToWorld(x0 - 100, 0, 0).x);
+    expect((intern.viewPlanets[0]!.material as THREE.MeshStandardMaterial).map).not.toBeNull();
+    // Only the room with the window changes its consoles.
+    expect(details).toBeGreaterThan(0);
+    expect(plaques(plain.intern) - plaques(intern)).toBeLessThanOrEqual(details);
+    expect(plaques(intern)).toBeGreaterThan(0);
+
+    // A pack that arrives later with a window builds the station again.
+    const before = parseNeighborhoodPack(readRepoContent("atlas/neighborhood.voltaire_anchorage.json"), id);
+    expect(computePackGeometrySignature(pack)).not.toBe(computePackGeometrySignature(before));
+    plain.stage.dispose();
     stage.dispose();
   });
 });

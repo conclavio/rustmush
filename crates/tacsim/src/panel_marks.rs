@@ -231,6 +231,11 @@ fn commit_landed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     }
 }
 
+/// A locker was opened. Its owner has a row for it from now on, while they stand at its port.
+pub(crate) fn locker_opened(w: &mut World, vault: VaultId) {
+    goods_changed(w, &BTreeSet::from([EndpointRef(vault)]));
+}
+
 /// Goods came to `places` or went: in the hold of a ship, for whoever reads what is in it, and in
 /// a locker, for its owner while they stand at its port. Most commits touch neither, and cost
 /// nobody a look.

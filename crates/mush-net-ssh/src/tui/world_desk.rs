@@ -58,7 +58,7 @@ impl DeskTab for WorldDeskTab {
         }
     }
 
-    /// The end-user register waits for its section (53c CL.40b), and the site builder for its feed (CL.61).
+    /// The end-user register waits for its section (53c CL.36), and the site builder for its feed (CL.61).
     fn refresh_queries(self) -> &'static [&'static str] {
         match self {
             Self::Factions | Self::Territory | Self::SceneIntel => &[],
@@ -884,7 +884,7 @@ const NOT_YET: &str = "(loading... r asks again)";
 /// The scene that the player is in, or the last one after it has ended. The server sends it to each member
 /// when something in it changes. Staff get the scene of the room where they stand.
 fn scene(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
-    let mut lines = vec![DeskLine::Heading("Current Scene Status")];
+    let mut lines = vec![DeskLine::Heading("Current Scene Status".into())];
     let held = feeds.panels.get(SCENES);
     if held.is_some_and(|scene| scene.is_null() || is_over(scene)) {
         lines.push(DeskLine::Note(note("You are not in a scene.")));
@@ -995,7 +995,7 @@ fn scene_detail(scene: &Value) -> Vec<Line<'static>> {
 
 /// What the player's informants have told them, the newest first.
 fn intel(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
-    let mut lines = vec![DeskLine::Heading("Informant Intel Briefings")];
+    let mut lines = vec![DeskLine::Heading("Informant Intel Briefings".into())];
     let Some(frame) = feeds.panels.get(INTEL) else {
         lines.push(DeskLine::Note(note(NOT_YET)));
         return lines;
@@ -1087,7 +1087,7 @@ mod tests {
     // ---- opening ----
 
     /// The done test of CL.40a: a tab that has moved sends no command. The register of end users is the
-    /// one that waits (CL.40b), and the site builder is a desk of its own (CL.61).
+    /// one that waits (CL.36), and the site builder is a desk of its own (CL.61).
     #[test]
     fn opening_a_tab_sends_no_command_and_asks_for_its_sections_once() {
         let network = |sections: Value| ("port.network", json!({ "sections": sections }));

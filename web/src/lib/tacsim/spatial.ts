@@ -68,6 +68,8 @@ export interface AtlasFeatureDef {
   floorIndex: number;
   pointA: Vec2;
   pointB: Vec2;
+  /** How far above the deck it starts. */
+  bottomM: number;
   heightM: number;
   blocksMovement: boolean;
 }
@@ -629,7 +631,46 @@ export function computePackGeometrySignature(pack: AtlasNeighborhoodPack): strin
     const r = pack.rooms.get(k);
     if (r) parts.push(`${r.entryId}:${r.floorIndex}:${r.minX},${r.minY},${r.maxX},${r.maxY}`);
   }
+  for (const f of pack.features) {
+    if (f.featureKind !== "window") continue;
+    parts.push(`${f.entryId}:${f.roomId}:${f.pointA.x},${f.pointA.y},${f.pointB.x},${f.pointB.y}:${f.bottomM},${f.heightM}`);
+  }
   return parts.join("|");
+}
+
+/** A window in one wall of a room, in atlas metres. Heights are above the deck. */
+export interface RoomWindow {
+  /** The wall runs east and west. */
+  alongX: boolean;
+  wall: number;
+  /** The way from the wall into the room, on the atlas. */
+  inward: 1 | -1;
+  from: number;
+  to: number;
+  bottom: number;
+  top: number;
+}
+
+/** The windows that the pack puts in the walls of `room`. */
+export function windowsOfRoom(pack: AtlasNeighborhoodPack, room: AtlasRoomDef, wallTop: number): RoomWindow[] {
+  const found: RoomWindow[] = [];
+  for (const f of pack.features) {
+    if (f.featureKind !== "window" || f.roomId !== room.entryId) continue;
+    const alongX = Math.abs(f.pointA.y - f.pointB.y) < 0.25;
+    if (!alongX && Math.abs(f.pointA.x - f.pointB.x) >= 0.25) continue;
+    const [wall, low, high] = alongX ? [f.pointA.y, room.minY, room.maxY] : [f.pointA.x, room.minX, room.maxX];
+    const atLow = Math.abs(wall - low) < 0.25;
+    if (!atLow && !(Math.abs(wall - high) < 0.25)) continue;
+    const [a, b] = alongX ? [f.pointA.x, f.pointB.x] : [f.pointA.y, f.pointB.y];
+    const from = Math.max(Math.min(a, b), alongX ? room.minX : room.minY);
+    const to = Math.min(Math.max(a, b), alongX ? room.maxX : room.maxY);
+    const bottom = Math.max(0, f.bottomM);
+    const top = Math.min(wallTop, f.bottomM + f.heightM);
+    if (to - from > 0.5 && top - bottom > 0.5) {
+      found.push({ alongX, wall: atLow ? low : high, inward: atLow ? 1 : -1, from, to, bottom, top });
+    }
+  }
+  return found;
 }
 
 export function computeShipTemplateSignature(tpl: ShipUnitTemplate): string {
@@ -919,6 +960,7 @@ export function parseNeighborhoodPack(
         floorIndex: floorIdx,
         pointA: { x: asNum(p0[0]), y: asNum(p0[1]) },
         pointB: { x: asNum(p1[0]), y: asNum(p1[1]) },
+        bottomM: zRange ? asNum(zRange[0], 0) : 0,
         heightM: h,
         blocksMovement: blocks ? asBool(blocks["movement"], false) : false,
       });

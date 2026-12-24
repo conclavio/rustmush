@@ -8,6 +8,7 @@ import {
   addUnitComponent,
   computeShipPerformance,
   extractUnitShipModel,
+  refitUnitComponent,
   removeShipInteriorRoom,
   removeUnitComponent,
   updateSectionArmor,
@@ -21,6 +22,7 @@ import {
   MAX_BERTHS,
   applyArmorDistributionProfile,
   scaleUnitArmor,
+  setPackVersion,
   unitClassOf,
 } from "./unit-ship-editor";
 
@@ -280,5 +282,34 @@ describe("Ship & Combat Unit Designer model", () => {
       refId: "tacsim.sensor.thermal_mk1",
     });
     expect(sensorOf(mounted).thermal).toEqual(sensorOf(shipped("line_tank_thermal.json")).thermal);
+  });
+
+  it("puts another part in a component's place and keeps the rest of the component (Q-53-24)", () => {
+    type Comp = { id: string; section: string; role: Record<string, unknown> };
+    const compsOf = (doc: JsonValue) => defOf(doc).components as Comp[];
+    const tank = shipped("line_tank.json");
+    const at = (kind: string) => compsOf(tank).findIndex((c) => c.role.kind === kind);
+    const [gun, sight, core] = [at("weapon"), at("sensor"), at("core")];
+    compsOf(tank)[gun]!.role.arc_mdeg = 90_000;
+
+    const laser = refitUnitComponent(tank, gun, "tacsim.weapon.laser_mk1");
+    const was = compsOf(tank)[gun]!;
+    expect(compsOf(laser)[gun]).toEqual({ ...was, role: { ...was.role, weapon: "tacsim.weapon.laser_mk1" } });
+    // The loader refuses a laser on a unit without cooling.
+    expect(defOf(laser).heat_dissipation_per_s).toBeGreaterThan(0);
+
+    // B-176: the thermal channel comes and goes with the sight.
+    const thermal = refitUnitComponent(tank, sight, "tacsim.sensor.thermal_mk1");
+    expect(compsOf(thermal)[sight]!.role.thermal).toEqual({ powered_permille: 650, cold_permille: 120 });
+    expect("thermal" in compsOf(refitUnitComponent(thermal, sight, "tacsim.sensor.visual_mk1"))[sight]!.role).toBe(false);
+
+    expect(compsOf(refitUnitComponent(tank, core, "tacsim.core.command"))[core]!.role.core).toBe("tacsim.core.command");
+    expect(refitUnitComponent(tank, 99, "tacsim.core.command")).toBe(tank);
+  });
+
+  it("sets a pack's version, from 1", () => {
+    const versionOf = (doc: JsonValue) => (doc as { manifest: { version: number } }).manifest.version;
+    expect(versionOf(setPackVersion(sampleDrayDoc(), 6))).toBe(6);
+    expect(versionOf(setPackVersion(sampleDrayDoc(), 0))).toBe(1);
   });
 });

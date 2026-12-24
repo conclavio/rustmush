@@ -552,6 +552,12 @@ fn independent_quests_on_one_giver_require_explicit_selection() {
             .is_empty()
     );
     step(&mut rig, actor, npc, &first_key, "finish");
+    // Asked about a closed quest, they tell of that one alone, and never that they have no errand.
+    let (out, _) = command(&mut rig, actor, &format!("+quest #{}={first_key}", npc.0));
+    assert!(
+        out.contains("completed with") && !out.contains("no errand") && !out.contains(second_key),
+        "{out}"
+    );
     let (out, queued) = command(&mut rig, actor, &format!("+quest/abandon #{}", npc.0));
     assert_eq!(
         queued.len(),
@@ -608,7 +614,7 @@ fn adding_followups_preserves_a_completed_historical_single_quest_and_its_passen
     let (mut rig, actor, npc, booking) =
         passengers::paid_arrival_at_ceres_from(stocked_with_passenger(true, true));
     // Load the current catalog, which must wait for the explicitly approved
-    // passenger v1 -> v2 upgrade before it can seed the later quest pack.
+    // passenger v1 -> v3 upgrade before it can seed the later quest pack.
     rig = reboot(rig, &[actor]);
     let plan = run(
         &mut rig.tw,
@@ -626,7 +632,7 @@ fn adding_followups_preserves_a_completed_historical_single_quest_and_its_passen
         &format!("@atlas/pack apply {fingerprint}"),
     );
     assert!(
-        applied.contains("Applied tacsim.passengers.stickney@2:"),
+        applied.contains("Applied tacsim.passengers.stickney@3:"),
         "{applied}"
     );
     assert!(
@@ -833,18 +839,21 @@ fn large_npc_quest_catalog_returns_complete_private_commands_and_exact_selectors
     let (full_journal, queued) = command(&mut rig, actor, &format!("+quest #{}", npc.0));
     assert!(queued.is_empty());
     assert!(full_journal.len() > mush_core::MAX_INTERFACE_REPLY_BYTES);
-    let journal = read(&mut rig, "quest.status", json!({}));
-    assert_eq!(journal.audience, mush_core::ReplyAudience::Asker);
-    assert!(journal.text.len() <= mush_core::MAX_INTERFACE_REPLY_BYTES);
-    assert!(!journal.text.contains('…') && !journal.text.contains("..."));
-    for source in &sources {
-        assert!(
-            journal
-                .text
-                .contains(&format!("Read: +quest #{}={source}\n", npc.0)),
-            "{}",
-            journal.text
-        );
+    // With nothing left to offer, an offer answers with the journal too.
+    for ability in ["quest.status", "quest.offer"] {
+        let journal = read(&mut rig, ability, json!({}));
+        assert_eq!(journal.audience, mush_core::ReplyAudience::Asker);
+        assert!(journal.text.len() <= mush_core::MAX_INTERFACE_REPLY_BYTES);
+        assert!(!journal.text.contains('…') && !journal.text.contains("..."));
+        for source in &sources {
+            assert!(
+                journal
+                    .text
+                    .contains(&format!("Read: +quest #{}={source}\n", npc.0)),
+                "{}",
+                journal.text
+            );
+        }
     }
     let single = read(&mut rig, "quest.status", json!({"quest":sources[0]}));
     assert_eq!(single.audience, mush_core::ReplyAudience::Asker);
@@ -877,39 +886,21 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
         "Maren Halvorsen must stand in Port Watch Arrivals where new players spawn"
     );
 
-    // 1. Entering Port Watch Arrivals emits live `ambient.quest_markers` (`!` available on Maren)
+    // 1. In Port Watch Arrivals Maren has the `!`, and its command prints her offer.
     teleport(&mut rig.tw, actor, arrivals);
     pump(&mut rig);
-    let look_events = rig.tw.run(actor, "look");
-    let room_markers = look_events
-        .iter()
-        .find_map(|(_, ev)| match ev {
-            mush_proto::OutputEvent::Room(rv) => rv.ambient.get("quest_markers").cloned(),
-            _ => None,
-        })
-        .expect("RoomView in Port Watch Arrivals must include ambient.quest_markers");
-    assert_eq!(room_markers[0]["npc_name"], "Maren Halvorsen");
-    assert_eq!(room_markers[0]["marker"], "available");
-    assert_eq!(room_markers[0]["symbol"], "!");
-    assert_eq!(room_markers[0]["quest_key"], STEP1);
+    let mark = support::mark_over(&mut rig.tw, actor, maren).expect("Maren has an offer");
+    assert_eq!(mark["npc_name"], "Maren Halvorsen");
+    assert_eq!(mark["marker"], "available");
+    assert_eq!(mark["quest_key"], STEP1);
+    let (said, _) = command(&mut rig, actor, mark["command"].as_str().unwrap());
+    assert!(said.contains("+quest/accept "), "{said}");
 
     // 2. Querying `tacsim.quests` returns the signed `accept_cmd` for Maren's guided quest
-    let query_quests = |rig: &Rig| -> Value {
-        let (_, handler) = rig
-            .tw
-            .engine()
-            .registry
-            .query_handler("tacsim.quests")
-            .expect("tacsim.quests query handler registered");
-        match handler
-            .query(rig.tw.world(), actor, &json!({}))
-            .expect("tacsim.quests query succeeds")
-        {
-            mush_proto::OutputEvent::Panel { data, .. } => data,
-            other => panic!("expected Panel event, got {other:?}"),
-        }
+    let query_quests = |rig: &mut Rig| -> Value {
+        support::pull_feed(&mut rig.tw, actor, "tacsim.quests", json!({}))
     };
-    let snap1 = query_quests(&rig);
+    let snap1 = query_quests(&mut rig);
     let accept_cmd = snap1["available"]
         .as_array()
         .unwrap()
@@ -928,10 +919,9 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
     land_all(&mut rig, &queued);
     pump(&mut rig);
 
-    // 3. Maren's marker flips to `in_progress` (`?`), and abandoning a guided quest lets the player restart it!
-    let snap_active = query_quests(&rig);
-    assert_eq!(snap_active["room_markers"][0]["marker"], "in_progress");
-    assert_eq!(snap_active["room_markers"][0]["symbol"], "?");
+    // 3. Maren has nothing for the pilot while her quest is under way, and abandoning a guided quest lets the player restart it!
+    assert_eq!(support::mark_over(&mut rig.tw, actor, maren), None);
+    let snap_active = query_quests(&mut rig);
     assert_eq!(snap_active["active"].as_array().unwrap().len(), 1);
     let abandon_cmd = snap_active["active"][0]["abandon_cmd"]
         .as_str()
@@ -942,8 +932,9 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
     land_all(&mut rig, &queued);
     pump(&mut rig);
 
-    let snap_reoffer = query_quests(&rig);
-    assert_eq!(snap_reoffer["room_markers"][0]["marker"], "available");
+    let snap_reoffer = query_quests(&mut rig);
+    let mark = support::mark_over(&mut rig.tw, actor, maren).expect("the offer is back");
+    assert_eq!(mark["marker"], "available");
     assert_eq!(snap_reoffer["active"].as_array().unwrap().len(), 0);
     let restart_cmd = snap_reoffer["available"]
         .as_array()
@@ -969,15 +960,7 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
     assert!(enroll_out.contains("now the Guide Runner"), "{enroll_out}");
     pump(&mut rig);
 
-    let snap_ready = query_quests(&rig);
-    let ilse_marker = snap_ready["room_markers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["npc_name"] == "Ilse Oduya-Brandt")
-        .expect("Ilse must show turn_in marker once enrolled");
-    assert_eq!(ilse_marker["marker"], "turn_in");
-    assert_eq!(ilse_marker["symbol"], "?");
+    let snap_ready = query_quests(&mut rig);
     // A step of the tour is recorded with the person who takes it in.
     assert_eq!(
         snap_ready["active"][0]["next_step"],
@@ -988,11 +971,19 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
         "room.c05_registry"
     );
 
-    step(&mut rig, actor, ilse, STEP1, "check");
-    step(&mut rig, actor, ilse, STEP1, "finish");
+    // The mark leads to the check, then to the finish, and each does what the mark says.
+    for switch in ["check", "finish"] {
+        let mark = support::mark_over(&mut rig.tw, actor, ilse).expect("a quest to hand in");
+        assert_eq!(mark["marker"], "turn_in", "{mark}");
+        assert_eq!(
+            mark["command"],
+            format!("+quest/{switch} #{}={STEP1}", ilse.0)
+        );
+        step(&mut rig, actor, ilse, STEP1, switch);
+    }
     pump(&mut rig);
 
-    let snap_done = query_quests(&rig);
+    let snap_done = query_quests(&mut rig);
     assert!(
         snap_done["completed"]
             .as_array()

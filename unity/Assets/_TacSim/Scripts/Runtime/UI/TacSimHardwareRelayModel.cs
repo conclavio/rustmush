@@ -341,23 +341,21 @@ namespace TacSim.UI
             if (!entry.IsObject || !entry["def"].IsObject) return doc;
             var def = entry["def"];
 
-            var buckets = new List<(string good, int units)>[3];
+            // The three classes, each with its lines as they are written. A line keeps a field that this editor does not know.
+            var buckets = new List<JsonNode>[3];
             var rawChain = def["die_chain"].AsArray();
             for (int i = 0; i < 3; i++)
             {
-                buckets[i] = new List<(string, int)>();
-                if (rawChain != null && i < rawChain.Count)
-                {
-                    var arr = rawChain[i].AsArray();
-                    if (arr != null)
-                    {
-                        for (int j = 0; j < arr.Count; j++)
-                        {
-                            if (!arr[j].IsObject) continue;
-                            buckets[i].Add((arr[j].Str("good", string.Empty).Trim(), Math.Max(1, Math.Min(MaxDieChainUnits, arr[j].Int("units", 1)))));
-                        }
-                    }
-                }
+                var arr = rawChain != null && i < rawChain.Count ? rawChain[i].AsArray() : null;
+                buckets[i] = arr != null ? arr.FindAll(line => line.IsObject) : new List<JsonNode>();
+            }
+            string GoodOf(JsonNode line) => line.Str("good", string.Empty).Trim();
+            int UnitsOf(JsonNode line) => Math.Max(1, Math.Min(MaxDieChainUnits, line.Int("units", 1)));
+            JsonNode Write(JsonNode line, string g, int u)
+            {
+                line["good"] = JsonNode.FromString(g);
+                line["units"] = JsonNode.FromLong(u);
+                return line;
             }
 
             var bucket = buckets[classIndex];
@@ -366,47 +364,41 @@ namespace TacSim.UI
                 string g = !string.IsNullOrWhiteSpace(good) ? good.Trim() : "strategic_ore";
                 if (string.Equals(g, ForbiddenDieChainGood, StringComparison.Ordinal)) return doc;
                 int clamped = Math.Max(1, Math.Min(MaxDieChainUnits, units ?? 1));
-                int matchIdx = bucket.FindIndex(l => string.Equals(l.good, g, StringComparison.Ordinal));
-                if (matchIdx >= 0 || bucket.Count >= MaxDieChainLines) return doc;
-                bucket.Add((g, clamped));
-                bucket.Sort((a, b) => string.CompareOrdinal(a.good, b.good));
+                if (bucket.Exists(l => GoodOf(l) == g) || bucket.Count >= MaxDieChainLines) return doc;
+                bucket.Add(Write(JsonNode.NewObject(), g, clamped));
             }
             else if (actionType == "update" && lineIndex >= 0 && lineIndex < bucket.Count)
             {
-                var cur = bucket[lineIndex];
-                string nextG = good != null ? good.Trim() : cur.good;
+                var line = bucket[lineIndex];
+                string nextG = good != null ? good.Trim() : GoodOf(line);
                 if (string.IsNullOrEmpty(nextG) || string.Equals(nextG, ForbiddenDieChainGood, StringComparison.Ordinal)) return doc;
-                int nextU = units.HasValue ? Math.Max(1, Math.Min(MaxDieChainUnits, units.Value)) : cur.units;
-                bucket[lineIndex] = (nextG, nextU);
-                var merged = new Dictionary<string, int>(StringComparer.Ordinal);
-                for (int k = 0; k < bucket.Count; k++)
+                int nextU = units.HasValue ? Math.Max(1, Math.Min(MaxDieChainUnits, units.Value)) : UnitsOf(line);
+                // A good has one line, so two lines of it become one.
+                var same = bucket.Find(l => !ReferenceEquals(l, line) && GoodOf(l) == nextG);
+                if (same != null)
                 {
-                    string gk = bucket[k].good;
-                    merged[gk] = Math.Min(MaxDieChainUnits, (merged.TryGetValue(gk, out int prevU) ? prevU : 0) + bucket[k].units);
+                    nextU = Math.Min(MaxDieChainUnits, nextU + UnitsOf(same));
+                    bucket.Remove(same);
                 }
-                var sortedKeys = new List<string>(merged.Keys);
-                sortedKeys.Sort(StringComparer.Ordinal);
-                bucket.Clear();
-                for (int k = 0; k < sortedKeys.Count && k < MaxDieChainLines; k++)
-                    bucket.Add((sortedKeys[k], merged[sortedKeys[k]]));
+                Write(line, nextG, nextU);
             }
             else if (actionType == "remove" && lineIndex >= 0 && lineIndex < bucket.Count)
             {
                 bucket.RemoveAt(lineIndex);
             }
+            else
+            {
+                return doc;
+            }
+            // The loader wants the lines of a class in order of good.
+            bucket.Sort((x, y) => string.CompareOrdinal(GoodOf(x), GoodOf(y)));
 
             var nextChain = JsonNode.NewArray();
             for (int i = 0; i < 3; i++)
             {
                 var tierArr = JsonNode.NewArray();
-                for (int j = 0; j < buckets[i].Count; j++)
-                {
-                    var obj = JsonNode.NewObject();
-                    obj.AsObject()["good"] = JsonNode.FromString(buckets[i][j].good);
-                    obj.AsObject()["units"] = JsonNode.FromLong(buckets[i][j].units);
-                    tierArr.AsArray().Add(obj);
-                }
-                nextChain.AsArray().Add(tierArr);
+                foreach (var line in buckets[i]) tierArr.Add(line);
+                nextChain.Add(tierArr);
             }
             def.AsObject()["die_chain"] = nextChain;
             return clone;

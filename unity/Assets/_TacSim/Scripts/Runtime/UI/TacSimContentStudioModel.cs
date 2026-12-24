@@ -682,6 +682,8 @@ namespace TacSim.UI
             {
                 return ContentStudioTab.Npcs;
             }
+            // The relay service lies beside the relay network, but the component view edits it.
+            if (fam == "component") return ContentStudioTab.Components;
             if (fam == "corridor" ||
                 relLower.StartsWith("atlas/", StringComparison.Ordinal) ||
                 relLower.StartsWith("corridor/", StringComparison.Ordinal) ||
@@ -3858,6 +3860,18 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(cleanKey)) return next;
             if (!next["details"].IsObject) next["details"] = JsonNode.NewObject();
             next["details"][cleanKey] = JsonNode.FromString(prose ?? string.Empty);
+            return next;
+        }
+
+        /// <summary>
+        /// `old` with the fields of `changes` laid over it, object by object. A preset writes its figures so,
+        /// and a field that it does not know stays.
+        /// </summary>
+        internal static JsonNode LaidOver(JsonNode old, JsonNode changes)
+        {
+            if (old == null || !old.IsObject || !changes.IsObject) return changes;
+            var next = old.Clone();
+            foreach (var kv in changes.AsObject()) next[kv.Key] = LaidOver(next[kv.Key], kv.Value);
             return next;
         }
 

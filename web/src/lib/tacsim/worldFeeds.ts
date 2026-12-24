@@ -1,5 +1,5 @@
 // What the World window, the Squad window and the contact ledger show of the feeds (doc 53 unit
-// CL.40a), as `docs/interface/08-panel-feeds.md` describes them. The server decides what is true and
+// CL.40), as `docs/interface/08-panel-feeds.md` describes them. The server decides what is true and
 // what a player may do, and this file only puts it into the words of the windows. A field that is not
 // there reads as "unknown", never as zero or "no". What another player wrote is shown and never read.
 
@@ -19,16 +19,16 @@ export const EVERY_ENVELOPE: FeedParams = { include_terminal_envelopes: true };
 /** A request that staff have answered and closed is still there to read. */
 export const EVERY_TICKET: FeedParams = { include_closed_tickets: true };
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 export const UNKNOWN = "unknown";
 
-function asRow(value: unknown): Row {
+export function asRow(value: unknown): Row {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Row) : {};
 }
 
 /** The rows of a list. Null when the field is null or not there: that is no empty list. */
-function listOf(list: unknown): Row[] | null {
+export function listOf(list: unknown): Row[] | null {
   const rows = Array.isArray(list) ? list : asRow(list)["rows"];
   return Array.isArray(rows) ? rows.map(asRow) : null;
 }
@@ -56,12 +56,12 @@ function leftOut(list: unknown): number {
 }
 
 /** A value in words: `none` for null and for an empty text, and "unknown" for a field that is not there. */
-function said(value: unknown, none = ""): string {
+export function said(value: unknown, none = ""): string {
   if (value === null || value === "") return none;
   return typeof value === "string" || typeof value === "number" ? String(value) : UNKNOWN;
 }
 
-const numberIn = (value: unknown): number | null => (typeof value === "number" ? value : null);
+export const numberIn = (value: unknown): number | null => (typeof value === "number" ? value : null);
 
 /** `in_progress` as "In progress". */
 function capital(word: string): string {
@@ -226,7 +226,7 @@ export function holdingLines(faction: string, regions: unknown): string[] {
   return isCut(regions) ? [...holds, "The game did not send every region, so it can hold more."] : holds;
 }
 
-const isCut = (list: unknown): boolean => asRow(list)["truncated"] === true;
+export const isCut = (list: unknown): boolean => asRow(list)["truncated"] === true;
 
 /** The faction's stances and those toward it, each pair of equal ones once. */
 export function stanceLines(faction: string, stances: unknown): string[] {
@@ -429,6 +429,77 @@ export const sentOrders = (words: string, envelopes: unknown): string[] =>
     .filter((envelope) => envelope["direction"] === "outgoing" && envelope["player_text"] === words)
     .map((envelope) => said(envelope["id"]));
 
+// ---- Receipts of private sales, and notes ---------------------------------------------------------
+
+export interface SaleCard {
+  id: string;
+  title: string;
+  /** Where it was, and how long ago by the IC clock. */
+  detail: string;
+  isReported: boolean;
+  report: GateButton;
+  /** What a report does, in the words of `+law/report` without its `go`. */
+  names: string;
+}
+
+/** The receipts of the reader's private sales. `frame` is the whole answer, for its clock. */
+export function saleCards(receipts: unknown, frame: Row): SaleCard[] {
+  return rowsOf(receipts).map((receipt) => {
+    const id = said(receipt["quote_id"]);
+    const role = receipt["role"];
+    const did = role === "buyer" ? "Bought" : role === "seller" ? "Sold" : capital(UNKNOWN);
+    const other = said(asRow(receipt["counterparty"])["name"]);
+    const handsOver = receipt["hands_over_goods"];
+    const report = gateButton(receipt, "can_report");
+    return {
+      id,
+      title: `Sale #${id} — ${did} ${said(receipt["quantity"])} ${said(receipt["good"]).replaceAll("_", " ")}`,
+      detail: `At ${said(receipt["port_name"], said(receipt["venue"]))} · Age ${icAge(frame["now_ic"], receipt["at_ic"])}`,
+      isReported: receipt["is_reported"] === true,
+      // Nobody gives up what they were not told of (Q-53-7).
+      report:
+        report.disabled || (typeof handsOver === "boolean" && other !== UNKNOWN)
+          ? report
+          : { ...report, disabled: true, reason: "The server did not say what the report does." },
+      names: `reports ${other} for sale #${id}.${handsOver === true ? " You hand over the goods you bought." : ""}`,
+    };
+  });
+}
+
+export interface NoteCard {
+  /** A note has no number. This is its key. */
+  category: string;
+  approval: "Approved" | "Unapproved" | "Approval unknown";
+  /** All of it. Staff can have written it. */
+  text: string;
+  edit: GateButton;
+  erase: GateButton;
+}
+
+export function noteCards(notes: unknown): NoteCard[] {
+  return rowsOf(notes).map((note) => {
+    const approved = note["is_approved"];
+    const edit = gateButton(note, "can_edit");
+    return {
+      category: said(note["category"]),
+      approval: approved === true ? "Approved" : approved === false ? "Unapproved" : "Approval unknown",
+      text: said(note["text"]),
+      // A new text takes the place of the old one, so nobody writes over what they cannot read.
+      edit:
+        edit.disabled || typeof note["text"] === "string"
+          ? edit
+          : { ...edit, disabled: true, reason: "The server did not say what is in it." },
+      erase: gateButton(note, "can_delete"),
+    };
+  });
+}
+
+/** The note that reads `category=text`, as a list of one or none. */
+export const savedNote = (words: string, notes: unknown): string[] =>
+  noteCards(notes)
+    .filter(({ category, text }) => `${category}=${text}` === words)
+    .map(({ category }) => category);
+
 // ---- Tickets and fines --------------------------------------------------------------------------
 
 export interface TicketCard {
@@ -500,6 +571,9 @@ export function ticketThread(tickets: unknown, frame: Row): TicketThread | null 
 /** The record names the fines of an organization too, for those who fly its ships. */
 export const OWED_BY_AN_ORGANIZATION = "What an organization owes is in the treasury.";
 
+/** Under a list of debts that the server cut. */
+export const MORE_DEBTS = "The game did not send every debt, so there can be more.";
+
 export interface FineCard {
   id: string;
   /** What the feed calls it: an inspection's is a fine. A port's own comes as a charge, as a duty does. */
@@ -511,7 +585,7 @@ export interface FineCard {
 /** What stands under the fines of a list of debts, or "": that there are none, or that the server cut the list. */
 export function finesNote(obligations: unknown): string {
   if (listOf(obligations) === null || isCut(obligations)) {
-    return emptyLine(obligations, "The game did not send every debt, so there can be more.");
+    return emptyLine(obligations, MORE_DEBTS);
   }
   return fineCards(obligations).length === 0 ? "You owe no fine and no charge." : "";
 }
@@ -530,20 +604,19 @@ export function fineCards(obligations: unknown): FineCard[] {
         debt["repeats"] !== true &&
         (debt["cause"] === "fine" || debt["cause"] === "charge"),
     )
-    .map((debt) => {
-      const amount = said(debt["amount_text"]);
-      const pay = gateButton(debt, "can_pay");
-      return {
-        id: said(debt["id"]),
-        kind: debt["cause"] === "fine" ? "Fine" : "Charge",
-        amount,
-        // Nobody pays what they were not told (Q-53-7).
-        pay:
-          amount === UNKNOWN
-            ? { ...pay, disabled: true, reason: pay.reason ?? "The server did not say how much it is." }
-            : pay,
-      };
-    });
+    .map((debt) => ({
+      id: said(debt["id"]),
+      kind: debt["cause"] === "fine" ? "Fine" : "Charge",
+      ...payOf(debt),
+    }));
+}
+
+/** What a debt comes to, and its button. Nobody pays what they were not told (Q-53-7). */
+export function payOf(debt: Row): { amount: string; pay: GateButton } {
+  const amount = said(debt["amount_text"]);
+  const pay = gateButton(debt, "can_pay");
+  const unsaid = { ...pay, disabled: true, reason: pay.reason ?? "The server did not say how much it is." };
+  return { amount, pay: amount === UNKNOWN ? unsaid : pay };
 }
 
 // ---- The scene ----------------------------------------------------------------------------------

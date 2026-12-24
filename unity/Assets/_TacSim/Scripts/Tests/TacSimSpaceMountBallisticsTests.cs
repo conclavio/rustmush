@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimSpaceMountBallisticsTests
     {
         [Test]
-        public void SpaceMountBallistics_FlagsLaserFloorAndRangeAndRepairs()
+        public void SpaceMountBallistics_FlagsLaserFloorAndRange()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1 },
@@ -36,14 +36,6 @@ namespace TacSim.Tests
             Assert.That(rep.FamilyKind, Is.EqualTo("laser"));
             Assert.That(rep.Findings.Exists(f => f.Code == "DEFENSE_EXCEEDS_MAX_RANGE"), Is.True);
             Assert.That(rep.Findings.Exists(f => f.Code == "LASER_CYCLE_UNDER_FLOOR"), Is.True);
-
-            var fixedDoc = TacSimSpaceMountBallisticsModel.NormalizeBounds(doc, "turret_laser", out int fixedCount);
-            Assert.That(fixedCount, Is.EqualTo(1));
-            // The loader bounds the two reaches each on its own, so this one is advice.
-            Assert.That(fixedDoc["entries"]["turret_laser"]["def"]["family"]["laser"].Int("defence_range_m", -1), Is.EqualTo(120000));
-            var after = TacSimSpaceMountBallisticsModel.Analyze(fixedDoc["entries"]["turret_laser"]["def"]);
-            Assert.That(after.ErrorCount, Is.EqualTo(0));
-            Assert.That(after.SustainedDpm, Is.EqualTo(360));
         }
 
         [Test]
@@ -60,7 +52,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SpaceMountBallistics_RepairsTubesAndSpinalFloorsAndDeduplicatesProbes()
+        public void SpaceMountBallistics_DeduplicatesProbes()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1 },
@@ -71,49 +63,10 @@ namespace TacSim.Tests
             }");
             var spinalRep = TacSimSpaceMountBallisticsModel.Analyze(doc["entries"]["slow_spinal"]["def"]);
             Assert.AreEqual(2, spinalRep.Envelope.Count);
-
-            var fixedTubes = TacSimSpaceMountBallisticsModel.NormalizeBounds(doc, "fast_tubes", out int tFixes);
-            Assert.AreEqual(3, tFixes);
-            Assert.AreEqual(0, TacSimSpaceMountBallisticsModel.Analyze(fixedTubes["entries"]["fast_tubes"]["def"]).ErrorCount);
-            Assert.AreEqual(2000, fixedTubes["entries"]["fast_tubes"]["def"]["family"]["tubes"].Int("dv_mps", -1));
-
-            var fixedSpinal = TacSimSpaceMountBallisticsModel.NormalizeBounds(fixedTubes, "slow_spinal", out int sFixes);
-            Assert.AreEqual(2, sFixes);
-            Assert.AreEqual(0, TacSimSpaceMountBallisticsModel.Analyze(fixedSpinal["entries"]["slow_spinal"]["def"]).ErrorCount);
-            Assert.AreEqual(2500, fixedSpinal["entries"]["slow_spinal"]["def"]["family"]["spinal"].Int("muzzle_mps", -1));
         }
 
         [Test]
-        public void SpaceMountBallistics_RepairsCorruptNonNumericFieldsAndPreservesHealthyDoc()
-        {
-            var doc = JsonNode.Parse(@"{
-                ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1 },
-                ""entries"": {
-                    ""bad_pd"": {
-                        ""kind"": ""space_mount"",
-                        ""def"": {
-                            ""label"": ""Corrupt PD"",
-                            ""family"": {
-                                ""point_defence"": {
-                                    ""envelope_m"": ""bad"",
-                                    ""damage_per_burst"": ""bad"",
-                                    ""cycle_ms"": ""bad""
-                                }
-                            }
-                        }
-                    }
-                }
-            }");
-
-            var repaired = TacSimSpaceMountBallisticsModel.NormalizeBounds(doc, "bad_pd", out int fixes);
-            Assert.AreEqual(3, fixes);
-            var noop = TacSimSpaceMountBallisticsModel.NormalizeBounds(repaired, "bad_pd", out int noopFixes);
-            Assert.AreEqual(0, noopFixes);
-            Assert.AreSame(repaired, noop);
-        }
-
-        [Test]
-        public void SpaceMountPackReadinessAndHealerWireThroughComponentStudioView()
+        public void SpaceMountPackReadinessShowsInComponentStudioView()
         {
             var emptyPack = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1, ""kind"": ""rules_definition"" },
@@ -123,8 +76,6 @@ namespace TacSim.Tests
             Assert.AreEqual(0, emptyBefore.MountCount);
             Assert.AreEqual(0, emptyBefore.ReadinessScore);
             Assert.AreEqual(4, emptyBefore.MissingFamilies.Count);
-
-            Assert.IsFalse(TacSimSpaceMountBallisticsModel.HealPack(emptyPack).Changed, "The healer adds no mount.");
 
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1, ""kind"": ""rules_definition"" },
@@ -149,19 +100,12 @@ namespace TacSim.Tests
             }");
 
             var parent = new GameObject("SpaceMountViewTest");
-            JsonNode committed = null;
-            var view = new TacSimComponentStudioView(parent.transform, null, (next, _) => committed = next);
+            var view = new TacSimComponentStudioView(parent.transform, null, (_, __) => { });
             view.Refresh(doc, "tacsim.space_mount.hot_laser", new ContentStudioCatalog());
 
             Assert.IsNotNull(view.LastSpaceMountPackReadiness);
             Assert.AreEqual(94, view.LastSpaceMountPackReadiness.ReadinessScore);
             StringAssert.Contains($"Ordnance advice score {view.LastSpaceMountPackReadiness.ReadinessScore}%", view.TelemetryText);
-
-            // The heat is legal, so the finding is advice and the healer leaves the laser as it is.
-            var heal = view.TriggerHealSpaceMountPack();
-            Assert.IsNotNull(heal);
-            Assert.IsFalse(heal.Changed);
-            Assert.IsNull(committed);
         }
     }
 }

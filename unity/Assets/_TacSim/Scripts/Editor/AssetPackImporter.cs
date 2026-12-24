@@ -733,6 +733,8 @@ namespace TacSim.Editor
                 }
             }
 
+            // A catalog from before may hold these in another order.
+            catalog.cyberEyeMaterials.Clear();
             catalog.EnsureEditorCatalogHydrated();
             EditorUtility.SetDirty(catalog);
             AssetDatabase.SaveAssets();
