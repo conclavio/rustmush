@@ -269,7 +269,10 @@ namespace TacSim.Tests
             // Historical snapshot & registration snippet
             Assert.AreEqual("passengers/stickney_v1.json", TacSimContentStudioModel.HistoricalSnapshotPath("passengers/stickney.json", 1));
             Assert.AreEqual("relays/luna_ceres-v2.json", TacSimContentStudioModel.HistoricalSnapshotPath("relays/luna_ceres.json", 2));
-            Assert.That(TacSimContentStudioModel.NewPackRegistrationSnippet("tacsim.crew.stickney", "crew/stickney.json"), Does.Contain("TACSIM_CREW_STICKNEY_JSON"));
+            Assert.That(TacSimContentStudioModel.NewPackRegistrationSnippet("tacsim.crew.stickney", "crew/stickney.json"), Does.Contain("crew/stickney.json").And.Contain("content/shipped.json"));
+            // The encounter wizard gives its table an id like a pack's, and the table is none.
+            foreach (string path in new[] { "field/ambush.json", "minds/picket.manifest.json" })
+                Assert.That(TacSimContentStudioModel.NewPackRegistrationSnippet("tacsim.field.ambush", path), Does.Contain(path).And.Contain("a developer names it in the code").And.Not.Contain("shipped.json"));
             // B-409: a look is one row of a list in the picture crate.
             const string look = "crates/mush-pixel/looks/abc.json";
             string lookRow = TacSimContentStudioModel.NewPackRegistrationSnippet(look, look);
@@ -606,8 +609,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, stagedCrew.LatchedVersion);
 
                 modal.SetPreserveHistorical("tacsim.crew.ceres", true);
-                var preflight = modal.BuildPreflightPayload("main");
-                var pfFiles = preflight["files"].AsArray();
+                var pfFiles = TacSimContentPrCoordinator.BuildPreflightFiles(modal.Workspace.GetAllFiles());
                 Assert.AreEqual(2, pfFiles.Count);
                 Assert.AreEqual("crates/tacsim/content/crew/ceres.json", pfFiles[0].Str("path"));
                 Assert.AreEqual("crates/tacsim/content/crew/ceres-v2.json", pfFiles[1].Str("path"));
@@ -680,7 +682,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ContentStudioModal_EnforcesCollisionUndoLatePublishPrGatesDisconnectPersistenceAndMaskedToken()
+        public void ContentStudioModal_EnforcesCollisionUndoLatePublishPrGatesAndDisconnectPersistence()
         {
             var go = new GameObject("TestContentStudioHardening");
             var modal = go.AddComponent<TacSimContentStudioModal>();
@@ -793,16 +795,14 @@ namespace TacSim.Tests
                     Assert.IsFalse(modal.TryValidateWorkspacePrSubmission(out string unsignedReason));
                     Assert.That(unsignedReason, Does.Contain("unsigned"));
 
-                    // B-147: Workspace tab masks token field as Password and preserves user edits across refresh
+                    // B-147: the Workspace tab hides the third field and preserves user edits across refresh
                     modal.SelectTab(ContentStudioTab.Workspace);
                     var fieldC = typeof(TacSimContentStudioModal).GetField("_fieldCInput", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(modal) as UnityEngine.UI.InputField;
                     var fieldA = typeof(TacSimContentStudioModal).GetField("_fieldAInput", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(modal) as UnityEngine.UI.InputField;
-                    Assert.AreEqual(UnityEngine.UI.InputField.ContentType.Password, fieldC.contentType);
+                    Assert.IsFalse(fieldC.gameObject.activeSelf);
                     fieldA.text = "my-custom-slug";
-                    fieldC.text = "super-secret-token";
                     modal.SelectTab(ContentStudioTab.Workspace); // triggers RefreshInspector
                     Assert.AreEqual("my-custom-slug", fieldA.text);
-                    Assert.AreEqual("super-secret-token", fieldC.text);
 
                     // B-116: fatal session disconnect preserves staged workspace edits
                     Assert.AreEqual(2, modal.Workspace.Count);
@@ -1006,10 +1006,14 @@ namespace TacSim.Tests
             {
                 Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Third")));
                 modal.SelectTab(ContentStudioTab.Workspace);
+                typeof(MushWsClient).GetProperty(nameof(MushWsClient.ActiveCharacter)).SetValue(ws, new MushObjRef { Id = "#7", Name = "Mira Okonkwo-Vance" });
                 var apply = typeof(TacSimContentStudioModal).GetMethod("ApplyActiveInspectorEdits", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 apply.Invoke(modal, null);
-                // The command ends in the checkout, `.`, and the author types it from this text.
-                Assert.That(modal.StatusMessage, Does.Contain($"`{TacSimContentPrCoordinator.OfflineApplyCommand}` Or"));
+                Assert.That(modal.StatusMessage, Does.Contain($"`{TacSimContentPrCoordinator.PushCommand}` Then"));
+                // The set names the character that is logged in (Q-53-23).
+                Assert.AreEqual("Mira Okonkwo-Vance", JsonNode.Parse(GUIUtility.systemCopyBuffer).Str("author"));
+                // The program refuses a set that is not signed, so the author hears it now.
+                Assert.That(modal.ErrorMessage, Does.Contain("unsigned"));
             });
         }
 
@@ -1336,11 +1340,11 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B434_APreflightSaysThatTheBaseMayBeOldWhenTheServerCouldNotFetchIt()
+        public void B434_APreflightSaysThatTheBaseMayBeOldWhenItCouldNotBeFetched()
         {
             WithOpenCrew((modal, ws) =>
             {
-                const string stale = "The server could not fetch `main` from origin, so its commit may be old: no route";
+                const string stale = "`main` could not be fetched from origin, so its commit may be old: no route";
                 StudioPrReadinessGate Take(string outcome, string baseStale)
                 {
                     modal.TakePreflightResponse(ContentPrPreflightResponse.Parse(JsonNode.Parse(

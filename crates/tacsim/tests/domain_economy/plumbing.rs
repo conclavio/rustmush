@@ -79,7 +79,8 @@ fn lane() -> RulesPack {
 
 /// The lane's bytes as JSON, edited by `edit`, at `version`, re-signed.
 fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
-    let mut doc: Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: Value = serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+        .expect("the lane is JSON");
     doc["manifest"]["version"] = serde_json::json!(version);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     edit(&mut doc);

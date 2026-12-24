@@ -103,9 +103,9 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
 - **It uses the web's service.** Catalog, read, check, publish and assist are the same
   `content_studio` operations. The server signs every pack. Its answer to a publish says which of
   [four outcomes](../design/34-content-studio.md) it had.
-- **To get the files out**, submit the workspace to the
-  [content pull request service](../ops.md#content-pull-requests). With no token, the window copies the
-  whole bundle to the clipboard instead. There is no download button.
+- **To get the files out**, press Apply on the Workspace tab. The window copies the whole set to the
+  clipboard, for the program that [opens the pull request](../ops.md#content-pull-requests). Copy its
+  answer, and Read Answer shows it beside the files. There is no download button.
 - **Both lists on the left scroll** and hold every row. The box above a list keeps the rows that contain
   what you type.
 - **`New Wizard` opens a small form** for the wizard of the open tab. Give a name. The slug, which names
@@ -203,11 +203,9 @@ What ties the client to the server:
   runtime scripts is one the server has. It checks the verb and its switches, not the arguments.
 
 What ties it to the web client: `crates/tacsim/tests/support/studio_twin_parity.json` and
-`web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. Both tests lay
-`studio_gun_parity.json`, `studio_unit_parity.json` and then `studio_healer_parity.json`, from the same
-folder, over the first file: their answers for the gun tools, the unit and hull tools, the audits and the
-healers replace the older ones. Of the studio's files Rust reads two sections, so in the rest both clients
-can be wrong together.
+`web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. A Rust test works each section
+of the two out by the server's rules. `studio_advice_parity.json`, in the same folder as the second, holds the
+advice of the studio that no rule of the server decides. There both clients can be wrong together.
 
 The trade planners take the server's own figures from `web/src/lib/tacsim/reference.json`, which the web reads
 too: goods, recipes, hulls, the ports' posted prices, routes and constants. `TacSimReference.cs` reads it, in the

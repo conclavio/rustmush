@@ -8,17 +8,14 @@ namespace TacSim.Tests
     public sealed class TacSimPreflightMonitorTests
     {
         [Test]
-        public void ContentPrCoordinator_BuildsPreflightRequestAndParsesDriftAndBranches()
+        public void ContentPrCoordinator_BuildsTheFilesOfASetAndParsesDriftAndBranches()
         {
             var ws = new ContentWorkspaceChangeSet();
             var baseline = JsonNode.Parse("{\"label\":\"Old Dray\"}");
             var edited = JsonNode.Parse("{\"label\":\"New Dray\"}");
             ws.StageEdit("units.dray", "units/dray.json", baseline, edited);
 
-            var payload = TacSimContentPrCoordinator.BuildPreflightRequestPayload(ws, "main");
-            Assert.AreEqual("main", payload.Str("base_branch", string.Empty));
-            var files = payload["files"].AsArray();
-            Assert.IsNotNull(files);
+            var files = TacSimContentPrCoordinator.BuildPreflightFiles(ws.GetAllFiles());
             Assert.AreEqual(1, files.Count);
             Assert.AreEqual("crates/tacsim/content/units/dray.json", files[0].Str("path", string.Empty));
             Assert.IsFalse(files[0].ContainsKey("baseline_content"));

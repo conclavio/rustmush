@@ -2220,9 +2220,14 @@ mod tests {
         for entry in std::fs::read_dir(content_root.join("units"))? {
             let entry = entry?;
             let fname = entry.file_name().to_string_lossy().into_owned();
-            if let Some(stem) = fname.strip_suffix(".json")
-                && bundle.find(stem).is_none()
-            {
+            // The bundle names a unit by the last word of its id: a design's file is `design_<name>`.
+            let doc: Value = serde_json::from_str(&std::fs::read_to_string(entry.path())?)?;
+            let units = doc.get("entries").and_then(Value::as_object);
+            if !units.ok_or("no entries")?.keys().all(|id| {
+                bundle
+                    .find(id.rsplit('.').next().unwrap_or_default())
+                    .is_some()
+            }) {
                 return crate::test_checks::failed(&format!(
                     "unit file `{fname}` missing from client_content_bundle"
                 ));

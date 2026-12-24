@@ -680,6 +680,14 @@ mod tests {
         CanonicalId::new(text).unwrap()
     }
 
+    /// The version that the pack of [`ROOM_PACK`] ships at, which the shipped quests pin.
+    fn ceres_version() -> u32 {
+        mush_content::parse_pack(crate::definitions::content::CERES_JSON)
+            .unwrap()
+            .manifest()
+            .version()
+    }
+
     fn fixture(w: &mut World) -> (Pack, ObjId, ObjId) {
         let room = w.create(ObjKind::Room, "Exchange Hall", GOD, None).unwrap();
         w.set_attr(
@@ -693,7 +701,7 @@ mod tests {
         content.latches.set(
             Applied::new(
                 id(ROOM_PACK),
-                4,
+                ceres_version(),
                 DefinitionDigest::from_bytes([3; 32]),
                 ClockStamp {
                     clock: ClockRef::WorldIc { generation: 1 },
@@ -883,8 +891,8 @@ mod tests {
             let content = w.module_state::<ContentState>().unwrap();
             let mut latch = serde_json::to_value(content.latches.all().next().unwrap()).unwrap();
             match change {
-                Change::Old => latch["version"] = 3.into(),
-                Change::New => latch["version"] = 5.into(),
+                Change::Old => latch["version"] = (ceres_version() - 1).into(),
+                Change::New => latch["version"] = (ceres_version() + 1).into(),
                 Change::Retired => latch["retired"] = true.into(),
                 Change::Anomaly => latch["anomaly"] = "incomplete".into(),
                 Change::WrongKind => latch["entries"][ROOM]["kind"] = "npc".into(),
@@ -1188,7 +1196,8 @@ mod tests {
             let mut source: serde_json::Value =
                 serde_json::from_str(crate::port::passenger::content::JSON).unwrap();
             source["manifest"]["id"] = "test.external_quests".into();
-            source["manifest"]["requires"] = serde_json::json!([{ "id": ROOM_PACK, "version": 4 }]);
+            source["manifest"]["requires"] =
+                serde_json::json!([{ "id": ROOM_PACK, "version": ceres_version() }]);
             let mut first_entry = source["entries"][ROLE].clone();
             first_entry["def"]["npc_pack"] = ROOM_PACK.into();
             first_entry["def"]["npc"] = "npc.first".into();
@@ -1278,7 +1287,8 @@ mod tests {
         let mut source: serde_json::Value =
             serde_json::from_str(crate::port::passenger::content::JSON).unwrap();
         source["manifest"]["id"] = "test.more_quests".into();
-        source["manifest"]["requires"] = serde_json::json!([{ "id": ROOM_PACK, "version": 4 }]);
+        source["manifest"]["requires"] =
+            serde_json::json!([{ "id": ROOM_PACK, "version": ceres_version() }]);
         let mut entry = source["entries"][ROLE].clone();
         entry["def"]["npc_pack"] = ROOM_PACK.into();
         source["entries"] = serde_json::json!({ "quest.a_first": entry, "quest.b_second": entry });
