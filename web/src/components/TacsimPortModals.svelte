@@ -470,6 +470,11 @@
     if (twice.press(cmd, names)) onCmd(cmd!);
     else if (cmd && termsCmd) sendCmd(termsCmd);
   }
+  /** Posts a job. The board has no hint, so it is asked for again. */
+  function postJob(cmd: string): void {
+    onCmd(cmd);
+    app.portFeeds.refresh(JOBS_FEED, ["board", "work"]);
+  }
   const LICENSE_BUY = "+license/buy go";
   const RIG_LEASE = "+tv/lease go";
   const CONCEDE_NAMES = "gives the match to the other side";
@@ -5692,7 +5697,9 @@
                       type="button"
                       class="buybtn sm"
                       disabled={!salvageRetrieveHullDraft.trim()}
-                      onclick={() => sendTwice(salvageRetrieveCmd)}
+                      onclick={() => {
+                        if (twice.press(salvageRetrieveCmd)) postJob(salvageRetrieveCmd!);
+                      }}
                     >
                       {twice.armed(salvageRetrieveCmd)
                         ? "Confirm Post Retrieval"
@@ -5879,7 +5886,7 @@
                       : haulPostCommitLine}
                     onclick={() => {
                       if (!haulPostCanSubmit || haulPostCommitLine === null) return;
-                      onCmd(haulPostCommitLine);
+                      postJob(haulPostCommitLine);
                     }}
                   >
                     Post Haul ({historyGood} → {app.tacsim.selectedDestination})
@@ -5950,7 +5957,7 @@
                           : "No active ship docked here — board or refresh vessel status first.")
                       : escortPostLine}
                     onclick={() => {
-                      if (escortPostLine !== null) onCmd(escortPostLine);
+                      if (escortPostLine !== null) postJob(escortPostLine);
                     }}
                   >
                     Post Escort ({escortModeDraft === "haul"

@@ -160,7 +160,7 @@ namespace TacSim.UI
             _salvageFeeInput = CreateCardInput(words, "Fee cr", string.Empty);
             CreateConfirmButton(words, "RETRIEVE", "CONFIRM RET", new Color(0.18f, 0.42f, 0.48f),
                 () => Preview(TacSimEconomyParsers.FormatSalvageRetrieveCommand(Hull(), Who(), Fee(), false)),
-                () => TacSimEconomyParsers.FormatSalvageRetrieveCommand(Hull(), Who(), Fee(), true));
+                () => TacSimEconomyParsers.FormatSalvageRetrieveCommand(Hull(), Who(), Fee(), true), RefreshJobs);
             CreateConfirmButton(words, "AUTHORIZE", "CONFIRM AUTH", new Color(0.16f, 0.44f, 0.34f),
                 () => Preview(TacSimEconomyParsers.FormatSalvageAuthorizeCommand(Hull(), Who(), null, false)),
                 () => TacSimEconomyParsers.FormatSalvageAuthorizeCommand(Hull(), Who(), null, true));

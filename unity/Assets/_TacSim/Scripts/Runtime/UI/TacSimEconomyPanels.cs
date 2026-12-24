@@ -4499,7 +4499,8 @@ namespace TacSim.UI
                             _jobsOutputText.text = $"<color=#FFAA55>Cannot post haul: {MushProtocol.EscapeUnityRichText(FirstProblem(HaulWordProblem(), _latestHaulReadiness.StatusText))}</color>";
                     }
                 },
-                sends: () => HaulPostCommand(commit: true));
+                sends: () => HaulPostCommand(commit: true),
+                onSent: RefreshJobs);
             CreateConfirmButton(
                 actRow,
                 "Post Escort",
@@ -4518,7 +4519,8 @@ namespace TacSim.UI
                                 : "<color=#FFAA55>Cannot post escort: no active vessel detected. Refresh vessel status while docked first.</color>";
                     }
                 },
-                sends: () => EscortPostCommand(commit: true));
+                sends: () => EscortPostCommand(commit: true),
+                onSent: RefreshJobs);
 
             _haulReadinessStrip = CreatePanel(JobsTabBody.transform, "HaulPostReadinessStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -168f), new Vector2(0f, -132f), new Color(0.05f, 0.16f, 0.20f, 0.96f));
             _haulReadinessStripBg = _haulReadinessStrip.GetComponent<Image>();

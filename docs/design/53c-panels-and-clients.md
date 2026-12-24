@@ -1720,13 +1720,14 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - **Two advisor cards are gone** on the web and in Unity, because they only said the desks again: the contract portfolio and
   the salvage deals. The second also compared a restored hull with the materials of a new one, and found the recipe by words
   in her name. The cards for the cargo mix and for the payroll read the feeds. The first plans with jobs that the player can
-  take now, and with no pay that is still to be agreed. The second says so when what the crew costs was not read.
+  take now, and with no pay that is still to be agreed. The second says so when what the crew costs was not read, or when a record in one of the lists cannot be read.
 - A card that sent `+passage`, `+salvage`, `+sortie/crew` or `+survey` opens the tab in its place.
 - A contest on a ground of the player's choice, the black box and the hand-over of evidence have no gate in the feed. They
   stay on the web and in Unity as a form, and the server says what they do. In the terminal they are typed.
 - `known_salvage`, what the player surveyed, is on no client yet, as before.
 - What the player can take hangs on their hold and on where they are, and the board has no hint. So the clients ask again
-  after the player's own trades and in another room, and there is a Refresh button.
+  after the player's own trades, after they post a haul, an escort or a retrieval, and in another room. There is a Refresh
+  button too.
 - The `+sortie/crew`, `+haul` and `+salvage` commands are hidden no more, and neither are the others of this unit. Who
   types one reads the answer in the log. The offer chips of a hire, a survey and a passage stay for CL.10.
 

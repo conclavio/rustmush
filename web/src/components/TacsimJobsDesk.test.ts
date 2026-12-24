@@ -64,6 +64,28 @@ describe("the job board", () => {
     expect(asked("port.jobs")).toEqual([{ sections: ["board", "work", "crew_for_hire", "crew"] }]);
   });
 
+  it.each(["haul", "escort", "retrieval"])("is asked for again when the player posts a job: %s", async (kind) => {
+    await openTab();
+    // An organization's haul does not wait for what is in the player's own locker.
+    if (kind === "haul") await fireEvent.input(screen.getByLabelText("haul post as organization"), { target: { value: "org:vcc" } });
+    if (kind === "escort") {
+      await fireEvent.change(screen.getByLabelText("escort contract mode"), { target: { value: "haul" } });
+      await fireEvent.input(screen.getByLabelText("escort haul job id"), { target: { value: "19" } });
+    }
+    if (kind === "retrieval") await fireEvent.input(screen.getByLabelText("retrieval hull ref"), { target: { value: "#892" } });
+    server.asked.length = 0;
+    await fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Post ${kind}`, "i") }));
+    if (kind === "retrieval") {
+      await pass();
+      expect([server.commands, asked("port.jobs")]).toEqual([[], []]);
+      await fireEvent.click(screen.getByRole("button", { name: "Confirm Post Retrieval" }));
+    }
+    await pass();
+    expect(server.commands).toHaveLength(1);
+    expect(server.commands[0]).toMatch(/ go$/);
+    expect(asked("port.jobs")).toEqual([{ sections: ["board", "work"] }]);
+  });
+
   it("asks for one kind and for the board of another port", async () => {
     await openTab();
     server.asked.length = 0;

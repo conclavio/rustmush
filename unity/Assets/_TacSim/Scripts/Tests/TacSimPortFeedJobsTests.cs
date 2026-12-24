@@ -2,6 +2,7 @@ using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
@@ -59,6 +60,29 @@ namespace TacSim.Tests
             Follow();
             // The board has no hint, so it is asked for again.
             Assert.IsTrue(_server.Asked.Any(ask => ask.StartsWith("port.jobs") && ask.Contains("board")));
+        }
+
+        [TestCase("Post Haul", "CONFIRM POST", "+haul/post ")]
+        [TestCase("Post Escort", "CONFIRM ESCRT", "+escort/post ")]
+        [TestCase("RETRIEVE", "CONFIRM RET", "+salvage/retrieve ")]
+        public void TheBoard_IsAskedForAgain_WhenThePlayerPostsAJob(string post, string confirm, string command)
+        {
+            OpenTrade(TradeTerminalTab.Jobs);
+            _coord.Hud.SetActiveHullRef("#468");
+            void Fill(string box, string text) => _coord.Hud.GetComponentsInChildren<InputField>(true).First(b => (b.placeholder as Text)?.text == box).text = text;
+            Fill("#hull / site/blk", "#892");
+            // An organization's haul does not wait for what is in the player's own locker.
+            Fill("As org", "org:vcc");
+            Press(post);
+            Follow();
+            _server.Asked.Clear();
+            _sent.Clear();
+            Press(confirm);
+            Follow();
+            Assert.AreEqual(1, _sent.Count);
+            StringAssert.StartsWith(command, _sent[0]);
+            StringAssert.EndsWith(" go", _sent[0]);
+            Assert.IsTrue(_server.Asked.Any(ask => ask.StartsWith("port.jobs") && ask.Contains("board") && ask.Contains("work")));
         }
 
         [Test]
