@@ -207,7 +207,7 @@ fn a_chat_chip_only_fills_the_box() {
             let mut app = app();
             let offer = RichText::tag(mush_proto::OFFER_TAG, marked);
             app.apply_event(&OutputEvent::Sys(offer));
-            let _ = super::super::frame_text(&mut app, 120, 34);
+            let _ = super::super::super::frame_text(&mut app, 120, 34);
             let press = |app: &mut TuiApp| {
                 let mut r = InputResult::default();
                 if by_click {
@@ -287,7 +287,7 @@ fn t10_review_regression_suite_b60_b105_b106_b38_b145() {
 
     // B-145 #2: ENTER_ALT_SCREEN does NOT enable mouse tracking by default; `/mouse` toggles it
     assert!(
-        !super::super::backend::ENTER_ALT_SCREEN
+        !super::super::super::backend::ENTER_ALT_SCREEN
             .windows(6)
             .any(|w| w == b"?1000h"),
         "default alt-screen enter must preserve terminal drag-select"
@@ -387,7 +387,7 @@ fn t10_review_regression_suite_b60_b105_b106_b38_b145() {
     });
     assert_eq!(
         app.avatar_modal.saved_self,
-        super::super::avatar_modal::AvatarProfile::default(),
+        super::super::super::avatar_modal::AvatarProfile::default(),
         "character switch must reset cached avatar profile"
     );
 
