@@ -248,6 +248,28 @@ describe("no answer", () => {
     expect(data("port.fleet", "hulls")).toMatchObject({ old: false, trouble: null });
   });
 
+  it("takes no answer to an earlier request for the one that is due while no window shows it", () => {
+    for (const refusal of [null, "Not now."]) {
+      const close = feeds().show("port.fleet", ["hulls"]);
+      vi.advanceTimersByTime(ANSWERED_MS);
+      server.latencyMs = 2 * GATHER_MS;
+      server.refusal = refusal;
+      feeds().refresh("port.fleet", ["hulls"]);
+      vi.advanceTimersByTime(GATHER_MS);
+      feeds().refresh("port.fleet", ["hulls"]);
+      close();
+      vi.advanceTimersByTime(2 * GATHER_MS);
+      server.latencyMs = LATENCY_MS;
+      server.refusal = null;
+      expect(data("port.fleet", "hulls")).toMatchObject({ old: true, trouble: null });
+      const again = feeds().show("port.fleet", ["hulls"]);
+      expect(data("port.fleet", "hulls").old).toBe(true);
+      vi.advanceTimersByTime(ANSWERED_MS);
+      expect(data("port.fleet", "hulls").old).toBe(false);
+      again();
+    }
+  });
+
   it("does not ask a second time for a window that closed", () => {
     server.silent = true;
     const close = feeds().show("port.fleet", ["hulls"]);

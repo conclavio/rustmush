@@ -276,9 +276,9 @@ export class PortFeedStore {
     this.#gather = null;
     const requests = new Map<string, Slot[]>();
     for (const slot of this.#slots.values()) {
-      if (!slot.due) continue;
+      // One that no window shows stays due, so that the answer to an earlier request does not pass for this one.
+      if (!slot.due || slot.shown === 0) continue;
       slot.due = false;
-      if (slot.shown === 0) continue;
       const key = slotKey(slot.feed, "", slot.params);
       requests.set(key, [...(requests.get(key) ?? []), slot]);
     }

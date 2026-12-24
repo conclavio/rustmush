@@ -458,9 +458,9 @@ namespace TacSim.Net
             var requests = new List<List<Slot>>();
             foreach (var slot in _slots)
             {
-                if (!slot.Due) continue;
+                // One that no window shows stays due, so that the answer to an earlier request does not pass for this one.
+                if (!slot.Due || slot.Shown == 0) continue;
                 slot.Due = false;
-                if (slot.Shown == 0) continue;
                 var request = requests.Find(r => r[0].Feed == slot.Feed && r[0].ParamsKey == slot.ParamsKey);
                 if (request == null) requests.Add(request = new List<Slot>());
                 request.Add(slot);

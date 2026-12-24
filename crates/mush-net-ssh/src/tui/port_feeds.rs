@@ -147,12 +147,10 @@ struct Slot {
     section: &'static str,
     params: Params,
     view: SectionView,
-    /// It goes into the next request.
+    /// It goes into the next request that is made while a window shows it.
     due: bool,
     /// The newest request for it that is still open.
     ask: Option<u64>,
-    /// It was asked for again, and that request has not ended. It stays so while no window shows the section.
-    unread: bool,
     /// The section's number in `panel.changed` when the answer was made.
     revision: u64,
 }
@@ -161,10 +159,14 @@ impl Slot {
     /// What is held stays on the screen until the answer comes.
     fn want(&mut self) {
         self.due = true;
-        self.unread = true;
         if !matches!(self.view, SectionView::Data(_) | SectionView::NotHere) {
             self.view = SectionView::Loading;
         }
+    }
+
+    /// Nothing has been read since it was last asked for. It stays so while no window shows the section.
+    fn is_unread(&self) -> bool {
+        self.due || self.ask.is_some()
     }
 
     fn outdated(&mut self) {
@@ -298,7 +300,7 @@ impl PortFeedStore {
         self.slots
             .iter()
             .find(|slot| slot.feed == feed && slot.section == section && slot.params == *params)
-            .is_none_or(|slot| slot.unread)
+            .is_none_or(Slot::is_unread)
     }
 
     /// Ask again, whatever the parameters: after the player's own act, once when a time on the screen
@@ -344,7 +346,6 @@ impl PortFeedStore {
             if slot.ask == Some(id) {
                 slot.ask = None;
             }
-            slot.unread = slot.due || slot.ask.is_some();
             let told = slot.goes_by().map_or(revisions, |_| &ask.revisions);
             slot.revision = slot.number_in(told);
             slot.view = match frame.get(slot.section) {
@@ -356,7 +357,7 @@ impl PortFeedStore {
                     name: slot.section,
                     frame: Arc::clone(&frame),
                     // With a newer request out, this answer may already be old.
-                    old: slot.unread,
+                    old: slot.is_unread(),
                     trouble: None,
                 }),
             };
@@ -425,9 +426,10 @@ impl PortFeedStore {
     #[must_use]
     pub fn tick(&mut self, now: Instant) -> (Vec<PortRequest>, bool) {
         let mut requests = Vec::new();
-        if self.slots.iter().any(|slot| slot.due)
-            && *self.asks_at.get_or_insert(now + GATHER) <= now
-        {
+        let is_due = |slot: &Slot| slot.due && on_screen(&self.windows, slot);
+        if !self.slots.iter().any(is_due) {
+            self.asks_at = None;
+        } else if *self.asks_at.get_or_insert(now + GATHER) <= now {
             self.asks_at = None;
             let asks = self.ask_for_all_due(now);
             requests.extend(asks.iter().map(Ask::request));
@@ -455,9 +457,10 @@ impl PortFeedStore {
     fn ask_for_all_due(&mut self, now: Instant) -> Vec<Ask> {
         let mut asks: Vec<Ask> = Vec::new();
         for slot in &mut self.slots {
-            if !mem::take(&mut slot.due) || !on_screen(&self.windows, slot) {
+            if !slot.due || !on_screen(&self.windows, slot) {
                 continue;
             }
+            slot.due = false;
             let same = |ask: &Ask| ask.feed == slot.feed && ask.params == slot.params;
             let at = asks.iter().position(same).unwrap_or(asks.len());
             if at == asks.len() {
@@ -489,7 +492,6 @@ impl PortFeedStore {
             if slot.due {
                 continue;
             }
-            slot.unread = false;
             // A refusal is the answer until the section changes. A lost answer is none.
             if matches!(trouble, Trouble::Refused(_)) {
                 slot.revision = slot.number_in(&ask.revisions);
@@ -520,7 +522,6 @@ impl PortFeedStore {
                 view: SectionView::Loading,
                 due: false,
                 ask: None,
-                unread: false,
                 revision: 0,
             });
             self.slots.len() - 1

@@ -1021,6 +1021,34 @@ fn a_stale_failure_is_no_answer_to_the_next_purchase() {
     assert_eq!(server.commands, [sent, sent].concat());
 }
 
+/// The answer to an earlier read comes while another tab is open, and the read after the act has not gone out.
+#[test]
+fn an_earlier_read_is_no_answer_to_an_act_while_another_tab_is_open() {
+    for refusal in [None, Some("Busy.")] {
+        let mut server = RecordedServer::new();
+        a_term_ends_soon(&mut server);
+        desk(&mut server, b"6");
+        go_to(&mut server, "prospector");
+        let latency = server.latency;
+        server.latency = 2 * ANSWERED;
+        server.refusal = refusal;
+        server.press(b"r");
+        server.pass(ANSWERED);
+        server.press(b"\r\r1");
+        let sent = ["+tv/lease", "+tv/lease go"];
+        assert_eq!(server.commands, sent);
+        server.pass(2 * ANSWERED);
+        (server.latency, server.refusal) = (latency, None);
+        server.press(b"j6");
+        go_to(&mut server, "prospector");
+        server.press(b"\r\r");
+        assert_eq!(server.commands, sent);
+        server.pass(ANSWERED);
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [sent, sent].concat());
+    }
+}
+
 #[test]
 fn an_act_goes_out_once_through_a_change_of_the_tab() {
     let mut server = RecordedServer::new();

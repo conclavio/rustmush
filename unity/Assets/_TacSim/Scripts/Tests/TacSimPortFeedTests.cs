@@ -451,6 +451,30 @@ namespace TacSim.Tests
             Assert.IsFalse(Data("port.fleet", "hulls").Old);
         }
 
+        [TestCase(null)]
+        [TestCase("Not now.")]
+        public void TakesNoAnswerToAnEarlierRequest_ForTheOneThatIsDueWhileNoWindowShowsIt(string refusal)
+        {
+            var close = Show("port.fleet", "hulls");
+            _server.Pass(AnsweredMs);
+            _server.LatencyMs = 2 * GatherMs;
+            _server.Refusal = refusal;
+            Feeds.Refresh("port.fleet", "hulls");
+            _server.Pass(GatherMs);
+            Feeds.Refresh("port.fleet", "hulls");
+            close();
+            _server.Pass(3 * GatherMs);
+            Assert.AreEqual(2, _server.Asked.Count);
+            _server.LatencyMs = RecordedPortServer.UsualLatencyMs;
+            _server.Refusal = null;
+            Show("port.fleet", "hulls");
+            var held = Data("port.fleet", "hulls");
+            Assert.IsTrue(held.Old);
+            Assert.IsNull(held.Trouble);
+            _server.Pass(AnsweredMs);
+            Assert.IsFalse(Data("port.fleet", "hulls").Old);
+        }
+
         [Test]
         public void DoesNotAskASecondTimeForAWindowThatClosed()
         {
