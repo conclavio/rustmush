@@ -3253,6 +3253,9 @@ pub fn render_cockpit_status_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows
         None => "No lock".to_string(),
     };
     rows.push(PaneRow::plain(Line::from(Span::raw(lock))));
+    if let Some(score) = score_words(data) {
+        rows.push(PaneRow::plain(Line::from(Span::raw(score))));
+    }
     // Doc 32 cut CF.4 (Q-CF-49): a rig's cab is a cockpit — its quarry-screen
     // line rides the status pane, the web's words in the web's place.
     if let Some(rig) = data.pointer("/rig/line").and_then(Value::as_str) {
@@ -3560,6 +3563,14 @@ pub fn render_cockpit_weapons_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRow
     // 17b cut M5.5: the mind's rows, last.
     rows.extend(tail.rows);
     PaneRows { rows }
+}
+
+/// **What the server has counted of the pilot's own fire** (doc 53 unit CL.16), in its words:
+/// `5/9 shots hit (55%), 2 kills`. `None` until a round of theirs has come down.
+pub(crate) fn score_words(data: &Value) -> Option<String> {
+    data.pointer("/score/text")
+        .and_then(Value::as_str)
+        .map(clean)
 }
 
 /// **A weapon's readiness, the web's `weaponLines` word**: `ready`, or the

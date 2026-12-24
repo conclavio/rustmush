@@ -48,6 +48,7 @@
 //! - [`overlay`]: the instruments drawn into the frame over the picture —
 //!   minimap, heat gauge, weapons, the armour doll, the status strip — from
 //!   a small fixed palette so the PNG stays indexed.
+//! - [`marks`]: where a picture drew its contacts, for a click on it.
 //! - [`cockpit`]: the cockpit [`picture::Picture`] — the `arena.cockpit`
 //!   and `arena.map` keyframes read into the raycaster's map, camera and
 //!   sprites and the instruments' inputs.
@@ -86,6 +87,7 @@ pub mod iso25d;
 #[cfg(feature = "encode")]
 pub mod kitty;
 pub mod look;
+pub mod marks;
 pub mod math;
 pub mod model;
 pub mod overhead;

@@ -31,6 +31,7 @@ use mush_core::ObjId;
 use smol_str::SmolStr;
 use support::{Muster, booted_world, ledger_events, run_until, shipped_arena_seeded};
 use tacsim::arena::ledger::{EventKind, LedgerEvent};
+use tacsim::arena::score::Score;
 use tacsim::arena::state::{ArenaDefinition, EndReason, PartyId, Waypoints};
 use tacsim::arena_task::MatchId;
 use tacsim::match_::MatchOutcome;
@@ -432,6 +433,13 @@ fn fixture_replay() -> Replay {
             unit: 3,
             by: None,
         }],
+        score: [(1, 1), (0, 0), (1, 0), (0, 0)]
+            .map(|(shots, hits)| Score {
+                shots,
+                hits,
+                kills: 0,
+            })
+            .to_vec(),
         truncated: false,
         cut: Vec::new(),
         mode: tacsim::arena::MatchMode::Skirmish,
@@ -453,12 +461,33 @@ fn i1_the_replay_fixtures_are_what_the_builders_produce() {
     pinned(
         "replay.json",
         include_str!("../../../../web/src/lib/fixtures/replay/replay.json"),
-        &text(&replay.to_document()),
+        &text(&replay.told()),
     );
     pinned(
         "replay_window.json",
         include_str!("../../../../web/src/lib/fixtures/replay/replay_window.json"),
         &text(&window),
+    );
+}
+
+/// **One recorded match, for the three clients** (doc 53 unit CL.16): the fixture's yard and
+/// roster under a score that its rows do not add up to, because the shots of it were cut. A
+/// client that counted for itself would print something else. The web, the terminal and the 3D
+/// client are each held to the words in `web/src/lib/fixtures/replay/replay_score.json`.
+#[test]
+fn cl16_the_recorded_match_that_all_three_clients_print() {
+    let mut replay = fixture_replay();
+    replay.mode = tacsim::arena::MatchMode::Hold;
+    (replay.outcome, replay.reason) = (MatchOutcome::Red, SmolStr::new("elimination"));
+    replay.score = [(9, 5, 1), (2, 1, 1), (4, 1, 0), (0, 0, 0)]
+        .map(|(shots, hits, kills)| Score { shots, hits, kills })
+        .to_vec();
+    replay.cut = vec![tacsim::match_::replay::ReplayCut::Shots];
+    replay.truncated = true;
+    pinned(
+        "replay_score.json",
+        include_str!("../../../../web/src/lib/fixtures/replay/replay_score.json"),
+        &text(&replay.told()),
     );
 }
 
@@ -564,7 +593,11 @@ fn o1_a_held_replay_carries_its_words_and_its_mode() {
     );
     // A document written before the cut: no key, a skirmish, no tag.
     let mut old = document;
-    old.as_object_mut().expect("an object").remove("mode");
+    let keys = old.as_object_mut().expect("an object");
+    keys.remove("mode");
+    // Nor a score (doc 53 unit CL.16): it reads the one of its rows.
+    keys.remove("score");
+    keys.insert("record_version".to_owned(), serde_json::json!(1));
     // Doc 43 cut TS.20: the rebuilt document is held to the pre-O.1 key set,
     // so a key a later cut adds cannot ride into it unnoticed.
     let keys: Vec<&str> = old
@@ -579,6 +612,7 @@ fn o1_a_held_replay_carries_its_words_and_its_mode() {
     got.sort_unstable();
     assert_eq!(got, want, "the rebuilt document is not a pre-O.1 replay");
     let read = Replay::from_document(&old).expect("still a replay");
+    assert_eq!(read.score, replay.score);
     assert_eq!(read.mode, tacsim::arena::MatchMode::Skirmish);
     let (header, _) = replay_lines(&read, 0, 0, &support::yard::terrain());
     assert!(!header.contains("[hold]"), "{header}");

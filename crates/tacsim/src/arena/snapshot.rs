@@ -1503,7 +1503,7 @@ mod tests {
     ///
     /// [`UnitState`] destructured with every field named and no `..`, answering
     /// the names, so the test below can hold the encoded unit's keys to them.
-    fn every_unit_field(unit: &UnitState) -> [&'static str; 53] {
+    fn every_unit_field(unit: &UnitState) -> [&'static str; 54] {
         let UnitState {
             id: _,
             team: _,
@@ -1549,6 +1549,7 @@ mod tests {
             disabled: _,
             shots_fired: _,
             hits: _,
+            score: _,
             orders_window_s: _,
             orders_in_window: _,
             own_last_hit_ms: _,
@@ -1610,6 +1611,9 @@ mod tests {
             "disabled",
             "shots_fired",
             "hits",
+            // Doc 53 unit CL.16: carried on purpose, written only when something is counted: a
+            // resumed match goes on with the count that its pilot was shown.
+            "score",
             "orders_window_s",
             "orders_in_window",
             "own_last_hit_ms",
@@ -1656,6 +1660,8 @@ mod tests {
             .filter(|field| *field != "sensor_authored")
             // Doc 40 cut FR.5 (§4.1 item 5): likewise, and an uncoupled unit is not.
             .filter(|field| *field != "coupled_to")
+            // Doc 53 unit CL.16: likewise, and a unit that has fired nothing has no score.
+            .filter(|field| *field != "score")
             // Doc 44 cut MW.7: likewise, and a unit its pilot flies, unfired on, is neither.
             .filter(|field| *field != "absent" && *field != "fired_on_by")
             // Doc 45 unit AP.3: likewise, and a unit on the default posture is not.

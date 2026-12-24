@@ -130,7 +130,6 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 "which family may read a reply" = { functions = ["classifyPendingParserFamilies"], units = ["CL.41"] }
 "the pace of a batch" = { functions = ["observeBatchServerLine"], units = ["CL.41"] }
 "any line refreshes port.trade" = { functions = ["#maybeAutoRefreshTrade"], units = ["CL.31"] }
-"which shot flashes" = { functions = ["observeSys"], tests = 2, units = ["CL.8"] }
 "where a mail or a recap begins and ends" = { functions = ["observeSys"], tests = 3, units = ["CL.41"] }
 "a row of the job board is no offer" = { functions = ["observeSys"], tests = 1, units = ["CL.10"] }
 "the voyage: cleared, sealed, under way, at port" = { functions = ["observeSys"], tests = 4, units = ["CL.32"] }

@@ -14,6 +14,7 @@ pub mod applier;
 pub mod backup;
 pub mod bubble;
 pub mod cockpit_frame;
+pub mod combat_rows;
 pub mod commands;
 pub mod custody;
 pub mod customs;
@@ -41,6 +42,7 @@ pub use bubble::{
     compute_ephemeris_canopy_bodies, default_canopy_bodies_for_site, relation_feed_word,
 };
 pub use cockpit_frame::{BridgeFeed, ClusterFeed, CockpitFrame, FlightMode, HullRef};
+pub use combat_rows::{CombatArm, CombatKind, CombatLog, CombatRow, CombatShip, CombatStop};
 pub use commands::{
     BridgeRole, HELM_HELP, HELM_SWITCHES, HELM_VERB, HOLOTANK_FEED, MINE_HELP, MINE_SWITCHES,
     MINE_VERB, NO_BRIDGE_STATION, NO_SUCH_CONTACT, NOT_ABOARD_SHIP, SPACE_COCKPIT_FEED,
@@ -901,6 +903,7 @@ mod tests {
                 interdictor_seal: None,
                 interdictor_contacts: view::ContactBook::default(),
                 stood_down: std::collections::BTreeSet::new(),
+                combat: std::collections::BTreeMap::new(),
                 thinks_owed: None,
                 approaching_derelict: false,
                 holding_for_salvage: false,

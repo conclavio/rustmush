@@ -13,6 +13,9 @@ Sniper card and has no authored sealed rules; its current S1 automatic rule stay
 in the station `rules` table. Mind name, selected profile order and active index
 remain part of the same payload. Source and private memory are absent.
 
+`cockpit_frame.json` and `view_frame.json` carry `score` since doc 53 unit CL.16: the pilot's own
+shots, hits and kills, and the words that every client prints for them. It is no version.
+
 M5rules advanced the frame to version 4. Both keyframes carry the ordered
 `rules` table and each contact's observed `moving` flag. The scene's S1 Fire rule
 is also the source of its legacy `armed` convenience field. Current clients show
