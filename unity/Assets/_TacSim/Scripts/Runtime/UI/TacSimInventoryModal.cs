@@ -1340,13 +1340,13 @@ namespace TacSim.UI
             var cargoLots = _trade.CargoLots;
             int lotCount = cargoLots != null ? cargoLots.Count : 0;
             long maxKg = Math.Max(1000L, _trade.HoldMassLimitTonnes * 1000L);
-            long usedKg = Math.Max(0L, _trade.HoldMassTonnes * 1000L);
+            long usedKg = _trade.HoldMassKg;
             int pct = Mathf.Clamp(Mathf.RoundToInt((float)usedKg / maxKg * 100f), 0, 100);
 
             if (_crateBarSummaryText != null)
             {
                 _crateBarSummaryText.text = lotCount > 0
-                    ? $"<color=#66DDFF><b>HOLD BAY:</b></color> {_trade.HoldMassTonnes}/{_trade.HoldMassLimitTonnes}t ({pct}% · {lotCount} {(lotCount == 1 ? "lot" : "lots")})"
+                    ? $"<color=#66DDFF><b>HOLD BAY:</b></color> {usedKg / 1000.0:0.0}/{_trade.HoldMassLimitTonnes}t ({pct}% · {lotCount} {(lotCount == 1 ? "lot" : "lots")})"
                     : $"<color=#66DDFF><b>HOLD BAY:</b></color> 0/{_trade.HoldMassLimitTonnes}t (Empty)";
             }
 

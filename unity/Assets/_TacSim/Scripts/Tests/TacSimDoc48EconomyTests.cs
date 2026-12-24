@@ -964,7 +964,7 @@ namespace TacSim.Tests
                 // 1. Visual Hold Bay Crate Bar shows 2 clickable crates and selects Carbon Ore on click
                 hud.InventoryModal.SetOpen(true);
                 Assert.AreEqual(2, hud.InventoryModal.HoldCrateSegmentCount);
-                StringAssert.Contains("15/100t", hud.InventoryModal.HoldCrateBarSnapshot);
+                StringAssert.Contains("15.0/100t", hud.InventoryModal.HoldCrateBarSnapshot);
                 Assert.IsTrue(hud.InventoryModal.ClickHoldCrateSegment(1));
                 Assert.AreEqual("carbon_ore", hud.InventoryModal.SelectedGoodId);
 

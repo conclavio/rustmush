@@ -1120,6 +1120,8 @@ namespace TacSim.UI
         public event Action OnIndustryQuestTurnInDispatched;
         public event Action OnIndustryQuestClearHoldRequested;
         public event Action<string, bool> OnJumpToExchangeRequested;
+        /// <summary>The player changed what is on the board. Its rows have no number, so no hint tells of it.</summary>
+        public event Action OnBoardRefreshRequested;
 
         private Text _haulGoodBtnLabel;
         private InputField _jobIdInput;
@@ -1350,8 +1352,12 @@ namespace TacSim.UI
                 _emitCommand?.Invoke(commands[0]);
                 return;
             }
-            BatchQueue.Enqueue(commands, cmd => _emitCommand?.Invoke(cmd), onAbort: (reason, dropped) =>
-                ShowConfirmText($"Stopped: {reason} Not sent: {dropped}."));
+            // The board was asked for with the first command, and the others changed it after that.
+            BatchQueue.Enqueue(commands, cmd => _emitCommand?.Invoke(cmd), () => OnBoardRefreshRequested?.Invoke(), (reason, dropped) =>
+            {
+                ShowConfirmText($"Stopped: {reason} Not sent: {dropped}.");
+                OnBoardRefreshRequested?.Invoke();
+            });
         }
 
         /// <summary>Writes to the output box of the tab the player looks at.</summary>
@@ -4898,7 +4904,8 @@ namespace TacSim.UI
                             ? $"<color=#FFAA55>Cannot post: {problem}</color>"
                             : "<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post).</color>";
                 },
-                sends: PersonalPostCommand);
+                sends: PersonalPostCommand,
+                onSent: () => OnBoardRefreshRequested?.Invoke());
             var postOtcRow = CreateRow(_postAskPanel.transform, "PostAskOtcRow", -64f, -36f);
             _postPrivateToInput = CreateMiniInput(postOtcRow, "Private to=", string.Empty);
             _postAsOrgInput = CreateMiniInput(postOtcRow, "Org as=", string.Empty);
@@ -4943,7 +4950,8 @@ namespace TacSim.UI
                     string venue = _bidVenueInput != null ? _bidVenueInput.text : string.Empty;
                     string cmd = TacSimEconomyParsers.FormatPersonalBidCommand(BidCommodityGoods[_selectedBidGoodIndex].code, q, p, vid, d, to, venue);
                     return cmd;
-                });
+                },
+                onSent: () => OnBoardRefreshRequested?.Invoke());
             var bidOtcRow = CreateRow(_postBidPanel.transform, "PostBidOtcRow", -64f, -36f);
             _bidPrivateToInput = CreateMiniInput(bidOtcRow, "Private to=", string.Empty);
             _bidPrivateToInput.onValueChanged.AddListener(_ => RefreshPersonalBidEscrowPreview());
@@ -6763,6 +6771,7 @@ namespace TacSim.UI
         private void NoteBookActSent(string section, string sends)
         {
             _booksFeed.Refresh();
+            if (section != "obligations") OnBoardRefreshRequested?.Invoke();
             var view = _booksFeed.View(section);
             if (view.State != PortSectionState.Data) return;
             _sentBookSection = section;

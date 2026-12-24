@@ -596,9 +596,9 @@ namespace TacSim.World
         private bool _knowsTank;
         private bool _knowsStores;
         private string Gauge(bool known, string text) => known ? text : HasNoShip ? "no ship" : TacSim.UI.TacSimFeedWords.Unknown;
-        public string HoldMassText => Gauge(_knowsHoldMass, $"{HoldMassTonnes} / {HoldMassLimitTonnes} t");
+        public string HoldMassText => Gauge(_knowsHoldMass, $"{HoldMassKg / 1000.0:0.0} / {HoldMassLimitTonnes} t");
         public string HoldVolumeText => Gauge(_knowsHoldVolume, $"{HoldVolumeM3:0.0} / {HoldVolumeLimitM3:0} m³");
-        public string TankText => Gauge(_knowsTank, $"{TankTonnes} / {TankLimitTonnes} t");
+        public string TankText => Gauge(_knowsTank, $"{TankKg / 1000.0:0.0} / {TankLimitTonnes} t");
         public string StoresText => Gauge(_knowsStores, $"{StoresCrewDays} / {StoresLimitCrewDays} d");
         public long HoldMassKg { get; private set; }
         public long HoldMassLimitKg { get; private set; }
@@ -608,6 +608,7 @@ namespace TacSim.World
         public int HoldMassLimitTonnes { get; private set; } = 100;
         public float HoldVolumeM3 { get; private set; }
         public float HoldVolumeLimitM3 { get; private set; } = 120f;
+        public long TankKg { get; private set; }
         public int TankTonnes { get; private set; }
         public int TankLimitTonnes { get; private set; } = 80;
         public int StoresCrewDays { get; private set; }
@@ -5899,6 +5900,7 @@ namespace TacSim.World
             HoldMassLimitTonnes = 100;
             HoldVolumeM3 = 0f;
             HoldVolumeLimitM3 = 120f;
+            TankKg = 0L;
             TankTonnes = 0;
             TankLimitTonnes = 80;
             StoresCrewDays = 0;
@@ -6603,6 +6605,7 @@ namespace TacSim.World
                 HoldMassLimitTonnes = 0;
                 HoldVolumeM3 = 0f;
                 HoldVolumeLimitM3 = 0f;
+                TankKg = 0L;
                 TankTonnes = 0;
                 TankLimitTonnes = 0;
                 StoresCrewDays = 0;
@@ -6765,7 +6768,8 @@ namespace TacSim.World
             if (cargoLimitKg > 0) HoldMassLimitTonnes = Mathf.Max(1, (int)(cargoLimitKg / 1000L));
             HoldVolumeM3 = Mathf.Floor(Math.Max(0L, cargoL) / 100f) * 0.1f;
             if (cargoLimitL > 0) HoldVolumeLimitM3 = Mathf.Max(1f, cargoLimitL / 1000f);
-            TankTonnes = (int)(Math.Max(0L, tankKg) / 1000L);
+            TankKg = Math.Max(0L, tankKg);
+            TankTonnes = (int)(TankKg / 1000L);
             if (tankLimitKg > 0) TankLimitTonnes = Mathf.Max(1, (int)(tankLimitKg / 1000L));
             StoresCrewDays = (int)Math.Max(0L, storesDays);
             if (storesLimitDays > 0) StoresLimitCrewDays = Mathf.Max(1, (int)storesLimitDays);

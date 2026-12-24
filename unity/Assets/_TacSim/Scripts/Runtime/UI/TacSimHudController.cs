@@ -3250,6 +3250,7 @@ namespace TacSim.UI
             {
                 JumpFromHistoryToExchange(goodCode, preferSellBids);
             };
+            EconomyPanels.OnBoardRefreshRequested += () => OnRefreshTradeRequested?.Invoke();
 
             _sailingTabBody.SetActive(false);
             BuildTradeHelpView();

@@ -529,11 +529,25 @@ namespace TacSim.Tests
                 Assert.AreEqual(("UNKNOWN", false), (Label(buy), buy.interactable), id.ToString());
                 StringAssert.Contains(TacSimFeedWords.Unknown, Words($"Listing_{id}"));
             }
-            Assert.AreEqual("0 / 100 t, 0.0 / 120 m³, unknown, 0 / 120 d", Gauges());
+            Assert.AreEqual("0.0 / 100 t, 0.0 / 120 m³, unknown, 0 / 120 d", Gauges());
             _server.Frames["port.trade"]["ship"] = JsonNode.Null;
             _server.Change("port.trade/ship");
             Follow();
             Assert.AreEqual("no ship, no ship, no ship, no ship", Gauges());
+        }
+
+        [Test]
+        public void AHoldWithLessThanATonneIsNotEmpty_OnTheGaugesAndInTheInventory()
+        {
+            var stowage = Section("port.trade", "ship")["stowage"];
+            stowage["cargo_kg"] = JsonNode.FromLong(300);
+            stowage["tank_kg"] = JsonNode.FromLong(1_900);
+            OpenTrade(TradeTerminalTab.Exchange);
+            StringAssert.StartsWith("0.3 / 100 t, ", Gauges());
+            StringAssert.Contains(", 1.9 / 80 t, ", Gauges());
+            _coord.Hud.InventoryModal.SetOpen(true);
+            Follow();
+            StringAssert.Contains(" 0.3/100t (", _coord.Hud.InventoryModal.HoldCrateBarSnapshot);
         }
 
         /// <summary>The four gauges of the Trade window.</summary>
@@ -668,6 +682,48 @@ namespace TacSim.Tests
             _server.Change("port.finance/my_listings");
             Follow();
             Assert.AreEqual(2, Desk.ParsedPersonalListingCount);
+        }
+
+        [TestCase("WITHDRAW", "+market/withdraw 87")]
+        [TestCase("ACCEPT QUOTE", "+market/accept #6")]
+        [TestCase("Post Ask", "+market/post #99 price=25000 days=7")]
+        [TestCase("Post Bid", "+market/bid tacsim:")]
+        public void WhatThePlayerChangesOnTheBoard_StandsOnTheExchangeTabToo(string act, string sends)
+        {
+            Section("port.trade", "locker")["open"] = JsonNode.FromBool(true);
+            Section("port.trade", "locker")["vault_id"] = JsonNode.FromLong(77);
+            OpenTrade(TradeTerminalTab.History);
+            Button button = act == "WITHDRAW" ? Button("MyListingCard_87", act)
+                : act == "ACCEPT QUOTE" ? Button("OpenQuoteCard_6", act)
+                : Button(act == "Post Ask" ? "PostAskInputsRow" : "PostBidInputsRow", act);
+            if (act == "Post Ask") Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true)[0].text = "#99";
+            button.onClick.Invoke();
+            Follow();
+            Assert.AreEqual(0, _server.Asked.Count(ask => ask.StartsWith("port.trade")), "the first press changes nothing");
+            _server.Frames["port.trade"]["listings"].AsArray().RemoveAt(0);
+            button.onClick.Invoke();
+            StringAssert.StartsWith(sends, _sent.Single());
+            Follow();
+            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Exchange);
+            Assert.AreEqual(19, Trade.Listings.Count);
+        }
+
+        [TestCase("Queued.", "Done.")]
+        [TestCase("No such listing.")]
+        public void ManyQuotesAcceptedAtOnce_AskForTheBoardAgainWhenTheLastIsOver(params string[] lastWords)
+        {
+            var orders = Section("port.finance", "my_orders")["rows"];
+            orders.Add(BookFeed.Order(7, "open", 1, "metal concentrate", 100));
+            OpenTrade(TradeTerminalTab.History);
+            Assert.IsTrue(Desk.TriggerAcceptAllOpenQuotesForTests() || Desk.TriggerAcceptAllOpenQuotesForTests());
+            Hears("Queued.", "Done.");
+            Follow();
+            Assert.AreEqual(2, _sent.Count);
+            _server.Asked.Clear();
+            _server.Frames["port.trade"]["listings"].AsArray().RemoveAt(0);
+            Hears(lastWords);
+            Follow();
+            Assert.AreEqual((1, 19), (_server.Asked.Count(ask => ask.StartsWith("port.trade")), Trade.Listings.Count));
         }
 
         [Test]
