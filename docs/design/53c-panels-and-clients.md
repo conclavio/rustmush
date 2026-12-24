@@ -243,9 +243,9 @@ client reads its text any more.
 | 81 | Relay foundry | `relayFoundryAndMuster.ts:156-162` | `TacSimRelayFoundryAndMusterParser.cs:75-87` | raw | `port.network` `relay_foundry` | section | CL.59 |
 | 82 | The relief cruiser's program (`+relayfleet`) | `relayFoundryAndMuster.ts:163` | `TacSimRelayFoundryAndMusterParser.cs:91` | raw | `port.network` `relay_fleet` | section | CL.59 |
 | 83 | Assets | `economyLines.ts:2087-2092` | `U:6874-6894` | — | `port.finance` `assets` | section | CL.54b |
-| 84 | Vaults, with those of a lost ship | `economyLines.ts:2086`, `:2093-2095`, `:2196` | `U:6870`, `:6898-6906`, `:8156` | — | `port.finance` `vaults`, `lots` | section | CL.54a |
+| 84 | Vaults, with those of a lost ship | — | — | — | `port.finance` `vaults`, `lots` | section | CL.54a, built |
 | 85 | Unit grants | `economy.ts:6458` | `U:7106` | — | `port.fleet` `unit_grants` | section | CL.54b |
-| 86 | Pool ledger and reservations of a vault | `economyLines.ts:2199-2205` | `U:8164-8188` | — | the reply itself | text | CL.54a |
+| 86 | Pool ledger and reservations of a vault | — | — | — | the reply itself | text | CL.54a, built |
 | 87 | Carrier journeys | `economyLines.ts:2688-2697` | `U:10504-10522` | — | `port.fleet` `hulls` | fields | CL.53 |
 | 88 | Simulator history | — | — | — | `port.trade` `simulator_history` | section | CL.52, built |
 | 89 | Site builder | — | — | — | `build` | feed | CL.61, built |
@@ -1935,7 +1935,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - `@econ/history`, `@inv/lot` and `+coop` are only read, on a press, and their answer shows in the log. `+license` and
   the ten commands of the treasury and the statement are hidden no more.
 - **Left:** the tick box "approval rule" of an account is gone, because `accounts` does not say it. `approvals` says how
-  many signatures each account needs. Recovering a lot from a lost ship is of CL.54a.
+  many signatures each account needs. Recovering a lot from a lost ship came with CL.54a.
 
 ### 5.13 CL.40 — the World and Squad windows, beside the trade desks
 
@@ -2062,6 +2062,27 @@ desk, and gets none.
 | Lists | family `wreckAndLedger`; 5 hidden commands | family `fleetCustody`; 4 hidden commands |
 | Tests | the wreck half of `TacSimWaveOIWreckLotsAndShipMindTests`; the wreck half of `TacSimWavePFTreasuryLiquidityAndWreckLogisticsTests`; the vault and wreck cases of `economy.test.ts` | `TacSimWaveOFFleetCustodyAndGrantsTests`; the asset and grant cases of `economy.test.ts` |
 | Done when | a full locker has no Close button, and the cargo of a lost ship is chosen from a list | a rented rig is lent to a hired person from the window; a player whose titles come late in the world's list sees them, and so does one who only has a thing on loan; a thing that a contract asks for goes into the other party's vault without a number typed |
+
+**Part a is built, with these differences.** The words are the same on the web and in Unity, and both have the same tests
+against `port_finance_lost_ship.json`. They stand in `vaults.ts` and `TacSimVaults.cs`.
+- **The desk is called Vaults.** On the web it stands below the treasury, in Unity on the History tab, behind Custody. It
+  has a row for each vault, with what it is, whether goods lie in it, its things, and where a lost ship was last seen. The
+  lots that lie aboard a lost ship are listed below, with one button for each vault that `recover_into` names.
+- **A vault that stays has no Close button,** and the reason of the server is a line of the row. Closing one and bringing a
+  lot in take a second press, which names the vault. A thing is taken out on one press. It goes into the player's hands:
+  the gate is for that alone, so the button for `to=here` is gone, and the typed command has it.
+- **The clients ask again when the player comes to another room,** on each client by the id of the room.
+- **The pool ledger and the reservations** are a press on the row of the vault, and their answer shows in the log, a further
+  page too: the server's line names the command for it. The five commands are hidden no more.
+- **The lists to choose from** are two: the vault of Deposit, and what an ask on the exchange sells. The second has the lots
+  that no listing holds, and from `assets` the ships and the facilities, because `+market/post` takes those by title. A
+  choice that is gone from its list is no choice any more. The field no longer begins with the number of the player's
+  ship, so nobody offers her by mistake.
+- **Deposit has the vaults that the player may look into** until part b. One of the other party of a contract is not among
+  them, so that takes the typed command till then.
+- **The family `wreckAndLedger` stays,** with what `+ship/mind` prints and nothing else. It is of CL.36 alone now. The card
+  about the readiness of a ship no longer counts vaults. It goes with CL.35.
+- **Left to CL.35:** the bay's field for a part or a lot to fit. It belongs to the desk of the bay.
 
 ### 5.17 CL.55 — declared operations, and what goes with them
 
