@@ -6466,8 +6466,7 @@ namespace TacSim.UI
                     ValuePerWorkUnitMinor = perWu,
                     Verdict = verdict,
                     RecommendedBatches = recBatches,
-                    QuoteCommand = $"+works/quote {chain.Id} {recBatches}",
-                    OrderCommand = $"+works/order {chain.Id} {recBatches}"
+                    QuoteCommand = $"+works/quote {chain.Id} {recBatches}"
                 });
             }
 
@@ -6832,7 +6831,6 @@ namespace TacSim.UI
                     Stage1MassSavedTonnes = s1MassSaved,
                     Stage1VolumeSavedLiters = s1VolSaved,
                     Stage1QuoteCommand = $"+works/quote {spec.Stage1.RecipeId} {s1Batches}",
-                    Stage1OrderCommand = $"+works/order {spec.Stage1.RecipeId} {s1Batches}",
                     Stage2RecipeId = s2RecipeId,
                     Stage2Label = s2Label,
                     Stage2Batches = s2Batches,
@@ -6927,10 +6925,7 @@ namespace TacSim.UI
                 CreditsMinor = creditsMinor,
                 QuoteRecipeCommand = recipe.IsYard
                     ? $"+yard/quote {recipe.Id}"
-                    : (safeBatches > 1 ? $"+works/quote {recipe.Id} {safeBatches}" : $"+works/quote {recipe.Id}"),
-                OrderRecipeCommand = recipe.IsYard
-                    ? $"+yard/order {recipe.Id}"
-                    : (safeBatches > 1 ? $"+works/order {recipe.Id} {safeBatches}" : $"+works/order {recipe.Id}")
+                    : (safeBatches > 1 ? $"+works/quote {recipe.Id} {safeBatches}" : $"+works/quote {recipe.Id}")
             };
 
             int totalReq = 0;
@@ -17267,7 +17262,6 @@ namespace TacSim.UI
         public string Verdict = "no_quote";
         public int RecommendedBatches = 1;
         public string QuoteCommand = string.Empty;
-        public string OrderCommand = string.Empty;
     }
 
     public sealed class CorridorTradeOpportunity
@@ -17310,7 +17304,6 @@ namespace TacSim.UI
         public int Stage1MassSavedTonnes;
         public int Stage1VolumeSavedLiters;
         public string Stage1QuoteCommand = string.Empty;
-        public string Stage1OrderCommand = string.Empty;
         public string Stage2RecipeId = string.Empty;
         public string Stage2Label = string.Empty;
         public int Stage2Batches;
@@ -17371,7 +17364,6 @@ namespace TacSim.UI
         public bool Affordable;
         public long CreditShortfallMinor;
         public string QuoteRecipeCommand = string.Empty;
-        public string OrderRecipeCommand = string.Empty;
         public List<RecipeProcurementIngredient> Ingredients { get; } = new List<RecipeProcurementIngredient>();
     }
 

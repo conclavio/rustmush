@@ -77,7 +77,6 @@ namespace TacSim.Tests
             Assert.AreEqual("ask_fee", metalsRow.Verdict);
             Assert.AreEqual(30000L, metalsRow.SmeltVsRawDeltaMinor);
             Assert.AreEqual("+works/quote metals 3", metalsRow.QuoteCommand);
-            Assert.AreEqual("+works/order metals 3", metalsRow.OrderCommand);
 
             var opps = TacSimEconomyParsers.RankCorridorTradeOpportunities(trade, 6);
             Assert.GreaterOrEqual(opps.Count, 1);
@@ -114,11 +113,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refine_quote", "metals"));
                 Assert.AreEqual("+works/quote metals 3", emitted[emitted.Count - 1]);
 
-                int beforeOrd = emitted.Count;
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refine_order", "metals"));
-                Assert.AreEqual(beforeOrd, emitted.Count);
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refine_order", "metals"));
-                Assert.AreEqual("+works/order metals 3", emitted[emitted.Count - 1]);
+                // An order is booked on the desk that shows its price, and on no card (doc 53 unit CL.36).
+                TacSimWaveOROrePipelineAndBomProcurementTests.NoCardBooks(root);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("corridor_rules", "metals:stickney"));
                 Assert.AreEqual("@corridor/rules ceres_stickney", emitted[emitted.Count - 1]);

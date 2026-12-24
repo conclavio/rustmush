@@ -489,7 +489,6 @@ namespace TacSim.UI
         // Wave OQ: Live Refining Profit Analyzer, Corridor Hazard Trade Advisor & Bay Triage Presets
         private bool _profitAdvisorOpen;
         private readonly Dictionary<string, Button> _refiningQuoteBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, Button> _refiningOrderBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _corridorOppRulesBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _corridorOppPlotBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public List<RefiningMarginRow> LatestRefiningMargins { get; private set; } = new List<RefiningMarginRow>();
@@ -499,11 +498,9 @@ namespace TacSim.UI
         private string _bomRecipeId = "tv_prospector";
         private int _bomBatches = 1;
         private readonly Dictionary<string, Button> _orePipelineStage1QuoteBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, Button> _orePipelineStage1OrderBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _orePipelineStage2QuoteBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _bomShortfallQuoteBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private Button _bomQuoteRecipeBtn;
-        private Button _bomOrderRecipeBtn;
         public List<OreHaulPipelineRow> LatestOreHaulPipelines { get; private set; } = new List<OreHaulPipelineRow>();
         public RecipeProcurementPlan LatestBomProcurementPlan { get; private set; }
         public List<RecipeProcurementPlan> LatestTopProcurementPlans { get; private set; } = new List<RecipeProcurementPlan>();
@@ -1633,15 +1630,12 @@ namespace TacSim.UI
             Button btn = act switch
             {
                 "refine_quote" => _refiningQuoteBtns.TryGetValue(k, out var qb) ? qb : null,
-                "refine_order" => _refiningOrderBtns.TryGetValue(k, out var ob) ? ob : null,
                 "corridor_rules" => _corridorOppRulesBtns.TryGetValue(k, out var rb) ? rb : null,
                 "corridor_plot" => _corridorOppPlotBtns.TryGetValue(k, out var pb) ? pb : null,
                 "pipe_s1_quote" => _orePipelineStage1QuoteBtns.TryGetValue(k, out var pq1) ? pq1 : null,
-                "pipe_s1_order" => _orePipelineStage1OrderBtns.TryGetValue(k, out var po1) ? po1 : null,
                 "pipe_s2_quote" => _orePipelineStage2QuoteBtns.TryGetValue(k, out var pq2) ? pq2 : null,
                 "bom_shortfall_quote" => _bomShortfallQuoteBtns.TryGetValue(k, out var bsq) ? bsq : null,
                 "bom_quote_recipe" => _bomQuoteRecipeBtn,
-                "bom_order_recipe" => _bomOrderRecipeBtn,
                 "circuit_quote_out" => _circuitQuoteOutBtns.TryGetValue(k, out var cqo) ? cqo : null,
                 "circuit_rules" => _circuitRulesBtns.TryGetValue(k, out var crb) ? crb : null,
                 "circuit_plot" => _circuitPlotBtns.TryGetValue(k, out var cpb) ? cpb : null,
@@ -2836,7 +2830,6 @@ namespace TacSim.UI
             LatestRefiningMargins.Clear();
             LatestCorridorTradeOpps.Clear();
             _refiningQuoteBtns.Clear();
-            _refiningOrderBtns.Clear();
             _corridorOppRulesBtns.Clear();
             _corridorOppPlotBtns.Clear();
             _bomRecipeId = "tv_prospector";
@@ -2845,11 +2838,9 @@ namespace TacSim.UI
             LatestBomProcurementPlan = null;
             LatestTopProcurementPlans.Clear();
             _orePipelineStage1QuoteBtns.Clear();
-            _orePipelineStage1OrderBtns.Clear();
             _orePipelineStage2QuoteBtns.Clear();
             _bomShortfallQuoteBtns.Clear();
             _bomQuoteRecipeBtn = null;
-            _bomOrderRecipeBtn = null;
             LatestRoundTripCircuits.Clear();
             LatestCoopBuyoutForecast = null;
             _circuitQuoteOutBtns.Clear();
@@ -6990,15 +6981,12 @@ namespace TacSim.UI
             _cabHandoffBtn = null;
             _acceptRigLoansBtn = null;
             _refiningQuoteBtns.Clear();
-            _refiningOrderBtns.Clear();
             _corridorOppRulesBtns.Clear();
             _corridorOppPlotBtns.Clear();
             _orePipelineStage1QuoteBtns.Clear();
-            _orePipelineStage1OrderBtns.Clear();
             _orePipelineStage2QuoteBtns.Clear();
             _bomShortfallQuoteBtns.Clear();
             _bomQuoteRecipeBtn = null;
-            _bomOrderRecipeBtn = null;
             _circuitQuoteOutBtns.Clear();
             _circuitRulesBtns.Clear();
             _circuitPlotBtns.Clear();
@@ -7534,17 +7522,11 @@ namespace TacSim.UI
                     string batchTxt = rm.StowedBatches > 0 ? $" · {rm.StowedBatches} stowed" : string.Empty;
                     var rc = CreateCardRow(_industryOrderCardsRoot, $"RefiningMarginCard_{recId}", new Color(0.14f, 0.18f, 0.26f, 0.95f), 38f);
                     var rl = CreateText(rc.transform, $"[{tag}] {rm.Label} ({rm.InputsSummary} -> {rm.OutputSummary}){deltaTxt}{batchTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-216f, -2f));
+                    SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-114f, -2f));
                     string qCmd = rm.QuoteCommand;
-                    string oCmd = rm.OrderCommand;
                     var qBtn = CreateButton(rc.transform, $"QUOTE x{rm.RecommendedBatches}", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke(qCmd));
-                    SetRect(qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-114f, -4f));
+                    SetRect(qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                     _refiningQuoteBtns[recId] = qBtn;
-                    var oBtn = CreateConfirmButton(rc.transform, $"ORDER x{rm.RecommendedBatches}", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
-                        () => NotifyIndustryConfirm(oCmd),
-                        () => oCmd);
-                    SetRect(oBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
-                    _refiningOrderBtns[recId] = oBtn;
                 }
 
                 for (int ci = 0; ci < LatestCorridorTradeOpps.Count; ci++)
@@ -7584,20 +7566,13 @@ namespace TacSim.UI
                     string modeTxt = pipe.IsPreview ? $"Preview {pipe.EvaluatedQty}t" : $"{pipe.StowedQty}t stowed";
                     var pc = CreateCardRow(_industryOrderCardsRoot, $"OrePipelineCard_{pid}", new Color(0.15f, 0.18f, 0.25f, 0.95f), 40f);
                     var pl = CreateText(pc.transform, $"[{pipe.BestStageLabel}] {pipe.Label} ({modeTxt}) · S1 {s1MassTxt}/{s1VolTxt}{s2Txt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    float rightReserve = !string.IsNullOrEmpty(pipe.Stage2QuoteCommand) ? -298f : -206f;
+                    float rightReserve = !string.IsNullOrEmpty(pipe.Stage2QuoteCommand) ? -196f : -104f;
                     SetRect(pl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(rightReserve, -2f));
 
                     string s1q = pipe.Stage1QuoteCommand;
-                    string s1o = pipe.Stage1OrderCommand;
                     var s1qBtn = CreateButton(pc.transform, $"S1 Qx{pipe.Stage1Batches}", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(s1q));
                     SetRect(s1qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(rightReserve + 6f, 4f), new Vector2(rightReserve + 94f, -4f));
                     _orePipelineStage1QuoteBtns[pid] = s1qBtn;
-
-                    var s1oBtn = CreateConfirmButton(pc.transform, $"S1 ORDx{pipe.Stage1Batches}", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
-                        () => NotifyIndustryConfirm(s1o),
-                        () => s1o);
-                    SetRect(s1oBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(rightReserve + 100f, 4f), new Vector2(rightReserve + 194f, -4f));
-                    _orePipelineStage1OrderBtns[pid] = s1oBtn;
 
                     if (!string.IsNullOrEmpty(pipe.Stage2QuoteCommand))
                     {
@@ -7623,17 +7598,11 @@ namespace TacSim.UI
                     if (bom.EstimatedShortfallCostMinor.HasValue && bom.SoldHere.Length > 0) costTxt += $" · {bom.SoldHere}";
                     var bc = CreateCardRow(_industryOrderCardsRoot, $"BomProcurementCard_{bom.RecipeId}", bom.AllStowed && !bom.IsYard ? new Color(0.08f, 0.28f, 0.22f, 0.96f) : new Color(0.14f, 0.20f, 0.30f, 0.96f), 40f);
                     var bl = CreateText(bc.transform, $"[{(bom.IsYard ? "BULK" : "BOM")} {bom.ReadinessPct}%] {bom.Label} x{bom.Batches} ({bom.TotalWorkUnits} WU) · {costTxt} ({bom.LeavesOut})", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(bl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-214f, -2f));
+                    SetRect(bl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-112f, -2f));
 
                     string bqCmd = bom.QuoteRecipeCommand;
-                    string boCmd = bom.OrderRecipeCommand;
                     _bomQuoteRecipeBtn = CreateButton(bc.transform, "QUOTE BUILD", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(bqCmd));
-                    SetRect(_bomQuoteRecipeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-112f, -4f));
-
-                    _bomOrderRecipeBtn = CreateConfirmButton(bc.transform, "ORDER BUILD", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
-                        () => NotifyIndustryConfirm(boCmd),
-                        () => boCmd);
-                    SetRect(_bomOrderRecipeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-106f, 4f), new Vector2(-6f, -4f));
+                    SetRect(_bomQuoteRecipeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-106f, 4f), new Vector2(-6f, -4f));
 
                     for (int ii = 0; ii < bom.Ingredients.Count; ii++)
                     {
