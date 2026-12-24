@@ -295,6 +295,14 @@ impl Pending {
             .collect::<Vec<_>>()
             .join("\n")
     }
+
+    /// Whether the command's answer has come and then gone quiet for `settle`.
+    /// The echo alone is not an answer: a server writes it at once, and the
+    /// answer once the command has run, which can be longer than `settle`
+    /// (`docs/flaky-tests.md` rows 33 and 35).
+    fn answered(&self, now: Instant, settle: Duration) -> bool {
+        now.duration_since(self.last_output) >= settle && !self.response().trim().is_empty()
+    }
 }
 
 struct App {
@@ -2575,8 +2583,7 @@ impl App {
             return self.fail("Conversation time limit reached");
         }
         if let Some(pending) = &self.pending {
-            let quiet = now.duration_since(pending.last_output)
-                >= Duration::from_millis(self.config.agent.settle_ms);
+            let settle = Duration::from_millis(self.config.agent.settle_ms);
             if let Some(step) = &pending.scenario {
                 let response = pending.response();
                 if let Some(forbidden) = step.reject.iter().find(|s| response.contains(s.as_str()))
@@ -2600,10 +2607,10 @@ impl App {
                     }
                     return Ok(());
                 }
-                if !quiet && now < pending.deadline {
+                if now.duration_since(pending.last_output) < settle && now < pending.deadline {
                     return Ok(());
                 }
-            } else if (!quiet || pending.text.is_empty()) && now < pending.deadline {
+            } else if !pending.answered(now, settle) && now < pending.deadline {
                 // **A pending command never holds the pilot** (cut AM.2): the
                 // lane's own polls keep the output from going quiet, so a
                 // due lane ticks now and the command stays pending, finished
@@ -3735,6 +3742,25 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A command is finished by its answer, never by its own echo.
+    #[test]
+    fn an_echo_does_not_finish_a_command() {
+        let settle = Duration::from_millis(50);
+        let sent = Instant::now();
+        let mut pending = Pending {
+            command: Some("south".into()),
+            text: "south\n".into(),
+            deadline: sent + Duration::from_millis(500),
+            last_output: sent,
+            scenario: None,
+        };
+        let later = sent + settle * 2;
+        assert!(!pending.answered(later, settle), "the echo alone");
+        pending.text.push_str("Rehearsal Room(#2)\n");
+        assert!(!pending.answered(sent, settle), "not quiet yet");
+        assert!(pending.answered(later, settle));
+    }
 
     #[test]
     fn the_arena_pilot_names_itself_from_the_ssh_username_else_the_sheet() {
