@@ -77,6 +77,8 @@ fn a_seat_names_the_unit_the_npc_and_the_task_and_has_the_one_act_of_its_state()
 #[test]
 fn an_offer_that_has_run_out_is_asked_for_once() {
     let mut server = RecordedServer::new();
+    // That of a driven seat ends nothing.
+    row(&mut server, "seats", 0)["expires_ic"] = json!(0);
     desk(&mut server, b"4");
     // 28 IC days are 28 hours.
     server.app.set_clock(|| 16 + 100_799);

@@ -93,6 +93,12 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEqual(new[] { AskMuster }, _server.Asked);
             StringAssert.Contains("<color=#66EEAA>[roster open]</color> 1 vacancy\nTank · pilot: a human-directed NPC\nJeep · gunner: <color=#FF6E7A>vacant</color>\nJeep · pilot: a human-directed NPC", Muster);
+            // It has no hint, so it is read again with the tab.
+            _server.Asked.Clear();
+            Squad.SelectTab(SocialModalTab.TravelWatch);
+            Squad.SelectTab(SocialModalTab.SeatsOrders);
+            _server.Pass(AnsweredMs);
+            CollectionAssert.Contains(_server.Asked, AskMuster);
             Press("LOCK ROSTER");
             CollectionAssert.IsEmpty(_sent);
             StringAssert.Contains("Press again to send: locks the roster of operation #1 for good. +muster/lock op1", Muster);

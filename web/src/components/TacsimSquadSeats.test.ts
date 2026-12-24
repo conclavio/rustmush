@@ -125,6 +125,10 @@ it("shows the muster of the operation that is chosen from the list, and locks it
   server.change("campaign/operations");
   await pass();
   expect(squad()).not.toContain("roster locked");
+  server.asked.length = 0;
+  await press("Refresh");
+  expect(server.asked).toHaveLength(3);
+  expect(server.asked).not.toContainEqual(asksMuster);
 });
 
 it("commits the ship that the player commands, and reads the muster again", async () => {
