@@ -2340,14 +2340,13 @@ impl QuestsSnapshot {
         Self::preflight_readiness_line_for_port(q, stowage, None)
     }
 
-    /// Port-aware pre-flight readiness line (Steps 3, 4, 7 cross-port hauls plus pre-mine Step 6
-    /// when at a station port `ceres`/`stickney`). Appends the local restock desk when blocked.
+    /// The port of the departure that the quest asks for next, with the player at `current_port`.
     #[must_use]
-    pub fn preflight_readiness_line_for_port(
+    pub fn departure_port(
         q: &ActiveQuest,
         stowage: &QuestStowageTelemetry,
         current_port: Option<&str>,
-    ) -> Option<(String, bool)> {
+    ) -> Option<QuestDestinationHint> {
         let single = QuestsSnapshot {
             active: vec![q.clone()],
             ..Default::default()
@@ -2357,7 +2356,7 @@ impl QuestsSnapshot {
         {
             return None;
         }
-        let dest = if let Some(dest) = single.active_destination_port(Some(&q.key)) {
+        if let Some(dest) = single.active_destination_port(Some(&q.key)) {
             let is_surface_mining = single.surface_mining_status(Some(&q.key)).is_some();
             let wants_sell = single
                 .active_trade_need(Some(&q.key))
@@ -2368,7 +2367,7 @@ impl QuestsSnapshot {
             if !is_surface_mining && wants_sell && at_dest {
                 return None;
             }
-            dest
+            Some(dest)
         } else if !q.ready_to_finish
             && !q.can_finish_now
             && single
@@ -2376,13 +2375,28 @@ impl QuestsSnapshot {
                 .is_some_and(|m| !m.mine_done)
             && current_port.is_some_and(|p| Self::normalize_origin_restock_port(p).is_some())
         {
-            QuestDestinationHint {
+            Some(QuestDestinationHint {
                 quest_title: String::new(),
                 port_id: "commons".to_owned(),
                 port_label: "Ceres Landing Site".to_owned(),
-            }
+            })
         } else {
-            return None;
+            None
+        }
+    }
+
+    /// Port-aware pre-flight readiness line (Steps 3, 4, 7 cross-port hauls plus pre-mine Step 6
+    /// when at a station port `ceres`/`stickney`). Appends the local restock desk when blocked.
+    #[must_use]
+    pub fn preflight_readiness_line_for_port(
+        q: &ActiveQuest,
+        stowage: &QuestStowageTelemetry,
+        current_port: Option<&str>,
+    ) -> Option<(String, bool)> {
+        let dest = Self::departure_port(q, stowage, current_port)?;
+        let single = QuestsSnapshot {
+            active: vec![q.clone()],
+            ..Default::default()
         };
         let cargo_req = single
             .active_trade_need(Some(&q.key))

@@ -265,9 +265,11 @@ impl Passages {
         }
     }
 
+    /// Unknown, without a reason, for a port that nobody asks about.
     #[must_use]
     pub fn to(&self, port: &str) -> Passage {
-        self.to.get(port).cloned().unwrap_or_default()
+        let held = self.to.get(port).cloned();
+        held.unwrap_or_else(|| Passage::waits(""))
     }
 }
 

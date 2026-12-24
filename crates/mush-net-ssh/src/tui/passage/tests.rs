@@ -168,12 +168,12 @@ fn the_sailing_tab_shows_the_verdict_and_the_reason_and_lets_her_leave_only_when
         screen.contains("You undock from aboard the Passenger Moth."),
         "{screen}"
     );
-    // The ports are those that the server clears her for.
+    // The ports are those that the server clears her for. Her plan has a departure, so a later one can go anywhere.
+    assert!(screen.contains("Isidis Concession   port"), "{screen}");
     assert!(
-        screen.contains("Ceres Freeport") && screen.contains("Isidis Concession"),
+        screen.contains("Ligeia Terminal     a later leg"),
         "{screen}"
     );
-    assert!(!screen.contains("Ligeia Terminal"), "{screen}");
     assert_eq!(asked(&server), [json!({}), json!({ "to": "ceres" })]);
     server.press(b"uu");
     assert!(server.commands.is_empty(), "{:?}", server.commands);
@@ -227,4 +227,164 @@ fn it_asks_again_when_the_ship_or_the_money_has_changed_and_waits_when_it_asks_t
     assert_eq!(asked(&server).len(), 5);
     server.pass(Duration::from_secs(2));
     assert_eq!(asked(&server).len(), 6);
+}
+
+fn sailing_tab(server: &mut RecordedServer) -> String {
+    server.press(SAILING);
+    server.pass(ANSWERED);
+    let _ = server.screen();
+    server.pass(ANSWERED);
+    server.screen()
+}
+
+/// No ship has a sailing plan.
+fn without_a_plan(server: &mut RecordedServer) {
+    let fleet = server.frames.get_mut("port.fleet").expect("a frame");
+    for row in fleet["hulls"]["rows"].as_array_mut().expect("the ships") {
+        row["orders_plan"] = Value::Null;
+    }
+}
+
+fn enter_room(server: &mut RecordedServer, id: &str) {
+    let room = json!({ "id": id, "name": "Airlock", "desc": [], "exits": [], "contents": [], "ambient": {} });
+    let room = serde_json::from_value(room).expect("a room");
+    server.deliver(&mush_proto::OutputEvent::Room(room));
+}
+
+#[test]
+fn a_captain_who_was_refused_ashore_comes_aboard_and_leaves() {
+    let mut server = RecordedServer::new();
+    let aboard = server.frames[PASSAGE_FEED].clone();
+    let mut ashore = aboard.clone();
+    ashore["passage"]["can_depart"] = json!(false);
+    ashore["passage"]["depart_blocked_text"] = json!("You undock from aboard the Passenger Moth.");
+    server.frames.insert(PASSAGE_FEED.to_owned(), ashore);
+    let screen = sailing_tab(&mut server);
+    enter_room(&mut server, "#40");
+    assert!(screen.contains("You undock from aboard"), "{screen}");
+
+    // Nothing in `panel.changed` tells that she came aboard.
+    server.frames.insert(PASSAGE_FEED.to_owned(), aboard);
+    enter_room(&mut server, "#41");
+    server.pass(ANSWERED);
+    let screen = server.screen();
+    assert!(screen.contains("[READY TO LEAVE]"), "{screen}");
+    server.press(b"uu");
+    assert_eq!(server.commands, ["+ship/undock ceres"]);
+}
+
+#[test]
+fn a_refused_press_asks_the_server_once_more() {
+    let mut server = loaded_ship();
+    let _ = sailing_tab(&mut server);
+    server
+        .frames
+        .insert(PASSAGE_FEED.to_owned(), sample("port_passage.json"));
+    server.press(b"u");
+    server.pass(ANSWERED);
+    let screen = server.screen();
+    assert!(screen.contains("[READY TO LEAVE]"), "{screen}");
+    server.press(b"uu");
+    assert_eq!(server.commands, ["+ship/undock ceres"]);
+}
+
+#[test]
+fn a_later_leg_can_be_filed_back_to_the_port_where_she_lies() {
+    let mut server = RecordedServer::new();
+    let plan = server.frames["port.fleet"].clone();
+    without_a_plan(&mut server);
+    let screen = sailing_tab(&mut server);
+    assert!(!screen.contains("a later leg"), "{screen}");
+    server.frames.insert("port.fleet".to_owned(), plan);
+    server.change(&["port.fleet/hulls"]);
+    server.pass(ANSWERED);
+    let _ = server.screen();
+    // She lies at Stickney, and her plan leaves for Ceres.
+    for _ in 0..20 {
+        server.press(b"j");
+        if server.screen().contains("> Stickney Yards") {
+            break;
+        }
+    }
+    let screen = server.screen();
+    assert!(screen.contains("Stickney Yards: a later leg."), "{screen}");
+    server.press(b"uu");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    server.press(b"\r");
+    assert_eq!(server.commands, ["+ship/order depart stickney"]);
+}
+
+#[test]
+fn enter_says_so_when_there_is_no_port() {
+    let mut server = RecordedServer::new();
+    without_a_plan(&mut server);
+    server.frames.get_mut(PASSAGE_FEED).expect("a frame")["destinations"] = json!([]);
+    let _ = sailing_tab(&mut server);
+    server.press(b"\r");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    let screen = server.screen();
+    let said = screen.contains("[Sailing] She can clear for no port from here.");
+    assert!(said, "{screen}");
+}
+
+/// With a quest to Ceres, which is the tracked one, and another to Isidis.
+fn two_quests() -> RecordedServer {
+    let mut server = RecordedServer::new();
+    let quest = |key: &str, title: &str, port: &str| {
+        json!({ "key": key, "title": title, "checkpoints": [{
+            "id": "go", "title": format!("Dock there (+ship/plan {port})"), "checked": false, "live_ready": false,
+        }] })
+    };
+    let active = [
+        quest("one", "First", "ceres"),
+        quest("two", "Second", "isidis"),
+    ];
+    let frame = json!({ "schema": 1, "available": [], "completed": [], "active": active });
+    server.deliver(&mush_proto::OutputEvent::Panel {
+        feed: quests::QUESTS_FEED.into(),
+        kind: mush_proto::PanelFrameKind::Keyframe,
+        data: frame,
+    });
+    let _ = sailing_tab(&mut server);
+    server.press(b"\x1b");
+    assert!(!asked(&server).contains(&json!({ "to": "isidis" })));
+    server
+}
+
+#[test]
+fn the_palette_asks_about_its_quests_and_shows_the_verdict_when_it_has_come() {
+    let mut server = two_quests();
+    server.press(b"\x0bsecond"); // Ctrl-K
+    let _ = server.screen();
+    server.pass(ANSWERED);
+    let screen = server.screen();
+    let mut rows = screen.lines().filter(|row| row.contains("Second"));
+    assert!(rows.any(|row| row.contains("[READY TO LEAVE]")), "{screen}");
+}
+
+#[test]
+fn the_quest_on_the_card_is_asked_about_though_another_one_is_tracked() {
+    let mut server = two_quests();
+    let to = |port: &str| json!({ "to": port });
+
+    server.press(b"\x1b[23~"); // F11
+    let _ = server.screen();
+    server.press(b"\x1b[B");
+    let _ = server.screen();
+    server.pass(ANSWERED);
+    let _ = server.screen();
+    server.pass(ANSWERED);
+    assert!(
+        asked(&server).contains(&to("isidis")),
+        "{:?}",
+        asked(&server)
+    );
+    let screen = server.screen();
+    assert!(!screen.contains("The server was asked"), "{screen}");
+    // Nobody asks about this port, so nothing says that the server was asked.
+    let not_asked = Passages::read(&server.app.port_feeds, &[]).to("titan");
+    assert_eq!(
+        (not_asked.tag.as_str(), not_asked.reason.as_str()),
+        ("[UNKNOWN]", "")
+    );
 }

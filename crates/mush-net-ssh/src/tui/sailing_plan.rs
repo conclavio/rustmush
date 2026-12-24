@@ -73,6 +73,8 @@ pub struct SailingPlan {
     pub steps: Vec<SailingStep>,
     /// Pause or Resume, and Clear. None without a plan.
     pub acts: Vec<PlanAct>,
+    /// Whether a departure is on it, so that a new step runs at another port.
+    pub departs: bool,
     /// Whether a new step can be filed.
     file: Option<Gate>,
     /// How many steps still fit, or none when the server did not say.
@@ -159,6 +161,7 @@ impl SailingPlan {
         self.free = most.zip(left).map(|(most, left)| most.saturating_sub(left));
         self.forecasts_from = filed["forecasts_from_utc"].as_i64();
         let rows: Vec<&Value> = rows_of(&filed["steps"]).collect();
+        self.departs = rows.iter().any(|row| row["what"]["kind"] == "depart");
         let beside = |at: Option<usize>| at.and_then(|at| rows.get(at)).copied();
         self.steps = rows
             .iter()

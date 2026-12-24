@@ -125,6 +125,8 @@ pub struct WalkKeyOutcome {
     pub queries: Vec<(String, Value)>,
     /// Ask for what the drawer shows again: the player pressed `r`, or has done something.
     pub refresh_trade: bool,
+    /// Ask again whether the ship can leave.
+    pub ask_passages: bool,
     /// A list of the Exchange desk to open, on this good.
     pub open_list: Option<(ExchangeTab, Option<String>)>,
     pub enter_helm_cockpit: bool,
@@ -6386,6 +6388,8 @@ impl PortWalkState {
                         };
                         out.commands.push(cmd.clone());
                         self.push_drawer_log(format!("[Sailing] {name}: {cmd}"));
+                    } else {
+                        self.push_drawer_log(format!("[Sailing] {}", self.no_port()));
                     }
                 }
                 _ => {}
@@ -9377,7 +9381,11 @@ impl PortWalkState {
                         name,
                         is_site,
                     } = &ordered[pos];
-                    let desc = if *is_site { "mining site" } else { "port" };
+                    let desc = match (self.clears_for(code), *is_site) {
+                        (false, _) => "a later leg",
+                        (_, true) => "mining site",
+                        _ => "port",
+                    };
                     let sel = pos == cur_pos;
                     let q_match = quest_target_code
                         .as_deref()

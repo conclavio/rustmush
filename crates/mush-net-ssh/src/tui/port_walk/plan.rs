@@ -20,6 +20,10 @@ impl FiledPlan {
         self.notes = section_lines(view, "o, then r", |_| Vec::new());
     }
 
+    pub(super) fn departs(&self) -> bool {
+        self.plan.departs
+    }
+
     /// The first lines of the plan.
     pub(super) fn lines(&self, width: usize) -> Vec<Line<'static>> {
         let words = [&self.plan.title, &self.plan.next_due];

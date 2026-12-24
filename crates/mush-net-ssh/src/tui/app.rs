@@ -62,7 +62,7 @@ use super::panels::{
     ARENA_MAP_FEED, COCKPIT_FEED, ChanMsg, NOTICE_SENTENCE_TAG, OBSERVER_FEED, PanelOutcome,
     PanelStore, QuarryMode, REPLAY_FEED, UNIT_FEED,
 };
-use super::passage::{bar_words, departure_style, tag_in};
+use super::passage::{PASSAGE, PASSAGE_FEED, bar_words, departure_style, tag_in};
 use super::pixel::{KeyUse, PictureKind, PixelView};
 use super::port_feeds::{
     PANEL_CHANGED_FEED, PortFeedStore, PortRequest, PortSections, is_port_ask,
@@ -71,7 +71,7 @@ use super::port_walk::{
     PORT_TRADE_FEED, PortWalkState, TACSIM_CONTENT_FEED, TRADE_SECTIONS, WalkKeyOutcome,
 };
 use super::quests::{
-    MARKS_FEED, QUESTS_FEED, QuestMarker, QuestMilestoneKind, QuestMilestoneTracker,
+    ActiveQuest, MARKS_FEED, QUESTS_FEED, QuestMarker, QuestMilestoneKind, QuestMilestoneTracker,
     QuestOverlayAction, QuestOverlayState, QuestTab, QuestsSnapshot, guided_step_badge,
     is_guided_quest, parse_frame as parse_quests_frame, render_quest_overlay_full,
     render_quest_sheet_lines_full, render_quest_tracker_lines_full,
@@ -2666,7 +2666,29 @@ impl TuiApp {
         let here = self.port_walk.docked_port_slug();
         let here = here.or_else(|| self.port_walk.current_port_slug());
         let offer = self.quests_snap.next_guided_offer_destination(here);
-        self.port_walk.passage_ports(offer.map(|dest| dest.port_id))
+        let offer = offer.map(|dest| dest.port_id);
+        // The quest that the overlay is on, and those of the palette, tracked or not.
+        let quests = &self.quests_snap.active;
+        let overlay = &self.quests_overlay;
+        let card = (overlay.open && overlay.tab == QuestTab::Active).then_some(overlay.selected);
+        let card = card.and_then(|at| quests.get(at));
+        let listed = self.palette.is_some().then_some(quests);
+        if card.is_none() && listed.is_none() {
+            return self.port_walk.passage_ports(offer.into_iter().collect());
+        }
+        let stowage = self.port_walk.quest_stowage_telemetry();
+        let at = self.current_quest_port_owned();
+        let port_of = |quest: &ActiveQuest| {
+            let dest = QuestsSnapshot::departure_port(quest, stowage.as_ref()?, at.as_deref());
+            dest.map(|dest| dest.port_id)
+        };
+        let listed = listed.into_iter().flatten().filter_map(port_of);
+        let ports = card
+            .and_then(port_of)
+            .into_iter()
+            .chain(offer)
+            .chain(listed);
+        self.port_walk.passage_ports(ports.collect())
     }
 
     /// Another character, or perhaps one: nothing that is held is theirs.
@@ -2789,6 +2811,8 @@ impl TuiApp {
                 {
                     // The board, the locker and the berths are those of the place where one stands.
                     self.refresh_port_trade();
+                    // Whether the ship can leave goes by where her captain stands, and no hint tells of that.
+                    self.port_feeds.refresh(PASSAGE_FEED, PASSAGE);
                     let here = ["market_history", "order_depth"];
                     self.port_feeds.refresh(exchange_desk::FINANCE_FEED, &here);
                     // A private sale is reported at its own port, and no hint says that the player came
@@ -4395,6 +4419,9 @@ impl TuiApp {
         r.extend_queries(out.queries);
         if out.refresh_trade {
             self.refresh_port_trade();
+        }
+        if out.ask_passages {
+            self.port_feeds.refresh(PASSAGE_FEED, PASSAGE);
         }
         if let Some((tab, good)) = out.open_list {
             let row = good.map(|good| exchange_desk::row_of_good(&good));
@@ -8377,7 +8404,14 @@ impl TuiApp {
     pub fn draw(&mut self, frame: &mut Frame<'_>) {
         self.port_walk.observe_trade_views(&self.port_feeds);
         let ports = self.passage_ports();
-        self.port_walk.observe_passages(&self.port_feeds, &ports);
+        let news = self.port_walk.observe_passages(&self.port_feeds, &ports);
+        if news && let Some(at) = self.palette.as_ref().map(|palette| palette.selected) {
+            // The rows of the quests show the verdict.
+            self.refilter_palette();
+            if let Some(palette) = &mut self.palette {
+                palette.selected = at.min(palette.entries.len().saturating_sub(1));
+            }
+        }
         // A click acts only on what this paint draws, so what the last one drew is forgotten first.
         self.last_tab_hits = None;
         self.last_offer_bar_hits = None;
