@@ -299,6 +299,10 @@ namespace TacSim.UI
         private TacSimReadingPane _standingOrdersPane;
         private InputField _orderRecipientInput;
         private InputField _orderBodyInput;
+        /// <summary>The recipient is typed by hand, so a refusal is likely.</summary>
+        private readonly TacSimSentWords _sentOrder = new TacSimSentWords((words, envelopes) => TacSimFeedWords.Rows(envelopes)
+            .FindAll(e => e.Str("direction") == "outgoing" && e.Str("player_text") == words).ConvertAll(e => e.Str("id")));
+        private Button _orderBtn;
         private Text _envelopesEmptyText;
         private RectTransform _envelopeRows;
         private readonly List<PooledEnvelopeRow> _envelopePool = new List<PooledEnvelopeRow>();
@@ -1466,8 +1470,8 @@ namespace TacSim.UI
 
             _orderRecipientInput = CreateInputField(ordPane.transform, "Recipient...", new Vector2(0f, 0f), new Vector2(0.30f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
             _orderBodyInput = CreateInputField(ordPane.transform, "Order instructions...", new Vector2(0.31f, 0f), new Vector2(0.80f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
-            var issueBtn = CreateButton(ordPane.transform, "ISSUE", new Color(0.14f, 0.48f, 0.38f), SubmitIssueOrder);
-            SetRect(issueBtn.GetComponent<RectTransform>(), new Vector2(0.81f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
+            _orderBtn = CreateButton(ordPane.transform, "ISSUE", new Color(0.14f, 0.48f, 0.38f), SubmitIssueOrder);
+            SetRect(_orderBtn.GetComponent<RectTransform>(), new Vector2(0.81f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
         }
 
         private PooledEnvelopeRow EnvelopeRow(int index)
@@ -1530,10 +1534,15 @@ namespace TacSim.UI
         private void SubmitIssueOrder()
         {
             if (_orderRecipientInput == null || _orderBodyInput == null) return;
-            string cmd = TacSimTravelSeatsOrdersState.BuildOrderIssueCommand(_orderRecipientInput.text, _orderBodyInput.text);
+            string body = _orderBodyInput.text;
+            string cmd = TacSimTravelSeatsOrdersState.BuildOrderIssueCommand(_orderRecipientInput.text, body);
             if (string.IsNullOrEmpty(cmd)) return;
-            _orderBodyInput.text = string.Empty;
             ActOnOrders(cmd);
+            _sentOrder.Send(TacSimSentWords.Of(cmd), _ordersFeed.View("envelopes"), () =>
+            {
+                if (_orderBodyInput.text == body) _orderBodyInput.text = string.Empty;
+            });
+            RefreshOrdersUi();
         }
 
         private void SubmitMusterCheck()
@@ -1846,6 +1855,7 @@ namespace TacSim.UI
             _blackBoxPane?.Clear();
             _relayReceiptsPane?.Clear();
             _answerPane?.Clear();
+            _sentOrder.Forget();
             SetUnreadCount(0);
             SetOpen(false);
         }
@@ -2450,6 +2460,8 @@ namespace TacSim.UI
         {
             if (_envelopeRows == null) return;
             var view = _ordersFeed.View("envelopes");
+            _sentOrder.Settle(view);
+            _orderBtn.interactable = !_sentOrder.IsOut(view);
             var rows = TacSimFeedWords.Rows(view.Data);
             var standing = rows.FindAll(e => e.Bool("standing"));
             if (view.Data == null) _standingOrdersPane.Say(MushProtocol.EscapeUnityRichText(view.Notice));

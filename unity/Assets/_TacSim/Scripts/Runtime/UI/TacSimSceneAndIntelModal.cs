@@ -211,11 +211,12 @@ namespace TacSim.UI
         private long _selectedTicket;
         private TacSimReadingPane _threadPane;
         private InputField _ticketReplyInput;
-        /// <summary>What went out from the reply box, until the thread was read again.</summary>
-        private string _replySent = string.Empty;
-        /// <summary>The thread as it stood when the reply went out. Its trouble is from before the reply.</summary>
-        private PortSectionView _threadAtReply;
+        /// <summary>The server can refuse a reply: no hint says that somebody closed the ticket meanwhile.</summary>
+        private readonly TacSimSentWords _sentReply = new TacSimSentWords(CommentsWith);
         private Button _ticketReplyBtn;
+        private readonly TacSimSentWords _sentRequest = new TacSimSentWords((title, tickets) =>
+            TacSimFeedWords.Rows(tickets).FindAll(t => t.Str("title") == title).ConvertAll(t => t.Str("id")));
+        private Button _requestBtn;
 
         // Tab 5: Wave T Informant Intel Log & Private NPC Relationship/Lore (+intel, +npc/*)
         private InputField _intelFilterInput;
@@ -1002,8 +1003,8 @@ namespace TacSim.UI
 
             _reqTitleInput = CreateInputField(euPane.transform, "New request title...", new Vector2(0f, 0f), new Vector2(0.38f, 0f), new Vector2(8f, 6f), new Vector2(-2f, 34f));
             _reqBodyInput = CreateInputField(euPane.transform, "Describe support request...", new Vector2(0.39f, 0f), new Vector2(0.78f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
-            var submitReqBtn = CreateButton(euPane.transform, "FILE REQ", new Color(0.14f, 0.46f, 0.38f), SubmitNewSupportRequest);
-            SetRect(submitReqBtn.GetComponent<RectTransform>(), new Vector2(0.79f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
+            _requestBtn = CreateButton(euPane.transform, "FILE REQ", new Color(0.14f, 0.46f, 0.38f), SubmitNewSupportRequest);
+            SetRect(_requestBtn.GetComponent<RectTransform>(), new Vector2(0.79f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
 
             // Bottom-left: Open Support Tickets (+jobs)
             var tListPane = CreatePanel(body, "TicketsListPane", new Vector2(0f, 0f), new Vector2(0.49f, 0.52f), new Vector2(0f, 4f), new Vector2(-4f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
@@ -1417,18 +1418,26 @@ namespace TacSim.UI
         private void SubmitNewSupportRequest()
         {
             if (_reqTitleInput == null || _reqBodyInput == null) return;
-            string cmd = TacSimComplianceAndTicketsState.BuildNewRequestCommand(_reqTitleInput.text, _reqBodyInput.text);
+            string title = _reqTitleInput.text, body = _reqBodyInput.text;
+            string cmd = TacSimComplianceAndTicketsState.BuildNewRequestCommand(title, body);
             if (string.IsNullOrEmpty(cmd)) return;
-            _reqTitleInput.text = string.Empty;
-            _reqBodyInput.text = string.Empty;
             Act(cmd);
             _ticketsFeed.Refresh();
+            _sentRequest.Send(cmd.Substring("+request ".Length, cmd.IndexOf('=') - "+request ".Length), _ticketsFeed.View("tickets"), () =>
+            {
+                if (_reqTitleInput.text == title && _reqBodyInput.text == body) _reqTitleInput.text = _reqBodyInput.text = string.Empty;
+            });
+            RefreshTicketsUi();
         }
 
         private void InspectTicket(long id)
         {
             // One box serves every ticket: words for the last one must not go to this one.
-            if (id != _selectedTicket) _ticketReplyInput.text = _replySent = string.Empty;
+            if (id != _selectedTicket)
+            {
+                _ticketReplyInput.text = string.Empty;
+                _sentReply.Forget();
+            }
             _selectedTicket = id;
             ShowThread();
             RefreshTicketsUi();
@@ -1446,27 +1455,33 @@ namespace TacSim.UI
 
         private void SubmitTicketReply()
         {
-            string cmd = TacSimComplianceAndTicketsState.BuildTicketCommentCommand(_selectedTicket.ToString(), _ticketReplyInput.text);
+            string body = _ticketReplyInput.text;
+            string cmd = TacSimComplianceAndTicketsState.BuildTicketCommentCommand(_selectedTicket.ToString(), body);
             if (string.IsNullOrEmpty(cmd)) return;
-            _replySent = _ticketReplyInput.text;
             Act(cmd);
             // The list and the thread: both are the section `tickets`.
             _ticketsFeed.Refresh();
-            _threadAtReply = _threadFeed.View("tickets");
+            _sentReply.Send(TacSimSentWords.Of(cmd), _threadFeed.View("tickets"), () =>
+            {
+                if (_ticketReplyInput.text == body) _ticketReplyInput.text = string.Empty;
+            });
             RefreshTicketsUi();
         }
 
-        /// <summary>
-        /// The words of a reply stay in the box until the thread has them, because the server can refuse them: no hint says
-        /// that somebody closed the ticket meanwhile.
-        /// </summary>
-        private void SettleReply(PortSectionView thread, JsonNode ticket)
+        /// <summary>The places of the comments with these words in the whole thread. The newest comes after the first.</summary>
+        private static List<string> CommentsWith(string words, JsonNode tickets)
         {
-            if (thread.Old) return;
-            bool taken = TacSimFeedWords.Rows(ticket["comments"]).Exists(c => c.Str("text") == _replySent.Trim());
-            if (taken && _ticketReplyInput.text == _replySent) _ticketReplyInput.text = string.Empty;
-            _replySent = string.Empty;
+            var comments = tickets["rows"][0]["comments"];
+            var rows = TacSimFeedWords.Rows(comments);
+            var places = new List<string>();
+            for (int i = 0; i < rows.Count; i++)
+                if (rows[i].Str("text") == words) places.Add(CommentPlace(comments, i).ToString());
+            return places;
         }
+
+        /// <summary>Its place in the whole thread, as `+job` numbers them.</summary>
+        private static long CommentPlace(JsonNode comments, int row) =>
+            row == 0 ? 1 : Math.Max(TacSimFeedWords.Rows(comments).Count, comments.Long("total")) - row + 1;
 
         private void InspectFactionByName(string factionName)
         {
@@ -1678,7 +1693,8 @@ namespace TacSim.UI
             if (_chronicleNewerBtn != null) _chronicleNewerBtn.gameObject.SetActive(false);
             foreach (var pane in ReadingPanes) pane?.Clear();
             _answerPane?.Clear();
-            _replySent = string.Empty;
+            _sentReply.Forget();
+            _sentRequest.Forget();
             _selectedRigSlot = 1;
             for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
             _twice.Disarm();
@@ -1771,8 +1787,8 @@ namespace TacSim.UI
         /// </summary>
         public void ApplyRoomSceneGlance(MushSceneAmbient glance)
         {
-            // The members of a scene are told when it changes. Staff get the scene of the room where they stand only when they
-            // ask, so ask when they come to another one, and when they leave it.
+            // Members of a scene and staff in its room are told when it changes. Nobody tells staff who walk in or out, so ask
+            // when they come to another one, and when they leave it.
             bool holds = _scene != null && _scene.HasFullKeyframe && !_scene.IsOver;
             if (glance == null ? holds : _scene == null || _scene.Id != glance.Id) _sceneFeed.Refresh();
             if (glance == null)
@@ -2332,7 +2348,8 @@ namespace TacSim.UI
             string note = view.Notice;
             if (note == null && !view.Data["rows"].IsArray) note = TacSimFeedWords.UnknownList;
             if (note == null && view.Data.Bool("truncated")) note = "The game did not send every debt, so there can be more.";
-            if (note == null && fines.Count == 0) note = "You owe no fine and no charge.";
+            // The record names the fines of an organization too, for those who fly its ships.
+            if (note == null) note = (fines.Count == 0 ? "You owe no fine and no charge. " : string.Empty) + "What an organization owes is in the treasury.";
             ShowListLine(_finesEmptyText, note);
         }
 
@@ -2378,6 +2395,8 @@ namespace TacSim.UI
         {
             if (_ticketRows == null) return;
             var view = _ticketsFeed.View("tickets");
+            _sentRequest.Settle(view);
+            _requestBtn.interactable = !_sentRequest.IsOut(view);
             var rows = TacSimFeedWords.Rows(view.Data);
             for (int i = 0; i < rows.Count; i++)
             {
@@ -2393,10 +2412,8 @@ namespace TacSim.UI
 
             var thread = _threadFeed.View("tickets");
             var ticket = _selectedTicket != 0 && thread.Data != null ? thread.Data["rows"][0] : JsonNode.Null;
-            SettleReply(thread, ticket);
-            // A reply that is out goes out again only when the read after it failed.
-            bool canSend = _replySent.Length == 0 || (thread.Trouble != null && thread != _threadAtReply);
-            _ticketReplyBtn.interactable = ticket.IsObject && !IsClosed(ticket) && canSend;
+            _sentReply.Settle(thread);
+            _ticketReplyBtn.interactable = ticket.IsObject && !IsClosed(ticket) && !_sentReply.IsOut(thread);
             if (!_threadPane.Reads) _threadPane.Say(_selectedTicket == 0 ? NoTicketPicked : ThreadWords(thread, ticket, _selectedTicket));
         }
 
@@ -2422,14 +2439,12 @@ namespace TacSim.UI
             else if (comments.Count == 0) lines.Add("<i>No comments.</i>");
             else
             {
-                // Each has its place in the whole thread, as `+job` numbers them.
-                string Said(JsonNode c, long place) =>
-                    $"{place}. <b>{TacSimFeedWords.Of(c, "who_name")}</b> ({TacSimFeedWords.Ago(c["at_utc"], now)} ago): {TacSimFeedWords.Of(c, "text")}";
-                lines.Add(Said(comments[0], 1));
+                string Said(JsonNode c, int row) =>
+                    $"{CommentPlace(ticket["comments"], row)}. <b>{TacSimFeedWords.Of(c, "who_name")}</b> ({TacSimFeedWords.Ago(c["at_utc"], now)} ago): {TacSimFeedWords.Of(c, "text")}";
+                lines.Add(Said(comments[0], 0));
                 string cut = TacSimFeedWords.CutLine(ticket["comments"]);
                 if (cut != null) lines.Add($"<i>{cut}</i>");
-                long count = Math.Max(comments.Count, ticket["comments"].Long("total"));
-                for (int i = comments.Count - 1; i > 0; i--) lines.Add(Said(comments[i], count - i + 1));
+                for (int i = comments.Count - 1; i > 0; i--) lines.Add(Said(comments[i], i));
             }
             if (IsClosed(ticket)) lines.Add("<i>This ticket is closed and takes no reply. File a new request if you need more.</i>");
             return string.Join("\n", lines);
@@ -2548,10 +2563,10 @@ namespace TacSim.UI
 
             bool paused = string.Equals(_scene.Status, "paused", StringComparison.OrdinalIgnoreCase);
             // The feed has the scene for its members and for staff in its room. It has no gate, so the server answers whether
-            // they can drive it. Nobody leaves a scene that they are not in.
+            // they can drive it. Nobody leaves a scene that they are not in, and the facilitator ends it.
             bool goes = !over && !outside;
-            bool IsMe(MushObjRef who) => string.Equals(who.Id, _localCharId, StringComparison.OrdinalIgnoreCase);
-            OfferSceneActs(goes, goes && (_scene.Participants.Exists(IsMe) || _scene.Observers.Exists(IsMe)));
+            bool IsMe(MushObjRef who) => string.Equals(who?.Id, _localCharId, StringComparison.OrdinalIgnoreCase);
+            OfferSceneActs(goes, goes && !IsMe(_scene.Facilitator) && (_scene.Participants.Exists(IsMe) || _scene.Observers.Exists(IsMe)));
             if (_pauseResumeLabel != null) _pauseResumeLabel.text = paused ? "RESUME" : "PAUSE";
         }
 

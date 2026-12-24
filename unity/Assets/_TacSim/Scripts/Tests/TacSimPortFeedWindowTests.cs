@@ -386,7 +386,7 @@ namespace TacSim.Tests
             StringAssert.Contains("You pay 500.00cr.", World.AnswerSnapshot);
             CollectionAssert.AreEqual(new[] { @"port.finance {""sections"":[""obligations""]}" }, _server.Asked);
             Assert.IsNull(World.PayFirstFineButtonForTests);
-            Assert.IsTrue(_coord.Hud.GetComponentsInChildren<Text>(true).Any(t => t.gameObject.activeInHierarchy && t.text == "You owe no fine and no charge."));
+            Assert.IsTrue(_coord.Hud.GetComponentsInChildren<Text>(true).Any(t => t.gameObject.activeInHierarchy && t.text == "You owe no fine and no charge. What an organization owes is in the treasury."));
         }
 
         [Test]
@@ -592,12 +592,24 @@ namespace TacSim.Tests
         {
             OpenClient();
             Open(SceneIntelTab.RecordTickets);
-            Box("New request title...").text = "Berth";
-            Box("Describe support request...").text = "Clamps stuck";
+            Box("New request title...").text = "Rig lamp";
+            Box("Describe support request...").text = "It broke again";
             Press("FILE REQ");
-            CollectionAssert.AreEqual(new[] { "+request Berth=Clamps stuck" }, _sent);
+            CollectionAssert.AreEqual(new[] { "+request Rig lamp=It broke again" }, _sent);
+            Say("You already have 16 open requests (the cap is 16).");
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEqual(new[] { @"port.operations {""include_closed_tickets"":true,""sections"":[""tickets""]}" }, _server.Asked);
+            // The ticket of the same title is an older one, so the server refused this one and its words stay.
+            Assert.AreEqual("Rig lamp", Box("New request title...").text);
+            Assert.AreEqual("It broke again", Box("Describe support request...").text);
+
+            var filed = Row("port.operations", "tickets", 0).Clone();
+            filed["id"] = JsonNode.FromLong(9);
+            _server.Frames["port.operations"]["tickets"]["rows"].Add(filed);
+            Press("FILE REQ");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(string.Empty, Box("New request title...").text);
+            Assert.AreEqual(string.Empty, Box("Describe support request...").text);
         }
 
         // ---- The scene --------------------------------------------------------------------------------------
@@ -672,6 +684,12 @@ namespace TacSim.Tests
             _server.Panel("scenes", "keyframe", scene);
             _server.Pass(0);
             Assert.AreEqual("NEXT TURN|PAUSE|REWIND|LEAVE SCENE|END SCENE", SceneActs());
+            // The server refuses it to the one who started the scene: they end it.
+            var own = scene.Clone();
+            own["facilitator"]["id"] = JsonNode.FromString("#7");
+            _server.Panel("scenes", "keyframe", own);
+            _server.Pass(0);
+            Assert.AreEqual("NEXT TURN|PAUSE|REWIND|END SCENE", SceneActs());
             StringAssert.StartsWith("<color=#66EECC><b>TURN ORDER PARTICIPANTS</b></color>", World.SceneRosterSnapshot);
             StringAssert.Contains("YOUR TURN!", Banner());
         }
@@ -686,7 +704,7 @@ namespace TacSim.Tests
             StringAssert.Contains("(paused by the facilitator)", World.SceneRosterSnapshot);
             Assert.AreEqual("NEXT TURN|RESUME|REWIND|END SCENE", SceneActs(), "nobody leaves a scene that they are not in");
 
-            // Nothing of it is pushed to them, so the window asks after each act.
+            // The window asks after each act.
             _server.Frames["scenes"] = Scene();
             Press("RESUME");
             _server.Pass(AnsweredMs);
@@ -905,6 +923,29 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             StringAssert.Contains("as envelope #4", Squad.AnswerSnapshot);
             Assert.AreEqual(1, _server.Asked.Count);
+        }
+
+        [Test]
+        public void ARefusedOrderKeepsItsWords_UntilTheListHasIt()
+        {
+            OpenClient();
+            Open(SocialModalTab.SeatsOrders);
+            Button Issue() => _coord.Hud.GetComponentsInChildren<Button>(true).First(b => b.gameObject.activeInHierarchy && Label(b) == "ISSUE");
+            // An older order has the same words, and it is not this one.
+            Squad.IssueOrderForTests("Kria", "Hold the berth.");
+            Assert.IsFalse(Issue().interactable, "a second press sends nothing");
+            Say("No such contact.");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual("Hold the berth.", Box("Order instructions...").text);
+            Assert.IsTrue(Issue().interactable);
+
+            var sent = Row("port.network", "envelopes", 2).Clone();
+            sent["id"] = JsonNode.FromLong(4);
+            _server.Frames["port.network"]["envelopes"]["rows"].Add(sent);
+            Issue().onClick.Invoke();
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(2, _sent.Count);
+            Assert.AreEqual(string.Empty, Box("Order instructions...").text);
         }
 
         [Test]
