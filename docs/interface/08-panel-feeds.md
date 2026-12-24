@@ -193,8 +193,8 @@ A charge, a deadline and a hopper that fills run on between two answers.
 In `port.finance` a gate is told only with its own row. `can_pay` and `can_accept` move with the money in
 the account, and what a player may do for an organization with the rights that they are given or lose: ask
 for the section when the player opens the desk. A request for a signature lapses without a hint, at its
-`expires_utc`. What the player pays for a mind's license is not told to `credit` and `accounts`. Of
-`coop` no change is told yet.
+`expires_utc`. An offer to renew a mind's license is told to `contracts` when it is paid, and not when the
+game makes or closes it. Of `coop` no change is told yet.
 
 The rules for a client:
 
@@ -839,7 +839,7 @@ one who asked for the payment does not find it there, unless they may sign too.
 | --- | --- |
 | `requested_by` | Who asked. When `requested_by_you` is true the player can sign, and it does not count |
 | `accounts` | Each account that is to pay, with how much, `approved_count` signatures that count for it now, and the `needed_count` that its rule asks for. A signature stops counting when its writer loses the right to give it. Show the signatures of each account, because one payment can need them on two |
-| `payees` | Who or what is paid. `kind` is `"account"`, `"object"`, `"organization"`, `"system"` or `"contract"`. An account has its number, which the one who asked has typed, and a `name` only when the player may look at the account. A contract that the player may not read has neither `id` nor `name` |
+| `payees` | Who or what is paid. `kind` is `"account"`, `"object"`, `"organization"`, `"system"` or `"contract"`. An account has a `name` only when the player may look at it, and its `id` also when the payer typed the number. When a debt falls due, a player who may not look at the account of its creditor reads neither. A contract that the player may not read has neither `id` nor `name` |
 | `requested_utc`, `expires_utc` | When it was asked for, and when it lapses. After that the one who asked has to ask again |
 | `approved_by_you` | Whether the player has signed. They can still deny it |
 

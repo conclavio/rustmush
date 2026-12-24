@@ -704,14 +704,18 @@ It differs from the table above in this:
   reason against it.
 - **`can_decide` is two gates,** `can_approve` and `can_deny`: one who has signed can still deny.
 - **A request keeps what each account pays and whom the plan names** (`debits` and `payees` of `ApprovalRequest`). One
-  that is stored without them reads as one that does not say. The payee of a payment is the number that the payer typed.
-  Its owner is named only to a reader who may look at that account, or a payment to any number would tell whose it is.
+  that is stored without them reads as one that does not say. The payee of `@econ/pay` is the number that the payer
+  typed. Its owner is named only to a reader who may look at that account, or a payment to any number would tell whose
+  it is. A debt that falls due, or a hold that is captured, has a number that the payer did not type. It is told only to
+  that reader, as `@obligation/show` has it.
 - **`needed_count` is of each account** and not of the request, because a payment can need signatures on two.
 - **`holds` has only what still stands,** so it has no `state`. Two indexes find it by account and by the two sides.
 - **`may_spend`** asks for the smallest sum. It has no text: `@econ/pay` hides what it refuses.
 - **Whoever shows a record hears of each write of it** (`on_written` of `EconomyObserver`), beside the events, which tell
   of a change of state and go to the inbox and the canon. It gets no `Ctx`, so it can post nothing. An approval has no
-  event of its own. The money of a purchase of a mind's license is written by another path, and is not told.
+  event of its own. A closed action (a purchase of a license or a core, a fitting, a filing) installs its money with its
+  own commit, so the economy tells of those transactions when that commit is announced (`tell_posts`). An offer to renew
+  a license has no transaction, and is told of when it is paid.
 - **A port's fine has the namespace `tacsim.debt.fine`** and the cause `port_fine`. One that was levied before stays a
   `charge`.
 - **A fact that only some may read** is "a restricted external fact" in `conditions[]` to everybody. Whether the reader is
