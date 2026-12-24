@@ -116,7 +116,7 @@ pub(crate) fn can_see_actor(w: &World, viewer: ObjId, target: ObjId) -> bool {
     viewer == target || is_staff(w, viewer) || !is_dark(w, target)
 }
 
-fn public_name(w: &World, who: ObjId) -> String {
+pub(crate) fn public_name(w: &World, who: ObjId) -> String {
     if is_dark(w, who) {
         "Someone".to_string()
     } else {
@@ -742,7 +742,7 @@ fn record_consent(
             "scene",
             format!(
                 "{} on {about} (scene #{}): {choice}. Tally: {}.",
-                display_name(ctx.w, participant),
+                viewer_name(ctx.w, facilitator, participant),
                 updated.id,
                 counts.join(", ")
             ),
@@ -1522,13 +1522,9 @@ fn render_event(
     if is_hidden_dark_visitor_event(w, scene, viewer, staff, ev) {
         return None;
     }
-    let who = ev.actor.map_or_else(String::new, |a| {
-        if staff || a == viewer || !is_dark(w, a) {
-            display_name(w, a)
-        } else {
-            "Someone".to_string()
-        }
-    });
+    let who = ev
+        .actor
+        .map_or_else(String::new, |a| viewer_name(w, viewer, a));
     let s = |k: &str| ev.detail.get(k).and_then(|v| v.as_str()).unwrap_or("");
     let line = match ev.kind {
         SceneEventKind::Started => "The scene began.".to_string(),
@@ -1655,7 +1651,7 @@ fn recap_line(
     }
     let who = ev
         .actor
-        .map_or_else(String::new, |a| display_name(ctx.w, a));
+        .map_or_else(String::new, |a| viewer_name(ctx.w, viewer, a));
     let s = |k: &str| {
         ev.detail
             .get(k)
