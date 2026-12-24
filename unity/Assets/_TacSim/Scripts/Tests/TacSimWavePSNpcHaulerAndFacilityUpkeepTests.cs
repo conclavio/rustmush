@@ -106,7 +106,7 @@ namespace TacSim.Tests
                 Assert.Contains("+market", emitted);
                 Assert.Contains("+chart", emitted);
                 Assert.Contains("+ship/plan luna", emitted);
-                Assert.Contains("@account/list", emitted);
+                Assert.IsTrue(panels.IsTreasuryDeskOpen);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestNpcHaulerCompetition);

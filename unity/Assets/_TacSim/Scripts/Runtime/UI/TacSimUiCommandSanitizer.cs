@@ -59,20 +59,9 @@ namespace TacSim.UI
                 case "+salvage/jobs":
                 case "+sortie/crew":
                 case "+sortie/contract":
-                case "+coop/statement":
                 case "+stations":
                 case "+enduser":
                 case "+enduser/show":
-                case "@account/list":
-                case "@account/show":
-                case "@econ/approvals":
-                case "@econ/history":
-                case "@hold/list":
-                case "@hold/show":
-                case "@obligation/list":
-                case "@obligation/show":
-                case "@contract/list":
-                case "@contract/show":
                 case "@asset/list":
                 case "@asset/show":
                 case "@vault/list":

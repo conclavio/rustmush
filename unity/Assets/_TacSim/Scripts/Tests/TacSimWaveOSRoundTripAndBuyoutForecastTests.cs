@@ -61,11 +61,7 @@ namespace TacSim.Tests
                 }}
             }}"));
 
-            trade.CoopStatementLines.Add("Statement: the Phoenix (CR-77), First Captain program.");
-            trade.CoopStatementLines.Add("Terms: stake 5,000.00cr; 250‰ of trading margin; buyout 50,000.00cr.");
-            trade.CoopStatementLines.Add("Sales: 4; margin 8,000.00cr; Co-op share paid 2,000.00cr.");
-            trade.CoopStatementLines.Add("Cash: 20,000.00cr available; the buyout is 50,000.00cr.");
-            trade.CoopStatementLines.Add("Charter: in force.");
+            CharterFeed.Give(trade, @"{""buyout_minor"":5000000,""buyout_gap_minor"":3000000}", 2000000L);
             return trade.Charted();
         }
 
@@ -73,7 +69,7 @@ namespace TacSim.Tests
         public void Parsers_ComputeVolumeClampedNetCircuitsAndCoopBuyoutForecast()
         {
             var trade = BuildTradeFixture(2000000L);
-            var coop = TacSimEconomyParsers.ParseCoopStatementLines(trade.CoopStatementLines);
+            var coop = trade.Charter.Statement;
             Assert.IsTrue(coop.HasStatement);
             Assert.AreEqual(250, coop.SharePermille);
             Assert.AreEqual(5000000L, coop.BuyoutMinor);
@@ -104,12 +100,11 @@ namespace TacSim.Tests
             Assert.AreEqual(40, forecast.ProgressPct);
             Assert.AreEqual(3000000L, forecast.RemainingShortfallMinor);
             Assert.IsFalse(forecast.ReadyForBuyout);
-            Assert.IsEmpty(forecast.BuyoutCommand);
 
-            var richTrade = BuildTradeFixture(5200000L);
-            var readyForecast = TacSimEconomyParsers.BuildCoopBuyoutForecast(coop, richTrade);
-            Assert.IsTrue(readyForecast.ReadyForBuyout);
-            Assert.AreEqual("+coop/buyout", readyForecast.BuyoutCommand);
+            // Money alone does not make it ready: she must stand where the buyout is signed, and the server knows that.
+            Assert.IsFalse(TacSimEconomyParsers.BuildCoopBuyoutForecast(coop, BuildTradeFixture(5200000L)).ReadyForBuyout);
+            var ready = CharterFeed.Statement(@"{""buyout_minor"":5000000,""buyout_gap_minor"":0,""can_buy_out"":true}", 5200000L);
+            Assert.IsTrue(TacSimEconomyParsers.BuildCoopBuyoutForecast(ready, trade).ReadyForBuyout);
         }
 
         [Test]
@@ -119,6 +114,7 @@ namespace TacSim.Tests
             try
             {
                 var trade = BuildTradeFixture(5200000L);
+                CharterFeed.Give(trade, @"{""buyout_minor"":5000000,""buyout_gap_minor"":0,""can_buy_out"":true}", 5200000L);
                 var hud = root.AddComponent<TacSimHudController>();
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
@@ -139,9 +135,6 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("circuit_plot", "ceres_stickney"));
                 Assert.AreEqual("+ship/plan stickney", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("buyout_refresh", string.Empty));
-                Assert.AreEqual("+coop/statement", emitted[emitted.Count - 1]);
 
                 int beforeBuyout = emitted.Count;
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("buyout_sign", string.Empty));

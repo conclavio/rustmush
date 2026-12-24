@@ -408,8 +408,8 @@ namespace TacSim.World
         public List<string> SailingPlanMetaLines { get; } = new List<string>();
         /// <summary>Whether the server has shown the plan, or its absence, since login.</summary>
         public bool SailingPlanRead { get; private set; }
-        public List<string> CoopStatementLines { get; } = new List<string>();
-        public List<string> AccountStandingLines { get; } = new List<string>();
+        /// <summary>The charter and the license, which many windows show (doc 53 unit CL.39).</summary>
+        internal readonly TacSim.UI.TacSimCharterFeeds Charter = new TacSim.UI.TacSimCharterFeeds();
         public List<string> PilotConditionLines { get; } = new List<string>();
         public List<string> MiningClaimLines { get; } = new List<string>();
         public string OrbitalAssayClusterId { get; private set; } = string.Empty;
@@ -5874,8 +5874,6 @@ namespace TacSim.World
             SailingOrderLines.Clear();
             SailingPlanMetaLines.Clear();
             SailingPlanRead = false;
-            CoopStatementLines.Clear();
-            AccountStandingLines.Clear();
             PilotConditionLines.Clear();
             MiningClaimLines.Clear();
             OrbitalAssayClusterId = string.Empty;
@@ -6938,27 +6936,23 @@ namespace TacSim.World
             return IngestServerLineScoped(
                 rawLine,
                 allowShipAndSailing: true,
-                allowCoopCredit: true,
                 allowMiningClaims: true,
-                out _, out _, out _);
+                out _, out _);
         }
 
         /// <summary>
         /// Review B-163 (B-01/B-25 Unity parity): Scopes query-driven sailing-plan,
-        /// co-op and license, and mining/claims text parsers to active outbound reply windows while
+        /// and mining/claims text parsers to active outbound reply windows while
         /// always admitting unsolicited server voyage, docking, contract, and condition pushes.
         /// </summary>
         public bool IngestServerLineScoped(
             string rawLine,
             bool allowShipAndSailing,
-            bool allowCoopCredit,
             bool allowMiningClaims,
             out bool consumedShipAndSailing,
-            out bool consumedCoopCredit,
             out bool consumedMiningClaims)
         {
             consumedShipAndSailing = false;
-            consumedCoopCredit = false;
             consumedMiningClaims = false;
             if (string.IsNullOrWhiteSpace(rawLine))
                 return false;
@@ -7080,51 +7074,6 @@ namespace TacSim.World
                     SailingPlanMetaLines.Clear();
                     SailingPlanRead = true;
                     consumedShipAndSailing = true;
-                    mutated = true;
-                }
-            }
-
-            if (allowCoopCredit)
-            {
-                if (line.StartsWith("Statement: the ", StringComparison.OrdinalIgnoreCase) &&
-                    line.IndexOf("First Captain program", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    CoopStatementLines.Clear();
-                    CoopStatementLines.Add(line);
-                    consumedCoopCredit = true;
-                    mutated = true;
-                }
-                else if (line.Equals("You hold no charter.", StringComparison.OrdinalIgnoreCase))
-                {
-                    CoopStatementLines.Clear();
-                    CoopStatementLines.Add(line);
-                    consumedCoopCredit = true;
-                    mutated = true;
-                }
-                else if (CoopStatementLines.Count > 0 &&
-                         (line.StartsWith("Terms: stake ", StringComparison.OrdinalIgnoreCase) ||
-                          line.StartsWith("Sales:", StringComparison.OrdinalIgnoreCase) ||
-                          line.StartsWith("Cash:", StringComparison.OrdinalIgnoreCase) ||
-                          line.StartsWith("Charter:", StringComparison.OrdinalIgnoreCase)))
-                {
-                    if (CoopStatementLines.Count < 8)
-                        CoopStatementLines.Add(line);
-                    consumedCoopCredit = true;
-                    mutated = true;
-                }
-
-                bool isLicenseLine =
-                    line.StartsWith("You hold no prospecting license.", StringComparison.OrdinalIgnoreCase) ||
-                    line.StartsWith("Your prospecting license from the ", StringComparison.OrdinalIgnoreCase) ||
-                    line.StartsWith("Your license lapsed at ", StringComparison.OrdinalIgnoreCase) ||
-                    line.IndexOf("has suspended your prospecting license", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    line.IndexOf("licenses you to prospect at its sites", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    line.IndexOf("extends your license", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (isLicenseLine)
-                {
-                    AccountStandingLines.Clear();
-                    AccountStandingLines.Add(line);
-                    consumedCoopCredit = true;
                     mutated = true;
                 }
             }

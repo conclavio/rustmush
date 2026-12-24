@@ -801,7 +801,7 @@ namespace TacSim.Tests
             _server.Asked.Clear();
             _coord.Hud.CharacterSheet.SetOpen(true);
             Follow();
-            CollectionAssert.Contains(_server.Asked, @"port.finance {""sections"":[""credit""]}");
+            CollectionAssert.Contains(_server.Asked, @"port.finance {""sections"":[""credit"",""coop""]}");
             CollectionAssert.DoesNotContain(_sent, "+credit");
             string Line()
             {

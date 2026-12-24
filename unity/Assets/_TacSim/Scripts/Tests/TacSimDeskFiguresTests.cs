@@ -218,13 +218,13 @@ namespace TacSim.Tests
         [Test]
         public void TheLicenseCountsUntilAValidOneIsRead()
         {
-            SurfaceMiningSiteDirectoryPlan Card(long minor, string license = null) =>
+            SurfaceMiningSiteDirectoryPlan Card(long minor, bool? license = null) =>
                 TacSimEconomyParsers.BuildSurfaceMiningSiteDirectoryAdvisor(
-                    Trade(balance: $@"""balance_minor"": {minor}, ""balance_text"": ""1.00cr"","), license);
+                    Trade(balance: $@"""balance_minor"": {minor}, ""balance_text"": ""1.00cr"","), (license, "License"));
             var unread = Card(200000L);
             Assert.AreEqual(("commons_starter", 2), (unread.Status, unread.AffordableCount), "B-240, B-280");
             StringAssert.Contains("license is not read yet", unread.AdvisoryNote, "B-280");
-            Assert.AreEqual("open_claim_ready", Card(200000L, "active").Status);
+            Assert.AreEqual("open_claim_ready", Card(200000L, true).Status);
             Assert.AreEqual("open_claim_ready", Card(450000L).Status);
             Assert.AreEqual(("open_claim_ready", 6), (Card(700000L).Status, Card(700000L).AffordableCount), "B-280");
             Assert.AreEqual("bonded_tier_ready", Card(950000L).Status);
@@ -241,9 +241,9 @@ namespace TacSim.Tests
         {
             var claims = new ParsedClaimsPortfolio();
             claims.Claims.Add(new ParsedMiningClaim { Site = "kerwan_floor", Block = "A" });
-            var card = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(Trade(hold: Lot("strategic_ore", 2)), "active", claims);
+            var card = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(Trade(hold: Lot("strategic_ore", 2)), (true, "In force"), claims);
             Assert.AreEqual(("restricted_risk", "verify_papers", "Claim Not Checked"), (card.Status, card.RestrictedStatus, card.StatusLabel), "B-241");
-            Assert.AreEqual("Need Strategic Claim", TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(Trade(hold: Lot("strategic_ore", 2)), "active").StatusLabel);
+            Assert.AreEqual("Need Strategic Claim", TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(Trade(hold: Lot("strategic_ore", 2)), (true, "In force")).StatusLabel);
         }
 
         [Test]
@@ -698,7 +698,7 @@ namespace TacSim.Tests
             var trade = Trade(listings: Listing(1, "ask", "propellant", 1, 100L),
                 stowage: @"""tank_kg"": 50000, ""tank_limit_kg"": 80000, ""stores_days"": 30, ""stores_limit_days"": 120,");
             long value = 100L + 49L * 4000L + 30L * 1000L;
-            var charter = TacSimEconomyParsers.ParseCoopStatementLines(new[] { "Statement: the Salt Moth (FPC-D-01-01), First Captain program.", "Charter: in force." });
+            var charter = CharterFeed.Statement();
             var release = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(trade, charter);
             Assert.AreEqual((value, "high_forfeit_exposure", "Forfeit Risk 2,261cr"), (release.ForfeitValueMinor, release.Status, release.StatusLabel), "B-041");
             var resale = TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(trade);
@@ -782,19 +782,14 @@ namespace TacSim.Tests
             }
         }
 
-        private static BidVsAskNetProceedsRow BidVsAsk(bool charter, int hold, int locker, string charterLine = "Charter: in force.") =>
+        private static BidVsAskNetProceedsRow BidVsAsk(bool charter, int hold, int locker, string changes = "{}") =>
             TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(
                 Trade(
                     hold: hold > 0 ? Lot("metal_ore", hold) : "",
                     locker: locker > 0 ? Lot("metal_ore", locker) : "",
                     listings: Listing(1, "bid", "metal_ore", 240, 7000L) + "," + Listing(2, "ask", "metal_ore", 5, 9100L),
                     charter: charter),
-                charterLine == null ? null : TacSimEconomyParsers.ParseCoopStatementLines(new[]
-                {
-                    "The Slack Water (FPC-D-04-01).",
-                    charterLine,
-                    "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr."
-                })).Rows[0];
+                changes == null ? null : CharterFeed.Statement(changes)).Rows[0];
 
         [Test]
         public void TheCoopTakesItsShareBeforeItsStatementIsReadAndWhileABuyoutWaits()
@@ -803,9 +798,9 @@ namespace TacSim.Tests
             StringAssert.IsMatch(@"let charter_locked =\s*vault\.is_some_and\(\|v\| crate::port::proceeds::is_chartered_hold", ShippedLane.Rust("tacsim/src/port/ship.rs"));
             Assert.AreEqual(250, Ports["ceres"]["programme"].Int("share_permille"));
             var inForce = BidVsAsk(true, 20, 0);
-            foreach (string line in new[] { null, "Charter: buyout being entered." })
+            foreach (string changes in new[] { null, @"{""status"":""buyout_pending""}" })
             {
-                var row = BidVsAsk(true, 20, 0, line);
+                var row = BidVsAsk(true, 20, 0, changes);
                 Assert.AreEqual((inForce.NetBidTotalMinor, inForce.NetSuggestedAskTotalMinor, inForce.BreakEvenAskUnitMinor),
                     (row.NetBidTotalMinor, row.NetSuggestedAskTotalMinor, row.BreakEvenAskUnitMinor), "B-235");
             }

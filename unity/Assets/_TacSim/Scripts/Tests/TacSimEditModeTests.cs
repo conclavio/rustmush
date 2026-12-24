@@ -25136,13 +25136,9 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 coord.OnCommandDispatched += emitted.Add;
 
-                // 1. Unenrolled pilot -> Starter Dray specs card + Roll Name updates input cleanly
+                // 1. Unenrolled pilot -> Roll Name updates the input cleanly. TacSimPortFeedTreasuryTests signs on.
                 coord.ExecutePlayerCommand("ui:open_coop_enrol");
-                StringAssert.Contains("Starter Dray Bulk Hauler", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("100t cargo hold", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("80t propellant tank", coord.Hud.DetailModalBodySnapshot);
-                // How long a passage takes is the chart's to say.
-                StringAssert.DoesNotMatch(@"IC days|~\d+h", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("What the Co-op offers", coord.Hud.DetailModalBodySnapshot);
 
                 string initialName = coord.Hud.GetModalInputValue();
                 Assert.IsFalse(string.IsNullOrWhiteSpace(initialName));
@@ -25150,8 +25146,9 @@ namespace TacSim.Tests
                 string rolledName = coord.Hud.GetModalInputValue();
                 Assert.AreNotEqual(initialName, rolledName, "Roll Name must generate a fresh distinct hull name");
 
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Enroll Charter Hull"));
-                CollectionAssert.AreEqual(new[] { $"+coop/enroll {rolledName}" }, emitted);
+                // Nobody signs on before the terms were read.
+                coord.Hud.TriggerDetailModalButtonContaining("SIGN ON");
+                CollectionAssert.IsEmpty(emitted);
 
                 // 2. Enrolled pilot -> Active Charter vitals block + 1-click Open Exchange & Board Ship CTAs
                 emitted.Clear();

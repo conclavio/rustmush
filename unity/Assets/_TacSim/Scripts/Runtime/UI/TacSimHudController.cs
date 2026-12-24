@@ -170,12 +170,20 @@ namespace TacSim.UI
             (CommandPalette != null && CommandPalette.IsOpen) ||
             (QuestJournal != null && QuestJournal.HasAnyModalOpen);
 
+        internal TacSimCoopOffer CoopOffer => _coopOffer ??= new TacSimCoopOffer(this);
+        private TacSimCoopOffer _coopOffer;
+
         /// <summary>Asks for the parts of the port feeds that the windows here show. It runs in every frame.</summary>
         public void FollowPortFeeds(PortFeedStore feeds)
         {
             EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen ? ActiveTradeTab : (TradeTerminalTab?)null);
             CharacterSheet?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
+            bool sheet = CharacterSheet != null && CharacterSheet.IsOpen;
+            bool advisor = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry && EconomyPanels.IsProfitAdvisorOpen;
+            _boundTradeState?.Charter.Follow(feeds, sheet || advisor,
+                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense));
+            CoopOffer.Follow(feeds);
         }
 
         /// <summary>Takes in what the feeds have brought for the windows here.</summary>
@@ -185,6 +193,8 @@ namespace TacSim.UI
             if (trade) NoteShipAndPort();
             EconomyPanels?.ReadFeeds(trade);
             Overlays?.RefreshSimHistory();
+            SolarMap?.ReadLicense();
+            CoopOffer.Draw();
             if (IsTradePanelOpen) RefreshTradeTerminal();
         }
 
@@ -3257,6 +3267,11 @@ namespace TacSim.UI
                 JumpFromHistoryToExchange(goodCode, preferSellBids);
             };
             EconomyPanels.OnBoardRefreshRequested += () => OnRefreshTradeRequested?.Invoke();
+            EconomyPanels.OnTreasuryRequested += () =>
+            {
+                SwitchTradeTerminalTab(TradeTerminalTab.History);
+                EconomyPanels.SetTreasuryDeskOpen(true);
+            };
 
             _sailingTabBody.SetActive(false);
             BuildTradeHelpView();
@@ -11497,6 +11512,32 @@ namespace TacSim.UI
                 }
             }
         }
+
+        /// <summary>The words above the buttons of the detail window, for a window that a feed fills.</summary>
+        internal void SetDetailModalWords(string words)
+        {
+            if (_modalBaseIntro == words) return;
+            _modalBaseIntro = words;
+            _modalBodyText.text = words;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_modalBodyText.rectTransform);
+        }
+
+        internal void SendCommand(string command) => OnCommandSubmitted?.Invoke(command);
+
+        internal bool IsDetailModalOpenFor(string commandPrefix) =>
+            _modalPanel != null && _modalPanel.activeSelf && _modalCommandPrefix == commandPrefix;
+
+        internal Button DetailModalButton(string label)
+        {
+            for (int i = 0; i < _modalButtonsRoot.childCount; i++)
+            {
+                var button = _modalButtonsRoot.GetChild(i).GetComponent<Button>();
+                if (button != null && button.GetComponentInChildren<Text>().text == label) return button;
+            }
+            return null;
+        }
+
+        internal void OnDetailModalInput(Action changed) => _npcSayInput.onValueChanged.AddListener(_ => changed());
 
         public string DetailModalBodySnapshot => _modalBodyText != null ? _modalBodyText.text : string.Empty;
 

@@ -73,12 +73,7 @@ namespace TacSim.Tests
         [Test]
         public void CoopDormancyAndReleaseGuard_AuditsReturnGatesAndFuelForfeitRisk()
         {
-            var activeCoop = TacSimEconomyParsers.ParseCoopStatementLines(new[]
-            {
-                "Statement: the Salt Moth (FPC-D-01-01), First Captain program.",
-                "Charter: in force.",
-                "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr."
-            });
+            var activeCoop = CharterFeed.Statement();
 
             var highForfeit = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(
                 BuildWavePXTradeFixture("ceres", 50000L, 30, withCargo: false),
@@ -97,11 +92,7 @@ namespace TacSim.Tests
             Assert.AreEqual(2, blockedAway.BlockerCount);
             Assert.AreEqual("+ship/plan ceres", blockedAway.PlanCeresCommand);
 
-            var graduatedCoop = TacSimEconomyParsers.ParseCoopStatementLines(new[]
-            {
-                "Statement: the Salt Moth (FPC-D-01-01), First Captain program.",
-                "Charter: bought out — the hull is yours."
-            });
+            var graduatedCoop = CharterFeed.Statement(@"{""status"":""graduated"",""in_force"":false,""title_is_own"":true}");
             var owned = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(
                 BuildWavePXTradeFixture("stickney"),
                 graduatedCoop,

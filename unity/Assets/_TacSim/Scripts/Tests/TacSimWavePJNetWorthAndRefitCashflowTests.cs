@@ -123,7 +123,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("net_worth_debts", string.Empty));
                 BookFeed.AssertShows(hud, emitted);
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("net_worth_accounts", string.Empty));
-                Assert.AreEqual("@account/list", emitted[emitted.Count - 1]);
+                Assert.IsTrue(panels.IsTreasuryDeskOpen);
 
                 // 2-click confirm guard on max-affordable repair batch
                 int beforeOrder = emitted.Count;

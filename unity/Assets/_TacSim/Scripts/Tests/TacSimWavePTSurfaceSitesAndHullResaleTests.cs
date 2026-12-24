@@ -53,7 +53,7 @@ namespace TacSim.Tests
         [Test]
         public void BuildSurfaceMiningSiteDirectoryAdvisor_RanksSevenSitesByBankrollAndLicenseTier()
         {
-            var rich = TacSimEconomyParsers.BuildSurfaceMiningSiteDirectoryAdvisor(BuildWavePTTradeFixture(800000L), "active");
+            var rich = TacSimEconomyParsers.BuildSurfaceMiningSiteDirectoryAdvisor(BuildWavePTTradeFixture(800000L), (true, "In force"));
             Assert.AreEqual(7, rich.Rows.Count);
             Assert.AreEqual("bonded_tier_ready", rich.Status);
             Assert.AreEqual(7, rich.AffordableCount);
@@ -62,7 +62,7 @@ namespace TacSim.Tests
             Assert.AreEqual(700000L, rich.RecommendedSite.UpfrontMinor);
             Assert.AreEqual("+ship/plan occator", rich.RecommendedPlanCommand);
 
-            var starter = TacSimEconomyParsers.BuildSurfaceMiningSiteDirectoryAdvisor(BuildWavePTTradeFixture(50000L), "none");
+            var starter = TacSimEconomyParsers.BuildSurfaceMiningSiteDirectoryAdvisor(BuildWavePTTradeFixture(50000L), (false, "None"));
             Assert.AreEqual("commons_starter", starter.Status);
             Assert.AreEqual(2, starter.AffordableCount);
             Assert.AreEqual("rheasilvia", starter.RecommendedSite.PortWord);
@@ -72,12 +72,7 @@ namespace TacSim.Tests
         [Test]
         public void BuildHullResaleReadinessAdvisor_AuditsAllAdmissionGatesAndFuelForfeitValue()
         {
-            var coop = TacSimEconomyParsers.ParseCoopStatementLines(new[]
-            {
-                "The Slack Water (FPC-D-04-01).",
-                "Charter: in force.",
-                "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr."
-            });
+            var coop = CharterFeed.Statement();
             var bay = TacSimEconomyParsers.ParseBayLines(new[]
             {
                 "Phoenix (#77) stands in a workshop.",

@@ -91,29 +91,6 @@ namespace TacSim.Tests
         }}");
 
         [Test]
-        public void TheTreasuryDesk_SaysThatAListWasCut_AndWhatCameOfAnApproval()
-        {
-            string cut = One("mush-economy/src/commands.rs", @"info\(ctx, format!\(""(\(\{extra\} more\))""\)\)");
-            string needed = One("mush-economy/src/commands.rs", @"""(Approval required: request #\{id\}\. Nothing has moved\.)""").Replace("{id}", "9");
-            string approved = One("mush-economy/src/commands.rs", @"""(Approved request #\{id\}\.)""").Replace("{id}", "9");
-            const string Account = "#1 Ops cr = 9.00cr [Active]", Hold = "#4 #1 5.00cr [held]";
-            var lines = new List<string> { Hold, cut.Replace("{extra}", "3"), Account, cut.Replace("{extra}", "12"), needed };
-            var desk = TacSimEconomyParsers.ParseTreasuryGovernanceLines(lines);
-            Assert.AreEqual("3", desk.NotShown["holds"]);
-            Assert.AreEqual("12", desk.NotShown["accounts"]);
-
-            Open(TradeTerminalTab.History, Trade(), lines.ToArray());
-            Assert.IsTrue(Shows("12 more accounts not shown."), "B-246");
-            Assert.IsTrue(Shows(needed));
-
-            // The next answer is whole.
-            lines.AddRange(new[] { Account, approved });
-            desk = TacSimEconomyParsers.ParseTreasuryGovernanceLines(lines);
-            CollectionAssert.AreEquivalent(new[] { "holds" }, desk.NotShown.Keys);
-            Assert.AreEqual(approved, desk.LatestNotice);
-        }
-
-        [Test]
         public void TheMindDesk_KeepsTheLastCheckOnly()
         {
             string queued = One("tacsim/src/minds/workshop/commands.rs", @"format!\(""(Authoring job \{\} queued\.)""").Replace("{}", "4");
@@ -212,7 +189,7 @@ namespace TacSim.Tests
         /// <summary>B-267: the buttons on the cards that spend or end something (Q-53-7), as the source writes their labels.</summary>
         private static readonly string[] AskAgain =
         {
-            @"""DISCHARGE""", @"""REINSTATE""", @"""ATTEST""", @"$""RELEASE #{e}""", @"""FILE CLAIM""", @"""BOOK QUOTED""", @"""TAKE ASK""",
+            @"""DISCHARGE""", @"$""RELEASE #{e}""", @"""FILE CLAIM""", @"""BOOK QUOTED""", @"""TAKE ASK""",
             @"""CANCEL BAY""", @"""REARM""", @"""BAY REARM""", @"""ARMOR""", @"""FULL SVC""", @"""RENEW""", @"$""MILL {qCnt}x""",
             @"$""BUY {sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}""", @"""FIT""", @"""FIT PART""", "payLbl", "cpLbl", "c.PrimaryLabel"
         };
@@ -282,17 +259,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EachContractKeepsTheConditionTypedForIt()
-        {
-            string[] contracts = { @"#12 ""Tow"" — active (2 parties)", @"#31 ""Lease"" — active (2 parties)" };
-            var panels = Open(TradeTerminalTab.History, Trade(), contracts);
-            InputField[] Boxes() => _root.GetComponentsInChildren<InputField>(true).Where(i => i.gameObject.name == "Input_Cond #").ToArray();
-            Boxes()[0].text = "2";
-            panels.IngestTabEchoLines(TradeTerminalTab.History, contracts);
-            CollectionAssert.AreEqual(new[] { "2", "" }, Boxes().Select(b => b.text), "B-270");
-        }
-
-        [Test]
         public void AnOrderThatEndedGivesItsGoodsBack()
         {
             Open(TradeTerminalTab.Industry, Trade(), "The works here: 3 slots, 1 free.", "  Order 5: smelt_metals x2, cancelled.");
@@ -332,20 +298,8 @@ namespace TacSim.Tests
         [Test]
         public void TheCustomsCard_ReadsTheLicense()
         {
-            string words = One("mush-industry/src/commands.rs", @"""(Extraction license in \{\}: \{status:\?\}\.)""").Replace("{}", "cr");
-            bool? Read(string status) =>
-                TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(null, words.Replace("{status:?}", status), null).LicenseValid;
-            Assert.AreEqual(true, Read("Active"), "B-275");
-            Assert.AreEqual(false, Read("Suspended"));
-
             var trade = Trade();
-            string inForce = Regex.Replace(ShippedLane.Rust("tacsim/src/port/licence.rs"), @"\\\s*\n\s*", string.Empty);
-            inForce = Regex.Match(inForce, @"LICENCE_IN_FORCE: &str = ""([^""]+)""").Groups[1].Value;
-            foreach (var (word, value) in new[] { ("{issuer}", "Freeport Registry"), ("{account}", "9"), ("{until}", "2350-04-01"), ("{days}", "30"), ("{grace}", "7") })
-                inForce = inForce.Replace(word, value);
-            trade.IngestServerLine(inForce);
-            var standing = TacSimEconomyParsers.ParseAccountStandingLines(trade.AccountStandingLines);
-            Assert.IsTrue(standing.HasLicense);
+            CharterFeed.Give(trade);
             var panels = Open(TradeTerminalTab.Industry, trade);
             panels.SetProfitAdvisorOpen(true);
             Assert.AreEqual(true, panels.LatestPolityCustomsDuty.LicenseValid, "B-275");

@@ -79,14 +79,7 @@ namespace TacSim.Tests
         public void BuildTriangleTradeLoopPlan_Discovers3LegLoopWithOperatingAndCoopDeductions()
         {
             var trade = BuildTradeFixture();
-            var coop = TacSimEconomyParsers.ParseCoopStatementLines(new[]
-            {
-                "Statement: the Phoenix (CR-77), First Captain program.",
-                "Terms: stake 5,000.00cr; 250‰ of trading margin; buyout 50,000.00cr.",
-                "Sales: 4; margin 8,000.00cr; Co-op share paid 2,000.00cr.",
-                "Cash: 20,000.00cr available; the buyout is 50,000.00cr.",
-                "Charter: in force."
-            });
+            var coop = CharterFeed.Statement();
 
             var loops = TacSimEconomyParsers.BuildTriangleTradeLoopPlan(trade, coop, 4);
             Assert.GreaterOrEqual(loops.Count, 1);

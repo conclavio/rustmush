@@ -1232,7 +1232,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveF_CoopBuyoutProgressMeter_AndActiveCrewPassengerRoster()
+        public void WaveF_ActiveCrewPassengerRoster()
         {
             var rootGo = new UnityEngine.GameObject("WaveFCoopAndRosterTest");
             try
@@ -1245,52 +1245,7 @@ namespace TacSim.Tests
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.CharacterSheet.OnCommandRequested += cmd => emitted.Add(cmd);
 
-                // 1. Partial Co-op Statement (74% funded) -> Buyout meter shows shortfall & blocks Buy Out
-                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.");
-                trade.IngestServerLine("  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.");
-                trade.IngestServerLine("  Sales: 4; margin 6,000.00cr; Co-op share paid 900.00cr.");
-                trade.IngestServerLine("  Cash: 18,500.00cr available; the buyout is 25,000.00cr.");
-                trade.IngestServerLine("  Charter: in force.");
-
-                hud.CharacterSheet.SetOpen(true);
-                hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
-                Assert.AreEqual(74, hud.CharacterSheet.CoopProgressPct);
-                Assert.IsFalse(hud.CharacterSheet.CoopCanBuyout);
-                StringAssert.Contains("74%", hud.CharacterSheet.CoopBuyoutProgressSnapshot);
-                StringAssert.Contains("6500.00cr remaining", hud.CharacterSheet.CoopBuyoutProgressSnapshot);
-                Assert.IsFalse(hud.CharacterSheet.TriggerCoopBuyoutForTests());
-
-                // 2. Funded Co-op Statement (100% funded) -> Enables 1-click +coop/buyout and +coop/release
-                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.");
-                trade.IngestServerLine("  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.");
-                trade.IngestServerLine("  Sales: 9; margin 16,000.00cr; Co-op share paid 2,400.00cr.");
-                trade.IngestServerLine("  Cash: 27,500.00cr available; the buyout is 25,000.00cr.");
-                trade.IngestServerLine("  Charter: in force.");
-                hud.CharacterSheet.RefreshContents();
-
-                Assert.AreEqual(100, hud.CharacterSheet.CoopProgressPct);
-                Assert.IsTrue(hud.CharacterSheet.CoopCanBuyout);
-                StringAssert.Contains("READY TO BUY OUT", hud.CharacterSheet.CoopBuyoutProgressSnapshot);
-                // B-025: each asks again. The buyout shows what it pays, and the release names what it gives up.
-                emitted.Clear();
-                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
-                Assert.AreEqual("CONFIRM: PAY 25,000.00cr", hud.CharacterSheet.CoopBuyoutLabelSnapshot);
-                Assert.IsTrue(hud.CharacterSheet.TriggerCoopReleaseForTests());
-                Assert.AreEqual("BUY OUT HULL", hud.CharacterSheet.CoopBuyoutLabelSnapshot);
-                hud.CharacterSheet.RefreshContents();
-                StringAssert.Contains("gives up Salt Moth, with the fuel and stores aboard", hud.CharacterSheet.CoopHeaderSnapshot);
-                Assert.AreEqual(0, emitted.Count);
-                Assert.IsTrue(hud.CharacterSheet.TriggerCoopReleaseForTests());
-                CollectionAssert.AreEqual(new[] { "+coop/release" }, emitted);
-                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
-                hud.CharacterSheet.SetOpen(false);
-                hud.CharacterSheet.SetOpen(true);
-                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
-                Assert.AreEqual(1, emitted.Count, "a press does not outlive the sheet");
-                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
-                CollectionAssert.AreEqual(new[] { "+coop/release", "+coop/buyout" }, emitted);
-
-                // 3. Active Crew Contracts & Booked Passengers render interactive Roster Cards inside Jobs & Crew tab
+                // Active Crew Contracts & Booked Passengers render interactive Roster Cards inside Jobs & Crew tab
                 emitted.Clear();
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
                 {
@@ -1592,29 +1547,6 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "+core/buy I go");
                 CollectionAssert.Contains(emitted, "+core/accept #510=go");
 
-                // 3. Character Sheet Pilot tab renders Credit Line & Prospecting License standing badges
-                var sheet = rootGo.AddComponent<TacSimCharacterSheet>();
-                sheet.BuildModal(rootGo.transform, null);
-                sheet.BindTradeState(trade);
-                var sheetCmds = new List<string>();
-                sheet.OnCommandRequested += cmd => sheetCmds.Add(cmd);
-
-                trade.IngestServerLine("Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.");
-                sheet.RefreshContents();
-
-                Assert.IsNotNull(sheet.LastAccountStanding);
-                Assert.AreEqual("active", sheet.LastAccountStanding.LicenseState);
-                Assert.AreEqual(94, sheet.LastAccountStanding.LicenseDaysLeft);
-                StringAssert.Contains("PROSPECTING LICENSE:", sheet.PilotSummarySnapshot);
-                Assert.IsTrue(sheet.TriggerCheckLicenseForTests());
-                // The first press asks the server for its price, and the answer leaves the button waiting.
-                Assert.IsTrue(sheet.TriggerBuyOrExtendLicenseForTests());
-                CollectionAssert.AreEqual(new[] { "+license", "+license/buy" }, sheetCmds);
-                sheet.RefreshContents();
-                Assert.IsNotNull(FindButton(sheet.transform, "CONFIRM LICENSE"));
-                Assert.IsTrue(sheet.TriggerBuyOrExtendLicenseForTests());
-                CollectionAssert.AreEqual(new[] { "+license", "+license/buy", "+license/buy go" }, sheetCmds);
-                Assert.IsNotNull(FindButton(sheet.transform, "EXTEND LIC"));
             }
             finally
             {
@@ -3253,11 +3185,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 // Shortfall = 2,000.00cr (Cash 18,000 / Buyout 20,000), Lay = 150‰ (15%)
-                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.");
-                trade.IngestServerLine("  Terms: stake 20,000.00cr; 150‰ of trading margin; buyout 20,000.00cr.");
-                trade.IngestServerLine("  Sales: 4; margin 5,000.00cr; Co-op share paid 750.00cr.");
-                trade.IngestServerLine("  Cash: 18,000.00cr available; the buyout is 20,000.00cr.");
-                trade.IngestServerLine("  Charter: in force.");
+                CharterFeed.Give(trade, @"{""share_permille"":150,""buyout_minor"":2000000,""buyout_gap_minor"":200000}", 1800000L);
 
                 // 1. Hold carries 10t Metals (avg cost 200cr -> Stickney bid 300cr -> gross 3,000cr, margin 1,000cr, 15% lay = 150cr -> net 2,850cr >= 2,000cr shortfall -> +850cr surplus!)
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -4777,61 +4705,55 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
 
-                // 1. Unchecked standing -> Check License button emits +license / space:license_check
-                Assert.IsTrue(hud.SolarMap.IsClusterLicenseButtonVisible);
-                Assert.AreEqual("CHECK LICENSE", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
-                StringAssert.Contains("License: Unchecked", hud.SolarMap.DossierSnapshot);
-                Assert.IsTrue(hud.SolarMap.TriggerClusterLicenseForTests());
-                Assert.AreEqual("+license", mapCmds[mapCmds.Count - 1]);
+                // The license comes from the feed (CL.39), and its price is the server's.
+                void Read(string license)
+                {
+                    if (license != null) CharterFeed.Give(trade, license: license);
+                    hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
+                    hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
+                }
+                Read(null);
+                Assert.IsFalse(hud.SolarMap.IsClusterLicenseButtonVisible);
+                StringAssert.Contains("License: not read yet", hud.SolarMap.DossierSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSpaceLicenseButtonVisible);
+                StringAssert.Contains("License: not read yet", hud.Overlays.OrbitalCollarSnapshot);
 
-                Assert.IsTrue(hud.Overlays.IsSpaceLicenseButtonVisible);
-                Assert.AreEqual("CHECK LICENSE", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
-                StringAssert.Contains("License: Unchecked", hud.Overlays.OrbitalCollarSnapshot);
-                Assert.IsTrue(hud.Overlays.TriggerSpaceLicenseForTests());
-                Assert.AreEqual("space:license_check", overlayCmds[overlayCmds.Count - 1]);
-
-                // 2. No prospecting license -> Review B-85: 2-click confirm before paying 2,500 cr (+license/buy go / space:license_buy)
-                trade.IngestServerLine("You hold no prospecting license. +license/buy takes one from the Freeport Registry.");
-                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
-                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
-                Assert.AreEqual("BUY LICENSE (2,500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
-                int mapCountBefore = mapCmds.Count;
+                Read(@"{""status"":""unlicensed"",""authorized"":false,""remaining_ic_secs"":null}");
+                string pays = $"pays {trade.Charter.License.Data.Str("fee_text")} for {trade.Charter.License.Data.Str("term_ic_days")} IC days of the prospecting license";
+                Assert.AreEqual("BUY LICENSE", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
                 Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests());
                 Assert.IsTrue(hud.SolarMap.IsClusterLicenseArmed);
-                Assert.AreEqual("CONFIRM BUY (2,500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
-                Assert.AreEqual(mapCountBefore, mapCmds.Count);
+                Assert.AreEqual("CONFIRM BUY LICENSE", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                Read(null);
+                StringAssert.Contains($"Press again to send: {pays}", hud.SolarMap.ClusterLicenseStatusSnapshot);
+                Assert.IsEmpty(mapCmds);
                 Assert.IsTrue(hud.SolarMap.TriggerClusterLicenseForTests());
-                Assert.AreEqual("+license/buy go", mapCmds[mapCmds.Count - 1]);
+                CollectionAssert.AreEqual(new[] { "+license/buy go" }, mapCmds);
+                Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests(), "it goes out once");
 
                 Assert.AreEqual("BUY LICENSE", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
-                StringAssert.Contains("2,500cr", hud.Overlays.OrbitalCollarSnapshot);
-                int ovCountBefore = overlayCmds.Count;
                 Assert.IsFalse(hud.Overlays.TriggerSpaceLicenseForTests());
                 Assert.IsTrue(hud.Overlays.IsSpaceLicenseArmed);
-                Assert.AreEqual("CONFIRM BUY (2,500cr)", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
-                Assert.AreEqual(ovCountBefore, overlayCmds.Count);
+                StringAssert.Contains($"Press again to send: {pays}", hud.Overlays.OrbitalLicenseStatusSnapshot);
+                Assert.IsEmpty(overlayCmds);
                 Assert.IsTrue(hud.Overlays.TriggerSpaceLicenseForTests());
-                Assert.AreEqual("space:license_buy", overlayCmds[overlayCmds.Count - 1]);
+                CollectionAssert.AreEqual(new[] { "+license/buy go" }, overlayCmds);
 
-                // 3. Suspended license -> visible but disabled
-                trade.IngestServerLine("The Freeport Registry has suspended your prospecting license, account #42.");
-                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
-                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
+                // A gate that is shut gives its reason.
+                Read(@"{""status"":""suspended"",""authorized"":false,""can_buy"":false,""buy_blocked_text"":""The Registry has suspended it.""}");
                 Assert.IsTrue(hud.SolarMap.IsClusterLicenseButtonVisible);
                 Assert.IsFalse(hud.SolarMap.IsClusterLicenseButtonInteractable);
                 Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests());
-                Assert.IsTrue(hud.Overlays.IsSpaceLicenseButtonVisible);
+                StringAssert.Contains("BUY LICENSE: The Registry has suspended it.", hud.SolarMap.ClusterLicenseStatusSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceLicenseButtonInteractable);
                 Assert.IsFalse(hud.Overlays.TriggerSpaceLicenseForTests());
 
-                // 4. Active license -> hides action buttons and shows Active status on both surfaces
-                trade.IngestServerLine("Your prospecting license from the Freeport Registry, account #42: in force until 2095-07-01 (140 IC days left).");
-                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
-                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
+                // One that is in force needs no button here.
+                Read("{}");
                 Assert.IsFalse(hud.SolarMap.IsClusterLicenseButtonVisible);
-                StringAssert.Contains("License: Active (140d left)", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("License: in force, ", hud.SolarMap.DossierSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceLicenseButtonVisible);
-                StringAssert.Contains("License: Active (140d)", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("License: in force, ", hud.Overlays.OrbitalCollarSnapshot);
             }
             finally
             {
@@ -7094,24 +7016,6 @@ namespace TacSim.Tests
                 var overlays = coord.Hud.Overlays;
                 var solar = coord.Hud.SolarMap;
 
-                // B-144c: Real server license purchase & extension lines with `ic_stamp` colon (`05-12 08:30`) parse cleanly
-                var boughtStanding = TacSimEconomyParsers.ParseAccountStandingLines(new[]
-                {
-                    "The Freeport Registry licenses you to prospect at its sites until 05-12 08:30: 2500.00cr paid, account #42."
-                });
-                Assert.IsTrue(boughtStanding.HasLicense);
-                Assert.AreEqual("active", boughtStanding.LicenseState);
-                Assert.AreEqual("05-12 08:30", boughtStanding.LicenseUntil);
-                Assert.AreEqual("2500.00cr", boughtStanding.LicenseFeeText);
-
-                var extendedStanding = TacSimEconomyParsers.ParseAccountStandingLines(new[]
-                {
-                    "The Freeport Registry extends your license to 10-27 14:45: 2500.00cr paid."
-                });
-                Assert.IsTrue(extendedStanding.HasLicense);
-                Assert.AreEqual("active", extendedStanding.LicenseState);
-                Assert.AreEqual("10-27 14:45", extendedStanding.LicenseUntil);
-
                 // B-144a + B-144b + B-142a: 15% charge stays drillable, "empty" hopper stays in fleet capacity (2/12t), Away rig is labeled AWAY and skipped by triage
                 surface.EnterSurfaceMode();
                 surface.ApplySiteMapFrame(JsonNode.Parse(@"{
@@ -7137,7 +7041,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("AWAY", overlays.SurfaceRigButtonLabelsSnapshot, "Away rig must be tagged AWAY, not BAY");
                 StringAssert.DoesNotContain("BAY", overlays.SurfaceRigButtonLabelsSnapshot);
 
-                // B-144d + B-142c: Belt Autopilot disables during active port voyage; preview license state handled cleanly
+                // B-144d + B-142c: Belt Autopilot disables during active port voyage
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """", ""credits_minor"": 500000,
                     ""ship"": {
@@ -7146,7 +7050,6 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 40000, ""tank_limit_kg"": 80000, ""stores_days"": 20, ""stores_limit_days"": 120, ""items"": [] }
                     }
                 }"));
-                trade.IngestServerLine("The Freeport Registry licenses you to prospect at its sites for 168 IC days, until 05-12 08:30, for 2500.00cr. To buy it, type: +license/buy go");
                 solar.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""kind"": ""sky.chart.v1"", ""mode"": ""system"", ""now_ic"": 1000,
                     ""bodies"": [{ ""id"": ""ceres"", ""name"": ""Ceres"", ""x_km"": 414000000, ""y_km"": 0, ""z_km"": 0, ""radius_km"": 470 }],
@@ -7154,7 +7057,6 @@ namespace TacSim.Tests
                 }")));
                 Assert.IsFalse(solar.IsClusterAutopilotInteractable, "Belt Autopilot must disable during an active port voyage");
                 StringAssert.Contains("UNDER WAY", solar.ClusterAutopilotButtonLabelSnapshot);
-                StringAssert.Contains("2500.00cr", solar.ClusterLicenseStatusSnapshot);
 
                 // B-141a + B-141c + B-141h: Drones out disables rock approach buttons; laser busy on B disables Extract on A; IC fill time labeled
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{

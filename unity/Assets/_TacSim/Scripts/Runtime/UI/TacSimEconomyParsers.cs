@@ -168,25 +168,23 @@ namespace TacSim.UI
         public bool IsQueueFull => ActiveOrderCount >= MaxOrders;
     }
 
+    /// <summary>The charter as the planners reckon with it: `TacSimTreasury.StatementOf` reads it from `port.finance`.</summary>
     public sealed class ParsedCoopStatement
     {
+        /// <summary>False while there is no charter to reckon with, or none was read.</summary>
         public bool HasStatement;
         public bool NoCharter;
         public string HullName = string.Empty;
         public string Mark = string.Empty;
-        public string StakeText = string.Empty;
         public int SharePermille;
-        public string BuyoutText = string.Empty;
         public long BuyoutMinor;
-        public int SalesCount;
-        public string MarginText = string.Empty;
-        public string SharePaidText = string.Empty;
-        public string CashAvailableText = string.Empty;
         public long CashAvailableMinor;
-        public bool HasCashAccount = true;
+        /// <summary>Whether the account that pays the buyout was read.</summary>
+        public bool HasCashAccount;
         public string CharterStatus = "none"; // in_force | bought_out | buyout_pending | ended | none
         public string CharterStatusLabel = "No Charter";
         public int ProgressPct;
+        /// <summary>The server's gate.</summary>
         public bool CanBuyout;
         public long ShortfallMinor;
     }
@@ -249,38 +247,6 @@ namespace TacSim.UI
         public string InspectCommand = string.Empty;
         public bool IsPrivate;
         public string OrgLabel = string.Empty;
-    }
-
-    // Wave NX: Inventory Lot Inspector (`@inv/lots`, `@inv/lot`) models
-    public sealed class ParsedInventoryLot
-    {
-        public string LotId = string.Empty;
-        public int Quantity;
-        public string Commodity = string.Empty;
-        public int Grade;
-        public ulong VaultId;
-    }
-
-    public sealed class ParsedInventoryLotDetail
-    {
-        public string LotId = string.Empty;
-        public int Quantity;
-        public string Commodity = string.Empty;
-        public int Grade;
-        public string EndpointText = string.Empty;
-        public int LineageDepth;
-        public readonly List<string> LineageLines = new List<string>();
-    }
-
-    public sealed class ParsedInventoryLotsView
-    {
-        public ulong VaultId;
-        public string EndpointLabel = string.Empty;
-        public readonly List<ParsedInventoryLot> Lots = new List<ParsedInventoryLot>();
-        public bool Empty;
-        public string ContinuationCommand = string.Empty;
-        public ParsedInventoryLotDetail InspectedDetail;
-        public string Notice = string.Empty;
     }
 
     public sealed class ParsedOpenQuoteCard
@@ -551,26 +517,6 @@ namespace TacSim.UI
             @"^(?:Order\s+)?(\d+)(?:[.:]\s+|\s+filed:\s+)(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        // Wave F: `+coop/statement` verbatim lines (`crates/tacsim/src/port/coop.rs:1354-1394`)
-        private static readonly Regex RxCoopStatementHead = new Regex(
-            @"^Statement:\s+the\s+(.+?)\s*\(([^)]+)\),\s*First\s+Captain\s+program\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxCoopTerms = new Regex(
-            @"^Terms:\s*stake\s+([^;]+);\s*(\d+)‰\s+of\s+trading\s+margin;\s*buyout\s+(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxCoopSales = new Regex(
-            @"^Sales:\s*(\d+);\s*margin\s+([^;]+);\s*Co-op\s+share\s+paid\s+(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxCoopCash = new Regex(
-            @"^Cash:\s*(.+?)\s+available;\s*the\s+buyout\s+is\s+(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxCoopNoAccount = new Regex(
-            @"^Cash:\s*no\s+account\s+is\s+open;\s*the\s+buyout\s+is\s+(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxCoopCharter = new Regex(
-            @"^Charter:\s*(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
         // Wave F: `+sortie/contract` & `+passage` verbatim lines
         private static readonly Regex RxCrewContractHead = new Regex(
             @"^Crew\s+contract\s+[—-]\s+NPC\s+#(\d+);\s*employer\s+#(\d+);\s*(.+?)\.?$",
@@ -597,24 +543,6 @@ namespace TacSim.UI
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxValidLotId = new Regex(
             @"^(?:lot#)?[0-9a-f]{16}$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxInvLotsHead = new Regex(
-            @"^Lots\s+at\s+(vault#(\d+)|[^:]+):$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxInvLotRow = new Regex(
-            @"^(lot#[0-9a-f]{16})\s+[—-]\s+(\d+)\s+(\S+)\s+\(grade\s+(\d+)\)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxInvLotDetail = new Regex(
-            @"^(lot#[0-9a-f]{16})\s+[—-]\s+(\d+)\s+(\S+)\s+\(grade\s+(\d+)\)\s+at\s+([^,]+),\s*lineage\s+depth\s+(\d+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxInvLotLineage = new Regex(
-            @"^(?:origin:|heirloom:|gray:|split\s+from\s+|merged\s+from\s+|crystallized\s+from\s+|that\s+tranche\s+absorbed\s+|…\s+and\s+\d+\s+more\s+stored\s+parents)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxInvLotsCont = new Regex(
-            @"continue\s+with\s+(@inv/lots\s+.+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxInvLotsNotice = new Regex(
-            @"^(?:No such (?:lot|endpoint)\.|Usage:\s*@inv/|That is too many lots\.|How much\?|A grade is 0 to 100\.|Indivisible\b|Cannot merge\b|Merged\b|Split\b|Dissolved\b|Crystallized\b)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         /// <summary>
@@ -1604,152 +1532,6 @@ namespace TacSim.UI
             return plan;
         }
 
-        private static long ParseCreditsMinor(string raw)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return 0L;
-            var cleaned = Regex.Replace(raw, @"[^\d.\-]", string.Empty);
-            if (decimal.TryParse(cleaned, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out decimal major))
-                return (long)Math.Round(major * 100m, MidpointRounding.AwayFromZero);
-            return 0L;
-        }
-
-        public static ParsedCoopStatement ParseCoopStatementLines(IReadOnlyList<string> rawLines)
-        {
-            var st = new ParsedCoopStatement();
-            if (rawLines == null || rawLines.Count == 0) return st;
-
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
-                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
-                for (int j = 0; j < lines.Length; j++)
-                {
-                    string line = lines[j].Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    if (line.Equals("You hold no charter.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        st = new ParsedCoopStatement { NoCharter = true, CharterStatus = "none", CharterStatusLabel = "No Charter" };
-                        continue;
-                    }
-
-                    var hm = RxCoopStatementHead.Match(line);
-                    if (hm.Success)
-                    {
-                        st = new ParsedCoopStatement
-                        {
-                            HasStatement = true,
-                            HullName = hm.Groups[1].Value.Trim(),
-                            Mark = hm.Groups[2].Value.Trim()
-                        };
-                        continue;
-                    }
-
-                    var tm = RxCoopTerms.Match(line);
-                    if (tm.Success)
-                    {
-                        st.HasStatement = true;
-                        st.StakeText = tm.Groups[1].Value.Trim();
-                        int.TryParse(tm.Groups[2].Value, out st.SharePermille);
-                        st.BuyoutText = tm.Groups[3].Value.Trim();
-                        st.BuyoutMinor = ParseCreditsMinor(st.BuyoutText);
-                        continue;
-                    }
-
-                    var sm = RxCoopSales.Match(line);
-                    if (sm.Success)
-                    {
-                        st.HasStatement = true;
-                        int.TryParse(sm.Groups[1].Value, out st.SalesCount);
-                        st.MarginText = sm.Groups[2].Value.Trim();
-                        st.SharePaidText = sm.Groups[3].Value.Trim();
-                        continue;
-                    }
-
-                    var cm = RxCoopCash.Match(line);
-                    if (cm.Success)
-                    {
-                        st.HasStatement = true;
-                        st.HasCashAccount = true;
-                        st.CashAvailableText = cm.Groups[1].Value.Trim();
-                        st.CashAvailableMinor = ParseCreditsMinor(st.CashAvailableText);
-                        st.BuyoutText = cm.Groups[2].Value.Trim();
-                        st.BuyoutMinor = ParseCreditsMinor(st.BuyoutText);
-                        continue;
-                    }
-
-                    var nm = RxCoopNoAccount.Match(line);
-                    if (nm.Success)
-                    {
-                        st.HasStatement = true;
-                        st.HasCashAccount = false;
-                        st.CashAvailableText = "0.00cr";
-                        st.CashAvailableMinor = 0L;
-                        st.BuyoutText = nm.Groups[1].Value.Trim();
-                        st.BuyoutMinor = ParseCreditsMinor(st.BuyoutText);
-                        continue;
-                    }
-
-                    var chm = RxCoopCharter.Match(line);
-                    if (chm.Success)
-                    {
-                        st.HasStatement = true;
-                        string rawStatus = chm.Groups[1].Value.Trim().ToLowerInvariant();
-                        if (rawStatus.StartsWith("in force"))
-                        {
-                            st.CharterStatus = "in_force";
-                            st.CharterStatusLabel = "In Force";
-                        }
-                        else if (rawStatus.StartsWith("bought out; the hull is yours"))
-                        {
-                            st.CharterStatus = "bought_out";
-                            st.CharterStatusLabel = "Bought Out — Hull Owned";
-                        }
-                        else if (rawStatus.StartsWith("bought out"))
-                        {
-                            st.CharterStatus = "bought_out";
-                            st.CharterStatusLabel = "Bought Out";
-                        }
-                        else if (rawStatus.Contains("buyout being entered"))
-                        {
-                            st.CharterStatus = "buyout_pending";
-                            st.CharterStatusLabel = "Buyout Pending";
-                        }
-                        else if (rawStatus.StartsWith("ended"))
-                        {
-                            st.CharterStatus = "ended";
-                            st.CharterStatusLabel = "Ended";
-                        }
-                        else
-                        {
-                            st.CharterStatus = "none";
-                            st.CharterStatusLabel = "Not In Force";
-                        }
-                    }
-                }
-            }
-
-            if (st.HasStatement)
-            {
-                if (st.CharterStatus == "bought_out")
-                {
-                    st.ProgressPct = 100;
-                    st.ShortfallMinor = 0;
-                    st.CanBuyout = false;
-                }
-                else if (st.BuyoutMinor > 0)
-                {
-                    double pct = (Math.Max(0L, st.CashAvailableMinor) * 100.0) / st.BuyoutMinor;
-                    st.ProgressPct = (int)Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUp(pct)));
-                    st.ShortfallMinor = Math.Max(0L, st.BuyoutMinor - st.CashAvailableMinor);
-                    st.CanBuyout = st.CharterStatus == "in_force" && st.HasCashAccount && st.CashAvailableMinor >= st.BuyoutMinor;
-                }
-            }
-
-            return st;
-        }
-
         public static void ParseActiveCrewAndPassages(
             IReadOnlyList<string> rawLines,
             out List<ParsedActiveCrewCard> crew,
@@ -1945,52 +1727,10 @@ namespace TacSim.UI
             return "lot#" + low;
         }
 
-        public static string FormatInvLotsCommand(ulong vaultId, string commodityFilter = null, string afterCursor = null)
-        {
-            if (vaultId == 0UL) return string.Empty;
-            var sb = new System.Text.StringBuilder(48);
-            sb.Append("@inv/lots ").Append(vaultId);
-            string cleanFilter = OptionWord(commodityFilter) ?? string.Empty;
-            if (cleanFilter.StartsWith("tacsim:", StringComparison.OrdinalIgnoreCase))
-                cleanFilter = cleanFilter.Substring("tacsim:".Length);
-            if (!string.IsNullOrEmpty(cleanFilter)) sb.Append(' ').Append(cleanFilter);
-            string cleanAfter = OptionWord(afterCursor);
-            if (!string.IsNullOrEmpty(cleanAfter)) sb.Append(" after=").Append(cleanAfter);
-            return sb.ToString();
-        }
-
         public static string FormatInvLotInspectCommand(string lotId)
         {
             string norm = NormalizeLotIdToken(lotId);
             return string.IsNullOrEmpty(norm) ? string.Empty : $"@inv/lot {norm}";
-        }
-
-        public static string FormatInvSplitCommand(string lotId, int splitQty)
-        {
-            string norm = NormalizeLotIdToken(lotId);
-            if (string.IsNullOrEmpty(norm) || splitQty < 1) return string.Empty;
-            return $"@inv/split {norm}={splitQty}";
-        }
-
-        public static string FormatInvMergeCommand(IReadOnlyList<string> lotIds)
-        {
-            if (lotIds == null || lotIds.Count < 2) return string.Empty;
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            var ordered = new List<string>(lotIds.Count);
-            for (int i = 0; i < lotIds.Count; i++)
-            {
-                string norm = NormalizeLotIdToken(lotIds[i]);
-                if (string.IsNullOrEmpty(norm)) return string.Empty;
-                if (seen.Add(norm)) ordered.Add(norm);
-            }
-            if (ordered.Count < 2) return string.Empty;
-            return "@inv/merge " + string.Join(",", ordered);
-        }
-
-        public static string FormatInvDissolveCommand(string lotId)
-        {
-            string norm = NormalizeLotIdToken(lotId);
-            return string.IsNullOrEmpty(norm) ? string.Empty : $"@inv/dissolve {norm}";
         }
 
         public static string FormatInvCrystallizeCommand(ulong vaultId, string goodSlug, int quantity, int grade = 0)
@@ -2036,103 +1776,6 @@ namespace TacSim.UI
             if (listingId == 0UL) return string.Empty;
             string head = quantity > 0 ? $"+market/quote {listingId}={quantity}" : $"+market/quote {listingId}";
             return remote ? head + " remote" : head;
-        }
-
-        /// <summary>
-        /// Wave NX: Parses `@inv/lots` &amp; `@inv/lot` server replies into structured lot cards and lineage details.
-        /// </summary>
-        public static ParsedInventoryLotsView ParseInventoryLotsLines(IReadOnlyList<string> rawLines)
-        {
-            var view = new ParsedInventoryLotsView();
-            if (rawLines == null || rawLines.Count == 0) return view;
-            var indexById = new Dictionary<string, int>(StringComparer.Ordinal);
-
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
-                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
-                for (int j = 0; j < lines.Length; j++)
-                {
-                    string line = lines[j].Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    var hm = RxInvLotsHead.Match(line);
-                    if (hm.Success)
-                    {
-                        view.EndpointLabel = hm.Groups[1].Value.Trim();
-                        ulong vid = 0UL;
-                        if (hm.Groups[2].Success)
-                            ulong.TryParse(hm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out vid);
-                        view.VaultId = vid;
-                        view.Lots.Clear();
-                        indexById.Clear();
-                        view.Empty = false;
-                        view.ContinuationCommand = string.Empty;
-                        continue;
-                    }
-                    if (line.Equals("(none)", StringComparison.OrdinalIgnoreCase))
-                    {
-                        view.Empty = true;
-                        view.Lots.Clear();
-                        indexById.Clear();
-                        continue;
-                    }
-                    var cm = RxInvLotsCont.Match(line);
-                    if (cm.Success)
-                    {
-                        view.ContinuationCommand = cm.Groups[1].Value.Trim();
-                        continue;
-                    }
-                    var dm = RxInvLotDetail.Match(line);
-                    if (dm.Success)
-                    {
-                        int.TryParse(dm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int q);
-                        int.TryParse(dm.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int g);
-                        int.TryParse(dm.Groups[6].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int depth);
-                        view.InspectedDetail = new ParsedInventoryLotDetail
-                        {
-                            LotId = dm.Groups[1].Value.ToLowerInvariant(),
-                            Quantity = q,
-                            Commodity = dm.Groups[3].Value.Trim(),
-                            Grade = g,
-                            EndpointText = dm.Groups[5].Value.Trim(),
-                            LineageDepth = depth
-                        };
-                        continue;
-                    }
-                    if (view.InspectedDetail != null && RxInvLotLineage.IsMatch(line))
-                    {
-                        view.InspectedDetail.LineageLines.Add(line);
-                        continue;
-                    }
-                    var rm = RxInvLotRow.Match(line);
-                    if (rm.Success)
-                    {
-                        string id = rm.Groups[1].Value.ToLowerInvariant();
-                        int.TryParse(rm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int q);
-                        int.TryParse(rm.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int g);
-                        var lot = new ParsedInventoryLot
-                        {
-                            LotId = id,
-                            Quantity = q,
-                            Commodity = rm.Groups[3].Value.Trim(),
-                            Grade = g,
-                            VaultId = view.VaultId
-                        };
-                        if (indexById.TryGetValue(id, out int idx)) view.Lots[idx] = lot;
-                        else { indexById[id] = view.Lots.Count; view.Lots.Add(lot); }
-                        view.Empty = false;
-                        continue;
-                    }
-                    if (RxInvLotsNotice.IsMatch(line))
-                    {
-                        view.Notice = line;
-                    }
-                }
-            }
-            if (view.Lots.Count > 0) view.Empty = false;
-            return view;
         }
 
         public static readonly int MinDepartThrottlePermille = Ref.Constant("min_throttle_permille");
@@ -3611,150 +3254,6 @@ namespace TacSim.UI
 
             return desk;
         }
-
-        private static readonly Regex RxLicNone = new Regex(
-            @"^You\s+hold\s+no\s+prospecting\s+license\.\s*(.+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxLicActive = new Regex(
-            @"^Your\s+prospecting\s+license\s+from\s+the\s+([^,]+),\s*account\s+#([^:]+):\s*in\s+force\s+until\s+([^(]+?)\s*\((\d+)\s+IC\s+days\s+left\)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxLicGrace = new Regex(
-            @"^Your\s+prospecting\s+license\s+from\s+the\s+([^,]+),\s*account\s+#([^:]+):\s*it\s+ended\s+at\s+([^;]+);\s*its\s+grace\s+runs\s+to\s+([^.]+)\.",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxLicLapsed = new Regex(
-            @"^Your\s+license\s+lapsed\s+at\s+([^.]+)\.",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxLicSuspended = new Regex(
-            @"^The\s+(.+?)\s+has\s+suspended\s+your\s+prospecting\s+license,\s*account\s+#([^.]+)\.",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxLicPreview = new Regex(
-            @"^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+for|extends\s+your\s+license\s+by)\s+(\d+)\s+IC\s+days.*?(?:until|to)\s+([^,]+),\s+for\s+(.+?)\.(?:\s|$)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        // Review B-144: `ic_stamp` contains a colon (`05-12 08:30`), so match up to `: <fee> paid`.
-        private static readonly Regex RxLicBought = new Regex(
-            @"^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+until|extends\s+your\s+license\s+to)\s+(.+?):\s*([\d.,]+\s*cr)\s+paid",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxLicNoneFee = new Regex(
-            @"([\d.,]+\s*cr)\s+for\s+(\d+)\s+IC\s+days",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        public static ParsedAccountStanding ParseAccountStandingLines(IReadOnlyList<string> rawLines)
-        {
-            var res = new ParsedAccountStanding();
-            if (rawLines == null || rawLines.Count == 0) return res;
-
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
-                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int s = 0; s < sublines.Length; s++)
-                {
-                    string line = sublines[s].Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    var am = RxLicActive.Match(line);
-                    if (am.Success)
-                    {
-                        int.TryParse(am.Groups[4].Value, out int days);
-                        res.HasLicense = true;
-                        res.LicenseState = "active";
-                        res.LicenseBadgeLabel = $"ACTIVE ({days}d left)";
-                        res.LicenseIssuer = am.Groups[1].Value.Trim();
-                        res.LicenseAccount = am.Groups[2].Value.Trim();
-                        res.LicenseUntil = am.Groups[3].Value.Trim();
-                        res.LicenseDaysLeft = days;
-                        res.LicenseDetail = $"In force until {res.LicenseUntil} (Acct #{res.LicenseAccount})";
-                        continue;
-                    }
-
-                    var gm = RxLicGrace.Match(line);
-                    if (gm.Success)
-                    {
-                        res.HasLicense = true;
-                        res.LicenseState = "grace";
-                        res.LicenseBadgeLabel = "GRACE PERIOD";
-                        res.LicenseIssuer = gm.Groups[1].Value.Trim();
-                        res.LicenseAccount = gm.Groups[2].Value.Trim();
-                        res.LicenseUntil = gm.Groups[4].Value.Trim();
-                        res.LicenseDaysLeft = 0;
-                        res.LicenseDetail = $"Ended {gm.Groups[3].Value.Trim()} · grace to {res.LicenseUntil}";
-                        continue;
-                    }
-
-                    var lm = RxLicLapsed.Match(line);
-                    if (lm.Success)
-                    {
-                        res.HasLicense = true;
-                        res.LicenseState = "lapsed";
-                        res.LicenseBadgeLabel = "LAPSED";
-                        res.LicenseUntil = lm.Groups[1].Value.Trim();
-                        res.LicenseDaysLeft = 0;
-                        res.LicenseDetail = $"Lapsed at {res.LicenseUntil}";
-                        continue;
-                    }
-
-                    var sm = RxLicSuspended.Match(line);
-                    if (sm.Success)
-                    {
-                        res.HasLicense = true;
-                        res.LicenseState = "suspended";
-                        res.LicenseBadgeLabel = "SUSPENDED";
-                        res.LicenseIssuer = sm.Groups[1].Value.Trim();
-                        res.LicenseAccount = sm.Groups[2].Value.Trim();
-                        res.LicenseDetail = $"Suspended by {res.LicenseIssuer} (Acct #{res.LicenseAccount})";
-                        continue;
-                    }
-
-                    var nm = RxLicNone.Match(line);
-                    if (nm.Success)
-                    {
-                        res.HasLicense = true;
-                        res.LicenseState = "none";
-                        res.LicenseBadgeLabel = "NO LICENSE";
-                        res.LicenseIssuer = "Freeport Registry";
-                        var feeM = RxLicNoneFee.Match(nm.Groups[1].Value);
-                        res.LicenseFeeText = feeM.Success ? feeM.Groups[1].Value.Trim() : string.Empty;
-                        res.LicenseDetail = feeM.Success
-                            ? $"Unlicensed ({feeM.Groups[1].Value.Trim()} for {feeM.Groups[2].Value} IC days)"
-                            : "No prospecting license held";
-                        continue;
-                    }
-
-                    var pm = RxLicPreview.Match(line);
-                    if (pm.Success)
-                    {
-                        res.HasLicense = true;
-                        res.LicenseState = "preview";
-                        res.LicenseFeeText = pm.Groups[4].Value.Trim();
-                        res.LicenseUntil = pm.Groups[3].Value.Trim();
-                        res.LicenseBadgeLabel = $"QUOTE {res.LicenseFeeText}";
-                        res.LicenseDetail = $"{pm.Groups[2].Value} IC days until {res.LicenseUntil} for {res.LicenseFeeText}";
-                        continue;
-                    }
-
-                    var bm = RxLicBought.Match(line);
-                    if (bm.Success)
-                    {
-                        res.HasLicense = true;
-                        res.LicenseState = "active";
-                        res.LicenseBadgeLabel = "ACTIVE";
-                        res.LicenseUntil = bm.Groups[2].Value.Trim();
-                        res.LicenseFeeText = bm.Groups[3].Value.Trim();
-                        res.LicenseDetail = $"Active until {res.LicenseUntil} ({res.LicenseFeeText} paid)";
-                    }
-                }
-            }
-
-            return res;
-        }
     }
 
     public sealed class ParsedBaySection
@@ -3907,20 +3406,6 @@ namespace TacSim.UI
         public string OfferStatusNotice = string.Empty;
         public List<ParsedCoreInHand> CoresInHand { get; } = new List<ParsedCoreInHand>();
         public List<ParsedCoreOffer> Offers { get; } = new List<ParsedCoreOffer>();
-    }
-
-    public sealed class ParsedAccountStanding
-    {
-
-        public bool HasLicense;
-        public string LicenseState = string.Empty;
-        public string LicenseBadgeLabel = string.Empty;
-        public string LicenseIssuer = string.Empty;
-        public string LicenseAccount = string.Empty;
-        public string LicenseUntil = string.Empty;
-        public int LicenseDaysLeft;
-        public string LicenseFeeText = string.Empty;
-        public string LicenseDetail = string.Empty;
     }
 
     // ── Wave K: Pilot Medical & Condition Strip ──
@@ -5347,33 +4832,6 @@ namespace TacSim.UI
 
         // ── Wave OE: Org Treasury, Escrow Holds, Recurring Obligations & Bilateral Contracts Governance ──
 
-        private static readonly Regex RxTreasuryAccountRow = new Regex(
-            @"^#(\d+)\s+(.+?)\s+([A-Za-z0-9_.:-]+)\s+=\s+(.+?)\s+\[([^\]]+)\](\s+\(approval rule\))?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxTreasuryApprovalRow = new Regex(
-            @"^#(\d+)\s+[—-]\s+requested\s+by\s+(.+?),\s+(\d+)\s+approval\(s\)\s+so\s+far,\s+account\(s\)\s+(.+?)(?:\s+\(yours\))?(?:\s+\[approved\])?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxTreasuryHoldRow = new Regex(
-            @"^#(\d+)\s+(#\d+|an\s+account)\s+(.+?)\s+\[(held|captured|released|expired)\]$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxTreasuryObligationRow = new Regex(
-            @"^#(\d+)\s+(#\d+|an\s+account)\s+(?:→|->)\s+(#\d+|an\s+account)\s+(.+?)\s+\[([^\]]+)\]$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxTreasuryContractRow = new Regex(
-            @"^#(\d+)\s+""([^""]+)""\s+[—-]\s+(.+?)(?:\s+\((\d+)\s+part(?:y|ies)\))?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxTreasuryEmptyOrNotice = new Regex(
-            @"^(?:No accounts\.|No approval requests await you\.|No holds\.|No obligations\.|No contracts\.|Account #\d+|Approval #\d+|Request #\d+|Hold #\d+|Obligation #\d+|Contract #\d+|Approval required: request #\d+|Approved request #\d+|Denied request #\d+|Paid\b|Transferred\b|Released\b|Captured\b|\(store \[ECONOMY FROZEN\]\))",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        /// <summary>The end of a list that was cut (`emit_list` in `crates/mush-economy/src/commands.rs`). It names no list.</summary>
-        private static readonly Regex RxTreasuryCut = new Regex(@"^\((\d+) more\)$", RegexOptions.Compiled);
-
         private static readonly Regex RxTreasuryForPrincipal = new Regex(
             @"^(?:#\d+|org:[A-Za-z0-9_.-]+|sys:[A-Za-z0-9_.-]+)$",
             RegexOptions.Compiled);
@@ -5381,10 +4839,6 @@ namespace TacSim.UI
         private static readonly Regex RxTreasuryExpiresToken = new Regex(
             @"^(?:ic:)?[1-9]\d*$",
             RegexOptions.Compiled);
-
-        private static readonly Regex RxTreasuryApprovalTagStrip = new Regex(
-            @"\s*\(yours\)|\s*\[approved\]",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         /// <summary>
         /// Converts player-entered whole/decimal credits to exact integer minor units (centicredits)
@@ -5409,14 +4863,6 @@ namespace TacSim.UI
                 : string.Empty;
         }
 
-        public static string FormatAccountListCommand() => "@account/list";
-
-        public static string FormatAccountShowCommand(string accountId)
-        {
-            string id = NormalizePositiveNumericId(accountId);
-            return string.IsNullOrEmpty(id) ? string.Empty : $"@account/show #{id}";
-        }
-
         public static string FormatEconPayCommand(string fromAccountId, string toAccountId, decimal credits, string assetObjId = null)
         {
             string from = NormalizePositiveNumericId(fromAccountId);
@@ -5429,39 +4875,6 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(asset))
                 cmd += $" asset=#{asset}";
             return cmd;
-        }
-
-        public static string FormatEconHistoryCommand(string accountId, int count = 0)
-        {
-            string id = NormalizePositiveNumericId(accountId);
-            if (string.IsNullOrEmpty(id)) return string.Empty;
-            if (count > 0)
-            {
-                int clamped = Math.Max(1, Math.Min(20, count));
-                return $"@econ/history #{id} {clamped.ToString(CultureInfo.InvariantCulture)}";
-            }
-            return $"@econ/history #{id}";
-        }
-
-        public static string FormatEconApprovalsCommand() => "@econ/approvals";
-
-        public static string FormatEconApprovalDecisionCommand(string requestId, bool approve)
-        {
-            string id = NormalizePositiveNumericId(requestId);
-            if (string.IsNullOrEmpty(id)) return string.Empty;
-            return approve ? $"@econ/approve #{id}" : $"@econ/deny #{id}";
-        }
-
-        public static string FormatHoldListCommand(string accountId = null)
-        {
-            string id = NormalizePositiveNumericId(accountId);
-            return string.IsNullOrEmpty(id) ? "@hold/list" : $"@hold/list account=#{id}";
-        }
-
-        public static string FormatHoldShowCommand(string holdId)
-        {
-            string id = NormalizePositiveNumericId(holdId);
-            return string.IsNullOrEmpty(id) ? string.Empty : $"@hold/show #{id}";
         }
 
         public static string FormatHoldPlaceCommand(
@@ -5487,278 +4900,6 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(cleanReason))
                 cmd += $" {cleanReason}";
             return cmd;
-        }
-
-        public static string FormatHoldReleaseCommand(string holdId)
-        {
-            string id = NormalizePositiveNumericId(holdId);
-            return string.IsNullOrEmpty(id) ? string.Empty : $"@hold/release #{id}";
-        }
-
-        public static string FormatHoldCaptureCommand(string holdId, string toAccountId, decimal credits)
-        {
-            string id = NormalizePositiveNumericId(holdId);
-            string to = NormalizePositiveNumericId(toAccountId);
-            long minor = CreditsToMinorInt(credits);
-            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(to) || minor <= 0L)
-                return string.Empty;
-            return $"@hold/capture #{id}=#{to} {minor.ToString(CultureInfo.InvariantCulture)}";
-        }
-
-        public static string FormatObligationListCommand() => "@obligation/list";
-
-        public static string FormatObligationActionCommand(string obligationId, string action)
-        {
-            string id = NormalizePositiveNumericId(obligationId);
-            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(id)) return string.Empty;
-            if (act != "show" && act != "cancel" && act != "advance" && act != "reinstate")
-                return string.Empty;
-            return $"@obligation/{act} #{id}";
-        }
-
-        public static string FormatContractListCommand() => "@contract/list";
-
-        /// <summary>`@contract/show` numbers the conditions from 0.</summary>
-        public static string FormatContractActionCommand(string contractId, string action, int conditionIndex = -1)
-        {
-            string id = NormalizePositiveNumericId(contractId);
-            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(id)) return string.Empty;
-            if (act == "agree_settle") return $"@contract/agree #{id}=settle";
-            if (act == "agree_refund") return $"@contract/agree #{id}=refund";
-            if (act == "attest")
-                return conditionIndex >= 0 ? $"@contract/attest #{id}={conditionIndex.ToString(CultureInfo.InvariantCulture)}" : string.Empty;
-            if (act != "show" && act != "accept" && act != "dispute" && act != "cancel")
-                return string.Empty;
-            return $"@contract/{act} #{id}";
-        }
-
-        public static bool IsTreasuryGovernanceLine(string rawLine)
-        {
-            string s = TacSimEconomyPanels.StripRichTags(rawLine).Trim();
-            if (string.IsNullOrEmpty(s)) return false;
-            return RxTreasuryAccountRow.IsMatch(s) ||
-                   RxTreasuryApprovalRow.IsMatch(s) ||
-                   RxTreasuryHoldRow.IsMatch(s) ||
-                   RxTreasuryObligationRow.IsMatch(s) ||
-                   RxTreasuryContractRow.IsMatch(s) ||
-                   RxTreasuryCut.IsMatch(s) ||
-                   RxTreasuryEmptyOrNotice.IsMatch(s);
-        }
-
-        public static ParsedTreasuryGovernanceDesk ParseTreasuryGovernanceLines(IReadOnlyList<string> rawLines)
-        {
-            var desk = new ParsedTreasuryGovernanceDesk();
-            if (rawLines == null || rawLines.Count == 0) return desk;
-
-            var acctMap = new Dictionary<string, ParsedTreasuryAccountRow>(StringComparer.Ordinal);
-            var acctOrder = new List<string>();
-            var apprMap = new Dictionary<string, ParsedTreasuryApprovalRow>(StringComparer.Ordinal);
-            var apprOrder = new List<string>();
-            var holdMap = new Dictionary<string, ParsedTreasuryHoldRow>(StringComparer.Ordinal);
-            var holdOrder = new List<string>();
-            var oblMap = new Dictionary<string, ParsedTreasuryObligationRow>(StringComparer.Ordinal);
-            var oblOrder = new List<string>();
-            var conMap = new Dictionary<string, ParsedTreasuryContractRow>(StringComparer.Ordinal);
-            var conOrder = new List<string>();
-            var notices = new List<string>();
-            string list = string.Empty;
-            // The first row after another line starts a new answer, which can be whole.
-            void Row(string of)
-            {
-                if (list != of) desk.NotShown.Remove(of);
-                list = of;
-            }
-
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string block = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(block)) continue;
-                string[] parts = block.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int p = 0; p < parts.Length; p++)
-                {
-                    string s = parts[p].Trim();
-                    if (string.IsNullOrEmpty(s)) continue;
-
-                    var cut = RxTreasuryCut.Match(s);
-                    if (cut.Success)
-                    {
-                        if (list.Length > 0) desk.NotShown[list] = cut.Groups[1].Value;
-                        list = string.Empty;
-                        continue;
-                    }
-
-                    if (string.Equals(s, "No accounts.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        acctMap.Clear();
-                        acctOrder.Clear();
-                        notices.Add(s);
-                        continue;
-                    }
-                    if (string.Equals(s, "No approval requests await you.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        apprMap.Clear();
-                        apprOrder.Clear();
-                        notices.Add(s);
-                        continue;
-                    }
-                    if (string.Equals(s, "No holds.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        holdMap.Clear();
-                        holdOrder.Clear();
-                        notices.Add(s);
-                        continue;
-                    }
-                    if (string.Equals(s, "No obligations.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        oblMap.Clear();
-                        oblOrder.Clear();
-                        notices.Add(s);
-                        continue;
-                    }
-                    if (string.Equals(s, "No contracts.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        conMap.Clear();
-                        conOrder.Clear();
-                        notices.Add(s);
-                        continue;
-                    }
-
-                    var mAcct = RxTreasuryAccountRow.Match(s);
-                    if (mAcct.Success)
-                    {
-                        Row("accounts");
-                        string id = mAcct.Groups[1].Value;
-                        if (!acctMap.ContainsKey(id)) acctOrder.Add(id);
-                        acctMap[id] = new ParsedTreasuryAccountRow
-                        {
-                            Id = id,
-                            Name = mAcct.Groups[2].Value.Trim(),
-                            Instrument = mAcct.Groups[3].Value.Trim(),
-                            BalanceText = mAcct.Groups[4].Value.Trim(),
-                            Status = mAcct.Groups[5].Value.Trim(),
-                            HasApprovalRule = mAcct.Groups[6].Success,
-                            ShowCommand = $"@account/show #{id}",
-                            HistoryCommand = $"@econ/history #{id}",
-                            HoldsCommand = $"@hold/list account=#{id}"
-                        };
-                        continue;
-                    }
-
-                    var mAppr = RxTreasuryApprovalRow.Match(s);
-                    if (mAppr.Success)
-                    {
-                        Row("approvals");
-                        string id = mAppr.Groups[1].Value;
-                        bool isYours = s.IndexOf("(yours)", StringComparison.OrdinalIgnoreCase) >= 0;
-                        bool alreadyApproved = s.IndexOf("[approved]", StringComparison.OrdinalIgnoreCase) >= 0;
-                        int.TryParse(mAppr.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int count);
-                        if (!apprMap.ContainsKey(id)) apprOrder.Add(id);
-                        apprMap[id] = new ParsedTreasuryApprovalRow
-                        {
-                            Id = id,
-                            Requester = mAppr.Groups[2].Value.Trim(),
-                            ApprovalCount = count,
-                            AccountsText = RxTreasuryApprovalTagStrip.Replace(mAppr.Groups[4].Value, string.Empty).Trim(),
-                            IsYours = isYours,
-                            AlreadyApproved = alreadyApproved,
-                            CanDecide = !isYours && !alreadyApproved,
-                            ApproveCommand = $"@econ/approve #{id}",
-                            DenyCommand = $"@econ/deny #{id}"
-                        };
-                        continue;
-                    }
-
-                    var mHold = RxTreasuryHoldRow.Match(s);
-                    if (mHold.Success)
-                    {
-                        Row("holds");
-                        string id = mHold.Groups[1].Value;
-                        string status = mHold.Groups[4].Value.Trim().ToLowerInvariant();
-                        if (!holdMap.ContainsKey(id)) holdOrder.Add(id);
-                        holdMap[id] = new ParsedTreasuryHoldRow
-                        {
-                            Id = id,
-                            AccountText = mHold.Groups[2].Value.Trim(),
-                            AmountText = mHold.Groups[3].Value.Trim(),
-                            Status = status,
-                            IsActive = status == "held",
-                            ShowCommand = $"@hold/show #{id}",
-                            ReleaseCommand = $"@hold/release #{id}"
-                        };
-                        continue;
-                    }
-
-                    var mObl = RxTreasuryObligationRow.Match(s);
-                    if (mObl.Success)
-                    {
-                        Row("obligations");
-                        string id = mObl.Groups[1].Value;
-                        string status = mObl.Groups[5].Value.Trim();
-                        if (!oblMap.ContainsKey(id)) oblOrder.Add(id);
-                        oblMap[id] = new ParsedTreasuryObligationRow
-                        {
-                            Id = id,
-                            DebitAccount = mObl.Groups[2].Value.Trim(),
-                            CreditAccount = mObl.Groups[3].Value.Trim(),
-                            AmountText = mObl.Groups[4].Value.Trim(),
-                            Status = status,
-                            IsDelinquent = status.IndexOf("delinquent", StringComparison.OrdinalIgnoreCase) >= 0,
-                            ShowCommand = $"@obligation/show #{id}",
-                            AdvanceCommand = $"@obligation/advance #{id}",
-                            ReinstateCommand = $"@obligation/reinstate #{id}",
-                            CancelCommand = $"@obligation/cancel #{id}"
-                        };
-                        continue;
-                    }
-
-                    var mCon = RxTreasuryContractRow.Match(s);
-                    if (mCon.Success)
-                    {
-                        Row("contracts");
-                        string id = mCon.Groups[1].Value;
-                        int? partyCount = null;
-                        if (mCon.Groups[4].Success && int.TryParse(mCon.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pc))
-                            partyCount = pc;
-                        if (!conMap.ContainsKey(id)) conOrder.Add(id);
-                        conMap[id] = new ParsedTreasuryContractRow
-                        {
-                            Id = id,
-                            Name = mCon.Groups[2].Value.Trim(),
-                            State = mCon.Groups[3].Value.Trim(),
-                            PartyCount = partyCount,
-                            IsNotice = !partyCount.HasValue,
-                            ShowCommand = $"@contract/show #{id}",
-                            AcceptCommand = $"@contract/accept #{id}",
-                            DisputeCommand = $"@contract/dispute #{id}",
-                            AgreeSettleCommand = $"@contract/agree #{id}=settle",
-                            AgreeRefundCommand = $"@contract/agree #{id}=refund",
-                            CancelCommand = $"@contract/cancel #{id}"
-                        };
-                        continue;
-                    }
-
-                    if (RxTreasuryEmptyOrNotice.IsMatch(s))
-                        notices.Add(s);
-                }
-            }
-
-            for (int i = 0; i < acctOrder.Count; i++) desk.Accounts.Add(acctMap[acctOrder[i]]);
-            for (int i = 0; i < apprOrder.Count; i++) desk.Approvals.Add(apprMap[apprOrder[i]]);
-            for (int i = 0; i < holdOrder.Count; i++) desk.Holds.Add(holdMap[holdOrder[i]]);
-            for (int i = 0; i < oblOrder.Count; i++) desk.Obligations.Add(oblMap[oblOrder[i]]);
-            for (int i = 0; i < conOrder.Count; i++) desk.Contracts.Add(conMap[conOrder[i]]);
-            int startNotice = Math.Max(0, notices.Count - 6);
-            for (int i = startNotice; i < notices.Count; i++) desk.StatusNotices.Add(notices[i]);
-            desk.LatestNotice = notices.Count > 0 ? notices[notices.Count - 1] : string.Empty;
-            desk.HasData = desk.Accounts.Count > 0 ||
-                           desk.Approvals.Count > 0 ||
-                           desk.Holds.Count > 0 ||
-                           desk.Obligations.Count > 0 ||
-                           desk.Contracts.Count > 0 ||
-                           !string.IsNullOrEmpty(desk.LatestNotice);
-            return desk;
         }
 
         // ── Wave OF: Fleet Asset Title/Custody, Vaults & Hull Unit-Grants Console ──
@@ -9857,7 +8998,7 @@ namespace TacSim.UI
             int pct = (hasCharter && buyoutMinor > 0L)
                 ? (status == "bought_out" ? 100 : Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(Math.Min(availCash, buyoutMinor) * 100.0 / buyoutMinor)))
                 : 0;
-            bool ready = hasCharter && status == "in_force" && buyoutMinor > 0L && shortfall == 0L;
+            bool ready = coop != null && coop.CanBuyout;
 
             return new CoopBuyoutForecast
             {
@@ -9871,9 +9012,7 @@ namespace TacSim.UI
                 AvailableCashMinor = availCash,
                 RemainingShortfallMinor = shortfall,
                 ProgressPct = pct,
-                ReadyForBuyout = ready,
-                StatementCommand = "+coop/statement",
-                BuyoutCommand = ready ? "+coop/buyout" : string.Empty
+                ReadyForBuyout = ready
             };
         }
 
@@ -12892,128 +12031,6 @@ namespace TacSim.UI
 
         // ── Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner ──
 
-        public static TreasuryLiquidityAdvisorPlan BuildTreasuryLiquidityAdvisor(
-            ParsedTreasuryGovernanceDesk treasuryDesk)
-        {
-            var plan = new TreasuryLiquidityAdvisorPlan();
-            if (treasuryDesk == null)
-            {
-                plan.AdvisoryNote = "Refresh accounts, approvals, and obligations to monitor treasury liquidity.";
-                return plan;
-            }
-
-            long totalBal = 0L;
-            for (int i = 0; i < treasuryDesk.Accounts.Count; i++)
-                totalBal += ParseBayQuoteCreditsMinor(treasuryDesk.Accounts[i].BalanceText);
-
-            int activeHolds = 0;
-            long totalHeld = 0L;
-            for (int i = 0; i < treasuryDesk.Holds.Count; i++)
-            {
-                var h = treasuryDesk.Holds[i];
-                if (!h.IsActive) continue;
-                activeHolds++;
-                totalHeld += ParseBayQuoteCreditsMinor(h.AmountText);
-            }
-            long freeCap = Math.Max(0L, totalBal - totalHeld);
-
-            ParsedTreasuryApprovalRow firstApproval = null;
-            int actionableApprovals = 0;
-            for (int i = 0; i < treasuryDesk.Approvals.Count; i++)
-            {
-                if (treasuryDesk.Approvals[i].CanDecide)
-                {
-                    actionableApprovals++;
-                    if (firstApproval == null) firstApproval = treasuryDesk.Approvals[i];
-                }
-            }
-
-            ParsedTreasuryObligationRow firstDelinq = null;
-            int delinqCount = 0;
-            for (int i = 0; i < treasuryDesk.Obligations.Count; i++)
-            {
-                if (treasuryDesk.Obligations[i].IsDelinquent)
-                {
-                    delinqCount++;
-                    if (firstDelinq == null) firstDelinq = treasuryDesk.Obligations[i];
-                }
-            }
-
-            ParsedTreasuryContractRow firstContract = null;
-            int openContracts = 0;
-            for (int i = 0; i < treasuryDesk.Contracts.Count; i++)
-            {
-                if (!treasuryDesk.Contracts[i].IsNotice)
-                {
-                    openContracts++;
-                    if (firstContract == null) firstContract = treasuryDesk.Contracts[i];
-                }
-            }
-
-            int accCount = treasuryDesk.Accounts.Count;
-            string status = accCount > 0 ? "liquid" : "empty";
-            string statusLabel = accCount > 0 ? "Treasury Liquid" : "Load Treasury";
-            string note = accCount > 0
-                ? $"{accCount} account(s) holding {FormatMinorCreditsCompact(totalBal)} ({FormatMinorCreditsCompact(freeCap)} unencumbered)."
-                : "Refresh accounts, approvals, and obligations to monitor treasury liquidity.";
-            string prioLabel = string.Empty;
-            string prioCmd = string.Empty;
-            bool prioConfirm = false;
-
-            if (firstDelinq != null && !string.IsNullOrEmpty(firstDelinq.ReinstateCommand))
-            {
-                status = "delinquent_obligation";
-                statusLabel = $"Delinquent Oblig. ({delinqCount})";
-                note = $"Obligation #{firstDelinq.Id} ({firstDelinq.AmountText}) is delinquent — reinstate before creditor seizure.";
-                prioLabel = $"Reinstate #{firstDelinq.Id}";
-                prioCmd = firstDelinq.ReinstateCommand;
-                prioConfirm = true;
-            }
-            else if (firstApproval != null && !string.IsNullOrEmpty(firstApproval.ApproveCommand))
-            {
-                status = "approval_waiting";
-                statusLabel = $"Approvals Needed ({actionableApprovals})";
-                note = $"Request #{firstApproval.Id} from {firstApproval.Requester} awaits your co-signature ({firstApproval.ApprovalCount} approval(s) so far).";
-                prioLabel = $"Approve #{firstApproval.Id}";
-                prioCmd = firstApproval.ApproveCommand;
-                prioConfirm = true;
-            }
-            else if (firstContract != null)
-            {
-                status = "contract_action";
-                statusLabel = $"Contracts ({openContracts})";
-                note = $"Contract #{firstContract.Id} \"{firstContract.Name}\" is {firstContract.State} — inspect or accept terms.";
-                if (!string.IsNullOrEmpty(firstContract.AcceptCommand))
-                {
-                    prioLabel = $"Accept #{firstContract.Id}";
-                    prioCmd = firstContract.AcceptCommand;
-                    prioConfirm = true;
-                }
-                else if (!string.IsNullOrEmpty(firstContract.ShowCommand))
-                {
-                    prioLabel = $"Inspect #{firstContract.Id}";
-                    prioCmd = firstContract.ShowCommand;
-                    prioConfirm = false;
-                }
-            }
-
-            plan.AccountCount = accCount;
-            plan.TotalTreasuryBalanceMinor = totalBal;
-            plan.ActiveHoldCount = activeHolds;
-            plan.TotalHeldCapitalMinor = totalHeld;
-            plan.FreeLiquidCapitalMinor = freeCap;
-            plan.ActionableApprovalCount = actionableApprovals;
-            plan.DelinquentObligationCount = delinqCount;
-            plan.OpenContractCount = openContracts;
-            plan.Status = status;
-            plan.StatusLabel = statusLabel;
-            plan.AdvisoryNote = note;
-            plan.PriorityActionLabel = prioLabel;
-            plan.PriorityActionCommand = prioCmd;
-            plan.PriorityRequiresConfirm = prioConfirm;
-            return plan;
-        }
-
         public static WreckRecoveryLogisticsPlan BuildWreckRecoveryLogisticsAdvisor(
             ParsedWreckAndLedgerDesk wreckDesk,
             ParsedFleetCustodyDesk custodyDesk = null,
@@ -15586,23 +14603,9 @@ namespace TacSim.UI
         /// <summary>The catalog price of a good at the top of the premium.</summary>
         private static string CapPrice(string good) => Ref.Credits(Ref.GoodPrice(good) * (1000L + ReachPremiumCapPermille) / 1000L);
 
-        private static (bool? Valid, string Label) ParseWavePpLicenseState(string raw)
-        {
-            string s = (raw ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(s)) return (null, "Unverified");
-            // `+license` of the works ends with the word: "Extraction license in <instrument>: Active."
-            if (Regex.IsMatch(s, @"(?:^|: )active\.?$") || s.Contains("in force")) return (true, "Active");
-            if (s == "grace" || s.Contains("grace")) return (true, "In Grace");
-            if (s == "suspended" || s.Contains("suspend")) return (false, "Suspended");
-            if (s == "lapsed" || s.Contains("lapsed") || s.Contains("expired")) return (false, "Lapsed");
-            if (s == "none" || s.Contains("no prospecting license") || s.Contains("unlicensed") || s.Contains("no license"))
-                return (false, "None");
-            return (null, "Unverified");
-        }
-
         public static PolityCustomsDutyPlan BuildPolityCustomsDutyAdvisor(
             TacSimTradeAndShipState trade,
-            string licenseState = null,
+            (bool? Valid, string Label)? license = null,
             ParsedClaimsPortfolio claimsPortfolio = null)
         {
             var plan = new PolityCustomsDutyPlan
@@ -15715,7 +14718,7 @@ namespace TacSim.UI
                 ? Math.Max(KirkwoodTransitFloorMinor, (holdDutiableCatalog * KirkwoodTransitDutyPermille) / 1000L)
                 : 0L;
 
-            var lic = ParseWavePpLicenseState(licenseState);
+            var lic = license ?? (null, "Unverified");
             int activeClaims = (claimsPortfolio != null && claimsPortfolio.Claims != null) ? claimsPortfolio.Claims.Count : 0;
 
             string rStatus = "clear";
@@ -17116,11 +16119,11 @@ namespace TacSim.UI
 
         public static SurfaceMiningSiteDirectoryPlan BuildSurfaceMiningSiteDirectoryAdvisor(
             TacSimTradeAndShipState trade,
-            string licenseState = null)
+            (bool? Valid, string Label)? license = null)
         {
             long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
             string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
-            var lic = ParseWavePpLicenseState(licenseState);
+            var lic = license ?? (null, "Unverified");
 
             var plan = new SurfaceMiningSiteDirectoryPlan
             {
@@ -21351,8 +20354,6 @@ namespace TacSim.UI
         public long RemainingShortfallMinor;
         public int ProgressPct;
         public bool ReadyForBuyout;
-        public string StatementCommand = "+coop/statement";
-        public string BuyoutCommand = string.Empty;
     }
 
     public sealed class ShippedRefitPartDef
@@ -22187,22 +21188,18 @@ namespace TacSim.UI
     public sealed class TreasuryLiquidityAdvisorPlan
     {
         public int AccountCount;
-        public long TotalTreasuryBalanceMinor;
-        public int ActiveHoldCount;
-        public long TotalHeldCapitalMinor;
+        /// <summary>The money of all the accounts. Null when that of one of them is unknown.</summary>
+        public long? PostedMinor;
+        public long? HeldMinor;
+        public long? AvailableMinor;
+        /// <summary>What the player may spend for their organizations. Their own account is in the balance of `port.trade`.</summary>
         public long FreeLiquidCapitalMinor;
         public int ActionableApprovalCount;
-        public int DelinquentObligationCount;
-        public int OpenContractCount;
         public string Status = "empty";
-        public string StatusLabel = "Load Treasury";
+        public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
-        public string PriorityActionLabel = string.Empty;
-        public string PriorityActionCommand = string.Empty;
-        public bool PriorityRequiresConfirm;
-        public string RefreshAccountsCommand = "@account/list";
-        public string RefreshApprovalsCommand = "@econ/approvals";
-        public string RefreshObligationsCommand = "@obligation/list";
+        /// <summary>The act that waits for the player, from its own gate, or null.</summary>
+        internal TacSimAct Priority;
     }
 
     public sealed class WreckRecoverySiteSummary
@@ -22350,86 +21347,6 @@ namespace TacSim.UI
         public List<ParsedFleetAssetRow> Assets { get; } = new List<ParsedFleetAssetRow>();
         public List<ParsedFleetVaultRow> Vaults { get; } = new List<ParsedFleetVaultRow>();
         public List<ParsedUnitGrantRow> UnitGrants { get; } = new List<ParsedUnitGrantRow>();
-    }
-
-    public sealed class ParsedTreasuryAccountRow
-    {
-        public string Id = string.Empty;
-        public string Name = string.Empty;
-        public string Instrument = string.Empty;
-        public string BalanceText = string.Empty;
-        public string Status = string.Empty;
-        public bool HasApprovalRule;
-        public string ShowCommand = string.Empty;
-        public string HistoryCommand = string.Empty;
-        public string HoldsCommand = string.Empty;
-    }
-
-    public sealed class ParsedTreasuryApprovalRow
-    {
-        public string Id = string.Empty;
-        public string Requester = string.Empty;
-        public int ApprovalCount;
-        public string AccountsText = string.Empty;
-        public bool IsYours;
-        public bool AlreadyApproved;
-        public bool CanDecide;
-        public string ApproveCommand = string.Empty;
-        public string DenyCommand = string.Empty;
-    }
-
-    public sealed class ParsedTreasuryHoldRow
-    {
-        public string Id = string.Empty;
-        public string AccountText = string.Empty;
-        public string AmountText = string.Empty;
-        public string Status = string.Empty;
-        public bool IsActive;
-        public string ShowCommand = string.Empty;
-        public string ReleaseCommand = string.Empty;
-    }
-
-    public sealed class ParsedTreasuryObligationRow
-    {
-        public string Id = string.Empty;
-        public string DebitAccount = string.Empty;
-        public string CreditAccount = string.Empty;
-        public string AmountText = string.Empty;
-        public string Status = string.Empty;
-        public bool IsDelinquent;
-        public string ShowCommand = string.Empty;
-        public string AdvanceCommand = string.Empty;
-        public string ReinstateCommand = string.Empty;
-        public string CancelCommand = string.Empty;
-    }
-
-    public sealed class ParsedTreasuryContractRow
-    {
-        public string Id = string.Empty;
-        public string Name = string.Empty;
-        public string State = string.Empty;
-        public int? PartyCount;
-        public bool IsNotice;
-        public string ShowCommand = string.Empty;
-        public string AcceptCommand = string.Empty;
-        public string DisputeCommand = string.Empty;
-        public string AgreeSettleCommand = string.Empty;
-        public string AgreeRefundCommand = string.Empty;
-        public string CancelCommand = string.Empty;
-    }
-
-    public sealed class ParsedTreasuryGovernanceDesk
-    {
-        public bool HasData;
-        public string LatestNotice = string.Empty;
-        public List<ParsedTreasuryAccountRow> Accounts { get; } = new List<ParsedTreasuryAccountRow>();
-        public List<ParsedTreasuryApprovalRow> Approvals { get; } = new List<ParsedTreasuryApprovalRow>();
-        public List<ParsedTreasuryHoldRow> Holds { get; } = new List<ParsedTreasuryHoldRow>();
-        public List<ParsedTreasuryObligationRow> Obligations { get; } = new List<ParsedTreasuryObligationRow>();
-        public List<ParsedTreasuryContractRow> Contracts { get; } = new List<ParsedTreasuryContractRow>();
-        /// <summary>How many rows of a list the server left out, by the list.</summary>
-        public Dictionary<string, string> NotShown { get; } = new Dictionary<string, string>();
-        public List<string> StatusNotices { get; } = new List<string>();
     }
 
     public sealed class ParsedSalvageClaimRow
@@ -22643,7 +21560,6 @@ namespace TacSim.UI
         public string CheckDebtsCommand = "+debts";
         public string CheckLockerCommand = "+locker";
         public string CheckMineCommand = "+market/mine";
-        public string CheckAccountsCommand = "@account/list";
     }
 
     public sealed class RefitCashflowStep
@@ -23258,7 +22174,6 @@ namespace TacSim.UI
         public string Status = "build_reserve";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
-        public string ListAccountsCommand = "@account/list";
     }
 
     // Wave PT: Surface Mining Site Directory & Bonded Paper Planner + Hull Resale Admission Checklist DTOs

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using TacSim.Core;
 using TacSim.Net;
 using TacSim.Space;
 using TacSim.World;
@@ -77,7 +78,7 @@ namespace TacSim.UI
         public bool IsClusterLicenseButtonVisible => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf;
         public bool IsClusterLicenseButtonInteractable => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf && _clusterLicenseBtn.interactable;
         public string ClusterLicenseButtonLabelSnapshot => _clusterLicenseBtnLbl != null ? _clusterLicenseBtnLbl.text : string.Empty;
-        public bool IsClusterLicenseArmed => _twice.IsArmed(_activeClusterLicenseCmd, _clusterLicenseState);
+        public bool IsClusterLicenseArmed => _license != null && _license.Act != null && _twice.IsArmed(_license.Act.Command, _license.Act.Names);
         public bool TriggerClusterLicenseForTests() => TriggerClusterLicenseAction();
         public bool IsTilted3D => _tiltDeg > 5f;
         public float Zoom => _zoom;
@@ -136,12 +137,10 @@ namespace TacSim.UI
         private Text _clusterAutopilotBtnLbl;
         private string _activeClusterAutopilotCmd = string.Empty;
         private Button _clusterLicenseBtn;
-        private Image _clusterLicenseBtnImg;
+        private TacSimActButton _license;
         private Text _clusterLicenseBtnLbl;
         /// <summary>The second press of BUY LICENSE.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
-        private string _clusterLicenseState = string.Empty;
-        private string _activeClusterLicenseCmd = string.Empty;
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _allClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _cachedClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
         private Button _questFocusBtn;
@@ -398,7 +397,11 @@ namespace TacSim.UI
             _clusterAutopilotBtn.gameObject.SetActive(false);
 
             _clusterLicenseBtn = CreateButton(actRow2.transform, "CHECK LICENSE", new Color(0.18f, 0.42f, 0.52f), () => TriggerClusterLicenseAction());
-            _clusterLicenseBtnImg = _clusterLicenseBtn.GetComponent<Image>();
+            _license = new TacSimActButton(_clusterLicenseBtn, _twice, () => _boundTradeState?.Charter.License ?? PortSectionView.Loading, command =>
+            {
+                OnCommandRequested?.Invoke(command);
+                _boundTradeState?.Charter.AskLicense();
+            });
             _clusterLicenseBtnLbl = _clusterLicenseBtn.GetComponentInChildren<Text>();
             _clusterLicenseBtn.gameObject.SetActive(false);
 
@@ -1260,103 +1263,29 @@ namespace TacSim.UI
             RefreshClusterLicenseReadiness();
         }
 
-        private ParsedAccountStanding ResolveClusterLicenseStanding()
+        private PortSectionView LicenseView => _boundTradeState?.Charter.License ?? PortSectionView.Loading;
+
+        /// <summary>Draws the license again when the feed has brought it.</summary>
+        public void ReadLicense()
         {
-            return _boundTradeState != null
-                ? TacSimEconomyParsers.ParseAccountStandingLines(_boundTradeState.AccountStandingLines)
-                : new ParsedAccountStanding();
+            if (!IsOpen) return;
+            string was = ClusterLicenseStatusSnapshot;
+            RefreshClusterLicenseReadiness();
+            if (was != ClusterLicenseStatusSnapshot) RefreshSelectedDossier();
         }
 
         private void RefreshClusterLicenseReadiness()
         {
-            _activeClusterLicenseCmd = string.Empty;
             ClusterLicenseStatusSnapshot = string.Empty;
-            if (_cachedClusters.Count == 0)
-            {
-                if (_clusterLicenseBtn != null) _clusterLicenseBtn.gameObject.SetActive(false);
-                return;
-            }
-
-            var standing = ResolveClusterLicenseStanding();
-            bool showBtn = true;
-            bool interactable = true;
-            string btnLabel = "CHECK LICENSE";
-            Color btnCol = new Color(0.16f, 0.40f, 0.52f);
-
-            if (!standing.HasLicense)
-            {
-                ClusterLicenseStatusSnapshot = "License: Unchecked (+license)";
-                _activeClusterLicenseCmd = "+license";
-                btnLabel = "CHECK LICENSE";
-            }
-            else if (string.Equals(standing.LicenseState, "active", StringComparison.OrdinalIgnoreCase))
-            {
-                string daysPart = standing.LicenseDaysLeft > 0 ? $" ({standing.LicenseDaysLeft}d left)" : string.Empty;
-                ClusterLicenseStatusSnapshot = $"License: Active{daysPart}";
-                showBtn = false;
-            }
-            else if (string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase))
-            {
-                ClusterLicenseStatusSnapshot = $"License: Grace — {standing.LicenseDetail}";
-                _activeClusterLicenseCmd = "+license/buy go";
-                btnLabel = "RENEW LICENSE";
-                btnCol = new Color(0.58f, 0.42f, 0.10f);
-            }
-            else if (string.Equals(standing.LicenseState, "preview", StringComparison.OrdinalIgnoreCase))
-            {
-                string badge = !string.IsNullOrEmpty(standing.LicenseBadgeLabel) ? standing.LicenseBadgeLabel : "QUOTE";
-                ClusterLicenseStatusSnapshot = $"License: {badge} — {standing.LicenseDetail}";
-                _activeClusterLicenseCmd = "+license/buy go";
-                btnLabel = $"BUY LICENSE ({TacSim.World.TacSimReference.LicenseFee})";
-                btnCol = new Color(0.58f, 0.42f, 0.10f);
-            }
-            else if (string.Equals(standing.LicenseState, "suspended", StringComparison.OrdinalIgnoreCase))
-            {
-                ClusterLicenseStatusSnapshot = $"License: Suspended — {standing.LicenseDetail}";
-                interactable = false;
-                btnLabel = "LICENSE SUSPENDED";
-                btnCol = new Color(0.42f, 0.16f, 0.16f);
-            }
-            else
-            {
-                string badge = !string.IsNullOrEmpty(standing.LicenseBadgeLabel) ? standing.LicenseBadgeLabel : "Required";
-                ClusterLicenseStatusSnapshot = $"License: {badge} ({TacSim.World.TacSimReference.LicenseFee} / {TacSim.World.TacSimReference.LicenseTerm})";
-                _activeClusterLicenseCmd = "+license/buy go";
-                btnLabel = $"BUY LICENSE ({TacSim.World.TacSimReference.LicenseFee})";
-                btnCol = new Color(0.56f, 0.24f, 0.14f);
-            }
-
-            bool isPaidBuy = string.Equals(_activeClusterLicenseCmd, "+license/buy go", StringComparison.OrdinalIgnoreCase);
-            _clusterLicenseState = standing.LicenseState;
-            if (isPaidBuy && IsClusterLicenseArmed)
-            {
-                btnLabel = string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase)
-                    ? $"CONFIRM RENEW ({TacSim.World.TacSimReference.LicenseFee})"
-                    : $"CONFIRM BUY ({TacSim.World.TacSimReference.LicenseFee})";
-                btnCol = new Color(0.74f, 0.24f, 0.14f);
-            }
-
-            if (_clusterLicenseBtn != null)
-            {
-                _clusterLicenseBtn.gameObject.SetActive(showBtn);
-                _clusterLicenseBtn.interactable = showBtn && interactable;
-                if (_clusterLicenseBtnLbl != null) _clusterLicenseBtnLbl.text = btnLabel;
-                if (_clusterLicenseBtnImg != null) _clusterLicenseBtnImg.color = btnCol;
-            }
+            // One that is in force needs no button here. The character sheet has it.
+            var row = LicenseView.Data;
+            _license?.Show(_cachedClusters.Count == 0 || row == null || row.Str("status") == "in_force" ? null : TacSimTreasury.LicenseAct(row));
+            if (_cachedClusters.Count == 0) return;
+            string line = _license != null ? _license.Line : string.Empty;
+            ClusterLicenseStatusSnapshot = TacSimTreasury.LicenseLine(LicenseView) + (line.Length > 0 ? $" — {line}" : string.Empty);
         }
 
-        public bool TriggerClusterLicenseAction()
-        {
-            RefreshClusterLicenseReadiness();
-            if (!IsClusterLicenseButtonVisible || !IsClusterLicenseButtonInteractable || string.IsNullOrEmpty(_activeClusterLicenseCmd))
-                return false;
-            // Review B-85: Require 2-click confirm before spending 2,500 cr on `+license/buy go`.
-            bool isPaidBuy = string.Equals(_activeClusterLicenseCmd, "+license/buy go", StringComparison.OrdinalIgnoreCase);
-            if (isPaidBuy && !_twice.Press(_activeClusterLicenseCmd, _clusterLicenseState, _ => RefreshClusterLicenseReadiness()))
-                return false;
-            OnCommandRequested?.Invoke(_activeClusterLicenseCmd);
-            return true;
-        }
+        public bool TriggerClusterLicenseAction() => _license.Press(RefreshSelectedDossier);
 
         public bool TriggerSelectedClusterAutopilot()
         {
@@ -1582,14 +1511,8 @@ namespace TacSim.UI
                     RefreshClusterLicenseReadiness();
                     if (!string.IsNullOrEmpty(ClusterLicenseStatusSnapshot))
                     {
-                        var st = ResolveClusterLicenseStanding();
-                        string licColor = !st.HasLicense
-                            ? "#88CCEE"
-                            : string.Equals(st.LicenseState, "active", StringComparison.OrdinalIgnoreCase)
-                                ? "#55EE99"
-                                : string.Equals(st.LicenseState, "grace", StringComparison.OrdinalIgnoreCase)
-                                    ? "#FFDD66"
-                                    : "#FF7766";
+                        var may = LicenseView.Data != null && LicenseView.Data["authorized"].Kind == JsonKind.Bool ? LicenseView.Data.Bool("authorized") : (bool?)null;
+                        string licColor = may == null ? "#88CCEE" : may == true ? "#55EE99" : "#FF7766";
                         licLine = $"<color={licColor}><b>Prospecting {MushProtocol.EscapeUnityRichText(ClusterLicenseStatusSnapshot)}</b></color>\n";
                     }
                     clusterDossierBlock =
