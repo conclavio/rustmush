@@ -963,7 +963,9 @@ the captain's ship: she is committed, she stands in the muster, and her next cap
   operation that was just declared is one of those: only its declarer reads it.
 - **A locked roster keeps the seats that were driven when it was locked.** A restart would else end each of them for
   good, because a lock is never opened. Whoever takes one up again must have no other station on the roster by their
-  account, which is what the lock made sure of. A lock that is set again counts the seats that are taken then.
+  account, which is what the lock made sure of, and no other of those seats, or the first to come back could take them
+  all. The lock notes which seat was driven at each station, because two may be taken at one. A lock that is set again
+  counts the seats that are taken then.
 - **Whoever lost their connection and comes back can activate their seat again.** The epoch of a grant that the tick had
   seen driven refused them until somebody revoked it, so no gate compares it any more: the focus says who drives.
 - The tick notes a seat as driven only when somebody drives it. The lease of its NPC, by which it went, outlives a
