@@ -24,7 +24,7 @@ landed = ["CL.30", "CL.40a", "CL.55b"]
 # ---- The web ------------------------------------------------------------------------------------
 
 [readers."web/src/lib/tacsim/economy.ts"]
-accountStanding = { functions = ["parseWavePpLicenseState"], units = ["CL.31", "CL.39"] }
+accountStanding = { functions = ["parseWavePpLicenseState"], units = ["CL.39"] }
 activeContracts = { functions = ["parseActiveContractsLines"], units = ["CL.37"] }
 activeRoster = { functions = ["parseActiveRosterLines", "parseDailyCrewWageMinor"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["parseAutonomyAndCaptivesLines"], units = ["CL.38b"] }
@@ -32,15 +32,11 @@ bayReport = { functions = ["parseBayLines", "parseBayQuoteCreditsMinor", "parseB
 campaignForcesOps = { functions = ["parseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["parseCoopStatementLines"], units = ["CL.39"] }
 coreDesk = { functions = ["parseCoreLines"], units = ["CL.36"] }
-debts = { functions = ["parseDebtLines"], units = ["CL.31"] }
 fleetCustody = { functions = ["parseFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
 industry = { functions = ["parseIndustryOrderLines", "parseIndustryOrderShortfalls", "parseIndustryQuoteLine"], units = ["CL.36"] }
 inventoryLots = { functions = ["parseInventoryLotsLines"], units = ["CL.39"] }
 jobBoard = { functions = ["parseJobBoardLines"], units = ["CL.37"] }
-marketDepth = { functions = ["parseMarketDepthLines"], units = ["CL.31"] }
-marketDirectory = { functions = ["parseMarketDirectoryLines"], units = ["CL.31"] }
 mindMarket = { functions = ["parseMindMarketLines"], units = ["CL.36"] }
-personalMarket = { functions = ["parsePersonalMarketLines"], units = ["CL.31"] }
 pilotCondition = { functions = ["parsePilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["parseSailingPlanLines"], units = ["CL.33"] }
 salvageDesk = { functions = ["parseSalvageDeskLines"], units = ["CL.37"] }
@@ -53,7 +49,7 @@ wreckAndLedger = { functions = ["parseWreckAndLedgerLines"], units = ["CL.36", "
 "a job's rank, its load, and the hull in its command" = { functions = ["evaluateAndRankJobBoardCards", "buildJobAndTradeStackPlan", "resolveJobCommandWithHull"], units = ["CL.37"] }
 
 [readers."web/src/lib/tacsim/economyLines.ts"]
-accountStanding = { functions = ["foldAccountStandingLines", "parseAccountStandingLines"], units = ["CL.31", "CL.39"] }
+accountStanding = { functions = ["foldAccountStandingLines", "parseAccountStandingLines"], units = ["CL.39"] }
 activeContracts = { functions = ["foldActiveContractsLines"], units = ["CL.37"] }
 activeRoster = { functions = ["foldActiveRosterLines"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["foldAutonomyAndCaptivesLines"], units = ["CL.38b"] }
@@ -61,18 +57,13 @@ bayReport = { functions = ["foldBayLines"], units = ["CL.35"] }
 campaignForcesOps = { functions = ["foldCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["foldCoopStatementLines"], units = ["CL.39"] }
 coreDesk = { functions = ["foldCoreLines"], units = ["CL.36"] }
-debts = { functions = ["foldDebtLines"], units = ["CL.31"] }
 fleetCustody = { functions = ["foldFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
 industry = { functions = ["foldIndustryOrderLines"], units = ["CL.36"] }
 inventoryLots = { functions = ["foldInventoryLotsLines"], units = ["CL.39"] }
 jobBoard = { functions = ["foldJobBoardLines"], units = ["CL.37"] }
-journeyWorkshop = { functions = ["foldJourneyAndMindWorkshopLines", "parseJourneyAndMindWorkshopLines"], units = ["CL.31", "CL.36", "CL.53"] }
-marketDepth = { functions = ["foldMarketDepthLines"], units = ["CL.31"] }
-marketDirectory = { functions = ["foldMarketDirectoryLines"], units = ["CL.31"] }
-marketHistory = { functions = ["foldMarketHistoryLine", "parseMarketHistoryLines"], units = ["CL.31"] }
+journeyWorkshop = { functions = ["foldJourneyAndMindWorkshopLines", "parseJourneyAndMindWorkshopLines"], units = ["CL.36", "CL.53"] }
 mindMarket = { functions = ["foldMindMarketLines"], units = ["CL.36"] }
 miningClaims = { functions = ["foldMiningClaimsLines", "parseMiningClaimsLines"], units = ["CL.38b"] }
-personalMarket = { functions = ["foldPersonalMarketLines"], units = ["CL.31"] }
 pilotCondition = { functions = ["foldPilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["foldSailingOrderLines"], units = ["CL.33"] }
 salvageDesk = { functions = ["foldSalvageDeskLines"], units = ["CL.37"] }
@@ -80,7 +71,7 @@ stations = { functions = ["foldStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["foldTreasuryGovernanceLines"], units = ["CL.39"] }
 wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36", "CL.54a"] }
 "the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
-"where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.31", "CL.38b", "CL.39", "CL.54a", "CL.54b", "CL.55a", "CL.41"] }
+"where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.38b", "CL.39", "CL.54a", "CL.54b", "CL.55a", "CL.41"] }
 
 [readers."web/src/lib/tacsim/worldAffairs.ts"]
 worldAffairs = { functions = ["foldWorldAffairsOutput"], units = ["CL.60"] }
@@ -117,7 +108,6 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 "the words of the quarry's frames" = { functions = ["parseGroundPassageBurnTonnes", "classifyGroundYieldGrade", "resolveGroundSiteOreFamily", "resolveSurfaceReadingOreMarket"], units = ["CL.38b"] }
 
 [readers."web/src/lib/tacsim/tradePlans.ts"]
-"the price of the player's own listing" = { functions = ["evaluatePersonalListingBookAudit"], units = ["CL.31"] }
 "what a sailing plan earns, and where it ends" = { functions = ["evaluateSailingPlanPnl", "resolveSailingPlanTerminalPortId"], units = ["CL.33"] }
 
 [readers."web/src/lib/quarry.ts"]
@@ -129,12 +119,10 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 [readers."web/src/lib/stores/tacsim.svelte.ts"]
 "which family may read a reply" = { functions = ["classifyPendingParserFamilies"], units = ["CL.41"] }
 "the pace of a batch" = { functions = ["observeBatchServerLine"], units = ["CL.41"] }
-"any line refreshes port.trade" = { functions = ["#maybeAutoRefreshTrade"], units = ["CL.31"] }
 "which shot flashes" = { functions = ["observeSys"], tests = 2, units = ["CL.8"] }
 "where a mail or a recap begins and ends" = { functions = ["observeSys"], tests = 3, units = ["CL.41"] }
 "a row of the job board is no offer" = { functions = ["observeSys"], tests = 1, units = ["CL.10"] }
 "the voyage: cleared, sealed, under way, at port" = { functions = ["observeSys"], tests = 4, units = ["CL.32"] }
-marketHistory = { functions = ["observeSys"], tests = 2, units = ["CL.31"] }
 journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 
 [readers."web/src/lib/tacsim/chatOffers.ts"]
@@ -143,11 +131,10 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 "a rig's posture, hidden by its whole line" = { functions = ["isBackgroundUiQuery"], tests = 1, units = ["CL.38b"] }
 
 [hidden."web/src/lib/tacsim/chatOffers.ts"]
-"CL.31" = ["+credit", "+debts", "+locker", "+market/depth", "+market/history", "+market/list", "+market/mine", "+market/orders"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
 "CL.35" = ["+bay"]
 "CL.36" = [
-  "@mind/check", "@mind/info", "@mind/list", "@mind/proves", "@mind/proving", "@mind/report",
+  "@mind/check", "@mind/info", "@mind/list",
   "+core", "+enduser", "+enduser/show", "+minds", "+minds/holdings", "+minds/next", "+ship/mind", "+works", "+yard",
 ]
 "CL.37" = [
