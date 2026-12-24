@@ -9475,17 +9475,6 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Entanglement Relay Service Tariff &amp; Payback</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayServiceTariff.relayPairCommand)}>
-                      Relay Pairs
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayServiceTariff.relayStockCommand)}>
-                      Relay Stock
-                    </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayServiceTariff.relayFleetCommand)}>
-                      Relay Fleet
-                    </button>
-                  </div>
                 </div>
                 <div class="order-card" aria-label="entanglement relay service tariff and payback advisor">
                   <div class="order-card-head">
@@ -9941,17 +9930,6 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Two-Stage Entanglement Relay Chain &amp; Exchange Coverage</h4>
-                  <div class="act-row">
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTwoStageRelayChain.checkRelayPairCommand)}>
-                      Relay Pairs
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTwoStageRelayChain.checkRelayStockCommand)}>
-                      Relay Stock
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTwoStageRelayChain.checkRelayFleetCommand)}>
-                      Relay Fleet
-                    </button>
-                  </div>
                 </div>
                 <div class="order-card" aria-label="two-stage entanglement relay chain and exchange coverage planner">
                   <div class="order-card-head">
@@ -10276,12 +10254,6 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Malapert Relay Trunk Network &amp; Station Room Coverage Atlas</h4>
                   <div class="act-row">
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayTrunkCoverage.checkRelayPairCommand)}>
-                      Relay Pair
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayTrunkCoverage.checkRelayFleetCommand)}>
-                      Relay Fleet
-                    </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayTrunkCoverage.checkChartCommand)}>
                       Chart
                     </button>

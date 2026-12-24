@@ -12,9 +12,6 @@ namespace TacSim.UI
         private static readonly Regex Hex16Rx = new Regex(@"([0-9a-fA-F]{16})", RegexOptions.Compiled | RegexOptions.CultureInvariant);
         private static readonly Regex DigitsRx = new Regex(@"(\d+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-        /// <summary>Bare `+relaypair` reads the foundry's stock. `+relaypair/stock` issues it, once (53a B-028).</summary>
-        public const string RelayStockReadCommand = "+relaypair";
-
         public static string BuildRelayPairStockCommand() => "+relaypair/stock";
 
         public static string BuildRelayPairCollectCommand(string workOrderHex)

@@ -10132,6 +10132,8 @@ namespace TacSim.UI
         /// <summary>The two stages of an entangled pair: a blank, and the pair that a foundry makes of it.</summary>
         private static readonly Ref.Recipe RelayBlank = Ref.RecipeOf("relay_blank");
         private static readonly Ref.Recipe RelayPair = Ref.RecipeOf("private_pair");
+        /// <summary>`authorized` in relay_foundry.rs: who may order there. Everybody else can only be given a pair, or buy one.</summary>
+        private const string FoundryIsForOfficials = "Only officials of the lunar foundry can order blanks and pairs there.";
         private static readonly int RelayChainWorkUnits = RelayBlank.WorkUnits + RelayPair.WorkUnits;
 
         /// <summary>The inputs of a relay blank, and of an entangled pair from its start.</summary>
@@ -10183,19 +10185,19 @@ namespace TacSim.UI
 
             string status = "buy_inputs";
             string statusLabel = $"Blank {FormatMinorCreditsCompact(blankMargin)} {BeforeWorksFee}";
-            string note = $"Relay blank BOM: {RelayBlank.Alloys} alloys + {RelayBlank.Boards} board = {FormatMinorCreditsCompact(blankIn)} vs {FormatMinorCreditsCompact(blankMarket)} market ({FormatMinorCreditsCompact(perWu)}/WU {BeforeWorksFee}); the inputs of a full entangled pair chain cost {FormatMinorCreditsCompact(pairChainIn)} ({RelayChainWorkUnits} WU).";
+            string note = $"Relay blank BOM: {RelayBlank.Alloys} alloys + {RelayBlank.Boards} board = {FormatMinorCreditsCompact(blankIn)} vs {FormatMinorCreditsCompact(blankMarket)} market ({FormatMinorCreditsCompact(perWu)}/WU {BeforeWorksFee}); the inputs of a full entangled pair chain cost {FormatMinorCreditsCompact(pairChainIn)} ({RelayChainWorkUnits} WU). {FoundryIsForOfficials}";
 
             if (blankMargin <= 0L)
             {
                 status = "negative_spread";
                 statusLabel = "Negative Blank Spread";
-                note = $"Relay blank inputs ({FormatMinorCreditsCompact(blankIn)}) exceed blank price ({FormatMinorCreditsCompact(blankMarket)}) — source cheaper boards/alloys before submitting @wo/draft.";
+                note = $"Relay blank inputs ({FormatMinorCreditsCompact(blankIn)}) exceed blank price ({FormatMinorCreditsCompact(blankMarket)}). {FoundryIsForOfficials}";
             }
             else if (craftBlanks > 0 || craftPairs > 0)
             {
                 status = "ready_to_craft";
-                statusLabel = craftPairs > 0 ? $"{craftPairs} Pair(s) Ready" : $"{craftBlanks} Blank(s) Ready";
-                note = $"Stowed stock covers {craftBlanks} relay blank(s) and {craftPairs} entangled pair(s) ({FormatMinorCreditsCompact(blankMargin)}/blank {BeforeWorksFee}) — check entanglement facilities via @facility/list.";
+                statusLabel = craftPairs > 0 ? $"Goods for {craftPairs} Pair(s)" : $"Goods for {craftBlanks} Blank(s)";
+                note = $"Stowed stock covers {craftBlanks} relay blank(s) and {craftPairs} entangled pair(s) ({FormatMinorCreditsCompact(blankMargin)}/blank {BeforeWorksFee}). {FoundryIsForOfficials}";
             }
 
             return new RelayManufacturingPlan
@@ -12416,7 +12418,7 @@ namespace TacSim.UI
             plan.Tiers.Add(new RelayTariffTierRow { TierId = "standard", Label = $"Standard Subscription ({Ref.Credits(RelayBillingStandardDailyMinor)}/d)", DailyRevenueMinor = RelayBillingStandardDailyMinor });
 
             plan.StatusLabel = $"Pair BOM {FormatMinorCreditsCompact(pairBom)}, {BeforeWorksFee}";
-            plan.AdvisoryNote = $"Relay pair BOM {FormatMinorCreditsCompact(pairBom)} {BeforeWorksFee}. A Sovereign anchor pays {Ref.Credits(RelayBillingSovereignDailyMinor)}/d, Priority {Ref.Credits(RelayBillingPriorityDailyMinor)}/d, Standard {Ref.Credits(RelayBillingStandardDailyMinor)}/d, and a retail Priority dispatch {Ref.Credits(RelayRetailPriorityMinor)}/msg ({plan.GovernmentAnchorCount} institutional government ports).";
+            plan.AdvisoryNote = $"Relay pair BOM {FormatMinorCreditsCompact(pairBom)} {BeforeWorksFee}. {FoundryIsForOfficials} A Sovereign anchor pays {Ref.Credits(RelayBillingSovereignDailyMinor)}/d, Priority {Ref.Credits(RelayBillingPriorityDailyMinor)}/d, Standard {Ref.Credits(RelayBillingStandardDailyMinor)}/d, and a retail Priority dispatch {Ref.Credits(RelayRetailPriorityMinor)}/msg ({plan.GovernmentAnchorCount} institutional government ports).";
 
             return plan;
         }
@@ -14517,7 +14519,7 @@ namespace TacSim.UI
                 AtLunaFoundry = atLuna,
                 Stage1BlankWorkUnits = RelayBlank.WorkUnits,
                 Stage1BlankBomMinor = stage1Bom,
-                Stage1StowageRestriction = $"{Ref.Text("goods", "relay_blank", "stowage")} ({Ref.GoodMassKg("relay_blank").ToString("N0", CultureInfo.InvariantCulture)} kg / {Ref.GoodVolumeL("relay_blank").ToString("N0", CultureInfo.InvariantCulture)} L) — no ship hold carries relay blanks; fabricate both stages at Luna Foundry.",
+                Stage1StowageRestriction = $"{Ref.Text("goods", "relay_blank", "stowage")} ({Ref.GoodMassKg("relay_blank").ToString("N0", CultureInfo.InvariantCulture)} kg / {Ref.GoodVolumeL("relay_blank").ToString("N0", CultureInfo.InvariantCulture)} L) — no ship hold carries relay blanks; both stages are made at Luna Foundry.",
                 Stage2PairWorkUnits = RelayPair.WorkUnits,
                 Stage2AdditionalBomMinor = stage2Add,
                 TotalChainWorkUnits = RelayChainWorkUnits,
@@ -14532,10 +14534,7 @@ namespace TacSim.UI
                 StatusLabel = atLuna
                     ? $"Luna Foundry On-Site · {FormatMinorCreditsCompact(totalBom)} {BeforeWorksFee} / {chainDays}d"
                     : $"Luna Only · {FormatMinorCreditsCompact(totalBom)} {BeforeWorksFee}",
-                AdvisoryNote = $"Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank ({RelayBlank.Alloys} alloys + {RelayBlank.Boards} board, {RelayBlank.WorkUnits} WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+{RelayPair.Boards} boards, {RelayPair.WorkUnits} WU) = {FormatMinorCreditsCompact(totalBom)} {BeforeWorksFee} over {RelayChainWorkUnits} WU ({chainDays}d IC). Public service costs {Ref.Credits(RelayBillingPriorityDailyMinor)}/d (Priority) or {Ref.Credits(RelayBillingSovereignDailyMinor)}/d (Sovereign). Malapert Exchange runs {RelayTrunks.Count} trunks ({bytesPerSec} B/s) across {RelayNodes.Count} nodes; Titan has NO public relay.",
-                CheckRelayPairCommand = "+relaypair",
-                CheckRelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand,
-                CheckRelayFleetCommand = "+relayfleet"
+                AdvisoryNote = $"Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank ({RelayBlank.Alloys} alloys + {RelayBlank.Boards} board, {RelayBlank.WorkUnits} WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+{RelayPair.Boards} boards, {RelayPair.WorkUnits} WU) = {FormatMinorCreditsCompact(totalBom)} {BeforeWorksFee} over {RelayChainWorkUnits} WU ({chainDays}d IC). {FoundryIsForOfficials} Public service costs {Ref.Credits(RelayBillingPriorityDailyMinor)}/d (Priority) or {Ref.Credits(RelayBillingSovereignDailyMinor)}/d (Sovereign). Malapert Exchange runs {RelayTrunks.Count} trunks ({bytesPerSec} B/s) across {RelayNodes.Count} nodes; Titan has NO public relay.",
             };
 
             foreach (var node in RelayNodes)
@@ -15420,10 +15419,8 @@ namespace TacSim.UI
                     ? $"Fixed Malapert Trunk Live · {RelayTrunks.Count} Pairs / {rooms} Rooms ({speed})"
                     : localPortId.Length == 0 ? NoPortHere : "Dark Port (Zero Fixed Trunk) · Private Entangled Pair Required",
                 AdvisoryNote = covered
-                    ? $"Malapert Exchange runs {RelayTrunks.Count} hub-and-spoke trunk pairs from Luna ({string.Join(", ", RelayTrunks.Keys)}) at {speed} across {rooms} rooms — note Phobos covers both Stickney and Deimos. Titan, Isidis and the mining sites are dark and need a private relay pair ({RelayBlank.WorkUnits} WU blank + {RelayPair.WorkUnits} WU pair)."
-                    : $"Ligeia Terminal (Titan), Isidis Concession (Mars) and the mining sites have no fixed Malapert trunk coverage. Manufacture a private entangled pair at Luna (relay_blank {RelayBlank.WorkUnits} WU: {RelayBlank.Alloys} alloys + {RelayBlank.Boards} board; private_pair {RelayPair.WorkUnits} WU: 1 blank + {RelayPair.Boards} boards) for instant outer-system links.",
-                CheckRelayPairCommand = "+relaypair",
-                CheckRelayFleetCommand = "+relayfleet",
+                    ? $"Malapert Exchange runs {RelayTrunks.Count} hub-and-spoke trunk pairs from Luna ({string.Join(", ", RelayTrunks.Keys)}) at {speed} across {rooms} rooms — note Phobos covers both Stickney and Deimos. Titan, Isidis and the mining sites are dark and need a private relay pair. {FoundryIsForOfficials}"
+                    : $"Ligeia Terminal (Titan), Isidis Concession (Mars) and the mining sites have no fixed Malapert trunk coverage. A private relay pair links them at once. {FoundryIsForOfficials}",
                 CheckChartCommand = "+chart"
             };
 
@@ -17549,9 +17546,6 @@ namespace TacSim.UI
         public int GovernmentAnchorCount;
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
-        public string RelayPairCommand = "+relaypair";
-        public string RelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand;
-        public string RelayFleetCommand = "+relayfleet";
     }
 
     public sealed class PassengerFareRow
@@ -18180,9 +18174,6 @@ namespace TacSim.UI
         public string Status = "remote_port_advisory";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
-        public string CheckRelayPairCommand = "+relaypair";
-        public string CheckRelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand;
-        public string CheckRelayFleetCommand = "+relayfleet";
     }
 
     // Wave QF: Power Plant Works Production & Refit Economics Advisor
@@ -18649,8 +18640,6 @@ namespace TacSim.UI
         public string Status = "covered_by_fixed_trunk";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
-        public string CheckRelayPairCommand = "+relaypair";
-        public string CheckRelayFleetCommand = "+relayfleet";
         public string CheckChartCommand = "+chart";
     }
 

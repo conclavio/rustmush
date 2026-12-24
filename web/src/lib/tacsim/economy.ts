@@ -10116,6 +10116,8 @@ export interface RelayManufacturingPlan {
 const BLANK_ALLOYS = inputQty("relay_blank", "structural_alloys");
 const BLANK_BOARDS = inputQty("relay_blank", "instrument_boards");
 const PAIR_BOARDS = inputQty("private_pair", "instrument_boards");
+/** `authorized` in relay_foundry.rs: who may order there. Everybody else can only be given a pair, or buy one. */
+const FOUNDRY_IS_FOR_OFFICIALS = "Only officials of the lunar foundry can order blanks and pairs there.";
 const RELAY_CHAIN_WORK_UNITS = RECIPES.relay_blank.work_units + RECIPES.private_pair.work_units;
 
 /** What the goods of one relay blank and of one entangled pair cost. A pair takes a blank and more boards. */
@@ -10160,18 +10162,18 @@ export function buildRelayManufacturingAdvisor(
 
   let status: RelayManufacturingPlan["status"] = "buy_inputs";
   let statusLabel = `Blank ${formatMinorCreditsCompact(blankCraftMarginMinor)} ${BEFORE_WORKS_FEE}`;
-  let advisoryNote = `Relay blank BOM: ${BLANK_ALLOYS} alloys + ${BLANK_BOARDS} board = ${formatMinorCreditsCompact(blankCraftInputMinor)} vs ${formatMinorCreditsCompact(relayBlankMarketMinor)} market (${formatMinorCreditsCompact(blankMarginPerWuMinor)}/WU ${BEFORE_WORKS_FEE}); the inputs of a full entangled pair chain cost ${formatMinorCreditsCompact(pairTotalChainInputMinor)} (${RELAY_CHAIN_WORK_UNITS} WU).`;
+  let advisoryNote = `Relay blank BOM: ${BLANK_ALLOYS} alloys + ${BLANK_BOARDS} board = ${formatMinorCreditsCompact(blankCraftInputMinor)} vs ${formatMinorCreditsCompact(relayBlankMarketMinor)} market (${formatMinorCreditsCompact(blankMarginPerWuMinor)}/WU ${BEFORE_WORKS_FEE}); the inputs of a full entangled pair chain cost ${formatMinorCreditsCompact(pairTotalChainInputMinor)} (${RELAY_CHAIN_WORK_UNITS} WU). ${FOUNDRY_IS_FOR_OFFICIALS}`;
 
   if (blankCraftMarginMinor <= 0) {
     status = "negative_spread";
     statusLabel = "Negative Blank Spread";
-    advisoryNote = `Relay blank inputs (${formatMinorCreditsCompact(blankCraftInputMinor)}) exceed blank price (${formatMinorCreditsCompact(relayBlankMarketMinor)}) — source cheaper boards/alloys before submitting @wo/draft.`;
+    advisoryNote = `Relay blank inputs (${formatMinorCreditsCompact(blankCraftInputMinor)}) exceed blank price (${formatMinorCreditsCompact(relayBlankMarketMinor)}). ${FOUNDRY_IS_FOR_OFFICIALS}`;
   } else if (craftableBlanksNow > 0 || craftablePairsNow > 0) {
     status = "ready_to_craft";
     statusLabel = craftablePairsNow > 0
-      ? `${craftablePairsNow} Pair(s) Ready`
-      : `${craftableBlanksNow} Blank(s) Ready`;
-    advisoryNote = `Stowed stock covers ${craftableBlanksNow} relay blank(s) and ${craftablePairsNow} entangled pair(s) (${formatMinorCreditsCompact(blankCraftMarginMinor)}/blank ${BEFORE_WORKS_FEE}) — check entanglement facilities via @facility/list.`;
+      ? `Goods for ${craftablePairsNow} Pair(s)`
+      : `Goods for ${craftableBlanksNow} Blank(s)`;
+    advisoryNote = `Stowed stock covers ${craftableBlanksNow} relay blank(s) and ${craftablePairsNow} entangled pair(s) (${formatMinorCreditsCompact(blankCraftMarginMinor)}/blank ${BEFORE_WORKS_FEE}). ${FOUNDRY_IS_FOR_OFFICIALS}`;
   }
 
   return {
@@ -12613,9 +12615,6 @@ export interface RelayTariffTierRow {
   dailyRevenueMinor: number;
 }
 
-/** Bare `+relaypair` reads the foundry's stock. `+relaypair/stock` issues it, once (53a B-028). */
-const RELAY_STOCK_READ_COMMAND = "+relaypair";
-
 export interface RelayServiceTariffPlan {
   pairInputBomMinor: number;
   retailStandardMinor: number;
@@ -12624,9 +12623,6 @@ export interface RelayServiceTariffPlan {
   governmentAnchorCount: number;
   statusLabel: string;
   advisoryNote: string;
-  relayPairCommand: string;
-  relayStockCommand: string;
-  relayFleetCommand: string;
 }
 
 export function buildRelayServiceTariffAdvisor(
@@ -12653,7 +12649,7 @@ export function buildRelayServiceTariffAdvisor(
   ];
 
   const statusLabel = `Pair BOM ${formatMinorCreditsCompact(pairInputBomMinor)}, ${BEFORE_WORKS_FEE}`;
-  const advisoryNote = `Relay pair BOM ${formatMinorCreditsCompact(pairInputBomMinor)} ${BEFORE_WORKS_FEE}. A Sovereign anchor pays ${formatWholeCredits(RELAYS.sovereign_daily_minor)}/d, Priority ${formatWholeCredits(RELAYS.priority_daily_minor)}/d, Standard ${formatWholeCredits(RELAYS.standard_daily_minor)}/d, and a retail Priority dispatch ${formatWholeCredits(RELAYS.priority_minor)}/msg (${RELAYS.governments} institutional government ports).`;
+  const advisoryNote = `Relay pair BOM ${formatMinorCreditsCompact(pairInputBomMinor)} ${BEFORE_WORKS_FEE}. ${FOUNDRY_IS_FOR_OFFICIALS} A Sovereign anchor pays ${formatWholeCredits(RELAYS.sovereign_daily_minor)}/d, Priority ${formatWholeCredits(RELAYS.priority_daily_minor)}/d, Standard ${formatWholeCredits(RELAYS.standard_daily_minor)}/d, and a retail Priority dispatch ${formatWholeCredits(RELAYS.priority_minor)}/msg (${RELAYS.governments} institutional government ports).`;
 
   return {
     pairInputBomMinor,
@@ -12663,9 +12659,6 @@ export function buildRelayServiceTariffAdvisor(
     governmentAnchorCount: RELAYS.governments,
     statusLabel,
     advisoryNote,
-    relayPairCommand: "+relaypair",
-    relayStockCommand: RELAY_STOCK_READ_COMMAND,
-    relayFleetCommand: "+relayfleet",
   };
 }
 
@@ -15183,9 +15176,6 @@ export interface TwoStageRelayChainPlan {
   status: "luna_foundry_ready" | "remote_port_advisory";
   statusLabel: string;
   advisoryNote: string;
-  checkRelayPairCommand: string;
-  checkRelayStockCommand: string;
-  checkRelayFleetCommand: string;
 }
 
 export function buildTwoStageRelayChainPlanner(
@@ -15216,7 +15206,7 @@ export function buildTwoStageRelayChainPlanner(
     atLunaFoundry,
     stage1BlankWorkUnits: RECIPES.relay_blank.work_units,
     stage1BlankBomMinor,
-    stage1StowageRestriction: `${GOODS.relay_blank.stowage} (${GOODS.relay_blank.mass_kg.toLocaleString("en-US")} kg / ${GOODS.relay_blank.volume_l.toLocaleString("en-US")} L) — no ship hold carries relay blanks; fabricate both stages at Luna Foundry.`,
+    stage1StowageRestriction: `${GOODS.relay_blank.stowage} (${GOODS.relay_blank.mass_kg.toLocaleString("en-US")} kg / ${GOODS.relay_blank.volume_l.toLocaleString("en-US")} L) — no ship hold carries relay blanks; both stages are made at Luna Foundry.`,
     stage2PairWorkUnits: RECIPES.private_pair.work_units,
     stage2AdditionalBomMinor,
     totalChainWorkUnits,
@@ -15232,10 +15222,7 @@ export function buildTwoStageRelayChainPlanner(
     statusLabel: atLunaFoundry
       ? `Luna Foundry On-Site · ${formatMinorCreditsCompact(totalChainBomMinor)} ${BEFORE_WORKS_FEE} / ${totalChainDays}d`
       : `Luna Only · ${formatMinorCreditsCompact(totalChainBomMinor)} ${BEFORE_WORKS_FEE}`,
-    advisoryNote: `Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank (${BLANK_ALLOYS} alloys + ${BLANK_BOARDS} board, ${RECIPES.relay_blank.work_units} WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+${PAIR_BOARDS} boards, ${RECIPES.private_pair.work_units} WU) = ${formatMinorCreditsCompact(totalChainBomMinor)} ${BEFORE_WORKS_FEE} over ${totalChainWorkUnits} WU (${totalChainDays}d IC). Public service costs ${formatWholeCredits(retailPriorityDayMinor)}/d (Priority) or ${formatWholeCredits(retailSovereignDayMinor)}/d (Sovereign). Malapert Exchange runs ${TRUNK_COUNT} trunks (${(TRUNK_UNITS_PER_SEC * RELAYS.bytes_per_unit).toLocaleString("en-US")} B/s) across ${nodes.length} nodes; Titan has NO public relay.`,
-    checkRelayPairCommand: "+relaypair",
-    checkRelayStockCommand: RELAY_STOCK_READ_COMMAND,
-    checkRelayFleetCommand: "+relayfleet",
+    advisoryNote: `Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank (${BLANK_ALLOYS} alloys + ${BLANK_BOARDS} board, ${RECIPES.relay_blank.work_units} WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+${PAIR_BOARDS} boards, ${RECIPES.private_pair.work_units} WU) = ${formatMinorCreditsCompact(totalChainBomMinor)} ${BEFORE_WORKS_FEE} over ${totalChainWorkUnits} WU (${totalChainDays}d IC). ${FOUNDRY_IS_FOR_OFFICIALS} Public service costs ${formatWholeCredits(retailPriorityDayMinor)}/d (Priority) or ${formatWholeCredits(retailSovereignDayMinor)}/d (Sovereign). Malapert Exchange runs ${TRUNK_COUNT} trunks (${(TRUNK_UNITS_PER_SEC * RELAYS.bytes_per_unit).toLocaleString("en-US")} B/s) across ${nodes.length} nodes; Titan has NO public relay.`,
   };
 }
 
@@ -16607,8 +16594,6 @@ export interface RelayTrunkCoveragePlan {
   readonly status: "covered_by_fixed_trunk" | "dark_port_private_relay_needed" | "no_port";
   readonly statusLabel: string;
   readonly advisoryNote: string;
-  readonly checkRelayPairCommand: string;
-  readonly checkRelayFleetCommand: string;
   readonly checkChartCommand: string;
 }
 
@@ -16653,10 +16638,8 @@ export function buildRelayTrunkCoverageAtlas(
       ? `Fixed Malapert Trunk Live · ${TRUNK_COUNT} Pairs / ${totalCoveredRooms} Rooms (${speed})`
       : !localPortId ? NO_PORT_HERE : "Dark Port (Zero Fixed Trunk) · Private Entangled Pair Required",
     advisoryNote: isLocalPortCovered
-      ? `Malapert Exchange runs ${TRUNK_COUNT} hub-and-spoke trunk pairs from Luna (${TRUNKS.map((trunk) => trunk.id).join(", ")}) at ${speed} across ${totalCoveredRooms} rooms — note Phobos covers both Stickney and Deimos. Titan, Isidis and the mining sites are dark and need a private relay pair (${blank.work_units} WU blank + ${pair.work_units} WU pair).`
-      : `Ligeia Terminal (Titan), Isidis Concession (Mars) and the mining sites have no fixed Malapert trunk coverage. Manufacture a private entangled pair at Luna (relay_blank ${blank.work_units} WU: ${BLANK_ALLOYS} alloys + ${BLANK_BOARDS} board; private_pair ${pair.work_units} WU: 1 blank + ${PAIR_BOARDS} boards) for instant outer-system links.`,
-    checkRelayPairCommand: "+relaypair",
-    checkRelayFleetCommand: "+relayfleet",
+      ? `Malapert Exchange runs ${TRUNK_COUNT} hub-and-spoke trunk pairs from Luna (${TRUNKS.map((trunk) => trunk.id).join(", ")}) at ${speed} across ${totalCoveredRooms} rooms — note Phobos covers both Stickney and Deimos. Titan, Isidis and the mining sites are dark and need a private relay pair. ${FOUNDRY_IS_FOR_OFFICIALS}`
+      : `Ligeia Terminal (Titan), Isidis Concession (Mars) and the mining sites have no fixed Malapert trunk coverage. A private relay pair links them at once. ${FOUNDRY_IS_FOR_OFFICIALS}`,
     checkChartCommand: "+chart",
   };
 }

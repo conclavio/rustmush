@@ -695,9 +695,6 @@ namespace TacSim.UI
         public ExportFaucetDemandSinkPlan LatestExportFaucetSinks { get; private set; }
         public LandingTwrAndThrottlePlan LatestLandingTwrThrottle { get; private set; }
         // Wave PV: Entanglement Relay Service Tariff Economics + Passenger Cabin Berth & Provisions Margin Advisor
-        private Button _relayTariffPairBtn;
-        private Button _relayTariffStockBtn;
-        private Button _relayTariffFleetBtn;
         private Button _paxBerthPassageBtn;
         private Button _paxBerthShipBtn;
         private Button _paxBerthStoresBtn;
@@ -770,9 +767,6 @@ namespace TacSim.UI
         private Button _corridorMatrixChartBtn;
         private Button _corridorMatrixPlanBtn;
         private Button _corridorMatrixShipBtn;
-        private Button _relayChainPairBtn;
-        private Button _relayChainStockBtn;
-        private Button _relayChainFleetBtn;
         public InterplanetaryCorridorMatrixPlan LatestInterplanetaryCorridors { get; private set; }
         public TwoStageRelayChainPlan LatestTwoStageRelayChain { get; private set; }
         // Wave QF: Power Plant Works Production & Refit Economics Advisor
@@ -836,8 +830,6 @@ namespace TacSim.UI
         private Button _laborTariffMarketBtn;
         public WorkshopLaborTariffPlan LatestWorkshopLaborTariff { get; private set; }
         // Wave QX: Malapert Relay Trunk Network Coverage Atlas
-        private Button _relayTrunkPairBtn;
-        private Button _relayTrunkFleetBtn;
         private Button _relayTrunkChartBtn;
         public RelayTrunkCoveragePlan LatestRelayTrunkCoverage { get; private set; }
         // Wave QZ: 6-DOF Space RCS & Ordnance Magazine Budget Atlas
@@ -1692,9 +1684,6 @@ namespace TacSim.UI
                 "landing_twr_chart" => _landingTwrChartBtn,
                 "landing_twr_ceres" => _landingTwrCeresBtn,
                 "landing_twr_eco" => _landingTwrEcoBtn,
-                "relay_tariff_pair" => _relayTariffPairBtn,
-                "relay_tariff_stock" => _relayTariffStockBtn,
-                "relay_tariff_fleet" => _relayTariffFleetBtn,
                 "pax_berth_passage" => _paxBerthPassageBtn,
                 "pax_berth_ship" => _paxBerthShipBtn,
                 "pax_berth_stores" => _paxBerthStoresBtn,
@@ -1742,9 +1731,6 @@ namespace TacSim.UI
                 "corridor_matrix_chart" => _corridorMatrixChartBtn,
                 "corridor_matrix_plan" => _corridorMatrixPlanBtn,
                 "corridor_matrix_ship" => _corridorMatrixShipBtn,
-                "relay_chain_pair" => _relayChainPairBtn,
-                "relay_chain_stock" => _relayChainStockBtn,
-                "relay_chain_fleet" => _relayChainFleetBtn,
                 "power_plant_top" => _powerPlantTopBtn,
                 "power_plant_vehicle" => _powerPlantVehicleBtn,
                 "power_plant_bay" => _powerPlantBayBtn,
@@ -1782,8 +1768,6 @@ namespace TacSim.UI
                 "ship_interior_passage" => _shipInteriorPassageBtn,
                 "labor_tariff_bay" => _laborTariffBayBtn,
                 "labor_tariff_market" => _laborTariffMarketBtn,
-                "relay_trunk_pair" => _relayTrunkPairBtn,
-                "relay_trunk_fleet" => _relayTrunkFleetBtn,
                 "relay_trunk_chart" => _relayTrunkChartBtn,
                 "space_rcs_ship" => _spaceRcsShipBtn,
                 "space_rcs_bay" => _spaceRcsBayBtn,
@@ -2896,9 +2880,6 @@ namespace TacSim.UI
             _landingTwrEcoBtn = null;
             LatestRelayServiceTariff = null;
             LatestPassengerBerthEconomics = null;
-            _relayTariffPairBtn = null;
-            _relayTariffStockBtn = null;
-            _relayTariffFleetBtn = null;
             _paxBerthPassageBtn = null;
             _paxBerthShipBtn = null;
             _paxBerthStoresBtn = null;
@@ -2962,9 +2943,6 @@ namespace TacSim.UI
             _corridorMatrixChartBtn = null;
             _corridorMatrixPlanBtn = null;
             _corridorMatrixShipBtn = null;
-            _relayChainPairBtn = null;
-            _relayChainStockBtn = null;
-            _relayChainFleetBtn = null;
             LatestPowerPlantWorks = null;
             _powerPlantTopBtn = null;
             _powerPlantVehicleBtn = null;
@@ -3016,8 +2994,6 @@ namespace TacSim.UI
             _laborTariffBayBtn = null;
             _laborTariffMarketBtn = null;
             LatestRelayTrunkCoverage = null;
-            _relayTrunkPairBtn = null;
-            _relayTrunkFleetBtn = null;
             _relayTrunkChartBtn = null;
             LatestSpaceRcsAndMagazines = null;
             _spaceRcsShipBtn = null;
@@ -6470,9 +6446,6 @@ namespace TacSim.UI
             _landingTwrChartBtn = null;
             _landingTwrCeresBtn = null;
             _landingTwrEcoBtn = null;
-            _relayTariffPairBtn = null;
-            _relayTariffStockBtn = null;
-            _relayTariffFleetBtn = null;
             _paxBerthPassageBtn = null;
             _paxBerthShipBtn = null;
             _paxBerthStoresBtn = null;
@@ -6525,9 +6498,6 @@ namespace TacSim.UI
             _corridorMatrixChartBtn = null;
             _corridorMatrixPlanBtn = null;
             _corridorMatrixShipBtn = null;
-            _relayChainPairBtn = null;
-            _relayChainStockBtn = null;
-            _relayChainFleetBtn = null;
             LatestPowerPlantWorks = null;
             _powerPlantTopBtn = null;
             _powerPlantVehicleBtn = null;
@@ -6579,8 +6549,6 @@ namespace TacSim.UI
             _laborTariffBayBtn = null;
             _laborTariffMarketBtn = null;
             LatestRelayTrunkCoverage = null;
-            _relayTrunkPairBtn = null;
-            _relayTrunkFleetBtn = null;
             _relayTrunkChartBtn = null;
             LatestSpaceRcsAndMagazines = null;
             _spaceRcsShipBtn = null;
@@ -8081,16 +8049,7 @@ namespace TacSim.UI
                 var rst = LatestRelayServiceTariff;
                 var rstc = CreateCardRow(_industryOrderCardsRoot, "RelayServiceTariffCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
                 var rstl = CreateText(rstc.transform, $"[RELAY TARIFF: {rst.StatusLabel}] {rst.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(rstl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
-                string rstPairCmd = rst.RelayPairCommand;
-                string rstStockCmd = rst.RelayStockCommand;
-                string rstFleetCmd = rst.RelayFleetCommand;
-                _relayTariffPairBtn = CreateButton(rstc.transform, "PAIRS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rstPairCmd));
-                SetRect(_relayTariffPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-218f, -4f));
-                _relayTariffStockBtn = CreateButton(rstc.transform, "STOCK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rstStockCmd));
-                SetRect(_relayTariffStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-212f, 4f), new Vector2(-124f, -4f));
-                _relayTariffFleetBtn = CreateButton(rstc.transform, "FLEET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rstFleetCmd));
-                SetRect(_relayTariffFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 4f), new Vector2(-6f, -4f));
+                SetRect(rstl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
 
                 LatestPassengerBerthEconomics = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(tradeForIndustry);
                 var pbe = LatestPassengerBerthEconomics;
@@ -8342,16 +8301,7 @@ namespace TacSim.UI
                 var rlc = LatestTwoStageRelayChain;
                 var rlcc = CreateCardRow(_industryOrderCardsRoot, "TwoStageRelayChainCard", rlc.AtLunaFoundry ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
                 var rlcl = CreateText(rlcc.transform, $"[RELAY CHAIN: {rlc.StatusLabel}] {rlc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(rlcl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
-                string rlcPairCmd = rlc.CheckRelayPairCommand;
-                string rlcStockCmd = rlc.CheckRelayStockCommand;
-                string rlcFleetCmd = rlc.CheckRelayFleetCommand;
-                _relayChainPairBtn = CreateButton(rlcc.transform, "PAIRS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rlcPairCmd));
-                SetRect(_relayChainPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
-                _relayChainStockBtn = CreateButton(rlcc.transform, "STOCK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcStockCmd));
-                SetRect(_relayChainStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
-                _relayChainFleetBtn = CreateButton(rlcc.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcFleetCmd));
-                SetRect(_relayChainFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                SetRect(rlcl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
 
                 // Wave QF: Power Plant Works Production & Refit Economics Advisor
                 LatestPowerPlantWorks = TacSimEconomyParsers.BuildPowerPlantWorksAdvisor(tradeForIndustry);
@@ -8553,14 +8503,8 @@ namespace TacSim.UI
                 var rntQx = LatestRelayTrunkCoverage;
                 var rntcQx = CreateCardRow(_industryOrderCardsRoot, "RelayTrunkCoverageCard", rntQx.Status != "covered_by_fixed_trunk" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
                 var rntlQx = CreateText(rntcQx.transform, $"[RELAY TRUNKS: {rntQx.StatusLabel}] {rntQx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(rntlQx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
-                string rntPairCmdQx = rntQx.CheckRelayPairCommand;
-                string rntFleetCmdQx = rntQx.CheckRelayFleetCommand;
+                SetRect(rntlQx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-120f, -2f));
                 string rntChartCmdQx = rntQx.CheckChartCommand;
-                _relayTrunkPairBtn = CreateButton(rntcQx.transform, "RELAY PAIR", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rntPairCmdQx));
-                SetRect(_relayTrunkPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
-                _relayTrunkFleetBtn = CreateButton(rntcQx.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rntFleetCmdQx));
-                SetRect(_relayTrunkFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _relayTrunkChartBtn = CreateButton(rntcQx.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rntChartCmdQx));
                 SetRect(_relayTrunkChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
 

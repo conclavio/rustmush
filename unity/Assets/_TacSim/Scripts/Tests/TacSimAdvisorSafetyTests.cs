@@ -244,26 +244,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void RelayStockButtons_SendTheBareRead()
-        {
-            var root = new GameObject("AdvisorSafetyStock");
-            try
-            {
-                var emitted = new List<string>();
-                var panels = OpenAdvisor(root, emitted).EconomyPanels;
-                var actions = new[] { "relay_tariff_stock", "relay_chain_stock" };
-                foreach (string action in actions)
-                    Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests(action, string.Empty), action);
-                Assert.AreEqual(actions.Length, emitted.Count);
-                Assert.IsTrue(emitted.TrueForAll(c => c == "+relaypair"), string.Join(", ", emitted));
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
         public void EveryCheckAndStockField_HoldsAReadingCommand()
         {
             foreach (string cmd in new[] { "+relaypair/stock", "+relayfleet/fund", "+claim/renew a B go", "+coop/buyout", "+license/buy go" })
@@ -276,8 +256,6 @@ namespace TacSim.Tests
             {
                 seen++;
                 string value = m.Groups[2].Value.Trim();
-                if (value == "TacSimRelayFoundryAndMusterState.RelayStockReadCommand")
-                    value = $"\"{TacSimRelayFoundryAndMusterState.RelayStockReadCommand}\"";
                 var texts = Regex.Matches(value, "\"([^\"]*)\"");
                 if (texts.Count == 0 && !value.EndsWith("string.Empty")) bad.Add(m.Value);
                 foreach (Match t in texts)

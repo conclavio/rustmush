@@ -197,7 +197,7 @@ client reads its text any more.
 | 31 | Party | — | — | — | `party` | feed | CL.38a, built |
 | 32 | Field, marks and the void offer | — | — | — | `port.operations` `active_fields`, `open_fields` | fields | CL.38a, built |
 | 33 | Rigs | — | — | — | `port.operations` `rigs` | fields | CL.38a, built |
-| 34 | Billets and station handoff | `E:11485` | `U:9927` | — | `port.operations` `stations` | section | CL.38a, built in the Squad windows. The second desk for it, in the trade window, still reads text |
+| 34 | Billets and station handoff | `E:11485` | `U:9927` | — | `port.operations` `stations` | section | CL.38a, built |
 | 35 | A rig's posture, cab and loans | `E:9891-9902` | `U:8573-8605`, `:8732` | — | `port.operations` `rigs` | fields | CL.38b |
 | 36 | Captives aboard | `E:9906` | `U:8609` | — | `port.fleet` `captives` | section | CL.38b |
 | 37 | Pilot condition | `E:6310` | `U:4966` | — | `port.fleet` `crew_status` | fields | CL.38b |
@@ -2292,9 +2292,9 @@ Two parts, as in CL.55, and for the same reason.
 | Done when | a player who is no official sees no count, and not zero; the owner of a pair gets the Collect button, and an official who does not own it gets none; somebody at one end of a private pair can press Discover and reads nothing about the other end |
 
 **Built, with these differences.** Each of these holds on all three clients where none is named:
-- **The three relay planner cards are left for whoever holds the trade files:** their buttons that send `+relaypair` and
-  `+relayfleet`, and the words that a player can make a pair there. They keep no reader alive. The family is gone, and the
-  two commands are hidden no more, so a press on such a button shows the server's answer in the log.
+- **The relay planner cards of the trade window send no command of the foundry or of the cruiser** (TL1), because the Squad
+  window has both. Each of them says that only officials of the lunar foundry can order blanks and pairs there. So does a fourth
+  card, the one on the manufacturing chain, which said "Pair(s) Ready" and named `@wo/draft`.
 - **Nothing is typed any more.** A pair and a half are rows, and a command takes its number from the row. A half has the one
   act of where it is: Load, or Unload while it is aboard, and none once it stands installed. The other gate is false then for
   a reason that says nothing there.
@@ -2715,7 +2715,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.56** | Home and guests (§5.18): **built** | the Squad files | CL.38a, CL.40, CL.43 |
 | **CL.57** | Travel and stakeout; the roads, in two parts (§5.19): **built** | the Squad files | a: CL.40, CL.44. b: nothing |
 | **CL.58** | Seats and muster (§5.20) | the Squad files | CL.40, CL.45b |
-| **CL.59** | Relay foundry and relief cruiser (§5.21): **built**, but for the three cards | the Squad files; three cards in the trade files | CL.40, CL.47a |
+| **CL.59** | Relay foundry and relief cruiser (§5.21): **built** | the Squad files; four cards in the trade files | CL.40, CL.47a |
 | **CL.60** | The Isidis operation (§5.22): **built** | the World files | CL.40, CL.47b |
 | **CL.61** | The site builder (§5.23): **built** | the World files | CL.40, CL.46 |
 | **CL.62** | The ways in, and the letter (§5.24): **built** | the World and Squad files | CL.38a, CL.40, CL.51, CL.56 to CL.61 |

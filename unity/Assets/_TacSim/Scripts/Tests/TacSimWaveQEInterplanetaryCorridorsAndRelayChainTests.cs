@@ -92,18 +92,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("corridor_matrix_chart", string.Empty));
                 Assert.IsFalse(panels.TriggerProfitAdvisorActionForTests("corridor_matrix_plan", string.Empty), "Luna clears no ship for Stickney.");
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("corridor_matrix_ship", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_chain_pair", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_chain_stock", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_chain_fleet", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+chart",
-                        "+ship",
-                        "+relaypair",
-                        "+relaypair",
-                        "+relayfleet"
+                        "+ship"
                     },
                     emitted);
 
