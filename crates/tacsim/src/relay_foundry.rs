@@ -41,6 +41,10 @@ pub const HALF_KG: u64 = 5_000;
 /// The stock's or the receive's refusal past the registry's room: `{limit}`, `{issued}`.
 pub const BLANKS_PAST_LIMIT: &str = "The relay registry can host {limit} private pairs, and the \
      foundry has issued {issued} blanks for them; it takes no more.";
+/// The refusal of a second stock.
+const STOCK_ISSUED: &str = "The finite foundry stock was already issued.";
+/// The refusal of a stock while the foundry's book does not read. What is wrong goes to the log alone.
+const BOOK_UNREADABLE: &str = "The foundry's book cannot be read right now.";
 /// The refusal of a collection. A pair of somebody else's gets the same as an order that has none.
 const NOT_COLLECTED: &str = "Output owner must collect a claimed pair at the lunar foundry.";
 /// The refusal of a second claim on one order.
@@ -468,10 +472,7 @@ impl ActionProvider for Provider {
         let mut order = 0;
         if p["op"] == "stock" {
             if book.stocked {
-                return Err(err(
-                    ActionErrorCode::Conflict,
-                    "The finite foundry stock was already issued.",
-                ));
+                return Err(err(ActionErrorCode::Conflict, STOCK_ISSUED));
             }
             if book.issued().saturating_add(STOCK_BLANKS) > limit {
                 return Err(past());
@@ -647,9 +648,16 @@ pub(crate) fn may_issue_stock(ctx: &impl Reads, actor: ObjId, f: &Foundry) -> Re
     if !authorized(ctx.world(), actor, f) {
         return Err("Lunar foundry authority and presence required.".into());
     }
+    let book = book(ctx, f).map_err(|error| {
+        tracing::warn!(%error, "tacsim: the book of the relay foundry cannot be read");
+        BOOK_UNREADABLE
+    })?;
+    if book.as_ref().is_some_and(|b| b.stocked) {
+        return Err(STOCK_ISSUED.into());
+    }
     // Doc 48 unit PL.2b: the staff's stock is eight of the registry's room too.
     let limit = installable(ctx.world(), f) as u64;
-    let issued = book(ctx, f)?.as_ref().map_or(0, Fabrications::issued);
+    let issued = book.as_ref().map_or(0, Fabrications::issued);
     if issued.saturating_add(STOCK_BLANKS) > limit {
         return Err(BLANKS_PAST_LIMIT
             .replace("{limit}", &limit.to_string())

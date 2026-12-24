@@ -65,7 +65,7 @@
     "facility_name": "Lunar entanglement foundry",
     "is_commissioned": true,
     "is_ready": true,
-    "issue_stock_blocked_text": "The relay registry can host 13 private pairs, and the foundry has issued 8 blanks for them; it takes no more.",
+    "issue_stock_blocked_text": "The finite foundry stock was already issued.",
     "mounts_here": {
       "rows": [
         {

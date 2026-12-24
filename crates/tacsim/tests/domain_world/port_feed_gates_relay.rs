@@ -327,6 +327,10 @@ fn port_feed_gates_match_the_commands() {
     let frame = story.agree(official);
     assert_eq!(counts(&frame), [json!(true), json!(8), json!(0), json!(13)]);
     assert_eq!(frame["relay_foundry"]["can_issue_stock"], false);
+    assert_eq!(
+        frame["relay_foundry"]["issue_stock_blocked_text"],
+        "The finite foundry stock was already issued."
+    );
 
     // ---- A pair to collect ----
     let (first, second) = (0xd1, 0xd2);
@@ -445,6 +449,21 @@ fn port_feed_gates_match_the_commands() {
     assert_eq!(
         frame["relay_foundry"]["pairs"]["total"], 0,
         "staff own none"
+    );
+
+    // ---- A book that does not read: an official is told so, and nothing of what is wrong with it ----
+    let books = handles(&story.rig.tw).families.relay_fabrications;
+    let drifted = Fabrications {
+        facility: luna,
+        stocked: false,
+        receipts: BTreeMap::new(),
+        blanks: BTreeMap::new(),
+    };
+    put(&mut story.rig, &books, &story.f.facility, drifted);
+    let frame = story.agree(official);
+    assert_eq!(
+        frame["relay_foundry"]["issue_stock_blocked_text"],
+        "The foundry's book cannot be read right now."
     );
 }
 
