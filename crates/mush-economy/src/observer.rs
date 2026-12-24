@@ -38,7 +38,9 @@ use crate::contract::EconomicContract;
 use crate::ids::TransactionId;
 use crate::module::EconomyStore;
 use crate::obligation::Obligation;
-use crate::record::{Account, ApprovalRequest, EconomicEvent, Hold, HoldPurpose, Vault};
+use crate::record::{
+    Account, ApprovalRequest, EconomicAsset, EconomicEvent, Hold, HoldPurpose, Vault,
+};
 
 /// How deep a chain of observer-driven economy events may run before the emission
 /// is dropped and logged. Four is well past every legitimate chain (a settlement
@@ -87,6 +89,14 @@ pub enum Written<'a> {
     },
     /// A request for an approval.
     Approval(&'a ApprovalRequest),
+    /// An asset: its title, its assignment, a claim on it, a theft report, whether it is frozen. A
+    /// reader is told only when what they may read of it changed, so it comes with how it was.
+    Asset {
+        /// The asset as it is now.
+        asset: &'a EconomicAsset,
+        /// As it was before, `None` for a new one.
+        before: Option<&'a EconomicAsset>,
+    },
     /// A vault: that it was made, its status, its owner or its name, or the things that lie in it. The
     /// goods in it are the inventory's to tell of.
     Vault {
@@ -104,6 +114,20 @@ pub(crate) fn written(w: &mut World, record: Written<'_>) {
         .map(EconomyStore::observers);
     for observer in observers.iter().flat_map(|table| table.iter()) {
         observer.on_written(w, record);
+    }
+}
+
+/// Tell of each asset that a post changed and nobody was told of yet.
+pub(crate) fn tell_assets(w: &mut World) {
+    let store = w.module_state_mut::<EconomyStore>();
+    let changed = store.map(|store| store.snapshot.take_untold_assets());
+    for (object, before) in changed.unwrap_or_default() {
+        let store = w.module_state::<EconomyStore>();
+        let asset = store.and_then(|store| store.snapshot().asset(object).cloned());
+        if let Some(asset) = &asset {
+            let before = before.as_ref();
+            written(w, Written::Asset { asset, before });
+        }
     }
 }
 
@@ -174,6 +198,7 @@ pub(crate) fn tell_posts(w: &mut World) {
     for record in records.chain(contracts).chain(sold) {
         written(w, record);
     }
+    tell_assets(w);
 }
 
 /// The wiring-frozen observer table.

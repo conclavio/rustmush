@@ -617,12 +617,21 @@ fn port_feed_samples_match_the_live_frames() {
         let _ = say(&mut rig, captain, &line);
     }
     read_lots_again(&mut rig.tw);
+    // A thing of the captain's own, lent to nobody.
+    let thing = mush_core::ObjKind::Thing;
+    let lamp = rig
+        .tw
+        .world_mut()
+        .create(thing, "Spare mast lamp", GOD, Some(captain));
+    let line = format!("@asset/title {}={captain}", lamp.expect("a lamp"));
+    let out = say(&mut rig, GOD, &line);
+    assert!(out.contains("Title recorded"), "{out}");
     let finance = support::pull_feed(
         &mut rig.tw,
         captain,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
         json!({ "sections": [
-            "credit", "accounts", "approvals", "holds", "vaults", "lots", "coop", "coop_offer",
+            "credit", "accounts", "approvals", "holds", "assets", "vaults", "lots", "coop", "coop_offer",
             "obligations", "contracts", "my_listings", "my_orders", "market_history", "order_depth",
         ] }),
     );
@@ -639,6 +648,7 @@ fn port_feed_samples_match_the_live_frames() {
         "accounts",
         "approvals",
         "holds",
+        "assets",
         "vaults",
         "lots",
         "obligations",

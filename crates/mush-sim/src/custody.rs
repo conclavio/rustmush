@@ -341,13 +341,72 @@ impl CustodyProvider for InteriorCustodyProvider {
         Some(interior_holder(w, st, obj, *space))
     }
 
+    /// All of [`Self::move_into`] that is known before it. That the simulation takes `obj` is found out by
+    /// the move alone.
+    fn check_move_into(
+        &self,
+        read: &HookReadContext<'_>,
+        actor: ObjId,
+        obj: ObjId,
+        backing: &CustodyRef,
+    ) -> Result<(), CustodyError> {
+        let CustodyRef::SpatialInterior(space) = backing else {
+            return Err(CustodyError::NoProvider);
+        };
+        let w = read.world();
+        if !live(w, obj) {
+            return Err(CustodyError::Refused(format!(
+                "#{} is not available to move.",
+                obj.0
+            )));
+        }
+        if !live(w, *space) {
+            return Err(CustodyError::Refused(format!(
+                "#{} cannot hold anything.",
+                space.0
+            )));
+        }
+        crate::deployed::refuse_if_custodied(w, obj)
+            .map_err(|e| CustodyError::Refused(e.to_string()))?;
+        {
+            let st = w
+                .module_state::<SpatialState>()
+                .ok_or(CustodyError::NoProvider)?;
+            if st.is_placed(obj) || st.is_quarantined(obj) || st.held_placement(obj).is_some() {
+                return Err(CustodyError::Refused(format!(
+                    "{} is already bound into the simulation; unplace or recover it before depositing.",
+                    display_name(w, obj)
+                )));
+            }
+            if w.module_state::<crate::journey::JourneyBook>()
+                .is_some_and(|jb| jb.under_way(obj))
+            {
+                return Err(CustodyError::Refused(format!(
+                    "{} is under way on a carrier journey and cannot be deposited.",
+                    display_name(w, obj)
+                )));
+            }
+            refuse_nested_deposit(w, st, obj)?;
+        }
+        let participant = mush_core::BehaviorId::new(PARTICIPANT).expect("static behavior id");
+        if !w.has_behavior(obj, &participant) {
+            return Err(CustodyError::Refused(format!(
+                "{} does not carry `{PARTICIPANT}`; it cannot be placed inside {} (@behavior/add first).",
+                display_name(w, obj),
+                display_name(w, *space)
+            )));
+        }
+        read.check_carry_attempt(actor, obj, *space)
+            .map_err(|rt| CustodyError::Refused(rt.to_plain_text()))
+    }
+
     /// Place `obj` inside the space, slot-less. The object must ALREADY carry
     /// `sim.participant` — [`transition::plan`](crate::transition::plan)
     /// requires it and this provider attaches no behaviors, because a deposit
     /// is a custody act and "is this thing a simulation entity?" is an
     /// authoring one.
     ///
-    /// [`run`] plans (pure, total) before it applies, so every refusal below
+    /// [`run`] plans (pure, total) before it applies, so every refusal
     /// leaves the world, the records, and the outbox untouched.
     fn move_into(
         &self,
@@ -359,53 +418,7 @@ impl CustodyProvider for InteriorCustodyProvider {
         let CustodyRef::SpatialInterior(space) = backing else {
             return Err(CustodyError::NoProvider);
         };
-        if !live(ctx.w, obj) {
-            return Err(CustodyError::Refused(format!(
-                "#{} is not available to move.",
-                obj.0
-            )));
-        }
-        if !live(ctx.w, *space) {
-            return Err(CustodyError::Refused(format!(
-                "#{} cannot hold anything.",
-                space.0
-            )));
-        }
-        crate::deployed::refuse_if_custodied(ctx.w, obj)
-            .map_err(|e| CustodyError::Refused(e.to_string()))?;
-        {
-            let st = ctx
-                .w
-                .module_state::<SpatialState>()
-                .ok_or(CustodyError::NoProvider)?;
-            if st.is_placed(obj) || st.is_quarantined(obj) || st.held_placement(obj).is_some() {
-                return Err(CustodyError::Refused(format!(
-                    "{} is already bound into the simulation; unplace or recover it before depositing.",
-                    display_name(ctx.w, obj)
-                )));
-            }
-            if ctx
-                .w
-                .module_state::<crate::journey::JourneyBook>()
-                .is_some_and(|jb| jb.under_way(obj))
-            {
-                return Err(CustodyError::Refused(format!(
-                    "{} is under way on a carrier journey and cannot be deposited.",
-                    display_name(ctx.w, obj)
-                )));
-            }
-            refuse_nested_deposit(ctx.w, st, obj)?;
-        }
-        let participant = mush_core::BehaviorId::new(PARTICIPANT).expect("static behavior id");
-        if !ctx.w.has_behavior(obj, &participant) {
-            return Err(CustodyError::Refused(format!(
-                "{} does not carry `{PARTICIPANT}`; it cannot be placed inside {} (@behavior/add first).",
-                display_name(ctx.w, obj),
-                display_name(ctx.w, *space)
-            )));
-        }
-        ctx.check_carry_attempt(actor, obj, *space)
-            .map_err(|rt| CustodyError::Refused(rt.to_plain_text()))?;
+        self.check_move_into(&ctx.hook_read_context(NS), actor, obj, backing)?;
         let bumps = {
             let st = ctx
                 .w

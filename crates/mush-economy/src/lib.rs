@@ -339,8 +339,9 @@ pub use api::{
     vault_key,
 };
 pub use commands::{
-    ASSET_PAGE_VISIT, may_view_account, may_view_account_by_right, may_view_asset, may_view_hold,
-    may_view_obligation, may_view_vault, may_view_vault_by_right, views_vault_by_right,
+    ASSET_PAGE_VISIT, may_view_account, may_view_account_by_right, may_view_asset, may_view_claims,
+    may_view_hold, may_view_obligation, may_view_vault, may_view_vault_by_right,
+    views_asset_by_right, views_vault_by_right, visible_encumbrances,
 };
 pub use obligation::{Arrears, PLAYER_OWED_MIN_GRACE};
 // E6a step 1 (E5b-D36/D37): the parsing and existence-hiding helpers a ruleset
@@ -358,10 +359,10 @@ pub use custody::{
     endpoint_state, may_take_from_vault,
 };
 pub use gates::{
-    Asks, ContractAct, HoldAct, ObligationAct, approval_counts, condition_text,
-    hides_why_it_is_held, may_act_on_contract, may_act_on_hold, may_act_on_obligation,
-    may_close_vault, may_decide, may_decide_by_right, may_know_org, may_spend_from,
-    may_view_hold_by_right, may_withdraw, vault_contents,
+    Asks, AssetAct, ContractAct, HoldAct, ObligationAct, approval_counts, condition_text,
+    hides_why_it_is_held, may_act_on_asset, may_act_on_contract, may_act_on_hold,
+    may_act_on_obligation, may_close_vault, may_decide, may_decide_by_right, may_deposit,
+    may_know_org, may_put_in, may_spend_from, may_view_hold_by_right, may_withdraw, vault_contents,
 };
 pub use module::{
     CHECKPOINT_REVIEW_ENTRIES, CHECKPOINT_REVIEW_SECS, EconomyModule, EconomyScopeUse,

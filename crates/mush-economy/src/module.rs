@@ -2909,7 +2909,9 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     };
     let obj = *obj;
     let principal = mush_org::PrincipalId::Object(obj);
-    let (accounts, assets, vaults): (Vec<Account>, Vec<crate::record::EconomicAsset>, Vec<Vault>) = {
+    // Each asset as it was before, and as it is now.
+    type Assets = Vec<(crate::record::EconomicAsset, crate::record::EconomicAsset)>;
+    let (accounts, assets, vaults): (Vec<Account>, Assets, Vec<Vault>) = {
         let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
             return;
         };
@@ -2961,13 +2963,14 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
         let mut assets = Vec::new();
         for id in touched {
             if let Some(a) = store.snapshot.asset_mut(id) {
+                let before = a.clone();
                 // The latch is doc authority: it must NOT disturb a journal-authority
                 // field. Bumping `revision` here would make the healthy doc disagree
                 // with the journal at its own claimed sequence, and the next boot
                 // would read the freeze itself as drift (D-E3-1 / C2).
                 a.frozen = true;
                 a.frozen_reason = Some(SmolStr::new_static("object-destroyed"));
-                assets.push(a.clone());
+                assets.push((before, a.clone()));
             }
         }
         let backed: Vec<VaultId> = [CustodyRef::Container(obj), CustodyRef::SpatialInterior(obj)]
@@ -2990,8 +2993,10 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
         crate::api::persist_account(ctx.out, a);
         crate::observer::written(ctx.w, crate::observer::Written::Account(a));
     }
-    for a in &assets {
-        crate::api::persist_asset(ctx.out, a);
+    for (before, asset) in &assets {
+        crate::api::persist_asset(ctx.out, asset);
+        let before = Some(before);
+        crate::observer::written(ctx.w, crate::observer::Written::Asset { asset, before });
     }
     for vault in &vaults {
         crate::api::persist_vault(ctx.out, vault);

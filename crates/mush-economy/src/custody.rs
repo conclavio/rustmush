@@ -80,6 +80,19 @@ pub trait CustodyProvider: Send + Sync + std::fmt::Debug {
     fn contents(&self, w: &World, backing: &CustodyRef) -> Option<Vec<ObjId>>;
     /// Whether the backing (transitively) holds `obj`.
     fn holds(&self, w: &World, backing: &CustodyRef, obj: ObjId) -> Option<bool>;
+    /// Whether [`Self::move_into`] would put `obj` into the backing for `actor`, for one who only
+    /// asks. The move asks the same.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the move.
+    fn check_move_into(
+        &self,
+        read: &HookReadContext<'_>,
+        actor: ObjId,
+        obj: ObjId,
+        backing: &CustodyRef,
+    ) -> Result<(), CustodyError>;
     /// Move `obj` into the backing. **Validate first; never half-apply.**
     fn move_into(
         &self,
@@ -186,6 +199,18 @@ impl CustodyProvider for ContainerProvider {
     }
     fn holds(&self, w: &World, backing: &CustodyRef, obj: ObjId) -> Option<bool> {
         self.contents(w, backing).map(|v| v.contains(&obj))
+    }
+    fn check_move_into(
+        &self,
+        read: &HookReadContext<'_>,
+        actor: ObjId,
+        obj: ObjId,
+        backing: &CustodyRef,
+    ) -> Result<(), CustodyError> {
+        let CustodyRef::Container(dest) = backing else {
+            return Err(CustodyError::NoProvider);
+        };
+        check_container_move(read, actor, obj, *dest)
     }
     fn move_into(
         &self,

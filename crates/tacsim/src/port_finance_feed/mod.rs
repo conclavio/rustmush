@@ -15,6 +15,7 @@
 
 mod accounts;
 mod approvals;
+mod assets;
 mod changes;
 mod contracts;
 mod coop;
@@ -41,6 +42,7 @@ use serde_json::{Value, json};
 
 use self::accounts::build_accounts_json;
 use self::approvals::build_approvals_json;
+use self::assets::build_assets_json;
 pub use self::changes::FinanceWatch;
 pub(crate) use self::changes::{coop_changed, goods_changed, ship_lost_or_found};
 use self::contracts::build_contracts_json;
@@ -60,7 +62,7 @@ use crate::port_feed_wire::{
 };
 use crate::store::TacsimStore;
 
-/// Pulled panel feed returning live credit accounts, vaults and the lots in them, Co-op statement, obligations, contracts, the
+/// Pulled panel feed returning live credit accounts, assets, vaults and the lots in them, Co-op statement, obligations, contracts, the
 /// reader's own listings and orders, 24-week price history, and venue order-book depth.
 pub const PORT_FINANCE_FEED: &str = "port.finance";
 
@@ -68,11 +70,12 @@ pub const PORT_FINANCE_FEED: &str = "port.finance";
 pub const PORT_FINANCE_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 14] = [
+pub(crate) const SECTIONS: [&str; 15] = [
     "credit",
     "accounts",
     "approvals",
     "holds",
+    "assets",
     "vaults",
     "lots",
     "coop",
@@ -244,6 +247,7 @@ fn build_port_finance_frame(
     });
     frame.section("approvals", || build_approvals_json(w, reader));
     frame.section("holds", || build_holds_json(w, reader));
+    frame.section("assets", || build_assets_json(ctx, w, reader));
     frame.section("vaults", || build_vaults_json(ctx, w, reader));
     frame.section("lots", || build_lots_json(ctx, w, store, reader));
     frame.section("coop", || build_coop_section(ctx, w, store, actor));

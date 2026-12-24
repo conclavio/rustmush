@@ -11,6 +11,7 @@ use mush_inventory::{EndpointRef, LotWatch};
 use mush_market::MarketWatch;
 use mush_org::PrincipalId;
 
+use super::assets::reads_differently;
 use crate::port::ship::{hold_vault, hull_view};
 
 /// The sections that are counted here.
@@ -19,6 +20,7 @@ struct Counted {
     accounts: PanelSectionHandle,
     approvals: PanelSectionHandle,
     holds: PanelSectionHandle,
+    assets: PanelSectionHandle,
     vaults: PanelSectionHandle,
     lots: PanelSectionHandle,
     contracts: PanelSectionHandle,
@@ -36,6 +38,7 @@ pub(super) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         accounts: reg.panel_section("port.finance/accounts")?,
         approvals: reg.panel_section("port.finance/approvals")?,
         holds: reg.panel_section("port.finance/holds")?,
+        assets: reg.panel_section("port.finance/assets")?,
         vaults: reg.panel_section("port.finance/vaults")?,
         lots: reg.panel_section("port.finance/lots")?,
         contracts: reg.panel_section("port.finance/contracts")?,
@@ -176,6 +179,9 @@ impl EconomyObserver for FinanceWatch {
                 readers.sort_unstable();
                 readers.dedup();
                 readers
+            }),
+            Written::Asset { asset, before } => mark(w, &[|c| &c.assets], |w| {
+                on_who(w, |reader| reads_differently(w, reader, asset, before))
             }),
             Written::Vault { vault, before } => mark(w, &[|c| &c.vaults, |c| &c.lots], |w| {
                 let mut viewers = viewers_of(w, vault);

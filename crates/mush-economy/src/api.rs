@@ -1189,18 +1189,21 @@ pub fn set_asset_frozen(
     frozen: bool,
     reason: Option<SmolStr>,
 ) -> bool {
-    let doc = {
+    let (prev, doc) = {
         let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
             return false;
         };
         let Some(a) = store.snapshot.asset_mut(object) else {
             return false;
         };
+        let prev = a.clone();
         a.frozen = frozen;
         a.frozen_reason = if frozen { reason } else { None };
-        a.clone()
+        (prev, a.clone())
     };
     persist_asset(ctx.out, &doc);
+    let (asset, before) = (&doc, Some(&prev));
+    written(ctx.w, Written::Asset { asset, before });
     true
 }
 
@@ -1623,22 +1626,28 @@ pub(crate) fn would_post(ctx: &impl Asks, plan: &EconomyPlan) -> Result<(), Econ
     }
 }
 
-/// **Whether the custody provider would hand `object` out of vault `id` to `actor`**, for one who only
-/// asks: what [`post`] finds out when it moves the thing.
-pub(crate) fn would_move_out(
+/// **Whether the custody provider would make the move of `op` for `actor`**, for one who only asks: what
+/// [`post`] finds out when it moves the thing.
+pub(crate) fn would_move(
     read: &HookReadContext<'_>,
     actor: ObjId,
-    object: ObjId,
-    id: VaultId,
+    op: &CustodyOp,
 ) -> Result<(), EconomyError> {
     let w = read.world();
     let store = w
         .module_state::<EconomyStore>()
         .ok_or(EconomyError::EconomyFrozen)?;
-    let vault = store.snapshot().vault(id);
-    let vault = vault.ok_or(EconomyError::NoSuchVault(id))?;
-    crate::custody::resolve(&store.providers, w, &vault.backing, Some(object))
-        .and_then(|p| p.check_move_out(read, actor, object, &vault.backing, actor))
+    let vault = store.snapshot().vault(op.vault());
+    let vault = vault.ok_or(EconomyError::NoSuchVault(op.vault()))?;
+    crate::custody::resolve(&store.providers, w, &vault.backing, Some(op.object()))
+        .and_then(|p| match op {
+            CustodyOp::Deposit { object, .. } => {
+                p.check_move_into(read, actor, *object, &vault.backing)
+            }
+            CustodyOp::Withdraw { object, to, .. } => {
+                p.check_move_out(read, actor, *object, &vault.backing, *to)
+            }
+        })
         .map_err(|e: CustodyError| EconomyError::Custody(e.to_string()))
 }
 
@@ -4596,6 +4605,7 @@ fn install_commit(ctx: &mut Ctx<'_>, commit: PreparedEconomyCommit) -> Transacti
     for record in accounts.chain(holds).chain(approval).chain(contracts) {
         written(ctx.w, record);
     }
+    crate::observer::tell_assets(ctx.w);
     for id in vaults {
         let store = ctx.w.module_state::<EconomyStore>();
         let vault = store.and_then(|store| store.snapshot().vault(id).cloned());
