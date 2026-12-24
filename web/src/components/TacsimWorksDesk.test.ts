@@ -164,6 +164,7 @@ describe("the fitting shop and the register", () => {
     expect(form.textContent).toContain("Name the core, the buyer and a price in credits.");
     await fireEvent.input(screen.getByLabelText("core offer target"), { target: { value: "902" } });
     await fireEvent.input(screen.getByLabelText("core offer buyer"), { target: { value: "Vex" } });
+    expect(button(form, "Offer").disabled).toBe(true);
     await fireEvent.input(screen.getByLabelText("core offer price credits"), { target: { value: "1200.50" } });
     await fireEvent.click(button(form, "Offer"));
     await fireEvent.click(button(form, "Confirm: Offer #902 to Vex for 1200.50cr"));

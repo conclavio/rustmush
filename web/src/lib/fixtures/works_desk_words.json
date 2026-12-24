@@ -421,6 +421,67 @@
    ]
   },
   {
+   "name": "work under way, whose cancellation has no price",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "rows": [
+      {
+       "id": 7,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "running",
+       "phase_text": "running, 2 of 12 work units",
+       "closed": null,
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": null,
+       "live_fee_text": null,
+       "fee_risen": null,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_text": "44.17cr"
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Order 7: fittings x2 at the works",
+    "Maintenance Spine: running, 2 of 12 work units.",
+    "Fee 265.00cr, booking fee 847.00cr.",
+    "Its cancellation",
+    "  off: Cancel order 7 -> +works/cancel 7: The server did not say how much it is."
+   ]
+  },
+  {
    "name": "an order at another port",
    "desk": "orders",
    "sample": null,
