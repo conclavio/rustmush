@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 use super::*;
+use crate::tui::recorded_server::{ANSWERED, RecordedServer};
 
 #[test]
 fn wave191_unified_context_action_bar_swaps_stances_and_triggers_shift_digits() {
@@ -207,17 +208,18 @@ fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
         "urgent refusal must appear in scrollback"
     );
 
-    // PORT_TRADE_FEED stored in panels + /ship/voyage/status sets under_way cleanly
+    // The voyage of the ship puts the bar of actions under way.
+    assert!(!app.port_walk.has_voyage());
     app.apply_event(&OutputEvent::Panel {
         feed: PORT_TRADE_FEED.into(),
         kind: PanelFrameKind::Keyframe,
         data: serde_json::json!({
             "ship": {
-                "voyage": { "status": "under_way", "dest": "stickney" }
+                "voyage": { "status": "under_way", "destination": "Stickney Yards" }
             }
         }),
     });
-    assert!(app.panels.get(PORT_TRADE_FEED).is_some());
+    assert!(app.port_walk.has_voyage());
 }
 
 #[test]
@@ -367,6 +369,7 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
             "ship": {
                 "hull_id": "#9",
                 "hull_name": "Copperfinch",
+                "berth_state": "under_way",
                 "stowage": {
                     "vault_id": 100,
                     "charter_locked": false,
@@ -432,10 +435,45 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
         .best_ore_payout_hint()
         .expect("ore payout hint");
     assert!(payout_hint.contains("Stickney Yards"));
-    let transit = app
-        .port_walk
-        .living_bridge_transit_banner()
-        .expect("living bridge");
+    let transit = app.port_walk.living_bridge_transit_banner(Instant::now());
     assert!(transit.contains("Accel Burn 30%"));
     assert!(transit.contains("Est Payout 600cr"));
+}
+
+/// Nothing that one character read on a desk or saw on the bridge is there for the next one.
+#[test]
+fn the_desks_and_the_space_log_are_the_characters_own() {
+    for (open, desk) in [
+        (&b"\x1b[24~"[..], "world"),
+        (b"\x02", "squad"),
+        (b"", "exchange"),
+    ] {
+        let mut server = RecordedServer::new();
+        server.log_in("#7", "Ann");
+        let show = |server: &mut RecordedServer| {
+            server.press(open);
+            if desk == "exchange" {
+                let _ = server.app.exchange_desk.open_on(ExchangeTab::default());
+            }
+            server.pass(ANSWERED);
+        };
+        show(&mut server);
+        server.deliver(&OutputEvent::Sys(RichText::plain("Only Ann reads this.")));
+        assert!(server.screen().contains("Only Ann reads this."), "{desk}");
+        aboard(&mut server.app);
+        for hailed in [false, true] {
+            server.deliver(&cockpit_frame(serde_json::json!({
+                "callsign": "Lark", "picket": { "hailed": hailed, "pending": null }
+            })));
+        }
+        assert_eq!(server.app.space_log.entries().len(), 1);
+
+        server.log_in("#8", "Ben");
+        assert!(server.app.space_log.entries().is_empty());
+        let app = &server.app;
+        assert!(!app.world_desk.open && !app.squad_desk.open && !app.exchange_desk.open);
+        server.app.cleared = server.app.scrollback_len();
+        show(&mut server);
+        assert!(!server.screen().contains("Only Ann reads this."), "{desk}");
+    }
 }

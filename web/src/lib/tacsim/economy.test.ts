@@ -3,6 +3,7 @@
 // Unit & component integration tests for Track 6 (Doc 48 Economy, 24-Week Price
 // History Sparklines, Open Jobs & Crew Board, Works, Shipyard, Bay & Lockers).
 
+import { passageOf } from "../fixtures/passages";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/svelte";
@@ -13,7 +14,10 @@ import Game from "../../components/Game.svelte";
 // The deck fetches its windows when one first opens: here they are loaded with the file.
 import "../../components/TacsimPortModals.svelte";
 import { debtsOf, historyOf, list, listingsOf } from "../fixtures/heldFeeds";
+import { buy, depart, filedPlan, sell, step } from "../fixtures/hulls";
 import { GameApp } from "../game.svelte";
+import { GOODS as REFERENCE_GOODS } from "./reference";
+import { planEndsAt, planProfit } from "./sailingPlan";
 import { depthBook } from "./tradeFeeds";
 import type { Envelope, OutputEvent } from "../proto";
 import type { WebSocketLike } from "../ws";
@@ -282,7 +286,6 @@ import {
   foldMiningClaimsLines,
   foldPilotConditionLines,
   SequentialBatchDispatcher,
-  foldSailingOrderLines,
   foldSalvageDeskLines,
   HISTORY_GOODS,
   isIndustryOrderCancelPastHalf,
@@ -301,7 +304,6 @@ import {
   parseJobBoardLines,
   parseMiningClaimsLines,
   parsePilotConditionLines,
-  parseSailingPlanLines,
   parseSalvageDeskLines,
   bindsPlayer,
   resolveJobCommandWithHull,
@@ -331,7 +333,6 @@ import {
   buildRecipeProcurementPlan,
   buildRoundTripCircuitPlan,
   buildSalvagePortfolioAdvisor,
-  buildVoyagePreflightChecklist,
   SHIPPED_MINING_ORES,
   SHIPPED_MUNITIONS,
   SHIPPED_REFIT_PARTS,
@@ -349,10 +350,8 @@ import {
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
   emptyStowageSnapshot,
-  evaluateSailingPlanPnl,
   findBestOutboundArbitrageForPort,
   PORT_TRADE_FEED,
-  resolveSailingPlanTerminalPortId,
   TACSIM_CONTENT_FEED,
 } from "./tradePlans";
 
@@ -507,6 +506,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     };
     const goodIds = new Set(goods.goods.map((g) => g.id));
     for (const g of HISTORY_GOODS) expect(goodIds.has(g.code), g.code).toBe(true);
+    // CL.13b: every good that loads a magazine has a price history and a place in the rearm plans.
+    const rounds = Object.entries(REFERENCE_GOODS).flatMap(([id, good]) => (good.rounds_per_unit ? [id] : []));
+    expect(SHIPPED_MUNITIONS.map((m) => m.goodId as string).sort()).toEqual(rounds.sort());
+    expect(HISTORY_GOODS.map((g) => g.code)).toEqual(expect.arrayContaining(rounds));
   });
 
   it("offers only simulator chassis that exist as unit files (48e L8, clients:G8)", () => {
@@ -694,46 +697,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(readiness.textContent).toContain("5 / 5");
     expect(readiness.textContent).toContain("[READY]");
   }, 15_000);
-
-  it("Wave E: folds and parses +ship/orders header, rows, pause/resume, strike, and clear", () => {
-    let lines: string[] = [];
-    for (const raw of [
-      "The Salt Moth's sailing plan (DR-01), revision 3: running.",
-      "  1. buy 10t metals — next, at Ceres Freeport",
-      "  2. depart stickney — pending",
-      "Next due: order 1 at Ceres Freeport",
-    ]) {
-      const next = foldSailingOrderLines(lines, raw);
-      if (next !== null) lines = next;
-    }
-    let parsed = parseSailingPlanLines(lines);
-    expect(parsed.hullLabel).toBe("Salt Moth");
-    expect(parsed.revision).toBe(3);
-    expect(parsed.planState).toBe("running");
-    expect(parsed.nextDue).toBe("order 1 at Ceres Freeport");
-    expect(parsed.orders).toHaveLength(2);
-    expect(parsed.orders[0]!.isNext).toBe(true);
-    expect(parsed.orders[0]!.portLabel).toBe("Ceres Freeport");
-    expect(parsed.orders[1]!.strikeCommand).toBe("+ship/order del 2");
-    expect(parsed.orders[1]!.skipCommand).toBe("+ship/order skip 2");
-
-    // Striking order 2 drops only order 2
-    lines = foldSailingOrderLines(lines, "Order 2 is struck from the sailing plan.") ?? lines;
-    parsed = parseSailingPlanLines(lines);
-    expect(parsed.orders).toHaveLength(1);
-    expect(parsed.orders[0]!.orderId).toBe(1);
-
-    // Pause notice sets paused state
-    lines = foldSailingOrderLines(lines, "The sailing plan is paused; nothing more runs until +ship/order resume.") ?? lines;
-    parsed = parseSailingPlanLines(lines);
-    expect(parsed.planState).toBe("paused");
-
-    // Clearing empties orders
-    lines = foldSailingOrderLines(lines, "Sailing plan cleared.") ?? lines;
-    parsed = parseSailingPlanLines(lines);
-    expect(parsed.orders).toHaveLength(0);
-    expect(parsed.planState).toBe("empty");
-  });
 
   it("Wave F: folds and parses +coop/statement buyout progress and +sortie/contract + +passage roster", () => {
     let stmtLines: string[] = [];
@@ -952,7 +915,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(portfolio.registryOpenSummary).toBe("12 open · 2 commons");
   });
 
-  it("Review PR 2: real server formats for escort <hull>, sailing plan, and bay headers", () => {
+  it("Review PR 2: real server formats for escort <hull> and bay headers", () => {
     // B-14: Escort take command substitutes active hull and never emits unresolved `<hull>`
     expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99")).toBe(
       "+escort/accept 42 with=#99",
@@ -962,27 +925,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(["+haul/accept 42 go", "+sortie/hire #802"].map(bindsPlayer)).toEqual([true, true]);
     expect(["+passage/offer Leila", "+sortie/board #802", "page Mara="].map(bindsPlayer)).toEqual([false, false, false]);
     expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>")).toBeNull();
-
-    // B-19: Real sailing plan clear, no-plan, and resume replies (`tacsim/src/port/orders.rs`)
-    let sLines: string[] = [];
-    for (const raw of [
-      "The Salt Moth's sailing plan (DR-01), revision 3: paused.",
-      "  1. buy 10t metals — next, at Ceres Freeport",
-      "The sailing plan runs again from order 1.",
-    ]) {
-      sLines = foldSailingOrderLines(sLines, raw) ?? sLines;
-    }
-    expect(parseSailingPlanLines(sLines).planState).toBe("running");
-
-    sLines = foldSailingOrderLines(sLines, "The sailing plan is cleared.") ?? sLines;
-    expect(parseSailingPlanLines(sLines).orders).toHaveLength(0);
-    expect(parseSailingPlanLines(sLines).planState).toBe("empty");
-
-    sLines = foldSailingOrderLines(sLines, "The Salt Moth's sailing plan (DR-01), revision 4: running.") ?? sLines;
-    sLines = foldSailingOrderLines(sLines, "  1. depart stickney — next") ?? sLines;
-    sLines = foldSailingOrderLines(sLines, "No sailing plan is filed for the Salt Moth.") ?? sLines;
-    expect(parseSailingPlanLines(sLines).orders).toHaveLength(0);
-    expect(parseSailingPlanLines(sLines).planState).toBe("empty");
 
     // B-42: `+sortie/crew` header must not overwrite active `+bay` report
     let bayLines: string[] = [];
@@ -1060,12 +1002,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(brokeTurnaround.fuel.buyQty).toBe(0);
 
     const brokeTopUps = computeRouteSupplyTopUps(
-      [{ venue: "stickney", body: "phobos", to: "Stickney", loaded: { burn_t: 10, crew_days: 10 } }],
+      passageOf("stickney", { burn_t: 10, crew_days: 10 }, 0, 0),
       [fuelAsk, provAsk],
       new Map(),
       stow,
       0,
-      "stickney",
     );
     expect(brokeTopUps).toBeNull();
   });
@@ -1219,17 +1160,17 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       ]),
     ).toHaveLength(0);
 
-    // B-65: Server-rendered +ship/orders rows with comma labels & `depart for <Venue Name> now`
-    const realOrders = [
-      { summary: "buy metal concentrate, 20 t, not over 200.00cr/t" },
-      { summary: "depart for Stickney Yards now" },
-      { summary: "sell metal concentrate, all, not under 250.00cr/t" },
-      { summary: "buy yard fittings, crated, 10 t" },
-      { summary: "depart for Ceres Freeport daily at 08:00 UTC" },
-      { summary: "sell yard fittings, crated, all" },
+    const filed = [
+      step(1, "", buy("metals", 20, 20_000), "ceres"),
+      step(2, "", depart("stickney"), "ceres"),
+      step(3, "", sell("metals", "all", 25_000), "stickney"),
+      step(4, "", buy("industrial_parts", 10), "stickney"),
+      step(5, "", depart("ceres"), "stickney"),
+      step(6, "", sell("industrial_parts", "all"), "ceres"),
     ];
-    const planPnl = evaluateSailingPlanPnl(
-      realOrders,
+    const { steps } = filedPlan(filed);
+    const planPnl = planProfit(
+      steps,
       {
         venueId: "ceres",
         hullPort: "ceres",
@@ -1254,14 +1195,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       },
       stow,
     );
-    expect(planPnl).not.toBeNull();
-    expect(planPnl!.buyLegs).toBe(2);
-    expect(planPnl!.sellLegs).toBe(2);
-    expect(planPnl!.departLegs).toBe(2);
-    expect(planPnl!.estBuyOutlayMinor).toBe(660_000);
-    expect(planPnl!.estSellRevenueMinor).toBe(1_000_000);
-    expect(planPnl!.estNetMarginMinor).toBe(340_000);
-    expect(resolveSailingPlanTerminalPortId(realOrders, "ceres")).toBe("ceres");
+    expect(planPnl).toMatchObject({ spentMinor: 660_000, earnedMinor: 1_000_000, netMinor: 340_000 });
+    expect([planEndsAt(steps, "luna"), planEndsAt(steps.slice(0, 3), "luna"), planEndsAt([], "luna")]).toEqual(["ceres", "stickney", "luna"]);
 
     // B-66: Real venue table (all 6 ports + 7 sites, no bogus non-venues) + unit-count-to-mass conversion
     expect(normalizeJobPortToken("Aitken Highport")?.id).toBe("luna");
@@ -1487,16 +1422,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(noShipTrade.hasAuthoritativeStowage).toBe(false);
     expect(noShipTrade.stowage.cargoMaxKg).toBe(0);
 
-    // 4. B-159: 16-order sailing plan with 12 done/skipped + 4 pending has 12 remaining slots
-    const mixedPlan = parseSailingPlanLines([
-      "The Slack Water's sailing plan (DR-02), revision 12: running.",
-      ...Array.from({ length: 12 }, (_, i) => `  ${i + 1}. stop — ${i % 2 === 0 ? "done" : "skipped"}`),
-      ...Array.from({ length: 4 }, (_, i) => `  ${i + 13}. stop — ${i === 0 ? "next" : "pending"}`),
-    ]);
-    expect(mixedPlan.orders).toHaveLength(16);
-    expect(mixedPlan.activeOrderCount).toBe(4);
-    expect(mixedPlan.remainingSlots).toBe(12);
-    expect(mixedPlan.isQueueFull).toBe(false);
   });
 
   it("Wave NX: formats buy bids, OTC/org asks, @inv lot ops, parses lot lineage", () => {
@@ -1546,7 +1471,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   });
 
   it("Wave NY: expands HISTORY_GOODS with raw ores & munitions, supports multi-venue history/jobs, remote quotes, and route+refining arbitrage economics", () => {
-    // 1. All 4 raw ores & 7 munitions are in HISTORY_GOODS (and pinned against market/goods.json by existing test)
+    // 1. All 4 raw ores & the munitions are in HISTORY_GOODS (and pinned against market/goods.json by existing test)
     const codes = new Set<string>(HISTORY_GOODS.map((g) => g.code));
     for (const expected of [
       "metal_ore",
@@ -1855,7 +1780,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         destPortId: "stickney",
         departAt: "+1h",
         departUntil: "+4h",
-        viaKirkwood: true,
+        via: "kirkwood",
         throttlePermille: 500,
       }),
     ).toBe("+ship/order depart stickney at=+1h until=+4h via=kirkwood throttle=500");
@@ -2794,7 +2719,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
   it("Wave OU: computes mining full-hold ore yield rankings, claim urgency, and Bay munitions restock plans", () => {
     expect(SHIPPED_MINING_ORES.length).toBe(4);
-    expect(SHIPPED_MUNITIONS.length).toBe(7);
+    expect(SHIPPED_MUNITIONS.length).toBe(8);
     for (const mun of SHIPPED_MUNITIONS) {
       expect(WORKS_RECIPES.some((r) => r.id === mun.worksRecipeId), mun.goodId).toBe(true);
     }
@@ -3080,7 +3005,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(spreads[0]?.tier).toBe("wide");
   });
 
-  it("Wave OX: computes voyage pre-flight supply readiness and delinquent-first debt solvency paydown plan", () => {
+  it("Wave OX: computes a delinquent-first debt solvency paydown plan", () => {
     const trade = {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
       portName: "Ceres Freeport",
@@ -3100,35 +3025,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         arrearsMinor: 10_000, // 100cr locker arrears
       },
     };
-
-    const bayReport = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "Condition: operational.",
-      "hull  damaged  300/400",
-      "      cannon_105  intact  10/40 rounds",
-      "armor hull  400.00cr  2h00",
-      "rearm cannon_105 (30 rounds, 30 ammo_he_105)  7.50cr  0h30",
-    ]);
-
-    const preflight = buildVoyagePreflightChecklist(trade, "stickney", bayReport, "#77");
-    expect(preflight.status).toBe("needs_repair");
-    expect(preflight.havePropellantTonnes).toBe(10);
-    expect(preflight.haveProvisionsDays).toBe(20);
-    expect(preflight.hullDamaged).toBe(true);
-    expect(preflight.ordnanceShort).toBe(true);
-    expect(preflight.rearmBayCommand).toBe("+bay/order #77=rearm");
-    expect(preflight.plotRouteCommand).toBe("+ship/plan stickney");
-    expect(preflight.advisoryNote).toContain("Run +ship/plan stickney");
-
-    // B-027: a full tank, full stores and a sound hull still clear nothing. The client has no true burn.
-    const fueled = buildVoyagePreflightChecklist(
-      { ...trade, stowage: { ...trade.stowage, propellantKg: 80_000, provisionsCrewDays: 120 } },
-      "stickney",
-      null,
-      "#77",
-    );
-    expect(fueled.status).toBe("plan_required");
-    expect(fueled.statusLabel).toBe("Run +ship/plan");
 
     // Debt solvency plan: delinquent debt #42 (3,000cr) + normal debt #19 (1,000cr) = 4,000cr total vs 2,500cr cash: the list holds the locker's rent -> delinquent_urgent!
     const debts = debtsOf(
@@ -3834,7 +3730,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const circuits = buildRoundTripCircuitPlan(trade);
     expect(circuits.length).toBeGreaterThan(0);
 
-    const emptyPlan = parseSailingPlanLines([]);
+    const emptyPlan = filedPlan([]);
     const seqReady = buildLoopAutopilotSequencer(trade, emptyPlan, circuits, [], true);
     expect(seqReady.sourceKind).toBe("round_trip");
     expect(seqReady.status).toBe("ready_to_queue");
@@ -3849,12 +3745,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(seqReady.commands).toContain("+ship/order depart ceres");
 
     // Held sailing plan blocks automatic queueing and offers resume command
-    const heldPlan = parseSailingPlanLines([
-      "The Phoenix's sailing plan (DR-01), revision 4: held.",
-      "  1. buy 10t metals — held, at Ceres Freeport",
-    ]);
+    const heldStep = step(1, "buy metals, 10 t", buy("metals", 10), "ceres", { state: "held" });
+    const heldPlan = filedPlan([heldStep], { state: "held", hold: { step_id: 1, reason: "The hold is full.", retry: false }, next_due: { step_id: 1, state: "held" } });
     const seqHeld = buildLoopAutopilotSequencer(trade, heldPlan, circuits, [], true);
     expect(seqHeld.status).toBe("plan_held");
+    expect(seqHeld.advisoryNote).toContain("(held: The hold is full.)");
     expect(seqHeld.canQueueAll).toBe(false);
     expect(seqHeld.resumePlanCommand).toBe("+ship/order resume");
   });
@@ -4031,7 +3926,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Workshop throughput cr/WU: metals = 10*3.5k = 35k input -> 4*21k = 84k output => +49k / 2 WU = +24,500 minor/WU!
     const wt = buildWorkshopThroughputOptimizer(trade);
     expect(wt.status).toBe("inputs_ready");
-    expect(wt.rows.length).toBe(12);
+    expect(wt.rows.length).toBe(13);
     expect(wt.topCraftableNow?.recipeId).toBe("metals");
     expect(wt.topCraftableNow?.stowedCraftableBatches).toBe(3);
     expect(wt.topCraftableNow?.netMarginMinor).toBe(49_000);
@@ -4333,20 +4228,26 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const drayOrd = buildSpaceOrdnanceReadinessAdvisor(trade);
     expect(drayOrd.fitId).toBe("dray_p");
     expect(drayOrd.status).toBe("restock_needed");
-    expect(drayOrd.lines.length).toBe(1);
+    expect(drayOrd.lines.length).toBe(2);
     expect(drayOrd.lines[0]!.goodSlug).toBe("pd_box");
     expect(drayOrd.lines[0]!.missingUnits).toBe(5);
-    expect(drayOrd.missingReloadBuyCostMinor).toBe(125_000); // 5 * 25,000
+    expect(drayOrd.lines[1]).toMatchObject({ goodSlug: "decoy_canister", fullLoadUnits: 4, missingUnits: 4, missingBuyCostMinor: 1_200_000 });
+    expect(drayOrd.missingReloadBuyCostMinor).toBe(1_325_000); // 5 * 25,000 + 4 * 300,000
     expect(drayOrd.lines[0]!.worksBatchInputMinor).toBe(55_000); // 40k + 5k + 10k
-    expect(drayOrd.topBuyPreviewCommand).toBe("+market/buy pd_box 5");
-    expect(drayOrd.topCraftQuoteCommand).toBe("+works/quote pd_box");
+    expect(drayOrd.lines[0]!.buyPreviewCommand).toBe("+market/buy pd_box 5");
+    expect(drayOrd.topBuyPreviewCommand).toBe("+market/buy decoy_canister 4");
+    expect(drayOrd.topCraftQuoteCommand).toBe("+works/quote decoy_canister");
 
-    // Corvette fit checks all 3 munitions (12 pd_box, 24 spinal_round, 8 torpedo) + warship screen
+    // CL.13b: with every box aboard and no canister, her reload is not full.
+    const boxesOnly = buildSpaceOrdnanceReadinessAdvisor({ ...trade, stowage: { cargoLines: [{ good: "pd_box", qty: 8 }] } });
+    expect(boxesOnly).toMatchObject({ status: "restock_needed", reloadCoveragePct: 67, missingReloadBuyCostMinor: 1_200_000 });
+
+    // Corvette fit checks all 4 munitions (12 pd_box, 24 spinal_round, 8 torpedo, 6 decoy_canister) + warship screen
     const corvOrd = buildSpaceOrdnanceReadinessAdvisor({ ...trade, hullUnit: "tacsim.unit.corvette" });
     expect(corvOrd.fitId).toBe("corvette");
-    expect(corvOrd.lines.length).toBe(3);
-    // Full reload: 12*25k (300k) + 24*60k (1,440k) + 8*400k (3,200k) = 4,940,000
-    expect(corvOrd.fullReloadBuyCostMinor).toBe(4_940_000);
+    expect(corvOrd.lines.length).toBe(4);
+    // Full reload: 12*25k (300k) + 24*60k (1,440k) + 8*400k (3,200k) + 6*300k (1,800k) = 6,740,000
+    expect(corvOrd.fullReloadBuyCostMinor).toBe(6_740_000);
     // Highest missing buy cost is torpedo (8 * 400k = 3,200k)
     expect(corvOrd.topBuyPreviewCommand).toBe("+market/buy torpedo 8");
     expect(corvOrd.topCraftQuoteCommand).toBe("+works/quote torpedo");
@@ -5086,11 +4987,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave QG: estimates space ordnance Works reload savings and tracks corridor passenger fare margins & follow-ups", () => {
     // 1. Space Ordnance Works Production & Reload Cost Estimator
     const ord = buildSpaceOrdnanceWorksEstimator({ venueId: "ceres", clearedVenues: CLEARED.ceres });
-    expect(ord.rows).toHaveLength(3);
+    expect(ord.rows).toHaveLength(4);
     expect(ord.sharedBatchBomMinor).toBe(55_000); // 400 + 50 + 100 = 550cr
     expect(ord.drayFullPdVendorMinor).toBe(200_000); // 8 * 250cr = 2,000cr
     expect(ord.drayFullPdCraftedMinor).toBe(18_333); // ~183.33cr
-    expect(ord.corvetteFullReloadVendorMinor).toBe(4_940_000); // 3k + 14.4k + 32k = 49,400cr
+    expect(ord.corvetteFullReloadVendorMinor).toBe(6_740_000); // 3k + 14.4k + 32k + 18k = 67,400cr
+    expect(ord.rows[3]).toMatchObject({ recipeId: "decoy_canister", drayReloadUnits: 4, corvetteReloadUnits: 6, halcyonReloadUnits: 8 });
     const torp = ord.rows.find((r) => r.recipeId === "torpedo")!;
     expect(torp.batchRefValueMinor).toBe(800_000); // 2 * 4,000cr = 8,000cr
 

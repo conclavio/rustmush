@@ -215,7 +215,7 @@ impl InterfaceAbilityProvider for TravelInterface {
                     }
                     lines.push(format!(
                         "The {carrier_name}: {}",
-                        crate::travel::position_line(st, ctx.w, j)
+                        crate::travel::position_line(st, ctx.w, asker, j)
                     ));
                     if lines.len() >= 6 {
                         break;
@@ -233,7 +233,7 @@ impl InterfaceAbilityProvider for TravelInterface {
                 let st = state(ctx)?;
                 let here = here_of(ctx.w, asker);
                 let line = if let Some(j) = st.travel.journey_of(asker) {
-                    crate::travel::position_line(st, ctx.w, j)
+                    crate::travel::position_line(st, ctx.w, asker, j)
                 } else if let Some(line) = crate::travel_cmd::aboard_line(ctx.w, asker) {
                     // S9.2: aboard a hull under way on the placement graph.
                     line
@@ -243,7 +243,7 @@ impl InterfaceAbilityProvider for TravelInterface {
                         here.map_or_else(String::new, |h| mush_core::output::display_name(
                             ctx.w, h
                         )),
-                        crate::travel::position_line(st, ctx.w, j)
+                        crate::travel::position_line(st, ctx.w, asker, j)
                     )
                 } else {
                     "You are not traveling.".to_string()

@@ -707,6 +707,8 @@ fn accept(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
             p.invited.retain(|i| i.who != who);
             p.bump();
             put_party(ctx, p);
+            // Written although the command is refused.
+            ctx.out.pin_deferred();
         }
         return Err(refused);
     }

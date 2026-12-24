@@ -2707,7 +2707,7 @@ export interface QuickActionQuestContext {
   hasVehicleBay?: boolean;
   /** Estimated gross credit payout (whole credits) for cargo sellable at the currently docked station port. */
   dockedLocalCargoSellCr?: number;
-  /** Live `sky.chart` supply deficit when aboard & docked at a station port without a quest override. */
+  /** What the ship is short of for the next passage, as the server counts it, when aboard & docked at a station port without a quest override. */
   dockedRouteSupplyDeficit?: { kind: "fuel" | "stores"; addAmount: number } | null;
 }
 

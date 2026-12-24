@@ -54,7 +54,7 @@
       "count": 1,
       "kind": "hit",
       "section": "hull",
-      "seq": 75972001,
+      "seq": 75990001,
       "shooter": {
         "id": "picket.14.1",
         "name": "Interdictor Picket",
@@ -73,7 +73,7 @@
       "count": 2,
       "kind": "launch",
       "section": null,
-      "seq": 75972002,
+      "seq": 75990002,
       "shooter": {
         "id": "picket.14.1",
         "name": "Interdictor Picket",
@@ -92,7 +92,7 @@
       "count": 1,
       "kind": "hit",
       "section": "drive",
-      "seq": 75972003,
+      "seq": 75990003,
       "shooter": null,
       "stopped_by": null,
       "target": {

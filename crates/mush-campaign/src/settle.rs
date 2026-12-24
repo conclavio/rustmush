@@ -336,7 +336,13 @@ fn settle_root(ctx: &mut Ctx<'_>, doc: OperationDoc, outcome: &str, abandoning: 
         .into_iter()
         .take(mush_canon::MAX_ENTITIES_PER_EVENT)
         .collect();
-    let scope = scope_for(&doc.terms.visibility);
+    // Nobody was told of an operation that was dropped before its activation, and the chronicle does
+    // not tell them.
+    let scope = if doc.runtime.dropped {
+        CanonScope::Secret
+    } else {
+        scope_for(&doc.terms.visibility)
+    };
     let now = ctx.w.now();
     let visibility_label = match scope {
         CanonScope::Public => "public",
@@ -443,7 +449,10 @@ pub fn abandon(ctx: &mut Ctx<'_>, id: OperationId) -> bool {
         return false;
     };
     match doc.runtime.state {
-        OperationState::Activated | OperationState::Running | OperationState::Declared => {
+        OperationState::Activated | OperationState::Running => settle_root(ctx, doc, "abort", true),
+        OperationState::Declared => {
+            let mut doc = doc;
+            doc.runtime.dropped = true;
             settle_root(ctx, doc, "abort", true)
         }
         // **The exit from `Resolving`** (E7 cut 9 independent verify fold, C4;

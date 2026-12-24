@@ -556,6 +556,13 @@ owner = "sim"
 reason = "S9.2: seeds one carrier journey along the seeded corridor so the atlas's journey listing and `travel.status` can be seen answering for it."
 
 [[site]]
+module = "tacsim/tests::salvage_recover_cl48"
+accessor = "World::module_state_mut"
+slot = "JourneyBook"
+owner = "sim"
+reason = "Doc 53 unit SF1, test-only: puts forty copies of a lost ship's journey before hers, to pin that her owner still finds her. Losing forty ships in play takes too long for a story. Production only reads the book here."
+
+[[site]]
 module = "mush-campaign/tests::e7r2"
 accessor = "World::module_state_mut"
 slot = "SpatialState"

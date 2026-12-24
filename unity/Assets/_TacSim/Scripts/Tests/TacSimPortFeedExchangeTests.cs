@@ -30,6 +30,14 @@ namespace TacSim.Tests
             _server.Pass(ms);
         }
 
+        /// <summary>The voyage takes 50 t and 5 d, and she has nothing aboard.</summary>
+        private void HasEmptyTanks()
+        {
+            var passage = _server.Frames[PortFeedStore.PassageFeed]["passage"];
+            foreach (var (key, value) in new[] { ("tank_t", 0), ("tank_needed_t", 50), ("tank_short_t", 50), ("stores_crew_days", 0), ("stores_needed_crew_days", 5), ("stores_short_crew_days", 5) })
+                passage[key] = JsonNode.FromLong(value);
+        }
+
         /// <summary>The solar chart with one route, for which the ship has neither the fuel nor the stores.</summary>
         private void ReadChart() => _coord.Hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{""chart"":{""vantage"":{""body"":""ceres"",""port"":""Ceres Freeport""},
                 ""bodies"":[{""id"":""ceres"",""label"":""Ceres"",""r_au"":2.77,""here"":true},{""id"":""phobos"",""label"":""Phobos"",""r_au"":1.52}],
@@ -156,7 +164,7 @@ namespace TacSim.Tests
                 Follow();
                 CollectionAssert.AreEqual(new[] { @"port.trade {""sections"":[""ship""]}" }, _server.Asked);
             }
-            Aboard(null, @"{""docked"":false,""port"":null,""voyage"":{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}}");
+            Aboard(null, @"{""docked"":false, ""berth_state"": ""under_way"",""port"":null,""voyage"":{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}}");
             ShipAlone();
             Assert.AreEqual((string.Empty, true), (Trade.AboardDockedPortHint, Trade.HasActiveVoyage));
             StringAssert.DoesNotContain("Ceres Freeport", Words("EmptyNotice"));
@@ -186,9 +194,9 @@ namespace TacSim.Tests
             Assert.IsTrue(Trade.PortLockerOpen);
         }
 
-        [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}")]
+        [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}")]
         [TestCase(TradeTerminalTab.History, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|" + Books + "|port.finance {\"good\":\"volatiles\",\"sections\":[\"market_history\",\"order_depth\"]}")]
-        [TestCase(TradeTerminalTab.Sailing, "+ship/orders", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}")]
+        [TestCase(TradeTerminalTab.Sailing, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}")]
         public void ATradeTabAsksOnceWhenItOpens_AndTheMovedOnesSendNoCommand(TradeTerminalTab tab, string stillText, string asks)
         {
             OpenClient();
@@ -388,9 +396,10 @@ namespace TacSim.Tests
         [TestCase("You have not enough credits.")]
         public void TwoPurchasesOfTheExchangeAreOnTheirWay_UntilTheBoardWasReadAfterThem(params string[] lastWords)
         {
+            HasEmptyTanks();
             OpenTrade(TradeTerminalTab.Exchange);
-            ReadChart();
-            _coord.Hud.RefreshTradeTerminal();
+            Follow();
+            _server.Asked.Clear();
             string Shown() => _coord.Hud.ExchangeRouteTopUpAllLabelSnapshot;
             string rest = Shown();
             StringAssert.StartsWith("Top Up All", rest);
@@ -411,12 +420,14 @@ namespace TacSim.Tests
         [Test]
         public void TheSolarMapBuysSuppliesOnce_AndSaysSo()
         {
+            HasEmptyTanks();
             OpenClient();
             Follow();
             var map = _coord.Hud.SolarMap;
             map.SetOpen(true);
             ReadChart();
             map.SelectBody("phobos", "stickney");
+            Follow();
             Follow();
             _sent.Clear();
             string rest = map.InlineFixButtonLabelSnapshot;
@@ -654,37 +665,37 @@ namespace TacSim.Tests
         [Test]
         public void MyListingsAtAnotherPortShowHere_WithTheServersReasonOnAButtonThatIsOff()
         {
-            var held = BookFeed.Listing(88, "ask", "metals", "metal concentrate", 5, 20000);
+            var held = BookFeed.Listing(90, "ask", "metals", "metal concentrate", 5, 20000);
             held["can_withdraw"] = JsonNode.FromBool(false);
-            held["withdraw_blocked_text"] = JsonNode.FromString("The goods of #88 are on their way to a buyer.");
+            held["withdraw_blocked_text"] = JsonNode.FromString("The goods of #90 are on their way to a buyer.");
             Section("port.finance", "my_listings")["rows"].Add(held);
             var silent = BookFeed.Listing(89, "bid", "metals", "metal concentrate", 5, 20000);
             silent.RemoveKey("can_withdraw");
             silent.RemoveKey("quantity");
             Section("port.finance", "my_listings")["rows"].Add(silent);
             OpenTrade(TradeTerminalTab.History);
-            StringAssert.Contains("[MY ASK #87] structural alloy stock · 20 x 300.00cr [Stickney Yards]", Words("MyListingCard_87"));
-            StringAssert.Contains("The goods of #88 are on their way to a buyer.", Words("MyListingCard_88"));
-            Assert.IsFalse(Button("MyListingCard_88", "WITHDRAW").interactable);
+            StringAssert.Contains("[MY ASK #88] structural alloy stock · 20 x 300.00cr [Stickney Yards]", Words("MyListingCard_88"));
+            StringAssert.Contains("The goods of #90 are on their way to a buyer.", Words("MyListingCard_90"));
+            Assert.IsFalse(Button("MyListingCard_90", "WITHDRAW").interactable);
             StringAssert.Contains("unknown x 200.00cr", Words("MyListingCard_89"));
             StringAssert.Contains("The server did not say whether you can.", Words("MyListingCard_89"));
             Assert.IsFalse(Button("MyListingCard_89", "WITHDRAW").interactable);
 
-            Button("MyListingCard_87", "WITHDRAW").onClick.Invoke();
+            Button("MyListingCard_88", "WITHDRAW").onClick.Invoke();
             CollectionAssert.IsEmpty(_sent);
-            Button("MyListingCard_87", "CONFIRM WITHDRAW").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+market/withdraw 87" }, _sent);
-            Assert.IsFalse(Button("MyListingCard_87", "SENT").interactable);
+            Button("MyListingCard_88", "CONFIRM WITHDRAW").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+market/withdraw 88" }, _sent);
+            Assert.IsFalse(Button("MyListingCard_88", "SENT").interactable);
             // The server refused, so the row is there still, and it can be pressed again.
             _server.Pass(AnsweredMs);
-            Assert.IsTrue(Button("MyListingCard_87", "WITHDRAW").interactable);
+            Assert.IsTrue(Button("MyListingCard_88", "WITHDRAW").interactable);
             Section("port.finance", "my_listings")["rows"].AsArray().RemoveAt(0);
             _server.Change("port.finance/my_listings");
             Follow();
             Assert.AreEqual(2, Desk.ParsedPersonalListingCount);
         }
 
-        [TestCase("WITHDRAW", "+market/withdraw 87")]
+        [TestCase("WITHDRAW", "+market/withdraw 88")]
         [TestCase("ACCEPT QUOTE", "+market/accept #6")]
         [TestCase("Post Ask", "+market/post #99 price=25000 days=7")]
         [TestCase("Post Bid", "+market/bid tacsim:")]
@@ -693,7 +704,7 @@ namespace TacSim.Tests
             Section("port.trade", "locker")["open"] = JsonNode.FromBool(true);
             Section("port.trade", "locker")["vault_id"] = JsonNode.FromLong(77);
             OpenTrade(TradeTerminalTab.History);
-            Button button = act == "WITHDRAW" ? Button("MyListingCard_87", act)
+            Button button = act == "WITHDRAW" ? Button("MyListingCard_88", act)
                 : act == "ACCEPT QUOTE" ? Button("OpenQuoteCard_6", act)
                 : Button(act == "Post Ask" ? "PostAskInputsRow" : "PostBidInputsRow", act);
             if (act == "Post Ask") Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true)[0].text = "#99";

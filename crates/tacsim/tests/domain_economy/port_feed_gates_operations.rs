@@ -17,7 +17,7 @@ use crate::driving_rig::{
     pilot, prospector, put_record, reboot_editing, run, station_room, stocked, store, teleport,
     to_cell,
 };
-use crate::operations_gates::{Seen, hints, offered, offers, pull, refusal};
+use crate::operations_gates::{Seen, hints, offered, offered_at, offers, pull, refusal};
 
 /// The first row of the list at `path`.
 fn first<'a>(frame: &'a Value, path: &str) -> &'a Value {
@@ -168,7 +168,6 @@ fn port_feed_gates_match_the_commands() {
     let frame = seen.agree(&mut rig.tw, captain);
     let seat = first(&frame, "/stations/rows");
     assert_eq!(seat["is_focused"], true);
-    let _ = offered(&mut rig.tw, captain, "release");
     let hand_off = offered(&mut rig.tw, captain, "handoff");
     assert_eq!(refusal(&mut rig.tw, captain, &hand_off), None);
     // The clients' sample of a rented rig with everything there is to it.
@@ -178,6 +177,11 @@ fn port_feed_gates_match_the_commands() {
     });
     assert!(!offers(&sample).is_empty());
     let _ = rig.tw.engine_mut().take_authoritative_submit();
+    let billet = ("/stations/rows/*", "release");
+    let release = offered_at(&mut rig.tw, captain, billet);
+    assert_eq!(refusal(&mut rig.tw, captain, &release), None);
+    let asked = rig.tw.engine_mut().take_authoritative_submit();
+    assert!(asked.is_some(), "the release is asked for");
     let leave = offered(&mut rig.tw, captain, "leave");
     let said = run(&mut rig.tw, captain, &leave);
     assert!(said.contains("You step into the vehicle bay"), "{said}");
@@ -264,21 +268,27 @@ fn port_feed_gates_match_the_commands() {
     ];
     assert_eq!(answers, [&json!(false); 3], "{seat}");
 
-    // Every act was seen both ways, but for the three that `claims.rs` shows, and those of a salvage claim
-    // and of a field: `salvage_close.rs`, `field_fr1.rs` and `field_fr2.rs` in `domain_field` show them.
-    for act in crate::operations_gates::acts() {
-        if ["renew", "release", "contest", "file", "mark", "void"].contains(&act) {
+    // Every gate was seen both ways, but for those that another story shows: `claims.rs` a claim,
+    // `house_resale_rs6c2.rs` a used hull, and `salvage_close.rs`, `field_fr1.rs` and `field_fr2.rs` in
+    // `domain_field` a salvage claim and a field.
+    let elsewhere = [
+        "/claims/rows/",
+        "/salvage/",
+        "/used_hulls/",
+        "/active_fields/",
+    ];
+    for gate in crate::operations_gates::gates() {
+        if elsewhere.iter().any(|place| gate.0.starts_with(place)) {
             continue;
         }
         for taken in [false, true] {
             assert!(
-                seen.0.contains(&(act, taken)),
-                "{act} {taken}: {:?}",
+                seen.0.contains(&(gate, taken)),
+                "{gate:?} {taken}: {:?}",
                 seen.0
             );
         }
     }
-    assert!(seen.0.contains(&("release", true)));
     crate::port_sample::hold_sample("port_operations_cab.json", &sample, &CAB_SHOWS)
         .expect("the sample");
 }

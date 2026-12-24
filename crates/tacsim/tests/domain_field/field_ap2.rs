@@ -389,3 +389,92 @@ async fn ap2_urvara_an_absent_leader_is_offered_the_void_on_login_and_takes_it()
 async fn ap2_urvara_the_offer_runs_ten_ic_minutes_from_each_return() {
     waiting_gate(&URVARA_REACH, Then::LetLapse).await;
 }
+
+/// **An ordinary offer that is still open is told to a leader who logs in again** (doc 53c §4), whose
+/// counts ended with the session before, and to one whose link is back. It closes when it would have,
+/// and nothing is said of one that has lapsed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_offer_is_told_at_login_and_ends_when_it_would_have() {
+    let mut rig = crate::driving_rig::stocked();
+    let who = rig.tw.spawn_player("Returning");
+    let until_ic = ic_now(&rig.tw) + VOID_WINDOW_IC_S;
+    let cause = format!("{}ab:{}", cause_prefix(&cid(AHUNA), 3), who.0);
+    staff_hand(&mut rig, |ctx| {
+        let faction = mush_faction::ensure_faction(ctx, FACTION).expect("the faction");
+        let opened_at = ctx.w.now();
+        mush_faction::record_voidable_standing(
+            ctx,
+            &cause,
+            who,
+            &[mush_faction::StandingEffect { faction, delta: -4 }],
+            "Fire by A on B.",
+            Some(who),
+            Some(mush_faction::VoidWindow {
+                opened_at,
+                until_ic,
+            }),
+        )
+        .expect("the offer");
+    });
+    let offered = |rig: &mut Rig| {
+        let frame = crate::operations_gates::pull(&mut rig.tw, who, serde_json::json!({}));
+        frame["active_fields"]["void_offer"]["until_ic"].clone()
+    };
+    let number = |rig: &mut Rig| {
+        let hints = crate::operations_gates::hints(&mut rig.tw);
+        let theirs = hints.get(&who).and_then(|hint| hint.get("active_fields"));
+        theirs.copied()
+    };
+    let _ = number(&mut rig);
+
+    // The link drops and is back: the session, and its counts, are the same.
+    let conn = (1..=128).find(|conn| rig.tw.engine().actor_of(*conn) == Some(who));
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    for inbound in [
+        mush_core::Inbound::ConnDown {
+            conn: conn.expect("a connection"),
+            actor: who,
+            reason: mush_core::DisconnectKind::Lost,
+        },
+        mush_core::Inbound::ConnUp {
+            conn: 900,
+            actor: who,
+            caps_structured: false,
+            from_linkdead: true,
+        },
+    ] {
+        rig.tw.engine_mut().step(inbound, &mut out, &mut fx);
+    }
+    assert_eq!(number(&mut rig), Some(1), "the link is back");
+    assert_eq!(offered(&mut rig), until_ic);
+
+    // A new session.
+    let log_out = |rig: &mut Rig| {
+        for conn in [900].into_iter().chain(1..=128) {
+            if rig.tw.engine().actor_of(conn) == Some(who) {
+                let down = mush_core::Inbound::ConnDown {
+                    conn,
+                    actor: who,
+                    reason: mush_core::DisconnectKind::Quit,
+                };
+                let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+                rig.tw.engine_mut().step(down, &mut out, &mut fx);
+            }
+        }
+        let _ = number(rig);
+        let world = rig.tw.world();
+        assert!(mush_core::panel_changes::started_utc(world, who).is_none());
+    };
+    log_out(&mut rig);
+    let events = rig.tw.connect(who);
+    let heard = said(&rig.tw, &events, who);
+    assert!(!heard.contains("+field/void"), "it did not wait: {heard}");
+    assert_eq!(number(&mut rig), Some(1), "logged in");
+    assert_eq!(offered(&mut rig), until_ic, "its end has not moved");
+
+    log_out(&mut rig);
+    let _ = to_ic(&mut rig, until_ic + 1);
+    let _ = rig.tw.connect(who);
+    assert_eq!(number(&mut rig), None, "it has lapsed");
+    assert!(offered(&mut rig).is_null());
+}

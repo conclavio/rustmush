@@ -911,6 +911,18 @@ impl mush_core::QueryHandler for SpaceCockpitQuery {
     }
 }
 
+/// Send `person` alone the `space.cockpit` frame of the ship they are aboard, as they would pull it.
+pub(crate) fn push_own_cockpit(ctx: &mut Ctx<'_>, person: ObjId) {
+    if hull_aboard_for_actor(ctx.w, person).is_none() {
+        return;
+    }
+    let frame =
+        mush_core::QueryHandler::query(&SpaceCockpitQuery, ctx.w, person, &serde_json::Value::Null);
+    if let Ok(frame) = frame {
+        ctx.out.push(Audience::Actor(person), frame);
+    }
+}
+
 /// Everybody aboard `hull`, with the acting person: who gets her frames, and the lines of her fight.
 pub(super) fn crew_to_tell(ctx: &Ctx<'_>, hull: ObjId) -> Vec<ObjId> {
     let mut crew = all_aboard_crew_for_hull(ctx.w, hull);

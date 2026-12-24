@@ -5,6 +5,7 @@ import { sha256HexUtf8 } from "./mind-envelope-studio";
 import {
   buildPackDependencyDag,
   isStalePin,
+  setPinVersion,
   type HeldPackVersion,
   type PackDependencyEdge,
 } from "./pack-dependency-dag";
@@ -1460,7 +1461,7 @@ export function prepareWorkspaceForPr(
       const held = reqId ? liveVersionByPack.get(reqId) : undefined;
       const pinned = typeof rec.version === "number" ? rec.version : 0;
       if (held !== undefined && isStalePin(pinned, held)) {
-        rec.version = held.version;
+        setPinVersion(rec, held.version);
         pinsSyncedCount++;
       }
     }

@@ -21,17 +21,21 @@ use crate::ex1b_venue::{locker_vault, with_account};
 use crate::in5_production::mint;
 
 /// Every gate of these sections: where it is, its act, and the command that asks the same. An `{id}`
-/// is the row's, and a `{number}` that of a condition in it. A capture is into the account `{own}` of
-/// the one who asks, and a dispute is agreed to end in a payment. A `{lot}`, a `{vault}`, an `{object}`
-/// and a lost `{ship}` are the row's, and what is recovered or put away goes `{into}` the first other vault
-/// of theirs.
+/// is the row's, and a `{number}` that of a condition in it. A capture is into `{to}`, an account that
+/// the one who asks reads and that is not the payer's, and a dispute is agreed to end in a payment. A
+/// `{lot}`, a `{vault}`, an `{object}` and a lost `{ship}` are the row's, and what is recovered or put
+/// away goes `{into}` the first other vault of theirs.
 pub(crate) const GATES: [(&str, &str, &str); 23] = [
     ("my_listings", "withdraw", "+market/withdraw {id}"),
     ("obligations", "pay", "+debts/pay {id}"),
     ("obligations", "advance", "@obligation/advance {id}"),
     ("obligations", "reinstate", "@obligation/reinstate {id}"),
     ("obligations", "cancel", "@obligation/cancel {id}"),
-    ("contracts", "accept", "@contract/accept {id}"),
+    (
+        "contracts",
+        "accept",
+        "@contract/accept {id} as={accept_as}",
+    ),
     ("contracts", "dispute", "@contract/dispute {id}"),
     ("contracts", "agree", "@contract/agree {id}=settle"),
     ("contracts", "cancel", "@contract/cancel {id}"),
@@ -39,7 +43,7 @@ pub(crate) const GATES: [(&str, &str, &str); 23] = [
     ("approvals", "approve", "@econ/approve {id}"),
     ("approvals", "deny", "@econ/deny {id}"),
     ("holds", "release", "@hold/release {id}"),
-    ("holds", "capture", "@hold/capture {id}={own} 1"),
+    ("holds", "capture", "@hold/capture {id}={to} 1"),
     // One unit is the least that comes off, and what is wrong with a lot is said of it alone.
     ("lots", "split", "@inv/split {lot}=1"),
     ("lots", "merge", "@inv/merge {lot},{lot}"),
@@ -103,6 +107,10 @@ fn filled(command: &str, shown: &Value, around: &Value, row: &Value) -> String {
     [
         ("{id}", around["id"].to_string()),
         ("{number}", row["number"].to_string()),
+        (
+            "{accept_as}",
+            row["accept_as"].as_str().unwrap_or_default().to_owned(),
+        ),
         ("{lot}", word(row, "lot")),
         ("{object}", word(row, "object_id")),
         ("{ship}", word(row, "lost_ship_id")),
@@ -120,7 +128,7 @@ fn filled(command: &str, shown: &Value, around: &Value, row: &Value) -> String {
 /// beside it**, and none of the refusals changes the feed.
 fn agree(rig: &mut Rig, who: ObjId) -> Value {
     let shown = finance(rig, who, &SECTIONS);
-    let own = tacsim::port::credit::own_account(rig.tw.world(), who).map_or(0, |a| a.id.0);
+    let accounts = finance(rig, who, &["accounts"]);
     for (section, act, command) in GATES {
         let mut gates = Vec::new();
         for row in rows(&shown, section.split('/').next().expect("a section")) {
@@ -151,13 +159,14 @@ fn agree(rig: &mut Rig, who: ObjId) -> Value {
             let Some(blocked) = blocked else {
                 continue;
             };
-            let command = filled(command, &shown, around, row).replace("{own}", &own.to_string());
+            let mut others = rows(&accounts, "accounts").iter().map(|row| &row["id"]);
+            // The command masks an account that they do not read, so a story gives them a second one.
+            let to = others.find(|id| **id != row["account_id"]);
+            let to = to.map_or_else(|| "0".into(), Value::to_string);
+            let command = filled(command, &shown, around, row).replace("{to}", &to);
             let events = rig.tw.run(who, &command);
             let said = rig.tw.seen_by(&events, who).join("\n");
-            let blocked = if blocked == "unauthorized" && row["account_id"] == own {
-                // They have no other account to name, and the command says that first.
-                "An account cannot pay itself."
-            } else if act == "deposit" && rows(&shown, "vaults").is_empty() {
+            let blocked = if act == "deposit" && rows(&shown, "vaults").is_empty() {
                 // They have no vault to name, and the feed says what they need.
                 "No such vault."
             } else {
@@ -176,9 +185,10 @@ fn agree(rig: &mut Rig, who: ObjId) -> Value {
     shown
 }
 
-/// Press the button of the gate `act` on `row`, which must be open.
-fn press(rig: &mut Rig, who: ObjId, row: &Value, act: &str) -> String {
-    let gate = GATES.into_iter().find(|(_, of, _)| *of == act);
+/// Press the button of the gate `act` of `section` on `row`, which must be open.
+fn press(rig: &mut Rig, who: ObjId, row: &Value, (section, act): (&str, &str)) -> String {
+    let mut gates = GATES.into_iter();
+    let gate = gates.find(|(path, of, _)| (*path, *of) == (section, act));
     let (_, _, command) = gate.expect("a gate");
     assert_eq!(row[format!("can_{act}")], true, "{row}");
     // One place that it can be brought to is as good as another.
@@ -361,7 +371,7 @@ async fn port_feed_gates_match_the_commands() {
         assert_eq!(order[key], value, "{key}: {order}");
     }
     assert!(order["expires_utc"].is_i64(), "{order}");
-    let out = press(&mut rig, seller, &mine, "withdraw");
+    let out = press(&mut rig, seller, &mine, ("my_listings", "withdraw"));
     assert!(out.contains("Withdrew #"), "{out}");
     // Nothing can come of the quote any more, and its holder hears of that too.
     let both = told(&[(seller, "my_listings"), (buyer, "my_orders")]);
@@ -406,6 +416,16 @@ async fn port_feed_gates_match_the_commands() {
     assert_eq!(agree(&mut rig, seller)["my_listings"]["total"], 0);
 
     // ---- (4) A bid, which tells everybody what is left of it to the seller ----
+    // The buyer reads a second account, into which they may not take what the bid holds either.
+    for line in [
+        "@org/create Lark".to_owned(),
+        format!("@org/grant #{}=Lark economy.account.view", buyer.0),
+        format!("@account/open org:Lark={}", tacsim::CREDIT),
+    ] {
+        let out = run(&mut rig.tw, GOD, &line);
+        assert!(!out.contains("Permission denied"), "{line}: {out}");
+    }
+    let _ = heard.news(&mut rig);
     let bid = format!(
         "+market/bid tacsim:metals qty=1000 price=33 into={}",
         locker.0
@@ -484,7 +504,7 @@ async fn port_feed_gates_match_the_commands() {
         &mut rig,
         buyer,
         &parts.expect("the bid").clone(),
-        "withdraw",
+        ("my_listings", "withdraw"),
     );
     // What a sale of ten into it pays is no less than that.
     let store = locker_vault(&rig, seller).expect("the locker");
@@ -504,7 +524,7 @@ async fn port_feed_gates_match_the_commands() {
         .map(|row| &row["state"])
         .collect();
     assert_eq!(states, ["settled", "settled"]);
-    let out = press(&mut rig, buyer, &mine, "withdraw");
+    let out = press(&mut rig, buyer, &mine, ("my_listings", "withdraw"));
     assert!(out.contains("Withdrew bid #"), "{out}");
     let _ = heard.news(&mut rig);
 }
@@ -578,7 +598,7 @@ async fn an_organizations_listing_is_its_officers_business() {
         let seen = crate::support::pull_feed(&mut rig.tw, who, PORT_FINANCE_FEED, args);
         assert_eq!(seen["my_listings"]["total"], total, "#{}: {seen}", who.0);
     }
-    let out = press(&mut rig, officer, &lark, "withdraw");
+    let out = press(&mut rig, officer, &lark, ("my_listings", "withdraw"));
     assert!(out.contains("Withdrew #"), "{out}");
     assert_eq!(heard.news(&mut rig), both);
 }
@@ -631,7 +651,7 @@ async fn a_debt_is_in_debts_or_says_why_not() {
             (&json!("creditor"), &json!(false))
         );
     }
-    let out = press(&mut rig, debtor, &small, "pay");
+    let out = press(&mut rig, debtor, &small, ("obligations", "pay"));
     assert!(out.contains(" paid: 7.00cr to "), "{out}");
     assert_eq!(heard.news(&mut rig), both);
 
@@ -749,8 +769,10 @@ async fn a_treasury_tells_those_who_sign_for_it() {
     let signers = [
         (first, "accounts"),
         (first, "approvals"),
+        (first, "holds"),
         (second, "accounts"),
         (second, "approvals"),
+        (second, "holds"),
     ];
     assert_eq!(heard.all(&mut rig), told(&signers));
     let waits = only(&agree(&mut rig, first), "approvals").clone();
@@ -789,7 +811,7 @@ async fn a_treasury_tells_those_who_sign_for_it() {
     assert_eq!(all["approvals"]["total"], 1);
 
     // ---- (2) Signed by one and by the other, and paid ----
-    let _ = press(&mut rig, first, &waits, "approve");
+    let _ = press(&mut rig, first, &waits, ("approvals", "approve"));
     assert_eq!(heard.all(&mut rig), told(&signers));
     let seen = agree(&mut rig, first);
     let mine = only(&seen, "approvals");
@@ -799,7 +821,7 @@ async fn a_treasury_tells_those_who_sign_for_it() {
     );
     assert_eq!(mine["accounts"][0]["approved_count"], 1, "{mine}");
     let theirs = only(&agree(&mut rig, second), "approvals").clone();
-    let _ = press(&mut rig, second, &theirs, "approve");
+    let _ = press(&mut rig, second, &theirs, ("approvals", "approve"));
     let _ = heard.all(&mut rig);
     let out = run(&mut rig.tw, purser, &pay);
     assert!(out.contains("Paid: transaction"), "{out}");
@@ -891,7 +913,7 @@ async fn a_treasury_tells_those_who_sign_for_it() {
     assert!(out.contains("Approval required"), "{out}");
     let waits = only(&finance(&mut rig, first, &["approvals"]), "approvals").clone();
     assert_eq!(waits["payees"], json!([finch]));
-    let _ = press(&mut rig, first, &waits, "deny");
+    let _ = press(&mut rig, first, &waits, ("approvals", "deny"));
 
     // ---- (3c) A debt that falls due: the payer has not typed its creditor's account ----
     let owe = format!(
@@ -949,7 +971,7 @@ async fn a_treasury_tells_those_who_sign_for_it() {
         [json!(1), json!(false), Value::Null],
         "a time is not attested"
     );
-    let _ = press(&mut rig, payee, &offer, "accept");
+    let _ = press(&mut rig, payee, &offer, ("contracts", "accept"));
     let parties = [(payee, "contracts"), (stranger, "contracts")];
     assert_eq!(
         heard.all(&mut rig),
@@ -957,7 +979,7 @@ async fn a_treasury_tells_those_who_sign_for_it() {
         "one of two has accepted"
     );
     let theirs = only(&agree(&mut rig, stranger), "contracts").clone();
-    let _ = press(&mut rig, stranger, &theirs, "accept");
+    let _ = press(&mut rig, stranger, &theirs, ("contracts", "accept"));
     let theirs = only(&agree(&mut rig, stranger), "contracts").clone();
     assert_eq!(read(&theirs, 0), [json!(0), json!(false), json!(true)]);
     let escrow = only(&agree(&mut rig, stranger), "holds").clone();
@@ -1142,7 +1164,7 @@ async fn the_lots_of_a_vault_answer_as_their_commands_do() {
         (&made["quantity"], &made["can_merge"]),
         (&json!(5), &Value::Null)
     );
-    let _ = press(&mut rig, owner, made, "split");
+    let _ = press(&mut rig, owner, made, ("lots", "split"));
     lots = announce_lots(&mut rig, &lots);
     assert_eq!(heard.all(&mut rig), of_the_owner);
     let mut left: Vec<_> = metals(&agree(&mut rig, owner))
@@ -1174,14 +1196,14 @@ async fn the_lots_of_a_vault_answer_as_their_commands_do() {
     assert_eq!(listed["split_blocked_text"], why);
     assert!(drain(&mut rig.tw).is_empty(), "a refusal stages nothing");
     let mine = only(&seen, "my_listings").clone();
-    let _ = press(&mut rig, owner, &mine, "withdraw");
+    let _ = press(&mut rig, owner, &mine, ("my_listings", "withdraw"));
     settle(&mut rig);
     lots = announce_lots(&mut rig, &lots);
     assert!(heard.all(&mut rig).contains(&of_the_owner[0]));
     assert_eq!(lot_row(&agree(&mut rig, owner), gear), &gear_row);
 
     // ---- (4) Poured into the pool, it is no lot any more ----
-    let _ = press(&mut rig, owner, &gear_row, "dissolve");
+    let _ = press(&mut rig, owner, &gear_row, ("lots", "dissolve"));
     let _ = announce_lots(&mut rig, &lots);
     assert!(heard.all(&mut rig).contains(&of_the_owner[0]));
     let seen = agree(&mut rig, owner);
@@ -1299,6 +1321,283 @@ async fn who_reads_the_lots_of_a_vault_is_who_the_command_lists_them_to() {
         !read.contains(&&word(&LotId(0xe1))),
         "a person's stays theirs"
     );
+}
+
+/// An organization with an account of its own, which has 10,000.00cr.
+fn organization(rig: &mut Rig, name: &str) -> mush_economy::AccountId {
+    let treasury = crate::driving_rig::port_map(&rig.tw, "ceres_port").treasury;
+    let _ = rig.tw.exec_ok(GOD, &format!("@org/create {name}"));
+    let open = format!("@account/open org:{name}={}", tacsim::CREDIT);
+    let _ = rig.tw.exec_ok(GOD, &open);
+    let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+    let accounts = economy.expect("the economy").snapshot().accounts();
+    let of_orgs = accounts.filter(|a| matches!(a.owner, mush_org::PrincipalId::Organization(_)));
+    let account = of_orgs.map(|a| a.id).max().expect("its account");
+    let mint = format!(
+        "@econ/mint {}={} 1000000",
+        treasury.expect("one"),
+        account.0
+    );
+    let _ = rig.tw.exec_ok(GOD, &mint);
+    account
+}
+
+/// The right to `right` in `org`, for `who`.
+fn grant(rig: &mut Rig, who: ObjId, org: &str, right: &str) {
+    let line = format!("@org/grant #{}={org} {right}", who.0);
+    let _ = rig.tw.exec_ok(GOD, &line);
+}
+
+/// A contract that `issuer` offers to `parties`, into which `pays` are to be paid.
+fn offered(
+    rig: &mut Rig,
+    issuer: ObjId,
+    scope: &str,
+    parties: &[&str],
+    pays: &[(ObjId, mush_economy::AccountId, i64)],
+) -> u64 {
+    let out = run(
+        &mut rig.tw,
+        issuer,
+        &format!("@contract/draft Joint{scope}"),
+    );
+    let id = out.split_once('#').map(|(_, rest)| rest);
+    let id = id.and_then(|rest| {
+        rest.split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse()
+            .ok()
+    });
+    let id: u64 = id.unwrap_or_else(|| panic!("the contract: {out}"));
+    let party = |party: &&str| (issuer, format!("@contract/party {id}={party}"));
+    let mut lines: Vec<(ObjId, String)> = parties.iter().map(party).collect();
+    // A party adds what they pay from an account that the issuer may not see.
+    let pay = |(who, from, minor): &(ObjId, mush_economy::AccountId, i64)| {
+        (*who, format!("@contract/pay {id}={} {minor}", from.0))
+    };
+    lines.extend(pays.iter().map(pay));
+    for line in [
+        format!("@contract/remainder {id}={}", pays[0].1.0),
+        format!("@contract/condition {id}=attest staff"),
+        format!("@contract/offer {id}"),
+    ] {
+        lines.push((issuer, line));
+    }
+    for (who, line) in lines {
+        let _ = rig.tw.exec_ok(who, &line);
+    }
+    id
+}
+
+/// The row of contract `id` as `who` reads it.
+fn contract_row(rig: &mut Rig, who: ObjId, id: u64) -> Value {
+    let seen = finance(rig, who, &["contracts"]);
+    let row = rows(&seen, "contracts").iter().find(|row| row["id"] == id);
+    row.unwrap_or_else(|| panic!("no contract {id}: {seen}"))
+        .clone()
+}
+
+fn held_on(rig: &Rig, account: mush_economy::AccountId) -> i64 {
+    let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+    let economy = economy.expect("the economy").snapshot();
+    economy
+        .account(account)
+        .expect("the account")
+        .held_amount
+        .minor()
+}
+
+/// **The money that a row of `contracts` names is what the command takes, from the one that it names**,
+/// for a reader who could accept for more than one party: whichever came first into the contract, in the
+/// compartment of one of them, for a person beside their organization, and for staff, who may act for
+/// every organization and are an officer of the second only.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_contract_is_accepted_for_the_party_in_its_row() {
+    let mut rig = stocked();
+    let purser = with_account(&mut rig, "Purser", 81);
+    let officer = with_account(&mut rig, "Officer", 82);
+    mint(&mut rig, officer);
+    let own = tacsim::port::credit::own_account(rig.tw.world(), officer);
+    let own = own.expect("an account").id;
+    let a = organization(&mut rig, "Albatross");
+    let b = organization(&mut rig, "Bluebird");
+    for org in ["Albatross", "Bluebird"] {
+        for who in [purser, officer] {
+            grant(&mut rig, who, org, "economy.account.post");
+        }
+        grant(&mut rig, purser, org, "economy.account.view");
+    }
+    grant(&mut rig, purser, "Bluebird", "contract.draft");
+    grant(&mut rig, officer, "Bluebird", "contract.accept");
+    grant(&mut rig, GOD, "Bluebird", "economy.account.post");
+    let of_bluebird = {
+        let orgs = rig.tw.world().module_state::<mush_org::OrgStore>();
+        let mut orgs = orgs.expect("the organizations").state().orgs();
+        let bluebird = orgs.find(|org| org.name == "Bluebird");
+        format!(" scope=#{}", bluebird.expect("Bluebird").root_scope.0)
+    };
+    let (alba, blue) = ("org:Albatross", "org:Bluebird");
+    let person = format!("#{}", officer.0);
+    let god = format!("#{}", GOD.0);
+    // The parties that the reader speaks for, in the order in which the row names them.
+    let (of_a, of_b, own_part) = (
+        (Some("Albatross"), [40_000, 0, 0]),
+        (Some("Bluebird"), [0, 100, 0]),
+        (None, [0, 0, 700]),
+    );
+    for (case, who, scope, parties, turns) in [
+        (
+            "Bluebird first",
+            officer,
+            "",
+            vec![blue, alba],
+            vec![of_a, of_b],
+        ),
+        (
+            "Albatross first",
+            officer,
+            "",
+            vec![alba, blue],
+            vec![of_a, of_b],
+        ),
+        (
+            "scoped",
+            officer,
+            &*of_bluebird,
+            vec![alba],
+            vec![of_b, of_a],
+        ),
+        (
+            "a person too",
+            officer,
+            "",
+            vec![alba, &person, blue],
+            vec![own_part, of_a, of_b],
+        ),
+        ("staff", GOD, "", vec![blue, alba], vec![of_a, of_b]),
+        // Albatross is no business of theirs, and they are not asked to accept for it.
+        (
+            "staff too",
+            GOD,
+            "",
+            vec![alba, &god],
+            vec![(None, [0, 0, 0])],
+        ),
+    ] {
+        let mut pays = vec![(purser, a, 40_000)];
+        pays.extend((turns.contains(&of_b)).then_some((purser, b, 100)));
+        pays.extend((turns.len() == 3).then_some((officer, own, 700)));
+        let id = offered(&mut rig, purser, scope, &parties, &pays);
+        let held = |rig: &Rig| [a, b, own].map(|account| held_on(rig, account));
+        let plain = format!("@contract/accept {id}");
+        for (turn, (named, stake)) in turns.iter().enumerate() {
+            let row = contract_row(&mut rig, who, id);
+            assert_eq!(row["organization_name"].as_str(), *named, "{case}: {row}");
+            assert_eq!(row["is_personal"], named.is_none(), "{case}: {row}");
+            assert_eq!(row["accepted_by_you"], false, "{case}: {row}");
+            assert_eq!(
+                row["you_pay_minor"],
+                stake.iter().sum::<i64>(),
+                "{case}: {row}"
+            );
+            let before = held(&rig);
+            if turn == 0 {
+                // Who names nobody accepts for the party in the row.
+                let out = run(&mut rig.tw, who, &plain);
+                assert!(out.contains("accepted"), "{case}: {out}");
+            } else {
+                // Typed again, it commits nobody else, and says how to.
+                let out = run(&mut rig.tw, who, &plain);
+                let word = format!("{plain} as={}", row["accept_as"].as_str().expect("a word"));
+                assert!(out.contains(&word), "{case}: {out}");
+                assert_eq!(held(&rig), before, "{case}: {out}");
+                let _ = press(&mut rig, who, &row, ("contracts", "accept"));
+            }
+            let after = held(&rig);
+            let taken = [0, 1, 2].map(|n| after[n] - before[n]);
+            assert_eq!(taken, *stake, "{case}: {row}");
+        }
+        let row = contract_row(&mut rig, who, id);
+        assert_eq!(
+            row["organization_name"].as_str(),
+            turns[0].0,
+            "{case}: {row}"
+        );
+        assert_eq!(
+            (&row["accepted_by_you"], &row["can_accept"]),
+            (&json!(true), &json!(false)),
+            "{case}: {row}"
+        );
+    }
+}
+
+/// **Another rule for an account is told to those who signed and to those who sign now**, while a payment
+/// waits (doc 53c §4): the account, what is held on it and the payment go from the lists of the one and
+/// come into those of the other. So it is when nobody signs any more. For the account of a person the
+/// signers read the payment alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn those_who_signed_and_those_who_sign_hear_of_another_rule() {
+    let mut rig = stocked();
+    let mut heard = Heard::default();
+    let [payer, old, new, payee] = [("Payer", 91), ("Previous", 92), ("Next", 93), ("Payee", 94)]
+        .map(|(name, seed)| with_account(&mut rig, name, seed));
+    mint(&mut rig, payer);
+    let own = |rig: &Rig, who| {
+        let account = tacsim::port::credit::own_account(rig.tw.world(), who);
+        account.expect("an account").id
+    };
+    let (own, to) = (own(&rig, payer), own(&rig, payee));
+    let lark = organization(&mut rig, "Lark");
+    for (who, right) in [
+        (payer, "economy.account.post"),
+        // They have the organization in reach, and no right to look into its account.
+        (old, "vault.view"),
+        (new, "vault.view"),
+    ] {
+        grant(&mut rig, who, "Lark", right);
+    }
+    let place = format!("@hold/place {}=5000 for=#{} the fee", lark.0, payee.0);
+    let _ = rig.tw.exec_ok(payer, &place);
+    let lists = |rig: &mut Rig, who, account: mush_economy::AccountId| {
+        let seen = finance(rig, who, &["accounts", "approvals", "holds"]);
+        let accounts = rows(&seen, "accounts").iter();
+        let follows = accounts.filter(|row| row["id"] == account.0).count();
+        [
+            follows,
+            rows(&seen, "approvals").len(),
+            rows(&seen, "holds").len(),
+        ]
+    };
+    for (account, reads) in [(lark, [1, 1, 1]), (own, [0, 1, 0])] {
+        let rule = |policy: &str| format!("@account/approval {}={policy}", account.0);
+        let named = |who: ObjId| rule(&format!("10 named:1:#{}", who.0));
+        let _ = rig.tw.exec_ok(GOD, &named(old));
+        let pay = format!("@econ/pay {}={} 20", account.0, to.0);
+        let out = run(&mut rig.tw, payer, &pay);
+        assert!(out.contains("Approval required"), "{out}");
+        let of_all = |who: ObjId| ["accounts", "approvals", "holds"].map(|section| (who, section));
+        let with_the_payer = |mut news: Vec<(ObjId, &'static str)>| {
+            // A person hears of their own account. In Lark's the payer may only spend.
+            if account == own {
+                news.extend([(payer, "accounts"), (payer, "credit")]);
+            }
+            told(&news)
+        };
+        let _ = heard.all(&mut rig);
+        assert_eq!(lists(&mut rig, old, account), reads);
+        assert_eq!(lists(&mut rig, new, account), [0; 3]);
+
+        let _ = rig.tw.exec_ok(GOD, &named(new));
+        assert_eq!(lists(&mut rig, old, account), [0; 3]);
+        assert_eq!(lists(&mut rig, new, account), reads);
+        let both = [of_all(old), of_all(new)].concat();
+        assert_eq!(heard.all(&mut rig), with_the_payer(both));
+
+        let _ = rig.tw.exec_ok(GOD, &rule("none"));
+        assert_eq!(lists(&mut rig, new, account), [0; 3]);
+        let last = of_all(new).to_vec();
+        assert_eq!(heard.all(&mut rig), with_the_payer(last));
+    }
 }
 
 /// The row of `vault`.
@@ -1430,9 +1729,9 @@ async fn the_vaults_of_a_player_answer_as_their_commands_do() {
     }
 
     // ---- (5) Taken out, and the empty chest closed ----
-    let line = format!("@vault/withdraw {ring}={}", vault.0);
-    assert_eq!(object["can_withdraw"], true, "{row}");
-    let _ = run(&mut rig.tw, owner, &line);
+    let mut inside = object.clone();
+    inside["vault_id"] = row["vault_id"].clone();
+    let _ = press(&mut rig, owner, &inside, (OBJECTS, "withdraw"));
     assert_eq!(
         rig.tw.world().get(ring).and_then(|o| o.location),
         Some(owner)
@@ -1441,7 +1740,7 @@ async fn the_vaults_of_a_player_answer_as_their_commands_do() {
     let seen = agree(&mut rig, owner);
     let row = vault_row(&seen, vault).clone();
     assert_eq!(row["objects"]["total"], 0);
-    let _ = press(&mut rig, owner, &row, "close");
+    let _ = press(&mut rig, owner, &row, ("vaults", "close"));
     assert_eq!(heard.all(&mut rig), of(owner));
     assert_eq!(agree(&mut rig, owner)["vaults"]["total"], 1);
     assert_eq!(agree(&mut rig, heir)["vaults"]["total"], 0);
@@ -1519,7 +1818,7 @@ async fn the_cargo_of_a_lost_ship_is_offered_as_its_command_takes_it() {
     let shown = ["/lots/rows/0/recover_into", "/vaults/rows"];
     crate::port_sample::hold_sample("port_finance_lost_ship.json", &sample, &shown)
         .expect("the sample");
-    let _ = press(&mut rig, owner, &lot, "recover");
+    let _ = press(&mut rig, owner, &lot, ("lots", "recover"));
     read_lots_again(&mut rig.tw);
     let seen = agree(&mut rig, owner);
     assert_eq!(lot_row(&seen, first)["vault_id"], locker.0);
@@ -1725,7 +2024,7 @@ async fn the_assets_of_a_player_answer_as_their_commands_do() {
         "vault_id": locker.0, "vault_name": "locker at ceres", "contract_id": null,
     }]);
     assert_eq!(row["deposit_into"], into);
-    let _ = press(&mut rig, owner, &row, "deposit");
+    let _ = press(&mut rig, owner, &row, ("assets", "deposit"));
     let seen = agree(&mut rig, owner);
     assert_eq!(
         only(&seen, "assets")["can_deposit"],
@@ -1838,7 +2137,7 @@ async fn the_assets_of_a_player_answer_as_their_commands_do() {
 
     // ---- (7) Taken back, and written off ----
     let row = only(&agree(&mut rig, owner), "assets").clone();
-    let _ = press(&mut rig, owner, &row, "unassign");
+    let _ = press(&mut rig, owner, &row, ("assets", "unassign"));
     assert_eq!(heard.all(&mut rig), of(&[owner, mate]));
     assert_eq!(agree(&mut rig, mate)["assets"]["total"], 0);
     let line = format!("@asset/writeoff {sextant}=lost overboard");
@@ -1987,7 +2286,7 @@ async fn what_a_contract_asks_for_goes_into_the_vault_of_the_other_party() {
     let row = asset_row(&agree(&mut rig, seller), crate_)
         .expect("theirs")
         .clone();
-    let out = press(&mut rig, seller, &row, "deposit");
+    let out = press(&mut rig, seller, &row, ("assets", "deposit"));
     assert!(out.contains("Deposited"), "{out}");
 }
 

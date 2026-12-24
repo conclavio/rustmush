@@ -843,6 +843,8 @@ fn finish_evicted_open(ctx: &mut Ctx<'_>, evicted: Vec<ProposalRec>) {
             let _ = hydrate::withdraw(ctx, req_id, mush_core::GOD, "stale proposal pruned");
         }
     }
+    // They are gone, whatever becomes of the command that swept them.
+    ctx.out.pin_deferred();
 }
 
 fn prune_stale_open(ctx: &mut Ctx<'_>, now: i64) {
@@ -999,6 +1001,7 @@ pub fn create(
         let st = state(ctx)?;
         check_player_create_gates(st, author, now)?;
     }
+    book_gate(state(ctx)?, now)?;
     // STRAG-M9 + P2-MOD-28: prune terminal proposals first, then stale/idle open
     // (`Failed`, `Capped`, `NeedsWork`, `NeedsAnswers`, `Ready`, stale `Planning`)
     // proposals before enforcing `MAX_PROPOSALS` so the global book can never be
@@ -1012,7 +1015,6 @@ pub fn create(
             prune_open_for_capacity(ctx, now, MAX_PROPOSALS.saturating_sub(1));
         }
     }
-    book_gate(state(ctx)?, now)?;
     let rec = {
         let st = state_mut(ctx)?;
         let id = st.next_proposal.max(1);
@@ -1325,11 +1327,15 @@ pub fn start_run(ctx: &mut Ctx<'_>, id: u64) -> Result<ProposalRec, String> {
     let rec = get(ctx, id)?;
     open_gate(&rec)?;
     spend_gate(state(ctx)?, &rec)?;
-    let rec = update(ctx, id, |r| {
+    let begin = |r: &mut ProposalRec| {
         r.revision = r.revision.saturating_add(1);
         r.status = ProposalStatus::Planning;
-    })?;
-    let mut snap = snapshot_for(ctx, &rec)?;
+    };
+    // The snapshot first, because it can fail: nobody waits for a run that never began.
+    let mut next = rec;
+    begin(&mut next);
+    let mut snap = snapshot_for(ctx, &next)?;
+    let rec = update(ctx, id, begin)?;
     let run_token = register_run_token();
     if let Ok(st) = state_mut(ctx)
         && let Some(prev) = st.active_plan_runs.insert(id, run_token)
@@ -1630,7 +1636,8 @@ pub fn answer(
         }
     })?;
     if rec.unanswered() == 0 {
-        start_run(ctx, id)?;
+        // The answer stands, though no run begins.
+        start_run(ctx, id).inspect_err(|_| ctx.out.pin_deferred())?;
         Ok(format!("Answered; proposal {id} is being planned again."))
     } else {
         Ok(format!(
@@ -1655,7 +1662,8 @@ pub fn feedback(ctx: &mut Ctx<'_>, id: u64, actor: ObjId, text: &str) -> Result<
     }
     let text = text.to_string();
     update(ctx, id, move |r| r.feedback.push(text))?;
-    start_run(ctx, id)?;
+    // The words stand, though no run begins.
+    start_run(ctx, id).inspect_err(|_| ctx.out.pin_deferred())?;
     Ok(format!("Noted; proposal {id} is being planned again."))
 }
 
@@ -1746,6 +1754,8 @@ pub fn go(ctx: &mut Ctx<'_>, id: u64, actor: ObjId) -> Result<String, String> {
                     message: "the world moved under the plan".to_string(),
                 };
             })?;
+            // It needs work after a restart too, though the command is refused.
+            ctx.out.pin_deferred();
             return Err(format!(
                 "Proposal {id} no longer validates: {first}. +build/feedback {id}=<text> runs it again."
             ));
@@ -1804,6 +1814,24 @@ pub(crate) fn neighborhood_here<'a>(
 ) -> Option<&'a NeighborhoodRec> {
     let room = w.get(who).and_then(|o| o.location)?;
     atlas.records.neighborhood_of_room(room)
+}
+
+/// [`create`] a proposal and start its first run. One whose run cannot begin is withdrawn, or it would
+/// stand as being planned.
+fn create_and_plan(
+    ctx: &mut Ctx<'_>,
+    author: ObjId,
+    staff: bool,
+    scope: ProposalScope,
+    source: ProposalSource,
+) -> Result<ProposalRec, String> {
+    let rec = create(ctx, author, staff, scope, source)?;
+    if let Err(err) = start_run(ctx, rec.id) {
+        update(ctx, rec.id, |r| r.status = ProposalStatus::Withdrawn)?;
+        ctx.out.pin_deferred();
+        return Err(err);
+    }
+    Ok(rec)
 }
 
 /// `+build/place <kind> [<where>]=<prose>`: reserve the ground and start planning.
@@ -1895,7 +1923,7 @@ pub fn place(
     }
     let is_new_request = matches!(&requested, Requested::New(_));
     let request = requested.record().clone();
-    let rec = match create(
+    let rec = match create_and_plan(
         ctx,
         actor,
         staff,
@@ -1910,11 +1938,11 @@ pub fn place(
         Err(err) => {
             if is_new_request {
                 let _ = hydrate::withdraw(ctx, &request.id, mush_core::GOD, "proposal refused");
+                ctx.out.pin_deferred();
             }
             return Err(err);
         }
     };
-    start_run(ctx, rec.id)?;
     Ok(format!(
         "Request {} reserved; proposal {} is being planned. The game never blocks; you will be told when it is ready or asks.",
         request.id, rec.id
@@ -1974,8 +2002,7 @@ pub fn propose_hook(ctx: &mut Ctx<'_>, req: ProposeRequest) -> Result<String, St
             ProposalSource::Request { id, kind, prose }
         }
     };
-    let rec = create(ctx, req.author, staff, scope, source)?;
-    start_run(ctx, rec.id)?;
+    let rec = create_and_plan(ctx, req.author, staff, scope, source)?;
     Ok(format!(
         "Proposal {} is being planned. The game never blocks; you will be told when it is ready or asks.",
         rec.id

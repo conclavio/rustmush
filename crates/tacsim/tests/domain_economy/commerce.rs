@@ -896,7 +896,8 @@ fn ic8_the_ticks_seed_every_pool_exactly_once() {
     // Doc 39 cut IN.11: eighteen, Freeport Works' strategic-ore row. Lane v33: nineteen, the
     // Yards' carbon row. Doc 48 unit PL.3 (lane v37): twenty-two, the Yards' three space rows.
     // Doc 48 unit PL.5 (lane v39): twenty-four, Kasei's strategic ore and the Yards' boards.
-    assert_eq!(all.len(), 24, "Ceres 10 and Stickney 14");
+    // Doc 53 unit CL.13b (lane v56): twenty-five, the Yards' decoy canisters.
+    assert_eq!(all.len(), 25, "Ceres 10 and Stickney 15");
     for (id, receipt) in all
         .iter()
         .filter(|(_, r)| !r.good.as_str().starts_with("tacsim.part."))
@@ -951,7 +952,8 @@ fn ic8_a_reboot_mid_seed_re_mints_nothing() {
     // Doc 39 cut IN.11: eighteen, Freeport Works' strategic-ore row. Lane v33: nineteen, the
     // Yards' carbon row. Doc 48 unit PL.3 (lane v37): twenty-two, the Yards' three space rows.
     // Doc 48 unit PL.5 (lane v39): twenty-four, Kasei's strategic ore and the Yards' boards.
-    assert_eq!(all.len(), 24);
+    // Doc 53 unit CL.13b (lane v56): twenty-five, the Yards' decoy canisters.
+    assert_eq!(all.len(), 25);
     let mut sums: BTreeMap<(VaultId, String), u64> = BTreeMap::new();
     // Doc 39 cut IN.6: a part row is identified lots in the stores, never a pool.
     for (_, receipt) in all
@@ -2641,7 +2643,8 @@ fn ic8_a_world_on_lane_v2_takes_v3_by_the_shelf() {
     // Doc 39 cut IN.11: eighteen, Freeport Works' strategic-ore row. Lane v33: nineteen, the
     // Yards' carbon row. Doc 48 unit PL.3 (lane v37): twenty-two, the Yards' three space rows.
     // Doc 48 unit PL.5 (lane v39): twenty-four, Kasei's strategic ore and the Yards' boards.
-    assert_eq!(receipts(&mut rig.tw).len(), 24);
+    // Doc 53 unit CL.13b (lane v56): twenty-five, the Yards' decoy canisters.
+    assert_eq!(receipts(&mut rig.tw).len(), 25);
     no_refused_writes(&rig.tw);
 }
 

@@ -375,6 +375,8 @@ namespace TacSim.Tests
             var untold = Debt(49, "fine", canPay: true);
             untold.RemoveKey("amount_text");
             debts.Add(untold);
+            debts.Add(Debt(50, "port_fine", canPay: true));
+            debts.Add(Debt(51, "release_fee", canPay: true));
             Open(SceneIntelTab.RecordTickets);
 
             var shown = _coord.Hud.GetComponentsInChildren<Button>(true)
@@ -383,9 +385,11 @@ namespace TacSim.Tests
             {
                 "PAY CHARGE #44 (500.00cr)",
                 "PAY FINE #45 (500.00cr) — <color=#FFCC66>Your account is ‹b›short‹/b› of 500.00cr.</color>",
-                "PAY FINE #49 (unknown) — <color=#FFCC66>The server did not say how much it is.</color>"
+                "PAY FINE #49 (unknown) — <color=#FFCC66>The server did not say how much it is.</color>",
+                "PAY PORT FINE #50 (500.00cr)",
+                "PAY RELEASE FEE #51 (500.00cr)"
             }, shown.Select(Label));
-            CollectionAssert.AreEqual(new[] { true, false, false }, shown.Select(b => b.interactable));
+            CollectionAssert.AreEqual(new[] { true, false, false, true, true }, shown.Select(b => b.interactable));
 
             Press("PAY CHARGE #44 (500.00cr)");
             CollectionAssert.IsEmpty(_sent);
@@ -402,6 +406,69 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { @"port.finance {""sections"":[""obligations""]}" }, _server.Asked);
             Assert.IsNull(World.PayFirstFineButtonForTests);
             Assert.IsTrue(_coord.Hud.GetComponentsInChildren<Text>(true).Any(t => t.gameObject.activeInHierarchy && t.text == "You owe no fine and no charge. What an organization owes is in the treasury."));
+        }
+
+        // ---- What the client sends by itself -----------------------------------------------------------------
+
+        /// <summary>The first frame of a new connection, for a player with no change yet: so there is no void offer.</summary>
+        internal static void SayNothingChanged(MushWsClient client) => client.PortFeeds.Changed(JsonNode.Parse(
+            @"{""schema"":{""id"":""panel.changed"",""version"":1},""started_utc"":1797967200,""revisions"":{}}"));
+
+        [Test]
+        public void ALostLinkLeavesAVoidOfferOpen()
+        {
+            OpenClient();
+            Offer();
+            _server.Commands.Clear();
+            _server.Deliver("resumed", @"{""replayed"":false}");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.IsEmpty(_server.Commands, "the server shows the room by itself");
+            Assert.IsTrue(World.HoldsVoidOffer);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AtALoginTheLookAndTheStepOutOfLimboWaitUntilNoVoidOfferIsOpen(bool offered)
+        {
+            OpenClient();
+            var client = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", client).SetValue(_coord, true);
+            var update = typeof(TacSimGameCoordinator).GetMethod("Update", client);
+            var astra = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarGirlAstra);
+            _coord.Hud.CharacterSheet.SetAvatarProfile(astra, markSynced: false);
+            // The room is the first thing that a connection brings, and the word of an offer comes long after it.
+            _coord.ResetSessionState();
+            Feeds.Clear();
+            _sent.Clear();
+            _server.Deliver("room", @"{""id"":""#0"",""name"":""Limbo"",""exits"":[{""name"":""Ceres Freeport"",""aliases"":[""ceres""]}]}");
+            _server.Login("#7");
+            _coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{""self_id"":""#7"",""self_avatar"":null,""avatars"":{}}"));
+            _server.Pass(AnsweredMs);
+            update.Invoke(_coord, null);
+            CollectionAssert.IsEmpty(_sent, "the server has not said yet whether there is an offer");
+
+            if (offered)
+            {
+                Holds("port_operations_field.json", "active_fields");
+                _server.Change("port.operations/active_fields");
+                update.Invoke(_coord, null);
+                CollectionAssert.IsEmpty(_sent, "the answer is on the way");
+                _server.Pass(AnsweredMs);
+                update.Invoke(_coord, null);
+                CollectionAssert.IsEmpty(_sent);
+                Assert.IsTrue(World.HoldsVoidOffer);
+
+                _server.Frames["port.operations"]["active_fields"] = Sample("port_operations.json")["active_fields"];
+                World.CloseVoidOffer();
+                _server.Pass(AnsweredMs);
+            }
+            else
+            {
+                _server.Change();
+            }
+            update.Invoke(_coord, null);
+            update.Invoke(_coord, null);
+            CollectionAssert.AreEqual(new[] { "+avatar/set " + astra.ToWireSpec(), "goto ceres" }, _sent);
         }
 
         [Test]
@@ -1167,7 +1234,7 @@ namespace TacSim.Tests
             StringAssert.Contains("<b>[THROTTLED]</b></color> <b>luna_ceres</b> live <color=#88BBCC>(class: deferred)</color>\n", board);
             StringAssert.Contains("<b>luna_mercury</b> live <color=#88BBCC>(class: deferred)</color> · <color=#FF6E7A>You cannot send over this link.</color>", board);
             StringAssert.Contains("   schedule v0; Standard admission 60 IC seconds once per operator; Deferred admission 7200, window 0..3600 / 86400, now closed; aging 300; maximum 1024 bytes; rate 8 units/IC second; burst 8 units.", board);
-            StringAssert.Contains("an unpaid berth (IC 292505).", board);
+            StringAssert.Contains("an unpaid berth (IC 292523).", board);
             StringAssert.DoesNotContain("You speak for", board);
 
             var relays = _server.Frames["port.network"]["relays"];

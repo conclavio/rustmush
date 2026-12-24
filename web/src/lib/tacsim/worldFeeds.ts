@@ -574,10 +574,21 @@ export const OWED_BY_AN_ORGANIZATION = "What an organization owes is in the trea
 /** Under a list of debts that the server cut. */
 export const MORE_DEBTS = "The game did not send every debt, so there can be more.";
 
+/**
+ * The causes of a debt that has a button in the record: an inspection's fine, what port security levies, what
+ * the release of a captive costs, and a charge. A port's fine from before it had its own word is a charge too, as a duty is.
+ */
+const FINE_KINDS = new Map<unknown, string>([
+  ["fine", "Fine"],
+  ["port_fine", "Port fine"],
+  ["release_fee", "Release fee"],
+  ["charge", "Charge"],
+]);
+
 export interface FineCard {
   id: string;
-  /** What the feed calls it: an inspection's is a fine. A port's own comes as a charge, as a duty does. */
-  kind: "Fine" | "Charge";
+  /** What it is, by {@link FINE_KINDS}. */
+  kind: string;
   amount: string;
   pay: GateButton;
 }
@@ -591,9 +602,8 @@ export function finesNote(obligations: unknown): string {
 }
 
 /**
- * The fines among the reader's own debts, and the charges, because the feed does not tell a port's fine
- * from those. A charge that repeats is taken from the account by itself, so nobody pays it here. What an
- * organization owes is in the treasury.
+ * The fines and the charges among the reader's own debts. A charge that repeats is taken from the account by
+ * itself, so nobody pays it here. What an organization owes is in the treasury.
  */
 export function fineCards(obligations: unknown): FineCard[] {
   return rowsOf(obligations)
@@ -602,11 +612,11 @@ export function fineCards(obligations: unknown): FineCard[] {
         debt["role"] === "debtor" &&
         debt["is_personal"] !== false &&
         debt["repeats"] !== true &&
-        (debt["cause"] === "fine" || debt["cause"] === "charge"),
+        FINE_KINDS.has(debt["cause"]),
     )
     .map((debt) => ({
       id: said(debt["id"]),
-      kind: debt["cause"] === "fine" ? "Fine" : "Charge",
+      kind: FINE_KINDS.get(debt["cause"])!,
       ...payOf(debt),
     }));
 }

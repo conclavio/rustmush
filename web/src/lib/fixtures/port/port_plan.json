@@ -13,8 +13,8 @@
   "hull_name": "Passenger Moth",
   "most_minor": 100000,
   "most_text": "1000.00cr",
-  "now_ic": 293009,
-  "now_utc": 293009,
+  "now_ic": 293027,
+  "now_utc": 293027,
   "orders": [
     {
       "forecast": {
@@ -78,7 +78,7 @@
         "daily_utc_secs": null,
         "daily_utc_text": null,
         "kind": "depart",
-        "not_before_utc": 300209,
+        "not_before_utc": 300227,
         "on_fail": "hold",
         "throttle_permille": null,
         "to": {

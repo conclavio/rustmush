@@ -22,6 +22,7 @@ use crate::port::orders::{
 };
 use crate::port::owned;
 use crate::port::passenger::store as passenger_store;
+use crate::port::refit::refit_refusals;
 use crate::port::ship::{
     Berth, HullView, Sails, berth_of, berth_state, board_refusal, command_refusal, damage_line,
     hull_view, leave_refusal, off_the_lanes, posture_open, ship_line,
@@ -583,6 +584,21 @@ fn build_commands_json(
     })
 }
 
+/// What each `+coop/refit` would do with the ship that the reader commands. It costs nothing and is
+/// done at once, so there is no price or time to tell.
+fn build_refit_json(ctx: &HookReadContext<'_>, sails: &Sails) -> Value {
+    refit_refusals(ctx, sails.actor, sails.helm)
+        .into_iter()
+        .map(|(to, blocked)| {
+            json!({
+                "to": to,
+                "can_refit": blocked.is_none(),
+                "refit_blocked_text": blocked,
+            })
+        })
+        .collect()
+}
+
 /// The mind sealed aboard `hull` as `+ship/mind` reads it, and whether that command seals or unseals one
 /// now. It reads the ship that the reader commands and no other, so `refused`, which is
 /// [`command_refusal`]'s, leaves nothing to tell.
@@ -707,9 +723,11 @@ fn build_hull_json(
         "aboard": voyage::aboard(w, hull, actor),
         "berth_arrears": build_berth_arrears_json(w, actor, hull),
         "status_line": ship_line(w, &view),
-        "damage_summary": damage_line(w, hull),
+        "structure_damage": damage_line(w, hull),
         // `+ship/posture` tells it of no other ship than the one it sets.
         "posture": is_commanded.then(|| crate::posture::record::of(w, hull).as_str()),
+        // `+coop/refit` works on no other ship either.
+        "refit": ctx.filter(|_| is_commanded).map(|ctx| build_refit_json(ctx, sails)),
         "voyage": build_voyage_json(w, store, actor, hull),
         "orders_plan": plan,
         "can_order": order_blocked.is_none(),

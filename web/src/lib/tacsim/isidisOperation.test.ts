@@ -121,10 +121,11 @@ describe("the Isidis operation", () => {
         names: "takes escort #8 with Salt Moth for 400.00cr, with no bond, to be done within 28d (IC) of taking it",
       },
     ]);
-    expect(bid).toMatchObject({ key: "bid 87", title: "The Republic's bid #87", pay: "56.00cr a tonne" });
+    const id = (section["bid"] as Row)["listing_id"];
+    expect(bid).toMatchObject({ key: `bid ${id}`, title: `The Republic's bid #${id}`, pay: "56.00cr a tonne" });
     expect(bid!.detail).toBe("Republic Customs Office buys up to 200 t of reaction mass. Sell into it at Stickney Yards.");
     expect(bid!.acts[0]).toMatchObject({
-      command: "+market/sell 87=all",
+      command: `+market/sell ${id}=all`,
       names: "sells all the reaction mass that you hold there into the bid, 200 t at most, for 56.00cr a tonne",
     });
   });

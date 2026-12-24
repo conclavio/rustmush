@@ -243,7 +243,7 @@ namespace TacSim.UI
                 return ChangesOfPlan(plan.UpdatedDocs, plan.PrunedIds, plan.SnapshotsEnabledIds);
             };
             tools.Add(prepare);
-            var pipeline = Tell("Heal and Prepare", "Heal All, Sync References and Prepare Pull Request in one step. The result is a text for the pull request.", i => TriggerRunWorkspaceReleasePipeline().ComposedPrBody);
+            var pipeline = Tell("Prepare and Write the Text", "Prepares the pull request as the tool above does, and writes its title and text. It heals nothing.", i => TriggerRunWorkspaceReleasePipeline().ComposedPrBody);
             pipeline.AsksFirst = true;
             pipeline.Changes = i =>
             {

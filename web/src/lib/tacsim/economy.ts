@@ -74,6 +74,7 @@ import {
   type PricedUnits,
 } from "./tradePlans";
 import type { PassageHere, PassagesInView } from "./trade";
+import { type SailingPlan, whyNotFiled } from "./sailingPlan";
 import type { GateButton } from "../stores/portFeeds.svelte";
 import type { DebtCard, DepthBook, MyListing, MyOrder, PriceHistory } from "./tradeFeeds";
 import { UNKNOWN } from "./worldFeeds";
@@ -230,9 +231,6 @@ import {
   PRIVATE_ASK_LISTED_RE,
   resolveGroundSiteVenueKey,
   RETRIEVAL_ROW_RE,
-  SAILING_HEADER_RE,
-  SAILING_ORDER_ROW_RE,
-  SAILING_RESUMED_RE,
   SALVAGE_BUY_FILED_RE,
   SALVAGE_BUY_PREVIEW_RE,
   SALVAGE_CLAIM_ROW_RE,
@@ -343,6 +341,7 @@ export const HISTORY_GOODS: readonly EconomyGoodOption[] = [
   { code: "pd_box", label: "PD Boxes" },
   { code: "spinal_round", label: "Spinal Rounds" },
   { code: "torpedo", label: "Space Torpedoes" },
+  { code: "decoy_canister", label: "Decoy Canisters" },
 ];
 
 export const JOB_BOARD_FILTERS: readonly { id: string; label: string; cmd: string }[] = [
@@ -1854,161 +1853,8 @@ export function buildPriceChartGeometry(
   };
 }
 
-export const MAX_SAILING_PLAN_ORDERS = CONSTANTS.max_sailing_orders;
 export const MAX_BAY_RIG_SLOTS = CONSTANTS.max_rig_slots;
 export const MAX_AWAIT_RIG_IC_HOURS = CONSTANTS.max_await_rig_ic_hours;
-
-export interface ParsedSailingOrderCard {
-  orderId: number;
-  queuePosition: number;
-  summary: string;
-  status: "next" | "pending" | "at the counter" | "done" | "skipped" | "held" | "filed";
-  portLabel: string | null;
-  isNext: boolean;
-  isInflight: boolean;
-  isTerminal: boolean;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  skipCommand: string;
-  strikeCommand: string;
-  moveUpCommand: string | null;
-  moveDownCommand: string | null;
-}
-
-export interface ParsedSailingPlan {
-  hullLabel: string | null;
-  revision: number;
-  planState: "running" | "paused" | "held" | "empty";
-  nextDue: string | null;
-  holdReason: string | null;
-  orders: ParsedSailingOrderCard[];
-  /** Review B-159: Count of unfinished (`!isTerminal`) orders that actually occupy the 16-order cap. */
-  activeOrderCount: number;
-  remainingSlots: number;
-  isQueueFull: boolean;
-}
-// Fallback: `1: buy metals 10` or `Order 2 filed: depart stickney`
-const SAILING_ORDER_SIMPLE_RE = /^(?:Order\s+)?(\d+)(?:[.:]\s+|\s+filed:\s+)(.+)$/i;
-
-/**
- * Wave E: Parses `+ship/orders` & `+ship/order` server output into interactive Sailing Plan
- * itinerary order cards with 1-click Skip (`+ship/order skip N`) & Strike (`+ship/order del N`).
- */
-export function parseSailingPlanLines(lines: readonly string[]): ParsedSailingPlan {
-  let hullLabel: string | null = null;
-  let revision = 0;
-  let planState: ParsedSailingPlan["planState"] = "empty";
-  let nextDue: string | null = null;
-  let holdReason: string | null = null;
-  const byId = new Map<number, ParsedSailingOrderCard>();
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      const hm = SAILING_HEADER_RE.exec(line);
-      if (hm && hm[1] && hm[2] && hm[3]) {
-        byId.clear();
-        nextDue = null;
-        holdReason = null;
-        hullLabel = hm[1].trim();
-        revision = Number.parseInt(hm[2], 10) || 0;
-        const st = hm[3].trim().toLowerCase();
-        planState = st === "paused" ? "paused" : st === "held" ? "held" : "running";
-        continue;
-      }
-      if (/^The\s+sailing\s+plan\s+is\s+paused/i.test(line)) {
-        planState = "paused";
-        continue;
-      }
-      if (SAILING_RESUMED_RE.test(line)) {
-        planState = "running";
-        holdReason = null;
-        continue;
-      }
-      if (/^Next due:/i.test(line)) {
-        nextDue = line.slice(9).trim();
-        continue;
-      }
-      if (/^Waiting:/i.test(line) || /^Held:/i.test(line)) {
-        holdReason = line;
-        if (/^Held:/i.test(line)) planState = "held";
-        continue;
-      }
-
-      const om = SAILING_ORDER_ROW_RE.exec(line);
-      if (om && om[1] && om[2] && om[3]) {
-        const id = Number.parseInt(om[1], 10);
-        if (!Number.isFinite(id) || id <= 0) continue;
-        const statusRaw = om[3].trim().toLowerCase() as ParsedSailingOrderCard["status"];
-        byId.set(id, {
-          orderId: id,
-          queuePosition: 0,
-          summary: om[2].trim(),
-          status: statusRaw,
-          portLabel: om[4] ? om[4].trim() : null,
-          isNext: statusRaw === "next" || statusRaw === "at the counter",
-          isInflight: statusRaw === "at the counter",
-          isTerminal: statusRaw === "done" || statusRaw === "skipped",
-          canMoveUp: false,
-          canMoveDown: false,
-          skipCommand: `+ship/order skip ${id}`,
-          strikeCommand: `+ship/order del ${id}`,
-          moveUpCommand: null,
-          moveDownCommand: null,
-        });
-        continue;
-      }
-
-      const sm = SAILING_ORDER_SIMPLE_RE.exec(line);
-      if (sm && sm[1] && sm[2]) {
-        const id = Number.parseInt(sm[1], 10);
-        if (!Number.isFinite(id) || id <= 0 || byId.has(id)) continue;
-        byId.set(id, {
-          orderId: id,
-          queuePosition: 0,
-          summary: sm[2].trim(),
-          status: "filed",
-          portLabel: null,
-          isNext: false,
-          isInflight: false,
-          isTerminal: false,
-          canMoveUp: false,
-          canMoveDown: false,
-          skipCommand: `+ship/order skip ${id}`,
-          strikeCommand: `+ship/order del ${id}`,
-          moveUpCommand: null,
-          moveDownCommand: null,
-        });
-      }
-    }
-  }
-
-  // Wave NT: Preserve server queue execution order (required after `+ship/order move <id>=<pos>`)
-  // and compute exact server-valid reorder bounds respecting any inflight (`at the counter`) order.
-  const orders = [...byId.values()];
-  const inflightIdx = orders.findIndex((o) => o.isInflight);
-  for (let idx = 0; idx < orders.length; idx++) {
-    const ord = orders[idx]!;
-    const pos = idx + 1;
-    ord.queuePosition = pos;
-    const movable = !ord.isTerminal && !ord.isInflight;
-    ord.canMoveUp = movable && idx > 0 && (inflightIdx < 0 || pos - 1 > inflightIdx + 1);
-    ord.canMoveDown = movable && idx + 1 < orders.length;
-    ord.moveUpCommand = ord.canMoveUp ? `+ship/order move ${ord.orderId}=${pos - 1}` : null;
-    ord.moveDownCommand = ord.canMoveDown ? `+ship/order move ${ord.orderId}=${pos + 1}` : null;
-  }
-  if (orders.length > 0 && planState === "empty") {
-    planState = "running";
-  }
-  // Review B-159: Server `orders.rs:1668-1676` auto-evicts oldest `Done | Skipped` rows when filing at 16,
-  // refusing (`ORDERS_FULL`) only when all 16 orders are unfinished (`!isTerminal`).
-  const activeOrderCount = orders.filter((o) => !o.isTerminal).length;
-  const remainingSlots = Math.max(0, MAX_SAILING_PLAN_ORDERS - activeOrderCount);
-  const isQueueFull = activeOrderCount >= MAX_SAILING_PLAN_ORDERS;
-  return { hullLabel, revision, planState, nextDue, holdReason, orders, activeOrderCount, remainingSlots, isQueueFull };
-}
 
 export interface ParsedCoopStatement {
   hasStatement: boolean;
@@ -2767,7 +2613,8 @@ export interface SailingOrderLegDraft {
   priceLimitMajor?: number | null;
   shortPolicy?: SailingOrderShortPolicy;
   destPortId?: string;
-  viaKirkwood?: boolean;
+  /** A place on the way, from `via_options` of `port.passage`. */
+  via?: string | null;
   /** Wave OD: Scheduled earliest departure (`now`, `HH:MM`, `daily HH:MM`, `+Nh`, `+Nm`). */
   departAt?: string | null;
   /** Wave OD: Maximum departure window (`+Nh` / `+Nm`, <= 24h). */
@@ -2811,7 +2658,7 @@ export function formatSailingOrderLegCommand(draft: SailingOrderLegDraft): strin
     let cmd = `+ship/order depart ${port}`;
     if (atTok) cmd += ` at=${atTok}`;
     if (untilTok) cmd += ` until=${untilTok}`;
-    if (draft.viaKirkwood) cmd += " via=kirkwood";
+    if (draft.via) cmd += ` via=${draft.via}`;
     if (
       typeof draft.throttlePermille === "number" &&
       Number.isFinite(draft.throttlePermille)
@@ -2879,10 +2726,11 @@ export function buildArbitrageLoopCommands(opts: {
   destPortId: string;
   remoteUnitBidMinor: number;
   includeConsumableFill?: boolean;
-  viaKirkwood?: boolean;
+  /** A place on the way, from `via_options` of `port.passage`. */
+  via?: string | null;
   /** Review B-64: Optional port to depart to BEFORE executing the buy leg (e.g. Backhaul from destination). */
   preDepartPortId?: string | null;
-  preDepartViaKirkwood?: boolean;
+  preDepartVia?: string | null;
 }): string[] {
   const good = (opts.goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
   const dest = (opts.destPortId ?? "").trim().toLowerCase();
@@ -2902,7 +2750,7 @@ export function buildArbitrageLoopCommands(opts: {
     const preCmd = formatSailingOrderLegCommand({
       action: "depart",
       destPortId: preDepart,
-      viaKirkwood: Boolean(opts.preDepartViaKirkwood),
+      via: opts.preDepartVia ?? null,
     });
     if (preCmd) out.push(preCmd);
   }
@@ -2924,7 +2772,7 @@ export function buildArbitrageLoopCommands(opts: {
   const depCmd = formatSailingOrderLegCommand({
     action: "depart",
     destPortId: dest,
-    viaKirkwood: opts.viaKirkwood,
+    via: opts.via ?? null,
   });
   if (depCmd) out.push(depCmd);
   const sellCmd = formatSailingOrderLegCommand({
@@ -9391,7 +9239,7 @@ export interface ShippedMunitionDef {
   matchKeywords: readonly string[];
 }
 
-/** The seven munitions goods, and the words by which a magazine names its rounds. */
+/** The munitions goods, and the words by which a magazine names its rounds. */
 export const SHIPPED_MUNITIONS: readonly ShippedMunitionDef[] = (
   [
     ["ap_30", ["30", "autocannon", "ap_30"]],
@@ -9401,6 +9249,7 @@ export const SHIPPED_MUNITIONS: readonly ShippedMunitionDef[] = (
     ["pd_box", ["pdc", "pd_", "point_defense", "rotary"]],
     ["spinal_round", ["spinal", "rail"]],
     ["torpedo", ["torp", "torpedo"]],
+    ["decoy_canister", ["decoy"]],
   ] as const
 ).map(([worksRecipeId, matchKeywords]) => {
   const { label, output, output_qty } = RECIPES[worksRecipeId];
@@ -10276,27 +10125,7 @@ export function buildMarketMakerSpreadAdvisor(
   return rows.slice(0, Math.max(1, maxRows));
 }
 
-// ── Wave OX: Voyage Pre-Flight Fuel/Provisions Readiness Checklist & Debt Solvency Paydown Planner ──
-
-export type VoyagePreflightStatus = "plan_required" | "needs_repair";
-
-export interface VoyagePreflightChecklist {
-  originPortId: string;
-  destPortId: string;
-  destPortName: string;
-  havePropellantTonnes: number;
-  maxPropellantTonnes: number;
-  haveProvisionsDays: number;
-  maxProvisionsDays: number;
-  hullDamaged: boolean;
-  ordnanceShort: boolean;
-  status: VoyagePreflightStatus;
-  statusLabel: string;
-  advisoryNote: string;
-  plotRouteCommand: string | null;
-  inspectBayCommand: string | null;
-  rearmBayCommand: string | null;
-}
+// ── Wave OX: Debt Solvency Paydown Planner ──
 
 export interface DebtPaydownItem {
   id: string;
@@ -10333,41 +10162,6 @@ export interface DebtSolvencyPlan {
  * What the ship carries and what the bay reports. The client holds no true burn for a passage, so
  * this never says a ship is ready to leave: `+ship/plan` prints the server's figures (53a B-027).
  */
-export function buildVoyagePreflightChecklist(
-  trade: TradeAnalyzerSnapshotLike | null | undefined,
-  destPortId: string | null | undefined,
-  bay?: ParsedBayReport | null,
-  fallbackHullRef?: string | null,
-): VoyagePreflightChecklist {
-  const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
-  const rawDest = normalizeCorridorHubId(destPortId);
-  const destHub = rawDest && rawDest !== originHub ? rawDest : originHub === "ceres" ? "stickney" : "ceres";
-  const plotRouteCommand = planTo(trade, destHub) || null;
-
-  const hullDamaged = Boolean(bay?.hasReport && bay.hasDamage);
-  const ordnanceShort = Boolean(bay?.hasReport && bay.hasShortAmmo);
-  const hullRef = bay?.hullRef || fallbackHullRef || null;
-  const needsRepair = hullDamaged || ordnanceShort;
-
-  return {
-    originPortId: originHub,
-    destPortId: destHub,
-    destPortName: portRef(destHub)?.name ?? destHub,
-    havePropellantTonnes: Math.max(0, Math.floor((trade?.stowage?.propellantKg ?? 0) / 1_000)),
-    maxPropellantTonnes: Math.max(1, Math.floor((trade?.stowage?.propellantMaxKg ?? UNITS.dray.propellant_kg) / 1_000)),
-    haveProvisionsDays: Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0)),
-    maxProvisionsDays: Math.max(1, Math.trunc(trade?.stowage?.provisionsMaxCrewDays ?? lockerCrewDays("dray"))),
-    hullDamaged,
-    ordnanceShort,
-    status: needsRepair ? "needs_repair" : "plan_required",
-    statusLabel: needsRepair ? "Repair Recommended" : "Run +ship/plan",
-    advisoryNote: `Fuel and stores for this passage are not checked here. Run ${plotRouteCommand ?? "+ship/plan"} for the true burn.`,
-    plotRouteCommand,
-    inspectBayCommand: hullDamaged && hullRef ? `+bay ${hullRef}` : null,
-    rearmBayCommand: buildQuotedBayOrder(bay, ["rearm"]),
-  };
-}
-
 /**
  * @param debts what the reader pays by hand, or null while no list has been read. The list holds the rent of
  *   every locker too, so the open locker's own arrears count only without one.
@@ -13483,7 +13277,7 @@ export type LoopAutopilotSourceKind = "triangle" | "round_trip" | "none";
 export type LoopAutopilotStatus =
   | "ready_to_queue"
   | "plan_held"
-  | "queue_slots_short"
+  | "not_now"
   | "capital_shortfall"
   | "no_loop";
 
@@ -13497,14 +13291,11 @@ export interface LoopAutopilotSequencePlan {
   capitalGapMinor: number;
   commands: string[];
   orderCount: number;
-  remainingQueueSlots: number;
-  slotsShortfall: number;
   planHeld: boolean;
   canQueueAll: boolean;
   status: LoopAutopilotStatus;
   statusLabel: string;
   advisoryNote: string;
-  refreshOrdersCommand: string;
   resumePlanCommand: string | null;
   firstOrderCommand: string | null;
 }
@@ -13546,14 +13337,15 @@ function appendAutopilotLegCommands(
 
 export function buildLoopAutopilotSequencer(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  sailingPlan: ParsedSailingPlan | null | undefined,
+  sailingPlan: SailingPlan | null | undefined,
   circuits: readonly RoundTripCircuitRow[] | null | undefined,
   triangles: readonly TriangleTradeLoopRow[] | null | undefined,
   includeConsumableFill = true,
 ): LoopAutopilotSequencePlan {
   const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
-  const remainingQueueSlots = sailingPlan ? Math.max(0, sailingPlan.remainingSlots) : 16;
-  const planHeld = sailingPlan?.planState === "held";
+  const planHeld = sailingPlan?.state === "held";
+
+  const heldBy = sailingPlan?.steps.find((step) => step.state === "held")?.why;
 
   const topTri = triangles?.[0] ?? null;
   const topCir = circuits?.[0] ?? null;
@@ -13592,9 +13384,9 @@ export function buildLoopAutopilotSequencer(
   }
 
   const orderCount = commands.length;
-  const slotsShortfall = Math.max(0, orderCount - remainingQueueSlots);
+  const notFiled = sailingPlan ? whyNotFiled(sailingPlan, orderCount) : null;
   const capitalGapMinor = Math.max(0, leg1CapitalNeededMinor - cashMinor);
-  const canQueueAll = orderCount > 0 && !planHeld && slotsShortfall === 0 && capitalGapMinor === 0;
+  const canQueueAll = orderCount > 0 && !planHeld && notFiled === null && capitalGapMinor === 0;
 
   let status: LoopAutopilotStatus = "no_loop";
   let statusLabel = "No Profitable Loop";
@@ -13604,11 +13396,11 @@ export function buildLoopAutopilotSequencer(
     if (planHeld) {
       status = "plan_held";
       statusLabel = "Plan Held";
-      advisoryNote = `Sailing plan is held${sailingPlan?.holdReason ? ` (${sailingPlan.holdReason})` : ""} — resolve or +ship/order resume before queueing ${orderCount} orders for ${routeLabel}.`;
-    } else if (slotsShortfall > 0) {
-      status = "queue_slots_short";
-      statusLabel = `Need ${slotsShortfall} More Slot(s)`;
-      advisoryNote = `${routeLabel} requires ${orderCount} sailing orders, but only ${remainingQueueSlots}/${MAX_SAILING_PLAN_ORDERS} slots are free.`;
+      advisoryNote = `Sailing plan is held${heldBy ? ` (${heldBy})` : ""} — resolve or +ship/order resume before queueing ${orderCount} orders for ${routeLabel}.`;
+    } else if (notFiled !== null) {
+      status = "not_now";
+      statusLabel = "Not Now";
+      advisoryNote = `${routeLabel} takes ${orderCount} sailing orders. ${notFiled}`;
     } else if (capitalGapMinor > 0) {
       status = "capital_shortfall";
       statusLabel = `Short ${formatMinorCreditsCompact(capitalGapMinor)}`;
@@ -13629,14 +13421,11 @@ export function buildLoopAutopilotSequencer(
     capitalGapMinor,
     commands,
     orderCount,
-    remainingQueueSlots,
-    slotsShortfall,
     planHeld,
     canQueueAll,
     status,
     statusLabel,
     advisoryNote,
-    refreshOrdersCommand: "+ship/orders",
     resumePlanCommand: planHeld ? "+ship/order resume" : null,
     firstOrderCommand: commands[0] ?? null,
   };
@@ -16307,7 +16096,7 @@ const WAVE_PQ_SPACE_FIT_SPECS: Readonly<Record<string, SpaceFitOrdnanceSpec>> = 
   }),
 );
 
-type SpaceOrdnanceGood = "pd_box" | "spinal_round" | "torpedo";
+type SpaceOrdnanceGood = "pd_box" | "spinal_round" | "torpedo" | "decoy_canister";
 
 const ordnanceBatch = (id: SpaceOrdnanceGood, label: string) => ({
   batchUnits: RECIPES[id].output_qty,
@@ -16318,6 +16107,7 @@ const SPACE_ORDNANCE_BATCHES: Readonly<Record<SpaceOrdnanceGood, { batchUnits: n
   pd_box: ordnanceBatch("pd_box", `PD Rotary Boxes (${GOODS.pd_box.rounds_per_unit} rds)`),
   spinal_round: ordnanceBatch("spinal_round", "Spinal Gun Rounds"),
   torpedo: ordnanceBatch("torpedo", "Strike Torpedoes"),
+  decoy_canister: ordnanceBatch("decoy_canister", "Decoy Canisters"),
 };
 
 export interface SpaceOrdnanceLineRow {
@@ -16371,13 +16161,14 @@ export function buildSpaceOrdnanceReadinessAdvisor(
     if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
   }
 
-  // The three recipes take the same goods.
+  // The four recipes take the same goods.
   const sharedBatchInputMinor = batchInputCost(trade, "pd_box");
 
   const reqEntries: { slug: SpaceOrdnanceGood; fullUnits: number }[] = [
     { slug: "pd_box", fullUnits: fit.fullPdBoxes },
     { slug: "spinal_round", fullUnits: fit.fullSpinalRounds },
     { slug: "torpedo", fullUnits: fit.fullTorpedoes },
+    { slug: "decoy_canister", fullUnits: fit.decoysCap },
   ];
 
   const lines: SpaceOrdnanceLineRow[] = [];
@@ -20685,6 +20476,7 @@ const WAVE_QG_SPACE_ORDNANCE: readonly SpaceOrdnanceWorksDef[] = (
     ["pd_box", "Point-Defense Rotary Boxes", "Batch", `${GOODS.pd_box.rounds_per_unit} linked rotary rds/box`, "pd_boxes"],
     ["spinal_round", "Spinal Gun Rounds", "Batch", `${SPACE_MOUNTS.spinal.round_damage}-dmg slug that point defense does not stop`, "spinal_rounds"],
     ["torpedo", "Guided Space Torpedoes", "Salvo", `${SPACE_MOUNTS.tubes.warhead_damage}-dmg guided strike torpedo`, "torpedoes"],
+    ["decoy_canister", "Decoy Canisters", "Batch", "Draws incoming torpedoes off the ship", "decoys"],
   ] as const
 ).map(([recipeId, label, batch, use, magazine]) => {
   const { output_qty, work_units } = RECIPES[recipeId];
@@ -20749,7 +20541,7 @@ export function buildSpaceOrdnanceWorksEstimator(
   const alloysAskMinor = costOfNeed(trade, "structural_alloys", 1);
   const carbonOreAskMinor = costOfNeed(trade, "carbon_ore", 1);
   const volatilesAskMinor = costOfNeed(trade, "volatiles", 1);
-  // The three recipes take the same goods.
+  // The four recipes take the same goods.
   const sharedBatchBomMinor = batchInputCost(trade, "pd_box");
 
   const rows: SpaceOrdnanceWorksRow[] = WAVE_QG_SPACE_ORDNANCE.map((o) => {
@@ -20776,16 +20568,19 @@ export function buildSpaceOrdnanceWorksEstimator(
   const pdRow = rows[0]!;
   const spinalRow = rows[1]!;
   const torpRow = rows[2]!;
+  const decoyRow = rows[3]!;
   const drayFullPdVendorMinor = pdRow.drayReloadUnits * pdRow.referenceUnitMinor;
   const drayFullPdCraftedMinor = Math.round((pdRow.drayReloadUnits * sharedBatchBomMinor) / pdRow.outputQty);
   const corvetteFullReloadVendorMinor =
     pdRow.corvetteReloadUnits * pdRow.referenceUnitMinor +
     spinalRow.corvetteReloadUnits * spinalRow.referenceUnitMinor +
-    torpRow.corvetteReloadUnits * torpRow.referenceUnitMinor;
+    torpRow.corvetteReloadUnits * torpRow.referenceUnitMinor +
+    decoyRow.corvetteReloadUnits * decoyRow.referenceUnitMinor;
   const corvetteFullReloadCraftedMinor =
     Math.round((pdRow.corvetteReloadUnits * sharedBatchBomMinor) / pdRow.outputQty) +
     Math.round((spinalRow.corvetteReloadUnits * sharedBatchBomMinor) / spinalRow.outputQty) +
-    Math.round((torpRow.corvetteReloadUnits * sharedBatchBomMinor) / torpRow.outputQty);
+    Math.round((torpRow.corvetteReloadUnits * sharedBatchBomMinor) / torpRow.outputQty) +
+    Math.round((decoyRow.corvetteReloadUnits * sharedBatchBomMinor) / decoyRow.outputQty);
 
   return {
     alloysAskMinor,
@@ -20799,7 +20594,7 @@ export function buildSpaceOrdnanceWorksEstimator(
     rows,
     status: "works_ordnance_ready",
     statusLabel: `Batch Inputs ${formatMinorCreditsCompact(sharedBatchBomMinor)}, ${BEFORE_WORKS_FEE}`,
-    advisoryNote: `All 3 space ordnance batches share a ${formatMinorCreditsCompact(sharedBatchBomMinor)} BOM (1 alloy + 1 carbon_ore + 1 volatile) ${BEFORE_WORKS_FEE}: pd_box makes ${pdRow.outputQty} boxes (${formatMinorCreditsCompact(pdRow.batchRefValueMinor)} ref, ${Math.floor(pdRow.outputQty / pdRow.drayReloadUnits)} full Dray reloads), spinal_round makes ${spinalRow.outputQty} (${formatMinorCreditsCompact(spinalRow.batchRefValueMinor)} ref), torpedo makes ${torpRow.outputQty} (${formatMinorCreditsCompact(torpRow.batchRefValueMinor)} ref). Dray full PD rearm: ${formatMinorCreditsCompact(drayFullPdVendorMinor)} vendor vs ${formatMinorCreditsCompact(drayFullPdCraftedMinor)} of inputs. The quote has the fee.`,
+    advisoryNote: `All 4 space ordnance batches share a ${formatMinorCreditsCompact(sharedBatchBomMinor)} BOM (1 alloy + 1 carbon_ore + 1 volatile) ${BEFORE_WORKS_FEE}: pd_box makes ${pdRow.outputQty} boxes (${formatMinorCreditsCompact(pdRow.batchRefValueMinor)} ref, ${Math.floor(pdRow.outputQty / pdRow.drayReloadUnits)} full Dray reloads), spinal_round makes ${spinalRow.outputQty} (${formatMinorCreditsCompact(spinalRow.batchRefValueMinor)} ref), torpedo makes ${torpRow.outputQty} (${formatMinorCreditsCompact(torpRow.batchRefValueMinor)} ref), decoy_canister makes ${decoyRow.outputQty} (${formatMinorCreditsCompact(decoyRow.batchRefValueMinor)} ref). Dray full PD rearm: ${formatMinorCreditsCompact(drayFullPdVendorMinor)} vendor vs ${formatMinorCreditsCompact(drayFullPdCraftedMinor)} of inputs. The quote has the fee.`,
     quotePdBoxCommand: "+works/quote pd_box",
     quoteTorpedoCommand: "+works/quote torpedo",
     checkBayCommand: "+bay ship",

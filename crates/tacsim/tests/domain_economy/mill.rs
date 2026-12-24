@@ -1256,7 +1256,8 @@ fn sm12a_strip_mill_rebuilds_the_published_v13() {
                 2
             ),
             refine,
-            // Doc 48 unit PL.3: Stickney Yards' seven munitions processes, all of alloys.
+            // Doc 48 unit PL.3: Stickney Yards' munitions processes, all of alloys; the eighth
+            // is doc 53 unit CL.13b's.
             yards("ammo_ap_30", 500),
             yards("ammo_ball_762", 240),
             yards("ammo_he_105", 40),
@@ -1264,6 +1265,7 @@ fn sm12a_strip_mill_rebuilds_the_published_v13() {
             yards("torpedo", 2),
             yards("spinal_round", 10),
             yards("pd_box", 24),
+            yards("decoy_canister", 2),
             at(
                 "titan_port",
                 "titan_concession",
@@ -2705,7 +2707,9 @@ fn occurrences(files: &[(String, String)], needle: &str) -> Vec<(String, usize)>
 /// (2026-11-23; doc 50 cut notes, OP.3)** adds a third: the stock clerk raises a house's ask by
 /// the units a haul's delivery or late return landed in its storefront (`port/carried.rs`), by
 /// the same rule: the haul's own leg put the matter in the pool, under the job's ledger, before
-/// the raise, and the raise is never more than the pool holds over the listing.
+/// the raise, and the raise is never more than the pool holds over the listing. **Doc 53 unit SF1**
+/// adds a fourth, in `port/stock.rs`: the rounds that a canceled bay order's return put back in the
+/// workshop's stores, under the bay's ledger, before the raise.
 #[test]
 fn sm12a_only_the_mill_restocks() {
     let mut files = production_files("tacsim/src");
@@ -2722,8 +2726,10 @@ fn sm12a_only_the_mill_restocks() {
             ("tacsim/src/port/carried.rs".to_owned(), 1),
             ("tacsim/src/port/mill.rs".to_owned(), 1),
             ("tacsim/src/port/seized.rs".to_owned(), 1),
+            ("tacsim/src/port/stock.rs".to_owned(), 1),
         ],
-        "one definition, the mill's call, the seized goods' offer and a haul's landing"
+        "one definition, the mill's call, the seized goods' offer, a haul's landing and the \
+         rounds given back"
     );
 }
 
@@ -4200,9 +4206,10 @@ fn pl2_titan_farm_draws_its_own_stock_and_the_carbon_mill_refills_it() {
 const STICKNEY: &str = "stickney_port";
 const YARDS: &str = "stickney_yards";
 
-/// **The munitions the works makes, and what a batch of each is** (recipes v4): the recipe, the
+/// **The munitions the works makes, and what a batch of each is** (recipes v4; the decoy canister
+/// is v6's): the recipe, the
 /// good, the rounds a batch makes, its work units, and the good's GC.7 (or PL.3) price, credits.
-const MUNITIONS: [(&str, &str, u64, u64, u64); 7] = [
+const MUNITIONS: [(&str, &str, u64, u64, u64); 8] = [
     ("ap_30", "ammo_ap_30", 500, 122, 12),
     ("ball_762", "ammo_ball_762", 240, 122, 25),
     ("he_105", "ammo_he_105", 40, 122, 150),
@@ -4210,6 +4217,7 @@ const MUNITIONS: [(&str, &str, u64, u64, u64); 7] = [
     ("torpedo", "torpedo", 2, 168, 4_000),
     ("spinal_round", "spinal_round", 10, 122, 600),
     ("pd_box", "pd_box", 24, 122, 250),
+    ("decoy_canister", "decoy_canister", 2, 122, 3_000),
 ];
 
 /// The matter census's balance (`@industry/census`), kilograms.

@@ -63,8 +63,8 @@
     "total": 1,
     "truncated": false
   },
-  "now_ic": 292517,
-  "now_utc": 292517,
+  "now_ic": 292535,
+  "now_utc": 292535,
   "params": {
     "faction": "guild",
     "sections": [
@@ -80,6 +80,6 @@
     "id": "port.network",
     "version": 1
   },
-  "started_utc": 5122,
+  "started_utc": 5140,
   "venue": "stickney"
 }

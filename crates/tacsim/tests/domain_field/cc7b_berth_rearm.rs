@@ -2,10 +2,10 @@
 //! composed world (`driving`'s rig), through the production command paths.
 //!
 //! A ship docked at a port with a workshop is her own bay subject. `+bay/order <ship>=rearm`
-//! loads her short magazines with PL.3's space munitions goods: from her hold where it carries
-//! them, and the shortfall bought from the workshop's stores at the goods' price, in the order's
-//! escrowed fee beside the tariff's labour. The draw counts the rounds' kilograms into the matter
-//! census's `loaded`, and its balance holds.
+//! loads her short magazines with the space munitions goods (PL.3's, and CL.13b's canisters): from
+//! her hold where it carries them, and the shortfall bought from the workshop's stores at the goods'
+//! price, in the order's escrowed fee beside the tariff's labour. The draw counts the rounds'
+//! kilograms into the matter census's `loaded`, and its balance holds.
 
 use std::collections::BTreeMap;
 
@@ -14,13 +14,15 @@ use mush_economy::VaultId;
 use mush_inventory::LotId;
 use tacsim::port::HullRow;
 use tacsim::port::bay_work::OrderStatus;
-use tacsim::port::bay_work::magazines::{Magazine, SHORT_OF_ROUNDS, magazines};
+use tacsim::port::bay_work::magazines::{
+    LOAD_OR_ORDER_ALONE, Magazine, SHORT_OF_ROUNDS, magazines,
+};
 
 use crate::bay_gates::agree;
-use crate::bay_gc8::{damage, mint, order_of, section_id, unit};
+use crate::bay_gc8::{STICKNEY, damage, mint, order_of, section_id, unit};
 use crate::driving_rig::{
-    Rig, advance_to, board, cid, fire, hold_pool, hold_vault_of, land_quietly, pilot, port_map,
-    run, seed_hold, seed_pool, staff_hand, stocked, store, to_ic,
+    Rig, advance_to, board, cid, file_and_launch, fire, hold_pool, hold_vault_of, land_quietly,
+    load, pilot, port_map, run, seed_hold, seed_pool, staff_hand, stocked, store, to_ic,
 };
 
 /// The census line's terms, by name (`ex0_matter_sinks`').
@@ -122,6 +124,19 @@ fn available(rig: &Rig, who: ObjId) -> i64 {
         .and_then(|a| a.available())
         .map(|a| a.minor())
         .expect("the pilot's account")
+}
+
+/// Staff take the pilot's whole balance away.
+fn broke(rig: &mut Rig, who: ObjId) {
+    let treasury = port_map(&rig.tw, "ceres_port").treasury.expect("one");
+    let account = tacsim::port::credit::own_account(rig.tw.world(), who).expect("hers");
+    let pay = format!(
+        "@econ/pay {}={treasury} {}",
+        account.id.0,
+        available(rig, who)
+    );
+    let _ = run(&mut rig.tw, mush_core::GOD, &pay);
+    assert_eq!(available(rig, who), 0);
 }
 
 /// The labour of `rounds` at the workshop where `hull` stands: the tariff's per-round cost at
@@ -263,41 +278,247 @@ async fn cc7b_a_dray_rearms_her_point_defence_from_her_hold_and_the_stores() {
     assert_eq!(census_after["balance"], before["balance"]);
 }
 
-/// **Doc 53 Q-53-13: spent decoys stay spent until a workshop loads more**, whole and for its
-/// labor alone: the goods table has no canister to draw or to buy.
+/// **Doc 53 Q-53-13, unit CL.13b: spent decoys are bought like the other rounds.** Three of her
+/// canisters are spent. One is in her hold and is drawn first, and two are bought from the
+/// workshop's stores at the good's price, which the quote says before she orders.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn cl13_a_rearm_loads_her_decoy_canisters() {
+async fn cl13b_a_rearm_draws_her_canisters_from_her_hold_and_the_stores() {
     let mut rig = stocked();
     let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
     let hull = ObjId(row.hull);
     let stow = held(&rig, hull)["decoys"].stow;
     spend(&mut rig, hull, &[("decoys", stow - 3)]);
+    seed_hold(&mut rig, &row, "decoy_canister", 1, 9_401);
+    let stores = stores(&rig);
+    seed_pool(&mut rig, stores, "decoy_canister", 5, LotId(9_402));
+    let hold = hold_vault_of(&rig.tw, &row);
     board(&mut rig, pilot);
 
+    let bought = 2 * price(&rig, "decoy_canister");
     let quote = run(&mut rig.tw, pilot, &format!("+bay #{}", hull.0));
-    assert!(quote.contains("rearm decoys (3 canisters)"), "{quote}");
+    assert!(
+        quote.contains("rearm decoys (3 rounds, 3 decoy_canister)"),
+        "{quote}"
+    );
+    assert!(
+        quote.contains(&format!(
+            "Rounds from her hold: 1 decoy_canister; bought from the workshop's stores: 2 \
+             decoy_canister, {}.00cr.",
+            bought / 100
+        )),
+        "{quote}"
+    );
     let (seen, _) = agree(&mut rig.tw, pilot, hull);
     let rack = seen["magazines"].as_array().and_then(|rows| rows.last());
     let rack = rack.expect("her canisters");
-    assert_eq!(rack["mount"], "decoys", "{seen}");
-    assert_eq!(rack["good"], serde_json::Value::Null);
+    assert_eq!(
+        (&rack["mount"], &rack["good"]),
+        (&"decoys".into(), &"decoy_canister".into()),
+        "{seen}"
+    );
     assert_eq!(
         (&rack["rounds"], &rack["rounds_max"]),
         (&(stow - 3).into(), &stow.into())
     );
 
+    let before = steady(&mut rig);
     let taken = run(&mut rig.tw, pilot, &format!("+bay/order #{}=rearm", hull.0));
     assert!(taken.contains("taken in the workshop"), "{taken}");
+    assert!(
+        taken.contains("Bought from the workshop's stores: 2 decoy_canister."),
+        "{taken}"
+    );
     let order = order_of(&rig, hull);
-    assert!(order.goods.is_empty() && order.store_goods.is_empty());
     assert_eq!(
-        order.fee_minor,
-        i64::try_from(labour(&rig, hull, 3)).expect("a fee")
+        u64::try_from(order.fee_minor).expect("a fee"),
+        labour(&rig, hull, 3) + bought,
+        "the fee is the labor and the two canisters bought"
     );
     let _ = to_ic(&mut rig, order.due_ic + 60);
     let _ = to_ic(&mut rig, order.due_ic + 600);
     assert_eq!(order_of(&rig, hull).status, OrderStatus::Done);
     assert_eq!(held(&rig, hull)["decoys"].left, stow);
+    assert_eq!(hold_pool(&mut rig.tw, hold, "decoy_canister"), 0);
+    assert_eq!(hold_pool(&mut rig.tw, stores, "decoy_canister"), 3);
+    let after = steady(&mut rig);
+    assert_eq!(
+        after["loaded"] - before["loaded"],
+        3 * kg(&rig, "decoy_canister")
+    );
+    assert_eq!(after["balance"], before["balance"]);
+}
+
+/// **A pilot who cannot pay for canisters is told so** (CL.13b): the stores have them, her account
+/// is empty, and the refusal names the fee. With none anywhere she is told that instead: the
+/// workshop makes none of its own.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn cl13b_a_pilot_with_no_money_is_told_what_her_canisters_cost() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    let stow = held(&rig, hull)["decoys"].stow;
+    spend(&mut rig, hull, &[("decoys", 0)]);
+    board(&mut rig, pilot);
+    let order = format!("+bay/order #{}=rearm", hull.0);
+
+    let refused = run(&mut rig.tw, pilot, &order);
+    let want = SHORT_OF_ROUNDS
+        .replace("{need}", &stow.to_string())
+        .replace("{good}", "decoy_canister")
+        .replace("{hold}", "0")
+        .replace("{store}", "0");
+    assert!(refused.contains(&want), "{refused}");
+
+    let stores = stores(&rig);
+    seed_pool(&mut rig, stores, "decoy_canister", 8, LotId(9_501));
+    let fee = labour(&rig, hull, u64::from(stow)) + u64::from(stow) * price(&rig, "decoy_canister");
+    broke(&mut rig, pilot);
+    let _ = agree(&mut rig.tw, pilot, hull);
+    let refused = run(&mut rig.tw, pilot, &order);
+    assert!(
+        refused.contains(&format!(
+            "You cannot cover the fee of {}.{:02}cr.",
+            fee / 100,
+            fee % 100
+        )),
+        "{refused}"
+    );
+    assert_eq!(held(&rig, hull)["decoys"].left, 0);
+}
+
+/// **The lane's own stock** (CL.13b). Ceres' workshop has no canisters, so an order for all her
+/// rounds is refused there and says what to do, and her boxes are loaded alone. Stickney's sells
+/// her the canisters of the yard's stock.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn cl13b_ceres_has_no_canisters_and_stickney_sells_the_yards() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    let full = held(&rig, hull);
+    let (rack, drum) = (full["decoys"].stow, full["pdc_dorsal"].stow);
+    spend(
+        &mut rig,
+        hull,
+        &[("decoys", rack - 2), ("pdc_dorsal", drum - 500)],
+    );
+    seed_hold(&mut rig, &row, "pd_box", 1, 9_602);
+    load(&mut rig, &row, 60, 40, 9_600);
+    board(&mut rig, pilot);
+    let order = |word: &str| format!("+bay/order #{}={word}", hull.0);
+
+    let refused = run(&mut rig.tw, pilot, &order("rearm"));
+    let want = SHORT_OF_ROUNDS
+        .replace("{need}", "2")
+        .replace("{good}", "decoy_canister")
+        .replace("{hold}", "0")
+        .replace("{store}", "0");
+    assert!(
+        refused.contains(&want) && refused.contains(LOAD_OR_ORDER_ALONE),
+        "{refused}"
+    );
+    let taken = run(&mut rig.tw, pilot, &order("rearm:pdc_dorsal"));
+    assert!(taken.contains("taken in the workshop"), "{taken}");
+    let due = order_of(&rig, hull).due_ic;
+    let _ = to_ic(&mut rig, due + 60);
+    let _ = to_ic(&mut rig, due + 600);
+    assert_eq!(held(&rig, hull)["pdc_dorsal"].left, drum);
+
+    let trip = file_and_launch(&mut rig, pilot, hull, "+ship/undock stickney");
+    let arrive = trip.plan.depart_ic + trip.plan.total_s;
+    let _ = to_ic(&mut rig, arrive);
+    let _ = to_ic(&mut rig, arrive + 3_600);
+    let yards = VaultId(port_map(&rig.tw, STICKNEY).vendors[&cid("stickney_yards")].vault);
+    let stock = hold_pool(&mut rig.tw, yards, "decoy_canister");
+    let taken = run(&mut rig.tw, pilot, &order("rearm"));
+    assert!(
+        taken.contains("Bought from the workshop's stores: 2 decoy_canister."),
+        "{taken}"
+    );
+    let due = order_of(&rig, hull).due_ic;
+    let _ = to_ic(&mut rig, due + 60);
+    let _ = to_ic(&mut rig, due + 600);
+    assert_eq!(held(&rig, hull)["decoys"].left, rack);
+    assert_eq!(hold_pool(&mut rig.tw, yards, "decoy_canister"), stock - 2);
+}
+
+/// The units of `good` that the ask of the storefront `vault` lists.
+fn listed(rig: &Rig, vault: VaultId, good: &str) -> Option<u64> {
+    let market = rig.tw.world().module_state::<mush_market::MarketStore>();
+    let market = market.expect("the market");
+    let listing = market.lot_listing_of(mush_inventory::EndpointRef(vault), &cid(good))?;
+    market.listing(listing).map(|listing| listing.quantity)
+}
+
+/// **The yard's asks follow what its workshop sells.** A rearm at Stickney takes canisters that the
+/// yard has on the board. The ask comes down by them, and goes back up when the order is canceled
+/// after its draw landed, so the board never offers more than there is and no drift is paged. A
+/// rearm that takes every torpedo takes the ask down.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn sf1_the_yards_asks_follow_the_rounds_its_workshop_sells() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    load(&mut rig, &row, 60, 40, 9_600);
+    board(&mut rig, pilot);
+    let trip = file_and_launch(&mut rig, pilot, hull, "+ship/undock stickney");
+    let arrive = trip.plan.depart_ic + trip.plan.total_s;
+    let _ = to_ic(&mut rig, arrive);
+    let _ = to_ic(&mut rig, arrive + 3_600);
+    let yards = VaultId(port_map(&rig.tw, STICKNEY).vendors[&cid("stickney_yards")].vault);
+    let stock = hold_pool(&mut rig.tw, yards, "decoy_canister");
+    assert_eq!(listed(&rig, yards, "decoy_canister"), Some(stock));
+    let order = format!("+bay/order #{}=rearm", hull.0);
+
+    // Two are sold.
+    let rack = held(&rig, hull)["decoys"].stow;
+    spend(&mut rig, hull, &[("decoys", rack - 2)]);
+    let taken = run(&mut rig.tw, pilot, &order);
+    assert!(taken.contains("2 decoy_canister."), "{taken}");
+    let due = order_of(&rig, hull).due_ic;
+    let _ = to_ic(&mut rig, due + 60);
+    let _ = to_ic(&mut rig, due + 600);
+    assert_eq!(order_of(&rig, hull).status, OrderStatus::Done);
+    assert_eq!(hold_pool(&mut rig.tw, yards, "decoy_canister"), stock - 2);
+    assert_eq!(listed(&rig, yards, "decoy_canister"), Some(stock - 2));
+
+    // One more is drawn, and comes back: her hull changes before the work is written.
+    spend(&mut rig, hull, &[("decoys", rack - 1)]);
+    let taken = run(&mut rig.tw, pilot, &order);
+    assert!(taken.contains("1 decoy_canister."), "{taken}");
+    let due = order_of(&rig, hull).due_ic;
+    let (_, queued) = advance_to(&mut rig, due);
+    land_quietly(&mut rig, &queued);
+    assert_eq!(hold_pool(&mut rig.tw, yards, "decoy_canister"), stock - 3);
+    spend(&mut rig, hull, &[("decoys", rack - 2)]);
+    let _ = to_ic(&mut rig, due + 60);
+    let _ = to_ic(&mut rig, due + 600);
+    let _ = to_ic(&mut rig, due + 660);
+    assert_eq!(order_of(&rig, hull).status, OrderStatus::Cancelled);
+    assert_eq!(hold_pool(&mut rig.tw, yards, "decoy_canister"), stock - 2);
+    assert_eq!(listed(&rig, yards, "decoy_canister"), Some(stock - 2));
+
+    // Every torpedo is sold.
+    let catalog = tacsim::builtin_definitions().expect("the catalog");
+    let corvette = &catalog.bindings[&cid("tacsim.unit.corvette")].spec;
+    staff_hand(&mut rig, |ctx| {
+        mush_tactics::module::refit_unit(ctx, hull, corvette).expect("the corvette's unit");
+    });
+    let tubes = held(&rig, hull)["torp_bow"].stow;
+    let stock = hold_pool(&mut rig.tw, yards, "torpedo");
+    let short = u32::try_from(stock).expect("a count");
+    assert_eq!(listed(&rig, yards, "torpedo"), Some(stock));
+    spend(&mut rig, hull, &[("torp_bow", tubes - short)]);
+    let taken = run(&mut rig.tw, pilot, &order);
+    assert!(taken.contains(&format!("{stock} torpedo.")), "{taken}");
+    let due = order_of(&rig, hull).due_ic;
+    let _ = to_ic(&mut rig, due + 60);
+    let _ = to_ic(&mut rig, due + 600);
+    assert_eq!(order_of(&rig, hull).status, OrderStatus::Done);
+    assert_eq!(hold_pool(&mut rig.tw, yards, "torpedo"), 0);
+    assert_eq!(listed(&rig, yards, "torpedo"), None);
+
+    let pages = tacsim::port_tick::drift_pages(rig.tw.world());
+    assert!(pages.is_empty(), "{pages:?}");
 }
 
 /// **A hull with tubes** (the corvette's fit on her unit): torpedoes from her hold and from the

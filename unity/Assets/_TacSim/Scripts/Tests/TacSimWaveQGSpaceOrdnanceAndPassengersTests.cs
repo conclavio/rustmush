@@ -41,11 +41,11 @@ namespace TacSim.Tests
         public void SpaceOrdnanceWorksEstimator_ComputesSharedBomAndReloadSavings()
         {
             var ord = TacSimEconomyParsers.BuildSpaceOrdnanceWorksEstimator(BuildWaveQGTradeFixture("ceres"));
-            Assert.AreEqual(3, ord.Rows.Count);
+            Assert.AreEqual(4, ord.Rows.Count);
             Assert.AreEqual(60500L, ord.SharedBatchBomMinor);
             Assert.AreEqual(200000L, ord.DrayFullPdVendorMinor);
             Assert.AreEqual(20167L, ord.DrayFullPdCraftedMinor);
-            Assert.AreEqual(4940000L, ord.CorvetteFullReloadVendorMinor);
+            Assert.AreEqual(6740000L, ord.CorvetteFullReloadVendorMinor);
 
             var torp = ord.Rows.Find(r => r.RecipeId == "torpedo");
             Assert.IsNotNull(torp);

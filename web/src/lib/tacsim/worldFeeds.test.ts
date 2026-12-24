@@ -154,7 +154,7 @@ it("prices a relay only from what the server sent", () => {
   const cards = relayCards({ pairs: { rows: [{ ...pair, service_class: null, service: "suspended", schedule: undefined }] } });
   expect(cards[0]).toMatchObject({ service: "Suspended", serviceClass: "unavailable" });
   expect(cards[0]!.title).toContain("schedule vunknown");
-  expect(cards[0]!.notes).toEqual(["operator.berth Throttled: an unpaid berth (IC 292505)."]);
+  expect(cards[0]!.notes).toEqual(["operator.berth Throttled: an unpaid berth (IC 292523)."]);
   const notes = (can_use: unknown) => relayCards({ pairs: { rows: [{ ...pair, can_use, service_text: null }] } })[0]!.notes;
   expect([true, false, undefined].map(notes)).toEqual([
     [], ["You cannot send over this link."], ["Whether you can send over this link: unknown"],
@@ -171,7 +171,7 @@ it("names the organization that the reader sends for, and why they may not", () 
 });
 
 it("gives an age by the clock of the answer, and acknowledges only what came in and waits", () => {
-  const cards = (values: Row, frame: Row = { ...network, now_ic: 292_517 + 7_500 }) =>
+  const cards = (values: Row, frame: Row = { ...network, now_ic: 292_535 + 7_500 }) =>
     envelopeCards(one(network["envelopes"], values), frame)[0]!;
   expect(cards({}).age).toBe("2h05m (IC)");
   expect(cards({}, {}).age).toBe("unknown");
@@ -265,6 +265,12 @@ it("takes the fines and the charges that the reader owes and can pay by hand", (
     kind: "Charge",
     pay: { disabled: true, reason: "The server did not say how much it is." },
   });
+  const byPort = { ...fine, cause: "port_fine" };
+  expect(fines(byPort)[0]).toMatchObject({ kind: "Port fine", amount: "5.00cr" });
+  expect(finesNote(one(debts, byPort))).toBe("");
+  const release = { ...fine, cause: "release_fee" };
+  expect(fines(release)[0]).toMatchObject({ kind: "Release fee", amount: "5.00cr" });
+  expect(finesNote(one(debts, release))).toBe("");
   expect(finesNote(debts)).toBe("You owe no fine and no charge.");
   expect(finesNote(one(debts, fine))).toBe("");
   expect(finesNote({ rows: [], truncated: true })).toBe("The game did not send every debt, so there can be more.");

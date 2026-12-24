@@ -844,8 +844,9 @@ struct StaticWreck {
 }
 
 impl SalvageSource for StaticWreck {
-    fn wrecks(&self, _world: &World, _budget: usize) -> Vec<ObjId> {
-        vec![self.report.root()]
+    fn wreck_of(&self, _world: &World, endpoint: EndpointRef) -> Option<ObjId> {
+        let aboard = self.report.endpoints().contains(&endpoint);
+        aboard.then(|| self.report.root())
     }
 
     fn wreck(&self, _world: &World, root: ObjId) -> Option<WreckReport> {

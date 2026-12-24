@@ -42,6 +42,8 @@ async function open(kind: "trade" | "coop" | "inventory", tab?: string) {
   server.app.tacsim.openModal(kind);
   render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
   if (tab) await press(tab);
+  // The second time for the passage, which waits for the ports that she can clear for.
+  await pass();
   await pass();
   server.asked.length = 0;
 }
@@ -88,7 +90,12 @@ it("fills the gauge when a purchase lands in a later tick, with no press, and as
   trade()["balance_text"] = "1.00cr";
   server.change("port.trade/ship", "port.trade/balance");
   await pass();
-  expect(server.asked).toEqual([{ feed: "port.trade", params: { sections: ["ship"] } }]);
+  // What a passage takes goes by her tank and by the money, so it is read again too.
+  expect(server.asked).toEqual([
+    { feed: "port.trade", params: { sections: ["ship"] } },
+    { feed: "port.passage", params: {} },
+    { feed: "port.passage", params: { to: "ceres" } },
+  ]);
   expect(gauge("Reaction Tank")).toContain("40.0 / 80 t");
   expect(text()).toContain("Liquid Balance: 1.00cr");
   // The rest of the snapshot stands.
@@ -465,13 +472,17 @@ it("reads the board of the port for the sky chart, and keeps none of another por
   await pass();
   expect(server.asked).toEqual([
     { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship"] } },
+    { feed: "port.passage", params: { to: "stickney" } },
   ]);
 });
 
 it("buys from the sky chart on the second press and once, until the board was read again", async () => {
   server.app.chart.applyKeyframe(JSON.parse(readFileSync("src/lib/fixtures/chart/sky_chart.json", "utf8")));
   server.app.tacsim.selectedDestination = "stickney";
+  const passage = server.frames["port.passage"]!["passage"] as Json;
+  Object.assign(passage, { tank_needed_t: 50, tank_t: 20, tank_short_t: 30, stores_needed_crew_days: 10, stores_crew_days: 2, stores_short_crew_days: 8 });
   render(ChartScreen, { props: { app: server.app } });
+  await pass();
   await pass();
   const buttons = () => within(screen.getByLabelText("inline route turnaround")).getAllByRole<HTMLButtonElement>("button");
   const names = () => buttons().map((node) => node.textContent!.trim());

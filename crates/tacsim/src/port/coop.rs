@@ -29,11 +29,11 @@
 
 use mush_core::{Attr, CanonicalId, CmdError, Ctx, ObjId, World};
 use mush_economy::{
-    Account, AccountId, AccountStatus, Amount, ContractId, ContractState, ContractStateKind,
-    CreditPolicy, CustodyProvider, CustodyRef, Deliverable, EconomicCause, EconomicClock,
-    EconomicContract, EconomicEvent, EconomicSchedule, EconomyObserver, EconomyPlan, EconomyStore,
-    GracePolicy, IdempotencyKey, InstrumentId, LeaseKey, LeaseSpec, ObligationTemplate,
-    PostOutcome, RequestedLine, Vault, VaultStatus,
+    Account, AccountId, AccountStatus, Amount, AssetEffectKind, ContractId, ContractState,
+    ContractStateKind, CreditPolicy, CustodyProvider, CustodyRef, Deliverable, EconomicCause,
+    EconomicClock, EconomicContract, EconomicEvent, EconomicSchedule, EconomyObserver, EconomyPlan,
+    EconomyStore, GracePolicy, IdempotencyKey, InstrumentId, LeaseKey, LeaseSpec,
+    ObligationTemplate, PostOutcome, RequestedLine, Vault, VaultStatus,
 };
 use mush_org::{OrgId, OrgScopeId, PrincipalId};
 use serde::{Deserialize, Serialize};
@@ -737,45 +737,6 @@ pub fn trade_hulls(w: &World, actor: ObjId) -> Vec<ObjId> {
     hulls.dedup();
     hulls.retain(|hull| crate::port::owned::may_trade_hold(w, *hull, actor));
     hulls
-}
-
-/// The programme hull eligible for a player's mining services. Charter holders
-/// keep the existing books and buyout-pending checks; a title holder is authorized
-/// by the current economic title, independently of the old enrolment document.
-/// Fleet assignment is not an entitlement to the Co-op's refits or Occator's rigs.
-pub(crate) fn mining_hull(ctx: &Ctx<'_>) -> Result<ObjId, String> {
-    match helm_of(ctx.w, ctx.actor) {
-        Some(Helm {
-            hull,
-            standing: Standing::Title,
-        }) => Ok(hull),
-        Some(Helm {
-            hull,
-            standing: Standing::Charter(_),
-        }) => {
-            let enrolment = crate::port::recall::chartered(ctx)?;
-            if enrolment.hull != hull {
-                return Err(NO_CHARTER.to_owned());
-            }
-            Ok(hull)
-        }
-        Some(Helm {
-            standing: Standing::Fleet,
-            ..
-        }) => Err(NO_CHARTER.to_owned()),
-        None => {
-            // A historical graduation is not permission after title is lost.
-            if own_enrolment(ctx.w, ctx.actor)
-                .is_some_and(|enrolment| enrolment.status == EnrolmentStatus::Graduated)
-            {
-                return Err(NO_CHARTER.to_owned());
-            }
-            match crate::port::recall::chartered(ctx) {
-                Err(line) => Err(line),
-                Ok(_) => Err(NO_CHARTER.to_owned()),
-            }
-        }
-    }
 }
 
 /// A mining service uses the hull's current stowage-backed hold, never the vault
@@ -2121,8 +2082,21 @@ impl EconomyObserver for CoopObserver {
                     });
                 }
             }
-            EconomicEvent::AssetTitleChanged { object, .. } => {
-                if crate::port::ship::hull_view(ctx.w, *object).is_some() {
+            EconomicEvent::AssetTitleChanged {
+                object,
+                kind,
+                theft,
+                ..
+            } => {
+                // A theft report takes the fleet ship from her commander, and its release gives her
+                // back. Only they are told: a frame to anybody else would give the report away.
+                if *theft
+                    && let Some(commander) =
+                        crate::relay_mobile::commander_but_for_theft(ctx.w, *object)
+                {
+                    crate::space::commands::push_own_cockpit(ctx, commander);
+                }
+                if moves_the_helm(*kind) && crate::port::ship::hull_view(ctx.w, *object).is_some() {
                     // The event names no holder. The new one commands this ship now, and the old
                     // one may command the ship that they are aboard.
                     crate::space::commands::push_helm_panels(ctx, *object, |w, hull, person| {
@@ -2139,6 +2113,25 @@ impl EconomyObserver for CoopObserver {
             | EconomicEvent::ObligationChanged { .. }
             | EconomicEvent::EscalationOpened { .. } => {}
         }
+    }
+}
+
+/// **Whether a change to a ship's title record can move who commands her**: her owner, whether the
+/// record stands, and to whom she is assigned. Any other change, as a lien or a theft report, may be
+/// hidden from her crew, and a frame that shows them nothing new would give it away.
+const fn moves_the_helm(kind: AssetEffectKind) -> bool {
+    match kind {
+        AssetEffectKind::Created
+        | AssetEffectKind::TitleTransferred
+        | AssetEffectKind::Assigned
+        | AssetEffectKind::Unassigned
+        | AssetEffectKind::Abandoned
+        | AssetEffectKind::WrittenOff => true,
+        AssetEffectKind::Encumbered
+        | AssetEffectKind::Released
+        | AssetEffectKind::MaintenanceSet
+        | AssetEffectKind::StolenReported
+        | AssetEffectKind::CatalogSet => false,
     }
 }
 

@@ -8,7 +8,11 @@ use super::super::recorded_server::{ANSWERED, RecordedServer, sample};
 use super::*;
 
 /// When the sample was made, by both clocks.
-const MADE: i64 = 254_314;
+fn made() -> i64 {
+    sample("port_network_isidis.json")["now_utc"]
+        .as_i64()
+        .unwrap()
+}
 
 /// The desk on the tab of the operation, with every answer there and nothing noted yet.
 fn desk() -> RecordedServer {
@@ -17,7 +21,7 @@ fn desk() -> RecordedServer {
 
 fn desk_with(change: impl Fn(&mut Value)) -> RecordedServer {
     let mut server = RecordedServer::new();
-    server.app.set_clock(|| MADE);
+    server.app.set_clock(made);
     let held = sample("port_network_isidis.json");
     for key in [isidis::SECTION, "now_ic", "now_utc"] {
         frame(&mut server)[key] = held[key].clone();
@@ -215,7 +219,8 @@ fn a_job_and_the_bid_go_out_on_the_second_press() {
     );
 
     server.commands.clear();
-    go_to(&mut server, "The Republic's bid #87");
+    let bid = frame(&mut server)[isidis::SECTION]["bid"]["listing_id"].clone();
+    go_to(&mut server, &format!("The Republic's bid #{bid}"));
     shows(
         &mut server,
         &[
@@ -231,7 +236,7 @@ fn a_job_and_the_bid_go_out_on_the_second_press() {
         ],
     );
     server.press(b"\r");
-    assert_eq!(server.commands, ["+market/sell 87=all"]);
+    assert_eq!(server.commands, [format!("+market/sell {bid}=all")]);
 }
 
 #[test]
@@ -245,7 +250,10 @@ fn what_is_not_there_is_unknown_and_opens_nothing() {
     });
     for (row, why) in [
         ("Haul #7", "The server did not say all of its terms."),
-        ("bid #87", "The server did not say whether you can."),
+        (
+            "The Republic's bid #",
+            "The server did not say whether you can.",
+        ),
     ] {
         go_to(&mut server, row);
         shows(&mut server, &[why]);
@@ -278,14 +286,14 @@ fn what_is_not_there_is_unknown_and_opens_nothing() {
 
 #[test]
 fn it_asks_once_when_the_window_has_opened_and_in_another_place() {
-    let mut server = desk_with(|held| held["operation"]["opens_ic"] = json!(MADE + 240));
+    let mut server = desk_with(|held| held["operation"]["opens_ic"] = json!(made() + 240));
     // Ten seconds, and the minute in which the server moves it on.
-    server.app.set_clock(|| MADE + 69);
+    server.app.set_clock(|| made() + 69);
     server.pass(ANSWERED);
     assert_eq!(server.asked.len(), 0);
-    server.app.set_clock(|| MADE + 70);
-    frame(&mut server)["now_ic"] = json!(MADE + 240);
-    frame(&mut server)["now_utc"] = json!(MADE + 70);
+    server.app.set_clock(|| made() + 70);
+    frame(&mut server)["now_ic"] = json!(made() + 240);
+    frame(&mut server)["now_utc"] = json!(made() + 70);
     for _ in 0..5 {
         server.pass(ANSWERED);
     }
