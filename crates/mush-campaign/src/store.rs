@@ -669,13 +669,10 @@ impl CampaignStore {
 
     /// Check whether a non-staff issuer is still within
     /// [`MAX_DECLARATIONS_PER_ISSUER_WINDOW`] inside [`DECLARATION_WINDOW_SECS`].
-    pub(crate) fn check_declaration_rate(&mut self, issuer: &str, now: i64) -> Result<(), usize> {
+    pub(crate) fn check_declaration_rate(&self, issuer: &str, now: i64) -> Result<(), usize> {
         let cutoff = now.saturating_sub(DECLARATION_WINDOW_SECS);
-        self.declaration_log.retain(|_, times| {
-            times.retain(|t| *t > cutoff);
-            !times.is_empty()
-        });
-        let recent = self.declaration_log.get(issuer).map_or(0, Vec::len);
+        let times = self.declaration_log.get(issuer);
+        let recent = times.map_or(0, |times| times.iter().filter(|t| **t > cutoff).count());
         if recent >= MAX_DECLARATIONS_PER_ISSUER_WINDOW {
             Err(recent)
         } else {
@@ -686,8 +683,11 @@ impl CampaignStore {
     /// Record one non-staff declaration timestamp for `issuer` (HIGH-30).
     pub(crate) fn record_declaration(&mut self, issuer: SmolStr, now: i64) {
         let cutoff = now.saturating_sub(DECLARATION_WINDOW_SECS);
+        self.declaration_log.retain(|_, times| {
+            times.retain(|t| *t > cutoff);
+            !times.is_empty()
+        });
         let entry = self.declaration_log.entry(issuer).or_default();
-        entry.retain(|t| *t > cutoff);
         entry.push(now);
         if entry.len() > MAX_DECLARATIONS_PER_ISSUER_WINDOW {
             let excess = entry.len() - MAX_DECLARATIONS_PER_ISSUER_WINDOW;

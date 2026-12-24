@@ -237,7 +237,7 @@ fn seat_offer(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // operation. All authority/membership failures return `no_seat()` so the
     // refusal stays existence-hiding (G3).
     if lens != Lens::Plan
-        || !crate::commands::may_roster(ctx, &doc)
+        || !crate::commands::may_roster(ctx.w, ctx.actor, &doc)
         || doc.runtime.state.is_terminal()
     {
         return Err(no_seat());
@@ -1021,7 +1021,7 @@ pub(crate) fn cmd_muster(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // Furthermore, a non-staff commander may not query cross-unit OOC account
     // distinctness over units outside their own command (`commandable`).
     if lock {
-        if !crate::commands::may_roster(ctx, &doc) || doc.runtime.state.is_terminal() {
+        if !crate::commands::may_roster(ctx.w, ctx.actor, &doc) || doc.runtime.state.is_terminal() {
             return Err(CmdError::msg(NO_SUCH_OPERATION));
         }
         if !is_staff(ctx.w, ctx.actor)
