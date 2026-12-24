@@ -165,7 +165,7 @@ client reads its text any more.
 | 3 | Voyage strip: cleared, sealed, under way, docked | `tacsim.svelte.ts:304-326` | `TacSimTradeAndShipState.cs:288-305` | — | `port.trade` `ship`, with the hint | fields | CL.32 |
 | 4 | Ship status and her posture | `E:9896` | `U:8585` | — | `port.fleet` `hulls` | fields | CL.32, CL.38b |
 | 5 | Hold, tank and stores | — | — | — | `port.trade` `ship.stowage` | ready | CL.31, built |
-| 6 | Berths, and what is owed for them | the debts rows | the debts rows; `StationWorldController.cs:3122` | — | `port.trade` `berth`; `port.fleet` `hulls` | fields | CL.31 |
+| 6 | Berths, and what is owed for them | — | — | — | `port.trade` `berth`; `port.fleet` `hulls` | fields | CL.31, built. What an organization's ship owes waits for CL.21 |
 | 7 | Hard dock and tow of a derelict | `tacsim.svelte.ts:327-331` | `TacSimMissionOverlays.cs:978-1067` | — | `space.docking`, `space.cockpit` | later | CL.8 |
 | | **Bay** | | | | | | |
 | 8 | Bay report | `E:4754` | `U:3287` | — | `port.industry` `bay` | fields | CL.35 |
