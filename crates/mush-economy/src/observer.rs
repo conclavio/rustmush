@@ -38,7 +38,7 @@ use crate::contract::EconomicContract;
 use crate::ids::TransactionId;
 use crate::module::EconomyStore;
 use crate::obligation::Obligation;
-use crate::record::{Account, ApprovalRequest, EconomicEvent, Hold, HoldPurpose};
+use crate::record::{Account, ApprovalRequest, EconomicEvent, Hold, HoldPurpose, Vault};
 
 /// How deep a chain of observer-driven economy events may run before the emission
 /// is dropped and logged. Four is well past every legitimate chain (a settlement
@@ -87,6 +87,14 @@ pub enum Written<'a> {
     },
     /// A request for an approval.
     Approval(&'a ApprovalRequest),
+    /// A vault: that it was made, its status, its owner or its name, or the things that lie in it. The
+    /// goods in it are the inventory's to tell of.
+    Vault {
+        /// The vault as it is now.
+        vault: &'a Vault,
+        /// As it was before it changed hands.
+        before: Option<&'a Vault>,
+    },
 }
 
 /// Tell every wired observer of one write.
@@ -101,7 +109,8 @@ pub(crate) fn written(w: &mut World, record: Written<'_>) {
 
 /// Tell of the records of every transaction that nobody was told of yet: those of a closed action
 /// (a purchase of a mind's license, a core fitted), whose commit installs its money itself. A
-/// contract is told of when the transaction moves its escrow.
+/// contract is told of when the transaction moves its escrow, and a hold that went with its ship by the
+/// install itself, which leaves word of it (`EconomyStore::untold_vaults`).
 pub(crate) fn tell_posts(w: &mut World) {
     let Some(store) = w.module_state_mut::<EconomyStore>() else {
         return;
@@ -110,6 +119,7 @@ pub(crate) fn tell_posts(w: &mut World) {
     if from == store.next_transaction {
         return;
     }
+    let sold = std::mem::take(&mut store.untold_vaults);
     let mut accounts = BTreeSet::new();
     let mut holds = BTreeSet::new();
     let mut contracts = BTreeSet::new();
@@ -146,14 +156,22 @@ pub(crate) fn tell_posts(w: &mut World) {
         .filter_map(|id| now.approval(*id))
         .cloned()
         .collect();
+    let sold: Vec<_> = sold
+        .into_iter()
+        .filter_map(|before| Some((now.vault(before.id)?.clone(), before)))
+        .collect();
     let contracts = contracts.iter().map(|contract| Written::Contract {
         contract,
         before: &[],
     });
+    let sold = sold.iter().map(|(vault, before)| Written::Vault {
+        vault,
+        before: Some(before),
+    });
     let records = accounts.iter().map(Written::Account);
     let records = records.chain(holds.iter().map(Written::Hold));
     let records = records.chain(approvals.iter().map(Written::Approval));
-    for record in records.chain(contracts) {
+    for record in records.chain(contracts).chain(sold) {
         written(w, record);
     }
 }

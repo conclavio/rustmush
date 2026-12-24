@@ -909,9 +909,13 @@ pub fn may_view_vault_by_right(w: &World, actor: ObjId, id: VaultId) -> bool {
     let Some(store) = w.module_state::<EconomyStore>() else {
         return false;
     };
-    let Some(v) = store.snapshot().vault(id) else {
-        return false;
-    };
+    let vault = store.snapshot().vault(id);
+    vault.is_some_and(|vault| views_vault_by_right(w, actor, vault))
+}
+
+/// [`may_view_vault_by_right`] of `v` as it is in hand, for one that has just changed hands.
+#[must_use]
+pub fn views_vault_by_right(w: &World, actor: ObjId, v: &Vault) -> bool {
     if v.owner == PrincipalId::Object(actor) {
         return true;
     }

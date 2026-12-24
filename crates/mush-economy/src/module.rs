@@ -315,6 +315,8 @@ pub struct EconomyStore {
     /// The first transaction whose records the observers have not heard of yet
     /// ([`crate::observer::tell_posts`]). RAM-only: nobody was on before the boot.
     pub(crate) next_untold: u64,
+    /// The vaults that a closed sale handed over since then, as they were before it.
+    pub(crate) untold_vaults: Vec<Vault>,
     /// The vault-id allocator (E3b1); never reused, resumed from `meta` floored at
     /// one past every journal-derived custody effect.
     pub(crate) next_vault: u64,
@@ -811,6 +813,7 @@ impl EconomyStore {
             next_account: p.next_account,
             next_transaction: p.next_transaction,
             next_untold: p.next_transaction,
+            untold_vaults: Vec::new(),
             next_vault: p.next_vault,
             next_approval: p.next_approval,
             next_hold: p.next_hold,
@@ -2990,8 +2993,10 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     for a in &assets {
         crate::api::persist_asset(ctx.out, a);
     }
-    for v in &vaults {
-        crate::api::persist_vault(ctx.out, v);
+    for vault in &vaults {
+        crate::api::persist_vault(ctx.out, vault);
+        let before = None;
+        crate::observer::written(ctx.w, crate::observer::Written::Vault { vault, before });
     }
 }
 

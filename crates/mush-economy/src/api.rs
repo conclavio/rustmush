@@ -1165,6 +1165,14 @@ pub fn create_vault(ctx: &mut Ctx<'_>, vault: Vault) {
     };
     persist_vault(ctx.out, &vault);
     persist_meta(ctx.out, meta);
+    let before = None;
+    written(
+        ctx.w,
+        Written::Vault {
+            vault: &vault,
+            before,
+        },
+    );
 }
 
 /// Staff recovery: set (or clear) an asset's doc-authority `frozen` latch. **Not
@@ -1297,6 +1305,14 @@ pub fn set_vault_status(
         v.clone()
     };
     persist_vault(ctx.out, &doc);
+    let before = None;
+    written(
+        ctx.w,
+        Written::Vault {
+            vault: &doc,
+            before,
+        },
+    );
     true
 }
 
@@ -1319,11 +1335,11 @@ pub fn rehome_vault(
     if matches!(owner, PrincipalId::System(_)) {
         return false;
     }
-    let doc = {
+    let (prev, doc) = {
         let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
             return false;
         };
-        let Some(prev) = store.snapshot.vault(id) else {
+        let Some(prev) = store.snapshot.vault(id).cloned() else {
             return false;
         };
         let next = Vault {
@@ -1335,9 +1351,17 @@ pub fn rehome_vault(
         };
         // Through `put_vault`, never `vault_mut`: the owner index moves with it.
         store.snapshot.put_vault(next.clone());
-        next
+        (prev, next)
     };
     persist_vault(ctx.out, &doc);
+    let before = Some(&prev);
+    written(
+        ctx.w,
+        Written::Vault {
+            vault: &doc,
+            before,
+        },
+    );
     true
 }
 
@@ -4444,6 +4468,8 @@ fn install_commit(ctx: &mut Ctx<'_>, commit: PreparedEconomyCommit) -> Transacti
         hold_docs,
         contract_docs,
     } = commit;
+    let moved_things = transaction.custody_effects.iter();
+    let vaults: Vec<VaultId> = moved_things.map(|effect| effect.vault).collect();
     let (journal_op, meta, key_doc, approval_doc, contract_creators) =
         {
             let store = ctx
@@ -4547,6 +4573,14 @@ fn install_commit(ctx: &mut Ctx<'_>, commit: PreparedEconomyCommit) -> Transacti
         contracts.map(|(contract, (before, ..))| Written::Contract { contract, before });
     for record in accounts.chain(holds).chain(approval).chain(contracts) {
         written(ctx.w, record);
+    }
+    for id in vaults {
+        let store = ctx.w.module_state::<EconomyStore>();
+        let vault = store.and_then(|store| store.snapshot().vault(id).cloned());
+        if let Some(vault) = &vault {
+            let before = None;
+            written(ctx.w, Written::Vault { vault, before });
+        }
     }
     txid
 }
