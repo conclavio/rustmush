@@ -3310,9 +3310,9 @@ impl TuiApp {
                     self.panels.push_cockpit_reply(&plain);
                     self.port_walk.show_in_drawer(&safe_plain);
                     // As it came: `sanitize` would join its lines, and the desk cleans each by itself.
-                    self.world_desk.observe_sys_line(&plain);
-                    self.squad_desk.observe_sys_line(&plain);
-                    self.exchange_desk.observe_sys_line(&plain);
+                    self.world_desk.append_lines(&plain);
+                    self.squad_desk.append_lines(&plain);
+                    self.exchange_desk.append_lines(&plain);
                     // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
                     // scrollback ONLY while a desk/drawer that consumes them is open
                     // and a background UI hydration query is active.

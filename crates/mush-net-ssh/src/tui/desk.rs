@@ -126,7 +126,9 @@ pub trait DeskTab: Copy + std::fmt::Debug + Default + PartialEq + 'static {
 
     /// The commands that entering this tab still sends, for a desk that reads text until its own unit
     /// moves it.
-    fn refresh_queries(self) -> &'static [&'static str];
+    fn refresh_queries(self) -> &'static [&'static str] {
+        &[]
+    }
 
     fn actions(self) -> &'static [DeskAction];
 
@@ -241,7 +243,7 @@ impl<T: DeskTab> DeskState<T> {
 
     /// Keep the game's lines while the desk is open: it shows them as they came and takes nothing from
     /// them. One that is longer than the pane goes on in the next row.
-    pub fn observe_sys_line(&mut self, raw: &str) {
+    pub fn append_lines(&mut self, raw: &str) {
         if !self.open {
             return;
         }

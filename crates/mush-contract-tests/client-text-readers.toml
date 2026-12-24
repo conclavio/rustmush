@@ -167,10 +167,9 @@ wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36", "
 complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.36"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSceneAndIntelModal.cs"]
-"the way in to the World window's readers" = { functions = ["IngestServerOutput", "IngestServerOutputScoped"], units = ["CL.62"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSocialAndMailModal.cs"]
-"the letter takes every line for 4 seconds" = { functions = ["AppendMailReaderLineOnly"], units = ["CL.62"] }
+# The rest of CL.62 is built. The card of the end-user register alone holds these two, and CL.36 moves it. Whoever
+# deletes them deletes this row and adds CL.62 to `landed`.
+"the way in to the World window's readers" = { functions = ["IngestServerOutput", "IngestServerOutputScoped"], units = ["CL.36", "CL.62"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimQuestJournal.cs"]
 "the journal's log of a quest command" = { functions = ["IngestServerOutput"], units = ["CL.41"] }
@@ -243,9 +242,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 [readers."crates/mush-net-ssh/src/tui/trade_desk.rs"]
 "the sailing plan" = { functions = ["parse_sailing_orders"], units = ["CL.33"] }
 "the words of the quarry's frames" = { functions = ["classify_sounding_yield_grade"], units = ["CL.38b"] }
-
-[readers."crates/mush-net-ssh/src/tui/desk.rs"]
-"the panes of the World and Squad desks" = { functions = ["observe_sys_line"], units = ["CL.62"] }
 
 [readers."crates/mush-net-ssh/src/tui/chat_offers.rs"]
 "offer chips" = { functions = ["fold_chat_offers_from_source", "parse_actor_header", "quote_total", "sanitize_chat_offer_prose"], units = ["CL.10"] }

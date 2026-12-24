@@ -82,10 +82,6 @@ impl DeskTab for SquadDeskTab {
         }
     }
 
-    fn refresh_queries(self) -> &'static [&'static str] {
-        &[]
-    }
-
     fn actions(self) -> &'static [DeskAction] {
         match self {
             Self::Party | Self::FoundryMuster | Self::FieldRigs => &[],

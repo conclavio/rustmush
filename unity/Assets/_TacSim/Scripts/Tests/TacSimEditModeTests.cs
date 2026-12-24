@@ -46182,22 +46182,6 @@ namespace TacSim.Tests
             {
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
-                // The mail reader keeps the body after its own "----".
-                var mail = coord.Hud.SocialModal;
-                mail.SetOpen(true, TacSim.UI.SocialModalTab.Mail);
-                mail.ApplyMailPanel(JsonNode.Parse("{\"entries\":[{\"index\":1,\"id\":7,\"subject\":\"Lunch\"}]}"));
-                UnityEngine.UI.Button read = null;
-                foreach (var b in mail.GetComponentsInChildren<UnityEngine.UI.Button>(true))
-                    if (read == null && b.GetComponentInChildren<UnityEngine.UI.Text>()?.text == "READ") read = b;
-                read.onClick.Invoke();
-                coord.SimulateServerSystemLineForTests("MAIL: Message 1 in inbox (id 7)");
-                coord.SimulateServerSystemLineForTests("----");
-                coord.SimulateServerSystemLineForTests("----", playerText: PlayerText.Whole);
-                coord.SimulateServerSystemLineForTests("See you at noon", playerText: PlayerText.Whole);
-                coord.SimulateServerSystemLineForTests("----");
-                var reader = mail.GetComponentsInChildren<UnityEngine.UI.Text>(true).First(t => t.transform.parent.gameObject.name == "MailReaderBox");
-                StringAssert.Contains("See you at noon", reader.text);
-
                 // A copy of the line that opens a mail or a recap does not fence off the server's own lines.
                 coord.SimulateServerSystemLineForTests("MAIL: Message 1 in inbox (id 7)");
                 coord.SimulateServerSystemLineForTests("----");

@@ -20,13 +20,6 @@ namespace TacSim.UI
         SeatsOrders = 7
     }
 
-    public sealed class MailFolderSummary
-    {
-        public string Name = "inbox";
-        public int Count;
-        public int Unread;
-    }
-
     public sealed class MailInboxEntry
     {
         public int Index;
@@ -34,7 +27,6 @@ namespace TacSim.UI
         public string FromName = string.Empty;
         public string Subject = string.Empty;
         public string Status = "read"; // "urgent" | "unread" | "read"
-        public string Delivery = string.Empty;
     }
 
     public sealed class ComsysChannelInfo
@@ -137,6 +129,7 @@ namespace TacSim.UI
         }
 
         // What the window asks the feeds for. Each part is open while it is on the screen.
+        private readonly PortFeedPane _letterFeed = new PortFeedPane(TacSimMailLetter.Feed, PortFeedStore.WholeFrame);
         private readonly PortFeedPane _relaysFeed = new PortFeedPane("port.network", "relays");
         private readonly PortFeedPane _foundryFeed = new PortFeedPane(TacSimFoundryFeeds.Feed, "relay_foundry", "relay_fleet");
         private readonly PortFeedPane _ordersFeed = new PortFeedPane("port.network", "envelopes");
@@ -166,17 +159,16 @@ namespace TacSim.UI
 
         // Tab 1: Mail
         private Text _mailFolderStatusText;
-        private Text _mailReaderText;
+        private TacSimReadingPane _mailReaderPane;
+        /// <summary>The letter in the reader, as the parameters that ask for it, or null.</summary>
+        private JsonNode _letterOf;
         private InputField _mailToInput;
         private InputField _mailSubjInput;
         private InputField _mailBodyInput;
         private readonly List<PooledMailRow> _mailPool = new List<PooledMailRow>(MaxMailRows);
-        private readonly List<MailFolderSummary> _mailFolders = new List<MailFolderSummary>();
         private readonly List<MailInboxEntry> _mailEntries = new List<MailInboxEntry>();
-        private readonly List<string> _mailReaderLines = new List<string>();
         private string _activeMailFolder = "inbox";
         private string _mailQuotaLabel = string.Empty;
-        private float _mailCaptureUntilUnscaled;
 
         // Tab 2: Channels
         private Text _channelTranscriptText;
@@ -270,6 +262,7 @@ namespace TacSim.UI
         public int MailEntryCount => _mailEntries.Count;
         public int ChannelCount => _channels.Count;
         public string ActiveMailFolder => _activeMailFolder;
+        public string LetterSnapshot => _mailReaderPane.Shown;
         public string SelectedChannelName => _selectedChannelName;
         public int VisibleEnvelopeRowCount
         {
@@ -419,6 +412,7 @@ namespace TacSim.UI
         private void HandleViewsChanged()
         {
             if (!IsOpen) return;
+            RefreshLetterUi();
             RefreshRelayUi();
             RefreshFoundryUi();
             RefreshOrdersUi();
@@ -451,6 +445,7 @@ namespace TacSim.UI
         /// <summary>Opens the parts of the tab that is on the screen, which asks for them, and closes the others.</summary>
         private void ShowFeeds()
         {
+            _letterFeed.Close();
             _relaysFeed.Close();
             _foundryFeed.Close();
             _ordersFeed.Close();
@@ -464,7 +459,11 @@ namespace TacSim.UI
             _hullsFeed.Close();
             _musterFeed.Close();
             if (!IsOpen) return;
-            if (ActiveTab == SocialModalTab.PartySquad) _partyFeed.Show(_ws?.PortFeeds);
+            if (ActiveTab == SocialModalTab.Mail)
+            {
+                if (_letterOf != null) _letterFeed.Show(_ws?.PortFeeds, _letterOf);
+            }
+            else if (ActiveTab == SocialModalTab.PartySquad) _partyFeed.Show(_ws?.PortFeeds);
             else if (ActiveTab == SocialModalTab.QuartersRelay)
             {
                 _homeFeed.Show(_ws?.PortFeeds);
@@ -622,7 +621,11 @@ namespace TacSim.UI
             CreateButton(fBar.transform, "INBOX", new Color(0.14f, 0.38f, 0.50f), () => SwitchMailFolder("inbox"));
             CreateButton(fBar.transform, "SENT", new Color(0.14f, 0.28f, 0.40f), () => SwitchMailFolder("sent"));
             CreateButton(fBar.transform, "ARCHIVE", new Color(0.14f, 0.28f, 0.40f), () => SwitchMailFolder("archive"));
-            CreateButton(fBar.transform, "REFRESH", new Color(0.16f, 0.46f, 0.38f), () => OnRefreshMailRequested?.Invoke(_activeMailFolder));
+            CreateButton(fBar.transform, "REFRESH", new Color(0.16f, 0.46f, 0.38f), () =>
+            {
+                OnRefreshMailRequested?.Invoke(_activeMailFolder);
+                _letterFeed.Refresh();
+            });
             CreateButton(fBar.transform, "PURGE TRASH", new Color(0.46f, 0.20f, 0.22f), () =>
             {
                 OnCommandRequested?.Invoke("@mail/purge");
@@ -654,8 +657,11 @@ namespace TacSim.UI
                 row.ReadBtn = CreateButton(rowGo.transform, "READ", new Color(0.16f, 0.44f, 0.56f), () =>
                 {
                     if (row.BoundId <= 0) return;
-                    _mailReaderLines.Clear();
-                    _mailCaptureUntilUnscaled = Time.unscaledTime + 4.0f;
+                    _letterOf = TacSimMailLetter.ParamsOf(row.BoundId);
+                    _mailReaderPane.ToTop();
+                    ShowFeeds();
+                    RefreshLetterUi();
+                    // The feed does not mark the letter as read.
                     OnCommandRequested?.Invoke($"@mail id:{row.BoundId}");
                     OnRefreshMailRequested?.Invoke(_activeMailFolder);
                 });
@@ -674,12 +680,8 @@ namespace TacSim.UI
             }
 
             // Right: Message Reader pane
-            var readBox = CreatePanel(body.transform, "MailReaderBox", new Vector2(0.55f, 0.32f), new Vector2(1f, 1f), new Vector2(6f, 4f), new Vector2(-12f, -64f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
-            _mailReaderText = CreateText(readBox.transform, "<color=#88AAC8>Select a message and click READ to inspect IC mail contents.</color>", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.94f, 0.98f));
-            _mailReaderText.supportRichText = true;
-            _mailReaderText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _mailReaderText.verticalOverflow = VerticalWrapMode.Truncate;
-            SetRect(_mailReaderText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 8f), new Vector2(-10f, -8f));
+            _mailReaderPane = CreateReadingPane(body.transform, "MailReaderBox", new Vector2(0.55f, 0.32f), new Vector2(1f, 1f), new Vector2(6f, 4f), new Vector2(-12f, -64f),
+                "<color=#88AAC8>Select a message and click READ to read it.</color>");
 
             // Bottom: One-Shot Quick Mail Composer (@mail/quick)
             var compBox = CreatePanel(body.transform, "MailComposeBox", new Vector2(0f, 0f), new Vector2(1f, 0.31f), new Vector2(12f, 10f), new Vector2(-12f, -4f), new Color(0.05f, 0.10f, 0.16f, 0.95f));
@@ -1304,9 +1306,9 @@ namespace TacSim.UI
         public void ResetSessionState()
         {
             _whoEntries.Clear();
-            _mailFolders.Clear();
             _mailEntries.Clear();
-            _mailReaderLines.Clear();
+            _letterOf = null;
+            _mailReaderPane?.Clear();
             _channels.Clear();
             _activeMailFolder = "inbox";
             _selectedChannelName = string.Empty;
@@ -1417,7 +1419,6 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(folder))
                 _activeMailFolder = folder.Trim().ToLowerInvariant();
 
-            _mailFolders.Clear();
             int inboxUnread = UnreadMailCount;
             var fArr = data["folders"].AsArray();
             if (fArr != null)
@@ -1426,15 +1427,8 @@ namespace TacSim.UI
                 {
                     var f = fArr[i];
                     if (!f.IsObject) continue;
-                    var item = new MailFolderSummary
-                    {
-                        Name = f.Str("name", "inbox"),
-                        Count = f.Int("count", 0),
-                        Unread = f.Int("unread", 0)
-                    };
-                    _mailFolders.Add(item);
-                    if (string.Equals(item.Name, "inbox", StringComparison.OrdinalIgnoreCase))
-                        inboxUnread = item.Unread;
+                    if (string.Equals(f.Str("name", "inbox"), "inbox", StringComparison.OrdinalIgnoreCase))
+                        inboxUnread = f.Int("unread", 0);
                 }
             }
             SetUnreadCount(inboxUnread);
@@ -1455,8 +1449,7 @@ namespace TacSim.UI
                         Id = e.Long("id", 0),
                         FromName = fromName,
                         Subject = e.Str("subject", "(no subject)"),
-                        Status = e.Str("status", "read"),
-                        Delivery = e.Str("delivery", string.Empty)
+                        Status = e.Str("status", "read")
                     });
                 }
             }
@@ -1466,18 +1459,18 @@ namespace TacSim.UI
             RefreshMailUi();
         }
 
-        public void AppendMailReaderLineOnly(string plain, string rich)
+        /// <summary>Another person's words: they are shown, and nothing is read from them.</summary>
+        private void RefreshLetterUi()
         {
-            if (string.IsNullOrWhiteSpace(plain)) return;
-            if (!IsOpen || ActiveTab != SocialModalTab.Mail) return;
-            if (Time.unscaledTime > _mailCaptureUntilUnscaled) return;
+            if (_mailReaderPane != null && _letterOf != null) _mailReaderPane.Say(TacSimMailLetter.Words(_letterFeed.View(PortFeedStore.WholeFrame)));
+        }
 
-            string line = !string.IsNullOrWhiteSpace(rich) ? rich : MushProtocol.EscapeUnityRichText(plain);
-            _mailReaderLines.Add(line);
-            while (_mailReaderLines.Count > 24)
-                _mailReaderLines.RemoveAt(0);
-            if (_mailReaderText != null)
-                _mailReaderText.text = string.Join("\n", _mailReaderLines);
+        /// <summary>Says something about the letter that the player writes, in place of the one that they read.</summary>
+        private void SayInMailReader(string rich)
+        {
+            _letterOf = null;
+            _letterFeed.Close();
+            _mailReaderPane?.Say(rich);
         }
 
         public void ApplyComsysPanel(JsonNode data)
@@ -1640,16 +1633,14 @@ namespace TacSim.UI
             string body = _mailBodyInput != null ? _mailBodyInput.text : string.Empty;
             if (!TryBuildQuickMailCommand(to, subj, body, out string cmd, out string err))
             {
-                if (_mailReaderText != null)
-                    _mailReaderText.text = $"<color=#FF7766>{MushProtocol.EscapeUnityRichText(err)}</color>";
+                SayInMailReader($"<color=#FF7766>{MushProtocol.EscapeUnityRichText(err)}</color>");
                 return;
             }
             if (_mailSubjInput != null) _mailSubjInput.text = string.Empty;
             if (_mailBodyInput != null) _mailBodyInput.text = string.Empty;
             OnCommandRequested?.Invoke(cmd);
             OnRefreshMailRequested?.Invoke(_activeMailFolder);
-            if (_mailReaderText != null)
-                _mailReaderText.text = $"<color=#66FFAA>Dispatched IC mail to <b>{MushProtocol.EscapeUnityRichText(to.Trim())}</b>.</color>";
+            SayInMailReader($"<color=#66FFAA>Dispatched IC mail to <b>{MushProtocol.EscapeUnityRichText(to.Trim())}</b>.</color>");
         }
 
         private void SubmitChannelMessage()
@@ -1700,6 +1691,7 @@ namespace TacSim.UI
         {
             RefreshWhoUi();
             RefreshMailUi();
+            RefreshLetterUi();
             RefreshChannelsUi();
             RefreshPartyUi();
             RefreshBilletsUi();

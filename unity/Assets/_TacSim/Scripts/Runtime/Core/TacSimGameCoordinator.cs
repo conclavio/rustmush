@@ -6379,7 +6379,6 @@ namespace TacSim.Core
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(mailDisp);
                 if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp, playerText: true, unasked: true);
-                Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
             if (_mailReadState == MailReadFenceState.Header)
@@ -6387,13 +6386,11 @@ namespace TacSim.Core
                 if (trimmedLine == "----")
                 {
                     _mailReadState = MailReadFenceState.Body;
-                    Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                     Hud.AppendLogLine($"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
                     return;
                 }
                 if (RxMailHeaderField.IsMatch(trimmedLine) || string.IsNullOrEmpty(trimmedLine))
                 {
-                    Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                     Hud.AppendLogLine($"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
                     return;
                 }
@@ -6409,7 +6406,6 @@ namespace TacSim.Core
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(bodyDisp);
                 if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp, playerText: true, unasked: true);
-                Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
 
@@ -6476,7 +6472,6 @@ namespace TacSim.Core
 
             // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
-            Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
             if (allowQuests && Hud.QuestJournal != null)
             {
                 bool qConsumed = Hud.QuestJournal.IngestServerOutput(plainLine, richMarkup);
