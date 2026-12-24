@@ -590,10 +590,10 @@ fn an_empty_request_gets_the_header_alone() {
 }
 
 /// **`port.trade` takes `sections` too** (doc 53c §3.1). Its clients are older than that, so a
-/// request without the list gets every section and no other key than before. One that has it gets the
+/// request without the list gets every section of then and no other key. One that has it gets the
 /// header and what it names, each just as the whole frame has it.
 #[test]
-fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
+fn port_trade_sends_the_named_sections_and_without_a_list_all_the_old_ones() {
     let mut rig = stocked();
     let captain = captain_at_the_exchange(&mut rig);
     let feed = tacsim::client_sync::PORT_TRADE_FEED;
@@ -642,6 +642,8 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
         ("locker", &["locker"]),
         ("berth", &["berth"]),
         ("simulator", &["simulator"]),
+        // Younger than the list, so only who names it gets it.
+        ("simulator_history", &["simulator_history"]),
     ] {
         let named: Vec<&str> = section.split_whitespace().collect();
         let asked = json!({ "sections": named });

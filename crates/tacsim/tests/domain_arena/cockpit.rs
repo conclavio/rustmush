@@ -10221,6 +10221,150 @@ async fn i1_a_foreign_ground_is_refused_and_built_at_most_once() {
     assert_eq!(i1_book(&rig, match_::MatchBook::ground_count), 0);
 }
 
+/// The `simulator_history` section of `port.trade`, as `who` reads it (doc 53c §3.20).
+fn cl49_section(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    let asked = serde_json::json!({ "sections": ["simulator_history"] });
+    let frame = support::pull_feed(&mut rig.tw, who, "port.trade", asked);
+    frame["simulator_history"].clone()
+}
+
+/// **The last matches, held to `SIM REPLAY`** (doc 53 unit CL.49): each row's `can_replay` is what
+/// the command then does, and its text the command's own line, for a hold match, one that a restart
+/// ended, one from before replays, and one whose ground turned out to be another. The row is the
+/// public outcome and no more, and nobody away from the center reads it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cl49_the_last_matches_say_which_of_them_sim_replay_shows() {
+    let mut rig = Rig::boot(3);
+    let (pilot, bystander) = (rig.pilot(0), rig.pilot(I1_BYSTANDER));
+    let empty = serde_json::json!({ "matches": [], "runs": null });
+    assert_eq!(cl49_section(&mut rig, bystander), empty);
+
+    let flown = i1_finished(&mut rig).await;
+    let [old, hold, foreign, restarted] =
+        [10, 20, 30, 40].map(|n| tacsim::arena_task::MatchId(flown.0 + n));
+    let row = i1_book(&rig, |book| book.remembered(flown).cloned()).expect("the row");
+    let replay = i1_replay(&rig, flown);
+    let mut elsewhere = (*replay).clone();
+    elsewhere.arena_digest = "0".repeat(64);
+    let book = rig
+        .tw
+        .world_mut()
+        .module_state_mut::<match_::MatchBook>()
+        .expect("the book");
+    book.remember(match_::HistoryRow {
+        id: old,
+        replay: false,
+        ..row.clone()
+    });
+    book.remember(match_::HistoryRow {
+        id: hold,
+        outcome: match_::MatchOutcome::Blue,
+        reason: "hold".into(),
+        mode: Some(tacsim::arena::MatchMode::Hold),
+        ..row.clone()
+    });
+    book.hold_replay(hold, Arc::clone(&replay));
+    book.remember(match_::HistoryRow {
+        id: foreign,
+        ..row.clone()
+    });
+    book.hold_replay(foreign, Arc::new(elsewhere));
+    i1_restart_abort(&mut rig, restarted.0);
+
+    let section = cl49_section(&mut rig, pilot);
+    let rows = section["matches"].as_array().expect("the matches").clone();
+    let ids: Vec<u64> = rows
+        .iter()
+        .filter_map(|row| row["match_id"].as_u64())
+        .collect();
+    assert_eq!(
+        ids,
+        [restarted, foreign, hold, old, flown].map(|id| id.0),
+        "newest first"
+    );
+    assert_eq!(
+        rows[2],
+        serde_json::json!({
+            "match_id": hold.0,
+            "outcome": "blue",
+            "outcome_text": "blue won (blue held the key spot)",
+            "mode": "hold",
+            "arena_ms": row.arena_ms,
+            "red_count": 1,
+            "blue_count": 1,
+            "ended_utc": row.ended_ms / 1_000,
+            "you_flew": true,
+            "can_replay": true,
+            "replay_blocked_text": null,
+        })
+    );
+    let restart = &rows[0];
+    assert_eq!(restart["outcome_text"], "aborted (the server restarted)");
+    assert_eq!(restart["mode"], serde_json::Value::Null);
+    assert_eq!(restart["can_replay"], false);
+    assert_eq!(rows[3]["can_replay"], false, "{}", rows[3]);
+
+    // Somebody else reads the same, but that they flew in none.
+    let others = cl49_section(&mut rig, bystander);
+    let mut same = section.clone();
+    for row in same["matches"].as_array_mut().expect("the matches") {
+        row["you_flew"] = serde_json::json!(false);
+    }
+    assert_eq!(others, same);
+
+    // Each gate is what the command does. Nobody has asked for the ground of the one match yet, so
+    // its row promises a replay until the command has looked.
+    assert_eq!(rows[1]["can_replay"], true);
+    i1_replay_as(&mut rig, I1_BYSTANDER, &foreign.0.to_string());
+    let held_to_the_command = |rig: &mut Rig, who: ObjId| -> Vec<bool> {
+        let section = cl49_section(rig, who);
+        let rows = section["matches"].as_array().expect("the matches");
+        rows.iter()
+            .map(|row| {
+                let said = i4_as(rig, who, &format!("sim replay {}", row["match_id"]));
+                match row["replay_blocked_text"].as_str() {
+                    Some(blocked) => assert_eq!(said, blocked),
+                    None => assert!(said.contains("both sides"), "{row}: {said}"),
+                }
+                let can = row["can_replay"].as_bool().expect("a gate");
+                assert_eq!(can, row["replay_blocked_text"].is_null(), "{row}");
+                can
+            })
+            .collect()
+    };
+    assert_eq!(
+        held_to_the_command(&mut rig, bystander),
+        [false, false, true, false, true]
+    );
+
+    let asked = serde_json::json!({ "sections": ["simulator_history"] });
+    let sample = support::pull_feed(&mut rig.tw, pilot, "port.trade", asked);
+    let shown = ["/simulator_history/matches"];
+    crate::port_sample::hold_sample("port_trade_matches.json", &sample, &shown)
+        .expect("the sample");
+
+    // Whoever watches a match is shown no other, and is told so in every row that has one.
+    let staffer = i4_staffer(&mut rig, "Umpire");
+    assert_eq!(
+        cl49_section(&mut rig, staffer),
+        serde_json::Value::Null,
+        "away from the center"
+    );
+    let lobby = match_::centre_object(rig.tw.world(), match_::LOBBY_ENTRY).expect("the lobby");
+    rig.tw
+        .world_mut()
+        .move_to(staffer, lobby)
+        .expect("the lobby takes anybody");
+    rig.staff("@arena/reset");
+    rig.walk_to(0, match_::LOBBY_ENTRY);
+    rig.walk_to(1, match_::LOBBY_ENTRY);
+    rig.fly().await;
+    let running = rig.centre().match_id.expect("the second match").0;
+    i4_as(&mut rig, staffer, &format!("@arena/watch {running}"));
+    assert_eq!(i4_watching_of(&rig, staffer), Some(running));
+    assert_eq!(held_to_the_command(&mut rig, staffer), [false; 5]);
+}
+
 // ---------------------------------------------------------------------------
 // 16b cut I.3 — `@arena/tempo` and `@arena/place` (16c N10)
 // ---------------------------------------------------------------------------
