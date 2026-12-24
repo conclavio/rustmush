@@ -5606,6 +5606,17 @@ impl Judged {
         self == Self::All || own.is_some_and(|own| is_bubble_ship_detected(own, ship, at_ic))
     }
 
+    /// Another hull, which can be outside the bubble of `own_hull`. No sensor holds it there.
+    fn hull(self, active: &ActiveInterdictionBubble, own_hull: ObjId, other: ObjId) -> bool {
+        let ships = &active.bubble.ships;
+        let own = ships.get(active.carrier_ship_id_for(own_hull));
+        self == Self::All
+            || ships.iter().any(|(ship_id, ship)| {
+                active.hull_for_ship_id(ship_id) == Some(other)
+                    && self.ship(own, ship, active.bubble.ic_timestamp_s)
+            })
+    }
+
     fn torpedo(
         self,
         own: Option<&SpaceShipState>,
@@ -6542,21 +6553,25 @@ pub(super) fn validate_docking_initiation_gates(
             let book = w
                 .module_state::<SpaceBubbleBook>()
                 .ok_or_else(|| CmdError::msg("Space state is not registered."))?;
+            let active = book.active_for_hull(hull);
+            let taken_by = |tug: ObjId| {
+                tug != hull && active.map_or(judged == Judged::All, |a| judged.hull(a, hull, tug))
+            };
             if book
                 .clamped_derelicts
                 .iter()
-                .any(|(&tug, &dh)| tug != hull && dh == *derelict_hull)
+                .any(|(&tug, &dh)| dh == *derelict_hull && taken_by(tug))
                 || book
                     .active_tows
                     .iter()
-                    .any(|(&tug, t)| tug != hull && t.derelict_hull == *derelict_hull)
+                    .any(|(&tug, t)| t.derelict_hull == *derelict_hull && taken_by(tug))
             {
                 return Err(CmdError::msg(format!(
                     "Derelict `{derelict_name}` (#{}) is already clamped or under tow by another ship.",
                     derelict_hull.0
                 )));
             }
-            let active = book.active_for_hull(hull).ok_or_else(|| {
+            let active = active.ok_or_else(|| {
                 CmdError::msg(format!(
                     "Ship is not in the spatial frame of derelict `{derelict_name}` (#{}).",
                     derelict_hull.0
@@ -9486,6 +9501,13 @@ mod space_engineering_tests {
             ghost.heat_permille = 900;
             ghost.pos_m = [20_000, 0, 0];
         }
+        // A tug that is no enemy, out of her sight and in it.
+        let [mut dark_tug, mut lit_tug] = [hidden.clone(), lit.clone()];
+        for bubble in [&mut dark_tug, &mut lit_tug] {
+            if let Some(tug) = bubble.ships.get_mut("hull.998") {
+                tug.party = blue;
+            }
+        }
         // For each scene, the rows that say no, and then the commands that refuse.
         let scenes = [
             ("alone", base, [false, false], [false, false]),
@@ -9495,6 +9517,30 @@ mod space_engineering_tests {
             ("a burning torpedo", near, [true, true], [true, true]),
             ("a round of hers", hers, [false, true], [false, true]),
             ("a ship in sight", lit, [true, true], [true, true]),
+            (
+                "a clamp of a hidden tug",
+                dark_tug.clone(),
+                [false, false],
+                [false, true],
+            ),
+            (
+                "a tow of a hidden tug",
+                dark_tug,
+                [false, false],
+                [false, true],
+            ),
+            (
+                "a clamp of a tug in sight",
+                lit_tug.clone(),
+                [false, true],
+                [false, true],
+            ),
+            (
+                "a tow of a tug in sight",
+                lit_tug,
+                [false, true],
+                [false, true],
+            ),
         ];
         for (name, bubble, told, refused) in scenes {
             let put = |tw: &mut mush_testkit::TestWorld| {
@@ -9503,8 +9549,23 @@ mod space_engineering_tests {
                 };
                 // The dock of the scene before may have opened one.
                 book.docking_sessions.clear();
-                if let Some(active) = book.active_for_hull_mut(hull) {
-                    active.bubble = bubble.clone();
+                book.clamped_derelicts.clear();
+                book.active_tows.clear();
+                let Some(active) = book.active_for_hull_mut(hull) else {
+                    return;
+                };
+                active.bubble = bubble.clone();
+                let (tug, wreck) = (ObjId(998), active.interdictor_hull);
+                if name.starts_with("a clamp") {
+                    book.clamped_derelicts.insert(tug, wreck);
+                } else if name.starts_with("a tow") {
+                    let tow = crate::space::docking::SalvageTowRecord {
+                        tug_hull: tug,
+                        derelict_hull: wreck,
+                        tug_dry_mass_t: 240,
+                        derelict_dry_mass_t: 180,
+                    };
+                    book.active_tows.insert(tug, tow);
                 }
             };
             put(&mut tw);
@@ -9518,7 +9579,9 @@ mod space_engineering_tests {
                 put(&mut tw);
                 let heard = tw.run(crew, order);
                 // This bare world has no hull to burn from. The line of the check tells it apart.
-                let held = sys_contains(&heard, "Cannot initiate");
+                let held = ["Cannot initiate", "by another ship"]
+                    .iter()
+                    .any(|line| sys_contains(&heard, line));
                 check_eq!(held, refused[place], "{name}: {order}: {heard:?}");
             }
         }
