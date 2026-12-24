@@ -1511,7 +1511,7 @@ async fn a_contract_is_accepted_for_the_party_in_its_row() {
                 let word = format!("{plain} as={}", row["accept_as"].as_str().expect("a word"));
                 assert!(out.contains(&word), "{case}: {out}");
                 assert_eq!(held(&rig), before, "{case}: {out}");
-                let _ = press(&mut rig, who, &row, "accept");
+                let _ = press(&mut rig, who, &row, ("contracts", "accept"));
             }
             let after = held(&rig);
             let taken = [0, 1, 2].map(|n| after[n] - before[n]);
