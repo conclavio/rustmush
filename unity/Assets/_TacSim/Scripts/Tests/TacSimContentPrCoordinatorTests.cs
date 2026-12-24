@@ -32,6 +32,9 @@ namespace TacSim.Tests
                 middle.UnifiedText);
             var added = TacSimContentPrCoordinator.ComputeUnifiedDiff("", "a\nb\n", "minds/m.rhai");
             Assert.AreEqual("--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1,2 @@\n+a\n+b\n", added.UnifiedText);
+            // R1-09-08: a file of one blank line is there, and has that line.
+            var blank = TacSimContentPrCoordinator.ComputeUnifiedDiff("\n", "a\n", "minds/m.rhai");
+            Assert.AreEqual("--- a/" + path + "\n+++ b/" + path + "\n@@ -1,1 +1,1 @@\n-\n+a\n", blank.UnifiedText);
         }
 
         [Test]
