@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.31", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
+landed = ["CL.30", "CL.31", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.60"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -72,9 +72,6 @@ treasuryDesk = { functions = ["foldTreasuryGovernanceLines"], units = ["CL.39"] 
 wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36", "CL.54a"] }
 "the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
 "where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.38b", "CL.39", "CL.54a", "CL.54b", "CL.55a", "CL.41"] }
-
-[readers."web/src/lib/tacsim/worldAffairs.ts"]
-worldAffairs = { functions = ["foldWorldAffairsOutput"], units = ["CL.60"] }
 
 [readers."web/src/lib/tacsim/complianceAndTickets.ts"]
 complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.36"] }
@@ -149,7 +146,6 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 "CL.57b" = ["+travel"]
 "CL.58" = ["+crewcall/list", "+muster", "+seat/list"]
 "CL.59" = ["+relayfleet", "+relaypair"]
-"CL.60" = ["+operation"]
 "CL.61" = ["+build", "+build/show", "+build/status"]
 
 # ---- Unity --------------------------------------------------------------------------------------
@@ -188,9 +184,6 @@ wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36", "
 "the client's own echo: an order at the yard or at the works" = { functions = ["RebuildIndustryOrderCards"], units = ["CL.36"] }
 "a survey's id in any line of the Jobs tab" = { functions = ["IngestTabEchoLines"], units = ["CL.37"] }
 "the way in to the trade tabs" = { functions = ["IngestEchoLines", "IngestTabEchoLines"], units = ["CL.41"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimWorldAffairsParser.cs"]
-worldAffairs = { functions = ["IngestOutput"], units = ["CL.60"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimComplianceAndTicketsParser.cs"]
 complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.36"] }
@@ -285,7 +278,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "CL.57b" = ["+travel"]
 "CL.58" = ["+crewcall/list", "+muster", "+seat/list"]
 "CL.59" = ["+relayfleet", "+relaypair"]
-"CL.60" = ["+operation"]
 "CL.61" = ["+build", "+build/show", "+build/status"]
 
 # ---- The terminal -------------------------------------------------------------------------------
@@ -319,5 +311,4 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "CL.57a" = ["+stakeout", "+travel", "+travel/status"]
 "CL.58" = ["+crewcall/list", "+seat/list"]
 "CL.59" = ["+relayfleet"]
-"CL.60" = ["+operation"]
 "CL.61" = ["+build", "+build/show", "+build/status"]

@@ -197,7 +197,11 @@ On the World Affairs desk:
   speaks for it too, and an officer its pools (`help faction`). The end of a
   long charter and the faction's accounts are in `+faction <name>`, which
   **Read Charter & Accounts** puts in the box.
-- **Clocks & Map**: who holds which territory, since when, and who contests it.
+- **Clocks & Map**: the operation for the Isidis Concession, with its times, what
+  is at stake, who holds the Concession now, and the operations before it. While
+  it goes on, the hauls, the escorts and the bid that count for it are below, and
+  Enter takes one (`help ports`). Then who holds which territory, since when, and
+  who contests it.
 - **Compliance**: what you owe, fines too, and the tickets that you opened or
   that are assigned to you. Enter on a debt pays it. Enter on a ticket shows
   every comment, yours and theirs, in the order in which they were written.

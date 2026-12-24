@@ -131,7 +131,7 @@ touches the third and B-535 the seventh.
 | Every normal home shows a "Notice", which is only the line about its funding. A home under review reads "You have no home" | `quartersAndRelay.ts:330`; `TacsimSquadModal.svelte:629` | CL.56 |
 | A passenger on the tour bus gets "Turn Back / Stop", and the server always refuses it | `TacsimSquadModal.svelte:1022`; `TacSimSocialAndMailModal.cs:2263` | CL.57a |
 | The relay card says "0 of 0" to everybody who is no official. The server told them no count | `TacsimSquadModal.svelte:930`; `TacSimSocialAndMailModal.cs:2511` | CL.59 |
-| A decided Isidis operation stays "Active" on the web and "LIVE OPERATION" in Unity, for months | `worldAffairs.ts:350`; `TacSimSceneAndIntelModal.cs:2248` | CL.60 |
+| A decided Isidis operation stays "Active" on the web and "LIVE OPERATION" in Unity, for months | the two readers, which are gone | CL.60, built |
 | The minutes left of a voyage are 24 times too many: the card adds IC seconds and calls them real | `buildCarrierJourneyAdvisor:16245` in `economy.ts`; `U:16498` | CL.53 |
 | A dash inside a question of the building agent makes the desk take it as answered. In Unity the player can then not answer it | `worldgenBuilder.ts:129`; `TacSimWorldgenBuilderParser.cs:78` | CL.61 |
 | Why a proposal failed, how many requests are left and what a review said show neither on the web nor in Unity | the same two files | CL.61 |
@@ -239,7 +239,7 @@ client reads its text any more.
 | 77 | Declared operations | `economy.ts:10252` | `U:11464` | — | `campaign` `operations` | feed | CL.55a |
 | 78 | Order of battle | `economyLines.ts:3198-3203` | `U:11435-11444` | — | nothing: no pack authors a kind of formation, so nobody can make one, staff included | delete (Q-53-35) | CL.55b |
 | 79 | Sale of one object to a vendor | `economyLines.ts:2370` | `U:8977` | — | nothing: the server refuses it to everybody | delete (Q-53-35) | CL.55b |
-| 80 | The Isidis operation | `worldAffairs.ts:149-156` | `TacSimWorldAffairsParser.cs:163-184` | a row that sends `+territory` | `port.network` `isidis_operation` | section | CL.60 |
+| 80 | The Isidis operation | — | — | — | `port.network` `isidis_operation` | section | CL.60, built |
 | 81 | Relay foundry | `relayFoundryAndMuster.ts:156-162` | `TacSimRelayFoundryAndMusterParser.cs:75-87` | raw | `port.network` `relay_foundry` | section | CL.59 |
 | 82 | The relief cruiser's program (`+relayfleet`) | `relayFoundryAndMuster.ts:163` | `TacSimRelayFoundryAndMusterParser.cs:91` | raw | `port.network` `relay_fleet` | section | CL.59 |
 | 83 | Assets | `economyLines.ts:2087-2092` | `U:6874-6894` | — | `port.finance` `assets` | section | CL.54b |
@@ -1895,6 +1895,29 @@ Of the small desks this one matters most to a player today.
 | Tests | the operation's cases of `worldAffairs.test.ts` and `TacSimWorldAffairsTests` |
 | Done when | a decided operation is not called active; a job that starts at another port has its button off and says where to take it; the past results show |
 
+**Built, with these differences.** The words are the same on all three clients, and each has the same tests against
+`port_network_isidis.json`:
+- The terminal's row did not send `+territory` any more but `+operation`, on a press. It is gone. The rows stand on the
+  tab "Clocks & Map", above the territory.
+- **An escort is told from its fields and never from its `subject`.** While nobody has taken the haul that it was posted
+  for, the server's words name object 0. The clients say "whoever takes the haul". The words of the server are still wrong
+  on the board and in `+market/jobs`, and that is for the server to mend.
+- An escort has a button for each ship of `with`, each from its own gate, and the command names that ship. Before, it took
+  the ship that the client held for the player's own. When no ship will do, there is one button with the reason of the row.
+- A job goes out on the second press and once, as the sale into the bid does. The first press names what it pays, its bond
+  and its term, from the row. When one of those is not there the button is off (Q-53-7). On the web and in Unity the first
+  press no longer asks for the preview of the command. That preview has one thing more for a haul, the declared value of
+  the goods, which the section does not have. In the terminal the first Enter still asks for it.
+- "Sell All" cannot say how much will be sold: the section does not say how much the player holds. It names the most that
+  the bid takes and the price of a tonne.
+- **No hint tells of this section** (§4). The clients ask when the tab opens, after the player's own act, when the player
+  comes to another room, and one minute after `opens_ic` or `closes_ic`, because the server moves an operation on once a
+  minute at the slowest. How long it settles is not known, so its result shows after a Refresh or when the tab opens again.
+- The time until the window opens and closes is by the IC clock and in real hours, at 24 to 1, as the void offer has it.
+- Unity shows every job, where it had room for two.
+- The colors of a standing were in the reader that Unity deletes. They are in the World window now.
+- `+operation` is hidden no more. Who types it reads the answer in the log.
+
 ### 5.23 CL.61 — the site builder
 
 | | |
@@ -2208,7 +2231,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.57** | Travel and stakeout; the roads, in two parts (§5.19) | the Squad files | a: CL.40, CL.44. b: nothing |
 | **CL.58** | Seats and muster (§5.20) | the Squad files | CL.40, CL.45b |
 | **CL.59** | Relay foundry and relief cruiser (§5.21) | the Squad files; three cards in the trade files | CL.40, CL.47a |
-| **CL.60** | The Isidis operation (§5.22) | the World files | CL.40, CL.47b |
+| **CL.60** | The Isidis operation (§5.22): **built** | the World files | CL.40, CL.47b |
 | **CL.61** | The site builder (§5.23) | the World files | CL.40, CL.46 |
 | **CL.62** | The ways in, and the letter (§5.24) | the World and Squad files | CL.38a, CL.40, CL.51, CL.56 to CL.61 |
 | **CL.41** | Last (§5.25) | the stores and coordinators of all three clients | every other unit of this list |

@@ -47,10 +47,10 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// The live scene banner, and the World window `[L]`. A scene, the contacts, the factions, the regions, the fines, the
-    /// tickets and the intel are rows of the server's feeds: a tab asks for its sections when it opens, the server says
-    /// when they changed, and no line of text is read for them. The Isidis operation (`+operation`), the end-user register
-    /// (`+enduser`), the field, the rigs and the site builder still read what their commands print, until their own units.
+    /// The live scene banner, and the World window `[L]`. A scene, the contacts, the factions, the regions, the
+    /// Isidis operation, the fines, the tickets, the intel, the field and the rigs are rows of the server's feeds: a tab asks
+    /// for its sections when it opens, the server says when they changed, and no line of text is read for them. The end-user
+    /// register (`+enduser`) and the site builder still read what their commands print, until their own units.
     /// The clocks, the chronicle, a recap, the legal record, a relationship and an NPC's lore are only read: a press asks
     /// for each, and its pane shows the server's words.
     /// </summary>
@@ -62,7 +62,6 @@ namespace TacSim.UI
         public event Action<string> OnLocalPlayerTurnStarted; // scene title
 
         private const int TabCount = 8;
-        private const int MaxVisibleOpWorkButtons = 2;
 
         private sealed class PooledTicketRow
         {
@@ -105,18 +104,11 @@ namespace TacSim.UI
             public string FactionName;
         }
 
-        private sealed class PooledOpWorkButton
-        {
-            public GameObject Root;
-            public Button Button;
-            public Text Label;
-            public OperationWorkOffer BoundOffer;
-        }
-
         // What the window asks the feeds for. Each part is open while it is on the screen.
         private readonly PortFeedPane _factionsFeed = new PortFeedPane("port.network", "factions", "my_memberships", "regions", "stances");
         private readonly PortFeedPane _dossierFeed = new PortFeedPane("port.network", "factions");
         private readonly PortFeedPane _regionsFeed = new PortFeedPane("port.network", "regions");
+        private readonly PortFeedPane _operationFeed = new PortFeedPane("port.network", TacSimIsidisOperation.Section);
         private readonly PortFeedPane _finesFeed = new PortFeedPane("port.finance", "obligations");
         private readonly PortFeedPane _ticketsFeed = new PortFeedPane("port.operations", "tickets");
         private readonly PortFeedPane _threadFeed = new PortFeedPane("port.operations", "tickets");
@@ -169,7 +161,6 @@ namespace TacSim.UI
         private Button _reportBtn;
 
         // Tab 2: Factions & Clocks (Wave O)
-        private readonly TacSimWorldAffairsState _worldAffairs = new TacSimWorldAffairsState();
         private Text _factionsHeaderText;
         private Text _factionsEmptyText;
         private TacSimReadingPane _clocksPane;
@@ -182,11 +173,13 @@ namespace TacSim.UI
         private string _selectedFaction = string.Empty;
 
         // Tab 3: Territory, Operation & Chronicle (Wave O)
-        private Text _operationSummaryText;
+        private TacSimActRows _operationRows;
+        /// <summary>When its window has opened or closed. No hint tells of it.</summary>
+        private float _askOperationAt = float.MaxValue;
+        private JsonNode _operationOf;
         private GameObject _tankFarmMeterRoot;
         private RectTransform _tankFarmFill;
         private Text _tankFarmLabel;
-        private readonly List<PooledOpWorkButton> _opWorkPool = new List<PooledOpWorkButton>(MaxVisibleOpWorkButtons);
         private TacSimReadingPane _territoryPane;
         private TacSimReadingPane _chroniclePane;
         private Button _chronicleNewerBtn;
@@ -260,7 +253,6 @@ namespace TacSim.UI
         private ActiveRpSceneState _scene;
         private string _localCharId = string.Empty;
         private string _localCharName = string.Empty;
-        private string _activeHullId = string.Empty;
         private long _lastTurnAlertKey = -1;
         private bool _bannerHiddenByStageOrPreset;
 
@@ -341,7 +333,7 @@ namespace TacSim.UI
         public string FactionDossierSnapshot => _dossierPane.Shown;
         public string TerritorySnapshot => _territoryPane.Shown;
         public string FactionRowSnapshot(int index) => _factionRowPool[index].Label.text;
-        public string OperationSummarySnapshot => _operationSummaryText != null ? _operationSummaryText.text : string.Empty;
+        internal TacSimActRows OperationRowsForTests => _operationRows;
         public string ChronicleSnapshot => _chroniclePane.Shown;
 
         public int VisibleFactionRowCount
@@ -355,30 +347,11 @@ namespace TacSim.UI
             }
         }
 
-        public int VisibleOpWorkButtonCount
-        {
-            get
-            {
-                int n = 0;
-                for (int i = 0; i < _opWorkPool.Count; i++)
-                    if (_opWorkPool[i].Root != null && _opWorkPool[i].Root.activeSelf) n++;
-                return n;
-            }
-        }
-
         public bool ClickFactionRowForTests(int index)
         {
             if (index < 0 || index >= _factionRowPool.Count || _factionRowPool[index].Root == null || !_factionRowPool[index].Root.activeSelf)
                 return false;
             _factionRowPool[index].Button.onClick.Invoke();
-            return true;
-        }
-
-        public bool ClickOpWorkButtonForTests(int index)
-        {
-            if (index < 0 || index >= _opWorkPool.Count || _opWorkPool[index].Root == null || !_opWorkPool[index].Root.activeSelf)
-                return false;
-            AcceptOperationWork(_opWorkPool[index]);
             return true;
         }
 
@@ -474,18 +447,23 @@ namespace TacSim.UI
             RefreshContactsUi();
             RefreshFactionsUi();
             RefreshTerritoryUi();
+            RefreshOperationUi();
             RefreshFinesUi();
             RefreshTicketsUi();
             RefreshNpcIntelUi();
             RefreshFieldRigsUi();
         }
 
-        /// <summary>What the player may do with a rig goes by where they stand, and no hint says that they came there.</summary>
+        /// <summary>
+        /// What the player may do with a rig, and which work of an operation they may take, goes by where they stand, and no hint
+        /// says that they came there.
+        /// </summary>
         public void ApplyRoom(string roomId)
         {
             if (roomId == _roomId) return;
             _roomId = roomId;
             _rigsFeed.Refresh();
+            _operationFeed.Refresh();
         }
 
         /// <summary>
@@ -494,7 +472,7 @@ namespace TacSim.UI
         /// </summary>
         private void ShowFeeds()
         {
-            foreach (var feed in new[] { _factionsFeed, _dossierFeed, _regionsFeed, _finesFeed, _ticketsFeed, _threadFeed, _intelFeed, _contactsFeed, _fieldsFeed, _rigsFeed })
+            foreach (var feed in new[] { _factionsFeed, _dossierFeed, _regionsFeed, _operationFeed, _finesFeed, _ticketsFeed, _threadFeed, _intelFeed, _contactsFeed, _fieldsFeed, _rigsFeed })
                 feed.Close();
             if (!IsOpen || _ws == null) return;
             var store = _ws.PortFeeds;
@@ -512,6 +490,7 @@ namespace TacSim.UI
                     break;
                 case SceneIntelTab.TerritoryChronicle:
                     _regionsFeed.Show(store);
+                    _operationFeed.Show(store);
                     break;
                 case SceneIntelTab.RecordTickets:
                     _finesFeed.Show(store);
@@ -561,18 +540,12 @@ namespace TacSim.UI
             RefreshSceneUi();
         }
 
-        public void SetActiveHullId(string hullId)
-        {
-            _activeHullId = hullId ?? string.Empty;
-        }
-
         public void BuildUi(Transform gameplayHudRoot, Font sharedFont)
         {
             _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             _contactRowPool.Clear();
             _factionRowPool.Clear();
             _fineRowPool.Clear();
-            _opWorkPool.Clear();
             _ticketRowPool.Clear();
             if (gameplayHudRoot == null) return;
 
@@ -848,40 +821,19 @@ namespace TacSim.UI
             var opRefreshBtn = CreateButton(opPane.transform, "REFRESH", new Color(0.14f, 0.44f, 0.40f), () =>
             {
                 _regionsFeed.Refresh();
-                OnCommandRequested?.Invoke("+operation");
+                _operationFeed.Refresh();
             });
             SetRect(opRefreshBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
-            _operationSummaryText = CreateText(opPane.transform, "Click REFRESH to inspect the Isidis Concession operation, clocks, and import duty terms.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
-            _operationSummaryText.supportRichText = true;
-            _operationSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_operationSummaryText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 76f), new Vector2(-10f, -28f));
+            _operationRows = CreateActRows(opPane.transform, "OperationRows", new Vector2(4f, 38f), new Vector2(-4f, -28f), command => { Act(command); _operationFeed.Refresh(); }, () => _operationFeed.View(TacSimIsidisOperation.Section));
 
-            _tankFarmMeterRoot = CreatePanel(opPane.transform, "TankFarmMeter", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 44f), new Vector2(-10f, 72f), new Color(0.02f, 0.05f, 0.09f, 0.95f));
+            _tankFarmMeterRoot = CreatePanel(opPane.transform, "TankFarmMeter", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(4f, 6f), new Vector2(-4f, 34f), new Color(0.02f, 0.05f, 0.09f, 0.95f));
             _tankFarmLabel = CreateText(_tankFarmMeterRoot.transform, "Occator Tank Farm", 10, FontStyle.Bold, TextAnchor.UpperLeft, new Color(0.70f, 0.94f, 0.84f));
             SetRect(_tankFarmLabel.rectTransform, new Vector2(0f, 0.46f), Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, -2f));
             var tfTrack = CreatePanel(_tankFarmMeterRoot.transform, "TankFarmTrack", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 4f), new Vector2(-6f, 12f), new Color(0.06f, 0.11f, 0.18f, 0.95f));
             var tfFillGo = CreatePanel(tfTrack.transform, "TankFarmFill", Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero, new Color(0.32f, 0.86f, 0.62f, 0.95f));
             _tankFarmFill = tfFillGo.GetComponent<RectTransform>();
             _tankFarmMeterRoot.SetActive(false);
-
-            var opWorkRow = CreatePanel(opPane.transform, "OpWorkRow", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 6f), new Vector2(-10f, 38f), Color.clear);
-            var owhlg = opWorkRow.AddComponent<HorizontalLayoutGroup>();
-            owhlg.spacing = 6f; owhlg.childControlWidth = true; owhlg.childControlHeight = true; owhlg.childForceExpandWidth = true;
-
-            for (int i = 0; i < MaxVisibleOpWorkButtons; i++)
-            {
-                var slot = new PooledOpWorkButton();
-                var btn = CreateButton(opWorkRow.transform, "ACCEPT WORK", new Color(0.14f, 0.48f, 0.38f), () =>
-                {
-                    AcceptOperationWork(slot);
-                });
-                slot.Root = btn.gameObject;
-                slot.Button = btn;
-                slot.Label = btn.GetComponentInChildren<Text>();
-                slot.Root.SetActive(false);
-                _opWorkPool.Add(slot);
-            }
 
             // Top-right: Corridor Territory Holdings
             var terrPane = CreatePanel(body, "TerritoryPane", new Vector2(0.53f, 0.42f), new Vector2(1f, 1f), new Vector2(4f, 4f), Vector2.zero, new Color(0.02f, 0.05f, 0.09f, 0.92f));
@@ -1426,34 +1378,6 @@ namespace TacSim.UI
             _dossierFeed.Show(_ws?.PortFeeds, one);
         }
 
-        private void AcceptOperationWork(PooledOpWorkButton slot)
-        {
-            string cmd = TacSimWorldAffairsState.BuildOperationAcceptCommand(slot.BoundOffer, _activeHullId);
-            if (string.IsNullOrEmpty(cmd)) return;
-            // A haul or an escort: the first press shows the server's preview, the second takes the job.
-            // A bid has no preview: the sale goes out on the second press.
-            bool isBid = slot.BoundOffer.Kind == "bid";
-            string go = OpWorkGoCommand(slot.BoundOffer);
-            bool second = _twice.Press(go, slot.BoundOffer.Pay, waits => ShowOpWorkLabel(slot, waits));
-            if (isBid && !second) return;
-            OnCommandRequested?.Invoke(second ? go : cmd);
-        }
-
-        /// <summary>What takes the work: the sale into a bid, or the job's own command with `go`.</summary>
-        private string OpWorkGoCommand(OperationWorkOffer offer)
-        {
-            string cmd = TacSimWorldAffairsState.BuildOperationAcceptCommand(offer, _activeHullId);
-            return string.IsNullOrEmpty(cmd) || offer.Kind == "bid" ? cmd : cmd + " go";
-        }
-
-        private static void ShowOpWorkLabel(PooledOpWorkButton slot, bool waits)
-        {
-            if (slot.Label == null) return;
-            var offer = slot.BoundOffer;
-            string act = offer.Kind == "haul" ? "ACCEPT HAUL" : offer.Kind == "bid" ? "SELL BID" : "ACCEPT ESCORT";
-            slot.Label.text = $"{(waits ? "CONFIRM" : act)} #{offer.JobId} ({offer.Pay})";
-        }
-
         private void HandlePrimaryIntelAction()
         {
             if (IsArenaSignalModeActive)
@@ -1508,6 +1432,11 @@ namespace TacSim.UI
         internal void Update()
         {
             _voidOffer?.Tick();
+            if (_operationFeed.IsShown && Time.unscaledTime >= _askOperationAt)
+            {
+                _askOperationAt = float.MaxValue;
+                _operationFeed.Refresh();
+            }
             if (IsOpen && IsArenaSignalModeActive && Time.unscaledTime >= _nextArenaIntelRefreshAt)
             {
                 _nextArenaIntelRefreshAt = Time.unscaledTime + 0.25f;
@@ -1529,8 +1458,7 @@ namespace TacSim.UI
         private void TriggerTabAutoRefresh(SceneIntelTab tab)
         {
             if (!ConsumeAutoRefreshSlot(tab)) return;
-            if (tab == SceneIntelTab.TerritoryChronicle) OnCommandRequested?.Invoke("+operation");
-            else if (tab == SceneIntelTab.RecordTickets) OnCommandRequested?.Invoke("+enduser");
+            if (tab == SceneIntelTab.RecordTickets) OnCommandRequested?.Invoke("+enduser");
             else if (tab == SceneIntelTab.SiteBuilder) RequestSiteBuilderRefresh();
         }
 
@@ -1608,7 +1536,6 @@ namespace TacSim.UI
             _selectedFaction = string.Empty;
             _selectedTicket = 0;
             _lastTurnAlertKey = -1;
-            _activeHullId = string.Empty;
             _chroniclePage = -1;
             if (_chronicleNewerBtn != null) _chronicleNewerBtn.gameObject.SetActive(false);
             foreach (var pane in ReadingPanes) pane?.Clear();
@@ -1617,7 +1544,7 @@ namespace TacSim.UI
             _sentRequest.Forget();
             for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
             _twice.Disarm();
-            _worldAffairs.Reset();
+            _operationRows?.Forget();
             _compliance.Reset();
             _fieldRows?.Forget();
             _rigRows?.Forget();
@@ -1754,7 +1681,6 @@ namespace TacSim.UI
         /// </summary>
         public void IngestServerOutputScoped(
             string plainLine,
-            bool allowWorldAffairs, bool silentWorldAffairs,
             bool allowCompliance, bool silentCompliance,
             bool allowSiteBuilder, bool silentSiteBuilder,
             out bool consumedBySilent)
@@ -1762,11 +1688,6 @@ namespace TacSim.UI
             consumedBySilent = false;
             if (string.IsNullOrWhiteSpace(plainLine)) return;
 
-            if (allowWorldAffairs && _worldAffairs.IngestOutput(plainLine))
-            {
-                RefreshOperationUi();
-                consumedBySilent |= silentWorldAffairs;
-            }
             if (allowCompliance && _compliance.IngestOutput(plainLine))
             {
                 RefreshEndUserUi();
@@ -1780,7 +1701,7 @@ namespace TacSim.UI
         }
 
         public void IngestServerOutput(string plainLine) =>
-            IngestServerOutputScoped(plainLine, true, false, true, false, true, false, out _);
+            IngestServerOutputScoped(plainLine, true, false, true, false, out _);
 
         private void RefreshSiteBuilderUi()
         {
@@ -1937,9 +1858,9 @@ namespace TacSim.UI
                 if (standing["score"].IsNumber)
                 {
                     int score = standing.Int("score");
-                    string hex = TacSimWorldAffairsState.StandingColorHex(score, standing.Str("band"));
+                    string hex = StandingColorHex(score, standing.Str("band"));
                     stands = $"  —  <color={hex}><b>{TacSimFeedWords.Capital(TacSimFeedWords.Of(standing, "band"))} ({Signed(score)})</b></color>";
-                    fillRatio = TacSimWorldAffairsState.NormalizeStandingRatio(score);
+                    fillRatio = NormalizeStandingRatio(score);
                     if (!ColorUtility.TryParseHtmlString(hex, out fillCol)) fillCol = new Color(0.45f, 0.85f, 0.90f, 1f);
                 }
 
@@ -2065,6 +1986,26 @@ namespace TacSim.UI
             }
         }
 
+        internal static float NormalizeStandingRatio(int score)
+        {
+            int clamped = Math.Max(-100, Math.Min(100, score));
+            return (clamped + 100f) / 200f;
+        }
+
+        internal static string StandingColorHex(int score, string band)
+        {
+            string b = (band ?? string.Empty).Trim().ToLowerInvariant();
+            if (score >= 60 || b.Contains("allied") || b.Contains("devoted") || b.Contains("champion"))
+                return "#4CE8FF";
+            if (score >= 25 || b.Contains("trusted") || b.Contains("warm") || b.Contains("friendly"))
+                return "#5BE59C";
+            if (score <= -50 || b.Contains("hostile") || b.Contains("enemy") || b.Contains("hated"))
+                return "#FF5B6B";
+            if (score <= -15 || b.Contains("cold") || b.Contains("unfriendly") || b.Contains("wary"))
+                return "#FF9955";
+            return "#8FAFC8";
+        }
+
         private void RefreshTerritoryUi()
         {
             if (_territoryPane == null) return;
@@ -2098,71 +2039,20 @@ namespace TacSim.UI
 
         private void RefreshOperationUi()
         {
-            var snap = _worldAffairs.Snapshot;
-
-            // Isidis Operation Card + Tank Farm Progress Bar + 1-click Operation Work
-            var op = snap.Operation;
-            if (_operationSummaryText != null)
+            if (_operationRows == null) return;
+            var view = _operationFeed.View(TacSimIsidisOperation.Section);
+            _operationRows.Draw(TacSimIsidisOperation.Cards(view), null);
+            var fill = TacSimIsidisOperation.FarmFill(view.Data);
+            _tankFarmMeterRoot.SetActive(fill.HasValue);
+            if (fill.HasValue)
             {
-                if (!op.HasData)
-                {
-                    _operationSummaryText.text = "Click REFRESH to inspect the Isidis Concession operation, clocks, and import duty terms.";
-                }
-                else
-                {
-                    var sb = new StringBuilder(384);
-                    string badge = op.IsActive
-                        ? $"<color=#FF7782><b>[LIVE OPERATION #{MushProtocol.EscapeUnityRichText(op.OperationId)}]</b></color>"
-                        : "<color=#88CCEE><b>[STANDBY]</b></color>";
-                    sb.AppendLine($"{badge} {MushProtocol.EscapeUnityRichText(op.Headline)}");
-                    if (!string.IsNullOrEmpty(op.WindowLine))
-                        sb.AppendLine($"<color=#FFEE88>{MushProtocol.EscapeUnityRichText(op.WindowLine)}</color>");
-                    if (!string.IsNullOrEmpty(op.Stake))
-                        sb.AppendLine(MushProtocol.EscapeUnityRichText(op.Stake));
-                    for (int i = 0; i < op.Clocks.Count; i++)
-                    {
-                        var oc = op.Clocks[i];
-                        sb.AppendLine($"• <b>{MushProtocol.EscapeUnityRichText(oc.Title)}</b> ({MushProtocol.EscapeUnityRichText(oc.Faction)}): <color=#66EEFF><b>{oc.Filled}/{oc.Segments}</b></color>");
-                    }
-                    if (!string.IsNullOrEmpty(op.HolderLine))
-                        sb.AppendLine($"<color=#99C2DC>{MushProtocol.EscapeUnityRichText(op.HolderLine)}</color>");
-                    _operationSummaryText.text = sb.ToString().TrimEnd();
-                }
+                _tankFarmFill.anchorMax = new Vector2(fill.Value, 1f);
+                _tankFarmLabel.text = TacSimIsidisOperation.FarmLabel(view.Data);
             }
-
-            if (_tankFarmMeterRoot != null)
-            {
-                bool showTank = op.HasData && op.TankFarmThresholdT > 0;
-                _tankFarmMeterRoot.SetActive(showTank);
-                if (showTank)
-                {
-                    float frac = op.TankFarmCurrentT >= 0
-                        ? Mathf.Clamp01((float)op.TankFarmCurrentT / op.TankFarmThresholdT)
-                        : 0f;
-                    if (_tankFarmFill != null) _tankFarmFill.anchorMax = new Vector2(frac, 1f);
-                    if (_tankFarmLabel != null)
-                    {
-                        string curTxt = op.TankFarmCurrentT >= 0 ? op.TankFarmCurrentT.ToString() : "—";
-                        _tankFarmLabel.text = $"OCCATOR TANK FARM ({op.TankFarmGood.ToUpperInvariant()}): {curTxt} / {op.TankFarmThresholdT} t";
-                    }
-                }
-            }
-
-            int shownWork = Mathf.Min(op.OpenWork.Count, _opWorkPool.Count);
-            for (int i = 0; i < shownWork; i++)
-            {
-                var offer = op.OpenWork[i];
-                var slot = _opWorkPool[i];
-                slot.BoundOffer = offer;
-                ShowOpWorkLabel(slot, false);
-                _twice.Redrawn(OpWorkGoCommand(offer), offer.Pay, waits => ShowOpWorkLabel(slot, waits));
-                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
-            }
-            for (int i = shownWork; i < _opWorkPool.Count; i++)
-            {
-                if (_opWorkPool[i].Root.activeSelf) _opWorkPool[i].Root.SetActive(false);
-            }
-
+            if (ReferenceEquals(view.Frame, _operationOf)) return;
+            _operationOf = view.Frame;
+            double? next = TacSimIsidisOperation.NextTimeIn(view);
+            _askOperationAt = next.HasValue ? Time.unscaledTime + (float)next.Value : float.MaxValue;
         }
 
         /// <summary>A charge that repeats is taken from the account by itself, so nobody pays it here.</summary>

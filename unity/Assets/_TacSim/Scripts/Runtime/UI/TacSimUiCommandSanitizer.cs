@@ -60,7 +60,6 @@ namespace TacSim.UI
                 case "+sortie/crew":
                 case "+sortie/contract":
                 case "+coop/statement":
-                case "+operation":
                 case "+stations":
                 case "+enduser":
                 case "+enduser/show":

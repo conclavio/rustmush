@@ -1308,8 +1308,6 @@ namespace TacSim.Core
                 Arm("travelSeatsOrders");
             else if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/") || head == "+muster" || head.StartsWith("+muster/"))
                 Arm("relayFoundryMuster");
-            else if (head == "+operation" || head.StartsWith("+operation/"))
-                Arm("worldAffairs");
             else if (head == "+enduser" || head.StartsWith("+enduser/"))
                 Arm("compliance");
             else if (head == "+build" || head.StartsWith("+build/"))
@@ -5741,7 +5739,6 @@ namespace TacSim.Core
             {
                 if (_ws?.ActiveCharacter != null)
                     Hud.SceneIntelModal.SetLocalCharacter(_ws.ActiveCharacter.Id, _ws.ActiveCharacter.Name);
-                Hud.SceneIntelModal.SetActiveHullId(TradeState?.ShipHullId);
                 Hud.SceneIntelModal.ApplyRoomSceneGlance(rv.Scene);
             }
             Hud?.SocialModal?.SetActiveHullId(TradeState?.ShipHullId);
@@ -6559,7 +6556,6 @@ namespace TacSim.Core
             bool allowQuarters = TryGetPendingParser("quartersAndRelay", out bool silentQuarters);
             bool allowTravel = TryGetPendingParser("travelSeatsOrders", out bool silentTravel);
             bool allowRfm = TryGetPendingParser("relayFoundryMuster", out bool silentRfm);
-            bool allowWorld = TryGetPendingParser("worldAffairs", out bool silentWorld);
             bool allowComp = TryGetPendingParser("compliance", out bool silentComp);
             bool allowBuild = TryGetPendingParser("siteBuilder", out bool silentBuild);
             bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
@@ -6572,7 +6568,7 @@ namespace TacSim.Core
             // A line the server opens and a person's words close still fills the panels that list such words
             // (ship orders); their rows are told by those opening words.
             if (!serverLine)
-                allowQuarters = allowRfm = allowWorld = allowBuild = allowQuests = false;
+                allowQuarters = allowRfm = allowBuild = allowQuests = false;
 
             // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
@@ -6595,7 +6591,6 @@ namespace TacSim.Core
             {
                 Hud.SceneIntelModal.IngestServerOutputScoped(
                     plainLine,
-                    allowWorld, silentWorld,
                     allowComp, silentComp,
                     allowBuild, silentBuild,
                     out bool sceneSilent);

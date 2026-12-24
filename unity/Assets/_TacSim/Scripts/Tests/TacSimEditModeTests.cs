@@ -46544,20 +46544,8 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ReviewPR4_T16_ServerFormatTextParsers_OperationBidTvVariantsHomeRelayParty()
+        public void ReviewPR4_T16_ServerFormatTextParsers_TvVariantsHomeRelayParty()
         {
-            // B-182: +operation Republic customs bid (`+market/sell <id>=<qty>`) and empty work line
-            var world = new TacSim.UI.TacSimWorldAffairsState();
-            Assert.IsTrue(world.IngestOutput(
-                "The Isidis operation (operation 4): Stickney water contract\n" +
-                "Work for it:\n" +
-                "  The Republic's bid: Republic Customs Office buys up to 40 t of metals at 240.00cr a tonne at Stickney Yards. Sell into it there: +market/sell 91=<qty>\n" +
-                "  No job is posted for it now."));
-            Assert.AreEqual(1, world.Snapshot.Operation.OpenWork.Count);
-            Assert.AreEqual("bid", world.Snapshot.Operation.OpenWork[0].Kind);
-            Assert.AreEqual("91", world.Snapshot.Operation.OpenWork[0].JobId);
-            Assert.AreEqual("+market/sell 91=all", TacSim.UI.TacSimWorldAffairsState.BuildOperationAcceptCommand(world.Snapshot.Operation.OpenWork[0], "#12"));
-
             // B-185: +home funding/inspection, +relaypair uncommissioned, +relayfleet absent
             var qr = new TacSim.UI.TacSimQuartersAndRelayState();
             Assert.IsTrue(qr.IngestOutput("Tenancy #12 — Hab 4B (property #301) · active"));

@@ -442,21 +442,5 @@ namespace TacSim.Tests
             Assert.AreEqual("+relayfleet/fund", sent[0]);
             Assert.IsNotNull(Named("FUND FLEET"));
         }
-
-        [Test]
-        public void B344_ASaleIntoTheOperationsBidAsksTwice()
-        {
-            var sent = new List<string>();
-            var modal = BuildSceneDesk(SceneIntelTab.TerritoryChronicle, sent);
-            void Read() => modal.IngestServerOutput(
-                "The Isidis operation (operation 7): Marshal Vane, for the Republic, against Ceres Freeport, for the Freeport, defending.\nWork for it:\n" +
-                "  The Republic's bid: Republic Customs Office buys up to 40 t of metals at 240.00cr a tonne at Stickney Yards. Sell into it there: +market/sell 91=<qty>");
-            Read();
-            Named("SELL BID #91 (240.00cr)").onClick.Invoke();
-            CollectionAssert.IsEmpty(sent);
-            Read();
-            Named("CONFIRM #91 (240.00cr)").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+market/sell 91=all" }, sent);
-        }
     }
 }

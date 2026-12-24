@@ -93,7 +93,7 @@ namespace TacSim.Tests
         [TestCase(SceneIntelTab.RpScene, "", "scenes {}")]
         [TestCase(SceneIntelTab.SignalContacts, "", "tactics.contacts {}")]
         [TestCase(SceneIntelTab.FactionsClocks, "", @"port.network {""sections"":[""factions"",""my_memberships"",""regions"",""stances""]}")]
-        [TestCase(SceneIntelTab.TerritoryChronicle, "+operation", @"port.network {""sections"":[""regions""]}")]
+        [TestCase(SceneIntelTab.TerritoryChronicle, "", @"port.network {""sections"":[""regions"",""isidis_operation""]}")]
         [TestCase(SceneIntelTab.RecordTickets, "+enduser", @"port.finance {""sections"":[""obligations""]}|port.operations {""include_closed_tickets"":true,""sections"":[""tickets""]}")]
         [TestCase(SceneIntelTab.NpcIntel, "", "intel {}")]
         [TestCase(SceneIntelTab.FieldRigs, "", @"port.operations {""sections"":[""active_fields"",""open_fields"",""rigs""]}")]
@@ -169,7 +169,7 @@ namespace TacSim.Tests
                 foreach (string empty in new[] { "You hold no contacts", "You owe no fine", "You have opened no ticket", "You have no intel", "No factions are known" })
                     StringAssert.DoesNotContain(empty, shown, tab.ToString());
             }
-            CollectionAssert.IsEmpty(_sent.Except(new[] { "+operation", "+enduser" }));
+            CollectionAssert.IsEmpty(_sent.Except(new[] { "+enduser" }));
         }
 
         // ---- Factions and territory -------------------------------------------------------------------------
