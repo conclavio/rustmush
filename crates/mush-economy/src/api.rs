@@ -26,6 +26,7 @@ use smol_str::SmolStr;
 use crate::amount::Amount;
 use crate::custody::{CustodyError, WorldCustody};
 use crate::engine::{APPROVAL_TTL_SECS, AuthEval, ValidateEnv, plan_reversal, validate};
+use crate::gates::Asks;
 use crate::ids::{
     AccountId, ApprovalRequestId, CadenceId, HoldId, InstrumentId, ObligationId, TransactionId,
     VaultId,
@@ -1449,41 +1450,6 @@ pub(crate) fn post_with_companions(
             .w
             .module_state::<EconomyStore>()
             .ok_or(EconomyError::EconomyFrozen)?;
-        if store.frozen {
-            return Err(EconomyError::EconomyFrozen);
-        }
-        if companions
-            .iter()
-            .any(|c| !crate::contract::managed::legacy_contract(c, store.snapshot()))
-        {
-            return Err(EconomyError::ManagedContract);
-        }
-        // P2-MOD-10 / Invariant 18 seam guard: enforce live org/scope ownership
-        // on every title creation and transfer regardless of whether `auth` is
-        // `WorldAuth` or an injected authority like `ContractAuth`.
-        for op in &plan.asset_ops {
-            match op {
-                AssetOp::Title { owner, scope, .. } if !scope_coherent(ctx.w, *scope, owner) => {
-                    return Err(EconomyError::ScopeOwnerMismatch);
-                }
-                AssetOp::TransferTitle { to, to_scope, .. }
-                    if !scope_coherent(ctx.w, *to_scope, to) =>
-                {
-                    return Err(EconomyError::ScopeOwnerMismatch);
-                }
-                _ => {}
-            }
-        }
-        let providers = store.providers();
-        let world_auth = WorldAuth { w: ctx.w };
-        let auth: &dyn AuthEval = match auth {
-            PostAuth::World => &world_auth,
-            PostAuth::Injected(a) => a,
-        };
-        let custody = WorldCustody {
-            w: ctx.w,
-            providers: providers.clone(),
-        };
         // E4c: the wiring-frozen fact table, read live. An empty table answers
         // `None` for everything, which is unknown, which is unsatisfied — exactly
         // the `NoFacts` behaviour this replaced.
@@ -1491,19 +1457,12 @@ pub(crate) fn post_with_companions(
             ctx,
             providers: store.facts(),
         };
-        let now = ctx.w.now();
-        let gate = store.key_gate();
-        let env = ValidateEnv {
-            auth,
-            custody: &custody,
-            facts: &facts,
-            now,
-            ic_now: ctx.w.game_now_unix(),
-            next_hold_id: store.peek_next_hold(),
-            spent: spent_for_plan(store, plan, now),
-            keys: &gate,
+        let world_auth = WorldAuth { w: ctx.w };
+        let auth: &dyn AuthEval = match auth {
+            PostAuth::World => &world_auth,
+            PostAuth::Injected(a) => a,
         };
-        (validate(plan, store.snapshot(), &env), providers)
+        judge(ctx.w, plan, auth, &facts, &companions)?
     };
     // Doc 13 (W-D1): a key the gate could not decide from RAM is asked of the
     // store off the world loop; this attempt is refused as transient and the
@@ -1512,6 +1471,61 @@ pub(crate) fn post_with_companions(
         crate::keys::request_key_read(ctx, &plan.idempotency);
     }
     finish(ctx, outcome, &providers, &plan.actor, companions)
+}
+
+/// **What the engine says of `plan` in the world as it is**, under `auth` and `facts`, with the
+/// providers that would move its goods. Nothing is written.
+fn judge(
+    w: &World,
+    plan: &EconomyPlan,
+    auth: &dyn AuthEval,
+    facts: &dyn crate::engine::FactEval,
+    companions: &[crate::contract::EconomicContract],
+) -> Result<(PlanResult, crate::custody::CustodyTable), EconomyError> {
+    let store = w
+        .module_state::<EconomyStore>()
+        .ok_or(EconomyError::EconomyFrozen)?;
+    if store.frozen {
+        return Err(EconomyError::EconomyFrozen);
+    }
+    if companions
+        .iter()
+        .any(|c| !crate::contract::managed::legacy_contract(c, store.snapshot()))
+    {
+        return Err(EconomyError::ManagedContract);
+    }
+    // P2-MOD-10 / Invariant 18 seam guard: enforce live org/scope ownership
+    // on every title creation and transfer regardless of whether `auth` is
+    // `WorldAuth` or an injected authority like `ContractAuth`.
+    for op in &plan.asset_ops {
+        match op {
+            AssetOp::Title { owner, scope, .. } if !scope_coherent(w, *scope, owner) => {
+                return Err(EconomyError::ScopeOwnerMismatch);
+            }
+            AssetOp::TransferTitle { to, to_scope, .. } if !scope_coherent(w, *to_scope, to) => {
+                return Err(EconomyError::ScopeOwnerMismatch);
+            }
+            _ => {}
+        }
+    }
+    let providers = store.providers();
+    let custody = WorldCustody {
+        w,
+        providers: providers.clone(),
+    };
+    let now = w.now();
+    let gate = store.key_gate();
+    let env = ValidateEnv {
+        auth,
+        custody: &custody,
+        facts,
+        now,
+        ic_now: w.game_now_unix(),
+        next_hold_id: store.peek_next_hold(),
+        spent: spent_for_plan(store, plan, now),
+        keys: &gate,
+    };
+    Ok((validate(plan, store.snapshot(), &env), providers))
 }
 
 /// What each account this plan debits or places a hold on has spent inside its
@@ -1776,6 +1790,36 @@ pub(crate) fn precheck_pay_approval(
     }
 }
 
+/// That one more request fits under the caps of its requester and of each of its accounts.
+fn check_room_to_ask(
+    store: &EconomyStore,
+    need: &ApprovalNeed,
+    requester: &PrincipalId,
+    now: i64,
+) -> Result<(), EconomyError> {
+    let pending = || {
+        let waiting = store.snapshot().pending_approvals();
+        waiting.filter(move |r| now < r.expires_at)
+    };
+    if pending().filter(|r| r.requested_by == *requester).count()
+        >= crate::MAX_PENDING_PER_REQUESTER
+    {
+        return Err(EconomyError::TooLarge(
+            "too many pending approval requests for this requester",
+        ));
+    }
+    for account in &need.accounts {
+        if pending().filter(|r| r.accounts.contains(account)).count()
+            >= crate::MAX_PENDING_PER_ACCOUNT
+        {
+            return Err(EconomyError::TooLarge(
+                "too many pending approval requests for this account",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Serve, or mint, the [`ApprovalRequest`] a `NeedsApproval` plan needs (§4.6).
 ///
 /// **No money moves here**, so the confirmation rides the ordinary (non-strict)
@@ -1817,28 +1861,7 @@ fn mint_or_serve_approval(
             .w
             .module_state::<EconomyStore>()
             .ok_or(EconomyError::EconomyFrozen)?;
-        let pending = || {
-            store
-                .snapshot()
-                .approvals()
-                .filter(move |r| r.status == ApprovalStatus::Pending && now < r.expires_at)
-        };
-        if pending().filter(|r| r.requested_by == *requester).count()
-            >= crate::MAX_PENDING_PER_REQUESTER
-        {
-            return Err(EconomyError::TooLarge(
-                "too many pending approval requests for this requester",
-            ));
-        }
-        for account in &need.accounts {
-            if pending().filter(|r| r.accounts.contains(account)).count()
-                >= crate::MAX_PENDING_PER_ACCOUNT
-            {
-                return Err(EconomyError::TooLarge(
-                    "too many pending approval requests for this account",
-                ));
-            }
-        }
+        check_room_to_ask(store, need, requester, now)?;
     }
 
     // A request that aged out still holds the by-hash index (its status is only
@@ -3502,11 +3525,11 @@ pub(crate) fn put_cadence(ctx: &mut Ctx<'_>, c: crate::clock::CadenceClock) {
 /// In particular, clearing a marker on a cloned record does not restore legacy
 /// mutation authority. Read-only visibility remains a separate policy.
 pub(crate) fn require_legacy_contract(
-    ctx: &Ctx<'_>,
+    ctx: &impl Asks,
     contract: &crate::contract::EconomicContract,
 ) -> Result<(), EconomyError> {
     let store = ctx
-        .w
+        .world()
         .module_state::<EconomyStore>()
         .ok_or(EconomyError::EconomyFrozen)?;
     if crate::contract::managed::legacy_contract(contract, store.snapshot()) {

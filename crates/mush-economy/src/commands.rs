@@ -30,6 +30,7 @@ use crate::api::{self, PostOutcome};
 use crate::clock::{CadenceSource, Clocks, EconomicClock, EconomicDeadline, EconomicSchedule};
 use crate::engine::AuthEval;
 use crate::escalation::EscalationSubject;
+use crate::gates::{Asks, Refusal};
 use crate::ids::{
     AccountId, ApprovalRequestId, CadenceId, EscalationId, HoldId, InstrumentId, ObligationId,
     TransactionId, VaultId,
@@ -322,9 +323,9 @@ fn require_admin(ctx: &Ctx<'_>) -> Result<(), CmdError> {
 /// authority on top of a state nobody has audited yet. The recovery verbs
 /// (`freeze`/`unfreeze`/`close`) stay available — they are how the freeze is worked
 /// through — and the read verbs never move anything.
-pub(crate) fn refuse_if_frozen(ctx: &Ctx<'_>) -> Result<(), CmdError> {
+pub(crate) fn refuse_if_frozen(ctx: &impl Asks) -> Result<(), CmdError> {
     if ctx
-        .w
+        .world()
         .module_state::<EconomyStore>()
         .is_some_and(EconomyStore::is_frozen)
     {
@@ -349,9 +350,9 @@ pub fn parse_account(s: &str) -> Option<AccountId> {
 /// intent). Keyed on the next transaction id, which is unique and never reused — so
 /// two identical `@econ/pay`s both post (different keys), while an ambiguously-acked
 /// retry of the SAME post (same key) dedups.
-pub(crate) fn cmd_key(ctx: &Ctx<'_>) -> IdempotencyKey {
+pub(crate) fn cmd_key(ctx: &impl Asks) -> IdempotencyKey {
     let serial = ctx
-        .w
+        .world()
         .module_state::<EconomyStore>()
         .map_or(0, EconomyStore::peek_next_transaction);
     IdempotencyKey::new(SmolStr::new_static("cmd"), SmolStr::new(serial.to_string()))
@@ -510,11 +511,11 @@ pub fn money_on_or(
 /// staff, a member, or a grantee of the org sees its name; everybody else sees
 /// "an organization" — the same shape every other existence-hiding render in the
 /// crate uses, and the id goes with the name (an id is a handle).
-pub fn render_principal(ctx: &Ctx<'_>, p: &PrincipalId) -> String {
+pub fn render_principal(ctx: &impl Asks, p: &PrincipalId) -> String {
     match p {
-        PrincipalId::Object(o) => format!("{} (#{})", display_name(ctx.w, *o), o.0),
+        PrincipalId::Object(o) => format!("{} (#{})", display_name(ctx.world(), *o), o.0),
         PrincipalId::Organization(o) => {
-            let Some(store) = ctx.w.module_state::<mush_org::OrgStore>() else {
+            let Some(store) = ctx.world().module_state::<mush_org::OrgStore>() else {
                 return format!("org:{o}");
             };
             let state = store.state();
@@ -534,16 +535,16 @@ pub fn render_principal(ctx: &Ctx<'_>, p: &PrincipalId) -> String {
 /// member, or a grantee — the same two rosters
 /// [`crate::principal_holders`] walks, without the capability filter, because
 /// "may know it exists" is a wider question than "may spend its money".
-fn may_see_org(ctx: &Ctx<'_>, org: mush_org::OrgId) -> bool {
-    if api::is_staff(ctx.w, ctx.actor) {
+fn may_see_org(ctx: &impl Asks, org: mush_org::OrgId) -> bool {
+    if api::is_staff(ctx.world(), ctx.asker()) {
         return true;
     }
-    let Some(store) = ctx.w.module_state::<mush_org::OrgStore>() else {
+    let Some(store) = ctx.world().module_state::<mush_org::OrgStore>() else {
         return false;
     };
     let state = store.state();
-    state.members_in(org).any(|m| m.member == ctx.actor)
-        || state.grants_in(org).any(|g| g.grantee == ctx.actor)
+    state.members_in(org).any(|m| m.member == ctx.asker())
+        || state.grants_in(org).any(|g| g.grantee == ctx.asker())
 }
 
 /// §4.5 view standing over an asset: staff, its title owner, its assignee, or a
@@ -623,8 +624,8 @@ pub fn may_view_account_by_right(w: &World, actor: ObjId, id: AccountId) -> bool
 /// would be three chances for one of them to drift open. `hidden` is the caller's
 /// noun for the same fact — "an account" in a contract's terms, "another account"
 /// for the counterparty of an entry the viewer is reading their own side of.
-pub fn render_account(ctx: &Ctx<'_>, id: AccountId, noun: &str) -> String {
-    if may_view_account(ctx.w, ctx.actor, id) {
+pub fn render_account(ctx: &impl Asks, id: AccountId, noun: &str) -> String {
+    if may_view_account(ctx.world(), ctx.asker(), id) {
         format!("account #{id}")
     } else {
         noun.to_string()
@@ -634,7 +635,7 @@ pub fn render_account(ctx: &Ctx<'_>, id: AccountId, noun: &str) -> String {
 /// The former name of [`render_account`], kept as the one-line alias so no caller
 /// outside this crate has to move (E6b, B1).
 #[must_use]
-pub fn mask_account(ctx: &Ctx<'_>, id: AccountId, hidden: &str) -> String {
+pub fn mask_account(ctx: &impl Asks, id: AccountId, hidden: &str) -> String {
     render_account(ctx, id, hidden)
 }
 
@@ -694,8 +695,8 @@ pub fn may_list_org(ctx: &Ctx<'_>, org: mush_org::OrgId) -> bool {
 /// The account half of the existence-hiding rule (§4.5): a refusal touching an
 /// account the actor may not VIEW renders as the nonexistent-account text, so
 /// "denied" and "there is no such account" are one message.
-fn account_refusal(ctx: &Ctx<'_>, id: AccountId, detail: impl std::fmt::Display) -> CmdError {
-    if may_view_account(ctx.w, ctx.actor, id) {
+fn account_refusal(ctx: &impl Asks, id: AccountId, detail: impl std::fmt::Display) -> CmdError {
+    if may_view_account(ctx.world(), ctx.asker(), id) {
         CmdError::msg(detail.to_string())
     } else {
         CmdError::msg("No such account.")
@@ -704,23 +705,25 @@ fn account_refusal(ctx: &Ctx<'_>, id: AccountId, detail: impl std::fmt::Display)
 
 /// The "No such …" text for a resource the actor may not view, or `None` when they
 /// may (and so may see the real refusal).
-pub(crate) fn hidden_text(ctx: &Ctx<'_>, resource: NamedResource) -> Option<&'static str> {
+pub(crate) fn hidden_text(ctx: &impl Asks, resource: NamedResource) -> Option<&'static str> {
     match resource {
         NamedResource::Account(id) => {
-            (!may_view_account(ctx.w, ctx.actor, id)).then_some("No such account.")
+            (!may_view_account(ctx.world(), ctx.asker(), id)).then_some("No such account.")
         }
         NamedResource::Asset(o) => {
-            (!may_view_asset(ctx.w, ctx.actor, o)).then_some("No such asset.")
+            (!may_view_asset(ctx.world(), ctx.asker(), o)).then_some("No such asset.")
         }
         NamedResource::Vault(v) => {
-            (!may_view_vault(ctx.w, ctx.actor, v)).then_some("No such vault.")
+            (!may_view_vault(ctx.world(), ctx.asker(), v)).then_some("No such vault.")
         }
-        NamedResource::Hold(h) => (!may_view_hold(ctx.w, ctx.actor, h)).then_some("No such hold."),
+        NamedResource::Hold(h) => {
+            (!may_view_hold(ctx.world(), ctx.asker(), h)).then_some("No such hold.")
+        }
         NamedResource::Obligation(o) => {
-            (!may_view_obligation(ctx.w, ctx.actor, o)).then_some("No such obligation.")
+            (!may_view_obligation(ctx.world(), ctx.asker(), o)).then_some("No such obligation.")
         }
         NamedResource::Contract(c) => {
-            (!crate::contract_live::may_view_contract(ctx.w, ctx.actor, c))
+            (!crate::contract_live::may_view_contract(ctx.world(), ctx.asker(), c))
                 .then_some("No such contract.")
         }
     }
@@ -831,24 +834,24 @@ pub fn refuse(
     also: &[NamedResource],
     e: &crate::plan::EconomyError,
 ) -> CmdError {
+    refusal(ctx, subject, also, e).told(ctx)
+}
+
+/// [`refuse`] for one who only asks.
+pub(crate) fn refusal(
+    ctx: &impl Asks,
+    subject: NamedResource,
+    also: &[NamedResource],
+    e: &crate::plan::EconomyError,
+) -> Refusal {
     let named = e.named_resources();
     let extra: &[NamedResource] = if e.concerns_named_subjects() {
         also
     } else {
         &[]
     };
-    let mut hidden: Option<String> = None;
-    for r in std::iter::once(subject)
-        .chain(named)
-        .chain(extra.iter().copied())
-    {
-        if let Some(text) = hidden_text(ctx, r) {
-            hidden = Some(text.to_string());
-            break;
-        }
-    }
-    note_refusal(ctx, hidden.is_some());
-    CmdError::msg(hidden.unwrap_or_else(|| e.to_string()))
+    let named = named.into_iter().chain(extra.iter().copied());
+    refusal_named(ctx, subject, named, e.to_string())
 }
 
 // ---- E6b: B5 — C16, bounded per-actor refusal telemetry -------------------
@@ -871,7 +874,7 @@ pub fn note_refusal(ctx: &mut Ctx<'_>, hidden: bool) {
 /// Whether this resource renders as "No such …" for this actor — the predicate half
 /// of `hidden_text`, for callers that are shaping a *message* rather than a refusal
 /// (E4b2 verify fold, A6).
-pub fn is_hidden(ctx: &Ctx<'_>, resource: NamedResource) -> bool {
+pub fn is_hidden(ctx: &impl Asks, resource: NamedResource) -> bool {
     hidden_text(ctx, resource).is_some()
 }
 
@@ -884,15 +887,22 @@ pub fn refuse_named(
     named: impl IntoIterator<Item = NamedResource>,
     detail: String,
 ) -> CmdError {
-    let mut hidden: Option<String> = None;
-    for r in std::iter::once(subject).chain(named) {
-        if let Some(text) = hidden_text(ctx, r) {
-            hidden = Some(text.to_string());
-            break;
-        }
+    refusal_named(ctx, subject, named, detail).told(ctx)
+}
+
+/// [`refuse_named`] for one who only asks.
+pub(crate) fn refusal_named(
+    ctx: &impl Asks,
+    subject: NamedResource,
+    named: impl IntoIterator<Item = NamedResource>,
+    detail: String,
+) -> Refusal {
+    let mut touched = std::iter::once(subject).chain(named);
+    let hidden = touched.find_map(|r| hidden_text(ctx, r));
+    Refusal {
+        line: hidden.map_or(detail, str::to_owned),
+        counted: Some(hidden.is_some()),
     }
-    note_refusal(ctx, hidden.is_some());
-    CmdError::msg(hidden.unwrap_or(detail))
 }
 
 /// §4.5 view standing over a vault: staff, its owner, or `vault.view` on its scope.
@@ -2208,44 +2218,74 @@ fn may_act_on_request(w: &World, actor: ObjId, request: &crate::record::Approval
     })
 }
 
-/// `@econ/approve <id>` / `@econ/deny <id>`. Records a [`Decision`] either way (the
-/// audit trail keeps denials); a denial `Cancel`s the request, and approving twice
-/// is a no-op rather than a second vote.
-fn econ_decide(ctx: &mut Ctx<'_>, verdict: Verdict) -> Result<(), CmdError> {
-    let unknown = || CmdError::msg(NO_SUCH_REQUEST);
-    let id = parse_approval_id(ctx.args.lhs()).ok_or_else(unknown)?;
-    let mut request = {
-        let store = ctx.w.module_state::<EconomyStore>().ok_or_else(unknown)?;
-        store.snapshot().approval(id).ok_or_else(unknown)?.clone()
-    };
+/// Why a decision is not recorded.
+pub(crate) enum Undecided {
+    /// The command refuses it.
+    Refused(String),
+    /// The same one stands already, and the command only says so.
+    Stands(String),
+}
+
+/// **What `@econ/approve` and `@econ/deny` check**, and the request that they decide.
+pub(crate) fn check_decide(
+    ctx: &impl Asks,
+    id: ApprovalRequestId,
+    verdict: Verdict,
+) -> Result<crate::record::ApprovalRequest, Undecided> {
+    let (w, me) = (ctx.world(), ctx.asker());
     // Standing FIRST: only once it is established may a status-specific message be
     // shown, or the messages themselves would enumerate the request table.
-    if !may_act_on_request(ctx.w, ctx.actor, &request) {
-        return Err(unknown());
-    }
-    let now = ctx.w.now();
+    let request = w
+        .module_state::<EconomyStore>()
+        .and_then(|store| store.snapshot().approval(id))
+        .filter(|request| may_act_on_request(w, me, request))
+        .ok_or_else(|| Undecided::Refused(NO_SUCH_REQUEST.to_owned()))?;
     if request.status != ApprovalStatus::Pending {
-        return Err(CmdError::msg(format!(
+        return Err(Undecided::Refused(format!(
             "Request #{id} is already {}.",
             status_word(request.status)
         )));
     }
-    if now >= request.expires_at {
-        return Err(CmdError::msg(format!(
+    if w.now() >= request.expires_at {
+        return Err(Undecided::Refused(format!(
             "Request #{id} has expired; the payer must submit a fresh one."
         )));
     }
-    let me = ctx.actor;
-    if verdict == Verdict::Approved && request.approvals.iter().any(|a| a.approver == me) {
-        info(ctx, format!("You have already approved request #{id}."));
-        return Ok(());
-    }
-    if request.decisions.len() >= crate::MAX_APPROVERS_PER_REQUEST {
-        return Err(CmdError::msg(format!(
-            "Request #{id} has already recorded the maximum of {} decisions.",
-            crate::MAX_APPROVERS_PER_REQUEST
+    let approves = verdict == Verdict::Approved;
+    if approves && request.approvals.iter().any(|a| a.approver == me) {
+        return Err(Undecided::Stands(format!(
+            "You have already approved request #{id}."
         )));
     }
+    let full = |of: &str| {
+        Undecided::Refused(format!(
+            "Request #{id} has already recorded the maximum of {} {of}.",
+            crate::MAX_APPROVERS_PER_REQUEST
+        ))
+    };
+    if request.decisions.len() >= crate::MAX_APPROVERS_PER_REQUEST {
+        return Err(full("decisions"));
+    }
+    if approves && request.approvals.len() >= crate::MAX_APPROVERS_PER_REQUEST {
+        return Err(full("approvals"));
+    }
+    Ok(request.clone())
+}
+
+/// `@econ/approve <id>` / `@econ/deny <id>`. Records a [`Decision`] either way (the
+/// audit trail keeps denials); a denial `Cancel`s the request, and approving twice
+/// is a no-op rather than a second vote.
+fn econ_decide(ctx: &mut Ctx<'_>, verdict: Verdict) -> Result<(), CmdError> {
+    let id = parse_approval_id(ctx.args.lhs()).ok_or_else(|| CmdError::msg(NO_SUCH_REQUEST))?;
+    let mut request = match check_decide(ctx, id, verdict) {
+        Ok(request) => request,
+        Err(Undecided::Refused(line)) => return Err(CmdError::msg(line)),
+        Err(Undecided::Stands(line)) => {
+            info(ctx, line);
+            return Ok(());
+        }
+    };
+    let (me, now) = (ctx.actor, ctx.w.now());
     request.decisions.push(Decision {
         actor: me,
         at: now,
@@ -2253,12 +2293,6 @@ fn econ_decide(ctx: &mut Ctx<'_>, verdict: Verdict) -> Result<(), CmdError> {
     });
     match verdict {
         Verdict::Approved => {
-            if request.approvals.len() >= crate::MAX_APPROVERS_PER_REQUEST {
-                return Err(CmdError::msg(format!(
-                    "Request #{id} has already recorded the maximum of {} approvals.",
-                    crate::MAX_APPROVERS_PER_REQUEST
-                )));
-            }
             request.approvals.push(Approval {
                 approver: me,
                 at: now,
@@ -4704,25 +4738,36 @@ fn hold_place(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     )
 }
 
+/// **What `@hold/release` and `@hold/capture` ask before the engine does**: that the hold is one to
+/// see, and nobody else's to end.
+pub(crate) fn check_by_hand(ctx: &impl Asks, id: HoldId, verb: &str) -> Result<(), Refusal> {
+    if !may_view_hold(ctx.world(), ctx.asker(), id) {
+        return Err("No such hold.".into());
+    }
+    refuse_escrow(ctx, id, verb)?;
+    refuse_engine_reservation(ctx, id, verb)
+}
+
+/// The plan of one act on a hold, by the one who asks.
+pub(crate) fn hold_plan(ctx: &impl Asks, serial: u64, op: HoldOp) -> EconomyPlan {
+    let mut plan = EconomyPlan::new(
+        cmd_key(ctx),
+        PrincipalId::Object(ctx.asker()),
+        EconomicCause::Command { serial },
+        Vec::new(),
+    );
+    plan.hold_ops = vec![op];
+    plan
+}
+
 /// `@hold/release <id>` — the placer, the beneficiary, anyone with debit authority on
 /// the account, or staff. Releasing hands the money back to the very account it was
 /// reserved on, which takes nothing from anyone.
 fn hold_release(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let id = parse_hold_id(ctx.args.lhs()).ok_or_else(|| CmdError::msg("No such hold."))?;
-    if !may_view_hold(ctx.w, ctx.actor, id) {
-        return Err(CmdError::msg("No such hold."));
-    }
-    refuse_escrow(ctx, id, "released")?;
-    refuse_engine_reservation(ctx, id, "released")?;
-    let mut plan = EconomyPlan::new(
-        cmd_key(ctx),
-        PrincipalId::Object(ctx.actor),
-        EconomicCause::Command {
-            serial: ctx.w.next_correlation_id(),
-        },
-        Vec::new(),
-    );
-    plan.hold_ops = vec![HoldOp::Release { hold: id }];
+    check_by_hand(ctx, id, "released").map_err(|why| why.told(ctx))?;
+    let serial = ctx.w.next_correlation_id();
+    let plan = hold_plan(ctx, serial, HoldOp::Release { hold: id });
     let outcome = api::post(ctx, &plan);
     finish_ops(ctx, NamedResource::Hold(id), &[], outcome, "Released")
 }
@@ -4736,11 +4781,7 @@ fn hold_release(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 fn hold_capture(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     const USAGE: &str = "Usage: @hold/capture <id>=<to account> <amount>";
     let id = parse_hold_id(ctx.args.lhs()).ok_or_else(|| CmdError::msg("No such hold."))?;
-    if !may_view_hold(ctx.w, ctx.actor, id) {
-        return Err(CmdError::msg("No such hold."));
-    }
-    refuse_escrow(ctx, id, "captured")?;
-    refuse_engine_reservation(ctx, id, "captured")?;
+    check_by_hand(ctx, id, "captured").map_err(|why| why.told(ctx))?;
     let rhs = ctx.args.rhs().ok_or_else(|| CmdError::msg(USAGE))?;
     let mut words = rhs.split_whitespace();
     let to = words
@@ -4831,9 +4872,9 @@ fn hold_capture(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// "unauthorized" with the sentence that tells the payer what to do instead, for
 /// somebody who can already see the reservation. A viewer who cannot see it never
 /// reaches this.
-fn refuse_escrow(ctx: &mut Ctx<'_>, id: HoldId, verb: &str) -> Result<(), CmdError> {
+fn refuse_escrow(ctx: &impl Asks, id: HoldId, verb: &str) -> Result<(), Refusal> {
     let hold = ctx
-        .w
+        .world()
         .module_state::<EconomyStore>()
         .and_then(|s| s.snapshot().hold(id).cloned());
     let Some(h) = hold else {
@@ -4843,15 +4884,16 @@ fn refuse_escrow(ctx: &mut Ctx<'_>, id: HoldId, verb: &str) -> Result<(), CmdErr
         return Ok(());
     };
     if escrow_contract_hidden(ctx, &h) {
-        note_refusal(ctx, true);
-        return Err(CmdError::msg(format!(
-            "Hold #{id} cannot be {verb} by hand."
-        )));
+        return Err(Refusal {
+            line: format!("Hold #{id} cannot be {verb} by hand."),
+            counted: Some(true),
+        });
     }
-    Err(CmdError::msg(format!(
+    Err(format!(
         "Hold #{id} is contract #{contract}'s escrow: it is {verb} by that contract's own settlement \
          or refund and by nothing else. See @contract/show #{contract}."
-    )))
+    )
+    .into())
 }
 
 /// An **engine-owned reservation** is the engine's, and only the engine's (E7 cut 9
@@ -4859,9 +4901,9 @@ fn refuse_escrow(ctx: &mut Ctx<'_>, id: HoldId, verb: &str) -> Result<(), CmdErr
 /// refuses every op on one, so this changes no outcome — it replaces "unauthorized"
 /// with the sentence that tells the placer and the beneficiary where the reservation
 /// is actually settled. A viewer who cannot see the hold never reaches this.
-fn refuse_engine_reservation(ctx: &Ctx<'_>, id: HoldId, verb: &str) -> Result<(), CmdError> {
+fn refuse_engine_reservation(ctx: &impl Asks, id: HoldId, verb: &str) -> Result<(), Refusal> {
     let kind = ctx
-        .w
+        .world()
         .module_state::<EconomyStore>()
         .and_then(|s| s.snapshot().hold(id).cloned())
         .filter(|h| crate::is_engine_owned_reservation(&h.purpose))
@@ -4871,9 +4913,10 @@ fn refuse_engine_reservation(ctx: &Ctx<'_>, id: HoldId, verb: &str) -> Result<()
         });
     match kind {
         None => Ok(()),
-        Some(kind) => Err(CmdError::msg(format!(
+        Some(kind) => Err(format!(
             "Hold #{id} is a `{kind}` reservation: it is {verb} by that system's own settlement              and by nothing else."
-        ))),
+        )
+        .into()),
     }
 }
 
@@ -4894,17 +4937,17 @@ fn refuse_engine_reservation(ctx: &Ctx<'_>, id: HoldId, verb: &str) -> Result<()
 /// One story, one predicate: when the hold is a contract's escrow and the viewer is
 /// not staff and is not inside that contract's disclosure class, the *reservation* is
 /// rendered and the *contract* is not.
-fn escrow_contract_hidden(ctx: &Ctx<'_>, h: &crate::record::Hold) -> bool {
+fn escrow_contract_hidden(ctx: &impl Asks, h: &crate::record::Hold) -> bool {
     let HoldPurpose::Escrow { contract } = &h.purpose else {
         return false;
     };
-    if is_admin(ctx.w, ctx.actor) {
+    if is_admin(ctx.world(), ctx.asker()) {
         return false;
     }
-    if !crate::contract_live::may_view_contract(ctx.w, ctx.actor, *contract) {
+    if !crate::contract_live::may_view_contract(ctx.world(), ctx.asker(), *contract) {
         return true;
     }
-    ctx.w.module_state::<EconomyStore>().is_some_and(|s| {
+    ctx.world().module_state::<EconomyStore>().is_some_and(|s| {
         s.snapshot().contract(*contract).is_some_and(|c| {
             matches!(
                 c.consent.visibility,
@@ -5086,13 +5129,16 @@ fn cmd_obligation(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 /// Fetch an obligation the actor may see, or the nonexistent-id text (§4.5).
-fn obligation_of(ctx: &Ctx<'_>, s: &str) -> Result<Obligation, CmdError> {
+fn obligation_of(ctx: &impl Asks, s: &str) -> Result<Obligation, CmdError> {
     let unknown = || CmdError::msg("No such obligation.");
     let id = parse_obligation_id(s).ok_or_else(unknown)?;
-    if !may_view_obligation(ctx.w, ctx.actor, id) {
+    if !may_view_obligation(ctx.world(), ctx.asker(), id) {
         return Err(unknown());
     }
-    let store = ctx.w.module_state::<EconomyStore>().ok_or_else(unknown)?;
+    let store = ctx
+        .world()
+        .module_state::<EconomyStore>()
+        .ok_or_else(unknown)?;
     store.snapshot().obligation(id).cloned().ok_or_else(unknown)
 }
 
@@ -5100,21 +5146,26 @@ fn obligation_of(ctx: &Ctx<'_>, s: &str) -> Result<Obligation, CmdError> {
 /// therefore the one party besides staff who may end it, step its manual clock, or
 /// reinstate it. The debtor deliberately has none of those powers: a tenant cannot
 /// cancel their own rent.
-fn is_creditor(ctx: &Ctx<'_>, o: &Obligation) -> bool {
-    let me = PrincipalId::Object(ctx.actor);
+fn is_creditor(ctx: &impl Asks, o: &Obligation) -> bool {
+    let me = PrincipalId::Object(ctx.asker());
     if o.creditor == me {
         return true;
     }
     // An org creditor: whoever may spend that compartment speaks for it.
     match ctx
-        .w
+        .world()
         .module_state::<EconomyStore>()
         .and_then(|s| s.snapshot().account(o.credit_account).cloned())
     {
         Some(a) => match a.scope {
             Some(scope) => {
-                api::scope_coherent(ctx.w, Some(scope), &a.owner)
-                    && api::holds_capability(ctx.w, ctx.actor, "economy.account.post", scope)
+                api::scope_coherent(ctx.world(), Some(scope), &a.owner)
+                    && api::holds_capability(
+                        ctx.world(),
+                        ctx.asker(),
+                        "economy.account.post",
+                        scope,
+                    )
             }
             None => false,
         },
@@ -5630,25 +5681,64 @@ fn obligation_resume(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// That the one who asks is owed `o`, or is staff.
+fn check_owed(ctx: &impl Asks, o: &Obligation) -> Result<(), String> {
+    if is_admin(ctx.world(), ctx.asker()) || is_creditor(ctx, o) {
+        return Ok(());
+    }
+    Err("No such obligation.".to_owned())
+}
+
+/// **What `@obligation/cancel` checks.**
+pub(crate) fn check_cancel(ctx: &impl Asks, o: &Obligation) -> Result<(), String> {
+    check_owed(ctx, o)?;
+    if matches!(o.status, ObligationStatus::Cancelled) {
+        return Err(format!("Obligation #{} is already canceled.", o.id));
+    }
+    Ok(())
+}
+
 /// `@obligation/cancel <id>` — staff, or the creditor (the party owed may forgive a
 /// debt; the party owing may not).
 fn obligation_cancel(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let o = obligation_of(ctx, ctx.args.lhs())?;
-    if !is_admin(ctx.w, ctx.actor) && !is_creditor(ctx, &o) {
-        return Err(CmdError::msg("No such obligation."));
-    }
-    if matches!(o.status, ObligationStatus::Cancelled) {
-        return Err(CmdError::msg(format!(
-            "Obligation #{} is already canceled.",
-            o.id
-        )));
-    }
+    check_cancel(ctx, &o).map_err(CmdError::msg)?;
     let next = transition(&o, ObligationStatus::Cancelled, None);
     let id = next.id;
     api::put_obligation(ctx, next);
     info(ctx, format!("Obligation #{id} canceled."));
     ctx.gate_on_durable_ack();
     Ok(())
+}
+
+/// **What `@obligation/advance` checks.** With [`still_due`] nothing moves either.
+pub(crate) fn check_advance(ctx: &impl Asks, o: &Obligation) -> Result<(), String> {
+    check_owed(ctx, o)?;
+    if o.schedule.clock != EconomicClock::Manual {
+        return Err("That obligation is not on a manual clock; it advances on its own.".to_owned());
+    }
+    // Stepping the clock of a delinquent, suspended, cancelled or satisfied
+    // obligation charges nothing (the sweep will not attempt it) and quietly builds a
+    // backlog that lands the moment somebody reinstates it.
+    if !o.status.in_due_pool() {
+        return Err(format!(
+            "Obligation #{} is {} — its clock does not move until it is back in the due pool.",
+            o.id,
+            render_status(o)
+        ));
+    }
+    Ok(())
+}
+
+/// The line about a period that the clock of `o` has reached and the sweep has not settled.
+pub(crate) fn still_due(o: &Obligation) -> Option<String> {
+    (o.schedule.manual_now >= o.schedule.next_due).then(|| {
+        format!(
+            "Obligation #{}'s clock is already at {} and a period is due at {} but not yet \
+             settled. Nothing moved; the next sweep will settle it.",
+            o.id, o.schedule.manual_now, o.schedule.next_due
+        )
+    })
 }
 
 /// `@obligation/advance <id>` — step a **Manual**-clock obligation forward one
@@ -5666,33 +5756,9 @@ fn obligation_cancel(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// is for.
 fn obligation_advance(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let o = obligation_of(ctx, ctx.args.lhs())?;
-    if !is_admin(ctx.w, ctx.actor) && !is_creditor(ctx, &o) {
-        return Err(CmdError::msg("No such obligation."));
-    }
-    if o.schedule.clock != EconomicClock::Manual {
-        return Err(CmdError::msg(
-            "That obligation is not on a manual clock; it advances on its own.",
-        ));
-    }
-    // Stepping the clock of a delinquent, suspended, cancelled or satisfied
-    // obligation charges nothing (the sweep will not attempt it) and quietly builds a
-    // backlog that lands the moment somebody reinstates it.
-    if !o.status.in_due_pool() {
-        return Err(CmdError::msg(format!(
-            "Obligation #{} is {} — its clock does not move until it is back in the due pool.",
-            o.id,
-            render_status(&o)
-        )));
-    }
-    if o.schedule.manual_now >= o.schedule.next_due {
-        info(
-            ctx,
-            format!(
-                "Obligation #{}'s clock is already at {} and a period is due at {} but not yet \
-                 settled. Nothing moved; the next sweep will settle it.",
-                o.id, o.schedule.manual_now, o.schedule.next_due
-            ),
-        );
+    check_advance(ctx, &o).map_err(CmdError::msg)?;
+    if let Some(line) = still_due(&o) {
+        info(ctx, line);
         return Ok(());
     }
     let step = o.schedule.cadence.unwrap_or(1).max(1);
@@ -5793,32 +5859,20 @@ fn obligation_repoint(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-/// `@obligation/reinstate <id>` — staff or the creditor.
-///
-/// E4a deliberately gives `Delinquent` **no automatic recovery**: `advance` records a
-/// late payment but leaves the status alone, so an obligation that ran out of grace
-/// stays out of the due pool until a person puts it back (the E4a handoff). This is
-/// that person's verb. The schedule is re-anchored to the first period due **after
-/// now**, so reinstating never charges for the time it spent delinquent.
-fn obligation_reinstate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let o = obligation_of(ctx, ctx.args.lhs())?;
-    if !is_admin(ctx.w, ctx.actor) && !is_creditor(ctx, &o) {
-        return Err(CmdError::msg("No such obligation."));
-    }
+/// **What `@obligation/reinstate` checks.**
+pub(crate) fn check_reinstate(ctx: &impl Asks, o: &Obligation) -> Result<(), String> {
+    check_owed(ctx, o)?;
     if !matches!(o.status, ObligationStatus::Delinquent) {
-        return Err(CmdError::msg(format!(
-            "Obligation #{} is not delinquent.",
-            o.id
-        )));
+        return Err(format!("Obligation #{} is not delinquent.", o.id));
     }
     // Look-back fold, D-LBK-1: a holder's key on a delinquent obligation keeps it out
     // of the pool through a reinstatement too.
     if let Some(held) = o.holders().iter().next() {
-        return Err(CmdError::msg(format!(
+        return Err(format!(
             "Obligation #{} is held out of the due pool by `{held}`; it cannot be reinstated \
              until that hold is released.",
             o.id
-        )));
+        ));
     }
     // A5: reinstating puts the obligation straight back in the due pool, so both
     // sides must still be able to carry it. Without this the very next sweep found a
@@ -5828,9 +5882,9 @@ fn obligation_reinstate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // already in hand.
     {
         let store = ctx
-            .w
+            .world()
             .module_state::<EconomyStore>()
-            .ok_or_else(|| CmdError::msg("No economy."))?;
+            .ok_or_else(|| "No economy.".to_owned())?;
         let snap = store.snapshot();
         for (label, id) in [("debit", o.debit_account), ("credit", o.credit_account)] {
             match snap.account(id) {
@@ -5844,11 +5898,25 @@ fn obligation_reinstate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                              (@obligation/repoint #{}={label} <account id>) before reinstating.",
                             o.id, o.id
                         ),
-                    ));
+                    )
+                    .to_string());
                 }
             }
         }
     }
+    Ok(())
+}
+
+/// `@obligation/reinstate <id>` — staff or the creditor.
+///
+/// E4a deliberately gives `Delinquent` **no automatic recovery**: `advance` records a
+/// late payment but leaves the status alone, so an obligation that ran out of grace
+/// stays out of the due pool until a person puts it back (the E4a handoff). This is
+/// that person's verb. The schedule is re-anchored to the first period due **after
+/// now**, so reinstating never charges for the time it spent delinquent.
+fn obligation_reinstate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let o = obligation_of(ctx, ctx.args.lhs())?;
+    check_reinstate(ctx, &o).map_err(CmdError::msg)?;
     let now = ctx.w.now();
     let clock_now = {
         let store = ctx
