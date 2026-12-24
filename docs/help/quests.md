@@ -16,8 +16,11 @@ available without accepting a quest.
   +quest/abandon <giver>[=<quest-key>] Permanently abandon accepted work, even remotely.
 
 Acceptance and finishing require the giver to be present and mutually
-perceivable. A check requires you to be in the objective's named room. The
+perceivable. A check requires you to be in the objective's named room. In the
+guided series the person who takes the step in records the work too. The
 service verifies the actual work: saying you did it does not record a check.
+`+quest` and the quest trackers name what you have to do next. When that is done
+and only the record is missing, they name the place where `+quest/check` works.
 Your progress and service answers are private to you. Use the acceptance command
 printed by the offer, then read `+quest` to confirm your committed journal.
 An NPC can offer several quests. Use the full quest key printed by the service
@@ -31,6 +34,9 @@ has something for you. When more than one fits, you see the first of these:
   ?   A quest of theirs is still in progress (drawn dimmer than the first).
   $   They want passage on a ship.
   #   They are crew for hire.
+
+In the 3D client a gold diamond hangs over the desk of a room while your quest
+needs that desk.
 
 Declining or abandoning is terminal for that quest and gives no reward or
 relationship penalty; only the guided series can be taken up again. Decline an unaccepted offer with its exact token; abandon

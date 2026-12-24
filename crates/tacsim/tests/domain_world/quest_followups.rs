@@ -978,6 +978,15 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
         .expect("Ilse must show turn_in marker once enrolled");
     assert_eq!(ilse_marker["marker"], "turn_in");
     assert_eq!(ilse_marker["symbol"], "?");
+    // A step of the tour is recorded with the person who takes it in.
+    assert_eq!(
+        snap_ready["active"][0]["next_step"],
+        "Record this step with Ilse Oduya-Brandt at Registry & Co-op Desk, Ceres Freeport (+quest/check)"
+    );
+    assert_eq!(
+        snap_ready["active"][0]["next_room_entry"],
+        "room.c05_registry"
+    );
 
     step(&mut rig, actor, ilse, STEP1, "check");
     step(&mut rig, actor, ilse, STEP1, "finish");
