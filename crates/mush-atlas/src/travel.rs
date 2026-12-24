@@ -2085,7 +2085,8 @@ fn abort(ctx: &mut Ctx<'_>, id: JourneyId, why: &str, by: Option<ObjId>) -> Step
     Step::Worked
 }
 
-/// Drop a journey's record and index.
+/// Drop a journey's record and index. Whoever waits for its traveler goes on waiting: an order that
+/// ended here would tell them that somebody was under way and has just stopped.
 fn retire(ctx: &mut Ctx<'_>, id: JourneyId) {
     let obj = state_of(ctx)
         .and_then(|st| st.travel.journeys.get(&id))
@@ -2098,7 +2099,6 @@ fn retire(ctx: &mut Ctx<'_>, id: JourneyId) {
             if st.travel.by_traveler.get(&obj) == Some(&id) {
                 st.travel.by_traveler.remove(&obj);
             }
-            st.travel.intercepts.retain(|&(t, _), _| t != obj);
         }
     }
 }

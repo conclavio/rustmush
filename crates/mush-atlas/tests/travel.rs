@@ -1659,3 +1659,87 @@ fn p2_mod_34_intercept_no_overwrite_griefing_and_no_hidden_npc_enumeration() {
         "dbref probe leaked hidden NPC: {by_dbref}"
     );
 }
+
+/// **CL.44**: whoever waits for somebody waits until they stop it themselves. That the other set off,
+/// arrived, turned back or hid ends nothing, or the order would tell of it. And it still does what it
+/// says when they come at last.
+#[test]
+fn an_order_to_wait_outlives_the_journey_of_whom_one_waits_for() {
+    let mut tw = valley();
+    let west_gate = room(&tw, "West Gate");
+    let east_gate = room(&tw, "East Gate");
+    let shed = room(&tw, "Shed");
+    let alice = player(&mut tw, "Alice", west_gate);
+    let bob = player(&mut tw, "Bob", shed);
+    let carol = player(&mut tw, "Carol", shed);
+    let waits =
+        |tw: &TestWorld, who: ObjId| atlas(tw).travel.intercepts.contains_key(&(alice, who));
+    let out = run(&mut tw, bob, "+stakeout Second Milestone");
+    assert!(out.contains("You settle in"), "{out}");
+    for who in [bob, carol] {
+        let out = run(&mut tw, who, "+intercept Alice");
+        assert!(out.contains("You wait for the Alice"), "{out}");
+    }
+
+    // Alice sets off and turns back, walks to the farm, and walks home.
+    let _ = run(&mut tw, alice, "+travel East End");
+    let _ = run(&mut tw, alice, "+travel/cancel");
+    assert_eq!(loc(&tw, alice), Some(west_gate));
+    let mut now = T0;
+    for way in ["farm", "gate"] {
+        let _ = run(&mut tw, alice, way);
+        for _ in 0..2 {
+            now += 600;
+            let _ = tick_at(&mut tw, now);
+        }
+        assert!(journey_of(&tw, alice).is_none());
+        assert!(waits(&tw, bob) && waits(&tw, carol), "{way}");
+    }
+    assert_eq!(loc(&tw, alice), Some(west_gate));
+
+    // Then they come by, and Bob has them, by the order and not by the stake-out.
+    let _ = run(&mut tw, alice, "+travel East End");
+    now += 121;
+    let _ = tick_at(&mut tw, now);
+    let held = journey_of(&tw, alice).expect("on the road").state;
+    assert!(
+        matches!(&held, JourneyState::Held { by: mush_atlas::HoldReason::Intercept { by }, .. } if *by == bob),
+        "{held:?}"
+    );
+    assert!(!waits(&tw, bob), "the order is spent");
+    let _ = run(&mut tw, bob, "+stakeout/end");
+    let _ = tick_at(&mut tw, now + 400);
+    assert_eq!(loc(&tw, alice), Some(east_gate));
+
+    // Carol still waits. Alice hides, and Carol can stop waiting all the same.
+    assert!(waits(&tw, carol));
+    tw.world_mut()
+        .set_flag(alice, mush_core::Flags::DARK, true)
+        .expect("dark");
+    let out = run(&mut tw, carol, &format!("+intercept/release {alice}"));
+    assert_eq!(out, "You stop waiting for the Alice.");
+    let out = run(&mut tw, carol, "+intercept/release Alice");
+    assert_eq!(out, "No such traveler.");
+}
+
+/// **CL.44**: a vehicle that somebody waited for and then blocks at its stop is held, and no longer
+/// waited for. The order would otherwise be left when it is let go.
+#[test]
+fn blocking_a_vehicle_spends_the_order_to_wait_for_it() {
+    let mut tw = lot();
+    let bus = room(&tw, "Studio Tour Bus");
+    let forecourt = room(&tw, "Forecourt & Bus Stop");
+    let ann = player(&mut tw, "Ann", forecourt);
+    let out = run(&mut tw, ann, "+intercept bus");
+    assert!(out.contains("You wait for the Studio Tour Bus"), "{out}");
+    let mut now = T0;
+    while mush_atlas::travel::vehicle_stop(atlas(&tw), tw.world(), bus) != Some(forecourt) {
+        now += 1;
+        assert!(now < T0 + 600, "the bus never came");
+        let _ = tick_at(&mut tw, now);
+    }
+    assert_eq!(atlas(&tw).travel.intercepts.len(), 1);
+    let out = run(&mut tw, ann, "+intercept bus");
+    assert!(out.contains("You hold the Studio Tour Bus here"), "{out}");
+    assert!(atlas(&tw).travel.intercepts.is_empty());
+}

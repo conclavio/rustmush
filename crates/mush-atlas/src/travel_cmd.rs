@@ -81,7 +81,9 @@ pub(crate) fn register_travel(reg: &mut Registrar<'_>) -> Result<(), ModError> {
             switches: vec![SmolStr::new_static("release")],
             help: "+intercept <traveler>       stop a traveler when it reaches you — at the checkpoint\n\
                    \x20                           you are watching, or here — or hold a vehicle standing\n\
-                   \x20                           at your stop. You learn only that it is here, now\n\
+                   \x20                           at your stop. You learn only that it is here, now.\n\
+                   \x20                           You go on waiting until you release it, wait for\n\
+                   \x20                           another, leave the room or leave the game\n\
                    +intercept/release <traveler>   let it go on"
                 .into(),
             ..CommandSpec::default()
@@ -609,7 +611,13 @@ fn can_see_traveler(st: &AtlasState, w: &mush_core::World, viewer: ObjId, target
     if o.flags.contains(mush_core::Flags::GOING) {
         return false;
     }
-    if target == viewer || is_staff(w, viewer) {
+    // Whom one waits for or holds, one can let go, hidden since or not. A refusal would tell of it.
+    let waited_for = st.travel.intercepts.contains_key(&(target, viewer));
+    let held = st
+        .travel
+        .journey_of(target)
+        .is_some_and(|j| matches!(&j.state, JourneyState::Held { by, .. } if by.by() == viewer));
+    if target == viewer || is_staff(w, viewer) || waited_for || held {
         return true;
     }
     if o.flags.contains(mush_core::Flags::DARK)
@@ -747,6 +755,8 @@ fn cmd_intercept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 }
                 service.held_by = Some(actor);
                 service.held_since_real = Some(now_real);
+                // Whoever waited for it has it now.
+                st.travel.intercepts.remove(&(traveler, actor));
             }
             let text = RichText::new().span(name_span(ctx.w, actor)).text(format!(
                 " blocks the doors of the {name}; it is going nowhere."

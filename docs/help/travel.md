@@ -44,6 +44,8 @@ it again.
 
 `+intercept` tells you nothing about where a traveler is going or which way it
 is coming: you learn only that it is here, when it is.
+You go on waiting until you release the traveler, wait for another one, leave the
+room or leave the game. Nothing tells you when they arrive somewhere else.
 
 ## Vehicles
 
