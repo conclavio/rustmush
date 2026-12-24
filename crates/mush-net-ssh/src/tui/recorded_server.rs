@@ -51,7 +51,7 @@ pub struct RecordedServer {
     pub silent: bool,
     /// Refuse every request with this line.
     pub refusal: Option<&'static str>,
-    /// Put the sections' numbers into the header of an answer. The sample's own never go out.
+    /// Put the numbers of the feed's own sections into the header of an answer. The sample's own never go out.
     pub numbers_in_header: bool,
     pub started_utc: i64,
     /// How often each section has changed, as `panel.changed` counts it.
@@ -68,6 +68,12 @@ impl RecordedServer {
         for name in ["scenes", "intel", "party"] {
             frames.insert(name.to_owned(), sample(&format!("{name}.json")));
         }
+        // The sample has one proposal whole. In a list the server leaves these out.
+        let mut build = sample("build.json");
+        for key in ["pack", "changes", "findings", "questions", "feedback"] {
+            build["proposals"]["rows"][0][key] = Value::Null;
+        }
+        frames.insert("build".to_owned(), build);
         let mut trade = sample("port_trade.json");
         // This sample answers a request that named no section, so it does not say which it has.
         trade["params"] = json!({ "sections": [
@@ -94,6 +100,7 @@ impl RecordedServer {
             named: BTreeMap::from([
                 ("faction", sample("port_network_faction.json")),
                 ("ticket_id", sample("port_operations_ticket.json")),
+                ("proposal_id", sample("build.json")),
             ]),
             latency: LATENCY,
             silent: false,
@@ -205,7 +212,9 @@ impl RecordedServer {
         data.remove("started_utc");
         if self.numbers_in_header {
             data.insert("started_utc".to_owned(), json!(self.started_utc));
-            data.insert("revisions".to_owned(), json!(self.revisions));
+            let mut own = self.revisions.clone();
+            own.retain(|key, _| key.split_once('/').is_some_and(|(of, _)| of == feed));
+            data.insert("revisions".to_owned(), json!(own));
         }
         panel(feed, Value::Object(data))
     }

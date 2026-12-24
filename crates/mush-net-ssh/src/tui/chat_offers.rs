@@ -697,7 +697,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+sortie/contract",
     "+sortie/condition",
     "+coop/statement",
-    "+operation",
     "+enduser",
     "+enduser/show",
     "+travel/status",
@@ -705,8 +704,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+crewcall/list",
     "+claim/list",
     "+registry",
-    "+build/status",
-    "+build/show",
 ];
 
 /// Verbs that are read-only ONLY when invoked bare (with no arguments).
@@ -720,7 +717,6 @@ const SILENT_BARE_ONLY_VERBS: &[&str] = &[
     "+travel",
     "+stakeout",
     "+relayfleet",
-    "+build",
     "+avatar",
 ];
 
@@ -895,7 +891,17 @@ mod tests {
         assert!(is_background_ui_query("+home"));
         assert!(!is_background_ui_query("+home/leave #14"));
         // Their desks read feeds, so who types one reads the answer in the log.
-        for typed in ["+party", "+field", "+tv", "+stations", "+focus"] {
+        for typed in [
+            "+party",
+            "+field",
+            "+tv",
+            "+stations",
+            "+focus",
+            "+operation",
+            "+build",
+            "+build/status",
+            "+build/show 14",
+        ] {
             assert!(!is_background_ui_query(typed), "{typed}");
         }
         assert!(!is_background_ui_query("+haul/deliver 1 go"));

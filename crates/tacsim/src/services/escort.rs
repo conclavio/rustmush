@@ -1208,7 +1208,11 @@ fn journey_words(w: &World, journey: &Journey) -> String {
     }
 }
 
+/// The ship as people read her, also while nobody has taken the haul that says which she is.
 fn name(w: &World, hull: ObjId) -> String {
+    if hull == UNBOUND {
+        return "whoever takes the haul".to_owned();
+    }
     w.get(hull)
         .map_or_else(|| format!("#{}", hull.0), |o| o.name.to_string())
 }

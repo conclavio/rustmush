@@ -2663,6 +2663,7 @@ impl TuiApp {
         };
         let mut over = self.exchange_desk.run_out(feeds);
         over.extend(self.squad_desk.run_out(feeds));
+        over.extend(self.world_desk.run_out(feeds));
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
@@ -2789,12 +2790,15 @@ impl TuiApp {
                     self.refresh_port_trade();
                     let here = ["market_history", "order_depth"];
                     self.port_feeds.refresh(exchange_desk::FINANCE_FEED, &here);
-                    // A private sale is reported at its own port, and no hint says that the player came
-                    // to it.
-                    self.port_feeds.refresh("port.network", &["law_receipts"]);
+                    // A private sale is reported at its own port, and the work of an operation is taken
+                    // at some. No hint says that the player came to it.
+                    self.port_feeds
+                        .refresh("port.network", &["law_receipts", "isidis_operation"]);
                     // Nor that they came to another cab, counter or console.
                     self.port_feeds
                         .refresh("port.operations", &["rigs", "stations"]);
+                    // The place where the player stands comes first in the site builder.
+                    self.port_feeds.refresh("build", &["places"]);
                     // B-60: clear stale room-scoped chat offers on room change.
                     self.chat_offers.clear();
                     self.known_offer_actors.clear();

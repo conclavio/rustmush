@@ -118,11 +118,6 @@ import {
 } from "../tacsim/space-fire";
 import { spaceOrderGate } from "../tacsim/spaceOrders";
 import {
-  emptyWorldAffairsState,
-  foldWorldAffairsOutput,
-  type WorldAffairsState,
-} from "../tacsim/worldAffairs";
-import {
   emptyQuartersAndRelayState,
   foldQuartersAndRelayOutput,
   prepareFreshHome,
@@ -144,12 +139,6 @@ import {
   foldRelayFoundryAndMusterOutput,
   type RelayFoundryAndMusterState,
 } from "../tacsim/relayFoundryAndMuster";
-import {
-  buildProposalShowCommand,
-  emptyWorldgenBuilderState,
-  foldWorldgenBuilderOutput,
-  type WorldgenBuilderState,
-} from "../tacsim/worldgenBuilder";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -209,12 +198,10 @@ export type PendingSysParserFamily =
   | "accountStanding"
   | "pilotCondition"
   | "miningClaims"
-  | "worldAffairs"
   | "quartersAndRelay"
   | "complianceAndTickets"
   | "travelSeatsOrders"
-  | "relayFoundryAndMuster"
-  | "worldgenBuilder";
+  | "relayFoundryAndMuster";
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
@@ -405,7 +392,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "+registry" ||
     head.startsWith("+registry/")
   ) out.push("miningClaims");
-  else if (head === "+operation" || head.startsWith("+operation/")) out.push("worldAffairs");
   // Review B-161: Include `+guest`/`+guest/*`.
   else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/")) out.push("quartersAndRelay");
   else if (head === "+stations") out.push("stations");
@@ -414,7 +400,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
   else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
   else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
-  else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
   return out;
 }
 
@@ -530,8 +515,6 @@ export class TacsimPortStore {
   pilotConditionLines = $state<string[]>([]);
   /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
   miningClaimLines = $state<string[]>([]);
-  /** Wave O: The Isidis operation (+operation). */
-  worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
   /** Wave Q: Structured Quarters/Guests (+home). */
   quartersAndRelay = $state<QuartersAndRelayState>(emptyQuartersAndRelayState());
   /** Wave R: Class III End-User Registry (+enduser). */
@@ -540,8 +523,6 @@ export class TacsimPortStore {
   travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
   /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
   relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
-  /** Wave W: Structured Worldgen Site Builder (+build/status, /place, /show, /answer, /feedback, /go, /withdraw). */
-  worldgenBuilder = $state<WorldgenBuilderState>(emptyWorldgenBuilderState());
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -821,12 +802,10 @@ export class TacsimPortStore {
     this.accountStandingLines = [];
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
-    this.worldAffairs = emptyWorldAffairsState();
     this.quartersAndRelay = emptyQuartersAndRelayState();
     this.complianceAndTickets = emptyComplianceAndTicketsState();
     this.travelSeatsOrders = emptyTravelSeatsOrdersState();
     this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
-    this.worldgenBuilder = emptyWorldgenBuilderState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -1470,12 +1449,6 @@ export class TacsimPortStore {
     }
     // From here on each fold's state is kept also when it did not take the line: an unknown heading ends the list
     // that it was in. The rows that follow belong to another answer.
-    const pWorld = pending("worldAffairs");
-    if (pWorld) {
-      const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
-      this.worldAffairs = nextWorld.next;
-      if (nextWorld.changed) markConsumed(pWorld);
-    }
     const pQuarters = pending("quartersAndRelay");
     if (pQuarters) {
       const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
@@ -1499,12 +1472,6 @@ export class TacsimPortStore {
       const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
       this.relayFoundryAndMuster = nextRfm.next;
       if (nextRfm.changed) markConsumed(pRfm);
-    }
-    const pBuild = pending("worldgenBuilder");
-    if (pBuild) {
-      const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
-      this.worldgenBuilder = nextBuilder.next;
-      if (nextBuilder.changed) markConsumed(pBuild);
     }
     // Another person's words are kept from the voyage and from the offers.
     if (!serverLine) {
@@ -1979,22 +1946,8 @@ export class TacsimPortStore {
     this.#dispatchUiQuery(cmd, true);
   }
 
-  refreshOperation(force = false): void {
-    this.#dispatchUiQuery("+operation", force);
-  }
-
   refreshEndUser(force = false): void {
     this.#dispatchUiQuery("+enduser", force);
-  }
-
-  refreshWorldgenBuilder(force = false): void {
-    this.#dispatchUiQuery("+build/status", force);
-  }
-
-  inspectBuildProposal(id: string): void {
-    const cmd = buildProposalShowCommand(id);
-    if (!cmd) return;
-    this.#dispatchUiQuery(cmd, true);
   }
 
   openInventoryModal(goodId?: string): void {
