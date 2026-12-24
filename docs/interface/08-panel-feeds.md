@@ -493,5 +493,26 @@ One change waits for the next frame: the right to fly a ship comes or goes becau
 or because an assignment to her reaches its end. It can change who has the command of that ship, or of another ship
 that the person is aboard.
 
+### The shots of a fight
+
+`combat` is a list of what the crew was told of the last shots, oldest first. It holds up to 12 rows, and is empty
+outside a bubble. Each crew gets only what the sensors of their own ship held when it happened, as in `contacts`.
+Everybody aboard also reads each row once as a line of text, `[COMBAT]` and the row's own `text`. A client that
+shows the rows need not read the lines.
+
+| Key | Meaning |
+| --- | --- |
+| `seq` | The number of the row. It only grows for a ship, also over her fights. A client keeps the last number for each `callsign` and takes the rows above it, so it counts each once whatever frames it lost. The rows of its first frame may be old |
+| `kind` | `launch`, `hit`, `intercept` (a torpedo was stopped) or `disabled`. A laser has no launch: its shot lands at once, so a client counts its hit as a shot too |
+| `arm` | `torpedo`, `laser` or `railgun`. Null when the crew sees only that a ship was hit |
+| `count` | The torpedoes of a salvo, or the shots that landed together |
+| `shooter`, `target` | `{ "id": "raider.14.2", "name": "Raider", "you": false }`, or null when the crew does not hold that ship. `id` is her id among the `contacts`, and `you` is true for the crew's own ship |
+| `section` | `hull`, `hold` or `drive`: where the crew's own ship was hit. Null for a hit on any other ship |
+| `stopped_by` | `laser`, `point_defense` or `decoy`, when the crew's own ship stopped the torpedo. Null otherwise |
+| `text` | The row in words |
+
+No sensor holds a railgun round in flight. So only the crew that fired one is told of the launch, and the crew that is
+hit is not told who fired. No row says that a round missed.
+
 Samples of whole frames are in `web/src/lib/fixtures/space/`: `space_cockpit.json` in a bubble, and
 `space_cluster_cockpit.json` at a cluster.

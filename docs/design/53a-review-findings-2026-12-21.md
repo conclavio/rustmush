@@ -1785,7 +1785,8 @@ server. §2 gives the order to fix them.
   the kernel's hit and intercept events as structured rows and count those.
   [space-fire.ts:4158](../../web/src/lib/tacsim/space-fire.ts#L4158),
   [space-fire.ts:2434](../../web/src/lib/tacsim/space-fire.ts#L2434),
-  [space-fire.ts:2472](../../web/src/lib/tacsim/space-fire.ts#L2472)
+  [space-fire.ts:2472](../../web/src/lib/tacsim/space-fire.ts#L2472). **Since CL.8c** the server sends the
+  results as rows of `space.cockpit`, and the tallies count those and no line of text.
 - **B-118. The web docking time readout stays at 60.0s left until the server aborts the approach.**
   (web; since [#1587](https://github.com/conclavio/rustmush/pull/1587)) The docking display subtracts
   `frames_stepped` from `max_frames`, but the docking feed never carries `frames_stepped`. The local
