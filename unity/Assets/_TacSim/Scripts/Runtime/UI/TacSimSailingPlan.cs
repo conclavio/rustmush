@@ -190,6 +190,18 @@ namespace TacSim.UI
             return Free < count ? $"The sailing plan has room for {Free} more, and this needs {count}." : null;
         }
 
+        /// <summary>
+        /// The ports that a departure can be filed for: those that she can clear for now, and every port once she leaves from
+        /// another one first. The server checks the route from there.
+        /// </summary>
+        public List<(string Venue, string Name)> DepartPorts(bool underWay, IEnumerable<TacSimDestination> clears)
+        {
+            var ports = (clears ?? Enumerable.Empty<TacSimDestination>()).Select(port => (port.Venue, port.Name)).ToList();
+            if (underWay || Steps.Exists(step => step.What.Str("kind") == "depart"))
+                ports.AddRange(Ref.PortIds.Where(id => !ports.Exists(port => port.Venue == id)).Select(id => (id, Ref.PortName(id))).ToList());
+            return ports;
+        }
+
         /// <summary>The market where the plan leaves her, or <paramref name="here"/>.</summary>
         public string EndsAt(string here)
         {

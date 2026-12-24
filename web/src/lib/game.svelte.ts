@@ -105,7 +105,7 @@ import { NotificationStore } from "./stores/notifications.svelte";
 import { LlmDashboardStore } from "./stores/llm.svelte";
 import { MailStore } from "./stores/mail.svelte";
 import { PLAN_FEED, PlanDraftStore } from "./stores/planDraft.svelte";
-import { PANEL_CHANGED_FEED, PortFeedStore } from "./stores/portFeeds.svelte";
+import { PANEL_CHANGED_FEED, PASSAGE_FEED, PortFeedStore, WHOLE } from "./stores/portFeeds.svelte";
 import { PresenceStore } from "./stores/presence.svelte";
 import { RollsStore } from "./stores/rolls.svelte";
 import {
@@ -1047,6 +1047,8 @@ export class GameApp {
     this.quests.observeRoom(view);
     this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));
     if (prevRoomId && prevRoomId !== view.id) {
+      // Whether the ship can leave goes by where her captain stands, and no hint tells of that.
+      this.portFeeds.refresh(PASSAGE_FEED, [WHOLE]);
       const amb =
         typeof view.ambient === "object" && view.ambient !== null && !Array.isArray(view.ambient)
           ? (view.ambient as Record<string, unknown>)

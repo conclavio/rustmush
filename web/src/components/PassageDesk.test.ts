@@ -130,3 +130,40 @@ it("files the departure of the desk whole, after a check that found nothing to p
   await tick();
   expect(server.commands).toEqual(["+ship/order check depart ceres", "+ship/order file rev=3 from=ceres depart ceres"]);
 });
+
+it("asks again when the captain has come aboard, and lets them leave", async () => {
+  const server = loadedDray({ tank_short_t: 0, tank_t: 80, throttle_that_fits: null, depart_blocked_text: "You undock from aboard the Lark." });
+  const { app } = server;
+  const enter = (id: string): void => {
+    const { isAboardShip, ambient } = app.tacsim;
+    server.deliver("room", { id, name: "Airlock", desc: [], contents: [], exits: [], ambient: {} });
+    // Only that they stand in another room is told here.
+    Object.assign(app.tacsim, { isAboardShip, ambient, view3dOpen: true, seatedAtBridgeHelm: true });
+  };
+  enter("#40");
+  render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+  await pass();
+  expect(screen.queryByRole("button", { name: /^Depart →/ })).toBeNull();
+
+  const frame = server.frames[PASSAGE_FEED]!;
+  server.frames[PASSAGE_FEED] = { ...frame, passage: { ...(frame["passage"] as Row), can_depart: true, depart_blocked_text: null } };
+  enter("#41");
+  await pass();
+  expect((screen.getByRole("button", { name: /^Depart →/ }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("files a later leg back to the port where she lies", async () => {
+  const server = loadedDray();
+  const view = sampledHulls("port_fleet_plan");
+  if (view.state === "data") server.frames["port.fleet"] = { ...server.frames["port.fleet"], ...view.frame, params: { sections: ["hulls"] } };
+  server.app.tacsim.openModal("sailing");
+  const sent: string[] = [];
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => sent.push(cmd) } });
+  await pass();
+  await fireEvent.click(screen.getByRole("button", { name: "Depart" }));
+  const to = screen.getByLabelText("depart destination") as HTMLSelectElement;
+  expect(to.value).toBe("ceres");
+  await fireEvent.change(to, { target: { value: "stickney" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Queue Leg" }));
+  expect(sent).toEqual(["+ship/order depart stickney"]);
+});

@@ -4,7 +4,8 @@
 // `fixtures/sailing_plan.json` has the same words for all three.
 
 import { gateButton, type GateButton, type SectionView } from "../stores/portFeeds.svelte";
-import { CONSTANTS } from "./reference";
+import type { Destination } from "./passage";
+import { CONSTANTS, PORT_IDS, portRef } from "./reference";
 import type { StowageSnapshot } from "./spatial";
 import { forecastWords } from "./forecast";
 import type { Act } from "./squadFeeds";
@@ -114,6 +115,16 @@ export function sailingPlan(view: SectionView): SailingPlan {
     free: most === null || left === null ? null : Math.max(0, most - left),
     forecastsFromUtc: numberIn(plan["forecasts_from_utc"]),
   };
+}
+
+/**
+ * The ports that a departure can be filed for: those that she can clear for now, and every port once she leaves from
+ * another one first. The server checks the route from there.
+ */
+export function departPorts(plan: SailingPlan, underWay: boolean, clears: readonly Destination[]): { venue: string; name: string }[] {
+  const later = underWay || plan.steps.some((step) => step.what["kind"] === "depart");
+  const others = later ? PORT_IDS.filter((id) => !clears.some((port) => port.venue === id)) : [];
+  return [...clears, ...others.map((id) => ({ venue: id, name: portRef(id)?.name ?? id }))];
 }
 
 const STATE_WORDS: Record<string, string> = { inflight: "at the counter" };

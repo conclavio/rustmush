@@ -44,5 +44,47 @@ namespace TacSim.Tests
             Follow(0);
             Assert.AreEqual("+ship/order file rev=4 from=stickney depart ceres throttle=750", _sent.Last());
         }
+
+        [Test]
+        public void ACaptainWhoWasRefusedAshore_ComesAboardAndCanLeave()
+        {
+            void Enter(string id)
+            {
+                _server.Deliver("room", $@"{{""id"":""{id}"",""name"":""Airlock"",""desc"":[],""exits"":[],""contents"":[],""ambient"":{{}}}}");
+                _server.Pass(0);
+            }
+            var passage = _server.Frames[PortFeedStore.PassageFeed]["passage"];
+            passage["can_depart"] = JsonNode.FromBool(false);
+            passage["depart_blocked_text"] = JsonNode.FromString("You undock from aboard the Passenger Moth.");
+            OpenClient();
+            Enter("#40");
+            Follow();
+            Assert.IsNull(Trade.Passages.To("ceres").CanDepart);
+            Follow();
+            Assert.AreEqual(false, Trade.Passages.To("ceres").CanDepart);
+
+            // Nothing in panel.changed tells that they came aboard.
+            passage["can_depart"] = JsonNode.FromBool(true);
+            Enter("#41");
+            Follow();
+            Assert.AreEqual(true, Trade.Passages.To("ceres").CanDepart);
+        }
+
+        [Test]
+        public void ALaterLegCanBeFiledBackToThePortWhereSheLies()
+        {
+            OpenTrade(TradeTerminalTab.Sailing);
+            Follow();
+            var hud = _coord.Hud;
+            // Without a departure on the plan the builder has only the ports that she can clear for.
+            hud.ReadHulls(HullsFeed.With());
+            hud.SetSailingDepartLegForTests("stickney");
+            Assert.AreEqual("+ship/order depart ceres", hud.SailingLegPreviewCommandSnapshot);
+            hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0, HullsFeed.Step(1, "", HullsFeed.Depart("ceres"), "stickney"))));
+            hud.SetSailingDepartLegForTests("");
+            for (int i = 0; i < 20 && !hud.SailingLegPreviewCommandSnapshot.EndsWith("depart stickney"); i++)
+                hud.GetComponentsInChildren<UnityEngine.UI.Button>(true).First(button => Label(button).StartsWith("To: ")).onClick.Invoke();
+            Assert.AreEqual("+ship/order depart stickney", hud.SailingLegPreviewCommandSnapshot);
+        }
     }
 }

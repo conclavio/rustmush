@@ -262,6 +262,11 @@ namespace TacSim.UI
         /// <summary>The voyage as it is on the sailing desk.</summary>
         private TacSimPassage SailPassage => _boundTradeState.Passages.To(SailTo, SailVia, _boundTradeState.Passages.Throttle);
 
+        private List<(string Venue, string Name)> LegPorts =>
+            SailingPlan.DepartPorts(_boundTradeState?.HasActiveVoyage == true, _boundTradeState?.Passages.Ports);
+        /// <summary>Where the departure of the leg builder goes: the port of the desk, until the player picks another one.</summary>
+        private string LegDest => LegPorts.Exists(port => port.Venue == _sailingLegDest) ? _sailingLegDest : SailTo;
+
         /// <summary>Files one more step, or says why it cannot be filed now.</summary>
         private bool FileStep(string command)
         {
@@ -965,7 +970,10 @@ namespace TacSim.UI
         private int _sailingDepartThrottleIndex;
         private string _sailingDepartAtCustom = string.Empty;
         private string _sailingDepartUntilCustom = string.Empty;
-        private string _sailingDepartDestOverride = string.Empty;
+        /// <summary>The port that was picked for the departure of the leg builder, and nothing for the one of the desk.</summary>
+        private string _sailingLegDest = string.Empty;
+        private Button _sailingLegDestBtn;
+        private Text _sailingLegDestBtnLbl;
         private string _sailingDepartViaOverride;
         private Button _sailingThrottleBtn;
         private Text _sailingThrottleLbl;
@@ -1084,7 +1092,7 @@ namespace TacSim.UI
         {
             _sailingLegAction = "depart";
             _sailingLegIsBuy = false;
-            _sailingDepartDestOverride = (destPort ?? string.Empty).Trim().ToLowerInvariant();
+            _sailingLegDest = (destPort ?? string.Empty).Trim().ToLowerInvariant();
             _sailingDepartAtCustom = (departAt ?? string.Empty).Trim();
             _sailingDepartUntilCustom = (departUntil ?? string.Empty).Trim();
             _sailingDepartViaOverride = via;
@@ -2971,6 +2979,15 @@ namespace TacSim.UI
                 RefreshSailingLegPreview();
             });
             _sailingLegGoodBtnLbl = _sailingLegGoodBtn.GetComponentInChildren<Text>();
+            _sailingLegDestBtn = CreateButton(row3.transform, "To", new Color(0.16f, 0.34f, 0.44f), () =>
+            {
+                var ports = LegPorts;
+                if (ports.Count == 0) return;
+                string now = LegDest;
+                _sailingLegDest = ports[(ports.FindIndex(port => port.Venue == now) + 1) % ports.Count].Venue;
+                RefreshSailingLegPreview();
+            });
+            _sailingLegDestBtnLbl = _sailingLegDestBtn.GetComponentInChildren<Text>();
             _sailingLegQtyModeBtn = CreateButton(row3.transform, "Mode: Qty", new Color(0.18f, 0.30f, 0.40f), () =>
             {
                 if (_sailingLegAction == "await")
@@ -10088,6 +10105,7 @@ namespace TacSim.UI
             _sailingDepartThrottleIndex = 0;
             _sailingDepartAtCustom = string.Empty;
             _sailingDepartUntilCustom = string.Empty;
+            _sailingLegDest = string.Empty;
             if (_sailingLegQtyInput != null) _sailingLegQtyInput.text = _sailingLegSavedQtyText;
             if (_sailingLegLimitInput != null) _sailingLegLimitInput.text = string.Empty;
             RefreshSailingLegPreview();
@@ -10111,13 +10129,12 @@ namespace TacSim.UI
 
         private void DrawSailingLeg()
         {
+            if (_sailingLegDestBtn != null) _sailingLegDestBtn.gameObject.SetActive(_sailingLegAction == "depart");
             if (_sailingLegAction == "depart")
             {
-                string destPort = !string.IsNullOrEmpty(_sailingDepartDestOverride)
-                    ? _sailingDepartDestOverride
-                    : (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.SelectedDestinationPort)
-                        ? SailTo
-                        : null);
+                string destPort = LegDest;
+                if (_sailingLegDestBtnLbl != null)
+                    _sailingLegDestBtnLbl.text = $"To: {LegPorts.Find(port => port.Venue == destPort).Name ?? "pick a port"}";
                 string atTok = _sailingLegQtyInput != null && !string.IsNullOrWhiteSpace(_sailingLegQtyInput.text)
                     ? _sailingLegQtyInput.text.Trim()
                     : _sailingDepartAtCustom;
@@ -10125,7 +10142,7 @@ namespace TacSim.UI
                     ? _sailingLegLimitInput.text.Trim()
                     : _sailingDepartUntilCustom;
                 int th = TacSimEconomyParsers.DepartThrottlePresets[Mathf.Clamp(_sailingDepartThrottleIndex, 0, TacSimEconomyParsers.DepartThrottlePresets.Length - 1)];
-                string way = _sailingDepartViaOverride ?? SailVia;
+                string way = _sailingDepartViaOverride ?? (destPort == SailTo ? SailVia : null);
                 if (_sailingLegActionBtnLbl != null)
                     _sailingLegActionBtnLbl.text = "LEG: DEPART";
                 if (_sailingLegGoodBtnLbl != null)

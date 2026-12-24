@@ -42,7 +42,7 @@
     resolveOriginPortRestockNeed,
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
-  import { FLEET_FEED, planEndsAt, sailingPlan, whyNotFiled } from "$lib/tacsim/sailingPlan";
+  import { departPorts, FLEET_FEED, planEndsAt, sailingPlan, whyNotFiled } from "$lib/tacsim/sailingPlan";
   import { CONSTANTS, PORT_IDS, portRef, PORTS, UNITS } from "$lib/tacsim/reference";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
@@ -766,6 +766,7 @@
   let legAwaitUntilHoursDraft = $state<string | number>("");
   let legDepartAtDraft = $state<string>("");
   let legDepartUntilDraft = $state<string>("");
+  let legDestDraft = $state("");
   let legDepartThrottleDraft = $state<number>(1000);
   let worksCategoryFilter = $state<"all" | "refining" | "munitions" | "parts" | "modules" | "ready">("all");
   let yardCategoryFilter = $state<"all" | "light_yard" | "heavy_yard">("all");
@@ -1694,8 +1695,8 @@
       qtyMode: legQtyModeDraft,
       priceLimitMajor: wholeOrNull(legPriceLimitDraft),
       shortPolicy: legShortPolicyDraft,
-      destPortId: sailTo ?? "",
-      via: sailVia,
+      destPortId: legDest,
+      via: legDest === sailTo ? sailVia : null,
       departAt: legDepartAtDraft,
       departUntil: legDepartUntilDraft,
       throttlePermille: legDepartThrottleDraft,
@@ -2000,6 +2001,9 @@
   );
   const sailPassage = $derived(passageFor(app.portFeeds, sailTo ? { to: sailTo, via: sailVia, throttle: sailThrottle } : null));
   const sailName = $derived(orderedDestinations.find((port) => port.venue === sailTo)?.name ?? "");
+  const legPorts = $derived(departPorts(plan, portUnderWay, orderedDestinations));
+  /** Where the departure of the leg builder goes: the port of the desk, until the player picks another one. */
+  const legDest = $derived(legPorts.find((port) => port.venue === legDestDraft)?.venue ?? sailTo ?? "");
   const sailCheck = $derived(sailTo ? departureCheck({ questTitle: "", portId: sailTo, portLabel: sailName }, null, st, sailPassage) : null);
   /** Where the quest or the player takes her next. The windows that sell fuel go by it. */
   const supplyTo = $derived(portUnderWay ? null : (questDestPort?.portId ?? sailTo));
@@ -2787,7 +2791,7 @@
   );
   const departNotFiled = $derived(sailingPlanBlock?.reason ?? whyNoPort ?? whyNotFiled(plan, 1));
   const legNotFiled = $derived(whyNotFiled(plan, 1));
-  const departLegBlocked = $derived(legActionDraft === "depart" && sailingUndockBlock !== null);
+  const departLegBlocked = $derived(legActionDraft === "depart" && sailingPlanBlock !== null);
 
   /** The most one press can sell into a bid: what it wants, and what a sale can take from the source. */
   function bidSellLimit(row: PortListingRow): number {
@@ -14297,9 +14301,19 @@
                       <option value="hold">Short: Hold</option>
                     </select>
                   {:else if legActionDraft === "depart"}
-                    <span class="muted">
-                      Destination: <strong>{sailName || "unknown"}</strong>{#if sailVia}{" "}(via {sailWays.find((way) => way.id === sailVia)?.label}){/if}
-                    </span>
+                    <select
+                      class="mini-select"
+                      aria-label="depart destination"
+                      bind:value={() => legDest, (port) => (legDestDraft = port)}
+                    >
+                      {#if !legDest}<option value="">Pick a port</option>{/if}
+                      {#each legPorts as port (port.venue)}
+                        <option value={port.venue}>{port.name}</option>
+                      {/each}
+                    </select>
+                    {#if sailVia && legDest === sailTo}
+                      <span class="muted">via {sailWays.find((way) => way.id === sailVia)?.label}</span>
+                    {/if}
                     <select
                       class="mini-select"
                       aria-label="depart schedule at preset"
@@ -14365,7 +14379,7 @@
                     type="button"
                     class="buybtn sm"
                     disabled={legNotFiled !== null || legBuilderPreviewCmd === null || departLegBlocked}
-                    title={legNotFiled ?? (departLegBlocked ? sailingUndockBlock?.reason : legBuilderPreviewCmd ?? undefined)}
+                    title={legNotFiled ?? (departLegBlocked ? sailingPlanBlock?.reason : legBuilderPreviewCmd ?? undefined)}
                     onclick={() => {
                       if (legNotFiled !== null || departLegBlocked || !legBuilderPreviewCmd) return;
                       actOnPlan(legBuilderPreviewCmd);

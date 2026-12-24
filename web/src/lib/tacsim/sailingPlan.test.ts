@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { buy, depart, filedPlan, sampledHulls, sell, step } from "../fixtures/hulls";
-import { planProfit, sailingPlan, type SailingPlan, whyNotFiled } from "./sailingPlan";
+import { departPorts, planProfit, sailingPlan, type SailingPlan, whyNotFiled } from "./sailingPlan";
 import { type Act, whyOff } from "./squadFeeds";
 
 type Row = Record<string, unknown>;
@@ -36,6 +36,18 @@ describe("the words of the plan", () => {
   it.each(cases)("$name", ({ sample: file, set, drop, says }) => {
     expect(said(sailingPlan(sampledHulls(file, set, drop)))).toEqual(says);
   });
+});
+
+it("offers every port for a departure only once she leaves from another one first", () => {
+  const clears = [{ venue: "ceres", name: "Ceres Freeport", isSite: false, via: [] }];
+  const [stays, leaves] = [filedPlan([step(1, "", buy("metals", 1), "stickney")]), filedPlan([step(1, "", depart("ceres"), "stickney")])];
+  const venues = (plan: SailingPlan, underWay: boolean): string[] => departPorts(plan, underWay, clears).map((port) => port.venue);
+  expect(venues(stays, false)).toEqual(["ceres"]);
+  for (const all of [venues(stays, true), venues(leaves, false)]) {
+    expect(all[0]).toBe("ceres");
+    expect(all).toContain("stickney");
+    expect(new Set(all).size).toBe(all.length);
+  }
 });
 
 describe("the profit of the plan", () => {

@@ -83,6 +83,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+escort/post haul=#77 fee=250 as=house_kestrel go", sent[sent.Count - 1]);
 
                 // 3. Scheduled departure leg in Sailing Plan builder
+                hud.BindTradeState(new TacSim.World.TacSimTradeAndShipState());
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.SetSailingDepartLegForTests("stickney", "+1h", "+4h", throttlePermille: 500, via: "kirkwood_depot");
                 Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());

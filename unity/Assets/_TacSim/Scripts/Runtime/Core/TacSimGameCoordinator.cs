@@ -5678,7 +5678,11 @@ namespace TacSim.Core
             string prevRoomId = _lastRoomView != null ? _lastRoomView.Id : null;
             _lastRoomView = rv;
             if (!string.IsNullOrEmpty(prevRoomId) && !string.Equals(prevRoomId, rv?.Id, StringComparison.Ordinal))
+            {
                 Hud?.ClearChatOffers();
+                // Whether the ship can leave goes by where her captain stands, and no hint tells of that.
+                TradeState?.Passages.Refresh();
+            }
             // Review B-38: Prune stale remote avatars for players no longer present in the room.
             if (rv != null)
             {
