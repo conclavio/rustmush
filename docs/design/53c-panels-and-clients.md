@@ -1972,6 +1972,8 @@ Two parts, as in CL.55, and for the same reason.
   name of a half that stands installed is the one that `look` shows, and it says which of the two it is.
 - **The first refit asks twice too** (Q-53-7). The cruiser takes no other pair after it, and that pair can be put up nowhere
   else. When it goes back after a removal, one press does it. In the terminal each act takes the second Enter.
+- **Discover asks twice too, and says what it does.** The first discovery of a pair goes into the public chronicle for good,
+  with the name of whoever found it, and advances the Concord's campaign. The owner of a pair can press it at their own half.
 - The second press of Fund Fleet has the number and the size of the payments from the feed.
 - Whether the cruiser relays has no line when the server sends null. That is no "unknown", because the feed then says that it
   is not for this player.
