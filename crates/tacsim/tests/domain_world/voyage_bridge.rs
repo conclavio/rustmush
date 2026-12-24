@@ -579,6 +579,33 @@ fn sf1_a_covert_theft_report_sends_the_crew_no_frame() {
     }
 }
 
+/// **A theft report on the fleet ship takes her from her commander, so they are told.** Her command
+/// comes by assignment and stops while a report stands; the release gives it back.
+#[test]
+fn sf1_a_theft_report_on_the_fleet_ship_tells_her_commander() {
+    let mut rig = stocked_with(Roster::default());
+    let officer = rig.tw.spawn_player("Officer");
+    let hull = tacsim::relay_mobile::fleet_hull(rig.tw.world()).expect("the fleet ship");
+    let airlock = tacsim::port::ship::hull_view(rig.tw.world(), hull)
+        .and_then(|view| view.airlock())
+        .expect("her airlock");
+    teleport(&mut rig.tw, officer, airlock);
+    let (command, none) = (serde_json::json!("command"), serde_json::Value::Null);
+    for (line, seat) in [
+        (
+            format!("assign #{}=#{} Command", hull.0, officer.0),
+            &command,
+        ),
+        (format!("stolen #{}=public gone", hull.0), &none),
+        (format!("release #{}=1", hull.0), &command),
+    ] {
+        let events = rig.tw.run(GOD, &format!("@asset/{line}"));
+        let frame = last_cockpit_frame(&events, officer);
+        let told = frame.map(|frame| frame["bridge"]["seat"].clone());
+        assert_eq!(told.as_ref(), Some(seat), "{line}: {events:?}");
+    }
+}
+
 /// **Doc 53 unit CL.8a: a passage of one ship of a House tells the people aboard her sister.**
 ///
 /// An officer who may take both ships out stands aboard the later one, so they command the first

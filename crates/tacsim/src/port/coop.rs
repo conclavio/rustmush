@@ -2083,7 +2083,9 @@ impl EconomyObserver for CoopObserver {
                 }
             }
             EconomicEvent::AssetTitleChanged { object, kind, .. } => {
-                if moves_the_helm(*kind) && crate::port::ship::hull_view(ctx.w, *object).is_some() {
+                if moves_the_helm(ctx.w, *object, *kind)
+                    && crate::port::ship::hull_view(ctx.w, *object).is_some()
+                {
                     // The event names no holder. The new one commands this ship now, and the old
                     // one may command the ship that they are aboard.
                     crate::space::commands::push_helm_panels(ctx, *object, |w, hull, person| {
@@ -2104,9 +2106,10 @@ impl EconomyObserver for CoopObserver {
 }
 
 /// **Whether a change to a ship's title record can move who commands her**: her owner, whether the
-/// record stands, and to whom she is assigned. Any other change, as a lien or a theft report, may be
-/// hidden from her crew, and a frame that shows them nothing new would give it away.
-const fn moves_the_helm(kind: AssetEffectKind) -> bool {
+/// record stands, and to whom she is assigned. A theft report takes the fleet ship from her commander
+/// (`relay_mobile::commander`), and its release gives her back. Any other change may be hidden from
+/// her crew, and a frame that shows them nothing new would give it away.
+fn moves_the_helm(w: &World, hull: ObjId, kind: AssetEffectKind) -> bool {
     match kind {
         AssetEffectKind::Created
         | AssetEffectKind::TitleTransferred
@@ -2114,10 +2117,11 @@ const fn moves_the_helm(kind: AssetEffectKind) -> bool {
         | AssetEffectKind::Unassigned
         | AssetEffectKind::Abandoned
         | AssetEffectKind::WrittenOff => true,
+        AssetEffectKind::StolenReported | AssetEffectKind::Released => {
+            crate::relay_mobile::fleet_hull(w) == Some(hull)
+        }
         AssetEffectKind::Encumbered
-        | AssetEffectKind::Released
         | AssetEffectKind::MaintenanceSet
-        | AssetEffectKind::StolenReported
         | AssetEffectKind::CatalogSet => false,
     }
 }
