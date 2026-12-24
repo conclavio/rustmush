@@ -54,6 +54,106 @@ namespace TacSim.Tests
             Assert.AreEqual(roomsBelowAFloor, below);
         }
 
+        // B-570
+        [Test]
+        public void TheYardObservationGalleryShowsMarsThroughTwoWindowsAndLabelsTheView()
+        {
+            var mars = new Texture2D(2, 2);
+            var catalog = ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+            catalog.marsSurfaceTex = mars;
+            try
+            {
+                var station = _root.AddComponent<StationWorldController>();
+                station.BuildStation(catalog, "neighborhood.stickney_yards");
+                const string gallery = "room.p12_observation";
+                float deck = station.Pack.GetFloorElevationY(1), height = station.Pack.GetFloorHeight(1);
+                Vector3 At(float x, float y, float up) => station.AtlasToUnity(x, deck + up, y);
+                List<Transform> Named(string start) => Part(gallery).GetComponentsInChildren<Transform>(true)
+                    .Where(p => p.name.StartsWith(start)).ToList();
+
+                // Glass from the floor to the ceiling where the pack says so, and rock only beside it.
+                var glass = Named("Armourglass_Viewport");
+                CollectionAssert.AreEquivalent(new[] { At(183f, 180f, 0f).x, At(194f, 180f, 0f).x }, glass.Select(g => g.position.x));
+                foreach (var g in glass)
+                {
+                    Assert.AreEqual(At(0f, 180f, 0f).z, g.position.z, 0.001f);
+                    Assert.AreEqual(height, g.localScale.y, 0.001f);
+                    Assert.AreEqual(10f, g.localScale.x, 0.001f);
+                    Assert.IsNotNull(g.GetComponent<Collider>(), "nobody walks through the glass");
+                    Assert.IsFalse(Named("Wall_H").Any(p => Mathf.Abs(p.position.z - g.position.z) < 0.1f &&
+                        Mathf.Abs(p.position.x - g.position.x) < (p.localScale.x + g.localScale.x) * 0.5f - 0.01f), "no wall in the window");
+                }
+                Assert.IsTrue(Named("Sign_").All(p => p.position.z < At(0f, 160f, 0f).z), "the name of the room does not hang before the view");
+
+                // Outside: one planet with the texture of the bridge, 42 degrees wide, before the stars and behind the cradles.
+                var planet = Named("WindowViewPlanet").Single();
+                Vector3 eye = At(188.5f, 167.5f, 1.7f);
+                float degrees = 2f * Mathf.Asin(planet.localScale.x * 0.5f / Vector3.Distance(eye, planet.position)) * Mathf.Rad2Deg;
+                Assert.That(degrees, Is.InRange(38f, 46f));
+                StringAssert.StartsWith("TacSim_Tex_BridgeVistaTex_", planet.GetComponent<MeshRenderer>().sharedMaterial.name, "the surface that the bridge shows");
+                Assert.IsNull(planet.GetComponent<Collider>());
+                Assert.AreEqual(4, Named("CradleKeel_").Count);
+                Assert.IsTrue(Named("CradleKeel_").All(p => p.position.z < planet.position.z - 75f && p.position.z > At(0f, 185f, 0f).z));
+                Assert.IsTrue(Named("Star_").All(p => p.position.z > planet.position.z + 75f));
+
+                // Every detail of the room is a label at the glass that can be looked at. No console stands there.
+                var labels = Named("Plaque_");
+                CollectionAssert.AreEquivalent(new[] { "look Guard pad", "look Mars", "look drydocks", "look refinery" },
+                    labels.Select(p => p.GetComponent<WorldInteractable>().commandOrKey));
+                foreach (var label in labels)
+                {
+                    Assert.IsTrue(label.GetComponent<BoxCollider>().isTrigger);
+                    Assert.AreEqual(1, label.childCount, "the words alone");
+                    Assert.That(At(0f, 180f, 0f).z - label.position.z, Is.InRange(0.2f, 0.9f));
+                    Assert.IsTrue(glass.Any(g => Mathf.Abs(g.position.x - label.position.x) < 5f));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(catalog);
+                Object.DestroyImmediate(mars);
+            }
+        }
+
+        [Test]
+        public void AWindowInAnyWallOfAnyPortHasAViewAndTheBerthGalleryKeepsItsOwn()
+        {
+            string Port(string window) => @"{ ""manifest"": { ""id"": ""neighborhood.window_test"", ""version"": 1 }, ""entries"": {
+                ""structure.s"": { ""kind"": ""structure"", ""def"": { ""floors"": [ { ""index"": 0, ""height_m"": 4, ""z_offset_m"": 0 } ] } },
+                ""room.a_berth_gallery"": { ""kind"": ""room"", ""def"": { ""name"": ""Berths"", ""footprint"": { ""rect"": [[0, 0], [40, 10]] },
+                    ""surface"": { ""floor"": [""structure.s"", 0] }, ""details"": { ""ports"": ""Glass."" } } },
+                ""room.b"": { ""kind"": ""room"", ""def"": { ""name"": ""Office"", ""footprint"": { ""rect"": [[0, 10], [20, 30]] },
+                    ""surface"": { ""floor"": [""structure.s"", 0] }, ""details"": { ""far lamps"": ""Six of them."" } } }" + window + " } }";
+            string withWindow = Port(@", ""feature.w"": { ""kind"": ""feature"", ""def"": { ""feature_kind"": ""window"", ""polyline"": [[0, 12], [0, 20]],
+                ""room"": ""room.b"", ""surface"": { ""floor"": [""structure.s"", 0] }, ""z_range"": [1, 3] } }");
+            try
+            {
+                var station = _root.AddComponent<StationWorldController>();
+                TacSimContentLoader.RegisterDynamicPack("neighborhood.window_test", Port(""));
+                station.BuildStation(null, "neighborhood.window_test");
+                Assert.IsNull(Part("WindowView"));
+                TacSimContentLoader.RegisterDynamicPack("neighborhood.window_test", withWindow);
+                Assert.IsTrue(station.RebuildStationIfContentChanged(null, "neighborhood.window_test"), "a new window builds the station again");
+
+                Transform In(string room, string name) => Part(room).GetComponentsInChildren<Transform>(true).Single(p => p.name == name);
+                Transform glass = In("room.b", "Armourglass_Viewport");
+                Assert.AreEqual(station.AtlasToUnity(0f, 2f, 16f), glass.position);
+                Assert.AreEqual(new Vector3(0.08f, 2f, 8f), glass.localScale);
+                Assert.AreEqual(1f, In("room.b", "ViewportSill").localScale.y, 0.001f);
+                Assert.AreEqual(1f, In("room.b", "ViewportLintel").localScale.y, 0.001f);
+                Assert.Less(In("room.b", "WindowViewPlanet").position.x, station.AtlasToUnity(-100f, 0f, 0f).x);
+
+                glass = In("room.a_berth_gallery", "Armourglass_Viewport");
+                Assert.AreEqual(new Vector3(40f, 3.45f, 0.08f), glass.localScale);
+                Assert.AreEqual(0.55f, In("room.a_berth_gallery", "ViewportSill").localScale.y, 0.001f);
+                Assert.Greater(In("room.a_berth_gallery", "Plaque_ports").childCount, 1, "the console stays");
+            }
+            finally
+            {
+                TacSimContentLoader.ClearDynamicPacks();
+            }
+        }
+
         // B-567
         [Test]
         public void TheDriveFlameIsAConeThatFadesToBlackAtItsTip()

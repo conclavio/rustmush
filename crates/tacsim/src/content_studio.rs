@@ -7087,7 +7087,7 @@ mod tests {
             check!(
                 reqs.iter().any(|r| r.get("id").and_then(Value::as_str)
                     == Some("neighborhood.stickney_yards")
-                    && r.get("version").and_then(Value::as_u64) == Some(4)),
+                    && r.get("version").and_then(Value::as_u64) == Some(5)),
                 "expected turn_in_npc_pack in requires: {reqs:?}"
             );
             Ok(())

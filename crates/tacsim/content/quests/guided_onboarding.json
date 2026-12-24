@@ -1,12 +1,12 @@
 {
   "manifest": {
     "id": "tacsim.quests.guided_onboarding",
-    "version": 4,
+    "version": 5,
     "kind": "campaign_seed",
-    "digest": "c60d5a6fbaace49dee1d186bdf070255a005228408eec5ac17ebaa579975b0e6",
+    "digest": "4681b0bec9e2bb48833d9db8ca255f0044a11a7bc0f2479c2691c3f3b9233be1",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
-      { "id": "neighborhood.stickney_yards", "version": 4 }
+      { "id": "neighborhood.stickney_yards", "version": 5 }
     ]
   },
   "brief": {
