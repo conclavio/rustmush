@@ -182,12 +182,15 @@ namespace TacSim.Tests
             Assert.IsTrue(World.HoldsVoidOffer);
             foreach (SocialModalTab tab in Enum.GetValues(typeof(SocialModalTab))) Squad.SetOpen(true, tab);
             Squad.SetOpen(false);
+            _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
+            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
+            CloseTrade();
             World.ToggleOpen();
             Assert.AreEqual(SceneIntelTab.FieldRigs, World.ActiveTab, "the window opens on the offer");
             foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab))) World.SelectTab(tab);
             World.SelectTab(SceneIntelTab.FieldRigs);
             _server.Pass(AnsweredMs);
-            CollectionAssert.IsEmpty(_sent);
+            CollectionAssert.IsEmpty(_sent, "the sailing plan is still text, and its query waits");
             Assert.IsTrue(World.HoldsVoidOffer);
             StringAssert.Contains("A void cancels 1 change of standing. Yours:</color>\nField #1 on Occator Rim, party B: Skulk Syndicate -4\nYour next command ends this offer, whatever it is.", Fields);
 
@@ -197,8 +200,9 @@ namespace TacSim.Tests
             Assert.IsFalse(World.HoldsVoidOffer);
             CollectionAssert.IsEmpty(World.FieldRowsForTests.Buttons("VOID FRIENDLY FIRE"));
             Time.unscaledTime += 60f;
-            Squad.SetOpen(true, SocialModalTab.QuartersRelay);
-            CollectionAssert.AreEqual(new[] { "+field/void", "+home" }, _sent, "nothing waits any more");
+            _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
+            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
+            CollectionAssert.AreEqual(new[] { "+field/void", "+ship/orders" }, _sent, "nothing waits any more");
         }
 
         [Test]
@@ -317,7 +321,7 @@ namespace TacSim.Tests
                 ("remaining_term_ic_secs", null, "lease: unknown"),
                 ("charge_pct", null, "[unknown% charge]"),
                 ("hopper_kg", null, "hopper unknown"),
-                ("is_reached_by_tv", "false", "POST: RETURN, POST: GUARD, POST: HOLD, CLEAR PLAN: Another rig has its number (1) now."),
+                ("is_reached_by_tv", "false", "POST: RETURN, POST: GUARD, POST: HOLD: The command +tv/1 does not reach this rig now, only the rig that you fly or those of the ship that you command."),
                 ("is_reached_by_tv", null, "CLEAR PLAN: The server did not say whether you can."),
             }) StringAssert.Contains(says, RigAfter(key, json), $"{key} {json}");
             _server.Change("port.operations/rigs");
@@ -326,6 +330,46 @@ namespace TacSim.Tests
             Press("POST: GUARD");
             Press("MUTE SOUNDINGS");
             CollectionAssert.AreEqual(new[] { "+tv/1 posture guard", "+tv/quiet on" }, _sent);
+        }
+
+        [Test]
+        public void APlanIsClearedUnlessTheNumberIsAnotherRigs()
+        {
+            const string taken = "CLEAR PLAN: Another rig has its number (1) now.";
+            string reached = @"""is_reached_by_tv"":false";
+            string List(string other, string bay) => $@"{{""rows"":[{{""tv_id"":""#1"",""slot"":1,{reached}}}{other}],""bay"":{bay}}}";
+            string Bay(string holder, string tv) => $@"{{""slots"":[{{""slot"":1,""holder"":""{holder}"",""tv_id"":{tv}}}]}}";
+            string Why(string list) => string.Join("\n", TacSimSquadFeeds.RigCards(JsonNode.Parse(list))[0].WhyOff());
+            StringAssert.DoesNotContain("CLEAR PLAN", Why(List("", "null")));
+            StringAssert.DoesNotContain("CLEAR PLAN", Why(List("", Bay("own", @"""#1"""))));
+            StringAssert.DoesNotContain("CLEAR PLAN", Why(List("", Bay("empty", "null"))));
+            StringAssert.DoesNotContain("CLEAR PLAN", Why(List(@",{""tv_id"":""#2"",""slot"":1,""is_reached_by_tv"":null}", "null")));
+            StringAssert.Contains(taken, Why(List("", Bay("other", "null"))));
+            StringAssert.Contains(taken, Why(List(@",{""tv_id"":""#2"",""slot"":1,""is_reached_by_tv"":true}", "null")));
+        }
+
+        [Test]
+        public void WhatIsOwedForLateRigsStandsInALeaseAndAReturn()
+        {
+            const string late = @"{""slot"":1,""mark"":""TV-01"",""past_term"":true,""owed_minor"":140000,""owed_text"":""1400.00cr""}";
+            const string rest = @"{""slot"":2,""mark"":""TV-02"",""past_term"":false,""can_return"":true,""return_terms"":{""is_write_off"":false,""restoration_minor"":0,""restoration_text"":""0.00cr"",""deposit_released_text"":""5000.00cr"",""debt_minor"":0,""debt_text"":""0.00cr""}},{""slot"":3,""past_term"":null}";
+            const string offers = @"[{""design"":null,""unit"":""x.tv_a"",""fee_minor"":140000,""fee_text"":""1400.00cr"",""term_ic_days"":168,""deposit_minor"":500000,""deposit_text"":""5000.00cr"",""can_lease"":true}]";
+            const string settles = " First Occator takes what you owe for rigs past their term: 1400.00cr for rig 1 (TV-01). It keeps the deposit of each that your account cannot pay for.";
+            TacSimAct[] Both(string first, string more = "")
+            {
+                var list = JsonNode.Parse($@"{{""rows"":[{first},{rest}],""lease_offers"":{offers}{more}}}");
+                return new[] { TacSimSquadFeeds.LeaseCards(list)[0].Acts[0], TacSimSquadFeeds.RigCards(list)[1].Acts.Find(act => act.Label == "HAND BACK") };
+            }
+            var known = Both(late);
+            // Without the 1400.00cr: the server takes the deposit when the account cannot pay them.
+            Assert.AreEqual("takes 6,400cr: 1400.00cr for 168 IC days, and 5000.00cr held as a deposit." + settles, known[0].Names);
+            Assert.AreEqual("hands rig 2 (TV-02) back to Occator. 5000.00cr of the deposit comes back." + settles, known[1].Names);
+            foreach (var act in Both(late.Replace("owed_text", "x")).Concat(Both(late.Replace("past_term", "x")))
+                .Concat(Both(late, @",""truncated"":true")).Concat(Both(late, @",""record_unreadable"":true")))
+            {
+                Assert.IsNull(act.Command);
+                Assert.AreEqual("It is not known what Occator takes first for rigs past their term.", act.Reason);
+            }
         }
 
         [Test]
@@ -413,18 +457,20 @@ namespace TacSim.Tests
             Answered();
             StringAssert.Contains("You direct Mitya", Billets);
             Press("LEAVE SEAT");
+            StringAssert.Contains("Press again to send: gives up your seat at OWP-TV-01 · pilot for good. +seat/leave", Billets);
+            Press("CONFIRM LEAVE SEAT");
             Assert.AreEqual("+seat/leave", _sent.Last());
         }
 
         [Test]
-        public void AnotherRoomAsksAgainForTheRigsAndTheBillets()
+        public void AnotherRoomAsksAgainForTheRigsTheBilletsAndTheFoundry()
         {
             OpenClient();
             Open(SocialModalTab.QuartersRelay);
             Squad.ApplyRoom("#50");
             Squad.ApplyRoom("#50");
             _server.Pass(AnsweredMs);
-            CollectionAssert.AreEqual(new[] { @"port.operations {""sections"":[""stations""]}" }, _server.Asked);
+            CollectionAssert.AreEqual(new[] { AskFoundry, @"port.operations {""sections"":[""stations""]}" }, _server.Asked);
             Squad.SetOpen(false);
             Open(SceneIntelTab.FieldRigs);
             World.ApplyRoom("#51");

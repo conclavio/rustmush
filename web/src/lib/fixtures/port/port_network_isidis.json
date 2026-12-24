@@ -134,7 +134,7 @@
             "name": "Occator Isidis supply agent"
           },
           "side": "wanted",
-          "subject": "escort Limbo on the passage from Ceres Freeport to Isidis Concession (work for the Isidis operation, the Freeport's side)",
+          "subject": "escort whoever takes the haul on the passage from Ceres Freeport to Isidis Concession (work for the Isidis operation, the Freeport's side)",
           "take_blocked_text": null,
           "term": {
             "kind": "from_acceptance",

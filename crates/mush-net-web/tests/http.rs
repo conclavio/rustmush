@@ -447,6 +447,24 @@ async fn spa_embed_and_fallback_smoke() {
 }
 
 /// LOW finding: every response carries a baseline security header set.
+/// Q-53-23: studio work does not reach the repository through this listener. No route of the old service is
+/// left on it, whatever a caller sends.
+#[tokio::test]
+async fn no_route_leads_to_a_checkout() {
+    let addr = spawn_server(Arc::new(MockWebHooks::new()), test_config()).await;
+    let set = json!({ "schema": 1, "files": [{ "path": "units/dray.json", "content": "{}" }] });
+    for route in ["repo-status", "preflight", "pr"] {
+        let url = format!("http://{addr}/api/content-studio/{route}");
+        let read = client().get(&url).bearer_auth("t").send().await.unwrap();
+        assert_eq!(read.status(), 404, "GET {route}");
+        let sent = client().post(&url).bearer_auth("t").json(&set).send();
+        assert!(
+            sent.await.unwrap().status().is_client_error(),
+            "POST {route}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn security_headers_are_present_on_every_response() {
     let hooks = Arc::new(MockWebHooks::new());

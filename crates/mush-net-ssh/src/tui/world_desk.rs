@@ -1,10 +1,10 @@
 //! **World Affairs desk** (`F12`, or the command palette).
 //!
-//! - **From the game's feeds** (doc 53 unit CL.40a): the factions with the reader's standing and the
-//!   dossier of one, the territory, the debts and fines, the support tickets with the thread of one, the
-//!   scene, the end-user register, and the informants' briefings.
+//! - **From the game's feeds** (doc 53 units CL.40a, CL.60 and CL.61): the factions with the reader's standing
+//!   and the dossier of one, the Isidis operation, the territory, the debts and fines, the support tickets with
+//!   the thread of one, the scene, the end-user register, the informants' briefings, and the site builder.
 //! - **As the words of a command**, when the player asks: the clocks, the chronicle, the legal record, the
-//!   recap, what a contact thinks and knows, and the site proposals.
+//!   recap, and what a contact thinks and knows.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -16,6 +16,14 @@ use super::desk::{
 };
 use super::exchange_desk::{register_lines, register_shows};
 use super::port_feeds::{Gate, Params, PortSections, SectionView, section_lines};
+use super::render::clean;
+
+mod isidis;
+#[cfg(test)]
+mod isidis_tests;
+mod site_builder;
+#[cfg(test)]
+mod site_builder_tests;
 
 /// The World Affairs desk.
 pub type WorldDeskState = DeskState<WorldDeskTab>;
@@ -59,21 +67,14 @@ impl DeskTab for WorldDeskTab {
         }
     }
 
-    /// The site builder waits for its feed (53c CL.61).
-    fn refresh_queries(self) -> &'static [&'static str] {
-        match self {
-            Self::Factions | Self::Territory | Self::Compliance | Self::SceneIntel => &[],
-            Self::SiteStudio => &["+build", "+build/status"],
-        }
-    }
-
     fn actions(self) -> &'static [DeskAction] {
         match self {
             Self::Factions => &FACTION_ACTIONS,
             Self::Territory => &TERRITORY_ACTIONS,
             Self::Compliance => &COMPLIANCE_ACTIONS,
             Self::SceneIntel => &SCENE_INTEL_ACTIONS,
-            Self::SiteStudio => &SITE_STUDIO_ACTIONS,
+            // Each act is on the row of its proposal or its place.
+            Self::SiteStudio => &[],
         }
     }
 
@@ -91,7 +92,7 @@ impl DeskTab for WorldDeskTab {
                 shown.extend(opened.map(|name| with(NETWORK, factions, one_faction(name))));
                 shown
             }
-            Self::Territory => vec![PortSections::new(NETWORK, &["regions"])],
+            Self::Territory => vec![PortSections::new(NETWORK, &[isidis::SECTION, "regions"])],
             Self::Compliance => {
                 let mut shown = vec![
                     PortSections::new(FINANCE, &["obligations"]),
@@ -101,7 +102,8 @@ impl DeskTab for WorldDeskTab {
                 shown.extend(opened.map(|id| with(OPERATIONS, tickets, one_ticket(id))));
                 shown
             }
-            Self::SceneIntel | Self::SiteStudio => Vec::new(),
+            Self::SceneIntel => Vec::new(),
+            Self::SiteStudio => site_builder::shows(opened),
         }
     }
 
@@ -115,7 +117,11 @@ impl DeskTab for WorldDeskTab {
     fn lines<'a>(self, feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>> {
         match self {
             Self::Factions => factions(feeds, opened),
-            Self::Territory => regions(feeds),
+            Self::Territory => {
+                let mut lines = isidis::lines(feeds);
+                lines.extend(regions(feeds));
+                lines
+            }
             Self::Compliance => {
                 let mut lines = debts(feeds);
                 lines.extend(register_lines(feeds));
@@ -127,8 +133,14 @@ impl DeskTab for WorldDeskTab {
                 lines.extend(intel(feeds));
                 lines
             }
-            Self::SiteStudio => Vec::new(),
+            Self::SiteStudio => site_builder::lines(feeds, opened),
         }
+    }
+
+    fn ran_out(self, feeds: DeskFeeds<'_>) -> Option<i64> {
+        (self == Self::Territory)
+            .then(|| isidis::ran_out(feeds))
+            .flatten()
     }
 }
 
@@ -148,16 +160,10 @@ const FACTION_ACTIONS: [DeskAction; 2] = [
     },
 ];
 
-const TERRITORY_ACTIONS: [DeskAction; 3] = [
+const TERRITORY_ACTIONS: [DeskAction; 2] = [
     DeskAction {
         label: "Refresh Progress Clocks",
         command: "+clocks",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Isidis Status",
-        command: "+operation",
         prefill_only: false,
         confirm_required: false,
     },
@@ -219,51 +225,6 @@ const SCENE_INTEL_ACTIONS: [DeskAction; 5] = [
     DeskAction {
         label: "Contact Lore...",
         command: "+npc/lore ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-];
-
-const SITE_STUDIO_ACTIONS: [DeskAction; 7] = [
-    DeskAction {
-        label: "List Site Proposals",
-        command: "+build",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Proposal Status",
-        command: "+build/status",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Inspect Active Proposal",
-        command: "+build/show",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Start New Site Proposal...",
-        command: "+build/place ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Answer Proposal Prompt...",
-        command: "+build/answer ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Submit Proposal (+build/go)...",
-        command: "+build/go ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Withdraw Proposal...",
-        command: "+build/withdraw ",
         prefill_only: true,
         confirm_required: false,
     },
@@ -1076,8 +1037,7 @@ mod tests {
 
     // ---- opening ----
 
-    /// The done test of CL.40a: a tab that has moved sends no command. The site builder is a
-    /// desk of its own (CL.61).
+    /// The done test of CL.40a: a tab that has moved sends no command. They all have.
     #[test]
     fn opening_a_tab_sends_no_command_and_asks_for_its_sections_once() {
         let network = |sections: Value| ("port.network", json!({ "sections": sections }));
@@ -1103,12 +1063,18 @@ mod tests {
         server.pass(ANSWERED);
         assert_eq!(
             asked(&mut server),
-            [],
+            [network(json!(["isidis_operation"]))],
             "the regions are on the first tab too"
         );
         server.press(b"4");
         server.pass(ANSWERED);
         assert_eq!(server.queries, ["scenes", "intel.list"]);
+        assert_eq!(server.commands, [""; 0]);
+
+        server.press(b"5");
+        server.pass(ANSWERED);
+        let sites = json!({ "sections": ["proposals", "standing", "places"] });
+        assert_eq!(asked(&mut server), [("build", sites)]);
         assert_eq!(server.commands, [""; 0]);
 
         server.press(b"3");
@@ -1300,6 +1266,8 @@ mod tests {
     fn a_region_shows_who_holds_it_and_its_place_on_the_map() {
         let mut server = RecordedServer::new();
         desk(&mut server, b"2");
+        // The operation and the Concession stand above the regions.
+        server.press(b"jj");
         shows(
             &mut server,
             &[
@@ -1368,6 +1336,7 @@ mod tests {
         server.press(b"\r\r");
         assert_eq!(server.commands, [""; 0], "the gate is shut");
 
+        let id = server.frames["port.finance"]["obligations"]["rows"][0]["id"].clone();
         let debt = |server: &mut RecordedServer, key: &str, value: Value| {
             let finance = server.frames.get_mut("port.finance").unwrap();
             finance["obligations"]["rows"][0][key] = value;
@@ -1382,7 +1351,7 @@ mod tests {
         assert_eq!(server.commands, [""; 0]);
         shows(
             &mut server,
-            &["Press Enter again to pay 5.00cr (+debts/pay 51)"],
+            &[format!("Press Enter again to pay 5.00cr (+debts/pay {id})").as_str()],
         );
 
         // Another amount is another question.
@@ -1395,7 +1364,7 @@ mod tests {
         shows(&mut server, &["Press Enter again to pay 9.00cr"]);
 
         server.press(b"\r");
-        assert_eq!(server.commands, ["+debts/pay 51"]);
+        assert_eq!(server.commands, [format!("+debts/pay {id}")]);
         says(
             &mut server,
             "Your account cannot cover 9.00cr; nothing was paid.",
@@ -1433,9 +1402,10 @@ mod tests {
         let mut server = RecordedServer::new();
         let finance = server.frames.get_mut("port.finance").unwrap();
         finance["obligations"]["rows"][0]["role"] = json!("creditor");
+        let id = format!("#{}", finance["obligations"]["rows"][0]["id"]);
         desk(&mut server, b"3");
         shows(&mut server, &["You owe nothing."]);
-        hides(&mut server, &["#51"]);
+        hides(&mut server, &[id.as_str()]);
     }
 
     /// The gate of a row that the server sent without its flag says neither yes nor no, and Enter does
@@ -1767,7 +1737,6 @@ mod tests {
     fn what_is_only_read_waits_for_its_row() {
         for read in [
             "+clocks",
-            "+operation",
             "+chronicle",
             "+record",
             "+recap",
@@ -1777,9 +1746,6 @@ mod tests {
         ] {
             let rows = WorldDeskTab::ALL.iter().flat_map(|tab| tab.actions());
             assert!(rows.clone().any(|row| row.command == read), "{read}");
-            for tab in WorldDeskTab::ALL {
-                assert!(!tab.refresh_queries().contains(&read), "{tab:?}");
-            }
         }
 
         // The answer shows as it came: indented, and whole when it is longer than the pane.
@@ -1851,19 +1817,14 @@ mod tests {
         const READ_ONLY_ALLOWLIST: &[&str] = &[
             "+chronicle",
             "+clocks",
-            "+operation",
             "+record",
             "+jobs",
             "+recap",
             "+recap/archive",
-            "+build",
-            "+build/status",
-            "+build/show",
         ];
         for &tab in WorldDeskTab::ALL {
-            for query in tab.refresh_queries() {
-                assert!(READ_ONLY_ALLOWLIST.contains(query), "{tab:?} asks {query}");
-            }
+            let opened = WorldDeskState::default().open_on(tab);
+            assert!(opened.commands.is_empty(), "{tab:?}");
             for (row, act) in tab.actions().iter().enumerate() {
                 let mut desk = WorldDeskState::default();
                 let _ = desk.open_on(tab);
@@ -1915,16 +1876,12 @@ mod tests {
     /// The sample's own numbers, so that a renamed field fails here and not on a player's screen.
     #[test]
     fn every_row_of_the_samples_is_drawn_with_no_unknown_field() {
-        for (number, rows) in [
-            (
-                b"1",
-                sample("port_network.json")["factions"]["rows"].clone(),
-            ),
-            (b"2", sample("port_network.json")["regions"]["rows"].clone()),
-        ] {
+        let rows = |section: &str| sample("port_network.json")[section]["rows"].clone();
+        // The operation and the Concession stand above the regions.
+        for (number, rows, more) in [(b"1", rows("factions"), 0), (b"2", rows("regions"), 2)] {
             let mut server = RecordedServer::new();
             desk(&mut server, number);
-            for _ in rows.as_array().unwrap() {
+            for _ in 0..rows.as_array().unwrap().len() + more {
                 server.press(b"\r");
                 server.pass(ANSWERED);
                 hides(&mut server, &["unknown"]);

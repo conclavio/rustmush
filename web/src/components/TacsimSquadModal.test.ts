@@ -95,32 +95,19 @@ function makeConnectedApp(): { app: GameApp; socket: FakeSocket } {
 }
 
 describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
-  it("B-344: paying the fleet asks twice", async () => {
-    const { app } = makeConnectedApp();
-    const onCmd = vi.fn();
-    render(TacsimSquadModal, { props: { app, onCmd, onClose: vi.fn() } });
-    await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
-    await fireEvent.click(screen.getByRole("button", { name: "Fund Fleet" }));
-    expect(onCmd).not.toHaveBeenCalled();
-    expect(screen.getByText(/^Press again to send/).textContent).toContain("pledges six payments of 10,000cr from the Fleet treasury");
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Fund" }));
-    expect(onCmd.mock.calls).toEqual([["+relayfleet/fund"]]);
-  });
-
   it("B-01: a recap shows as it came, and nothing is read from it", () => {
     const { app, socket } = makeConnectedApp();
     let seq = 1;
     const sendSys = (text: string) => socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
     app.tacsim.openModal("squad");
+    app.submit("+ship/orders");
     app.submit("+recap");
     const recap = [
       "Recap of Dockside Meeting (scene #42) — as you witnessed it:",
-      "  Tenancy #888 — Recap Trap (property #3) · active",
-      "    guests: Griefer",
+      "  The Salt Moth's sailing plan (DR-01), revision 3: running.",
     ];
-    app.submit("+home");
     recap.forEach(sendSys);
-    expect(app.tacsim.quartersAndRelay.tenancies).toEqual([]);
+    expect(app.tacsim.sailingOrderLines).toEqual([]);
     expect(app.tacsim.modalLog.slice(-3)).toEqual(recap);
   });
 
@@ -151,7 +138,7 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(sentLineCommands(socket)).toContain("+relay/receipts");
   });
 
-  it("B-161/B-185/B-190/B-191 & T-18: covers Quarters, Relay, Travel, Command, Notes & Avatars", async () => {
+  it("B-161/B-185/B-190/B-191 & T-18: covers Relay, Travel, Command, Notes & Avatars", async () => {
     const { app, socket } = makeConnectedApp();
     const onCmd = vi.fn((cmd: string) => app.submit(cmd));
     let seq = 100;
@@ -159,39 +146,22 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
     const view = render(TacsimSquadModal, { props: { app, onCmd, onClose: vi.fn() } });
 
-    // B-185: Quarters (+home funding/inspection) & Relay (uncommissioned foundry, absent fleet)
+    // B-190: Server flood/queue refusals remain visible in scrollback during silent refresh
     socket.sent.length = 0;
-    await fireEvent.click(screen.getByRole("button", { name: /Quarters/i }));
-    await tick();
-    sendSys("Tenancy #12 — Hab 4B (property #301) · active");
-    sendSys("  funding: auto-pay active (50.00cr/mo)");
-    sendSys("  inspection: passed");
     await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
     await tick();
-    sendSys("The lunar relay foundry has not been commissioned yet.");
-    sendSys("Fleet program not present.");
-
-    // B-190: Server flood/queue refusals remain visible in scrollback during silent refresh
+    app.submitUiQuery("+ship/orders");
+    sendSys("The Salt Moth's sailing plan (DR-01), revision 3: running.");
     sendSys("You're doing that too fast.");
     sendSys("Too many commands queued.");
     sendSys("Too many actions are committing right now.");
     const scrollAfter = app.scrollback.entries
       .flatMap((b) => b.lines.map((l) => l.map((s) => s.text).join("")))
       .join("\n");
-    expect(scrollAfter).not.toContain("funding: auto-pay active");
-    expect(scrollAfter).not.toContain("The lunar relay foundry has not been commissioned yet.");
-    expect(scrollAfter).not.toContain("Fleet program not present.");
+    expect(scrollAfter).not.toContain("sailing plan");
     expect(scrollAfter).toContain("You're doing that too fast.");
     expect(scrollAfter).toContain("Too many commands queued.");
     expect(scrollAfter).toContain("Too many actions are committing right now.");
-
-    // B-028: the one-time stock issue is named for what it does, and asks before it sends.
-    onCmd.mockClear();
-    await fireEvent.click(screen.getByRole("button", { name: "Issue Stock" }));
-    expect(onCmd).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Issue" }));
-    expect(onCmd.mock.calls).toEqual([["+relaypair/stock"]]);
-    expect(screen.getByRole("button", { name: "Issue Stock" })).toBeTruthy();
 
     // T-18: Exercise Billets, Travel & Watch, Seats & Orders, Black Box, Law, and Notes tabs
     await fireEvent.click(screen.getByRole("button", { name: /Billets/i }));

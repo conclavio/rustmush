@@ -66,15 +66,15 @@
    "sample": "port_industry.json",
    "frame": null,
    "words": [
-    "== Order 169: fittings x1 at the works",
+    "== Order 170: fittings x1 at the works",
     "Yard Maintenance Spine: booked, short 1 carbon_ore.",
     "Fee 265.00cr, booking fee 847.00cr.",
     "carbon ore, run-of-mine: 0 of 1 delivered. Stickney Yards can list 1 for you, for 60.00cr",
-    "  Have Stickney Yards list 1 of carbon ore, run-of-mine for you at 60.00cr each -> +works/buy 169=carbon_ore (one press)",
+    "  Have Stickney Yards list 1 of carbon ore, run-of-mine for you at 60.00cr each -> +works/buy 170=carbon_ore (one press)",
     "What you hold for it",
-    "  off: Deliver what order 169 still needs -> +works/deliver 169=all (one press): That hold carries none of order 169's short bill goods.",
+    "  off: Deliver what order 170 still needs -> +works/deliver 170=all (one press): That hold carries none of order 170's short bill goods.",
     "Its cancellation",
-    "  Cancel order 169 and lose the booking fee of 847.00cr -> +works/cancel 169"
+    "  Cancel order 170 and lose the booking fee of 847.00cr -> +works/cancel 170"
    ]
   },
   {

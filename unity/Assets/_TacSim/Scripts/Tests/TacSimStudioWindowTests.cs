@@ -604,39 +604,38 @@ namespace TacSim.Tests
         // --- B-410 ---
 
         [Test]
-        public void B410_PreflightIsOnTheWorkspaceTabAndItsAnswerReachesTheReadinessReport()
+        public void B410_AnAnswerIsReadOnTheWorkspaceTabAndReachesTheReadinessReport()
         {
             WithStudio((modal, go) =>
             {
                 TwoStagedFiles(modal);
-                Named(go, "FieldCInput").GetComponent<InputField>().text = " token-of-this-test ";
                 bool NotRun() => modal.EvaluateWorkspacePrReadiness().Gates.Exists(g => g.Id == "preflight" && g.Status != "pass");
                 Assert.IsTrue(NotRun());
 
-                var sent = new List<(string token, JsonNode payload)>();
-                var answer = new System.Threading.Tasks.TaskCompletionSource<ContentPrPreflightResponse>();
-                modal.SendPreflight = (url, token, payload) => { sent.Add((token, payload)); return answer.Task; };
-                Press(go, "Preflight");
-                Assert.IsFalse(Find(go, "Preflight").interactable, "One at a time.");
-                Find(go, "Preflight").onClick.Invoke();
-                Assert.AreEqual(1, sent.Count);
-                Assert.AreEqual("token-of-this-test", sent[0].token);
-                Assert.AreEqual(2, sent[0].payload["files"].Count);
-
-                answer.SetResult(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
+                string Answer(string rest) =>
+                    $"{{\"files_sha256\":\"{TacSimContentPrCoordinator.FilesSha256(TacSimContentPrCoordinator.BuildPreflightFiles(modal.Workspace.GetAllFiles()))}\",{rest}}}";
+                string clean = Answer(@"""ok"":true,""base_sha"":""abc"",""files"":[],""studio_branches"":[]");
+                GUIUtility.systemCopyBuffer = clean;
+                Press(go, "Read Answer");
                 Assert.IsNotNull(modal.LastPreflightResult);
                 Assert.IsFalse(NotRun());
                 Assert.That(modal.StatusMessage, Does.Contain("Preflight clean"));
-                Assert.IsTrue(Find(go, "Preflight").interactable);
 
-                // An answer about a text that has changed since is dropped.
-                answer = new System.Threading.Tasks.TaskCompletionSource<ContentPrPreflightResponse>();
-                Press(go, "Preflight");
+                // An answer about a text that has changed since is refused.
                 modal.Workspace.StageEdit("tacsim.pack.a", "sensors/a.json", Pack("tacsim.pack.a", "old"), Pack("tacsim.pack.a", "newer"));
                 modal.TakePreflightResponse(new ContentPrPreflightResponse { Error = "none yet" });
-                answer.SetResult(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
+                GUIUtility.systemCopyBuffer = clean;
+                Press(go, "Read Answer");
                 Assert.IsNull(modal.LastPreflightResult);
-                Assert.That(modal.ErrorMessage, Does.Contain("Run it again"));
+                Assert.That(modal.ErrorMessage, Does.Contain("other files"));
+
+                // The answer of a push names the pull request, and a refusal says why.
+                GUIUtility.systemCopyBuffer = Answer(@"""ok"":true,""pushed"":true,""branch"":""content-studio/x"",""pr_url"":""https://example.test/1""");
+                Press(go, "Read Answer");
+                Assert.That(modal.StatusMessage, Does.StartWith("Opened PR on content-studio/x"));
+                GUIUtility.systemCopyBuffer = Answer(@"""error"":""Why not."",""files"":[]");
+                Press(go, "Read Answer");
+                Assert.AreEqual("Refused: Why not.", modal.ErrorMessage);
 
                 // An answer that finds drift names the files.
                 var drift = new ContentPrPreflightResponse { HasConflicts = true, BaseSha = "abc" };

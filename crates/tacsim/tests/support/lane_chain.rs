@@ -1,6 +1,6 @@
 //! **The lane's newest strip chain** (doc 43 cut TS.8): what lanes v17–v54 added, stripped
-//! newest first, so a suite that rebuilds an older lane from the shipped one calls one function
-//! and a lane bump extends one chain.
+//! newest first, so a suite that rebuilds an older lane calls one function. They start from a copy of
+//! lane v55 ([`base`]), so a newer lane needs no new strip here.
 //!
 //! The one copy: tacsim's suites reach it through `support` (`sites::strip_sites` and
 //! `drones` call [`strip_wide_sites`]), and mush-server's `split_boundary` binary
@@ -8,6 +8,20 @@
 //! digests. It needs nothing but `serde_json`, so it stays includable from another crate.
 
 use serde_json::Value;
+
+/// The version of the lane that the strips below start from.
+const BASE_VERSION: u32 = 55;
+
+/// The text to build `version` of the lane from. Every strip undoes what was added up to
+/// [`BASE_VERSION`], so an older version is built from a copy of that one, and an edit of the shipped
+/// lane moves no published digest (doc 53, Q-53-25). A newer one starts from `shipped`.
+pub fn base(version: u32, shipped: &'static str) -> &'static str {
+    if version < BASE_VERSION {
+        include_str!("history/lane_v55.json")
+    } else {
+        shipped
+    }
+}
 
 /// **Doc 32 cut S.1: the 512 site's rows** — Urvara Reach's place, its two routes and its port.
 pub const WIDE_SITE_ROWS: [&str; 4] = [

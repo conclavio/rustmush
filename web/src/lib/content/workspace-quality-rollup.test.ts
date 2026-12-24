@@ -575,7 +575,7 @@ describe("workspace-quality-rollup (Engine #100)", () => {
       },
       note: "Standard Mk1 drill.",
     };
-    const regressedDrill: JsonValue = {
+    const regressedDrill = {
       version: 1,
       id: "tacsim.tool.drill_core_mk1",
       label: "",
@@ -616,8 +616,10 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const pipe = runWorkspaceReleasePipeline(staged, null, []);
     expect(pipe.changed).toBe(true);
     expect(pipe.prunedIds).toEqual(["tacsim.tool.unchanged"]);
-    expect(pipe.files.map((f) => f.currentDoc)).toEqual([regressedDrill]);
-    expect(pipe.updatedDocs).toEqual([]);
+    // Only the version moves: the drill ships at version 1.
+    const raised = { ...regressedDrill, version: 2 };
+    expect(pipe.files.map((f) => f.currentDoc)).toEqual([raised]);
+    expect(pipe.updatedDocs).toEqual([{ id: "tacsim.tool.drill_core_mk1", nextDoc: raised }]);
     expect(pipe.regressionsBefore).toBe(1);
     expect(pipe.regressionsAfter).toBe(1);
     expect(pipe.composedPrBody).toContain("### Content Studio advice (30 domains)");

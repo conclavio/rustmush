@@ -3,18 +3,79 @@
   "accounts": {
     "rows": [
       {
-        "available_minor": 2364300,
-        "available_text": "23643.00cr",
-        "held_minor": 84700,
-        "held_text": "847.00cr",
-        "id": 41,
+        "available_minor": 2349300,
+        "available_text": "23493.00cr",
+        "held_minor": 99700,
+        "held_text": "997.00cr",
+        "id": 43,
         "instrument": "tacsim.credit",
         "is_personal": true,
+        "may_spend": true,
         "name": "Captain",
+        "organization_id": null,
+        "organization_name": null,
         "posted_minor": 2449000,
         "posted_text": "24490.00cr",
         "scope_id": null,
         "status": "active"
+      },
+      {
+        "available_minor": 5000000,
+        "available_text": "50000.00cr",
+        "held_minor": 0,
+        "held_text": "0.00cr",
+        "id": 47,
+        "instrument": "tacsim.credit",
+        "is_personal": false,
+        "may_spend": false,
+        "name": "Larkline/root",
+        "organization_id": 30,
+        "organization_name": "Larkline",
+        "posted_minor": 5000000,
+        "posted_text": "50000.00cr",
+        "scope_id": 30,
+        "status": "active"
+      }
+    ],
+    "total": 2,
+    "truncated": false
+  },
+  "approvals": {
+    "rows": [
+      {
+        "accounts": [
+          {
+            "amount_minor": 1250000,
+            "amount_text": "12500.00cr",
+            "approved_count": 1,
+            "id": 47,
+            "needed_count": 2
+          }
+        ],
+        "approve_blocked_text": null,
+        "approved_by_you": false,
+        "can_approve": true,
+        "can_deny": true,
+        "deny_blocked_text": null,
+        "expires_utc": 379109,
+        "id": 0,
+        "is_personal": false,
+        "organization_id": 30,
+        "organization_name": "Larkline",
+        "payees": [
+          {
+            "id": 43,
+            "kind": "account",
+            "name": "Captain"
+          }
+        ],
+        "requested_by": {
+          "id": "#899",
+          "kind": "object",
+          "name": "Purser"
+        },
+        "requested_by_you": false,
+        "requested_utc": 292709
       }
     ],
     "total": 1,
@@ -23,16 +84,106 @@
   "contracts": {
     "rows": [
       {
+        "accept_blocked_text": null,
+        "accepted_by_you": false,
+        "accepted_count": 0,
+        "agree_blocked_text": "Contract #18 is not disputed.",
+        "can_accept": true,
+        "can_agree": false,
+        "can_cancel": false,
+        "can_dispute": false,
+        "cancel_blocked_text": "No such contract.",
+        "conditions": [
+          {
+            "attest_blocked_text": "Contract #18 is not live.",
+            "can_attest": false,
+            "is_met": false,
+            "number": 0,
+            "text": "attested by Captain (#895)"
+          },
+          {
+            "attest_blocked_text": null,
+            "can_attest": null,
+            "is_met": false,
+            "number": 1,
+            "text": "before 897605 on RealUtc"
+          }
+        ],
+        "conditions_satisfied": 0,
+        "conditions_total": 2,
+        "deadline": null,
+        "dispute_blocked_text": "Contract #18 is not live.",
+        "escrow_hold_count": 0,
+        "id": 18,
+        "is_personal": true,
+        "is_terminal": false,
+        "name": "Letters to Ceres",
+        "organization_id": null,
+        "organization_name": null,
+        "outcomes": [
+          {
+            "name": null,
+            "you_get_minor": 20000,
+            "you_get_text": "200.00cr"
+          }
+        ],
+        "parties": [
+          {
+            "has_accepted": false,
+            "id": "#899",
+            "is_yours": false,
+            "kind": "object",
+            "name": "Purser"
+          },
+          {
+            "has_accepted": false,
+            "id": "#895",
+            "is_yours": true,
+            "kind": "object",
+            "name": "Captain"
+          }
+        ],
+        "party_count": 2,
+        "state": "offered",
+        "visibility": "parties",
+        "you_pay_minor": 0,
+        "you_pay_text": "0.00cr"
+      },
+      {
+        "accept_blocked_text": "Contract #14 is not open for acceptance.",
         "accepted_by_you": true,
         "accepted_count": 2,
+        "agree_blocked_text": "Contract #14 is not disputed.",
+        "can_accept": false,
+        "can_agree": false,
+        "can_cancel": false,
+        "can_dispute": true,
+        "cancel_blocked_text": "Contract #14 is in force. Dispute it (@contract/dispute #14) and agree a refund, or wait for its deadline.",
+        "conditions": [
+          {
+            "attest_blocked_text": null,
+            "can_attest": null,
+            "is_met": false,
+            "number": 0,
+            "text": "a restricted external fact"
+          },
+          {
+            "attest_blocked_text": null,
+            "can_attest": null,
+            "is_met": false,
+            "number": 1,
+            "text": "a restricted external fact"
+          }
+        ],
         "conditions_satisfied": 0,
         "conditions_total": 2,
         "deadline": {
           "at": 31914833,
           "clock": "ic"
         },
+        "dispute_blocked_text": null,
         "escrow_hold_count": 1,
-        "id": 12,
+        "id": 14,
         "is_personal": true,
         "is_terminal": false,
         "name": "Passenger #801 to ceres",
@@ -53,7 +204,7 @@
         "parties": [
           {
             "has_accepted": true,
-            "id": "#893",
+            "id": "#895",
             "is_yours": true,
             "kind": "object",
             "name": "Captain"
@@ -73,16 +224,33 @@
         "you_pay_text": "0.00cr"
       },
       {
+        "accept_blocked_text": "Contract #9 is not open for acceptance.",
         "accepted_by_you": true,
         "accepted_count": 2,
+        "agree_blocked_text": "Contract #9 is not disputed.",
+        "can_accept": false,
+        "can_agree": false,
+        "can_cancel": false,
+        "can_dispute": true,
+        "cancel_blocked_text": "No such contract.",
+        "conditions": [
+          {
+            "attest_blocked_text": "Condition 0 is not yours to attest.",
+            "can_attest": false,
+            "is_met": false,
+            "number": 0,
+            "text": "attested by staff"
+          }
+        ],
         "conditions_satisfied": 0,
         "conditions_total": 1,
         "deadline": null,
+        "dispute_blocked_text": null,
         "escrow_hold_count": 0,
-        "id": 7,
+        "id": 9,
         "is_personal": true,
         "is_terminal": false,
-        "name": "First Captain charter, FPC-D-0402",
+        "name": "First Captain charter, FPC-D-0403",
         "organization_id": null,
         "organization_name": null,
         "outcomes": [
@@ -102,7 +270,7 @@
           },
           {
             "has_accepted": true,
-            "id": "#893",
+            "id": "#895",
             "is_yours": true,
             "kind": "object",
             "name": "Captain"
@@ -115,29 +283,37 @@
         "you_pay_text": "0.00cr"
       }
     ],
-    "total": 2,
+    "total": 3,
     "truncated": false
   },
   "coop": {
+    "buy_out_blocked_text": "The buyout is signed with the Passenger Moth docked at Ceres Freeport.",
     "buyout_contract_id": null,
-    "buyout_gap_minor": 6635700,
-    "buyout_gap_text": "66357.00cr",
+    "buyout_gap_minor": 6650700,
+    "buyout_gap_text": "66507.00cr",
     "buyout_minor": 9000000,
     "buyout_text": "90000.00cr",
-    "credit_account_id": 41,
+    "can_buy_out": false,
+    "can_release": false,
+    "credit_account_id": 43,
     "ended_utc": null,
     "enrolled_utc": 5122,
-    "hull_id": "#430",
+    "hull_id": "#449",
     "hull_name": "Passenger Moth",
     "in_force": true,
-    "lease_contract_id": 7,
+    "lease_contract_id": 9,
     "leased_utc": 5122,
     "margin_minor": 0,
     "margin_text": "0.00cr",
-    "mark": "FPC-D-0402",
+    "mark": "FPC-D-0403",
     "port": "ceres_port",
     "port_name": "Ceres Freeport",
     "record_unreadable": false,
+    "release_blocked_text": "The Passenger Moth goes back to the Co-op docked at Ceres Freeport.",
+    "release_forfeits": {
+      "crew_days": 146,
+      "reaction_mass_t": 108
+    },
     "sales": 0,
     "share_permille": 250,
     "share_words": "a quarter",
@@ -146,18 +322,42 @@
     "stake_minor": 2500000,
     "stake_text": "25000.00cr",
     "status": "active",
-    "vault_id": 168,
+    "title_is_own": false,
+    "vault_id": 169,
+    "venue": "ceres"
+  },
+  "coop_offer": {
+    "buyout_minor": 9000000,
+    "buyout_text": "90000.00cr",
+    "can_enroll": false,
+    "cargo_limit_kg": 100000,
+    "dormancy_utc_secs": 604800,
+    "enroll_blocked_text": "Enrollment is signed at the Registry & Co-op Desk in Ceres Freeport.",
+    "free_ship_count": 5,
+    "office_name": "Registry & Co-op Desk",
+    "pays_stake": false,
+    "port": "ceres_port",
+    "port_name": "Ceres Freeport",
+    "share_permille": 250,
+    "share_words": "a quarter",
+    "ship_class": "Dray",
+    "ship_count": 8,
+    "stake_minor": 2500000,
+    "stake_text": "25000.00cr",
     "venue": "ceres"
   },
   "credit": {
-    "available_minor": 2364300,
-    "available_text": "23643.00cr",
-    "held_minor": 84700,
-    "held_text": "847.00cr",
-    "id": 41,
+    "available_minor": 2349300,
+    "available_text": "23493.00cr",
+    "held_minor": 99700,
+    "held_text": "997.00cr",
+    "id": 43,
     "instrument": "tacsim.credit",
     "is_personal": true,
+    "may_spend": true,
     "name": "Captain",
+    "organization_id": null,
+    "organization_name": null,
     "posted_minor": 2449000,
     "posted_text": "24490.00cr",
     "scope_id": null,
@@ -166,6 +366,122 @@
   "enabled": true,
   "history_period_ic_secs": 604800,
   "history_window_periods": 24,
+  "holds": {
+    "rows": [
+      {
+        "account_id": 43,
+        "amount_minor": 15000,
+        "amount_text": "150.00cr",
+        "beneficiary": {
+          "id": "#899",
+          "kind": "object",
+          "name": "Purser"
+        },
+        "can_capture": false,
+        "can_release": true,
+        "capture_blocked_text": "unauthorized",
+        "contract_id": null,
+        "expires": null,
+        "id": 16,
+        "is_personal": true,
+        "organization_id": null,
+        "organization_name": null,
+        "purpose": "manual",
+        "reason": "the berth at Ceres",
+        "release_blocked_text": null,
+        "role": "payer"
+      },
+      {
+        "account_id": 43,
+        "amount_minor": 84700,
+        "amount_text": "847.00cr",
+        "beneficiary": {
+          "id": "#895",
+          "kind": "object",
+          "name": "Captain"
+        },
+        "can_capture": false,
+        "can_release": false,
+        "capture_blocked_text": "Hold #12 is a `industry.booking` reservation: it is captured by that system's own settlement and by nothing else.",
+        "contract_id": null,
+        "expires": null,
+        "id": 12,
+        "is_personal": true,
+        "organization_id": null,
+        "organization_name": null,
+        "purpose": "reservation",
+        "reason": "industry.booking #170",
+        "release_blocked_text": "Hold #12 is a `industry.booking` reservation: it is released by that system's own settlement and by nothing else.",
+        "role": "payer"
+      }
+    ],
+    "total": 2,
+    "truncated": false
+  },
+  "lots": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "can_dissolve": true,
+        "can_merge": true,
+        "can_split": true,
+        "dissolve_blocked_text": null,
+        "good": "metals",
+        "good_label": "metal concentrate",
+        "grade": 4,
+        "is_listed": false,
+        "is_personal": true,
+        "lot": "lot#101eeebf4a86de2b",
+        "merge_blocked_text": null,
+        "organization_id": null,
+        "organization_name": null,
+        "quantity": 4,
+        "split_blocked_text": null,
+        "vault_id": 169,
+        "vault_name": "FPC-D-0403 hold"
+      },
+      {
+        "can_dissolve": true,
+        "can_merge": true,
+        "can_split": true,
+        "dissolve_blocked_text": null,
+        "good": "metals",
+        "good_label": "metal concentrate",
+        "grade": 4,
+        "is_listed": false,
+        "is_personal": true,
+        "lot": "lot#2036cb6b2a239b4d",
+        "merge_blocked_text": null,
+        "organization_id": null,
+        "organization_name": null,
+        "quantity": 4,
+        "split_blocked_text": null,
+        "vault_id": 169,
+        "vault_name": "FPC-D-0403 hold"
+      },
+      {
+        "can_dissolve": false,
+        "can_merge": false,
+        "can_split": false,
+        "dissolve_blocked_text": "that lot is reserved or its identity is retired",
+        "good": "structural_alloys",
+        "good_label": "structural alloy stock",
+        "grade": 4,
+        "is_listed": true,
+        "is_personal": true,
+        "lot": "lot#31a53f0636e10470",
+        "merge_blocked_text": "that lot is reserved or its identity is retired",
+        "organization_id": null,
+        "organization_name": null,
+        "quantity": 20,
+        "split_blocked_text": "that lot is reserved or its identity is retired",
+        "vault_id": 169,
+        "vault_name": "FPC-D-0403 hold"
+      }
+    ],
+    "total": 3,
+    "truncated": false
+  },
   "market_history": {
     "rows": [
       {
@@ -833,7 +1149,7 @@
         "venue": "stickney"
       },
       {
-        "contract_id": 15,
+        "contract_id": 17,
         "expires_utc": null,
         "good": "structural_alloys",
         "good_label": "structural alloy stock",
@@ -854,14 +1170,19 @@
     "total": 2,
     "truncated": false
   },
-  "now_ic": 292589,
-  "now_utc": 292589,
+  "now_ic": 292853,
+  "now_utc": 292853,
   "obligations": {
     "rows": [
       {
+        "advance_blocked_text": "No such obligation.",
         "amount_minor": 500,
         "amount_text": "5.00cr",
+        "can_advance": false,
+        "can_cancel": false,
         "can_pay": false,
+        "can_reinstate": false,
+        "cancel_blocked_text": "No such obligation.",
         "cause": "berth",
         "counterparty": {
           "id": 23,
@@ -869,20 +1190,21 @@
           "name": "Stickney Yards"
         },
         "credit_account_id": null,
-        "debit_account_id": 41,
+        "debit_account_id": 43,
         "due": {
           "at": 378803,
           "clock": "ic"
         },
         "grace_deadline": null,
         "grace_missed": 0,
-        "id": 51,
+        "id": 52,
         "in_debts": false,
         "is_personal": true,
         "missed_total": 0,
         "organization_id": null,
         "organization_name": null,
-        "pay_blocked_text": "#51 is taken from your account when it falls due.",
+        "pay_blocked_text": "#52 is taken from your account when it falls due.",
+        "reinstate_blocked_text": "No such obligation.",
         "repeat_ic_secs": 86400,
         "repeat_utc_secs": null,
         "repeats": true,
@@ -1962,7 +2284,11 @@
     "sections": [
       "credit",
       "accounts",
+      "approvals",
+      "holds",
+      "lots",
       "coop",
+      "coop_offer",
       "obligations",
       "contracts",
       "my_listings",
@@ -1974,14 +2300,18 @@
   "port": "stickney_port",
   "port_name": "Stickney Yards",
   "revisions": {
-    "port.finance/accounts": 0,
-    "port.finance/contracts": 0,
-    "port.finance/coop": 0,
-    "port.finance/credit": 5,
+    "port.finance/accounts": 12,
+    "port.finance/approvals": 2,
+    "port.finance/contracts": 21,
+    "port.finance/coop": 1,
+    "port.finance/coop_offer": 0,
+    "port.finance/credit": 7,
+    "port.finance/holds": 4,
+    "port.finance/lots": 0,
     "port.finance/market_history": 0,
     "port.finance/my_listings": 1,
     "port.finance/my_orders": 6,
-    "port.finance/obligations": 2,
+    "port.finance/obligations": 3,
     "port.finance/order_depth": 0
   },
   "schema": {

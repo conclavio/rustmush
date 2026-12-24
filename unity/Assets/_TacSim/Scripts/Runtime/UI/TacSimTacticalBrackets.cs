@@ -156,6 +156,7 @@ namespace TacSim.UI
         private Text _dockDampText;
         private Image _dockAssistImg;
         private Button _dockAssistBtn;
+        private Button _dockAbortBtn;
         private Text _dockAssistText;
         private GameObject _dockBrakeGo;
         private Button _dockBrakeBtn;
@@ -201,7 +202,7 @@ namespace TacSim.UI
         }
         public bool ClickDockDampenersForTests()
         {
-            if (!IsDockingReticleVisible || _space == null || _space.IsHullWrecked) return false;
+            if (!IsDockingReticleVisible || _space == null) return false;
             if (_dockDampBtn != null && !_dockDampBtn.interactable) return false;
             if (!_space.TriggerDockingDampenerToggle()) return false;
             OnDockDampenersToggleClicked?.Invoke();
@@ -209,7 +210,7 @@ namespace TacSim.UI
         }
         public bool ClickDockAssistForTests()
         {
-            if (!IsDockingReticleVisible || _space == null || _space.IsHullWrecked) return false;
+            if (!IsDockingReticleVisible || _space == null) return false;
             if (_dockAssistBtn != null && !_dockAssistBtn.interactable) return false;
             if (!_space.TriggerDockingAssistToggle()) return false;
             OnDockAssistToggleClicked?.Invoke();
@@ -246,7 +247,7 @@ namespace TacSim.UI
         public string DockingStatusTextSnapshot => _dockStatusText != null ? _dockStatusText.text : string.Empty;
         public bool ClickDockingBrakeForTests()
         {
-            if (!IsDockingBrakeButtonVisible || _space == null || _space.IsHullWrecked || _space.ActiveDockingSession == null) return false;
+            if (!IsDockingBrakeButtonVisible || _space == null || _space.ActiveDockingSession == null) return false;
             if (!_space.TriggerDockingBrakePulse()) return false;
             OnDockBrakeClicked?.Invoke();
             return true;
@@ -798,7 +799,7 @@ namespace TacSim.UI
                     sub = $"{sub} · 0 dV";
                 }
 
-                ConfigureBracket(_pool[used], pos, blipLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !spaceWrecked && !b.IsTorpedo && !(b.IsRock && spaceDryDv));
+                ConfigureBracket(_pool[used], pos, blipLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo);
                 used++;
             }
 
@@ -1803,9 +1804,9 @@ namespace TacSim.UI
             SetRect(_dockAssistText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             var abortGo = CreatePanel(_dockingReticleWidget.transform, "DockAbortButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(74f, -64f), new Vector2(218f, -42f), new Color(0.56f, 0.14f, 0.16f, 0.94f));
-            var abortBtn = abortGo.AddComponent<Button>();
-            abortBtn.targetGraphic = abortGo.GetComponent<Image>();
-            abortBtn.onClick.AddListener(() => OnDockAbortClicked?.Invoke());
+            _dockAbortBtn = abortGo.AddComponent<Button>();
+            _dockAbortBtn.targetGraphic = abortGo.GetComponent<Image>();
+            _dockAbortBtn.onClick.AddListener(() => OnDockAbortClicked?.Invoke());
             var abortTxt = CreateText(abortGo.transform, "ABORT DOCK [BKSP]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.90f));
             SetRect(abortTxt.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
@@ -1866,9 +1867,8 @@ namespace TacSim.UI
             bool showBrake = closureDanger && !spaceWrecked;
             if (_dockBrakeGo != null && _dockBrakeGo.activeSelf != showBrake)
                 _dockBrakeGo.SetActive(showBrake);
-            if (_dockBrakeBtn != null) _dockBrakeBtn.interactable = showBrake;
-            if (_dockDampBtn != null) _dockDampBtn.interactable = !spaceWrecked;
-            if (_dockAssistBtn != null) _dockAssistBtn.interactable = !spaceWrecked;
+            foreach (var button in new[] { _dockBrakeBtn, _dockDampBtn, _dockAssistBtn, _dockAbortBtn })
+                TacSimOrderButton.Show(button, _space, "+helm/dock abort", keepPlace: true);
             if (_dockClosureFill != null)
             {
                 _dockClosureFill.rectTransform.anchorMax = new Vector2(1f, Mathf.Max(0.03f, closureNorm));

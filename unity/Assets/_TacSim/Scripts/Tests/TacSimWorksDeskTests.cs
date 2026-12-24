@@ -51,7 +51,7 @@ namespace TacSim.Tests
         {
             Assert.IsNull(TacSimWorksDesk.FactsOfOrders(null));
             var facts = TacSimWorksDesk.FactsOfOrders(RecordedPortServer.Sample("port_industry.json")["orders"]);
-            Assert.AreEqual(("169", "fittings", ("carbon_ore", 1)), (facts.Single().OrderId, facts.Single().Recipe, facts.Single().Shortfalls.Single()));
+            Assert.AreEqual(("170", "fittings", ("carbon_ore", 1)), (facts.Single().OrderId, facts.Single().Recipe, facts.Single().Shortfalls.Single()));
             var quote = TacSimWorksDesk.QuoteFacts(RecordedPortServer.Sample("port_industry_recipe.json")["recipes"]);
             Assert.AreEqual(("dray", ("structural_alloys", 163)), (quote.Recipe, quote.Shortfalls[0]));
         }

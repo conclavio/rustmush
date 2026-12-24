@@ -181,12 +181,6 @@ describe("the desk that a reply feeds", () => {
     accountStanding: ["+license", "+license/buy"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],
     miningClaims: ["+mine", "+claim/list", "+registry"],
-    orbitalAssay: ["+mine/status"],
-    worldAffairs: ["+operation"],
-    quartersAndRelay: ["+home", "+guest"],
-    travelSeatsOrders: ["+travel", "+stakeout", "+intercept", "+seat", "+crewcall"],
-    relayFoundryAndMuster: ["+relaypair", "+relayfleet", "+muster"],
-    worldgenBuilder: ["+build"],
   };
 
   it("is reached from each of its own verbs (B-125)", () => {
@@ -199,10 +193,13 @@ describe("the desk that a reply feeds", () => {
       "+clocks", "+chronicle", "+chronicle/archive 0", "+recap", "+npc/lore Ilse=charter", "+hull/box #91 24", "+relay/receipts",
       "@corridor/show ceres_stickney", "@tacsim/time show", "@tacsim/pack list", "@mind/doctrine Line",
       "@facility/list", "@wo/list", "@deposit/list", "@license/show", "@recovery/status", "+market/vendors",
-      "+factions", "+faction Concord", "+standing", "+territory", "+relay", "+orders", "+orders/ack #1", "+order Ann=Go",
+      "+factions", "+faction Concord", "+standing", "+territory", "+operation", "+relay", "+orders", "+orders/ack #1", "+order Ann=Go",
       "+record", "+jobs", "+job #1", "+request Lamp=Out", "+scene", "+timestop", "+intel", "+contacts", "+contact a1b2",
       "+order/report Ann=a1b2", "@prop/envelopes me", "+law", "+law/report 2 go", "+notes", "+note me/route=Go",
-      "+party", "+party/leave 4", "+field", "+field/void", "+focus", "+focus/release",
+      "+travel", "+travel/status", "+travel/cancel", "+stakeout", "+stakeout/end", "+intercept Ann", "+intercept/release #2",
+      "+seat/list", "+seat/accept op1/seat4", "+crewcall/list", "+muster op1", "+muster/lock op1",
+      "+relaypair", "+relaypair/stock", "+relayfleet", "+relayfleet/fund",
+      "+home", "+home/leave 4", "+guest", "+guest/add Ilse", "+party", "+party/leave 4", "+field", "+field/void", "+focus", "+focus/release",
       "+market/history volatiles", "+market/depth volatiles", "+market/mine", "+market/orders", "+market/show 1", "+market/quote 1",
       "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",
       "@mind/prove a VS b", "@mind/proves", "@mind/proving 4", "@mind/report 4", "@mind/cancel 4", "@mind/forget 4",
@@ -211,6 +208,7 @@ describe("the desk that a reply feeds", () => {
       "+works", "+works/order metals", "+yard", "+yard/fund dray=org:3", "+core", "+core/offers", "+enduser", "+enduser/apply go",
       "+minds", "+minds/holdings", "@mind", "@mind/list", "@mind/publish 7 form=open", "@mind/attest 7", "@mind/rate scout@4",
       "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88", "sim history",
+      "+build", "+build/status", "+build/show 14", "+build/place shop=Hi",
     ])
       expect(classifyPendingParserFamilies(verb), verb).toEqual([]);
   });

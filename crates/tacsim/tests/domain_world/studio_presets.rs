@@ -58,6 +58,11 @@ fn refusals(tool: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_preset_of_a_component_passes_check_and_publish() {
+    assert_eq!(refusals("component_presets"), Vec::<String>::new());
+}
+
+#[test]
 fn a_quick_trade_leg_passes_check_and_publish() {
     assert_eq!(refusals("trade_leg"), Vec::<String>::new());
 }

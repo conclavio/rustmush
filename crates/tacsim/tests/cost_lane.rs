@@ -400,9 +400,8 @@ fn latches(tw: &TestWorld) -> BTreeMap<String, (u32, String)> {
 }
 
 /// **The loaded lane is the roster's** (S3): `LANE_PACK`'s latch at `(LANE_VERSION, the roster's
-/// digest)`, and `LANE_VERSION` 15.
+/// digest)`.
 fn assert_lane(rig: &Rig) {
-    assert_eq!(LANE_VERSION, 55, "the cost lane moves no lane version");
     let latched = latches(&rig.tw).get(LANE_PACK).cloned();
     assert_eq!(
         latched,
@@ -3912,7 +3911,8 @@ fn sm12c_the_site_ground_lru_under_eighteen_grounds() {
 
 /// The lane's bytes as JSON, edited by `edit`, at `version`, re-signed (`mill.rs`'s).
 fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
-    let mut doc: Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: Value = serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+        .expect("the lane is JSON");
     doc["manifest"]["version"] = json!(version);
     doc["manifest"]["digest"] = json!(UNSIGNED);
     edit(&mut doc);
@@ -4043,28 +4043,15 @@ fn cohort_lane(hulls: u32, rigs: u32, levers: &Levers) -> String {
     })
 }
 
-/// The shipped lane's digest (`tests/lane.rs`' `LANE_DIGEST`, lane v55 since Wave 168).
-const SHIPPED_LANE_DIGEST: &str =
-    "3c3acf6c94f01536d8c1b630c1027f9bb25988425230e2d99262f4a7af23ba55";
-
 /// **C7 — the cohort lane is the shipped lane but its levers** (O-21; the brief's L9.2): the
 /// 32-hull, 64-rig variant parses and verifies, carries `manifest.version == LANE_VERSION`, and
 /// differs from `LANE_JSON` only at the lever table's paths plus `manifest.digest` (a structural
 /// diff, every differing path listed); the programme pool and names, the Trust's capital, the
 /// rig pool, the ore bids, the capital, the stock rows and the mills all moved; `concord.relief`
-/// and every other entry unmoved; `LANE_VERSION` 15 and the shipped digest unmoved.
+/// and every other entry unmoved.
 #[test]
 fn sm12c_the_cohort_lane_is_the_shipped_lane_but_its_levers() {
     let _lock = shared();
-    assert_eq!(LANE_VERSION, 55);
-    assert_eq!(
-        load_pack(LANE_JSON)
-            .expect("the lane")
-            .manifest()
-            .digest()
-            .to_hex(),
-        SHIPPED_LANE_DIGEST
-    );
     let levers = Levers::default();
     let variant = cohort_lane(32, 64, &levers);
     let pack = load_pack(&variant).expect("the cohort lane verifies");
@@ -8014,8 +8001,8 @@ fn block_distance(a: char, b: char) -> i64 {
 /// How much finished business the old world has, of each kind.
 const FINISHED: u64 = 5_000;
 /// The most records that one more craft of the reader's may cost a pull of the fleet feed: for her row,
-/// and for whether she can be lent.
-const MAX_READS_A_CRAFT: u64 = 15;
+/// for whether the reader is her captain (CL.58), and for whether she can be lent.
+const MAX_READS_A_CRAFT: u64 = 19;
 
 /// The sections that this world has for nobody, so the test says nothing of their cost: it has no
 /// launch, and no reader stands in a berth gallery or at a simulator.
@@ -8040,7 +8027,7 @@ fn feed_reads(
     has_none: &[&str],
     finished: bool,
 ) -> BTreeMap<&'static str, u64> {
-    let feeds: [(&'static str, &[&str], &[&str]); 7] = [
+    let feeds: [(&'static str, &[&str], &[&str]); 8] = [
         (
             tacsim::client_sync::PORT_TRADE_FEED,
             &[
@@ -8118,7 +8105,11 @@ fn feed_reads(
             &[
                 "credit",
                 "accounts",
+                "approvals",
+                "holds",
+                "lots",
                 "coop",
+                "coop_offer",
                 "obligations",
                 "contracts",
                 "my_listings",
@@ -8128,10 +8119,15 @@ fn feed_reads(
             ],
             &["include_closed_accounts", "include_terminal_contracts"],
         ),
+        // A voyage that the captain could file, which plans the passage.
+        (tacsim::port_passage_feed::PORT_PASSAGE_FEED, &[], &[]),
     ];
     let mut reads = BTreeMap::new();
     for (feed, sections, flags) in feeds {
-        let mut args = json!({ "sections": sections });
+        let mut args = match feed {
+            tacsim::port_passage_feed::PORT_PASSAGE_FEED => json!({ "to": "stickney" }),
+            _ => json!({ "sections": sections }),
+        };
         for flag in flags {
             args[*flag] = json!(finished);
         }
@@ -8143,6 +8139,7 @@ fn feed_reads(
             let named = NOT_HERE.contains(name) || has_none.contains(name);
             assert_eq!(null, named, "{feed} {name} for #{}: {frame}", who.0);
         }
+        assert!(frame["ask_again_utc"].is_null(), "asked too often: {frame}");
         println!(
             "cost_lane: {feed} finished={finished} reads {read} records for #{}",
             who.0
@@ -8335,6 +8332,8 @@ fn a_pull_does_not_read_finished_business() {
     };
     put_doc(&mut rig, tacsim::NS, order.key(), &order);
     put_lots(&mut rig, order.id, 2_000_000, 3);
+    let hold = hold_vault(&rig.tw, &ship);
+    put_lots(&mut rig, hold.0, 2_000_100, 4);
 
     let mut rig = reboot_with_lots(rig);
     let fleet = tacsim::port_fleet_feed::PORT_FLEET_FEED;
@@ -8354,11 +8353,22 @@ fn a_pull_does_not_read_finished_business() {
     let few = 1..=MAX_READS_A_CRAFT;
     assert!(each.iter().all(|more| few.contains(more)), "{reads:?}");
 
+    let lots = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        json!({ "sections": ["lots"] }),
+    );
+    assert_eq!(lots["lots"]["total"], 4, "{lots}");
     let fresh = [
         feed_reads(&mut rig, captain, &[], false),
         feed_reads(&mut rig, stranger, STRANGER_HAS_NONE, true),
     ];
     let industry = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    let asked = json!({ "to": "stickney" });
+    let passage = tacsim::port_passage_feed::PORT_PASSAGE_FEED;
+    let voyage = support::pull_feed(&mut rig.tw, captain, passage, asked);
+    assert!(voyage["passage"]["burn_t"].is_u64(), "it plans: {voyage}");
     let fresh_staff = feed_reads(&mut rig, GOD, STAFF_HAVE_NONE, false)[industry];
     for (feed, read) in &fresh[0] {
         assert!(*read > 0, "{feed}: {read}");

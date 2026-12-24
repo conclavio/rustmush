@@ -66,7 +66,7 @@ describe("the works, the yard, the fitting shop and the register", () => {
   it("tell the supply card what the open orders here lack, and nothing while they were not read", () => {
     expect(orderFacts(undefined)).toBeNull();
     expect(orderFacts(sample("port_industry.json")["orders"])).toEqual([
-      { orderId: "169", recipe: "fittings", shortfalls: [{ goodSlug: "carbon_ore", requiredQty: 1 }] },
+      { orderId: "170", recipe: "fittings", shortfalls: [{ goodSlug: "carbon_ore", requiredQty: 1 }] },
     ]);
   });
 });

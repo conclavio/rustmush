@@ -56,8 +56,7 @@ namespace TacSim.Tests
             foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab))) world.SelectTab(tab);
             world.SetOpen(false);
             foreach (SocialModalTab tab in Enum.GetValues(typeof(SocialModalTab))) squad.SetOpen(true, tab);
-            CollectionAssert.IsSupersetOf(_sent, new[] { "+operation" });
-            string[] read = { "+clocks", "+chronicle", "+recap", "+record", "+npc/", "+hull/box", "+relay/receipts", "+law", "+notes" };
+            string[] read = { "+clocks", "+operation", "+chronicle", "+recap", "+record", "+npc/", "+hull/box", "+relay/receipts", "+law", "+notes" };
             CollectionAssert.IsEmpty(_sent.Where(c => read.Any(r => c.StartsWith(r, StringComparison.Ordinal))));
         }
 

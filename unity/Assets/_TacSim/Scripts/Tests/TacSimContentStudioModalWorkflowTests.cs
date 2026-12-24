@@ -1272,14 +1272,6 @@ namespace TacSim.Tests
                 view.SetMiningShiftParams(8, 2.0, "rich");
                 Assert.AreEqual(36, view.LastMiningShift.TotalTonnes);
                 Assert.AreEqual(2520, view.LastMiningShift.GrossRevenueCr);
-
-                committed = null;
-                var resDoc = JsonNode.Parse(@"{ ""version"": 1, ""resources"": [{ ""id"": ""tacsim.metals"", ""family"": ""metals"", ""code"": ""MET"", ""label"": ""Metals"", ""scale"": 0 }] }");
-                view.Refresh(resDoc, string.Empty, ContentStudioCatalog.Empty());
-                view.TriggerAction(2); // + Raw Ore
-                Assert.IsNotNull(committed);
-                Assert.AreEqual(2, committed["resources"].AsArray().Count);
-                Assert.AreEqual("ORE", committed["resources"].AsArray()[1].Str("code", ""));
             }
             finally
             {

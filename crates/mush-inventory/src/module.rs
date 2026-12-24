@@ -63,6 +63,7 @@ pub struct InventoryModule {
     core_inputs: Option<crate::core_input::CoreInputBinding>,
     bay_parts: Option<crate::bay_part::BayPartBinding>,
     indivisible: Option<std::sync::Arc<dyn crate::lot_hold::IndivisibleGoods>>,
+    lot_watch: Option<Arc<dyn crate::places::LotWatch>>,
 }
 
 impl InventoryModule {
@@ -79,7 +80,15 @@ impl InventoryModule {
             core_inputs: None,
             bay_parts: None,
             indivisible: None,
+            lot_watch: None,
         }
+    }
+
+    /// **Doc 53 unit CL.28d**: install the ear on the lots in each vault ([`crate::places::LotWatch`]).
+    #[must_use]
+    pub fn with_lot_watch(mut self, watch: Arc<dyn crate::places::LotWatch>) -> Self {
+        self.lot_watch = Some(watch);
+        self
     }
 
     /// **Name the composition's indivisible goods** (doc 39 cut IN.2, Q-39-27): a part is one
@@ -564,6 +573,8 @@ impl GameModule for InventoryModule {
             mush_core::WorldEventKind::ActionStateChanged,
             Arc::new(crate::places::LotIndex {
                 lots: families.lots.clone(),
+                lot_holds: families.lot_holds.clone(),
+                watch: self.lot_watch.clone(),
             }),
         );
 

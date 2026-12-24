@@ -1,0 +1,2715 @@
+{
+  "tool": "component_presets",
+  "cases": [
+    {
+      "name": "ammunition ball_762",
+      "files": [
+        {
+          "id": "tacsim.pack.ap_30",
+          "repo_path": "ammunition/ap_30.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.ammunition.ap_30",
+              "value": {
+                "kind": "ammunition",
+                "def": {
+                  "label": "7.62 mm ball",
+                  "damage": 3,
+                  "penetration_class": "ball",
+                  "count_per_load": 600,
+                  "note": "Doc 49 unit CC.2's load (Q-49-22): 120 rounds, forty pulls of three, about six and a half minutes of fire at the autocannon's 10,000 ms cycle. 20 damage is 16b cut AE.2's, a sixth of the 105 mm round's 120. The penetration class is carried and nothing reads it yet, so no armour shrugs a round off."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ammunition ap_30",
+      "files": [
+        {
+          "id": "tacsim.pack.ap_30",
+          "repo_path": "ammunition/ap_30.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "ammunition he_105",
+      "files": [
+        {
+          "id": "tacsim.pack.ap_30",
+          "repo_path": "ammunition/ap_30.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.ammunition.ap_30",
+              "value": {
+                "kind": "ammunition",
+                "def": {
+                  "label": "105 mm HE",
+                  "damage": 120,
+                  "penetration_class": "he",
+                  "count_per_load": 24,
+                  "note": "Doc 49 unit CC.2's load (Q-49-22): 120 rounds, forty pulls of three, about six and a half minutes of fire at the autocannon's 10,000 ms cycle. 20 damage is 16b cut AE.2's, a sixth of the 105 mm round's 120. The penetration class is carried and nothing reads it yet, so no armour shrugs a round off."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ammunition laser_charge",
+      "files": [
+        {
+          "id": "tacsim.pack.ap_30",
+          "repo_path": "ammunition/ap_30.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.ammunition.ap_30",
+              "value": {
+                "kind": "ammunition",
+                "def": {
+                  "label": "laser charge",
+                  "damage": 120,
+                  "penetration_class": "beam",
+                  "count_per_load": 500,
+                  "note": "Doc 49 unit CC.2's load (Q-49-22): 120 rounds, forty pulls of three, about six and a half minutes of fire at the autocannon's 10,000 ms cycle. 20 damage is 16b cut AE.2's, a sixth of the 105 mm round's 120. The penetration class is carried and nothing reads it yet, so no armour shrugs a round off."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ammunition missile_round",
+      "files": [
+        {
+          "id": "tacsim.pack.ap_30",
+          "repo_path": "ammunition/ap_30.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.ammunition.ap_30",
+              "value": {
+                "kind": "ammunition",
+                "def": {
+                  "label": "anti-armor missile",
+                  "damage": 350,
+                  "penetration_class": "shaped",
+                  "count_per_load": 4,
+                  "note": "Doc 49 unit CC.2's load (Q-49-22): 120 rounds, forty pulls of three, about six and a half minutes of fire at the autocannon's 10,000 ms cycle. 20 damage is 16b cut AE.2's, a sixth of the 105 mm round's 120. The penetration class is carried and nothing reads it yet, so no armour shrugs a round off."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "core doctrine",
+      "files": [
+        {
+          "id": "tacsim.pack.cores",
+          "repo_path": "cores/cores.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "core line",
+      "files": [
+        {
+          "id": "tacsim.pack.cores",
+          "repo_path": "cores/cores.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.core.doctrine",
+              "value": {
+                "kind": "core",
+                "def": {
+                  "label": "line core",
+                  "class": "II",
+                  "governed": true,
+                  "note": "Class I of doc 17 section 9 (17b cut M3.1): a think every second at 1,500 operations, twelve contact rows with the odds on two, two condition slots and thirty-two memory keys. The box the Registry's doctrine is rated for, fitted to the scout car and the drone, which their pilots fly. Compute is scarce in 2350, so the automation that runs on it is excellent and narrow, and the people above it are decisive. The figures are the class table's and are not authored here; a core is its class and whether it is governed."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "core command",
+      "files": [
+        {
+          "id": "tacsim.pack.cores",
+          "repo_path": "cores/cores.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.core.doctrine",
+              "value": {
+                "kind": "core",
+                "def": {
+                  "label": "command core",
+                  "class": "III",
+                  "governed": true,
+                  "note": "Class I of doc 17 section 9 (17b cut M3.1): a think every second at 1,500 operations, twelve contact rows with the odds on two, two condition slots and thirty-two memory keys. The box the Registry's doctrine is rated for, fitted to the scout car and the drone, which their pilots fly. Compute is scarce in 2350, so the automation that runs on it is excellent and narrow, and the people above it are decisive. The figures are the class table's and are not authored here; a core is its class and whether it is governed."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "core command_ungoverned",
+      "files": [
+        {
+          "id": "tacsim.pack.cores",
+          "repo_path": "cores/cores.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.core.doctrine",
+              "value": {
+                "kind": "core",
+                "def": {
+                  "label": "command core",
+                  "class": "III",
+                  "governed": false,
+                  "note": "Class I of doc 17 section 9 (17b cut M3.1): a think every second at 1,500 operations, twelve contact rows with the odds on two, two condition slots and thirty-two memory keys. The box the Registry's doctrine is rated for, fitted to the scout car and the drone, which their pilots fly. Compute is scarce in 2350, so the automation that runs on it is excellent and narrow, and the people above it are decisive. The figures are the class table's and are not authored here; a core is its class and whether it is governed."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "plant light_mk1",
+      "files": [
+        {
+          "id": "tacsim.pack.plants",
+          "repo_path": "plants/plants.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "plant vehicle_mk1",
+      "files": [
+        {
+          "id": "tacsim.pack.plants",
+          "repo_path": "plants/plants.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.plant.light_mk1",
+              "value": {
+                "kind": "plant",
+                "def": {
+                  "label": "vehicle power plant",
+                  "mass_kg": 1800,
+                  "states": [
+                    "off",
+                    "starting",
+                    "online"
+                  ],
+                  "note": "The plant in the prospector rig, the scout, the drone and the target (doc 39 cut IN.1, Q-39-35): 300 kg, priced at 5,000 cr in goods.json."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "plant walker_mk1",
+      "files": [
+        {
+          "id": "tacsim.pack.plants",
+          "repo_path": "plants/plants.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.plant.light_mk1",
+              "value": {
+                "kind": "plant",
+                "def": {
+                  "label": "walker power plant",
+                  "mass_kg": 2500,
+                  "states": [
+                    "off",
+                    "starting",
+                    "online"
+                  ],
+                  "note": "The plant in the prospector rig, the scout, the drone and the target (doc 39 cut IN.1, Q-39-35): 300 kg, priced at 5,000 cr in goods.json."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "plant station_mk1",
+      "files": [
+        {
+          "id": "tacsim.pack.plants",
+          "repo_path": "plants/plants.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.plant.light_mk1",
+              "value": {
+                "kind": "plant",
+                "def": {
+                  "label": "station power plant",
+                  "mass_kg": 8000,
+                  "states": [
+                    "off",
+                    "starting",
+                    "online"
+                  ],
+                  "note": "The plant in the prospector rig, the scout, the drone and the target (doc 39 cut IN.1, Q-39-35): 300 kg, priced at 5,000 cr in goods.json."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "plant hauler_mk1",
+      "files": [
+        {
+          "id": "tacsim.pack.plants",
+          "repo_path": "plants/plants.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.plant.light_mk1",
+              "value": {
+                "kind": "plant",
+                "def": {
+                  "label": "hauler power plant",
+                  "mass_kg": 30000,
+                  "states": [
+                    "off",
+                    "starting",
+                    "online"
+                  ],
+                  "note": "The plant in the prospector rig, the scout, the drone and the target (doc 39 cut IN.1, Q-39-35): 300 kg, priced at 5,000 cr in goods.json."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "plant capital_mk1",
+      "files": [
+        {
+          "id": "tacsim.pack.plants",
+          "repo_path": "plants/plants.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.plant.light_mk1",
+              "value": {
+                "kind": "plant",
+                "def": {
+                  "label": "capital power plant",
+                  "mass_kg": 60000,
+                  "states": [
+                    "off",
+                    "starting",
+                    "online"
+                  ],
+                  "note": "The plant in the prospector rig, the scout, the drone and the target (doc 39 cut IN.1, Q-39-35): 300 kg, priced at 5,000 cr in goods.json."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "curve stock_direct_fire",
+      "files": [
+        {
+          "id": "tacsim.pack.resolution",
+          "repo_path": "resolution.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "curve precision_optics",
+      "files": [
+        {
+          "id": "tacsim.pack.resolution",
+          "repo_path": "resolution.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.resolution.stock",
+              "value": {
+                "kind": "resolution",
+                "def": {
+                  "label": "Stabilized precision optics resolution",
+                  "hit_curve": [
+                    [
+                      0,
+                      0
+                    ],
+                    [
+                      250,
+                      80
+                    ],
+                    [
+                      500,
+                      220
+                    ],
+                    [
+                      1000,
+                      480
+                    ],
+                    [
+                      2000,
+                      740
+                    ],
+                    [
+                      4000,
+                      900
+                    ],
+                    [
+                      8000,
+                      960
+                    ],
+                    [
+                      16000,
+                      985
+                    ]
+                  ],
+                  "error_terms": {
+                    "shooter_speed": 600,
+                    "target_lateral_speed": 650,
+                    "gunnery": 1200,
+                    "sensor_condition": 750
+                  },
+                  "p_min": 15,
+                  "p_max": 970,
+                  "note": "Cut C's table. x is doc 16 section 3.5 step 3's angular_size_mrad * 1000 / error_mrad, so x = 1000 is a target exactly as wide as the error cone and the curve puts that at 350 per mille. The stock tank's 350 cm front at 1 km is 3.5 mrad against a 3 mrad cone at rest, x = 1166, about 40 per cent; the same shot at 2 km is 1.75 mrad against 6 mrad, x = 291, about 6 per cent. p_min 10 keeps a hopeless shot from being an arithmetic certainty of a miss (a lucky round exists) and p_max 950 keeps a point-blank shot from being a certainty of a hit. The four weights are per-mille multipliers cut W applies to its own measured terms; gunnery is 1000 because every stock rating is 1 through the PilotProfile seam."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "curve suppression_heavy",
+      "files": [
+        {
+          "id": "tacsim.pack.resolution",
+          "repo_path": "resolution.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.resolution.stock",
+              "value": {
+                "kind": "resolution",
+                "def": {
+                  "label": "Unstabilized suppression-cone resolution",
+                  "hit_curve": [
+                    [
+                      0,
+                      0
+                    ],
+                    [
+                      250,
+                      30
+                    ],
+                    [
+                      500,
+                      90
+                    ],
+                    [
+                      1000,
+                      240
+                    ],
+                    [
+                      2000,
+                      480
+                    ],
+                    [
+                      4000,
+                      720
+                    ],
+                    [
+                      8000,
+                      860
+                    ],
+                    [
+                      16000,
+                      920
+                    ]
+                  ],
+                  "error_terms": {
+                    "shooter_speed": 1400,
+                    "target_lateral_speed": 1100,
+                    "gunnery": 850,
+                    "sensor_condition": 400
+                  },
+                  "p_min": 5,
+                  "p_max": 900,
+                  "note": "Cut C's table. x is doc 16 section 3.5 step 3's angular_size_mrad * 1000 / error_mrad, so x = 1000 is a target exactly as wide as the error cone and the curve puts that at 350 per mille. The stock tank's 350 cm front at 1 km is 3.5 mrad against a 3 mrad cone at rest, x = 1166, about 40 per cent; the same shot at 2 km is 1.75 mrad against 6 mrad, x = 291, about 6 per cent. p_min 10 keeps a hopeless shot from being an arithmetic certainty of a miss (a lucky round exists) and p_max 950 keeps a point-blank shot from being a certainty of a hit. The four weights are per-mille multipliers cut W applies to its own measured terms; gunnery is 1000 because every stock rating is 1 through the PilotProfile seam."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sensor visual_mk1",
+      "files": [
+        {
+          "id": "tacsim.pack.visual_mk1",
+          "repo_path": "sensors/visual_mk1.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "sensor thermal_mk1",
+      "files": [
+        {
+          "id": "tacsim.pack.visual_mk1",
+          "repo_path": "sensors/visual_mk1.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.sensor.visual_mk1",
+              "value": {
+                "kind": "sensor",
+                "def": {
+                  "label": "Mk1 thermal sight",
+                  "max_range_cells": 45,
+                  "max_attenuation": 30,
+                  "classify_after_ms": 5000,
+                  "sees_wrecks": false,
+                  "share_range_cells": 30,
+                  "signature": [
+                    {
+                      "class": "road",
+                      "moving_permille": 1000,
+                      "stopped_permille": 1000
+                    },
+                    {
+                      "class": "ground",
+                      "moving_permille": 1000,
+                      "stopped_permille": 980
+                    },
+                    {
+                      "class": "grass",
+                      "moving_permille": 1000,
+                      "stopped_permille": 960
+                    },
+                    {
+                      "class": "rubble",
+                      "moving_permille": 1000,
+                      "stopped_permille": 950
+                    },
+                    {
+                      "class": "woods_light",
+                      "moving_permille": 960,
+                      "stopped_permille": 920
+                    },
+                    {
+                      "class": "woods_heavy",
+                      "moving_permille": 920,
+                      "stopped_permille": 880
+                    }
+                  ],
+                  "emission": null,
+                  "jamming": null,
+                  "note": "max_range_cells 60, classify_after_ms 3,000 and share_range_cells 30 are 16b section 9's own constants, moved to content as that table says. max_attenuation 40 is cut C's, picked off the atlas's own opacity table rather than out of the air: light woods attenuate 25 and heavy woods 60, so 40 is the line that lets a tank see through one belt of light woods and not through a canopy. sees_wrecks false is what makes doc 16 section 3.3's 'an obstacle and a contact, never a target' start as an obstacle only. THE SIGNATURE TABLE (cut S.1) scales the reach per mille by the ground the target stands on, moving against stopped: moving on a road is 1000 and hides nothing, stopped in heavy woods is 500 and is seen at half the reach, and the rows between are that one axis -- bare ground 900, grass 800, rubble 700, light woods 650, stopped. A class the table does not name is 1000/1000, so this is the list of grounds that conceal and not a list every class must appear in; open water is deliberately absent."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sensor ecm_mk1",
+      "files": [
+        {
+          "id": "tacsim.pack.visual_mk1",
+          "repo_path": "sensors/visual_mk1.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.sensor.visual_mk1",
+              "value": {
+                "kind": "sensor",
+                "def": {
+                  "label": "Mk1 jamming pod",
+                  "max_range_cells": 1,
+                  "max_attenuation": 0,
+                  "classify_after_ms": 0,
+                  "sees_wrecks": false,
+                  "share_range_cells": 0,
+                  "signature": [],
+                  "emission": null,
+                  "jamming": {
+                    "radius_cells": 6,
+                    "attenuation_cost": 25,
+                    "signature_permille": 150
+                  },
+                  "note": "max_range_cells 60, classify_after_ms 3,000 and share_range_cells 30 are 16b section 9's own constants, moved to content as that table says. max_attenuation 40 is cut C's, picked off the atlas's own opacity table rather than out of the air: light woods attenuate 25 and heavy woods 60, so 40 is the line that lets a tank see through one belt of light woods and not through a canopy. sees_wrecks false is what makes doc 16 section 3.3's 'an obstacle and a contact, never a target' start as an obstacle only. THE SIGNATURE TABLE (cut S.1) scales the reach per mille by the ground the target stands on, moving against stopped: moving on a road is 1000 and hides nothing, stopped in heavy woods is 500 and is seen at half the reach, and the rows between are that one axis -- bare ground 900, grass 800, rubble 700, light woods 650, stopped. A class the table does not name is 1000/1000, so this is the list of grounds that conceal and not a list every class must appear in; open water is deliberately absent."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sensor eccm_mk1",
+      "files": [
+        {
+          "id": "tacsim.pack.visual_mk1",
+          "repo_path": "sensors/visual_mk1.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.sensor.visual_mk1",
+              "value": {
+                "kind": "sensor",
+                "def": {
+                  "label": "Mk1 counter-filter",
+                  "max_range_cells": 1,
+                  "max_attenuation": 0,
+                  "classify_after_ms": 0,
+                  "sees_wrecks": false,
+                  "share_range_cells": 0,
+                  "signature": [],
+                  "emission": {
+                    "attenuation_recovery": 25,
+                    "signature_recovery_permille": 75
+                  },
+                  "jamming": null,
+                  "note": "max_range_cells 60, classify_after_ms 3,000 and share_range_cells 30 are 16b section 9's own constants, moved to content as that table says. max_attenuation 40 is cut C's, picked off the atlas's own opacity table rather than out of the air: light woods attenuate 25 and heavy woods 60, so 40 is the line that lets a tank see through one belt of light woods and not through a canopy. sees_wrecks false is what makes doc 16 section 3.3's 'an obstacle and a contact, never a target' start as an obstacle only. THE SIGNATURE TABLE (cut S.1) scales the reach per mille by the ground the target stands on, moving against stopped: moving on a road is 1000 and hides nothing, stopped in heavy woods is 500 and is seen at half the reach, and the rows between are that one axis -- bare ground 900, grass 800, rubble 700, light woods 650, stopped. A class the table does not name is 1000/1000, so this is the list of grounds that conceal and not a list every class must appear in; open water is deliberately absent."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mount twin_tubes",
+      "files": [
+        {
+          "id": "tacsim.pack.space_mounts",
+          "repo_path": "space/mounts.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "mount turret_laser",
+      "files": [
+        {
+          "id": "tacsim.pack.space_mounts",
+          "repo_path": "space/mounts.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "mount spinal_gun",
+      "files": [
+        {
+          "id": "tacsim.pack.space_mounts",
+          "repo_path": "space/mounts.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "mount rotary_pd",
+      "files": [
+        {
+          "id": "tacsim.pack.space_mounts",
+          "repo_path": "space/mounts.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "fit dray_hauler",
+      "files": [
+        {
+          "id": "tacsim.pack.space_fits",
+          "repo_path": "space/fits.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "fit corvette_escort",
+      "files": [
+        {
+          "id": "tacsim.pack.space_fits",
+          "repo_path": "space/fits.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.space_fit.dray",
+              "value": {
+                "kind": "space_fit",
+                "def": {
+                  "label": "Republic Customs corvette",
+                  "unit": "tacsim.unit.corvette",
+                  "pixel_model": "corvette",
+                  "decoys": 6,
+                  "rcs": {
+                    "trans_dv_mmps_per_frame": 40,
+                    "closure_dv_mmps_per_frame": 35,
+                    "attitude_rate_mdeg_s_per_frame": 240,
+                    "roll_rate_mdeg_s_per_frame": 320,
+                    "damp_trans_mmps_per_frame": 20,
+                    "damp_attitude_mdeg_s_per_frame": 120,
+                    "damp_roll_mdeg_s_per_frame": 160,
+                    "kg_per_pulse_batch": 1
+                  },
+                  "mounts": [
+                    {
+                      "id": "torp_bow",
+                      "mount": "tacsim.space_mount.twin_tubes",
+                      "magazine": 8
+                    },
+                    {
+                      "id": "laser_1",
+                      "mount": "tacsim.space_mount.turret_laser_short",
+                      "modes": [
+                        "offence",
+                        "defence"
+                      ],
+                      "mode": "offence"
+                    },
+                    {
+                      "id": "laser_2",
+                      "mount": "tacsim.space_mount.turret_laser",
+                      "modes": [
+                        "offence",
+                        "defence"
+                      ],
+                      "mode": "defence"
+                    },
+                    {
+                      "id": "rail_spinal",
+                      "mount": "tacsim.space_mount.spinal_gun",
+                      "magazine": 24
+                    },
+                    {
+                      "id": "pdc_port",
+                      "mount": "tacsim.space_mount.rotary_pd",
+                      "magazine": 3000
+                    },
+                    {
+                      "id": "pdc_stbd",
+                      "mount": "tacsim.space_mount.rotary_pd",
+                      "magazine": 3000
+                    }
+                  ],
+                  "note": "Doc 49 unit CC.8. Q-49-25: the Dray keeps dual-mode lasers, starting in offence, so a sealed mind's Dray answers fire (R-47-2). Her screen is a hauler's: two rotaries alone let one round of a salvo in two through at range, unless she puts her lasers in defence and gives up her answer. A hull with no fit of its own flies this one."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "fit raider_heavy",
+      "files": [
+        {
+          "id": "tacsim.pack.space_fits",
+          "repo_path": "space/fits.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.space_fit.dray",
+              "value": {
+                "kind": "space_fit",
+                "def": {
+                  "label": "Belt raider",
+                  "unit": "tacsim.unit.raider_heavy",
+                  "pixel_model": "raider",
+                  "decoys": 6,
+                  "rcs": {
+                    "trans_dv_mmps_per_frame": 35,
+                    "closure_dv_mmps_per_frame": 30,
+                    "attitude_rate_mdeg_s_per_frame": 210,
+                    "roll_rate_mdeg_s_per_frame": 280,
+                    "damp_trans_mmps_per_frame": 18,
+                    "damp_attitude_mdeg_s_per_frame": 105,
+                    "damp_roll_mdeg_s_per_frame": 140,
+                    "kg_per_pulse_batch": 1
+                  },
+                  "mounts": [
+                    {
+                      "id": "torp_bow",
+                      "mount": "tacsim.space_mount.twin_tubes",
+                      "magazine": 8
+                    },
+                    {
+                      "id": "laser_1",
+                      "mount": "tacsim.space_mount.turret_laser",
+                      "modes": [
+                        "offence",
+                        "defence"
+                      ],
+                      "mode": "offence"
+                    },
+                    {
+                      "id": "laser_2",
+                      "mount": "tacsim.space_mount.turret_laser",
+                      "modes": [
+                        "offence",
+                        "defence"
+                      ],
+                      "mode": "defence"
+                    },
+                    {
+                      "id": "rail_spinal",
+                      "mount": "tacsim.space_mount.spinal_gun_slow",
+                      "magazine": 24
+                    },
+                    {
+                      "id": "pdc_port",
+                      "mount": "tacsim.space_mount.rotary_pd",
+                      "magazine": 3000
+                    },
+                    {
+                      "id": "pdc_stbd",
+                      "mount": "tacsim.space_mount.rotary_pd",
+                      "magazine": 3000
+                    }
+                  ],
+                  "note": "Doc 49 unit CC.8. Q-49-25: the Dray keeps dual-mode lasers, starting in offence, so a sealed mind's Dray answers fire (R-47-2). Her screen is a hauler's: two rotaries alone let one round of a salvo in two through at range, unless she puts her lasers in defence and gives up her answer. A hull with no fit of its own flies this one."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "fit halcyon_cruiser",
+      "files": [
+        {
+          "id": "tacsim.pack.space_fits",
+          "repo_path": "space/fits.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.space_fit.dray",
+              "value": {
+                "kind": "space_fit",
+                "def": {
+                  "label": "Halcyon cruiser",
+                  "unit": "tacsim.unit.halcyon",
+                  "pixel_model": "halcyon",
+                  "decoys": 8,
+                  "rcs": {
+                    "trans_dv_mmps_per_frame": 18,
+                    "closure_dv_mmps_per_frame": 15,
+                    "attitude_rate_mdeg_s_per_frame": 100,
+                    "roll_rate_mdeg_s_per_frame": 140,
+                    "damp_trans_mmps_per_frame": 9,
+                    "damp_attitude_mdeg_s_per_frame": 50,
+                    "damp_roll_mdeg_s_per_frame": 70,
+                    "kg_per_pulse_batch": 2
+                  },
+                  "mounts": [
+                    {
+                      "id": "torp_bow",
+                      "mount": "tacsim.space_mount.twin_tubes",
+                      "magazine": 16
+                    },
+                    {
+                      "id": "laser_dorsal",
+                      "mount": "tacsim.space_mount.turret_laser",
+                      "modes": [
+                        "offence",
+                        "defence"
+                      ],
+                      "mode": "offence"
+                    },
+                    {
+                      "id": "laser_ventral",
+                      "mount": "tacsim.space_mount.turret_laser",
+                      "modes": [
+                        "offence",
+                        "defence"
+                      ],
+                      "mode": "offence"
+                    },
+                    {
+                      "id": "rail_spinal",
+                      "mount": "tacsim.space_mount.spinal_gun",
+                      "magazine": 32
+                    },
+                    {
+                      "id": "pdc_port",
+                      "mount": "tacsim.space_mount.rotary_pd",
+                      "magazine": 4000
+                    },
+                    {
+                      "id": "pdc_stbd",
+                      "mount": "tacsim.space_mount.rotary_pd",
+                      "magazine": 4000
+                    },
+                    {
+                      "id": "pdc_dorsal",
+                      "mount": "tacsim.space_mount.rotary_pd",
+                      "magazine": 4000
+                    },
+                    {
+                      "id": "pdc_ventral",
+                      "mount": "tacsim.space_mount.rotary_pd",
+                      "magazine": 4000
+                    }
+                  ],
+                  "note": "Doc 49 unit CC.8. Q-49-25: the Dray keeps dual-mode lasers, starting in offence, so a sealed mind's Dray answers fire (R-47-2). Her screen is a hauler's: two rotaries alone let one round of a salvo in two through at range, unless she puts her lasers in defence and gives up her answer. A hull with no fit of its own flies this one."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "good dense_bulk_trade",
+      "files": [
+        {
+          "id": "market/goods.json",
+          "repo_path": "market/goods.json",
+          "adds": [
+            {
+              "at": "/goods/-",
+              "value": {
+                "id": "alloy_ingot",
+                "label": "refined alloy bars",
+                "family": "structural_alloys",
+                "class": "trade",
+                "ledger_unit": "t",
+                "quote_unit": "t",
+                "measures": {
+                  "si.mass_kg": 1000,
+                  "si.volume_l": 350
+                },
+                "stowage": "stow.bulk",
+                "consumable": null,
+                "reference_major": 350,
+                "note": "Dense trade cargo (350 L/t) that weighs out a Dray hold before cubing out."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "good bulky_crated_trade",
+      "files": [
+        {
+          "id": "market/goods.json",
+          "repo_path": "market/goods.json",
+          "adds": [
+            {
+              "at": "/goods/-",
+              "value": {
+                "id": "crated_machinery",
+                "label": "crated yard assemblies",
+                "family": "industrial_parts",
+                "class": "trade",
+                "ledger_unit": "t",
+                "quote_unit": "t",
+                "measures": {
+                  "si.mass_kg": 1000,
+                  "si.volume_l": 2400
+                },
+                "stowage": "stow.bulk",
+                "consumable": null,
+                "reference_major": 480,
+                "note": "Low-density crated fittings (2,400 L/t) that cube out a Dray hold before weighing out."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "good raw_hopper_ore",
+      "files": [
+        {
+          "id": "market/goods.json",
+          "repo_path": "market/goods.json",
+          "adds": [
+            {
+              "at": "/goods/-",
+              "value": {
+                "id": "cobalt_ore",
+                "label": "run-of-mine ore",
+                "family": "metals",
+                "class": "trade",
+                "ledger_unit": "t",
+                "quote_unit": "t",
+                "measures": {
+                  "si.mass_kg": 1000,
+                  "si.volume_l": 600
+                },
+                "stowage": "stow.ore",
+                "consumable": null,
+                "reference_major": 80,
+                "note": "Run-of-mine ore requiring a Dray-P ore-rated hopper (stow.ore, 600 L/t)."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "good munitions_crate",
+      "files": [
+        {
+          "id": "market/goods.json",
+          "repo_path": "market/goods.json",
+          "adds": [
+            {
+              "at": "/goods/-",
+              "value": {
+                "id": "ammo_crate",
+                "label": "canistered cannon rounds",
+                "family": "munitions",
+                "class": "trade",
+                "ledger_unit": "round",
+                "quote_unit": "round",
+                "measures": {
+                  "si.mass_kg": 25,
+                  "si.volume_l": 35
+                },
+                "stowage": "stow.bulk",
+                "consumable": null,
+                "munitions": {
+                  "ammunition": "tacsim.ammunition.he_105",
+                  "rounds_per_unit": 1
+                },
+                "reference_major": 60,
+                "note": "Canistered munitions lot (25 kg / 35 L per round, within Dray value bounds)."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tool drill_mk1_core",
+      "files": [
+        {
+          "id": "tools/drill_core_mk1.json",
+          "repo_path": "tools/drill_core_mk1.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "tool drill_fast_auger",
+      "files": [
+        {
+          "id": "tools/drill_core_mk1.json",
+          "repo_path": "tools/drill_core_mk1.json",
+          "adds": [
+            {
+              "at": "/role/drill/cycle_s",
+              "value": 1200
+            },
+            {
+              "at": "/role/drill/rock_factor",
+              "value": 1
+            },
+            {
+              "at": "/role/drill/energy_cu",
+              "value": 1600
+            },
+            {
+              "at": "/role/drill/yield_t/rich",
+              "value": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tool drill_deep_bore",
+      "files": [
+        {
+          "id": "tools/drill_core_mk1.json",
+          "repo_path": "tools/drill_core_mk1.json",
+          "adds": [
+            {
+              "at": "/role/drill/cycle_s",
+              "value": 2400
+            },
+            {
+              "at": "/role/drill/rock_factor",
+              "value": 3
+            },
+            {
+              "at": "/role/drill/energy_cu",
+              "value": 3200
+            },
+            {
+              "at": "/role/drill/yield_t/lean",
+              "value": 2
+            },
+            {
+              "at": "/role/drill/yield_t/fair",
+              "value": 4
+            },
+            {
+              "at": "/role/drill/yield_t/rich",
+              "value": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tool battery_mk1_pack",
+      "files": [
+        {
+          "id": "tools/battery_mk1.json",
+          "repo_path": "tools/battery_mk1.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "tool battery_rapid_bay",
+      "files": [
+        {
+          "id": "tools/battery_mk1.json",
+          "repo_path": "tools/battery_mk1.json",
+          "adds": [
+            {
+              "at": "/role/battery/capacity_cu",
+              "value": 80000
+            },
+            {
+              "at": "/role/battery/bay_recharge_cu_per_ic_hour",
+              "value": 60000
+            },
+            {
+              "at": "/role/battery/drive_cu_per_nominal_cell",
+              "value": 14
+            },
+            {
+              "at": "/role/battery/reserve_permille",
+              "value": 80
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tool battery_long_haul",
+      "files": [
+        {
+          "id": "tools/battery_mk1.json",
+          "repo_path": "tools/battery_mk1.json",
+          "adds": [
+            {
+              "at": "/role/battery/capacity_cu",
+              "value": 160000
+            },
+            {
+              "at": "/role/battery/bay_recharge_cu_per_ic_hour",
+              "value": 40000
+            },
+            {
+              "at": "/role/battery/drive_cu_per_nominal_cell",
+              "value": 12
+            },
+            {
+              "at": "/role/battery/reserve_permille",
+              "value": 100
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tool scanner_mk1_mast",
+      "files": [
+        {
+          "id": "tools/scanner_mk1.json",
+          "repo_path": "tools/scanner_mk1.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "tool scanner_wide_sweep",
+      "files": [
+        {
+          "id": "tools/scanner_mk1.json",
+          "repo_path": "tools/scanner_mk1.json",
+          "adds": [
+            {
+              "at": "/role/scanner/scan_s",
+              "value": 900
+            },
+            {
+              "at": "/role/scanner/scan_radius_cells",
+              "value": 64
+            },
+            {
+              "at": "/role/scanner/mast_cm",
+              "value": 350
+            },
+            {
+              "at": "/role/scanner/scan_cu",
+              "value": 1500
+            },
+            {
+              "at": "/role/scanner/sound_radius_cells",
+              "value": 20
+            },
+            {
+              "at": "/role/scanner/quiet_radius_cells",
+              "value": 10
+            },
+            {
+              "at": "/role/scanner/sound_cu",
+              "value": 2400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tool scanner_quiet_probe",
+      "files": [
+        {
+          "id": "tools/scanner_mk1.json",
+          "repo_path": "tools/scanner_mk1.json",
+          "adds": [
+            {
+              "at": "/role/scanner/scan_s",
+              "value": 450
+            },
+            {
+              "at": "/role/scanner/scan_radius_cells",
+              "value": 32
+            },
+            {
+              "at": "/role/scanner/mast_cm",
+              "value": 180
+            },
+            {
+              "at": "/role/scanner/scan_cu",
+              "value": 750
+            },
+            {
+              "at": "/role/scanner/sound_s",
+              "value": 900
+            },
+            {
+              "at": "/role/scanner/sound_radius_cells",
+              "value": 12
+            },
+            {
+              "at": "/role/scanner/quiet_radius_cells",
+              "value": 10
+            },
+            {
+              "at": "/role/scanner/sound_cu",
+              "value": 1400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "recipe ore_milling",
+      "files": [
+        {
+          "id": "tacsim.industry.recipes",
+          "repo_path": "industry/recipes-v2.json",
+          "adds": [
+            {
+              "at": "/entries/ore_milling",
+              "value": {
+                "kind": "recipe",
+                "def": {
+                  "label": "Metal Ore Milling",
+                  "requires": [
+                    "tacsim.works"
+                  ],
+                  "work_units": 2,
+                  "output_lots": "pooled",
+                  "inputs": [
+                    {
+                      "commodity": "metal_ore",
+                      "units": 10
+                    }
+                  ],
+                  "outputs": [
+                    {
+                      "commodity": "metals",
+                      "units": 4
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "recipe alloy_smelting",
+      "files": [
+        {
+          "id": "tacsim.industry.recipes",
+          "repo_path": "industry/recipes-v2.json",
+          "adds": [
+            {
+              "at": "/entries/alloy_smelting",
+              "value": {
+                "kind": "recipe",
+                "def": {
+                  "label": "Structural Alloy Smelting",
+                  "requires": [
+                    "tacsim.works"
+                  ],
+                  "work_units": 4,
+                  "output_lots": "pooled",
+                  "inputs": [
+                    {
+                      "commodity": "metals",
+                      "units": 5
+                    },
+                    {
+                      "commodity": "carbon_ore",
+                      "units": 2
+                    }
+                  ],
+                  "outputs": [
+                    {
+                      "commodity": "structural_alloys",
+                      "units": 4
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "recipe munitions_run",
+      "files": [
+        {
+          "id": "tacsim.industry.recipes",
+          "repo_path": "industry/recipes-v2.json",
+          "adds": [
+            {
+              "at": "/entries/munitions_run",
+              "value": {
+                "kind": "recipe",
+                "def": {
+                  "label": "105 mm HE Munitions Run",
+                  "requires": [
+                    "tacsim.works"
+                  ],
+                  "work_units": 45,
+                  "output_lots": "pooled",
+                  "inputs": [
+                    {
+                      "commodity": "structural_alloys",
+                      "units": 1
+                    },
+                    {
+                      "commodity": "carbon_ore",
+                      "units": 1
+                    },
+                    {
+                      "commodity": "volatiles",
+                      "units": 1
+                    }
+                  ],
+                  "outputs": [
+                    {
+                      "commodity": "ammo_he_105",
+                      "units": 40
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "recipe cannon_assembly",
+      "files": [
+        {
+          "id": "tacsim.industry.recipes",
+          "repo_path": "industry/recipes-v2.json",
+          "adds": [
+            {
+              "at": "/entries/cannon_assembly",
+              "value": {
+                "kind": "recipe",
+                "def": {
+                  "label": "105 mm Cannon Mount Assembly",
+                  "requires": [
+                    "tacsim.yard"
+                  ],
+                  "work_units": 120,
+                  "output_lots": "each",
+                  "inputs": [
+                    {
+                      "commodity": "structural_alloys",
+                      "units": 20
+                    },
+                    {
+                      "commodity": "industrial_parts",
+                      "units": 15
+                    }
+                  ],
+                  "outputs": [
+                    {
+                      "commodity": "tacsim.part.weapon.cannon_105",
+                      "units": 1
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "hull dray_hauler",
+      "files": [
+        {
+          "id": "tacsim.industry.hulls",
+          "repo_path": "industry/hulls-v2.json",
+          "adds": [
+            {
+              "at": "/entries/dray_2",
+              "value": {
+                "kind": "recipe",
+                "def": {
+                  "label": "Dray hull",
+                  "output_lots": "each",
+                  "inputs": [
+                    {
+                      "commodity": "structural_alloys",
+                      "units": 163
+                    },
+                    {
+                      "commodity": "industrial_parts",
+                      "units": 55
+                    }
+                  ],
+                  "outputs": [
+                    {
+                      "commodity": "tacsim.hull_kit.dray_2",
+                      "units": 1
+                    }
+                  ],
+                  "requires": [
+                    "tacsim.yard"
+                  ],
+                  "work_units": 288
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "hull prospector_rig",
+      "files": [
+        {
+          "id": "tacsim.industry.hulls",
+          "repo_path": "industry/hulls-v2.json",
+          "adds": [
+            {
+              "at": "/entries/tv_prospector_2",
+              "value": {
+                "kind": "recipe",
+                "def": {
+                  "label": "Prospector hull",
+                  "output_lots": "each",
+                  "inputs": [
+                    {
+                      "commodity": "structural_alloys",
+                      "units": 5
+                    },
+                    {
+                      "commodity": "industrial_parts",
+                      "units": 2
+                    }
+                  ],
+                  "outputs": [
+                    {
+                      "commodity": "tacsim.hull_kit.tv_prospector_2",
+                      "units": 1
+                    }
+                  ],
+                  "requires": [
+                    "tacsim.yard"
+                  ],
+                  "work_units": 48
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "hull line_tank",
+      "files": [
+        {
+          "id": "tacsim.industry.hulls",
+          "repo_path": "industry/hulls-v2.json",
+          "adds": [
+            {
+              "at": "/entries/line_tank_2",
+              "value": {
+                "kind": "recipe",
+                "def": {
+                  "label": "Line tank hull",
+                  "output_lots": "each",
+                  "inputs": [
+                    {
+                      "commodity": "structural_alloys",
+                      "units": 20
+                    },
+                    {
+                      "commodity": "industrial_parts",
+                      "units": 7
+                    }
+                  ],
+                  "outputs": [
+                    {
+                      "commodity": "tacsim.hull_kit.line_tank_2",
+                      "units": 1
+                    }
+                  ],
+                  "requires": [
+                    "tacsim.yard",
+                    "tacsim.yard.heavy"
+                  ],
+                  "work_units": 48
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "hull biped_walker",
+      "files": [
+        {
+          "id": "tacsim.industry.hulls",
+          "repo_path": "industry/hulls-v2.json",
+          "adds": [
+            {
+              "at": "/entries/biped_mk1_2",
+              "value": {
+                "kind": "recipe",
+                "def": {
+                  "label": "Mk1 biped hull",
+                  "output_lots": "each",
+                  "inputs": [
+                    {
+                      "commodity": "structural_alloys",
+                      "units": 34
+                    },
+                    {
+                      "commodity": "industrial_parts",
+                      "units": 15
+                    }
+                  ],
+                  "outputs": [
+                    {
+                      "commodity": "tacsim.hull_kit.biped_mk1_2",
+                      "units": 1
+                    }
+                  ],
+                  "requires": [
+                    "tacsim.yard",
+                    "tacsim.yard.heavy"
+                  ],
+                  "work_units": 72
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tariff freeport_standard",
+      "files": [
+        {
+          "id": "market/workshop_tariff.json",
+          "repo_path": "market/workshop_tariff.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "tariff coop_subsidized",
+      "files": [
+        {
+          "id": "market/workshop_tariff.json",
+          "repo_path": "market/workshop_tariff.json",
+          "adds": [
+            {
+              "at": "/tariff/cost_per_structural_point_repair",
+              "value": 75
+            },
+            {
+              "at": "/tariff/duration_ic_per_structural_point_repair",
+              "value": 30
+            },
+            {
+              "at": "/tariff/base_cost_reconstruct_section",
+              "value": 60000
+            },
+            {
+              "at": "/tariff/base_duration_ic_reconstruct_section",
+              "value": 21600
+            },
+            {
+              "at": "/tariff/cost_repair_component",
+              "value": 15000
+            },
+            {
+              "at": "/tariff/duration_ic_repair_component",
+              "value": 5400
+            },
+            {
+              "at": "/tariff/labor_cost_replace_component",
+              "value": 30000
+            },
+            {
+              "at": "/tariff/duration_ic_replace_component",
+              "value": 10800
+            },
+            {
+              "at": "/tariff/cost_per_ammo_round",
+              "value": 20
+            },
+            {
+              "at": "/tariff/duration_ic_rearm_component",
+              "value": 1200
+            },
+            {
+              "at": "/tariff/max_multiplier_permille",
+              "value": 1500
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tariff frontier_emergency",
+      "files": [
+        {
+          "id": "market/workshop_tariff.json",
+          "repo_path": "market/workshop_tariff.json",
+          "adds": [
+            {
+              "at": "/tariff/cost_per_structural_point_repair",
+              "value": 150
+            },
+            {
+              "at": "/tariff/duration_ic_per_structural_point_repair",
+              "value": 48
+            },
+            {
+              "at": "/tariff/base_cost_reconstruct_section",
+              "value": 100000
+            },
+            {
+              "at": "/tariff/base_duration_ic_reconstruct_section",
+              "value": 36000
+            },
+            {
+              "at": "/tariff/cost_repair_component",
+              "value": 30000
+            },
+            {
+              "at": "/tariff/duration_ic_repair_component",
+              "value": 10800
+            },
+            {
+              "at": "/tariff/labor_cost_replace_component",
+              "value": 50000
+            },
+            {
+              "at": "/tariff/duration_ic_replace_component",
+              "value": 18000
+            },
+            {
+              "at": "/tariff/cost_per_ammo_round",
+              "value": 40
+            },
+            {
+              "at": "/tariff/duration_ic_rearm_component",
+              "value": 2400
+            },
+            {
+              "at": "/tariff/min_multiplier_permille",
+              "value": 800
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tariff rapid_combat_bay",
+      "files": [
+        {
+          "id": "market/workshop_tariff.json",
+          "repo_path": "market/workshop_tariff.json",
+          "adds": [
+            {
+              "at": "/tariff/cost_per_structural_point_repair",
+              "value": 125
+            },
+            {
+              "at": "/tariff/duration_ic_per_structural_point_repair",
+              "value": 18
+            },
+            {
+              "at": "/tariff/base_cost_reconstruct_section",
+              "value": 90000
+            },
+            {
+              "at": "/tariff/base_duration_ic_reconstruct_section",
+              "value": 14400
+            },
+            {
+              "at": "/tariff/cost_repair_component",
+              "value": 25000
+            },
+            {
+              "at": "/tariff/duration_ic_repair_component",
+              "value": 3600
+            },
+            {
+              "at": "/tariff/labor_cost_replace_component",
+              "value": 50000
+            },
+            {
+              "at": "/tariff/duration_ic_replace_component",
+              "value": 7200
+            },
+            {
+              "at": "/tariff/cost_per_ammo_round",
+              "value": 30
+            },
+            {
+              "at": "/tariff/duration_ic_rearm_component",
+              "value": 900
+            },
+            {
+              "at": "/tariff/min_multiplier_permille",
+              "value": 750
+            },
+            {
+              "at": "/tariff/max_multiplier_permille",
+              "value": 1800
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cores concord_standard",
+      "files": [
+        {
+          "id": "tacsim.pack.governed_hardware",
+          "repo_path": "hardware/governed_hardware.json",
+          "adds": []
+        }
+      ]
+    },
+    {
+      "name": "cores wartime_surge",
+      "files": [
+        {
+          "id": "tacsim.pack.governed_hardware",
+          "repo_path": "hardware/governed_hardware.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.hardware.catalogue",
+              "value": {
+                "kind": "hardware_catalogue",
+                "def": {
+                  "format": 1,
+                  "instrument": "tacsim.credit",
+                  "scale": 2,
+                  "tank": "tacsim.unit.line_tank",
+                  "tank_minor": 10000000,
+                  "core_minor": [
+                    280000,
+                    720000,
+                    2200000
+                  ],
+                  "integration_permille": 75,
+                  "fitting_minor": 10000,
+                  "ungovern_minor": 15000,
+                  "monthly_dies": [
+                    128,
+                    32,
+                    8
+                  ],
+                  "die_chain": [
+                    [
+                      {
+                        "good": "instrument_boards",
+                        "units": 1
+                      },
+                      {
+                        "good": "strategic_ore",
+                        "units": 1
+                      }
+                    ],
+                    [
+                      {
+                        "good": "instrument_boards",
+                        "units": 2
+                      },
+                      {
+                        "good": "strategic_ore",
+                        "units": 1
+                      }
+                    ],
+                    [
+                      {
+                        "good": "instrument_boards",
+                        "units": 4
+                      },
+                      {
+                        "good": "strategic_ore",
+                        "units": 2
+                      }
+                    ]
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cores frontier_ration",
+      "files": [
+        {
+          "id": "tacsim.pack.governed_hardware",
+          "repo_path": "hardware/governed_hardware.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.hardware.catalogue",
+              "value": {
+                "kind": "hardware_catalogue",
+                "def": {
+                  "format": 1,
+                  "instrument": "tacsim.credit",
+                  "scale": 2,
+                  "tank": "tacsim.unit.line_tank",
+                  "tank_minor": 10000000,
+                  "core_minor": [
+                    360000,
+                    960000,
+                    3200000
+                  ],
+                  "integration_permille": 150,
+                  "fitting_minor": 10000,
+                  "ungovern_minor": 25000,
+                  "monthly_dies": [
+                    32,
+                    8,
+                    2
+                  ],
+                  "die_chain": [
+                    [
+                      {
+                        "good": "instrument_boards",
+                        "units": 1
+                      },
+                      {
+                        "good": "strategic_ore",
+                        "units": 1
+                      }
+                    ],
+                    [
+                      {
+                        "good": "instrument_boards",
+                        "units": 2
+                      },
+                      {
+                        "good": "strategic_ore",
+                        "units": 1
+                      }
+                    ],
+                    [
+                      {
+                        "good": "instrument_boards",
+                        "units": 4
+                      },
+                      {
+                        "good": "strategic_ore",
+                        "units": 2
+                      }
+                    ]
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "arena crossroads_basin",
+      "files": [
+        {
+          "id": "tacsim.pack.proving_ground",
+          "repo_path": "arenas/proving_ground.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.arena.proving_ground",
+              "value": {
+                "kind": "arena",
+                "def": {
+                  "label": "The Proving Ground",
+                  "pack": "tacsim.proving_ground",
+                  "region": "region.proving_ground",
+                  "tiles": [
+                    "field.q0_0",
+                    "field.q1_0",
+                    "field.q0_1",
+                    "field.q1_1"
+                  ],
+                  "origin_m": [
+                    20000,
+                    20000
+                  ],
+                  "cols": 256,
+                  "rows": 256,
+                  "cell_cm": 1000,
+                  "entry_zones": [
+                    {
+                      "team": "red",
+                      "x0": 12,
+                      "y0": 64,
+                      "x1": 28,
+                      "y1": 192
+                    },
+                    {
+                      "team": "blue",
+                      "x0": 228,
+                      "y0": 64,
+                      "x1": 244,
+                      "y1": 192
+                    }
+                  ],
+                  "key_spots": [
+                    {
+                      "name": "Crossroads",
+                      "x": 128,
+                      "y": 128
+                    },
+                    {
+                      "name": "North Ridge",
+                      "x": 128,
+                      "y": 192
+                    },
+                    {
+                      "name": "South Ford",
+                      "x": 128,
+                      "y": 64
+                    }
+                  ],
+                  "waypoints": {
+                    "nodes": [
+                      {
+                        "id": "muster_red",
+                        "x": 20,
+                        "y": 128
+                      },
+                      {
+                        "id": "north_ridge",
+                        "x": 128,
+                        "y": 192
+                      },
+                      {
+                        "id": "xroads",
+                        "x": 128,
+                        "y": 128
+                      },
+                      {
+                        "id": "south_ford",
+                        "x": 128,
+                        "y": 64
+                      },
+                      {
+                        "id": "muster_blue",
+                        "x": 236,
+                        "y": 128
+                      }
+                    ],
+                    "edges": [
+                      [
+                        "muster_red",
+                        "north_ridge"
+                      ],
+                      [
+                        "muster_red",
+                        "xroads"
+                      ],
+                      [
+                        "muster_red",
+                        "south_ford"
+                      ],
+                      [
+                        "north_ridge",
+                        "muster_blue"
+                      ],
+                      [
+                        "xroads",
+                        "muster_blue"
+                      ],
+                      [
+                        "south_ford",
+                        "muster_blue"
+                      ]
+                    ]
+                  },
+                  "modes": [
+                    {
+                      "mode": "hold",
+                      "spot": "Crossroads",
+                      "radius_cells": 6,
+                      "hold_ms": 120000
+                    }
+                  ],
+                  "tanks": [
+                    {
+                      "id": "red_1",
+                      "name": "Red Unit 1",
+                      "team": "red",
+                      "x": 20,
+                      "y": 66,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_2",
+                      "name": "Red Unit 2",
+                      "team": "red",
+                      "x": 20,
+                      "y": 128,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_3",
+                      "name": "Red Unit 3",
+                      "team": "red",
+                      "x": 20,
+                      "y": 190,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.scout_mk1"
+                    },
+                    {
+                      "id": "blue_1",
+                      "name": "Blue Unit 1",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 66,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_2",
+                      "name": "Blue Unit 2",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 128,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_3",
+                      "name": "Blue Unit 3",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 190,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.scout_mk1"
+                    }
+                  ],
+                  "note": "D-16-5 fixes the window: 256 by 256 cells of 1,000 cm at 20,000 m, clear of the lot and the harness. Entry zones are sixteen cells deep. The key spots are the ford, the crossroads, the two compounds and the bluff. The waypoint graph is two roads and four spurs, so Patrol's route is not a straight line. VERSION 2 (16b cut F.4) moves the muster onto the ford: the river (columns 62 to 66) stopped a tank at deep water. The ford is rows 92 to 102; slot 1 stands on the east-west road at row 97 and slots 2 to 4 at 95, 99 and 93, so every tank drives straight across. The muster nodes moved to row 105. VERSION 3 (16b cut Z.3) adds slots 5 and 6 a side: row 101 in the muster column and row 94 one behind it, inside the ford. VERSION 4 (16b cut O.1) declares the modes the ground supports: hold at The Crossroads, six cells, 120 s. VERSION 5 (16b cut AE.1): The Bluff, a grass mesa 7 m up at 141..147 by 105..118, ramp on its north side; its faces refuse tracks and wheels, not legs; the fifth spot, 144,111."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "arena twin_ridge_corridor",
+      "files": [
+        {
+          "id": "tacsim.pack.proving_ground",
+          "repo_path": "arenas/proving_ground.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.arena.proving_ground",
+              "value": {
+                "kind": "arena",
+                "def": {
+                  "label": "The Proving Ground",
+                  "pack": "tacsim.proving_ground",
+                  "region": "region.proving_ground",
+                  "tiles": [
+                    "field.q0_0",
+                    "field.q1_0",
+                    "field.q0_1",
+                    "field.q1_1"
+                  ],
+                  "origin_m": [
+                    20000,
+                    20000
+                  ],
+                  "cols": 256,
+                  "rows": 256,
+                  "cell_cm": 1000,
+                  "entry_zones": [
+                    {
+                      "team": "red",
+                      "x0": 12,
+                      "y0": 64,
+                      "x1": 28,
+                      "y1": 192
+                    },
+                    {
+                      "team": "blue",
+                      "x0": 228,
+                      "y0": 64,
+                      "x1": 244,
+                      "y1": 192
+                    }
+                  ],
+                  "key_spots": [
+                    {
+                      "name": "North Pass",
+                      "x": 128,
+                      "y": 192
+                    },
+                    {
+                      "name": "South Pass",
+                      "x": 128,
+                      "y": 64
+                    }
+                  ],
+                  "waypoints": {
+                    "nodes": [
+                      {
+                        "id": "muster_red",
+                        "x": 20,
+                        "y": 128
+                      },
+                      {
+                        "id": "red_staging",
+                        "x": 74,
+                        "y": 128
+                      },
+                      {
+                        "id": "north_pass",
+                        "x": 128,
+                        "y": 192
+                      },
+                      {
+                        "id": "south_pass",
+                        "x": 128,
+                        "y": 64
+                      },
+                      {
+                        "id": "blue_staging",
+                        "x": 182,
+                        "y": 128
+                      },
+                      {
+                        "id": "muster_blue",
+                        "x": 236,
+                        "y": 128
+                      }
+                    ],
+                    "edges": [
+                      [
+                        "muster_red",
+                        "red_staging"
+                      ],
+                      [
+                        "red_staging",
+                        "north_pass"
+                      ],
+                      [
+                        "red_staging",
+                        "south_pass"
+                      ],
+                      [
+                        "north_pass",
+                        "south_pass"
+                      ],
+                      [
+                        "north_pass",
+                        "blue_staging"
+                      ],
+                      [
+                        "south_pass",
+                        "blue_staging"
+                      ],
+                      [
+                        "blue_staging",
+                        "muster_blue"
+                      ]
+                    ]
+                  },
+                  "modes": [
+                    {
+                      "mode": "hold",
+                      "spot": "North Pass",
+                      "radius_cells": 5,
+                      "hold_ms": 90000
+                    }
+                  ],
+                  "tanks": [
+                    {
+                      "id": "red_1",
+                      "name": "Red Unit 1",
+                      "team": "red",
+                      "x": 20,
+                      "y": 66,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_2",
+                      "name": "Red Unit 2",
+                      "team": "red",
+                      "x": 20,
+                      "y": 107,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_3",
+                      "name": "Red Unit 3",
+                      "team": "red",
+                      "x": 20,
+                      "y": 149,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.biped_mk2"
+                    },
+                    {
+                      "id": "red_4",
+                      "name": "Red Unit 4",
+                      "team": "red",
+                      "x": 20,
+                      "y": 190,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.scout_mk1"
+                    },
+                    {
+                      "id": "blue_1",
+                      "name": "Blue Unit 1",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 66,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_2",
+                      "name": "Blue Unit 2",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 107,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_3",
+                      "name": "Blue Unit 3",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 149,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.biped_mk2"
+                    },
+                    {
+                      "id": "blue_4",
+                      "name": "Blue Unit 4",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 190,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.scout_mk1"
+                    }
+                  ],
+                  "note": "D-16-5 fixes the window: 256 by 256 cells of 1,000 cm at 20,000 m, clear of the lot and the harness. Entry zones are sixteen cells deep. The key spots are the ford, the crossroads, the two compounds and the bluff. The waypoint graph is two roads and four spurs, so Patrol's route is not a straight line. VERSION 2 (16b cut F.4) moves the muster onto the ford: the river (columns 62 to 66) stopped a tank at deep water. The ford is rows 92 to 102; slot 1 stands on the east-west road at row 97 and slots 2 to 4 at 95, 99 and 93, so every tank drives straight across. The muster nodes moved to row 105. VERSION 3 (16b cut Z.3) adds slots 5 and 6 a side: row 101 in the muster column and row 94 one behind it, inside the ford. VERSION 4 (16b cut O.1) declares the modes the ground supports: hold at The Crossroads, six cells, 120 s. VERSION 5 (16b cut AE.1): The Bluff, a grass mesa 7 m up at 141..147 by 105..118, ramp on its north side; its faces refuse tracks and wheels, not legs; the fifth spot, 144,111."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "arena citadel_siege",
+      "files": [
+        {
+          "id": "tacsim.pack.proving_ground",
+          "repo_path": "arenas/proving_ground.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.arena.proving_ground",
+              "value": {
+                "kind": "arena",
+                "def": {
+                  "label": "The Proving Ground",
+                  "pack": "tacsim.proving_ground",
+                  "region": "region.proving_ground",
+                  "tiles": [
+                    "field.q0_0",
+                    "field.q1_0",
+                    "field.q0_1",
+                    "field.q1_1"
+                  ],
+                  "origin_m": [
+                    20000,
+                    20000
+                  ],
+                  "cols": 256,
+                  "rows": 256,
+                  "cell_cm": 1000,
+                  "entry_zones": [
+                    {
+                      "team": "red",
+                      "x0": 12,
+                      "y0": 64,
+                      "x1": 28,
+                      "y1": 192
+                    },
+                    {
+                      "team": "blue",
+                      "x0": 228,
+                      "y0": 64,
+                      "x1": 244,
+                      "y1": 192
+                    }
+                  ],
+                  "key_spots": [
+                    {
+                      "name": "Citadel Plaza",
+                      "x": 128,
+                      "y": 128
+                    },
+                    {
+                      "name": "North Flank",
+                      "x": 128,
+                      "y": 192
+                    },
+                    {
+                      "name": "South Flank",
+                      "x": 128,
+                      "y": 64
+                    }
+                  ],
+                  "waypoints": {
+                    "nodes": [
+                      {
+                        "id": "muster_red",
+                        "x": 20,
+                        "y": 128
+                      },
+                      {
+                        "id": "west_gate",
+                        "x": 74,
+                        "y": 128
+                      },
+                      {
+                        "id": "north_flank",
+                        "x": 128,
+                        "y": 192
+                      },
+                      {
+                        "id": "citadel",
+                        "x": 128,
+                        "y": 128
+                      },
+                      {
+                        "id": "south_flank",
+                        "x": 128,
+                        "y": 64
+                      },
+                      {
+                        "id": "east_gate",
+                        "x": 182,
+                        "y": 128
+                      },
+                      {
+                        "id": "muster_blue",
+                        "x": 236,
+                        "y": 128
+                      }
+                    ],
+                    "edges": [
+                      [
+                        "muster_red",
+                        "west_gate"
+                      ],
+                      [
+                        "west_gate",
+                        "citadel"
+                      ],
+                      [
+                        "west_gate",
+                        "north_flank"
+                      ],
+                      [
+                        "west_gate",
+                        "south_flank"
+                      ],
+                      [
+                        "north_flank",
+                        "citadel"
+                      ],
+                      [
+                        "south_flank",
+                        "citadel"
+                      ],
+                      [
+                        "citadel",
+                        "east_gate"
+                      ],
+                      [
+                        "north_flank",
+                        "east_gate"
+                      ],
+                      [
+                        "south_flank",
+                        "east_gate"
+                      ],
+                      [
+                        "east_gate",
+                        "muster_blue"
+                      ]
+                    ]
+                  },
+                  "modes": [
+                    {
+                      "mode": "hold",
+                      "spot": "Citadel Plaza",
+                      "radius_cells": 8,
+                      "hold_ms": 180000
+                    }
+                  ],
+                  "tanks": [
+                    {
+                      "id": "red_1",
+                      "name": "Red Unit 1",
+                      "team": "red",
+                      "x": 20,
+                      "y": 66,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_2",
+                      "name": "Red Unit 2",
+                      "team": "red",
+                      "x": 20,
+                      "y": 97,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_3",
+                      "name": "Red Unit 3",
+                      "team": "red",
+                      "x": 20,
+                      "y": 128,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "red_4",
+                      "name": "Red Unit 4",
+                      "team": "red",
+                      "x": 20,
+                      "y": 159,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.biped_mk2"
+                    },
+                    {
+                      "id": "red_5",
+                      "name": "Red Unit 5",
+                      "team": "red",
+                      "x": 20,
+                      "y": 190,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.scout_mk1"
+                    },
+                    {
+                      "id": "blue_1",
+                      "name": "Blue Unit 1",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 66,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_2",
+                      "name": "Blue Unit 2",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 97,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_3",
+                      "name": "Blue Unit 3",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 128,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.line_tank"
+                    },
+                    {
+                      "id": "blue_4",
+                      "name": "Blue Unit 4",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 159,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.biped_mk2"
+                    },
+                    {
+                      "id": "blue_5",
+                      "name": "Blue Unit 5",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 190,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.scout_mk1"
+                    }
+                  ],
+                  "note": "D-16-5 fixes the window: 256 by 256 cells of 1,000 cm at 20,000 m, clear of the lot and the harness. Entry zones are sixteen cells deep. The key spots are the ford, the crossroads, the two compounds and the bluff. The waypoint graph is two roads and four spurs, so Patrol's route is not a straight line. VERSION 2 (16b cut F.4) moves the muster onto the ford: the river (columns 62 to 66) stopped a tank at deep water. The ford is rows 92 to 102; slot 1 stands on the east-west road at row 97 and slots 2 to 4 at 95, 99 and 93, so every tank drives straight across. The muster nodes moved to row 105. VERSION 3 (16b cut Z.3) adds slots 5 and 6 a side: row 101 in the muster column and row 94 one behind it, inside the ford. VERSION 4 (16b cut O.1) declares the modes the ground supports: hold at The Crossroads, six cells, 120 s. VERSION 5 (16b cut AE.1): The Bluff, a grass mesa 7 m up at 141..147 by 105..118, ramp on its north side; its faces refuse tracks and wheels, not legs; the fifth spot, 144,111."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "arena recon_skirmish",
+      "files": [
+        {
+          "id": "tacsim.pack.proving_ground",
+          "repo_path": "arenas/proving_ground.json",
+          "adds": [
+            {
+              "at": "/entries/tacsim.arena.proving_ground",
+              "value": {
+                "kind": "arena",
+                "def": {
+                  "label": "The Proving Ground",
+                  "pack": "tacsim.proving_ground",
+                  "region": "region.proving_ground",
+                  "tiles": [
+                    "field.q0_0",
+                    "field.q1_0",
+                    "field.q0_1",
+                    "field.q1_1"
+                  ],
+                  "origin_m": [
+                    20000,
+                    20000
+                  ],
+                  "cols": 256,
+                  "rows": 256,
+                  "cell_cm": 1000,
+                  "entry_zones": [
+                    {
+                      "team": "red",
+                      "x0": 12,
+                      "y0": 64,
+                      "x1": 28,
+                      "y1": 192
+                    },
+                    {
+                      "team": "blue",
+                      "x0": 228,
+                      "y0": 64,
+                      "x1": 244,
+                      "y1": 192
+                    }
+                  ],
+                  "key_spots": [
+                    {
+                      "name": "Center Relay",
+                      "x": 128,
+                      "y": 128
+                    },
+                    {
+                      "name": "Alpha Dish",
+                      "x": 128,
+                      "y": 192
+                    },
+                    {
+                      "name": "Beta Dish",
+                      "x": 128,
+                      "y": 64
+                    }
+                  ],
+                  "waypoints": {
+                    "nodes": [
+                      {
+                        "id": "muster_red",
+                        "x": 20,
+                        "y": 128
+                      },
+                      {
+                        "id": "relay_alpha",
+                        "x": 128,
+                        "y": 192
+                      },
+                      {
+                        "id": "relay_center",
+                        "x": 128,
+                        "y": 128
+                      },
+                      {
+                        "id": "relay_beta",
+                        "x": 128,
+                        "y": 64
+                      },
+                      {
+                        "id": "muster_blue",
+                        "x": 236,
+                        "y": 128
+                      }
+                    ],
+                    "edges": [
+                      [
+                        "muster_red",
+                        "relay_alpha"
+                      ],
+                      [
+                        "muster_red",
+                        "relay_center"
+                      ],
+                      [
+                        "muster_red",
+                        "relay_beta"
+                      ],
+                      [
+                        "relay_alpha",
+                        "muster_blue"
+                      ],
+                      [
+                        "relay_center",
+                        "muster_blue"
+                      ],
+                      [
+                        "relay_beta",
+                        "muster_blue"
+                      ]
+                    ]
+                  },
+                  "modes": [
+                    {
+                      "mode": "hold",
+                      "spot": "Center Relay",
+                      "radius_cells": 5,
+                      "hold_ms": 60000
+                    }
+                  ],
+                  "tanks": [
+                    {
+                      "id": "red_1",
+                      "name": "Red Unit 1",
+                      "team": "red",
+                      "x": 20,
+                      "y": 66,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.scout_mk1"
+                    },
+                    {
+                      "id": "red_2",
+                      "name": "Red Unit 2",
+                      "team": "red",
+                      "x": 20,
+                      "y": 190,
+                      "heading_mdeg": 90000,
+                      "unit": "tacsim.unit.scout_mk1"
+                    },
+                    {
+                      "id": "blue_1",
+                      "name": "Blue Unit 1",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 66,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.scout_mk1"
+                    },
+                    {
+                      "id": "blue_2",
+                      "name": "Blue Unit 2",
+                      "team": "blue",
+                      "x": 236,
+                      "y": 190,
+                      "heading_mdeg": 270000,
+                      "unit": "tacsim.unit.scout_mk1"
+                    }
+                  ],
+                  "note": "D-16-5 fixes the window: 256 by 256 cells of 1,000 cm at 20,000 m, clear of the lot and the harness. Entry zones are sixteen cells deep. The key spots are the ford, the crossroads, the two compounds and the bluff. The waypoint graph is two roads and four spurs, so Patrol's route is not a straight line. VERSION 2 (16b cut F.4) moves the muster onto the ford: the river (columns 62 to 66) stopped a tank at deep water. The ford is rows 92 to 102; slot 1 stands on the east-west road at row 97 and slots 2 to 4 at 95, 99 and 93, so every tank drives straight across. The muster nodes moved to row 105. VERSION 3 (16b cut Z.3) adds slots 5 and 6 a side: row 101 in the muster column and row 94 one behind it, inside the ford. VERSION 4 (16b cut O.1) declares the modes the ground supports: hold at The Crossroads, six cells, 120 s. VERSION 5 (16b cut AE.1): The Bluff, a grass mesa 7 m up at 141..147 by 105..118, ramp on its north side; its faces refuse tracks and wheels, not legs; the fifth spot, 144,111."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

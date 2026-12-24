@@ -115,7 +115,7 @@ fn the_works_tab_opens_the_desk_and_asks_for_its_sections_once() {
         &mut server,
         &[
             "The works: Yard Maintenance Spine, 2 of 2 slots free, booking fee 847.00cr.",
-            "Order 169: fittings x1 at the works",
+            "Order 170: fittings x1 at the works",
         ],
     );
 }
@@ -136,7 +136,7 @@ fn a_bill_names_the_seller_and_the_price_before_it_is_paid() {
         ],
     );
     server.press(b"\r\r\r");
-    assert_eq!(server.commands, ["+works/buy 169=carbon_ore"]);
+    assert_eq!(server.commands, ["+works/buy 170=carbon_ore"]);
     server.pass(ANSWERED);
     server.press(b"\r");
     shows(&mut server, &["Press Enter again to buy 1 of"]);

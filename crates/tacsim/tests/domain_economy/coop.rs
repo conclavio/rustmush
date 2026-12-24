@@ -186,6 +186,8 @@ struct Rig {
     /// The typed-state documents the seeded pools wrote (`(ns, key)` → value),
     /// hydrated into the engine after a reboot as the server's boot does.
     typed: BTreeMap<(SmolStr, SmolStr), serde_json::Value>,
+    /// The number that `panel.changed` last gave each player for `port.finance/coop`.
+    coop_heard: BTreeMap<ObjId, u64>,
 }
 
 fn no_refused_writes(tw: &TestWorld) {
@@ -212,6 +214,7 @@ fn boot_unsettled(roster: Roster) -> Rig {
         roster,
         store: HashMap::new(),
         typed: BTreeMap::new(),
+        coop_heard: BTreeMap::new(),
     }
 }
 
@@ -276,6 +279,7 @@ fn reboot_with(
         roster,
         store,
         typed,
+        coop_heard: BTreeMap::new(),
     }
 }
 
@@ -3619,4 +3623,251 @@ fn b491_the_order_book_has_every_good_ceres_prices() {
     assert_eq!(last, Some(&serde_json::json!("water ice")), "{book}");
     assert_eq!(book["total"], serde_json::json!(rows.len()));
     assert_eq!(book["truncated"], false);
+}
+
+/// The gates of the Co-op's desk in `port.finance`: the section, the act and the command.
+const COOP_GATES: [(&str, &str, &str); 3] = [
+    ("coop", "buy_out", "+coop/buyout"),
+    ("coop", "release", "+coop/release"),
+    ("coop_offer", "enroll", "+coop/enroll Night Ferry"),
+];
+
+/// What `who` reads of the Co-op: their statement and what it offers. **Every act that the feed says
+/// no to is refused with the text beside it**, and none of the refusals changes the feed.
+fn coop_agrees(rig: &mut Rig, who: ObjId) -> (serde_json::Value, serde_json::Value) {
+    let read = |rig: &mut Rig| {
+        let asked = serde_json::json!({ "sections": ["coop", "coop_offer"] });
+        let feed = tacsim::port_finance_feed::PORT_FINANCE_FEED;
+        let frame = crate::support::pull_feed(&mut rig.tw, who, feed, asked);
+        (frame["coop"].clone(), frame["coop_offer"].clone())
+    };
+    let shown = read(rig);
+    for (section, act, command) in COOP_GATES {
+        let row = if section == "coop" {
+            &shown.0
+        } else {
+            &shown.1
+        };
+        if row.is_null() {
+            continue;
+        }
+        let blocked = row[format!("{act}_blocked_text")].as_str();
+        assert_eq!(row[format!("can_{act}")], blocked.is_none(), "{act}: {row}");
+        if let Some(blocked) = blocked {
+            assert_eq!(run(&mut rig.tw, who, command).trim(), blocked, "{command}");
+        }
+    }
+    assert_eq!(read(rig), shown, "a refusal changed something");
+    shown
+}
+
+/// The refusal of `act`, which the feed must refuse.
+fn coop_refusal<'a>(row: &'a serde_json::Value, act: &str) -> &'a str {
+    let blocked = row[format!("{act}_blocked_text")].as_str();
+    blocked.unwrap_or_else(|| panic!("{act} is open: {row}"))
+}
+
+/// Who is told that their `coop` changed since the last time.
+fn told_of_coop(rig: &mut Rig) -> Vec<ObjId> {
+    let now = rig.tw.world().now().saturating_add(2);
+    rig.tw.set_now(now);
+    let mut out = mush_core::Outbox::new();
+    let engine = rig.tw.engine_mut();
+    mush_core::panel_changes::send_due(&mut engine.world, &engine.registry, &mut out);
+    let numbers = out.events().iter().filter_map(|(audience, event)| {
+        let (Audience::Actor(who), OutputEvent::Panel { feed, data, .. }) = (audience, event)
+        else {
+            return None;
+        };
+        let number = data["revisions"]["port.finance/coop"].as_u64();
+        number
+            .filter(|_| feed == "panel.changed")
+            .map(|n| (*who, n))
+    });
+    let heard = rig.coop_heard.clone();
+    rig.coop_heard.extend(numbers);
+    let news = rig.coop_heard.iter();
+    news.filter(|(who, n)| heard.get(who) != Some(n))
+        .map(|(who, _)| *who)
+        .collect()
+}
+
+/// **Every gate of the Co-op's desk is the answer of its command** (doc 53c CL.28b), from the terms to
+/// a second charter, and the offer has the figures that `+coop` quotes. A change of the books is told
+/// to the captain whose they are and to nobody else.
+#[test]
+fn the_coops_desk_answers_as_its_gates_say() {
+    let mut rig = boot(Roster::bare());
+    let who = pilot(&mut rig, "Pilot", 1);
+    let desk = c05(&rig.tw);
+    let gallery = c01(&rig.tw);
+    let nobody = rig.tw.spawn_player("Nobody");
+    teleport(&mut rig.tw, nobody, desk);
+    let _ = told_of_coop(&mut rig);
+
+    // ---- One who never signed ----
+    let (statement, offer) = coop_agrees(&mut rig, who);
+    assert!(statement.is_null(), "{statement}");
+    assert_eq!(offer["can_enroll"], true, "{offer}");
+    assert_eq!(offer["pays_stake"], true);
+    assert_eq!(offer["ship_class"], "Dray");
+    assert_eq!(offer["cargo_limit_kg"], 100_000);
+    assert_eq!(offer["port"], "ceres_port");
+    assert_eq!(offer["dormancy_utc_secs"], 7 * 24 * 60 * 60);
+    let terms = run(&mut rig.tw, who, "+coop");
+    let word = |key: &str| offer[key].as_str().expect("a word").to_owned();
+    for quoted in [
+        format!("Terms: a {} stake", word("stake_text")),
+        format!("; {}‰ of trading margin", offer["share_permille"]),
+        format!("and {} of your trading margin", word("share_words")),
+        "Go a real week without a departure".to_owned(),
+        format!("buyout {}, fixed at signing", word("buyout_text")),
+        format!(
+            "Drays free: {} of {}.",
+            offer["free_ship_count"], offer["ship_count"]
+        ),
+        format!(
+            "Enroll at the {} in {}",
+            word("office_name"),
+            word("port_name")
+        ),
+    ] {
+        assert!(terms.contains(&quoted), "{quoted}: {terms}");
+    }
+    let (_, offer) = coop_agrees(&mut rig, nobody);
+    assert_eq!(coop_refusal(&offer, "enroll"), NO_ACCOUNT_MATCH);
+    teleport(&mut rig.tw, who, gallery);
+    let (_, offer) = coop_agrees(&mut rig, who);
+    assert!(coop_refusal(&offer, "enroll").contains("is signed at the"));
+    teleport(&mut rig.tw, who, desk);
+    assert_eq!(told_of_coop(&mut rig), [], "nobody signed");
+
+    // ---- The charter ----
+    let out = enrol(&mut rig, who, "Salt Moth");
+    assert!(out.contains("now the Salt Moth"), "{out}");
+    assert_eq!(told_of_coop(&mut rig), [who]);
+    let row = ceres_map(&rig.tw).hulls[0].clone();
+    let hold = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, hold, "propellant", 53, LotId(1));
+    seed_pool(&mut rig, hold, "provisions", 19, LotId(2));
+    let (statement, signed) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["stake_minor"], offer["stake_minor"]);
+    assert_eq!(statement["buyout_minor"], offer["buyout_minor"]);
+    assert_eq!(statement["share_permille"], offer["share_permille"]);
+    assert_eq!(statement["in_force"], true, "{statement}");
+    assert_eq!(statement["title_is_own"], false);
+    assert!(coop_refusal(&statement, "buy_out").starts_with("The buyout is 90000.00cr"));
+    assert_eq!(statement["can_release"], true);
+    let forfeits = serde_json::json!({ "reaction_mass_t": 53, "crew_days": 19 });
+    assert_eq!(statement["release_forfeits"], forfeits);
+    assert_eq!(coop_refusal(&signed, "enroll"), ENROLLED_ONCE);
+    assert_eq!(signed["free_ship_count"], 7);
+    assert_eq!(signed["pays_stake"], false);
+    // Another character of the account reads no statement, and may not sign.
+    let alt = pilot_on(&mut rig, "Alt", account("PilotAcct", 1));
+    let (statement, offer) = coop_agrees(&mut rig, alt);
+    assert!(statement.is_null(), "{statement}");
+    assert_eq!(coop_refusal(&offer, "enroll"), ENROLLED_ONCE);
+    assert_eq!(offer["pays_stake"], false);
+    teleport(&mut rig.tw, who, gallery);
+    let (statement, _) = coop_agrees(&mut rig, who);
+    let refused = coop_refusal(&statement, "release");
+    assert!(
+        refused.starts_with("A charter is handed back at"),
+        "{refused}"
+    );
+
+    // ---- Handed back ----
+    teleport(&mut rig.tw, who, desk);
+    let out = run(&mut rig.tw, who, "+coop/release");
+    let left = "The 53 t of reaction mass and 19 crew-days aboard stay with her.";
+    assert!(out.contains(left), "{out}");
+    assert_eq!(told_of_coop(&mut rig), [who]);
+    let (statement, offer) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["status"], "revoked");
+    assert_eq!(statement["in_force"], false);
+    // Her hold is the Trust's now.
+    assert_eq!(statement["release_forfeits"], serde_json::Value::Null);
+    assert_eq!(statement["can_buy_out"], false);
+    assert_eq!(statement["can_release"], false);
+    assert_eq!(offer["can_enroll"], true, "{offer}");
+    assert_eq!(offer["pays_stake"], false);
+
+    // ---- The other character signs, and the first one's statement is gone ----
+    let out = enrol(&mut rig, alt, "Second Wind");
+    assert!(out.contains("No second stake"), "{out}");
+    let mut told = told_of_coop(&mut rig);
+    told.sort_unstable();
+    assert_eq!(told, [who, alt]);
+    let (statement, _) = coop_agrees(&mut rig, who);
+    assert!(statement.is_null(), "{statement}");
+    seed_pool(&mut rig, hold, "metals", 5, LotId(3));
+    let (statement, _) = coop_agrees(&mut rig, alt);
+    let refused = coop_refusal(&statement, "release");
+    assert!(refused.contains("still carries cargo"), "{refused}");
+}
+
+/// **A captain who can pay may buy her out, once** (doc 53c CL.28b): the feed says so while the lease
+/// stands and she lies at Ceres, and whose she is after it. While a lease is disputed nobody may buy
+/// or release, and the captain is told of it though the books stay as they were.
+#[test]
+fn a_captain_who_can_pay_is_offered_the_buyout_once() {
+    let (mut rig, who) = enrolled();
+    let _ = told_of_coop(&mut rig);
+    let purse = own_account(&rig.tw, who).expect("the pilot's account");
+    let treasury = ceres_map(&rig.tw).treasury.expect("a treasury");
+    let mint = format!("@econ/mint {treasury}={} 9000000", purse.0);
+    let _ = run(&mut rig.tw, GOD, &mint);
+    let (statement, _) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["can_buy_out"], true, "{statement}");
+    let out = run(&mut rig.tw, who, "+coop/buyout");
+    assert!(out.contains("writes the title transfer"), "{out}");
+    assert_eq!(told_of_coop(&mut rig), [who]);
+    let (statement, offer) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["status"], "buyout_pending");
+    assert_eq!(statement["title_is_own"], false);
+    assert_eq!(coop_refusal(&offer, "enroll"), ENROLLED_ONCE);
+    sweep(&mut rig.tw, 31);
+    assert_eq!(told_of_coop(&mut rig), [who]);
+    let (statement, offer) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["status"], "graduated");
+    assert_eq!(statement["title_is_own"], true, "{statement}");
+    let hers = tacsim::port::buyout::ALREADY_GRADUATED
+        .replace("{name}", "Salt Moth")
+        .replace("{mark}", "FPC-D-0401");
+    for act in ["buy_out", "release"] {
+        assert_eq!(coop_refusal(&statement, act), hers);
+    }
+    let graduated = tacsim::port::coop::GRADUATED_ONCE;
+    assert_eq!(coop_refusal(&offer, "enroll"), graduated);
+
+    let (mut rig, who) = enrolled();
+    let _ = told_of_coop(&mut rig);
+    let lease = lease_of(&rig.tw, who);
+    let _ = run(&mut rig.tw, who, &format!("@contract/dispute #{}", lease.0));
+    assert_eq!(told_of_coop(&mut rig), [who]);
+    let (statement, _) = coop_agrees(&mut rig, who);
+    assert_eq!(statement["status"], "active");
+    assert_eq!(statement["in_force"], false);
+    let dark = CHARTER_NOT_IN_FORCE
+        .replace("{name}", "Salt Moth")
+        .replace("{mark}", "FPC-D-0401");
+    for act in ["buy_out", "release"] {
+        assert_eq!(coop_refusal(&statement, act), dark);
+    }
+}
+
+/// **The desk signs no captain who is behind with a debt** (Q-41-13), and `can_enroll` says so with the
+/// line that `+coop/enroll` gives.
+#[test]
+fn a_captain_behind_with_a_debt_is_not_offered_a_charter() {
+    let (mut rig, who) = enrolled();
+    let _ = run(&mut rig.tw, who, "+coop/release");
+    let (_, offer) = coop_agrees(&mut rig, who);
+    assert_eq!(offer["can_enroll"], true, "{offer}");
+    let _ = charge_due_in(&mut rig, who, 9_000_000_000, 60);
+    sweep(&mut rig.tw, 120);
+    let (_, offer) = coop_agrees(&mut rig, who);
+    let refused = coop_refusal(&offer, "enroll");
+    assert!(refused.contains("in delinquent debts"), "{refused}");
 }

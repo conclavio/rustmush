@@ -6,6 +6,7 @@ import { SKY_CHART_FEED, type ChartFrame } from "../chart";
 import type { NarrativeKind, ObjRef, RichText, RoomView } from "../proto";
 import { plainText } from "../render";
 import { storageGet, storageSet } from "../storage";
+import type { GateButton } from "./portFeeds.svelte";
 import { tacsimAudio } from "../tacsim/audio";
 import {
   AVATAR_FEED,
@@ -93,50 +94,16 @@ import {
 import { isHelpPage } from "../tacsim/tradeHelp";
 import {
   accumulateSpaceCombatTally,
+  cockpitChanges,
   combatRowEvent,
   decodeSpaceFireFeed,
-  emptyOrbitalClusterAssayState,
   emptySpaceFireSnapshot,
-  foldOrbitalMiningAssayLine,
-  parsePicketEvent,
-  parseSpaceCombatEvent,
   readCombatRows,
-  readGuidanceGates,
-  type OrbitalClusterAssayState,
   type SpaceCombatEvent,
   type SpaceCombatTally,
   type SpaceFireSnapshot,
-  type SpaceLockGuidance,
-  type SpaceOrderGate,
 } from "../tacsim/space-fire";
-import {
-  emptyWorldAffairsState,
-  foldWorldAffairsOutput,
-  type WorldAffairsState,
-} from "../tacsim/worldAffairs";
-import {
-  emptyQuartersAndRelayState,
-  foldQuartersAndRelayOutput,
-  prepareFreshHome,
-  type QuartersAndRelayState,
-} from "../tacsim/quartersAndRelay";
-import {
-  emptyTravelSeatsOrdersState,
-  foldTravelSeatsOrdersOutput,
-  type TravelSeatsOrdersState,
-} from "../tacsim/travelSeatsOrders";
-import {
-  buildMusterCommand,
-  emptyRelayFoundryAndMusterState,
-  foldRelayFoundryAndMusterOutput,
-  type RelayFoundryAndMusterState,
-} from "../tacsim/relayFoundryAndMuster";
-import {
-  buildProposalShowCommand,
-  emptyWorldgenBuilderState,
-  foldWorldgenBuilderOutput,
-  type WorldgenBuilderState,
-} from "../tacsim/worldgenBuilder";
+import { spaceOrderGate } from "../tacsim/spaceOrders";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -187,13 +154,7 @@ export type PendingSysParserFamily =
   | "inventoryLots"
   | "accountStanding"
   | "pilotCondition"
-  | "miningClaims"
-  | "orbitalAssay"
-  | "worldAffairs"
-  | "quartersAndRelay"
-  | "travelSeatsOrders"
-  | "relayFoundryAndMuster"
-  | "worldgenBuilder";
+  | "miningClaims";
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
@@ -339,16 +300,9 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head.startsWith("+claim/") ||
     head === "+registry" ||
     head.startsWith("+registry/")
-  ) out.push("miningClaims", "orbitalAssay");
-  else if (head === "+operation" || head.startsWith("+operation/")) out.push("worldAffairs");
-  // Review B-161: Include `+guest`/`+guest/*`.
-  else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/")) out.push("quartersAndRelay");
+  ) out.push("miningClaims");
   else if (head === "+stations") out.push("stations");
-  // Review B-161: Include `+intercept`/`+intercept/*`, `+crewcall`/`+crewcall/*`.
-  else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
-  else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
   else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
-  else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
   return out;
 }
 
@@ -444,16 +398,6 @@ export class TacsimPortStore {
   pilotConditionLines = $state<string[]>([]);
   /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
   miningClaimLines = $state<string[]>([]);
-  /** Wave O: The Isidis operation (+operation). */
-  worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
-  /** Wave Q: Structured Quarters/Guests (+home). */
-  quartersAndRelay = $state<QuartersAndRelayState>(emptyQuartersAndRelayState());
-  /** Wave S: Structured Atlas Travel (+travel/+stakeout/+intercept) and Proxy Seats (+seat/*). */
-  travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
-  /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
-  relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
-  /** Wave W: Structured Worldgen Site Builder (+build/status, /place, /show, /answer, /feedback, /go, /withdraw). */
-  worldgenBuilder = $state<WorldgenBuilderState>(emptyWorldgenBuilderState());
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -484,11 +428,9 @@ export class TacsimPortStore {
   tradeDeltas = $state<TradeStateDelta[]>([]);
   /** Authoritative Doc 49 (`CC.9`) `space.cockpit` mounts, magazines & 5-band lock snapshot. */
   spaceFire = $state<SpaceFireSnapshot>(emptySpaceFireSnapshot());
-  /** Wave MT: Live orbital asteroid prospecting ping reserves, claim tenure, and `+mine/status` bloom heat. */
-  orbitalClusterAssay = $state<OrbitalClusterAssayState>(emptyOrbitalClusterAssayState());
-  /** Review B-92: Last observed authoritative orbital cluster id from `space.cockpit.mining.cluster`. */
-  #lastOrbitalClusterId: string | null = null;
-  /** Wave AA: The last events of the space log: the combat rows of the frame, and the answers to orders. */
+  /** The last `space.cockpit` frame. */
+  #cockpit = $state.raw<unknown>(null);
+  /** Wave AA: The last events of the space log: the combat rows of the frame, and what changed in it. */
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
   /** Review B-52: The count of all combat rows, also of those that left the 24-event ring. */
   spaceCombatTally = $state<SpaceCombatTally | null>(null);
@@ -497,8 +439,10 @@ export class TacsimPortStore {
   spaceFlightMode = $state<string | null>(null);
   /** The guidance mode, by the word `+helm/guidance` takes; null where no mode is taken. */
   spaceGuidanceMode = $state<string | null>(null);
-  /** Whether `+helm/guidance intercept` and `+helm/guidance match` work for the player now. */
-  spaceGuidanceGates = $state<Record<SpaceLockGuidance, SpaceOrderGate>>(readGuidanceGates(null));
+  /** The control of an order of the bridge: on, off with the server's reason, or not there (Q-53-1). */
+  spaceOrder(line: string): GateButton {
+    return spaceOrderGate(this.#cockpit, line);
+  }
   /** Whether an order steers the ship against her lock. `+helm/thrust 0` ends it, also while she coasts. */
   get spaceLockGuided(): boolean {
     return this.spaceFlightMode === "bubble" && ["intercept", "match"].includes(this.spaceGuidanceMode ?? "");
@@ -724,11 +668,6 @@ export class TacsimPortStore {
     this.accountStandingLines = [];
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
-    this.worldAffairs = emptyWorldAffairsState();
-    this.quartersAndRelay = emptyQuartersAndRelayState();
-    this.travelSeatsOrders = emptyTravelSeatsOrdersState();
-    this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
-    this.worldgenBuilder = emptyWorldgenBuilderState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -740,13 +679,11 @@ export class TacsimPortStore {
     this.physicalLocationKey = null;
     this.trade = emptyPortTradeSnapshot();
     this.spaceFire = emptySpaceFireSnapshot();
-    this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
-    this.#lastOrbitalClusterId = null;
+    this.#cockpit = null;
     this.spaceCombatEvents = [];
     this.spaceCombatTally = null;
     this.spaceFlightMode = null;
     this.spaceGuidanceMode = null;
-    this.spaceGuidanceGates = readGuidanceGates(null);
     this.spaceTowTarget = null;
     this.spaceTowContact = null;
     this.spaceClampedDerelict = null;
@@ -858,18 +795,16 @@ export class TacsimPortStore {
     return !own || named?.toLowerCase() === own.toLowerCase() ? match : null;
   }
 
-  #dispatchUiQuery(cmd: string, force = false): boolean {
+  #dispatchUiQuery(cmd: string): boolean {
     const trimmed = cmd.trim();
     if (!trimmed || this.#hooks.voidOfferOpen?.()) return false;
     const key = trimmed.toLowerCase();
     const now = Date.now();
-    // Review B-26: Deduplicate and throttle repeated silent modal hydration queries so
-    // switching between Squad and World modals never trips the server flood limit.
-    if (!force) {
-      const prevAt = this.#recentQuerySentAtMs.get(key);
-      if (prevAt !== undefined && now - prevAt < UI_QUERY_THROTTLE_MS) {
-        return false;
-      }
+    // Review B-26: Deduplicate and throttle repeated silent modal hydration queries, so that opening a
+    // window again and again never trips the server flood limit.
+    const prevAt = this.#recentQuerySentAtMs.get(key);
+    if (prevAt !== undefined && now - prevAt < UI_QUERY_THROTTLE_MS) {
+      return false;
     }
     this.#recentQuerySentAtMs.set(key, now);
     if (this.#hooks.sendSilentQuery) {
@@ -980,6 +915,7 @@ export class TacsimPortStore {
 
     // Otherwise Station / OOC room
     this.isAboardShip = false;
+    this.#cockpit = null;
     this.seatedAtBridgeHelm = false;
     this.orbitalCruiseView = false;
     this.departureStartedAtMs = null;
@@ -1043,26 +979,13 @@ export class TacsimPortStore {
   }
 
   #pushSpaceCombatEvent(ev: SpaceCombatEvent): void {
-    // Who submits or runs hears the picket's line twice: in the room and as their own reply.
-    const last = this.spaceCombatEvents.at(-1);
-    const repeat =
-      ev.kind === "picket" && last?.kind === "picket" && last.summary === ev.summary;
-    this.spaceCombatEvents = [
-      ...(repeat ? this.spaceCombatEvents.slice(0, -1) : this.spaceCombatEvents),
-      ev,
-    ].slice(-24);
+    this.spaceCombatEvents = [...this.spaceCombatEvents, ev].slice(-24);
   }
 
   observeNarrative(ev: { kind: NarrativeKind; actor?: ObjRef | null; text: RichText | string }): void {
     const plain = typeof ev.text === "string" ? ev.text : plainText(ev.text);
     const displayPlain = sanitizeChatOfferProse(plain);
     const now = Date.now();
-    // The server tells the whole hull of a contact and of the picket's hail as narration that names
-    // no actor.
-    if (ev.kind === "emit" && !ev.actor) {
-      const picket = parsePicketEvent(plain, ++this.#spaceCombatSeq);
-      if (picket) this.#pushSpaceCombatEvent(picket);
-    }
     if (ev.actor && displayPlain.trim().length > 0) {
       const next: Record<string, { text: string; expiresAt: number }> = {};
       const setOwn = (key: string, value: { text: string; expiresAt: number }): void => {
@@ -1301,46 +1224,6 @@ export class TacsimPortStore {
         markConsumed(pClaims);
       }
     }
-    const pAssay = pending("orbitalAssay");
-    if (pAssay) {
-      const nextAssay = foldOrbitalMiningAssayLine(this.orbitalClusterAssay, line);
-      if (nextAssay !== null) {
-        this.orbitalClusterAssay = nextAssay;
-        markConsumed(pAssay);
-      }
-    }
-    // From here on each fold's state is kept also when it did not take the line: an unknown heading ends the list
-    // that it was in. The rows that follow belong to another answer.
-    const pWorld = pending("worldAffairs");
-    if (pWorld) {
-      const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
-      this.worldAffairs = nextWorld.next;
-      if (nextWorld.changed) markConsumed(pWorld);
-    }
-    const pQuarters = pending("quartersAndRelay");
-    if (pQuarters) {
-      const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
-      this.quartersAndRelay = nextQuarters.next;
-      if (nextQuarters.changed) markConsumed(pQuarters);
-    }
-    const pTso = pending("travelSeatsOrders");
-    if (pTso) {
-      const nextTso = foldTravelSeatsOrdersOutput(this.travelSeatsOrders, line);
-      this.travelSeatsOrders = nextTso.next;
-      if (nextTso.changed) markConsumed(pTso);
-    }
-    const pRfm = pending("relayFoundryAndMuster");
-    if (pRfm) {
-      const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
-      this.relayFoundryAndMuster = nextRfm.next;
-      if (nextRfm.changed) markConsumed(pRfm);
-    }
-    const pBuild = pending("worldgenBuilder");
-    if (pBuild) {
-      const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
-      this.worldgenBuilder = nextBuilder.next;
-      if (nextBuilder.changed) markConsumed(pBuild);
-    }
     // Another person's words are kept from the voyage and from the offers.
     if (!serverLine) {
       if (!answersDesk) this.#showInDialog(line);
@@ -1436,8 +1319,6 @@ export class TacsimPortStore {
       }
       this.spaceCombatTally = null;
     }
-    const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
-    if (spaceEv !== null) this.#pushSpaceCombatEvent(spaceEv);
     if (!answersDesk) this.#showInDialog(line);
     return { consumedBySilentQuery };
   }
@@ -1539,32 +1420,11 @@ export class TacsimPortStore {
 
   observeSpaceCockpit(data: unknown): void {
     this.spaceFire = decodeSpaceFireFeed(data);
-    this.#takeCombatRows(data);
-    // Review B-92: Clear cached orbital cluster assay whenever the ship changes cluster or leaves a cluster.
-    const nextClusterId = this.spaceFire.mining?.clusterId?.trim().toLowerCase() || null;
-    if (nextClusterId !== null) {
-      const assayStatusCluster = this.orbitalClusterAssay.status?.clusterId?.trim().toLowerCase() || null;
-      const assayNameSlug = this.orbitalClusterAssay.clusterName
-        ? this.orbitalClusterAssay.clusterName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")
-        : null;
-      const clusterChanged =
-        (this.#lastOrbitalClusterId !== null && this.#lastOrbitalClusterId !== nextClusterId) ||
-        (assayStatusCluster !== null && assayStatusCluster !== nextClusterId) ||
-        (this.#lastOrbitalClusterId === null &&
-          assayStatusCluster === null &&
-          assayNameSlug !== null &&
-          assayNameSlug.length > 0 &&
-          assayNameSlug !== nextClusterId &&
-          !nextClusterId.startsWith(assayNameSlug) &&
-          !assayNameSlug.startsWith(nextClusterId));
-      if (clusterChanged) {
-        this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
-      }
-      this.#lastOrbitalClusterId = nextClusterId;
-    } else if (this.#lastOrbitalClusterId !== null && this.spaceFire.mining === null) {
-      this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
-      this.#lastOrbitalClusterId = null;
+    for (const change of cockpitChanges(this.#cockpit, data)) {
+      this.#pushSpaceCombatEvent({ ...change, seq: ++this.#spaceCombatSeq });
     }
+    this.#cockpit = data;
+    this.#takeCombatRows(data);
     // Every frame is whole, so what it does not say has ended.
     const frame = asObj(data);
     const bridge = asObj(frame?.["bridge"]);
@@ -1573,7 +1433,6 @@ export class TacsimPortStore {
     this.spaceBridgeSeat = frame && "bridge" in frame ? (word(bridge?.["seat"]) ?? "none") : null;
     this.spaceSeatAssigned = bridge?.["assigned"] === true;
     this.spaceGuidanceMode = word(bridge?.["guidance"]);
-    this.spaceGuidanceGates = readGuidanceGates(bridge);
     this.spaceAutopilotDest = word(bridge?.["autopilot"]);
     const tow = asObj(frame?.["tow"]);
     this.spaceTowTarget = word(tow?.["hull_id"]);
@@ -1815,49 +1674,6 @@ export class TacsimPortStore {
     }
   }
 
-  refreshTravelSeatsOrders(scope: "all" | "travel" | "command", force = false): void {
-    if (scope === "all" || scope === "travel") {
-      this.#dispatchUiQuery("+travel/status", force);
-      this.#dispatchUiQuery("+travel", force);
-      this.#dispatchUiQuery("+stakeout", force);
-    }
-    if (scope === "all" || scope === "command") {
-      this.#dispatchUiQuery("+seat/list", force);
-    }
-  }
-
-  refreshQuartersAndRelay(scope: "all" | "quarters" | "relay", force = false): void {
-    if (scope === "all" || scope === "quarters") {
-      if (this.#dispatchUiQuery("+home", force)) {
-        this.quartersAndRelay = prepareFreshHome(this.quartersAndRelay);
-      }
-    }
-    if (scope === "all" || scope === "relay") {
-      this.#dispatchUiQuery("+relaypair", force);
-      this.#dispatchUiQuery("+relayfleet", force);
-    }
-  }
-
-  inspectOperationMuster(opId: string): void {
-    const cmd = buildMusterCommand(opId, false);
-    if (!cmd) return;
-    this.#dispatchUiQuery(cmd, true);
-  }
-
-  refreshOperation(force = false): void {
-    this.#dispatchUiQuery("+operation", force);
-  }
-
-  refreshWorldgenBuilder(force = false): void {
-    this.#dispatchUiQuery("+build/status", force);
-  }
-
-  inspectBuildProposal(id: string): void {
-    const cmd = buildProposalShowCommand(id);
-    if (!cmd) return;
-    this.#dispatchUiQuery(cmd, true);
-  }
-
   openInventoryModal(goodId?: string): void {
     this.selectedInventoryGood = goodId ?? null;
     this.openModal("inventory");
@@ -1938,7 +1754,10 @@ export class TacsimPortStore {
   sitAtBridgeHelm(): void {
     this.seatedAtBridgeHelm = true;
     this.orbitalCruiseView = false;
-    this.#hooks.sendCommand("+helm/station command");
+    // Whoever may not assign the stations keeps the one they hold.
+    if (this.#cockpit === null || !this.spaceOrder("+helm/station command").disabled) {
+      this.#hooks.sendCommand("+helm/station command");
+    }
     if (this.#hooks.hasPanel("space.cockpit")) {
       this.#hooks.subscribePanel("space.cockpit");
     }

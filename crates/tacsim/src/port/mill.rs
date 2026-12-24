@@ -106,7 +106,7 @@ use crate::port::families::PortHandles;
 use crate::port::map::{PortMap, VendorRow};
 use crate::port::readiness::LineState;
 use crate::port::stock::{IC_DAY, MAX_CLERK_ROWS, clerk_port, swapped};
-use crate::port_tick::{Fire, PortTickState, Step, SwapRefused, port_error};
+use crate::port_tick::{Fire, PortTickState, Reads, Step, SwapRefused, port_error};
 
 /// The batch's action id (doc 20 cut SM.12a).
 pub const MILL_ACTION: &str = "tacsim_port_mill";
@@ -444,11 +444,11 @@ static KEY_MISMATCH_LOGGED: AtomicBool = AtomicBool::new(false);
 /// the lens refuses or the ledger names another mill — fail closed, never "absent";
 /// a mismatch is logged once a process.
 pub(crate) fn ledger_at(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     handle: &StateFamilyHandle<MillId, MillLedger>,
     id: &MillId,
 ) -> Result<Option<MillLedger>, ()> {
-    match ctx.action_state(handle, id).map_err(|_| ())? {
+    match ctx.record(handle, id).map_err(|_| ())? {
         None => Ok(None),
         Some(ledger) if ledger.mill_id().ok().as_ref() == Some(id) => Ok(Some(ledger.clone())),
         Some(_) => {
@@ -979,7 +979,7 @@ impl MillRead {
 /// never the row's** (D9). A counter with no ledger, or past the ledger's total, is
 /// `Err(Counter)` — never saturated silently; an unreadable ledger is `Err(Unreadable)`.
 pub(crate) fn owed(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     mills: &StateFamilyHandle<MillId, MillLedger>,
     map: &PortMap,
     vendor: &VendorDef,
@@ -1019,7 +1019,7 @@ pub(crate) fn owed(
 /// matching error is returned; an overflowing sum is `Err(Counter)` naming the mill whose
 /// addition overflowed.
 pub(crate) fn unlisted(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     mills: &StateFamilyHandle<MillId, MillLedger>,
     map: &PortMap,
     vendor: &VendorDef,

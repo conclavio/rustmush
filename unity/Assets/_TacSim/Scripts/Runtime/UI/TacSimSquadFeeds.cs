@@ -66,13 +66,14 @@ namespace TacSim.UI
 
     /// <summary>
     /// What the windows show of the parties, the fields, the rigs and the billets (doc 53 unit CL.38a), from `party` and
-    /// `port.operations`. The server decides what a player may do. **The name of a party and the role of a member are words
+    /// `port.operations`, and of the homes (CL.56), from `home`. The server decides what a player may do. **The name of a party and the role of a member are words
     /// that somebody wrote: they are shown, and nothing is read from them.** The twins are
     /// `web/src/lib/tacsim/squadFeeds.ts` and the terminal's `squad_desk/`.
     /// </summary>
     internal static class TacSimSquadFeeds
     {
         public const string PartyFeed = "party";
+        public const string HomeFeed = "home";
         public const string OperationsFeed = "port.operations";
         private const string NotSaid = "The server did not say whether you can.";
 
@@ -91,7 +92,7 @@ namespace TacSim.UI
 
         // ---- Parties ------------------------------------------------------------------------------------
 
-        /// <summary>A person's name, plain. The game no longer has everybody whom a party names.</summary>
+        /// <summary>A person's name, plain. The game no longer has everybody whom a party or a home names.</summary>
         private static string NameOf(JsonNode person)
         {
             if (!person.ContainsKey("name")) return TacSimFeedWords.Unknown;
@@ -106,7 +107,7 @@ namespace TacSim.UI
             return left > 0 ? $"runs out in {Span(left)}" : "has run out";
         }
 
-        private static string Span(long seconds) => TacSimFeedWords.Ago(JsonNode.FromLong(0), seconds);
+        internal static string Span(long seconds) => TacSimFeedWords.Ago(JsonNode.FromLong(0), seconds);
 
         public static List<TacSimActCard> InvitationCards(PortSectionView view)
         {
@@ -185,8 +186,14 @@ namespace TacSim.UI
         public static double? NextExpiry(JsonNode parties, JsonNode invitations, JsonNode frame)
         {
             var rows = TacSimFeedWords.Rows(parties).SelectMany(party => Array(party["invited"])).Concat(TacSimFeedWords.Rows(invitations));
-            var left = rows.Where(row => row["expires_utc"].IsNumber).Select(row => row.Long("expires_utc") - frame.Long("now_utc")).Where(secs => secs > 0).ToList();
-            return left.Count > 0 ? left.Min() + 1 : (double?)null;
+            return Soonest(rows.Where(row => row["expires_utc"].IsNumber).Select(row => (double)(row.Long("expires_utc") - frame.Long("now_utc"))));
+        }
+
+        /// <summary>When to ask again: a second after the first of these times that has not passed, or null.</summary>
+        internal static double? Soonest(IEnumerable<double> left)
+        {
+            var next = left.Where(secs => secs > 0).ToList();
+            return next.Count > 0 ? next.Min() + 1 : (double?)null;
         }
 
         /// <summary>The words of a box that the feed shows once the server has taken them: the name of a new party.</summary>
@@ -197,11 +204,14 @@ namespace TacSim.UI
             person.Str("id") == typed || string.Equals(person.Str("name"), typed, StringComparison.OrdinalIgnoreCase);
 
         /// <summary><paramref name="words"/> is what `+party/invite` got: the party's number and whom.</summary>
-        public static List<string> InvitedPeople(string words, JsonNode parties)
+        public static List<string> InvitedPeople(string words, JsonNode parties) => NamedIn(words, parties, "id", "invited");
+
+        /// <summary><paramref name="words"/> is the number of a party or of a home, and whom somebody typed.</summary>
+        private static List<string> NamedIn(string words, JsonNode list, string id, string people)
         {
             int at = words.IndexOf(' ');
-            var party = TacSimFeedWords.Rows(parties).Find(row => row.Str("id") == words.Substring(0, at)) ?? JsonNode.Null;
-            return Array(party["invited"]).FindAll(who => IsSomebody(who, words.Substring(at + 1))).ConvertAll(who => who.Str("id"));
+            var found = TacSimFeedWords.Rows(list).Find(row => row.Str(id) == words.Substring(0, at)) ?? JsonNode.Null;
+            return Array(found[people]).FindAll(who => IsSomebody(who, words.Substring(at + 1))).ConvertAll(who => who.Str("id"));
         }
 
         /// <summary><paramref name="words"/> is what `+party/role` got: the party's number, whom, `=` and the role.</summary>
@@ -214,6 +224,94 @@ namespace TacSim.UI
                 .FindAll(who => IsSomebody(who, words.Substring(at + 1, isAt - at - 1)) && who.ContainsKey("role") && who.Str("role", string.Empty) == words.Substring(isAt + 1))
                 .ConvertAll(who => who.Str("id"));
         }
+
+        // ---- Homes --------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// A card for each home, and below it one for each guest. The box under the list lets somebody into the home that
+        /// <paramref name="chosen"/> names, and <paramref name="choose"/> names another.
+        /// </summary>
+        public static List<TacSimActCard> HomeCards(JsonNode homes, string chosen, Action<string> choose)
+        {
+            var cards = new List<TacSimActCard>();
+            foreach (var row in TacSimFeedWords.Rows(homes))
+            {
+                string id = row.Str("tenancy_id", string.Empty);
+                string title = $"<b>{Of(row, "property")} (#{Of(row, "tenancy_id")})</b>";
+                if (row.Bool("is_under_review"))
+                {
+                    cards.Add(new TacSimActCard($"{title} <color=#FFBB55>[UNDER REVIEW]</color>\nStaff have to repair the records of this home. Until then only they get in, and no rent is taken."));
+                    continue;
+                }
+                string status = Of(row, "status").Replace('_', ' ').ToUpperInvariant();
+                string guests = row["guests"].IsArray ? $"{Array(row["guests"]).Count} of {Of(row, "max_guests")}" : TacSimFeedWords.Unknown;
+                var card = new TacSimActCard(
+                    $"{title} <color=#66EEAA>[{status}]</color>\n{string.Join("\n", HomeLines(row))}\nGuests: {guests}",
+                    new TacSimAct { Label = id == chosen ? "TARGET" : "SELECT", Local = () => choose(id) },
+                    MoveOut(row));
+                card.Elsewhere.Add(Admit(row));
+                cards.Add(card);
+                foreach (var who in Array(row["guests"]))
+                {
+                    cards.Add(new TacSimActCard($"      <color=#FFCC66>Guest:</color> {Esc(NameOf(who))}",
+                        TacSimAct.Free("SEND AWAY", TacSimHomeCommands.BuildGuestRemoveCommand(who.Str("id"), id))));
+                }
+            }
+            return cards;
+        }
+
+        private static List<string> HomeLines(JsonNode row)
+        {
+            string tenants = row["tenants"].IsArray ? Esc(string.Join(", ", Array(row["tenants"]).Select(NameOf))) : TacSimFeedWords.Unknown;
+            var lines = new List<string> { $"Tenants: {tenants}", $"Funding: {Funding(row["funding"])}" };
+            var term = row["inspection"];
+            if (!row.ContainsKey("inspection")) lines.Add($"Inspection: {TacSimFeedWords.Unknown}");
+            else if (!term.IsNull) lines.Add($"Inspection: {Of(term["who"], "name", "somebody who is gone")} ({Of(term, "when").Replace('_', ' ')})");
+            if (row["is_with_staff"].Kind != JsonKind.Bool) lines.Add($"Whether staff were asked to decide: {TacSimFeedWords.Unknown}");
+            else if (row.Bool("is_with_staff")) lines.Add("<color=#FFCC66>Staff were asked to decide. Nothing else will happen on its own.</color>");
+            return lines;
+        }
+
+        /// <summary>Who carries the home, as `+home` says it. The amount and the date of a rent are in `port.finance`.</summary>
+        private static string Funding(JsonNode funding)
+        {
+            string Number(string key) => funding.ContainsKey(key) && funding[key].IsNull ? "none yet" : $"#{Of(funding, key)}";
+            string kind = funding.Str("kind");
+            if (kind == "exact") return $"exact, contract {Number("contract_id")}, rent obligation {Number("obligation_id")}";
+            return kind == "abstract" ? $"abstract, {Of(funding, "standing")}" : TacSimFeedWords.Unknown;
+        }
+
+        private static TacSimAct MoveOut(JsonNode row)
+        {
+            // Nobody gives up what they were not told of (Q-53-7).
+            if (row["leaving_ends_it_for_all"].Kind != JsonKind.Bool)
+                return TacSimAct.Off("MOVE OUT", "The server did not say whether it ends the home for everybody.");
+            var act = TacSimAct.Free("MOVE OUT", TacSimHomeCommands.BuildHomeLeaveCommand(row.Str("tenancy_id")));
+            string all = row.Bool("leaving_ends_it_for_all") ? " and ends the home for everybody" : string.Empty;
+            act.Names = $"moves you out of {row.Str("property", TacSimFeedWords.Unknown)} (#{row.Str("tenancy_id")}) for good{all}.";
+            return act;
+        }
+
+        /// <summary>Whether somebody can be let into this home. The box beside the button names whom.</summary>
+        public static TacSimAct Admit(JsonNode home) =>
+            TacSimAct.From("ADMIT", PortGateButton.From(home, "can_admit_guest"), TacSimHomeCommands.BuildHomeLeaveCommand(home.Str("tenancy_id")));
+
+        /// <summary>
+        /// The home that the box acts on: the one that was chosen, or the only one. Nobody gets a key to a home that the player
+        /// did not mean.
+        /// </summary>
+        public static JsonNode TargetHome(JsonNode homes, string chosen)
+        {
+            var rows = TacSimFeedWords.Rows(homes).FindAll(home => !home.Bool("is_under_review"));
+            return rows.Count == 1 ? rows[0] : rows.Find(home => home.Str("tenancy_id") == chosen) ?? JsonNode.Null;
+        }
+
+        /// <summary>The places that let the player in. The server says nothing more of them.</summary>
+        public static List<TacSimActCard> GuestCards(JsonNode places) =>
+            TacSimFeedWords.Rows(places).ConvertAll(row => new TacSimActCard($"<b>{Of(row, "property")}</b>: you are a guest here."));
+
+        /// <summary><paramref name="words"/> is the home's number and whom the player let in.</summary>
+        public static List<string> AdmittedGuests(string words, JsonNode homes) => NamedIn(words, homes, "tenancy_id", "guests");
 
         // ---- Fields -------------------------------------------------------------------------------------
 
@@ -325,6 +423,40 @@ namespace TacSim.UI
                 : $"lease: {TacSimFeedWords.Unknown}";
         }
 
+        /// <summary>Why a lease or a return is off while <see cref="Settles"/> is null.</summary>
+        private const string Unsettled = "It is not known what Occator takes first for rigs past their term.";
+
+        /// <summary>The name of a rig in a sentence. Nothing takes slot 0.</summary>
+        private static string RigName(JsonNode row)
+        {
+            string mark = row.Str("mark", TacSimFeedWords.Unknown);
+            int slot = row["slot"].IsNumber ? row.Int("slot") : 0;
+            return slot > 0 ? $"rig {slot} ({mark})" : mark;
+        }
+
+        /// <summary>
+        /// What a lease and a return settle before anything else, in plain words: what the player owes for each of their
+        /// rigs past its term. Null when the list does not tell all of it. No sum: for a rig that the account cannot pay
+        /// for, Occator takes the deposit and nothing from the account.
+        /// </summary>
+        private static string Settles(JsonNode rigs)
+        {
+            if (!rigs["rows"].IsArray || rigs.Bool("truncated") || rigs.Bool("record_unreadable")) return null;
+            var each = new List<string>();
+            foreach (var row in TacSimFeedWords.Rows(rigs))
+            {
+                // Null is the word for a rig that is held by title.
+                if (row.ContainsKey("past_term") && row["past_term"].IsNull) continue;
+                if (row["past_term"].Kind != JsonKind.Bool) return null;
+                if (!row.Bool("past_term")) continue;
+                if (row["owed_text"].Kind != JsonKind.String) return null;
+                each.Add($"{row.Str("owed_text")} for {RigName(row)}");
+            }
+            return each.Count == 0
+                ? string.Empty
+                : $" First Occator takes what you owe for rigs past their term: {string.Join(", ", each)}. It keeps the deposit of each that your account cannot pay for.";
+        }
+
         /// <summary>What a return comes to, or null when the server did not say all of it. Plain text.</summary>
         private static string ReturnNames(string rig, JsonNode terms)
         {
@@ -340,14 +472,22 @@ namespace TacSim.UI
             return $"{act}{damage} {terms.Str("deposit_released_text")} of the deposit comes back.{owes}";
         }
 
-        public static List<TacSimActCard> RigCards(JsonNode rigs) => TacSimFeedWords.Rows(rigs).ConvertAll(RigCard);
+        /// <summary>Whether `+tv/&lt;slot&gt;` can name another rig than <paramref name="row"/>'s.</summary>
+        private static bool SharesNumber(JsonNode rigs, JsonNode row)
+        {
+            bool IsOther(JsonNode it) => it["slot"].IsNumber && it.Int("slot") == row.Int("slot") && it.Str("tv_id") != row.Str("tv_id");
+            // A lease that is over has no number any more.
+            return TacSimFeedWords.Rows(rigs).Exists(it => !(it.ContainsKey("is_reached_by_tv") && it["is_reached_by_tv"].IsNull) && IsOther(it))
+                || Array(rigs["bay"]["slots"]).Exists(it => it.Str("holder") != "empty" && IsOther(it));
+        }
 
-        private static TacSimActCard RigCard(JsonNode row)
+        public static List<TacSimActCard> RigCards(JsonNode rigs) => TacSimFeedWords.Rows(rigs).ConvertAll(row => RigCard(rigs, row));
+
+        private static TacSimActCard RigCard(JsonNode rigs, JsonNode row)
         {
             // Nothing takes slot 0, so a rig without a number has no command.
             int slot = row["slot"].IsNumber ? row.Int("slot") : 0;
             string mark = row.Str("mark", TacSimFeedWords.Unknown);
-            string rig = slot > 0 ? $"rig {slot} ({mark})" : mark;
             bool Tells(string key) => !row.ContainsKey(key) || !row[key].IsNull;
 
             var acts = new List<TacSimAct>();
@@ -363,20 +503,25 @@ namespace TacSim.UI
             }
             if (Tells("is_reached_by_tv"))
             {
-                // The number of a rig can name one in another ship.
+                string number = row.Str("slot", TacSimFeedWords.Unknown);
                 string away = !row.ContainsKey("is_reached_by_tv") ? NotSaid
-                    : row.Bool("is_reached_by_tv") ? null : $"Another rig has its number ({row.Str("slot", TacSimFeedWords.Unknown)}) now.";
+                    : row.Bool("is_reached_by_tv") ? null : $"The command +tv/{number} does not reach this rig now, only the rig that you fly or those of the ship that you command.";
+                // A lessee aboard clears their own plan without the helm, so the server answers it unless the number is another rig's.
+                string taken = away == null || away == NotSaid ? away
+                    : SharesNumber(rigs, row) ? $"Another rig has its number ({number}) now." : null;
                 TacSimAct Works(string label, string command) => away != null ? TacSimAct.Off(label, away) : TacSimAct.Free(label, command);
                 acts.Add(Works("POST: RETURN", TacSimFieldAndRigsCommands.BuildTvPostureCommand(slot, "return")));
                 acts.Add(Works("POST: GUARD", TacSimFieldAndRigsCommands.BuildTvPostureCommand(slot, "guard")));
                 acts.Add(Works("POST: HOLD", TacSimFieldAndRigsCommands.BuildTvPostureCommand(slot, "hold")));
-                acts.Add(Works("CLEAR PLAN", TacSimFieldAndRigsCommands.BuildTvPlanClearCommand(slot)));
+                acts.Add(taken != null ? TacSimAct.Off("CLEAR PLAN", taken) : TacSimAct.Free("CLEAR PLAN", TacSimFieldAndRigsCommands.BuildTvPlanClearCommand(slot)));
             }
-            string names = ReturnNames(rig, row["return_terms"]);
+            string names = ReturnNames(RigName(row), row["return_terms"]);
+            var first = Settles(rigs);
             var gate = PortGateButton.From(row, "can_return");
             // Nobody gives up what they were not told of (Q-53-7).
             if (gate.Interactable && names == null) gate = gate.Off("The server did not say what the return costs.");
-            acts.Add(TacSimAct.From("HAND BACK", gate, TacSimFieldAndRigsCommands.BuildTvReturnCommand(slot), names ?? string.Empty));
+            if (gate.Interactable && first == null) gate = gate.Off(Unsettled);
+            acts.Add(TacSimAct.From("HAND BACK", gate, TacSimFieldAndRigsCommands.BuildTvReturnCommand(slot), names == null ? string.Empty : names + first));
 
             var detail = new List<string>();
             if (Tells("where")) detail.Add(row.ContainsKey("where") ? Of(row["where"], "text") : TacSimFeedWords.Unknown);
@@ -422,10 +567,17 @@ namespace TacSim.UI
             return $"{Of(slot, "slot")} {has}";
         }
 
+        /// <summary>
+        /// What somebody gives up who leaves a seat: nobody can accept that one again. <paramref name="at"/> is its unit and
+        /// its station. Plain text.
+        /// </summary>
+        public static string GivesUpSeat(string at) => $"gives up your seat at {at} for good.";
+
         /// <summary>What Occator leases, a card for each design.</summary>
         public static List<TacSimActCard> LeaseCards(JsonNode rigs)
         {
             if (!rigs["lease_offers"].IsArray) return new List<TacSimActCard> { new TacSimActCard("What Occator leases is unknown.") };
+            var first = Settles(rigs);
             return Array(rigs["lease_offers"]).ConvertAll(row =>
             {
                 string unit = row.Str("unit", TacSimFeedWords.Unknown);
@@ -436,7 +588,10 @@ namespace TacSim.UI
                 var gate = PortGateButton.From(row, "can_lease");
                 // Nobody pays what they were not told (Q-53-7).
                 if (gate.Interactable && !told) gate = gate.Off("The server did not say how much it is.");
-                string names = told ? $"takes {TacSimEconomyParsers.FormatMinorCreditsCompact(row.Long("fee_minor") + row.Long("deposit_minor"))}: {price}." : string.Empty;
+                if (gate.Interactable && first == null) gate = gate.Off(Unsettled);
+                string names = told && first != null
+                    ? $"takes {TacSimEconomyParsers.FormatMinorCreditsCompact(row.Long("fee_minor") + row.Long("deposit_minor"))}: {price}.{first}"
+                    : string.Empty;
                 return new TacSimActCard(
                     $"<b>{Esc(TacSimFeedWords.Capital(design.Replace('_', ' ')))}</b>: {Esc(price)}",
                     TacSimAct.From("LEASE", gate, TacSimFieldAndRigsCommands.BuildTvLeaseCommand(row.Str("design")), names));
@@ -454,7 +609,12 @@ namespace TacSim.UI
             bool directs = row.ContainsKey("directs_id") && !row["directs_id"].IsNull;
             string what = directs ? $"You direct {Of(row, "directs_name")}" : $"Role: {Of(row, "role", "the unit has no such station")}";
             string text = $"<b>{Of(row, "unit_name")}</b> · {Of(row, "station")}{(focused ? " <color=#55FF99><b>[FOCUSED]</b></color>" : string.Empty)}\n<color=#8EB0CA>{what}</color>";
-            if (directs) return new TacSimActCard(text, TacSimAct.Free("LEAVE SEAT", "+seat/leave"));
+            if (directs)
+            {
+                var leave = TacSimAct.Free("LEAVE SEAT", TacSimTravelSeatsOrdersState.BuildSeatLeaveCommand());
+                leave.Names = GivesUpSeat($"{(row.ContainsKey("unit_name") ? row.Str("unit_name") : TacSimFeedWords.Unknown)} · {station}");
+                return new TacSimActCard(text, leave);
+            }
             var acts = new List<TacSimAct>
             {
                 focused ? TacSimAct.Free("RELEASE FOCUS", "+focus/release")

@@ -66,7 +66,7 @@ namespace TacSim.Tests
         [Test]
         public void SpaceFlightController_DecodesEngineeringTelemetry_AndResetsCleanly()
         {
-            _space.ApplyCockpitFeed(JsonNode.Parse(@"{
+            _space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                 ""seated"": true,
                 ""hull_pct"": 72,
                 ""disabled"": false,
@@ -97,9 +97,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MissionOverlays_SpaceEngineeringControls_EnforceSeatPropellantAndDecoyGuards()
+        public void MissionOverlays_SpaceEngineeringControls_FollowTheRowsOfTheirOrders()
         {
-            _space.ApplyCockpitFeed(JsonNode.Parse(@"{
+            _space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                 ""seated"": true,
                 ""hull_pct"": 68,
                 ""disabled"": false,
@@ -115,7 +115,8 @@ namespace TacSim.Tests
             }"));
 
             // Engineering seat: can repair & vent coolant, cannot launch decoys.
-            _space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""engineering"", ""assigned"": true } }"));
+            const string notYours = "Your bridge station does not control that channel.";
+            _space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""engineering"", ""assigned"": true } }").WithOrders(("+tac/decoy", notYours)));
             _overlays.RefreshSpaceFireCard();
             Assert.IsTrue(
                 _overlays.IsSpaceCritRepairInteractable,
@@ -134,15 +135,16 @@ namespace TacSim.Tests
 
             // EW seat: can deploy ECM decoy, cannot repair or vent coolant.
             _spaceCmds.Clear();
-            _space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""ew"", ""assigned"": true } }"));
+            _space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""ew"", ""assigned"": true } }")
+                .WithOrders(("+helm/repair", notYours), ("+helm/coolant", notYours)));
             _overlays.RefreshSpaceFireCard();
-            Assert.IsFalse(_overlays.IsSpaceCritRepairInteractable);
-            Assert.IsFalse(_overlays.IsSpaceCoolantInteractable);
             Assert.IsTrue(_overlays.IsSpaceDecoyInteractable);
+            Assert.IsFalse(_overlays.IsSpaceCritRepairInteractable || _overlays.IsSpaceCoolantInteractable);
+            Assert.IsFalse(_overlays.TryTriggerSpaceCritRepair() || _overlays.TryTriggerSpaceCoolant());
             Assert.IsTrue(_overlays.TryTriggerSpaceDecoy());
             CollectionAssert.AreEqual(new[] { "+tac/decoy" }, _spaceCmds);
 
-            // Low propellant (<250 kg) and 0 decoys block coolant & decoy even on Command seat.
+            // The server refuses coolant without propellant, and a decoy while one is up.
             _spaceCmds.Clear();
             _space.ApplyCockpitFeed(JsonNode.Parse(@"{
                 ""seated"": true,
@@ -151,15 +153,13 @@ namespace TacSim.Tests
                 ""heat_permille"": 650,
                 ""propellant_kg"": 150,
                 ""crits"": [""sensor""],
-                ""decoys_remaining"": 0,
-                ""active_decoy_ms"": 0
-            }"));
+                ""decoys_remaining"": 2,
+                ""active_decoy_ms"": 9000
+            }").WithOrders(("+helm/coolant", "Coolant needs 250 kg of propellant."), ("+tac/decoy", "A decoy is up.")));
             _overlays.RefreshSpaceFireCard();
+            Assert.IsFalse(_overlays.IsSpaceCoolantInteractable || _overlays.IsSpaceDecoyInteractable);
+            Assert.IsFalse(_overlays.TryTriggerSpaceCoolant() || _overlays.TryTriggerSpaceDecoy());
             Assert.IsTrue(_overlays.IsSpaceCritRepairInteractable);
-            Assert.IsFalse(_overlays.IsSpaceCoolantInteractable);
-            Assert.IsFalse(_overlays.IsSpaceDecoyInteractable);
-            Assert.IsFalse(_overlays.TryTriggerSpaceCoolant());
-            Assert.IsFalse(_overlays.TryTriggerSpaceDecoy());
             Assert.IsTrue(_overlays.TryTriggerSpaceCritRepair());
             CollectionAssert.AreEqual(new[] { "+helm/repair sensor" }, _spaceCmds);
         }

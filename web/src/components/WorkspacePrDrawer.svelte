@@ -1,11 +1,9 @@
 <script lang="ts">
   // Multi-file Content Studio Source-Tree Workspace, Unified Diff Viewer, and
-  // GitHub PR Coordinator panel (Content Studio PR 4).
+  // the set for `content-pr`, with its answers (doc 53, Q-53-23).
   import type {
-    PreflightContentPrRequest,
     PreflightContentPrResponse,
     PreflightFileReport,
-    RepoStatusResponse,
     StagedStatusFilter,
     StagedWorkspaceFile,
     SubmitContentPrResponse,
@@ -19,13 +17,11 @@
     buildStagedPrFiles,
     computeUnifiedDiff,
     describePrResult,
-    fetchContentRepoStatus,
     filterStagedFiles,
     filterUnifiedDiffLines,
     formatStagedFileContent,
     fullRepoPath,
-    runContentPrPreflight,
-    submitContentPr,
+    readContentPrAnswer,
     verifyPrFilePayloads,
   } from "$lib/content/workspace-pr";
   import {
@@ -100,8 +96,7 @@
     onExportSnapshot,
     onImportSnapshot,
     onAdoptBase,
-    preflightFn = runContentPrPreflight,
-    submitPrFn = submitContentPr,
+    author = "",
     onStatus,
     onError,
   }: {
@@ -126,11 +121,8 @@
     onImportSnapshot?: (rawJson?: string) => void;
     /** Compare the staged files with what the base branch holds now. Returns what to tell the author. */
     onAdoptBase?: (drifted: PreflightFileReport[]) => string;
-    preflightFn?: (
-      token: string,
-      payload: PreflightContentPrRequest,
-    ) => Promise<{ ok: true; data: PreflightContentPrResponse } | { ok: false; error: string }>;
-    submitPrFn?: typeof submitContentPr;
+    /** The character that is logged in: the commit and the pull request name them. */
+    author?: string;
     onStatus?: (msg: string) => void;
     onError?: (msg: string) => void;
   } = $props();
@@ -331,7 +323,6 @@
   let prTitle = $state<string>("feat(content): Content Studio update");
   let prBody = $state<string>("Authored and digest-signed via RustMUSH Content Studio.");
   let baseBranch = $state<string>("main");
-  let prToken = $state<string>("");
 
   const prWavePlan = $derived(
     planWorkspacePrWaves(stagedFiles, {
@@ -345,6 +336,7 @@
       maxFilesPerWave: waveMaxFiles,
       splitByDomain: waveSplitByDomain,
       baseBranch,
+      author,
     }),
   );
 
@@ -365,16 +357,14 @@
     await copyPrWaveArtifact(prWavePlan.markdownPlan, "PR Wave Plan (.md)");
   }
 
-  let repoStatus = $state<RepoStatusResponse | null>(null);
   let preflightResult = $state<PreflightContentPrResponse | null>(null);
   let prResponse = $state<SubmitContentPrResponse | null>(null);
   // The files that the last answer refused because the base branch has moved on from their baseline.
   let driftedFiles = $state<PreflightFileReport[]>([]);
-  let busy = $state<boolean>(false);
-  let confirmPrArmed = $state<boolean>(false);
   let localNotice = $state<string>("");
   let localError = $state<string>("");
   let snapshotFileInput = $state<HTMLInputElement | null>(null);
+  let answerFileInput = $state<HTMLInputElement | null>(null);
 
   const workspacePreflightKey = $derived(
     `${baseBranch}|${stagedFiles
@@ -392,7 +382,6 @@
       lastPreflightKey = key;
       preflightResult = null;
       driftedFiles = [];
-      confirmPrArmed = false;
     }
   });
 
@@ -583,15 +572,10 @@
     }
     return null;
   });
-  const canOpenPr = $derived(!busy && prBlockReason === null);
   const newPackSnippets = $derived(buildNewPackRegistrationSummary(stagedFiles));
   const prPayloadAudit = $derived.by(() =>
     stagedFiles.length > 0
-      ? verifyPrFilePayloads(buildStagedPrFiles(stagedFiles), {
-          allowlist: repoStatus?.allowlist,
-          maxFileBytes: repoStatus?.max_file_bytes,
-          maxPrFiles: repoStatus?.max_pr_files,
-        })
+      ? verifyPrFilePayloads(buildStagedPrFiles(stagedFiles))
       : null,
   );
   const filteredStagedFiles = $derived.by(() =>
@@ -633,41 +617,55 @@
     return map;
   });
 
-  async function runPreflightCheck(): Promise<void> {
-    if (busy) return;
-    busy = true;
+  /** Show what `content-pr` answered about the set of this workspace. */
+  function showAnswer(text: string): void {
     localError = "";
     localNotice = "";
-    const runKey = workspacePreflightKey;
-    const files = await buildPreflightPrFilesAsync(stagedFiles);
-    const res = await preflightFn(prToken, {
-      base_branch: baseBranch,
-      files,
-    });
-    busy = false;
-    if (!res.ok) {
-      localError = res.error;
-      onError?.(res.error);
+    const answer = readContentPrAnswer(text, buildStagedPrFiles(stagedFiles));
+    if (answer.kind === "preflight") {
+      const res = answer.data;
+      preflightResult = res;
+      driftedFiles = res.files.filter((f) => f.status === "upstream_drift");
+      if (res.has_conflicts) {
+        localError = `Upstream drift detected against ${res.base_branch} @ ${res.base_sha}. Reload or reconcile drifted files before opening PR.`;
+      } else if (res.has_errors) {
+        const refused = res.files.find((f) => f.status === "invalid");
+        localError = `Preflight refused ${refused?.path}: ${refused?.detail}`;
+      } else {
+        localNotice = `Preflight clean against ${res.base_branch} @ ${res.base_sha} (${res.studio_branches.length} open studio branch(es)).`;
+      }
+      if (res.base_stale) {
+        if (localError) localError += ` ${res.base_stale}`;
+        else localNotice += ` ${res.base_stale}`;
+      }
+      onStatus?.(localNotice || localError);
       return;
     }
-    if (runKey !== workspacePreflightKey) {
+    if (answer.kind === "pr") {
+      driftedFiles = [];
+      prResponse = answer.data;
+      localNotice = answer.data.dry_run
+        ? `Dry-run diff generated (${answer.data.files_changed.length} file(s) changed on ${answer.data.base_branch}).`
+        : describePrResult(answer.data);
+      onStatus?.(localNotice);
       return;
     }
-    preflightResult = res.data;
-    driftedFiles = res.data.files.filter((f) => f.status === "upstream_drift");
-    if (res.data.has_conflicts) {
-      localError = `Upstream drift detected against ${res.data.base_branch} @ ${res.data.base_sha}. Reload or reconcile drifted files before opening PR.`;
-    } else if (res.data.has_errors) {
-      const refused = res.data.files.find((f) => f.status === "invalid");
-      localError = `Preflight refused ${refused?.path}: ${refused?.detail}`;
-    } else {
-      localNotice = `Preflight clean against ${res.data.base_branch} @ ${res.data.base_sha} (${res.data.studio_branches.length} open studio branch(es)).`;
+    if (answer.kind === "refused") driftedFiles = answer.files;
+    localError = answer.error;
+    onError?.(answer.error);
+  }
+
+  async function handleAnswerFileSelected(e: Event): Promise<void> {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      showAnswer(await file.text());
+    } catch (err) {
+      localError = err instanceof Error ? `Failed to read the answer: ${err.message}` : "Failed to read the answer.";
+    } finally {
+      input.value = "";
     }
-    if (res.data.base_stale) {
-      if (localError) localError += ` ${res.data.base_stale}`;
-      else localNotice += ` ${res.data.base_stale}`;
-    }
-    onStatus?.(localNotice || localError);
   }
 
   function adoptBase(): void {
@@ -676,80 +674,13 @@
     localError = "";
     driftedFiles = [];
     preflightResult = null;
-    confirmPrArmed = false;
-  }
-
-  function buildPayloadFiles(): Array<{ path: string; content: string }> {
-    return buildStagedPrFiles(stagedFiles);
-  }
-
-  async function refreshRepoStatus(): Promise<void> {
-    busy = true;
-    localError = "";
-    const res = await fetchContentRepoStatus(prToken);
-    busy = false;
-    if (!res.ok) {
-      localError = res.error;
-      onError?.(res.error);
-      return;
-    }
-    repoStatus = res.data;
-    if (res.data.base_branch) baseBranch = res.data.base_branch;
-    localNotice = res.data.enabled
-      ? `Source tree connected (${res.data.base_branch} @ ${res.data.head_sha ?? "HEAD"}, push=${res.data.push_enabled ? "on" : "local-branch"}).`
-      : `Server source-tree PR coordinator is disabled; use Download PR Bundle and Copy PR Commands.`;
-  }
-
-  async function runPrSubmission(dryRun: boolean): Promise<void> {
-    if (busy) return;
-    if (stagedFiles.length === 0) {
-      localError = "Stage at least one edited content file first.";
-      return;
-    }
-    if (!dryRun && prBlockReason !== null) {
-      confirmPrArmed = false;
-      localError = prBlockReason;
-      onError?.(prBlockReason);
-      return;
-    }
-    if (!dryRun && !confirmPrArmed) {
-      confirmPrArmed = true;
-      localError = "";
-      localNotice = `Ready to commit ${stagedFiles.length} signed file(s) to a new content-studio/${branchSlug} branch against ${baseBranch}. Click Confirm Create Branch & Open PR to proceed.`;
-      return;
-    }
-    confirmPrArmed = false;
-    busy = true;
-    localError = "";
-    localNotice = "";
-    driftedFiles = [];
-    const runKey = workspacePreflightKey;
-    const res = await submitPrFn(prToken, {
-      branch_slug: branchSlug,
-      title: prTitle,
-      body: prBody,
-      base_branch: baseBranch,
-      dry_run: dryRun,
-      files: await buildPreflightPrFilesAsync(stagedFiles),
-    });
-    busy = false;
-    if (!res.ok) {
-      localError = res.error;
-      if (runKey === workspacePreflightKey) driftedFiles = res.files ?? [];
-      onError?.(res.error);
-      return;
-    }
-    prResponse = res.data;
-    localNotice = dryRun
-      ? `Dry-run diff generated (${res.data.files_changed.length} file(s) changed on ${res.data.base_branch}).`
-      : describePrResult(res.data);
-    onStatus?.(localNotice);
   }
 
   async function downloadOfflineBundle(): Promise<void> {
     const files = await buildPreflightPrFilesAsync(stagedFiles);
     if (files.length === 0 || typeof document === "undefined") return;
     const { bundleJson } = buildOfflinePrBundle(files, {
+      author,
       branchSlug,
       title: prTitle,
       body: prBody,
@@ -762,13 +693,13 @@
     a.download = "content-studio-pr-bundle.json";
     a.click();
     URL.revokeObjectURL(url);
-    localNotice = `Downloaded content-studio-pr-bundle.json (${files.length} file(s)). Put it at the root of a checkout, and run the commands of Copy PR Commands there.`;
+    localNotice = `Downloaded content-studio-pr-bundle.json (${files.length} file(s)). Put it at the root of a checkout, and run the command of Copy PR Command there.`;
   }
 
   async function copyApplyCommands(): Promise<void> {
-    const files = buildPayloadFiles();
-    if (files.length === 0) return;
-    const { applyScript } = buildOfflinePrBundle(files, {
+    if (stagedFiles.length === 0) return;
+    const { applyScript } = buildOfflinePrBundle(buildStagedPrFiles(stagedFiles), {
+      author,
       branchSlug,
       title: prTitle,
       body: prBody,
@@ -778,7 +709,7 @@
       try {
         await navigator.clipboard.writeText(applyScript);
         localError = "";
-        localNotice = `Copied git branch + gh pr create commands to clipboard. Run them in Git Bash or another POSIX shell, at the root of the checkout that has the downloaded bundle.`;
+        localNotice = "Copied the command that opens the pull request. Run it in Git Bash or another POSIX shell, at the root of the checkout that has the downloaded bundle.";
       } catch (err) {
         localError =
           err instanceof Error
@@ -829,18 +760,23 @@
       >
         {checkingAll ? "Checking All..." : "Check & Sign All"}
       </button>
-      <button type="button" disabled={busy} onclick={() => void refreshRepoStatus()}>
-        Check Repo Connection
-      </button>
-      <button type="button" disabled={busy} onclick={() => void runPreflightCheck()}>
-        Preflight Drift Check
-      </button>
       <button type="button" disabled={stagedFiles.length === 0} onclick={() => void downloadOfflineBundle()}>
         Download PR Bundle
       </button>
       <button type="button" disabled={stagedFiles.length === 0} onclick={() => void copyApplyCommands()}>
-        Copy PR Commands
+        Copy PR Command
       </button>
+      <button type="button" disabled={stagedFiles.length === 0} onclick={() => answerFileInput?.click()}>
+        Load Answer
+      </button>
+      <input
+        type="file"
+        class="sr-file-input"
+        accept="application/json,.json"
+        aria-label="Load an answer of content-pr"
+        bind:this={answerFileInput}
+        onchange={(e) => void handleAnswerFileSelected(e)}
+      />
       <button
         type="button"
         disabled={stagedFiles.length === 0}
@@ -1737,7 +1673,7 @@
               class="mini-auto-btn"
               onclick={() =>
                 void copyTextToClipboard(
-                  visibleDiffLines.map((l) => l.text).join("\n"),
+                  `${activeDiff.lines.map((l) => l.text).join("\n")}\n`,
                   `Copied unified diff for ${activeDiff.path}.`,
                 )}
             >
@@ -1889,19 +1825,19 @@
   {/if}
 
   {#if newPackSnippets.length > 0}
-    <div class="reg-box" aria-label="New pack source-tree registration snippets">
+    <div class="reg-box" aria-label="What new packs need">
       <div class="readiness-head">
-        <strong>New Pack Registration Snippets ({newPackSnippets.length})</strong>
+        <strong>New Packs ({newPackSnippets.length})</strong>
         <button
           type="button"
           class="mini-auto-btn"
           onclick={() =>
             void copyTextToClipboard(
               newPackSnippets.map((s) => s.snippet).join("\n"),
-              `Copied ${newPackSnippets.length} Rust content registration snippet(s).`,
+              `Copied what ${newPackSnippets.length} new pack(s) need.`,
             )}
         >
-          Copy Snippets
+          Copy
         </button>
       </div>
       <pre class="diff-view">{newPackSnippets.map((s) => s.snippet).join("\n")}</pre>
@@ -1918,15 +1854,6 @@
       <label class="field">
         <span>Base Branch</span>
         <input type="text" bind:value={baseBranch} placeholder="main" />
-      </label>
-      <label class="field">
-        <span>Operator PR Token (Bearer)</span>
-        <input
-          type="password"
-          bind:value={prToken}
-          placeholder="RUSTMUSH_CONTENT_PR_TOKEN"
-          autocomplete="off"
-        />
       </label>
     </div>
     <label class="field">
@@ -1948,38 +1875,8 @@
       <textarea id="ws-pr-desc" rows="3" bind:value={prBody}></textarea>
     </div>
     <div class="ws-actions">
-      <button
-        type="button"
-        disabled={busy || stagedFiles.length === 0}
-        onclick={() => void runPrSubmission(true)}
-      >
-        Preview Server Diff (Dry Run)
-      </button>
-      <button
-        type="button"
-        class="primary-btn"
-        disabled={!canOpenPr}
-        title={prBlockReason ?? "Arm and confirm branch + PR creation"}
-        onclick={() => void runPrSubmission(false)}
-      >
-        {busy
-          ? "Submitting..."
-          : confirmPrArmed
-            ? "Confirm Create Branch & Open PR"
-            : "Create Branch & Open PR"}
-      </button>
-      {#if confirmPrArmed && !busy}
-        <button type="button" onclick={() => (confirmPrArmed = false)}>
-          Cancel
-        </button>
-      {/if}
       {#if prBlockReason && stagedFiles.length > 0}
         <span class="warn-txt">{prBlockReason}</span>
-      {/if}
-      {#if repoStatus}
-        <span class="muted">
-          Repo: {repoStatus.enabled ? `${repoStatus.base_branch} @ ${repoStatus.head_sha ?? "?"}` : "Offline mode"}
-        </span>
       {/if}
     </div>
     {#if preflightResult && preflightResult.studio_branches.length > 0}
@@ -1996,7 +1893,7 @@
     {/if}
 
     {#if prResponse}
-      <div class="pr-result" aria-label="Pull request submission result">
+      <div class="pr-result" aria-label="Pull request result">
         <div>
           <strong>Branch:</strong> <code>{prResponse.branch}</code>
           {#if prResponse.commit_sha}
@@ -2020,14 +1917,14 @@
         {#if prResponse.diff}
           <div class="readiness-head">
             <strong>
-              Server {prResponse.dry_run ? "Dry-Run " : ""}Diff{prResponse.diff_truncated ? " (truncated)" : ""}
+              {prResponse.dry_run ? "Dry-Run " : ""}Diff{prResponse.diff_truncated ? " (truncated)" : ""}
             </strong>
             <button
               type="button"
               class="mini-auto-btn"
-              onclick={() => void copyTextToClipboard(prResponse!.diff, "Copied server diff to clipboard.")}
+              onclick={() => void copyTextToClipboard(prResponse!.diff, "Copied the diff to clipboard.")}
             >
-              Copy Server Diff
+              Copy Diff
             </button>
           </div>
           <pre class="diff-view">{#each prResponse.diff.split("\n") as line, idx (idx)}<span class="diff-line {classifyServerDiffLine(line)}">{line}

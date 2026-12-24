@@ -368,14 +368,7 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "@inv/show",
   "@inv/reservations",
   "+coop/statement",
-  "+operation",
   "+stations",
-  "+travel/status",
-  "+seat/list",
-  "+crewcall/list",
-  "+muster",
-  "+build/status",
-  "+build/show",
   "+ship/captives",
   "@station/show",
   "@journey",
@@ -388,13 +381,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
-  "+home",
-  "+guest",
-  "+travel",
-  "+stakeout",
-  "+relaypair",
-  "+relayfleet",
-  "+build",
   "+ship/mind",
   "+ship/posture",
   "+tv/permissions",

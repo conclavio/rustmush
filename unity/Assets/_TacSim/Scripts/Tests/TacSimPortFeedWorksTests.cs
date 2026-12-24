@@ -13,7 +13,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed partial class TacSimPortFeedTests
     {
-        private const string PayBill = "+works/buy 169=carbon_ore";
+        private const string PayBill = "+works/buy 170=carbon_ore";
 
         private JsonNode Order => _server.Frames["port.industry"]["orders"]["rows"][0];
         private JsonNode NextPurchase => Order["bill"][1]["next_purchase"];
@@ -47,7 +47,7 @@ namespace TacSim.Tests
             CollectionAssert.Contains(_server.Asked, @"port.industry {""include_closed"":true,""sections"":[""orders""]}");
             Assert.IsFalse(_server.Asked.Any(ask => ask.Contains("core_shop") || ask.Contains("end_user")), "the shop is asked for when it is opened");
             StringAssert.Contains("The works: Yard Maintenance Spine, 2 of 2 slots free, booking fee 847.00cr.", Desk.BayDeskTextForTests);
-            StringAssert.Contains("Order 169: fittings x1 at the works", Desk.BayDeskTextForTests);
+            StringAssert.Contains("Order 170: fittings x1 at the works", Desk.BayDeskTextForTests);
         }
 
         // The done test of CL.36: three units in one order, with the fee and the days that the order then takes (B-531).
@@ -116,9 +116,9 @@ namespace TacSim.Tests
         {
             Order["closed"] = JsonNode.FromString("collected");
             OpenTrade(TradeTerminalTab.Industry);
-            StringAssert.DoesNotContain("Order 169", Desk.BayDeskTextForTests);
+            StringAssert.DoesNotContain("Order 170", Desk.BayDeskTextForTests);
             Press("SHOW");
-            StringAssert.Contains("Order 169: fittings x1 at the works: collected.", Desk.BayDeskTextForTests);
+            StringAssert.Contains("Order 170: fittings x1 at the works: collected.", Desk.BayDeskTextForTests);
             _server.Refusal = TooFast;
             Press("Refresh Works");
             Follow();
@@ -131,13 +131,13 @@ namespace TacSim.Tests
             Order["phase"] = JsonNode.FromString("delivered");
             Order["can_collect"] = JsonNode.FromBool(true);
             var second = Order.Clone();
-            second["id"] = JsonNode.FromLong(170);
+            second["id"] = JsonNode.FromLong(171);
             _server.Frames["port.industry"]["orders"]["rows"].Add(second);
             OpenTrade(TradeTerminalTab.Industry);
             Press("COLLECT ALL (2)");
-            CollectionAssert.AreEqual(new[] { "+works/collect 169" }, _sent);
+            CollectionAssert.AreEqual(new[] { "+works/collect 170" }, _sent);
             Desk.NotifyBatchReceiptForTests();
-            CollectionAssert.AreEqual(new[] { "+works/collect 169", "+works/collect 170" }, _sent);
+            CollectionAssert.AreEqual(new[] { "+works/collect 170", "+works/collect 171" }, _sent);
         }
 
         [Test]

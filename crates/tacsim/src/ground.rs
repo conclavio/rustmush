@@ -5857,6 +5857,8 @@ mod tests {
     #[test]
     fn wg_rooms_hangar_and_building_link_map_cells_to_mush_rooms_and_base()
     -> Result<(), Box<dyn std::error::Error>> {
+        let malapert =
+            mush_content::parse_pack(crate::relay_content::MALAPERT_EXCHANGE_JSON).expect("a pack");
         let mut draft = proving_ground_draft()?;
         draft.id = "hangar_ground".to_owned();
         draft.label = "Hangar Ground".to_owned();
@@ -5911,7 +5913,7 @@ mod tests {
                 connects_to: Some(DraftRoomLink {
                     pack: "neighborhood.malapert_exchange".to_owned(),
                     room: "room.counter".to_owned(),
-                    pack_version: Some(1),
+                    pack_version: Some(malapert.manifest().version()),
                     exit_name: "Base Concourse;concourse;base".to_owned(),
                     back_name: "Hangar Bay;hangar;arena".to_owned(),
                 }),

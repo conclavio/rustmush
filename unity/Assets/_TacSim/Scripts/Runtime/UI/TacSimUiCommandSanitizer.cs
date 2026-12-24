@@ -49,14 +49,7 @@ namespace TacSim.UI
                 case "+ship/orders":
                 case "+ship/hold":
                 case "+coop/statement":
-                case "+operation":
                 case "+stations":
-                case "+travel/status":
-                case "+seat/list":
-                case "+crewcall/list":
-                case "+muster":
-                case "+build/status":
-                case "+build/show":
                 case "@account/list":
                 case "@account/show":
                 case "@econ/approvals":
@@ -86,13 +79,6 @@ namespace TacSim.UI
                 case "@op/brief":
                 case "@op/full":
                     return true;
-                case "+home":
-                case "+guest":
-                case "+travel":
-                case "+stakeout":
-                case "+relaypair":
-                case "+relayfleet":
-                case "+build":
                 case "+ship/mind":
                 case "+ship/posture":
                 case "+tv/permissions":

@@ -15,7 +15,7 @@ const AUTOSAVE_KEY = "rustmush.content_studio.workspace_autosave.v1";
 
 function makeApp(): GameApp {
   const client = { on: () => () => {}, invoke: () => 1 };
-  return { client, roomView: null, worldgen: new WorldgenStore() } as unknown as GameApp;
+  return { client, session: { character: null }, roomView: null, worldgen: new WorldgenStore() } as unknown as GameApp;
 }
 
 afterEach(() => localStorage.clear());

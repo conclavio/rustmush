@@ -294,6 +294,8 @@ export interface GoodArchetypePreset {
   stowage: string;
   referenceMajor: number;
   note: string;
+  /** The ammunition that a unit of a munitions good loads. The server refuses one without it. */
+  munitions?: { ammunition: string; rounds_per_unit: number };
 }
 
 export const GOOD_ARCHETYPE_PRESETS: readonly GoodArchetypePreset[] = [
@@ -356,6 +358,7 @@ export const GOOD_ARCHETYPE_PRESETS: readonly GoodArchetypePreset[] = [
     stowage: "stow.bulk",
     referenceMajor: 60,
     note: "Canistered munitions lot (25 kg / 35 L per round, within Dray value bounds).",
+    munitions: { ammunition: "tacsim.ammunition.he_105", rounds_per_unit: 1 },
   },
 ];
 
@@ -391,6 +394,7 @@ export function stampGoodPreset(
     },
     stowage: preset.stowage,
     consumable: null,
+    ...(preset.munitions ? { munitions: preset.munitions } : {}),
     reference_major: preset.referenceMajor,
     note: preset.note,
   });

@@ -47,7 +47,7 @@ describe("the works and the yard", () => {
     expect(server.commands).toEqual([]);
     expect(asked("port.industry")).toEqual([{ sections: ["facilities", "bay"] }, { sections: ["orders"], include_closed: true }]);
     expect(desk.textContent).toContain("The works: Yard Maintenance Spine, 2 of 2 slots free, booking fee 847.00cr.");
-    expect(within(desk).getByRole("group", { name: "Order 169: fittings x1 at the works" })).toBeTruthy();
+    expect(within(desk).getByRole("group", { name: "Order 170: fittings x1 at the works" })).toBeTruthy();
   });
 
   // The done test of CL.36: three units in one order, with the fee and the days that the order then takes (B-531).
@@ -85,7 +85,7 @@ describe("the works and the yard", () => {
     expect(server.commands).toEqual([]);
     expect(pay.textContent?.trim()).toBe("Confirm: Buy 1 of carbon ore, run-of-mine from Stickney Yards for 60.00cr");
     await fireEvent.click(pay);
-    expect(server.commands).toEqual(["+works/buy 169=carbon_ore"]);
+    expect(server.commands).toEqual(["+works/buy 170=carbon_ore"]);
     // It went out once, and the list is read again.
     expect(pay.disabled).toBe(true);
     await pass();
@@ -110,7 +110,7 @@ describe("the works and the yard", () => {
     const desk = await openTab();
     expect(desk.textContent).not.toContain("Finished orders169");
     await fireEvent.click(button(desk, "Show Finished orders"));
-    expect(within(desk).getByRole("group", { name: "Finished orders" }).textContent).toContain("Order 169: fittings x1 at the works: collected.");
+    expect(within(desk).getByRole("group", { name: "Finished orders" }).textContent).toContain("Order 170: fittings x1 at the works: collected.");
     server.refusal = "You're doing that too fast.";
     await fireEvent.click(button(desk, "Refresh Works"));
     await pass();

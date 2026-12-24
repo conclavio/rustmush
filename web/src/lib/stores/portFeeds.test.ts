@@ -570,7 +570,7 @@ describe("a desk that has moved", () => {
   const finance = (sections: string[], good?: string) => ({ feed: "port.finance", params: { sections, ...(good && { good }) } });
   it.each<["world" | "squad" | "trade" | "coop" | "sim", (string | RegExp)[], object[], string[]]>([
     ["world", [], [network("factions", "my_memberships")], []],
-    ["world", [/^Territory/], [network("regions")], ["+operation"]],
+    ["world", [/^Territory/], [network("regions", "isidis_operation")], []],
     [
       "world",
       [/^Record/],
@@ -583,14 +583,26 @@ describe("a desk that has moved", () => {
     ],
     ["world", [/^Scene/], [{ feed: "scenes", params: {} }], []],
     ["world", [/^Intel/], [{ feed: "intel", params: {} }], []],
-    ["squad", [/^Relay Net/], [network("relays")], ["+relaypair", "+relayfleet"]],
-    ["squad", [/^Seats/], [envelopes], ["+seat/list"]],
+    ["world", [/^Site Builder/], [{ feed: "build", params: { sections: ["proposals", "standing", "places"] } }], []],
+    ["squad", [/^Relay Net/], [network("relays", "relay_foundry", "relay_fleet")], []],
+    [
+      "squad",
+      [/^Seats/],
+      [
+        { feed: "campaign", params: { sections: ["operations", "seats"] } },
+        { feed: "port.fleet", params: { sections: ["hulls"] } },
+        envelopes,
+      ],
+      [],
+    ],
     ["trade", [], [exchange, finance(["my_listings", "my_orders"])], []],
     ["trade", ["24-Week History"], [finance(["obligations"]), finance(["market_history"], "volatiles")], []],
     ["coop", [], [exchange, finance(["credit"])], []],
     ["sim", [], [{ feed: "port.trade", params: { sections: ["simulator", "simulator_history"] } }], []],
     ["sim", ["Refresh"], [{ feed: "port.trade", params: { sections: ["simulator_history"] } }], []],
     ["squad", [], [{ feed: "party", params: { sections: ["parties", "invitations"] } }], []],
+    ["squad", [/^Quarters/], [{ feed: "home", params: { sections: ["homes", "guest_of"] } }], []],
+    ["squad", [/^Travel/], [{ feed: "atlas.travel", params: { sections: ["journey", "watch"] } }], []],
     ["squad", [/^Billets/], [{ feed: "port.operations", params: { sections: ["stations"] } }], []],
     ["squad", [/^Field/], [{ feed: "port.operations", params: { sections: ["active_fields", "open_fields", "rigs"] } }], []],
     ["squad", [/^Customs/], [network("law_receipts")], []],

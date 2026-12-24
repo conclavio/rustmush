@@ -159,10 +159,6 @@ pub trait DeskTab: Copy + std::fmt::Debug + Default + PartialEq + 'static {
 
     fn label(self) -> &'static str;
 
-    /// The commands that entering this tab still sends, for a desk that reads text until its own unit
-    /// moves it.
-    fn refresh_queries(self) -> &'static [&'static str];
-
     fn actions(self) -> &'static [DeskAction];
 
     /// The sections that the tab shows, with those of the row that is `opened`.
@@ -185,8 +181,6 @@ pub trait DeskTab: Copy + std::fmt::Debug + Default + PartialEq + 'static {
 #[derive(Debug, Default)]
 pub struct DeskOutcome {
     pub commands: Vec<String>,
-    /// Commands that no player typed.
-    pub silent_queries: Vec<String>,
     /// Sections to ask for again.
     pub refresh: Vec<PortSections>,
     /// Feeds beside the port feeds to ask for.
@@ -285,7 +279,7 @@ impl<T: DeskTab> DeskState<T> {
 
     /// Keep the game's lines while the desk is open: it shows them as they came and takes nothing from
     /// them. One that is longer than the pane goes on in the next row.
-    pub fn observe_sys_line(&mut self, raw: &str) {
+    pub fn append_lines(&mut self, raw: &str) {
         if !self.open {
             return;
         }
@@ -319,12 +313,6 @@ impl<T: DeskTab> DeskState<T> {
     /// What a tab asks for that is no port section: the store asks for those by itself.
     fn ask(&self) -> DeskOutcome {
         DeskOutcome {
-            silent_queries: self
-                .tab
-                .refresh_queries()
-                .iter()
-                .map(|query| (*query).to_string())
-                .collect(),
             panels: self.tab.panels(),
             ..DeskOutcome::default()
         }
@@ -789,11 +777,7 @@ impl<T: DeskTab> DeskState<T> {
                 .map(|line| Line::styled(line.clone(), Style::default().fg(Color::Gray)))
                 .collect()
         } else {
-            let text = if self.tab.refresh_queries().is_empty() {
-                "Select an action and press Enter: the answer shows here."
-            } else {
-                "Awaiting server output (press r to refresh)..."
-            };
+            let text = "Select an action and press Enter: the answer shows here.";
             vec![Line::styled(text, Style::default().fg(Color::DarkGray))]
         };
         frame.render_widget(Paragraph::new(rows), inner);
