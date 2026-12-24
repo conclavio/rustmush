@@ -1908,7 +1908,8 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   button that asked for the server's own preview is gone. An organization that the command cannot take turns Seal off. The clients
   left it out before, and sealed the mind for the player alone.
 - **Unity's mind terminal reads the same section** above the holdings. The Seal Ship button of each row and the three for the
-  posture follow the gates of the ship, and no line of the log is read there. The box for the license starts empty, and not with 1.
+  posture follow the gates of the ship. What the game answers to such a command stands on the status line for some seconds, as plain
+  text, because only that line says what is wrong with a license. The box for the license starts empty, and not with 1.
 - The terminal has no desk for it. `+ship/mind` is typed there, as before.
 - `+ship/mind` is hidden no more. Of the family `wreckAndLedger` only the wrecks, the pools and the reservations are left, which are
   of CL.54a, so `+bay` has no reader on the web now.

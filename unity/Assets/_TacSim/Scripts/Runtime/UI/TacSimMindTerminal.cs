@@ -358,6 +358,7 @@ namespace TacSim.UI
                 _ws.OnPanelUpdated += HandlePanelUpdated;
                 _ws.OnInvokeResultReceived += HandleInvokeResult;
                 _ws.PortFeeds.OnViewsChanged += ShowBerth;
+                _ws.OnSystemLineReceived += ShowBerthAnswer;
                 _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
             }
         }
@@ -369,6 +370,7 @@ namespace TacSim.UI
             _ws.OnInvokeResultReceived -= HandleInvokeResult;
             _hullsFeed.Close();
             _ws.PortFeeds.OnViewsChanged -= ShowBerth;
+            _ws.OnSystemLineReceived -= ShowBerthAnswer;
             _ws.OnFatalSessionEnded -= HandleFatalSessionEnded;
             _ws = null;
         }

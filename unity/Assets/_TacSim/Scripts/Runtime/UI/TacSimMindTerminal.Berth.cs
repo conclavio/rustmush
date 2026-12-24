@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using TacSim.Core;
@@ -16,6 +17,8 @@ namespace TacSim.UI
     {
         internal const string LoadingBerth = "What the ship says is not here yet.";
         private const string BerthSent = "Sent — waiting for the game";
+        private const float BerthAnswerSeconds = 6f;
+        private float _berthAnswerUntil = -1f;
 
         private readonly PortFeedPane _hullsFeed = new PortFeedPane(TacSimJobsDesk.FleetFeed, TacSimMindBerth.Section);
         /// <summary>An act that went out, until the ship has been read again. No other goes out meanwhile.</summary>
@@ -96,11 +99,23 @@ namespace TacSim.UI
         private void SendBerthCommand(string command)
         {
             if (_ws == null || _sentBerth.IsOut(HullsView)) return;
+            _berthAnswerUntil = Time.realtimeSinceStartup + BerthAnswerSeconds;
             _ws.SendLine(command);
             SetStatus($"> {command}");
             _hullsFeed.Refresh();
             _sentBerth.Send(command, HullsView, () => { });
             ShowBerth();
+        }
+
+        /// <summary>
+        /// The answer to the last command of the berth, which is only shown. The gates do not know what is wrong with a license,
+        /// so the reason for that refusal is in this line alone.
+        /// </summary>
+        private void ShowBerthAnswer(string line)
+        {
+            // What somebody says in the room is no answer.
+            if (!IsTerminalOpen || string.IsNullOrWhiteSpace(line) || Time.realtimeSinceStartup > _berthAnswerUntil || line.IndexOf(" says, \"", StringComparison.Ordinal) >= 0) return;
+            SetStatus(line.Trim());
         }
     }
 }

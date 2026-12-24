@@ -65,6 +65,40 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheMindTerminal_ShowsWhyTheGameRefusedASeal()
+        {
+            Allow("can_seal");
+            var root = new GameObject("MindBerth");
+            try
+            {
+                var terminal = root.AddComponent<TacSimMindTerminal>();
+                terminal.BuildTerminalUi();
+                terminal.BindClient(_server.Client);
+                void Say(string words)
+                {
+                    _server.Deliver("sys", $@"[{{""text"":""{words}""}}]");
+                    _server.Pass(AnsweredMs);
+                }
+                terminal.SwitchTab(MindTerminalTab.HoldingsAndSealing);
+                terminal.SetTerminalOpen(true);
+                Say("Your license renews in 4 days.");
+                StringAssert.DoesNotContain("renews", terminal.StatusBanner);
+
+                root.GetComponentsInChildren<InputField>(true).Single(box => box.gameObject.name == "Input_License #").text = "21";
+                var seal = root.GetComponentsInChildren<Button>(true).Single(button => button.gameObject.name == "Btn_Seal");
+                seal.onClick.Invoke();
+                seal.onClick.Invoke();
+                Say("License 21 is not yours.");
+                CollectionAssert.AreEqual(new[] { "+ship/mind filed:21 go" }, _server.Commands);
+                Assert.AreEqual("License 21 is not yours.", terminal.StatusBanner);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
         public void TheMindTerminal_ReadsTheBerthFromTheFeed_AndSendsNothingWhileAGateIsShut()
         {
             string ship = FleetShip.Str("hull_name");
