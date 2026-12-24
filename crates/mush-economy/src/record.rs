@@ -1393,6 +1393,8 @@ pub enum EconomicEvent {
     AssetTitleChanged {
         /// Which object.
         object: ObjId,
+        /// What kind of change: an observer that tells others of it must know whether they may hear.
+        kind: AssetEffectKind,
         /// Its new revision.
         revision: u64,
     },

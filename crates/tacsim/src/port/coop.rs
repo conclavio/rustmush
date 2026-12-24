@@ -29,11 +29,11 @@
 
 use mush_core::{Attr, CanonicalId, CmdError, Ctx, ObjId, World};
 use mush_economy::{
-    Account, AccountId, AccountStatus, Amount, ContractId, ContractState, ContractStateKind,
-    CreditPolicy, CustodyProvider, CustodyRef, Deliverable, EconomicCause, EconomicClock,
-    EconomicContract, EconomicEvent, EconomicSchedule, EconomyObserver, EconomyPlan, EconomyStore,
-    GracePolicy, IdempotencyKey, InstrumentId, LeaseKey, LeaseSpec, ObligationTemplate,
-    PostOutcome, RequestedLine, Vault, VaultStatus,
+    Account, AccountId, AccountStatus, Amount, AssetEffectKind, ContractId, ContractState,
+    ContractStateKind, CreditPolicy, CustodyProvider, CustodyRef, Deliverable, EconomicCause,
+    EconomicClock, EconomicContract, EconomicEvent, EconomicSchedule, EconomyObserver, EconomyPlan,
+    EconomyStore, GracePolicy, IdempotencyKey, InstrumentId, LeaseKey, LeaseSpec,
+    ObligationTemplate, PostOutcome, RequestedLine, Vault, VaultStatus,
 };
 use mush_org::{OrgId, OrgScopeId, PrincipalId};
 use serde::{Deserialize, Serialize};
@@ -2082,8 +2082,8 @@ impl EconomyObserver for CoopObserver {
                     });
                 }
             }
-            EconomicEvent::AssetTitleChanged { object, .. } => {
-                if crate::port::ship::hull_view(ctx.w, *object).is_some() {
+            EconomicEvent::AssetTitleChanged { object, kind, .. } => {
+                if moves_the_helm(*kind) && crate::port::ship::hull_view(ctx.w, *object).is_some() {
                     // The event names no holder. The new one commands this ship now, and the old
                     // one may command the ship that they are aboard.
                     crate::space::commands::push_helm_panels(ctx, *object, |w, hull, person| {
@@ -2100,6 +2100,25 @@ impl EconomyObserver for CoopObserver {
             | EconomicEvent::ObligationChanged { .. }
             | EconomicEvent::EscalationOpened { .. } => {}
         }
+    }
+}
+
+/// **Whether a change to a ship's title record can move who commands her**: her owner, whether the
+/// record stands, and to whom she is assigned. Any other change, as a lien or a theft report, may be
+/// hidden from her crew, and a frame that shows them nothing new would give it away.
+const fn moves_the_helm(kind: AssetEffectKind) -> bool {
+    match kind {
+        AssetEffectKind::Created
+        | AssetEffectKind::TitleTransferred
+        | AssetEffectKind::Assigned
+        | AssetEffectKind::Unassigned
+        | AssetEffectKind::Abandoned
+        | AssetEffectKind::WrittenOff => true,
+        AssetEffectKind::Encumbered
+        | AssetEffectKind::Released
+        | AssetEffectKind::MaintenanceSet
+        | AssetEffectKind::StolenReported
+        | AssetEffectKind::CatalogSet => false,
     }
 }
 

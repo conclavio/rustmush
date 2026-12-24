@@ -4370,6 +4370,7 @@ fn emit_post_events(ctx: &mut Ctx<'_>, txid: TransactionId) {
         for e in &tx.asset_effects {
             v.push(crate::record::EconomicEvent::AssetTitleChanged {
                 object: e.object,
+                kind: e.kind,
                 revision: e.post.revision,
             });
         }
