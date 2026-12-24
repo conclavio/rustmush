@@ -446,15 +446,20 @@ fn ex2b_a_cored_ship_sells_with_her_core_both_or_neither() {
     assert!(quote.contains("Salt Moth"), "{quote}");
     let line = format!("+core/accept #{}=go", hull.0);
     let number = |world: &M8World, who| {
-        mush_core::panel_changes::revision(world.rig.tw.world(), who, "port.finance/vaults")
+        ["port.finance/vaults", "port.finance/assets"]
+            .map(|s| mush_core::panel_changes::revision(world.rig.tw.world(), who, s))
     };
     let numbers = [captain, buyer].map(|who| number(&world, who));
     let (out, landed) = says(&mut world, buyer, &line);
     let receipt = landed_one(&line, &landed);
     assert!(receipt.contains("both titles"), "{out} / {receipt}");
     let told = [captain, buyer].map(|who| number(&world, who));
-    let news = told[0] > numbers[0] && told[1] > numbers[1];
-    assert!(news, "both are told of her hold: {numbers:?}, {told:?}");
+    let mut news = told.iter().flatten().zip(numbers.iter().flatten());
+    let news = news.all(|(told, before)| told > before);
+    assert!(
+        news,
+        "both are told of her and of her hold: {numbers:?}, {told:?}"
+    );
     for (object, was) in [(hull, &her), (core, &its)] {
         let now = title_of(&world, object);
         assert_eq!(now.title_owner, PrincipalId::Object(buyer), "#{}", object.0);

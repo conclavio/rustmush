@@ -81,6 +81,43 @@
     "total": 1,
     "truncated": false
   },
+  "assets": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "assign_blocked_text": null,
+        "assignment": null,
+        "can_assign": true,
+        "can_deposit": true,
+        "can_unassign": null,
+        "deposit_blocked_text": null,
+        "deposit_into": [
+          {
+            "contract_id": null,
+            "vault_id": 169,
+            "vault_name": "Order 169 escrow"
+          }
+        ],
+        "encumbrance_count": 0,
+        "encumbrances": [],
+        "is_frozen": false,
+        "is_personal": true,
+        "kind": "other",
+        "lifecycle": "active",
+        "object_id": "#898",
+        "object_name": "Spare mast lamp",
+        "owner": {
+          "id": "#893",
+          "kind": "object",
+          "name": "Captain"
+        },
+        "stolen": null,
+        "unassign_blocked_text": null
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
   "contracts": {
     "rows": [
       {
@@ -1182,8 +1219,8 @@
     "total": 2,
     "truncated": false
   },
-  "now_ic": 292853,
-  "now_utc": 292853,
+  "now_ic": 292865,
+  "now_utc": 292865,
   "obligations": {
     "rows": [
       {
@@ -2298,6 +2335,7 @@
       "accounts",
       "approvals",
       "holds",
+      "assets",
       "vaults",
       "lots",
       "coop",
@@ -2315,6 +2353,7 @@
   "revisions": {
     "port.finance/accounts": 12,
     "port.finance/approvals": 2,
+    "port.finance/assets": 1,
     "port.finance/contracts": 21,
     "port.finance/coop": 1,
     "port.finance/coop_offer": 0,
