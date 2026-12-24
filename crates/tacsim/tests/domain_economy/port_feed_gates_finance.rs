@@ -29,7 +29,11 @@ pub(crate) const GATES: [(&str, &str, &str); 17] = [
     ("obligations", "advance", "@obligation/advance {id}"),
     ("obligations", "reinstate", "@obligation/reinstate {id}"),
     ("obligations", "cancel", "@obligation/cancel {id}"),
-    ("contracts", "accept", "@contract/accept {id}"),
+    (
+        "contracts",
+        "accept",
+        "@contract/accept {id} as={accept_as}",
+    ),
     ("contracts", "dispute", "@contract/dispute {id}"),
     ("contracts", "agree", "@contract/agree {id}=settle"),
     ("contracts", "cancel", "@contract/cancel {id}"),
@@ -108,6 +112,7 @@ fn agree(rig: &mut Rig, who: ObjId) -> Value {
             let command = command
                 .replace("{id}", &id.to_string())
                 .replace("{number}", &row["number"].to_string())
+                .replace("{accept_as}", row["accept_as"].as_str().unwrap_or_default())
                 .replace("{lot}", row["lot"].as_str().unwrap_or_default())
                 .replace("{own}", &own.to_string());
             let events = rig.tw.run(who, &command);
@@ -141,6 +146,7 @@ fn press(rig: &mut Rig, who: ObjId, row: &Value, act: &str) -> String {
         who,
         &command
             .replace("{id}", &row["id"].to_string())
+            .replace("{accept_as}", row["accept_as"].as_str().unwrap_or_default())
             .replace("{lot}", row["lot"].as_str().unwrap_or_default()),
     );
     land(rig);
@@ -1286,7 +1292,7 @@ fn offered(
     issuer: ObjId,
     scope: &str,
     parties: &[&str],
-    pays: &[(mush_economy::AccountId, i64)],
+    pays: &[(ObjId, mush_economy::AccountId, i64)],
 ) -> u64 {
     let out = run(
         &mut rig.tw,
@@ -1301,19 +1307,22 @@ fn offered(
             .ok()
     });
     let id: u64 = id.unwrap_or_else(|| panic!("the contract: {out}"));
-    let mut lines: Vec<String> = parties
-        .iter()
-        .map(|party| format!("@contract/party {id}={party}"))
-        .collect();
-    lines.extend(
-        pays.iter()
-            .map(|(from, minor)| format!("@contract/pay {id}={} {minor}", from.0)),
-    );
-    lines.push(format!("@contract/remainder {id}={}", pays[0].0.0));
-    lines.push(format!("@contract/condition {id}=attest staff"));
-    lines.push(format!("@contract/offer {id}"));
-    for line in lines {
-        let _ = rig.tw.exec_ok(issuer, &line);
+    let party = |party: &&str| (issuer, format!("@contract/party {id}={party}"));
+    let mut lines: Vec<(ObjId, String)> = parties.iter().map(party).collect();
+    // A party adds what they pay from an account that the issuer may not see.
+    let pay = |(who, from, minor): &(ObjId, mush_economy::AccountId, i64)| {
+        (*who, format!("@contract/pay {id}={} {minor}", from.0))
+    };
+    lines.extend(pays.iter().map(pay));
+    for line in [
+        format!("@contract/remainder {id}={}", pays[0].1.0),
+        format!("@contract/condition {id}=attest staff"),
+        format!("@contract/offer {id}"),
+    ] {
+        lines.push((issuer, line));
+    }
+    for (who, line) in lines {
+        let _ = rig.tw.exec_ok(who, &line);
     }
     id
 }
@@ -1345,6 +1354,7 @@ async fn a_contract_is_accepted_for_the_party_in_its_row() {
     let mut rig = stocked();
     let purser = with_account(&mut rig, "Purser", 81);
     let officer = with_account(&mut rig, "Officer", 82);
+    mint(&mut rig, officer);
     let own = tacsim::port::credit::own_account(rig.tw.world(), officer);
     let own = own.expect("an account").id;
     let a = organization(&mut rig, "Albatross");
@@ -1366,55 +1376,91 @@ async fn a_contract_is_accepted_for_the_party_in_its_row() {
     };
     let (alba, blue) = ("org:Albatross", "org:Bluebird");
     let person = format!("#{}", officer.0);
-    for (case, who, scope, parties, named) in [
+    let god = format!("#{}", GOD.0);
+    // The parties that the reader speaks for, in the order in which the row names them.
+    let (of_a, of_b, own_part) = (
+        (Some("Albatross"), [40_000, 0, 0]),
+        (Some("Bluebird"), [0, 100, 0]),
+        (None, [0, 0, 700]),
+    );
+    for (case, who, scope, parties, turns) in [
         (
             "Bluebird first",
             officer,
             "",
             vec![blue, alba],
-            Some("Albatross"),
+            vec![of_a, of_b],
         ),
         (
             "Albatross first",
             officer,
             "",
             vec![alba, blue],
-            Some("Albatross"),
+            vec![of_a, of_b],
         ),
         (
             "scoped",
             officer,
             &*of_bluebird,
             vec![alba],
-            Some("Bluebird"),
+            vec![of_b, of_a],
         ),
-        ("a person too", officer, "", vec![alba, &person, blue], None),
-        ("staff", GOD, "", vec![blue, alba], Some("Albatross")),
+        (
+            "a person too",
+            officer,
+            "",
+            vec![alba, &person, blue],
+            vec![own_part, of_a, of_b],
+        ),
+        ("staff", GOD, "", vec![blue, alba], vec![of_a, of_b]),
+        // Albatross is no business of theirs, and they are not asked to accept for it.
+        (
+            "staff too",
+            GOD,
+            "",
+            vec![alba, &god],
+            vec![(None, [0, 0, 0])],
+        ),
     ] {
-        let id = offered(&mut rig, purser, scope, &parties, &[(a, 40_000), (b, 100)]);
+        let mut pays = vec![(purser, a, 40_000)];
+        pays.extend((turns.contains(&of_b)).then_some((purser, b, 100)));
+        pays.extend((turns.len() == 3).then_some((officer, own, 700)));
+        let id = offered(&mut rig, purser, scope, &parties, &pays);
+        let held = |rig: &Rig| [a, b, own].map(|account| held_on(rig, account));
+        let plain = format!("@contract/accept {id}");
+        for (turn, (named, stake)) in turns.iter().enumerate() {
+            let row = contract_row(&mut rig, who, id);
+            assert_eq!(row["organization_name"].as_str(), *named, "{case}: {row}");
+            assert_eq!(row["is_personal"], named.is_none(), "{case}: {row}");
+            assert_eq!(row["accepted_by_you"], false, "{case}: {row}");
+            assert_eq!(
+                row["you_pay_minor"],
+                stake.iter().sum::<i64>(),
+                "{case}: {row}"
+            );
+            let before = held(&rig);
+            if turn == 0 {
+                // Who names nobody accepts for the party in the row.
+                let out = run(&mut rig.tw, who, &plain);
+                assert!(out.contains("accepted"), "{case}: {out}");
+            } else {
+                // Typed again, it commits nobody else, and says how to.
+                let out = run(&mut rig.tw, who, &plain);
+                let word = format!("{plain} as={}", row["accept_as"].as_str().expect("a word"));
+                assert!(out.contains(&word), "{case}: {out}");
+                assert_eq!(held(&rig), before, "{case}: {out}");
+                let _ = press(&mut rig, who, &row, "accept");
+            }
+            let after = held(&rig);
+            let taken = [0, 1, 2].map(|n| after[n] - before[n]);
+            assert_eq!(taken, *stake, "{case}: {row}");
+        }
         let row = contract_row(&mut rig, who, id);
-        assert_eq!(row["organization_name"].as_str(), named, "{case}: {row}");
-        assert_eq!(row["is_personal"], named.is_none(), "{case}: {row}");
-        assert_eq!(row["accepted_by_you"], false, "{case}: {row}");
-        let stake = match named {
-            Some("Albatross") => [40_000, 0, 0],
-            Some(_) => [0, 100, 0],
-            None => [0, 0, 0],
-        };
         assert_eq!(
-            row["you_pay_minor"],
-            stake.iter().sum::<i64>(),
+            row["organization_name"].as_str(),
+            turns[0].0,
             "{case}: {row}"
         );
-        let held = |rig: &Rig| [a, b, own].map(|account| held_on(rig, account));
-        let before = held(&rig);
-        let out = press(&mut rig, who, &row, "accept");
-        assert!(out.contains("accepted"), "{case}: {out}");
-        let after = held(&rig);
-        let taken = [0, 1, 2].map(|n| after[n] - before[n]);
-        assert_eq!(taken, stake, "{case}: {out}");
-        let row = contract_row(&mut rig, who, id);
-        assert_eq!(row["organization_name"].as_str(), named, "{case}: {row}");
         assert_eq!(
             (&row["accepted_by_you"], &row["can_accept"]),
             (&json!(true), &json!(false)),

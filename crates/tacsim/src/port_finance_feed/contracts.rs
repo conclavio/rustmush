@@ -178,6 +178,7 @@ pub(super) fn build_contracts_json(w: &World, reader: Reader, include_terminal: 
             "accepted_count": accepted,
             "party_count": c.consent.parties.len(),
             "accepted_by_you": c.accepted_by(&party),
+            "accept_as": mush_economy::contract_party_word(&party),
             "parties": parties_json(w, reader, c),
             "conditions": conditions_json(w, reader, c),
             "conditions_total": c.consent.conditions.len(),

@@ -1593,7 +1593,8 @@ placeholder rent that never falls due. It is no debt, and not in the list.
 | Key | Meaning |
 | --- | --- |
 | `parties` | Everybody who has to agree. `is_yours` marks the player and the organizations they act for. `has_accepted` is about the terms as they stand: one who agreed before they changed has not accepted. An organization that is hidden from the player has neither an `id` nor a `name` |
-| `accepted_by_you` | Whether the party of the row, which `is_personal` and `organization_id` name, has accepted. It is the one for whom `@contract/accept` acts when the player types it. Whoever speaks for more than one party finds the others in `parties` |
+| `accepted_by_you` | Whether the party of the row, which `is_personal` and `organization_id` name, has accepted. It is the one for whom the player would accept next. Whoever speaks for more than one party sees the next one here when the first has accepted |
+| `accept_as` | That party as `as=` of the command takes it. Send it always, so that the money comes from the party on the screen. Without it the command acts for the same party each time, and is refused once that one has accepted |
 | `you_pay_minor` | What that party puts in when they accept |
 | `outcomes` | Each way in which the contract can end well, with what it pays that party. A contract with one such end has one row without a `name` |
 | `deadline` | When it closes. Time that the server was away is added to one in real time |
@@ -1673,9 +1674,9 @@ nothing is paid yet: the one who asked gives the command again.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
-| A row of `contracts` | `can_accept` | `accept_blocked_text` | `@contract/accept <id>`. It counts the money that this puts in. When the account needs signatures first it is true, and the command asks for them |
+| A row of `contracts` | `can_accept` | `accept_blocked_text` | `@contract/accept <id> as=<accept_as>`. It counts the money that this puts in. When the account needs signatures first it is true, and the command asks for them |
 | | `can_dispute` | `dispute_blocked_text` | `@contract/dispute <id>` |
-| | `can_agree` | `agree_blocked_text` | `@contract/agree <id>=settle` or `=refund` |
+| | `can_agree` | `agree_blocked_text` | `@contract/agree <id>=settle` or `=refund`. Whoever speaks for more than one party adds ` as=org:<name>` for the second |
 | | `can_cancel` | `cancel_blocked_text` | `@contract/cancel <id>` |
 | A row of its `conditions` | `can_attest` | `attest_blocked_text` | `@contract/attest <id>=<number>` |
 | A row of `obligations` | `can_advance` | `advance_blocked_text` | `@obligation/advance <id>`, for the creditor of a debt on a manual clock |
