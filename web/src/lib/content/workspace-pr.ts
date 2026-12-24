@@ -333,6 +333,10 @@ export async function buildPreflightPrFilesAsync(
  * Compute a concise unified line diff between two texts using bounded LCS
  * with automatic fallback for very large files.
  */
+/**
+ * The diff of two texts, as a patch that git accepts. The texts of a pack are in the studio's layout, so
+ * the patch fits a file of that layout. `content-pr` is what edits a file that has a layout of its own.
+ */
 export function computeUnifiedDiff(
   beforeText: string,
   afterText: string,
@@ -430,13 +434,16 @@ export function computeUnifiedDiff(
     rawOps.push({ kind: "context", text: ` ${a[a.length - suffix + i]}` });
   }
 
+  // A hunk starts at its first line of context and counts the context in both lengths. An empty side
+  // starts at line 0 (B-396).
+  const count = (other: DiffLine["kind"]): number => rawOps.filter((op) => op.kind !== other).length;
+  const span = (length: number): string =>
+    `${length === 0 ? 0 : Math.max(0, prefix - contextLines) + 1},${length}`;
+  const full = fullRepoPath(path);
   const lines: DiffLine[] = [
-    { kind: "meta", text: `--- a/${fullRepoPath(path)}` },
-    { kind: "meta", text: `+++ b/${fullRepoPath(path)}` },
-    {
-      kind: "meta",
-      text: `@@ -${prefix + 1},${midA.length} +${prefix + 1},${midB.length} @@`,
-    },
+    { kind: "meta", text: a.length === 0 ? "--- /dev/null" : `--- a/${full}` },
+    { kind: "meta", text: `+++ b/${full}` },
+    { kind: "meta", text: `@@ -${span(count("add"))} +${span(count("del"))} @@` },
     ...rawOps,
   ];
   return { path, added, removed, lines };

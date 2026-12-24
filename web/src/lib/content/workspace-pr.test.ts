@@ -1,4 +1,7 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
@@ -31,6 +34,36 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(diff.lines.some((l) => l.kind === "del" && l.text.includes('"Arrivals"'))).toBe(true);
     expect(diff.lines.some((l) => l.kind === "add" && l.text.includes('"Port Watch Arrivals"'))).toBe(true);
     expect(diff.lines[0]?.text).toContain("crates/tacsim/content/atlas/neighborhood.ceres_freeport.json");
+  });
+
+  it("gives a diff that git applies (B-396)", () => {
+    const dir = fs.mkdtempSync(path.join(tmpdir(), "studio-diff-"));
+    const rel = "crates/tacsim/content/minds/m.rhai";
+    const file = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const text = (lines: string[]) => lines.map((l) => `${l}\n`).join("");
+    const base = Array.from({ length: 12 }, (_, i) => (i % 4 === 3 ? "" : `line ${i}`));
+    const put = (from: string[], at: number, line: string) => from.map((l, i) => (i === at ? line : l));
+    const cases: Array<[string, string[], string[]]> = [
+      ["a line in the middle", base, put(base, 6, "other")],
+      ["two places", base, put(put(base, 2, "other"), 9, "again")],
+      ["the first line", base, put(base, 0, "other")],
+      ["the last line", base, base.slice(0, -1)],
+      ["a line more", base, [...base.slice(0, 8), "new", ...base.slice(8)]],
+      ["a new file", [], base],
+    ];
+    try {
+      for (const [name, before, after] of cases) {
+        fs.rmSync(file, { force: true });
+        if (before.length > 0) fs.writeFileSync(file, text(before));
+        const patch = computeUnifiedDiff(text(before), text(after), "minds/m.rhai").lines;
+        const input = text(patch.map((l) => l.text));
+        execFileSync("git", ["-c", "core.autocrlf=false", "apply", "-"], { cwd: dir, input, stdio: "pipe" });
+        expect(fs.readFileSync(file, "utf8"), name).toBe(text(after));
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("tracks multi-file edits, cascade packs, historical snapshots, and offline PR bundle", () => {

@@ -21,6 +21,19 @@ namespace TacSim.Tests
             Assert.That(diff.UnifiedText, Does.Contain("+  \"berths\": 3"));
         }
 
+        /// <summary>The web test feeds such patches to git (B-396).</summary>
+        [Test]
+        public void ComputeUnifiedDiff_CountsTheContextInTheHunk()
+        {
+            string path = "crates/tacsim/content/minds/m.rhai";
+            var middle = TacSimContentPrCoordinator.ComputeUnifiedDiff("a\nb\nc\nd\ne\nf\n\nh\n", "a\nb\nc\nd\nE\nE2\nf\n\nh\n", "minds/m.rhai");
+            Assert.AreEqual(
+                "--- a/" + path + "\n+++ b/" + path + "\n@@ -2,7 +2,8 @@\n b\n c\n d\n-e\n+E\n+E2\n f\n \n h",
+                middle.UnifiedText);
+            var added = TacSimContentPrCoordinator.ComputeUnifiedDiff("", "a\nb\n", "minds/m.rhai");
+            Assert.AreEqual("--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1,2 @@\n+a\n+b", added.UnifiedText);
+        }
+
         [Test]
         public void BuildSetAndParseAnswers_RoundTripsCleanly()
         {

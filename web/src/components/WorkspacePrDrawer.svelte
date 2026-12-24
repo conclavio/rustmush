@@ -1673,7 +1673,7 @@
               class="mini-auto-btn"
               onclick={() =>
                 void copyTextToClipboard(
-                  visibleDiffLines.map((l) => l.text).join("\n"),
+                  `${visibleDiffLines.map((l) => l.text).join("\n")}\n`,
                   `Copied unified diff for ${activeDiff.path}.`,
                 )}
             >

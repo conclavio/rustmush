@@ -328,6 +328,9 @@ namespace TacSim.UI
             return FormatBaselineContent(repoPath, baselinePrettyJson);
         }
 
+        /// <summary>The diff of two texts, as a patch that git accepts once a line break ends it. The texts
+        /// of a pack are in the studio's layout, so the patch fits a file of that layout. `content-pr` is
+        /// what edits a file that has a layout of its own.</summary>
         public static UnifiedDiffResult ComputeUnifiedDiff(string beforeText, string afterText, string repoPath, int contextLines = 3)
         {
             string[] a = SplitLines(beforeText);
@@ -360,13 +363,9 @@ namespace TacSim.UI
 
             var sb = new StringBuilder();
             string full = FullRepoPath(repoPath);
-            sb.AppendLine("--- a/" + full);
-            sb.AppendLine("+++ b/" + full);
-            sb.AppendLine($"@@ -{prefix + 1},{midALen} +{prefix + 1},{midBLen} @@");
-
             int ctxStart = Math.Max(0, prefix - contextLines);
             for (int i = ctxStart; i < prefix; i++)
-                sb.AppendLine(" " + a[i]);
+                sb.Append(" " + a[i] + "\n");
 
             int added = 0;
             int removed = 0;
@@ -389,42 +388,49 @@ namespace TacSim.UI
                 {
                     if (string.Equals(a[prefix + x], b[prefix + y], StringComparison.Ordinal))
                     {
-                        sb.AppendLine(" " + a[prefix + x]);
+                        sb.Append(" " + a[prefix + x] + "\n");
                         x++;
                         y++;
                     }
                     else if (dp[x + 1, y] >= dp[x, y + 1])
                     {
-                        sb.AppendLine("-" + a[prefix + x]);
+                        sb.Append("-" + a[prefix + x] + "\n");
                         removed++;
                         x++;
                     }
                     else
                     {
-                        sb.AppendLine("+" + b[prefix + y]);
+                        sb.Append("+" + b[prefix + y] + "\n");
                         added++;
                         y++;
                     }
                 }
-                while (x < midALen) { sb.AppendLine("-" + a[prefix + x]); removed++; x++; }
-                while (y < midBLen) { sb.AppendLine("+" + b[prefix + y]); added++; y++; }
+                while (x < midALen) { sb.Append("-" + a[prefix + x] + "\n"); removed++; x++; }
+                while (y < midBLen) { sb.Append("+" + b[prefix + y] + "\n"); added++; y++; }
             }
             else
             {
-                for (int i = 0; i < midALen; i++) { sb.AppendLine("-" + a[prefix + i]); removed++; }
-                for (int j = 0; j < midBLen; j++) { sb.AppendLine("+" + b[prefix + j]); added++; }
+                for (int i = 0; i < midALen; i++) { sb.Append("-" + a[prefix + i] + "\n"); removed++; }
+                for (int j = 0; j < midBLen; j++) { sb.Append("+" + b[prefix + j] + "\n"); added++; }
             }
 
             int tailCount = Math.Min(contextLines, suffix);
             for (int i = 0; i < tailCount; i++)
-                sb.AppendLine(" " + a[a.Length - suffix + i]);
+                sb.Append(" " + a[a.Length - suffix + i] + "\n");
+
+            // A hunk starts at its first line of context and counts the context in both lengths. An empty
+            // side starts at line 0 (B-396).
+            int context = (prefix - ctxStart) + (midALen - removed) + tailCount;
+            string Span(int length) => (length == 0 ? 0 : ctxStart + 1) + "," + length;
+            string head = (a.Length == 0 ? "--- /dev/null" : "--- a/" + full) + "\n+++ b/" + full + "\n" +
+                          "@@ -" + Span(context + removed) + " +" + Span(context + added) + " @@\n";
 
             return new UnifiedDiffResult
             {
                 RepoPath = repoPath ?? string.Empty,
                 Added = added,
                 Removed = removed,
-                UnifiedText = sb.ToString().TrimEnd(),
+                UnifiedText = head + sb.ToString().TrimEnd('\n'),
             };
         }
 
