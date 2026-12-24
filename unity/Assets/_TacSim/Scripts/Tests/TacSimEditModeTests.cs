@@ -46378,7 +46378,7 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
 
                 // 1. B-25: a silent query hides no arrival and no flood refusal.
-                coord.RecordOutboundPendingParsers("+relaypair", isSilent: true);
+                coord.RecordOutboundPendingParsers("+build/status", isSilent: true);
                 coord.SimulateServerSystemLineForTests("You arrive at Stickney Yards.");
                 coord.SimulateServerSystemLineForTests("Too many commands — slow down.");
                 StringAssert.Contains("You arrive at Stickney Yards.", coord.Hud.ChatLogSnapshot,
@@ -46558,11 +46558,6 @@ namespace TacSim.Tests
             Assert.AreEqual("91", world.Snapshot.Operation.OpenWork[0].JobId);
             Assert.AreEqual("+market/sell 91=all", TacSim.UI.TacSimWorldAffairsState.BuildOperationAcceptCommand(world.Snapshot.Operation.OpenWork[0], "#12"));
 
-            // B-185: +relaypair uncommissioned, +relayfleet absent
-            var rfm = new TacSim.UI.TacSimRelayFoundryAndMusterState();
-            Assert.IsTrue(rfm.IngestOutput("The lunar relay foundry has not been commissioned yet."));
-            Assert.IsTrue(rfm.IngestOutput("Fleet program not present."));
-
             // B-190: Real server flood & queue refusals must always show in Comms
             Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("You're doing that too fast."));
             Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Too many commands queued."));
@@ -46594,7 +46589,7 @@ namespace TacSim.Tests
                 sceneModal.RigBayOutButtonForTests.onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "+tv/bay out" }, sceneCmds);
 
-                // B-188: SocialModal throttles bounce, and its Quarters tab does not burst foundry/fleet queries
+                // B-188: SocialModal throttles bounce, and its Quarters tab sends no command
                 socialCmds.Clear();
                 socialModal.SetOpen(true, TacSim.UI.SocialModalTab.QuartersRelay);
                 CollectionAssert.IsEmpty(socialCmds);
@@ -46658,11 +46653,11 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
 
-                // B-189: Per-family silent isolation — silent foundry query must NOT suppress a visible party line
-                coord.RecordOutboundPendingParsers("+relaypair", isSilent: true);
+                // B-189: Per-family silent isolation — silent builder query must NOT suppress a visible party line
+                coord.RecordOutboundPendingParsers("+build/status", isSilent: true);
                 coord.RecordOutboundPendingParsers("+party", isSilent: false);
                 coord.HandleServerSystemLine("Parties you are in:", null);
-                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent foundry window");
+                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent builder window");
 
                 // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{

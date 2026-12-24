@@ -366,20 +366,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B344_TheFleetsFundIsPledgedOnTheSecondPress()
-        {
-            var modal = _root.AddComponent<TacSimSocialAndMailModal>();
-            var sent = new List<string>();
-            modal.OnCommandRequested += sent.Add;
-            modal.BuildModal(_root.transform, null);
-            Named("FUND FLEET").onClick.Invoke();
-            CollectionAssert.IsEmpty(sent);
-            Named("PAY 60,000cr?").onClick.Invoke();
-            Assert.AreEqual("+relayfleet/fund", sent[0]);
-            Assert.IsNotNull(Named("FUND FLEET"));
-        }
-
-        [Test]
         public void B344_ASaleIntoTheOperationsBidAsksTwice()
         {
             var sent = new List<string>();

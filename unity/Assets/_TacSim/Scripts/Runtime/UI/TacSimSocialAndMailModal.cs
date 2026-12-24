@@ -138,6 +138,7 @@ namespace TacSim.UI
 
         // What the window asks the feeds for. Each part is open while it is on the screen.
         private readonly PortFeedPane _relaysFeed = new PortFeedPane("port.network", "relays");
+        private readonly PortFeedPane _foundryFeed = new PortFeedPane(TacSimFoundryFeeds.Feed, "relay_foundry", "relay_fleet");
         private readonly PortFeedPane _ordersFeed = new PortFeedPane("port.network", "envelopes");
         private readonly PortFeedPane _salesFeed = new PortFeedPane("port.network", "law_receipts");
         private readonly PortFeedPane _notesFeed = new PortFeedPane("port.operations", "notes");
@@ -230,6 +231,7 @@ namespace TacSim.UI
         private readonly TacSimSentWords _sentGuest = new TacSimSentWords(TacSimSquadFeeds.AdmittedGuests);
         private TacSimActRows _billetRows;
         private TacSimReadingPane _relayPane;
+        private TacSimActRows _foundryRows;
         private TacSimReadingPane _relayReceiptsPane;
 
         // Tab 6: the journey, the checkpoints and what is held
@@ -261,9 +263,6 @@ namespace TacSim.UI
         private RectTransform _envelopeRows;
         private readonly List<PooledEnvelopeRow> _envelopePool = new List<PooledEnvelopeRow>();
 
-        // Wave U: Lunar Relay Foundry (+relaypair) & Mobile Relay Fleet (+relayfleet)
-        private readonly TacSimRelayFoundryAndMusterState _relayFoundryMuster = new TacSimRelayFoundryAndMusterState();
-
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public SocialModalTab ActiveTab { get; private set; } = SocialModalTab.OnlineWho;
         public int UnreadMailCount { get; private set; }
@@ -272,7 +271,6 @@ namespace TacSim.UI
         public int ChannelCount => _channels.Count;
         public string ActiveMailFolder => _activeMailFolder;
         public string SelectedChannelName => _selectedChannelName;
-        public RelayFoundryAndMusterSnapshot RelayFoundryMusterState => _relayFoundryMuster.Snapshot;
         public int VisibleEnvelopeRowCount
         {
             get
@@ -315,6 +313,7 @@ namespace TacSim.UI
         public InputField HomeGuestInputForTests => _homeGuestInput;
         internal TacSimActRows PartyRowsForTests => _partyRows;
         internal TacSimActRows BilletRowsForTests => _billetRows;
+        internal TacSimActRows FoundryRowsForTests => _foundryRows;
         public string BlackBoxSnapshot => _blackBoxPane.Shown;
         public string RelayReceiptsSnapshot => _relayReceiptsPane.Shown;
         /// <summary>What the next press of a report sends, and "" while none waits.</summary>
@@ -368,6 +367,8 @@ namespace TacSim.UI
             _salesFeed.Refresh();
             // Nor that they came to another console.
             _billetsFeed.Refresh();
+            // Nor to the foundry, or to a room with a relay half in it.
+            _foundryFeed.Refresh();
         }
 
         public static string FormatDurationShort(int seconds)
@@ -419,6 +420,7 @@ namespace TacSim.UI
         {
             if (!IsOpen) return;
             RefreshRelayUi();
+            RefreshFoundryUi();
             RefreshOrdersUi();
             RefreshSalesUi();
             RefreshNotesUi();
@@ -450,6 +452,7 @@ namespace TacSim.UI
         private void ShowFeeds()
         {
             _relaysFeed.Close();
+            _foundryFeed.Close();
             _ordersFeed.Close();
             _salesFeed.Close();
             _notesFeed.Close();
@@ -466,6 +469,7 @@ namespace TacSim.UI
             {
                 _homeFeed.Show(_ws?.PortFeeds);
                 _relaysFeed.Show(_ws?.PortFeeds);
+                _foundryFeed.Show(_ws?.PortFeeds);
                 _billetsFeed.Show(_ws?.PortFeeds);
             }
             else if (ActiveTab == SocialModalTab.TravelWatch) _travelFeed.Show(_ws?.PortFeeds);
@@ -889,40 +893,24 @@ namespace TacSim.UI
             var bilList = CreatePanel(bilPane.transform, "BilletsList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -28f), Color.clear);
             _billetRows = CreateActRows(bilList, 60, command => Act(command, _billetsFeed), () => _billetsFeed.View("stations"));
 
-            // Bottom: Corridor Relay Network, and the receipts of arrived traffic (+relay/receipts), which are only read
+            // Bottom: the corridor relays, the foundry with the relief cruiser, and the receipts of arrived traffic
+            // (+relay/receipts), which are only read
             var relayPane = CreatePanel(body.transform, "RelayPane", new Vector2(0f, 0f), new Vector2(1f, 0.46f), new Vector2(8f, 8f), new Vector2(-8f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
-            var relayTitle = CreateText(relayPane.transform, "CORRIDOR RELAY BOARD, FOUNDRY & MOBILE FLEET", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
-            SetRect(relayTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.48f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
-            // Review B-188: Refresh only the affected relay subsystem on action buttons instead of bursting all 4 relay queries.
-            // The foundry issues its starting blanks once, so the button says so and asks first (53a B-028).
-            _relayStockIssueBtn = CreateButton(relayPane.transform, "ISSUE STOCK", new Color(0.20f, 0.34f, 0.46f), () =>
-            {
-                string issue = TacSimRelayFoundryAndMusterState.BuildRelayPairStockCommand();
-                if (!_twice.Press(issue, string.Empty, _relayStockIssueBtn, "ISSUE STOCK", "CONFIRM")) return;
-                OnCommandRequested?.Invoke(issue);
-                OnCommandRequested?.Invoke("+relaypair");
-            });
-            SetRect(_relayStockIssueBtn.GetComponent<RectTransform>(), new Vector2(0.49f, 1f), new Vector2(0.61f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
-            // It pledges six payments of 10,000cr from the Fleet treasury, so the button names the sum and asks first.
-            Button fundBtn = null;
-            fundBtn = CreateButton(relayPane.transform, "FUND FLEET", new Color(0.14f, 0.46f, 0.38f), () =>
-            {
-                string fund = TacSimRelayFoundryAndMusterState.BuildRelayFleetFundCommand();
-                if (!_twice.Press(fund, string.Empty, fundBtn, "FUND FLEET", "PAY 60,000cr?")) return;
-                OnCommandRequested?.Invoke(fund);
-                OnCommandRequested?.Invoke("+relayfleet");
-            });
-            SetRect(fundBtn.GetComponent<RectTransform>(), new Vector2(0.62f, 1f), new Vector2(0.76f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
-            var consentBtn = CreateButton(relayPane.transform, "CONSENT", new Color(0.52f, 0.36f, 0.14f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetConsentCommand()); OnCommandRequested?.Invoke("+relayfleet"); });
-            SetRect(consentBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 1f), new Vector2(0.88f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
+            var relayTitle = CreateText(relayPane.transform, "CORRIDOR RELAY BOARD", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
+            SetRect(relayTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.32f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
             var relayRefBtn = CreateButton(relayPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestRelayRefresh);
             SetRect(relayRefBtn.GetComponent<RectTransform>(), new Vector2(0.89f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
-            _relayPane = CreateReadingPane(relayPane.transform, "RelayBoard", Vector2.zero, new Vector2(0.6f, 1f), new Vector2(4f, 6f), new Vector2(-4f, -28f), string.Empty);
+            _relayPane = CreateReadingPane(relayPane.transform, "RelayBoard", Vector2.zero, new Vector2(0.32f, 1f), new Vector2(4f, 6f), new Vector2(-4f, -28f), string.Empty);
+
+            var foundryTitle = CreateText(relayPane.transform, "RELAY FOUNDRY & RELIEF CRUISER", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
+            SetRect(foundryTitle.rectTransform, new Vector2(0.32f, 1f), new Vector2(0.70f, 1f), new Vector2(4f, -24f), new Vector2(-4f, -4f));
+            var foundryList = CreatePanel(relayPane.transform, "FoundryList", new Vector2(0.32f, 0f), new Vector2(0.70f, 1f), new Vector2(2f, 6f), new Vector2(-2f, -28f), Color.clear);
+            _foundryRows = CreateActRows(foundryList, 48, command => Act(command, _foundryFeed), () => _foundryFeed.View("relay_foundry"));
 
             var receiptsBtn = CreateButton(relayPane.transform, "READ RECEIPTS", new Color(0.14f, 0.44f, 0.48f), () => _relayReceiptsPane.Ask("+relay/receipts", OnCommandRequested));
-            SetRect(receiptsBtn.GetComponent<RectTransform>(), new Vector2(0.6f, 1f), new Vector2(1f, 1f), new Vector2(2f, -50f), new Vector2(-6f, -28f));
-            _relayReceiptsPane = CreateReadingPane(relayPane.transform, "RelayReceiptsReading", new Vector2(0.6f, 0f), Vector2.one, new Vector2(2f, 6f), new Vector2(-6f, -54f), "Press READ RECEIPTS to read what reached you over the relay.");
+            SetRect(receiptsBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 1f), new Vector2(1f, 1f), new Vector2(2f, -50f), new Vector2(-6f, -28f));
+            _relayReceiptsPane = CreateReadingPane(relayPane.transform, "RelayReceiptsReading", new Vector2(0.70f, 0f), Vector2.one, new Vector2(2f, 6f), new Vector2(-6f, -54f), "Press READ RECEIPTS to read what reached you over the relay.");
         }
 
         private TacSimActRows CreateActRows(GameObject viewport, int across, Action<string> send, Func<PortSectionView> view)
@@ -1170,8 +1158,7 @@ namespace TacSim.UI
         private void RequestRelayRefresh()
         {
             _relaysFeed.Refresh();
-            OnCommandRequested?.Invoke("+relaypair");
-            OnCommandRequested?.Invoke("+relayfleet");
+            _foundryFeed.Refresh();
         }
 
         private void SubmitAdmitGuest()
@@ -1224,9 +1211,6 @@ namespace TacSim.UI
         public Button PartyInviteButtonForTests => _partyInviteBtn;
         public Button PartyRoleButtonForTests => _partyRoleBtn;
         public Button PartyCreateButtonForTests => _partyCreateBtn;
-
-        private Button _relayStockIssueBtn;
-        public Button RelayStockIssueButtonForTests => _relayStockIssueBtn;
 
         /// <summary>The second press of every button in this window that ends something.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
@@ -1332,7 +1316,6 @@ namespace TacSim.UI
             _selectedTenancyId = string.Empty;
             for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
             _twice.Disarm();
-            _relayFoundryMuster.Reset();
             _blackBoxPane?.Clear();
             _relayReceiptsPane?.Clear();
             _answerPane?.Clear();
@@ -1348,6 +1331,7 @@ namespace TacSim.UI
             _journeyRows?.Forget();
             _watchRows?.Forget();
             _billetRows?.Forget();
+            _foundryRows?.Forget();
             _seatRows?.Forget();
             _musterRows?.Forget();
             _musterOf = null;
@@ -1396,7 +1380,6 @@ namespace TacSim.UI
             // Review B-188: Throttle automatic open/tab-switch refreshes per tab so rapid clicks
             // never burst into the server's rate limiter.
             if (!ConsumeAutoRefreshSlot(ActiveTab)) return;
-            // The foundry and the fleet, on the tab of the homes, wait for a press of REFRESH.
             switch (ActiveTab)
             {
                 case SocialModalTab.OnlineWho: OnRefreshWhoRequested?.Invoke(); break;
@@ -1495,42 +1478,6 @@ namespace TacSim.UI
                 _mailReaderLines.RemoveAt(0);
             if (_mailReaderText != null)
                 _mailReaderText.text = string.Join("\n", _mailReaderLines);
-        }
-
-        public bool IngestSystemLineScoped(
-            string plain,
-            string rich,
-            bool allowRelayFoundryMuster)
-        {
-            return IngestSystemLineScoped(
-                plain, rich,
-                allowRelayFoundryMuster, false,
-                out _);
-        }
-
-        /// <summary>Review B-189: Reports exact per-family silent consumption.</summary>
-        public bool IngestSystemLineScoped(
-            string plain,
-            string rich,
-            bool allowRelayFoundryMuster, bool silentRelayFoundryMuster,
-            out bool consumedBySilent)
-        {
-            consumedBySilent = false;
-            if (string.IsNullOrWhiteSpace(plain)) return false;
-            bool consumed = false;
-            if (allowRelayFoundryMuster && _relayFoundryMuster.IngestOutput(plain))
-            {
-                RefreshRelayUi();
-                consumed = true;
-                if (silentRelayFoundryMuster) consumedBySilent = true;
-            }
-            AppendMailReaderLineOnly(plain, rich);
-            return consumed;
-        }
-
-        public void IngestMailReadOutput(string plain, string rich)
-        {
-            IngestSystemLineScoped(plain, rich, true);
         }
 
         public void ApplyComsysPanel(JsonNode data)
@@ -1759,6 +1706,7 @@ namespace TacSim.UI
             RefreshHomeUi();
             RefreshTravelUi();
             RefreshRelayUi();
+            RefreshFoundryUi();
             RefreshSeatsUi();
             RefreshOrdersUi();
             RefreshSalesUi();
@@ -1856,19 +1804,15 @@ namespace TacSim.UI
             return $"report of contact {(contact == null || contact.Length <= 12 ? TacSimFeedWords.Of(e, "contact") : MushProtocol.EscapeUnityRichText(contact.Substring(0, 12)))}";
         }
 
-        /// <summary>
-        /// The relay board of `port.network`, below what the foundry and the fleet last answered to their own commands.
-        /// </summary>
+        /// <summary>The relay foundry with the player's own pairs, and the relief cruiser.</summary>
+        private void RefreshFoundryUi() =>
+            _foundryRows?.Draw(TacSimFoundryFeeds.Cards(_foundryFeed.View("relay_foundry"), _foundryFeed.View("relay_fleet")), null);
+
+        /// <summary>The relay board of `port.network`.</summary>
         private void RefreshRelayUi()
         {
             if (_relayPane == null) return;
             var lines = new List<string>();
-            var rfm = _relayFoundryMuster.Snapshot;
-            if (rfm.HasFleetData)
-                lines.Add($"<color=#66EECC><b>A Half Afloat ({rfm.FleetProgress}/{rfm.FleetProgressMax})</b></color> · Hull #{MushProtocol.EscapeUnityRichText(rfm.FleetHullId)} · Treasury {rfm.TreasuryPayments}/{rfm.TreasuryPaymentsMax} · Consent {(rfm.PostmasterConsent ? "Yes" : "No")} · Refit {(rfm.RefitDone ? "Done" : "Pending")} · Mounted {(rfm.Mounted ? "Yes" : "No")}");
-            if (rfm.HasFoundryData)
-                lines.Add($"<color=#FFE28A><b>Lunar Foundry #{MushProtocol.EscapeUnityRichText(rfm.FacilityId)}</b></color> · Blanks {rfm.BlanksIssued}/{rfm.InstallableLimit} · Receipts {rfm.ReceiptsCount}/{rfm.InstallableLimit}");
-
             var view = _relaysFeed.View("relays");
             if (view.Notice != null) lines.Add($"<i>{MushProtocol.EscapeUnityRichText(view.Notice)}</i>");
             if (view.Data != null) AddRelayBoard(lines, view.Data);

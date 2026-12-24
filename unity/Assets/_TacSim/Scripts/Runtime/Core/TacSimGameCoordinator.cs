@@ -1302,9 +1302,7 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/"))
-                Arm("relayFoundryMuster");
-            else if (head == "+operation" || head.StartsWith("+operation/"))
+            if (head == "+operation" || head.StartsWith("+operation/"))
                 Arm("worldAffairs");
             else if (head == "+enduser" || head.StartsWith("+enduser/"))
                 Arm("compliance");
@@ -6552,7 +6550,6 @@ namespace TacSim.Core
                 return;
             }
 
-            bool allowRfm = TryGetPendingParser("relayFoundryMuster", out bool silentRfm);
             bool allowWorld = TryGetPendingParser("worldAffairs", out bool silentWorld);
             bool allowComp = TryGetPendingParser("compliance", out bool silentComp);
             bool allowBuild = TryGetPendingParser("siteBuilder", out bool silentBuild);
@@ -6566,18 +6563,11 @@ namespace TacSim.Core
             // A line the server opens and a person's words close still fills the panels that list such words
             // (ship orders); their rows are told by those opening words.
             if (!serverLine)
-                allowRfm = allowWorld = allowBuild = allowQuests = false;
+                allowWorld = allowBuild = allowQuests = false;
 
             // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
-            if (Hud.SocialModal != null)
-            {
-                Hud.SocialModal.IngestSystemLineScoped(
-                    plainLine, richMarkup,
-                    allowRfm, silentRfm,
-                    out bool socialSilent);
-                if (socialSilent) consumedBySilentQuery = true;
-            }
+            Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
             if (allowQuests && Hud.QuestJournal != null)
             {
                 bool qConsumed = Hud.QuestJournal.IngestServerOutput(plainLine, richMarkup);
