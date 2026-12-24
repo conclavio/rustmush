@@ -26,7 +26,6 @@ use serde_json::{Value, json};
 
 mod departure;
 mod feeds;
-#[cfg(test)]
 mod goods_meta;
 mod matches;
 mod plan;

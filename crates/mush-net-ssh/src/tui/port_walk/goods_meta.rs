@@ -1,4 +1,5 @@
 //! The goods that the drawer knows before the feed has named them.
+#![cfg(test)]
 
 use serde_json::Value;
 
