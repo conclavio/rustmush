@@ -1662,8 +1662,7 @@ mod tests {
 
         // Another character reads nothing of it.
         server.log_in("#8", "Ben");
-        server.press(b"r");
-        server.pass(ANSWERED);
+        desk(&mut server, b"4");
         hides(&mut server, &["Tap Room"]);
     }
 

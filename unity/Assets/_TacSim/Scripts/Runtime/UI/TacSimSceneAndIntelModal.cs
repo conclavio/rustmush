@@ -1148,6 +1148,9 @@ namespace TacSim.UI
         /// <summary>True while the server holds a void offer open for this player.</summary>
         public bool HoldsVoidOffer => _voidOffer != null && _voidOffer.IsOpen;
 
+        /// <summary>The same, or the server has not said yet since the login.</summary>
+        public bool MayHoldVoidOffer => _voidOffer != null && _voidOffer.MayBeOpen;
+
         /// <summary>The server drops a void offer at the player's next command (Q-53-9).</summary>
         public void CloseVoidOffer()
         {
@@ -2040,13 +2043,18 @@ namespace TacSim.UI
             _askOperationAt = next.HasValue ? Time.unscaledTime + (float)next.Value : float.MaxValue;
         }
 
+        /// <summary>
+        /// The causes of a debt that has a button in the record: an inspection's fine, what port security levies, what the release of
+        /// a captive costs, and a charge, such as a transit duty. A port's fine from before it had its own word is a charge too.
+        /// </summary>
+        private static readonly string[] FineCauses = { "fine", "port_fine", "release_fee", "charge" };
+
         /// <summary>A charge that repeats is taken from the account by itself, so nobody pays it here.</summary>
         private static bool IsFine(JsonNode debt) =>
-            debt.Str("role") == "debtor" && debt.Bool("is_personal", true) && !debt.Bool("repeats") && (debt.Str("cause") == "fine" || debt.Str("cause") == "charge");
+            debt.Str("role") == "debtor" && debt.Bool("is_personal", true) && !debt.Bool("repeats") && Array.IndexOf(FineCauses, debt.Str("cause")) >= 0;
 
         /// <summary>
-        /// What the player owes for an offense. The record above names each fine by its number. The server calls a port's fine
-        /// a charge, like a transit duty and what a rig lease costs, so those have a button here as well.
+        /// What the player owes for an offense, and the charges. The record above names each fine by its number.
         /// </summary>
         private void RefreshFinesUi()
         {
@@ -2057,7 +2065,7 @@ namespace TacSim.UI
             {
                 var debt = fines[i];
                 var slot = FineRow(i);
-                slot.Cause = debt.Str("cause").ToUpperInvariant();
+                slot.Cause = debt.Str("cause").Replace('_', ' ').ToUpperInvariant();
                 slot.Debt = $"#{TacSimFeedWords.Of(debt, "id")} ({TacSimFeedWords.Of(debt, "amount_text")})";
                 slot.Command = TacSimComplianceAndTicketsState.BuildPayFineCommand(debt.Str("id"));
                 slot.Gate = PortGateButton.From(debt, "can_pay");
