@@ -1,5 +1,7 @@
 //! The recover command names the rig that is out, and not always rig 1 (53a B-469). The twins are
 //! `recoverRig.test.ts` and `TacSimRecoverRigTests`.
+#![cfg(test)]
+
 use super::super::super::quests::{QuestsSnapshot, parse_frame, recover_rig_command};
 use super::*;
 
