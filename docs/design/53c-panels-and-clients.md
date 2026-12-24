@@ -194,10 +194,10 @@ client reads its text any more.
 | 29 | Restored hulls for sale | `E:7161` | `U:6235` | — | `port.operations` `used_hulls` | section | CL.37 |
 | 30 | Sorties, two desks that read the same lines | `E:5918`, `:11534` | `U:4659`, `:10048` | — | nothing yet | deleted | CL.30 |
 | | **Party and field** | | | | | | |
-| 31 | Party | `squadAndLog.ts:95` | `TacSimSquadAndLogParser.cs:94` | raw | `party` | feed | CL.38a |
-| 32 | Field, marks and the void offer | `fieldAndRigs.ts:151-169` | `TacSimFieldAndRigsParser.cs:75-141` | raw | `port.operations` `active_fields` | fields | CL.38a |
-| 33 | Rigs | `fieldAndRigs.ts:180-200` | `TacSimFieldAndRigsParser.cs:95-165` | raw | `port.operations` `rigs` | fields | CL.38a |
-| 34 | Billets and station handoff | `quartersAndRelay.ts:81`; `E:11485` | `TacSimQuartersAndRelayParser.cs:86`; `U:9927` | raw | `port.operations` `stations` | section | CL.38a |
+| 31 | Party | — | — | — | `party` | feed | CL.38a, built |
+| 32 | Field, marks and the void offer | — | — | — | `port.operations` `active_fields`, `open_fields` | fields | CL.38a, built |
+| 33 | Rigs | — | — | — | `port.operations` `rigs` | fields | CL.38a, built |
+| 34 | Billets and station handoff | `E:11485` | `U:9927` | — | `port.operations` `stations` | section | CL.38a, built in the Squad windows. The second desk for it, in the trade window, still reads text |
 | 35 | A rig's posture, cab and loans | `E:9891-9902` | `U:8573-8605`, `:8732` | — | `port.operations` `rigs` | fields | CL.38b |
 | 36 | Captives aboard | `E:9906` | `U:8609` | — | `port.fleet` `captives` | section | CL.38b |
 | 37 | Pilot condition | `E:6310` | `U:4966` | — | `port.fleet` `crew_status` | fields | CL.38b |
@@ -1360,6 +1360,7 @@ changed for this reader.
 1. Keep, for each section, the frame and its revision.
 2. When a hint shows another number than the one held: if the section is on screen, ask for it. If not, mark it old.
    Compare for "different" and not for "larger".
+   One section is asked for on a hint also when it is on no screen: `active_fields`, for the void offer (CL.38a).
 3. **Ask at four moments and no other:** when a tab opens, right after the player's own act, on a hint, and once when
    a time on screen has passed. There are no timers.
 4. An act that ends in a later tick, such as a purchase or a bay job, is shown by its hint.
@@ -1633,6 +1634,42 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Lists | families `fieldAndRigs`, `stations` | families `autonomyAndCaptives`, `pilotCondition`, `miningClaims`; 13 hidden commands in all |
 | Tests | `fieldAndRigs.test.ts`, `TacSimFieldAndRigsTests`, the party cases of both Squad tests | the claims, condition and captives cases of `economy.test.ts`; `TacSimWaveOJAutonomyCaptivesAndRigPermsTests` |
 | Done when | a void offer stays open while the player goes through both tabs | a captive past the bound can ask for extraction on both clients |
+
+**Built, with these differences (CL.38a).** Each of these holds on all three clients where none is named:
+- **`parseStationLines` and its twin are left.** They are read by the trade window alone, whose files another lane held.
+  Everything that this desk does is in the Squad window now but for `@station/cancel`, which has no gate. So the desk in
+  the trade window can go whole, with the family `stations` and the hidden commands `+stations` and `@station/show`, and
+  CL.38a comes to `landed` then.
+- **The client knows of a void offer when no window is open.** It asks for `active_fields` from the first hint that names
+  the section, whatever is on the screen, because a question that some other window sends as a command would end the offer.
+  This is the one exception to rule 2 of §4. While an offer is open no client sends a question of its own, on any tab. The
+  hint comes up to a second after the offer, and a window that opens in that second can still end it.
+- An offer ends in the window with any command that the client sends, an order from the picture too, and when its ten IC
+  minutes are over by the clock of the answer. The client asks once after each.
+- The Squad window of the web, the Squad desk of the terminal and the World window of Unity open on the offer.
+- No party letter is picked any more. The leader has the marks beside each other party of the field, and nobody else has any.
+- To mark a contact or fire on one by its bearing has no gate. It opens a field, and inside one the server reads N, E, S and
+  W as parties. So it is off while a field holds the player, and also while nobody knows whether one does.
+- A lease and a return show what they cost from the row and take the second press. The preview lines and their Sign buttons
+  are gone. When the server does not say what one comes to, the button is off (Q-53-7). Each of them first settles every
+  rig of the player's that is past its term, and neither the price nor `return_terms` has that. So the clients
+  name each rig, what is owed for it, and the deposit that is lost when the account cannot pay. The sum of a lease is its
+  fee and deposit alone, because nothing is taken for a rig that the account cannot pay for. Both are off
+  while the list is cut, has a record that cannot be read, or does not say what is owed. The first Enter of the terminal
+  also asks for the server's own preview, as on its other desks.
+- **An act that ends or spends something goes out once.** Its button waits until the list has been read again. In the
+  terminal this holds for every row of the three desks that sends something.
+- `can_handoff` and `can_release` have buttons here for the first time. On a station that the player does not drive the
+  server says only "No such station.", so there are none there.
+- The name of a new party, who is invited and a role stay in their boxes until the feed has them. In the terminal the line
+  comes back with Up.
+- What a player may do with a rig or at a console goes by where they stand, and no hint tells of an arrival. So the clients
+  ask for `rigs` and `stations` again when the player comes to another room.
+- Posture, the plan and the way in and out of the bay have no gate. The web and Unity have their buttons as before. The
+  three for the posture are off while `+tv/<slot>` does not reach the rig. Clear Plan is off only when the number is
+  another rig's, because a lessee aboard clears their plan without the helm. The terminal never had them (Q-53-26).
+- `crew_status` is read by no desk of this part. It is of part b.
+- `+party`, `+field`, `+tv` and `+focus` are hidden no more. Who types one reads the answer in the log.
 
 ### 5.12 CL.39 — the Co-op and the treasury
 

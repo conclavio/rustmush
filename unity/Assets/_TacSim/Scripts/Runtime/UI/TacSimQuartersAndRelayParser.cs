@@ -17,38 +17,22 @@ namespace TacSim.UI
         public bool IsGuestOnly;
     }
 
-    public sealed class ControlBilletEntry
-    {
-        public string UnitName = string.Empty;
-        public string StationId = string.Empty;
-        public string Role = string.Empty;
-        public bool IsFocused;
-        public bool IsProxySeat;
-        public string ProxyNpcName = string.Empty;
-    }
-
     public sealed class QuartersAndRelaySnapshot
     {
         public readonly List<HomeTenancyEntry> Tenancies = new List<HomeTenancyEntry>();
         public string HomeNotice = string.Empty;
-
-        public readonly List<ControlBilletEntry> Billets = new List<ControlBilletEntry>();
-        public string BilletsNotice = string.Empty;
     }
 
     /// <summary>
-    /// Wave Q: Pure, headless-testable state collector and command builder for:
-    /// - Quarters &amp; Guest Access (`+home`, `+guest add/remove`, `+home/leave`)
-    /// - Control Billets &amp; Foreground Focus (`+stations`, `+focus`, `+focus/release`, `+seat/leave`)
-    /// The relay board beside them is a section of `port.network`.
+    /// What `+home` prints, until the homes move onto their feed (doc 53c unit CL.56), and the commands of a home and its
+    /// guests. The billets and the relay board beside them are sections of the feeds.
     /// </summary>
     public sealed class TacSimQuartersAndRelayState
     {
         private enum StreamMode
         {
             None = 0,
-            TenancyBody = 1,
-            BilletsList = 2
+            TenancyBody = 1
         }
 
         private static readonly Regex RxTenancyHead = new Regex(
@@ -57,14 +41,6 @@ namespace TacSim.UI
 
         private static readonly Regex RxGuestLine = new Regex(
             @"^(?<pname>.+?):\s+you\s+are\s+a\s+guest\s+here\.$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-        private static readonly Regex RxBilletRow = new Regex(
-            @"^(?<unit>.+?)\s+[—-]\s+`(?<station>[^`]+)`\s+\((?<role>[^)]+)\)(?<foc>\s+\[FOCUSED\])?$",
-            RegexOptions.Compiled);
-
-        private static readonly Regex RxProxyRole = new Regex(
-            @"^seat:\s+you\s+are\s+directing\s+(?<npc>.+)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static readonly Regex RxSafeActor = new Regex(
@@ -82,8 +58,6 @@ namespace TacSim.UI
         {
             _snapshot.Tenancies.Clear();
             _snapshot.HomeNotice = string.Empty;
-            _snapshot.Billets.Clear();
-            _snapshot.BilletsNotice = string.Empty;
             _stream = StreamMode.None;
             _currentTenancy = null;
             _expectingFreshHome = false;
@@ -101,7 +75,7 @@ namespace TacSim.UI
         {
             string who = (rawPlayer ?? string.Empty).Trim();
             if (!RxSafeActor.IsMatch(who)) return string.Empty;
-            string tid = TacSimSquadAndLogState.StripNumericId(tenancyId);
+            string tid = TacSimSquadAndLogCommands.StripNumericId(tenancyId);
             return string.IsNullOrEmpty(tid) ? $"+guest add {who}" : $"+guest add {who} home=#{tid}";
         }
 
@@ -109,19 +83,14 @@ namespace TacSim.UI
         {
             string who = (rawPlayer ?? string.Empty).Trim();
             if (!RxSafeActor.IsMatch(who)) return string.Empty;
-            string tid = TacSimSquadAndLogState.StripNumericId(tenancyId);
+            string tid = TacSimSquadAndLogCommands.StripNumericId(tenancyId);
             return string.IsNullOrEmpty(tid) ? $"+guest remove {who}" : $"+guest remove {who} home=#{tid}";
         }
 
         public static string BuildHomeLeaveCommand(string tenancyId = null)
         {
-            string tid = TacSimSquadAndLogState.StripNumericId(tenancyId);
+            string tid = TacSimSquadAndLogCommands.StripNumericId(tenancyId);
             return string.IsNullOrEmpty(tid) ? "+home/leave" : $"+home/leave #{tid}";
-        }
-
-        public static string BuildReleaseFocusCommand(bool isProxySeat)
-        {
-            return isProxySeat ? "+seat/leave" : "+focus/release";
         }
 
         public bool IngestOutput(string rawBlock)
@@ -213,22 +182,6 @@ namespace TacSim.UI
                 }
             }
 
-            // --- Control Billets (+stations) ---
-            if (string.Equals(trimmed, "You hold no billets.", StringComparison.Ordinal))
-            {
-                _snapshot.Billets.Clear();
-                _snapshot.BilletsNotice = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-            if (string.Equals(trimmed, "Your billets:", StringComparison.Ordinal))
-            {
-                _snapshot.Billets.Clear();
-                _snapshot.BilletsNotice = string.Empty;
-                _stream = StreamMode.BilletsList;
-                return true;
-            }
-
             // --- Stream body continuations ---
             switch (_stream)
             {
@@ -265,27 +218,6 @@ namespace TacSim.UI
                         return true;
                     }
                     return false;
-
-                case StreamMode.BilletsList:
-                    if (!indented)
-                    {
-                        _stream = StreamMode.None;
-                        return false;
-                    }
-                    var bm = RxBilletRow.Match(trimmed);
-                    if (!bm.Success) return false;
-                    string role = bm.Groups["role"].Value.Trim();
-                    var pm = RxProxyRole.Match(role);
-                    _snapshot.Billets.Add(new ControlBilletEntry
-                    {
-                        UnitName = bm.Groups["unit"].Value.Trim(),
-                        StationId = bm.Groups["station"].Value.Trim(),
-                        Role = role,
-                        IsFocused = bm.Groups["foc"].Success,
-                        IsProxySeat = pm.Success,
-                        ProxyNpcName = pm.Success ? pm.Groups["npc"].Value.Trim() : string.Empty
-                    });
-                    return true;
             }
 
             return false;

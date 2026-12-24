@@ -96,6 +96,7 @@ namespace TacSim.Tests
         [TestCase(SceneIntelTab.TerritoryChronicle, "+operation", @"port.network {""sections"":[""regions""]}")]
         [TestCase(SceneIntelTab.RecordTickets, "+enduser", @"port.finance {""sections"":[""obligations""]}|port.operations {""include_closed_tickets"":true,""sections"":[""tickets""]}")]
         [TestCase(SceneIntelTab.NpcIntel, "", "intel {}")]
+        [TestCase(SceneIntelTab.FieldRigs, "", @"port.operations {""sections"":[""active_fields"",""open_fields"",""rigs""]}")]
         public void AWorldTabAsksOnceWhenItOpens_AndSendsNoCommand(SceneIntelTab tab, string stillText, string asks)
         {
             OpenClient();
@@ -109,12 +110,13 @@ namespace TacSim.Tests
             _server.Asked.Clear();
             Feeds.Refresh("port.network", "factions", "my_memberships", "regions", "stances");
             Feeds.Refresh("port.finance", "obligations");
-            Feeds.Refresh("port.operations", "tickets");
+            Feeds.Refresh("port.operations", "tickets", "rigs", "active_fields");
             _server.Pass(AnsweredMs);
             CollectionAssert.IsEmpty(_server.Asked, "a window that closed asks for nothing");
         }
 
-        [TestCase(SocialModalTab.QuartersRelay, "+home|+stations", @"port.network {""sections"":[""relays""]}")]
+        [TestCase(SocialModalTab.PartySquad, "", @"party {""sections"":[""parties"",""invitations""]}")]
+        [TestCase(SocialModalTab.QuartersRelay, "+home", @"port.network {""sections"":[""relays""]}|port.operations {""sections"":[""stations""]}")]
         [TestCase(SocialModalTab.LogAndLaw, "", @"port.network {""sections"":[""law_receipts""]}|port.operations {""sections"":[""notes""]}")]
         [TestCase(SocialModalTab.SeatsOrders, "+seat/list", @"port.network {""include_terminal_envelopes"":true,""sections"":[""envelopes""]}")]
         public void ASquadTabAsksOnceWhenItOpens_AndSendsNoCommand(SocialModalTab tab, string stillText, string asks)
@@ -128,7 +130,8 @@ namespace TacSim.Tests
             Squad.SetOpen(false);
             _server.Asked.Clear();
             Feeds.Refresh("port.network", "relays", "envelopes", "law_receipts");
-            Feeds.Refresh("port.operations", "notes");
+            Feeds.Refresh("port.operations", "notes", "stations");
+            Feeds.Refresh("party", "parties", "invitations");
             _server.Pass(AnsweredMs);
             CollectionAssert.IsEmpty(_server.Asked, "a window that closed asks for nothing");
         }

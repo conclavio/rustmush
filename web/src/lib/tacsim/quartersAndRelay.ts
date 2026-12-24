@@ -1,8 +1,6 @@
 /**
- * Wave Q: Pure state folders, parsers, and safe command builders for:
- * - Quarters & Guest Access (`+home`, `+guest add/remove`, `+home/leave`)
- * - Control Billets & Foreground Focus (`+stations`, `+focus`, `+focus/release`, `+seat/leave`)
- * The relay board of the Squad window comes from `port.network` (`worldFeeds.ts`).
+ * What `+home` prints, until the homes move onto their feed (doc 53c unit CL.56), and the commands of a home, its
+ * guests and a station. The billets of the Squad window come from `port.operations` (`squadFeeds.ts`).
  */
 
 import { stripNumericId } from "./squadAndLog";
@@ -18,22 +16,11 @@ export interface HomeTenancyEntry {
   isGuestOnly: boolean;
 }
 
-export interface ControlBilletEntry {
-  unitName: string;
-  stationId: string;
-  role: string;
-  isFocused: boolean;
-  isProxySeat: boolean;
-  proxyNpcName: string;
-}
-
-export type QuartersStreamMode = "none" | "tenancy" | "billets";
+export type QuartersStreamMode = "none" | "tenancy";
 
 export interface QuartersAndRelayState {
   tenancies: HomeTenancyEntry[];
   homeNotice: string;
-  billets: ControlBilletEntry[];
-  billetsNotice: string;
   expectingFreshHome: boolean;
   stream: QuartersStreamMode;
 }
@@ -42,8 +29,6 @@ export function emptyQuartersAndRelayState(): QuartersAndRelayState {
   return {
     tenancies: [],
     homeNotice: "",
-    billets: [],
-    billetsNotice: "",
     expectingFreshHome: false,
     stream: "none",
   };
@@ -51,8 +36,6 @@ export function emptyQuartersAndRelayState(): QuartersAndRelayState {
 
 const TENANCY_HEAD_RE = /^Tenancy\s+#(\d+)\s+[—-]\s+(.+?)\s+\(property\s+#(\d+)\)\s+·\s+(.+)$/i;
 const GUEST_LINE_RE = /^(.+?):\s+you\s+are\s+a\s+guest\s+here\.$/i;
-const BILLET_ROW_RE = /^(.+?)\s+[—-]\s+`([^`]+)`\s+\(([^)]+)\)(\s+\[FOCUSED\])?$/;
-const PROXY_ROLE_RE = /^seat:\s+you\s+are\s+directing\s+(.+)$/i;
 const SAFE_ACTOR_RE = /^[#A-Za-z0-9][A-Za-z0-9 .,'_-]{0,47}$/;
 /** A unit's number: alone, or after its name as `+stations` prints it. */
 const UNIT_NUMBER_RE = /^#?(\d+)$|\(#(\d+)\)$/;
@@ -89,10 +72,6 @@ export function buildStationCommand(verb: string, unit: string, stationId: strin
   const st = (stationId ?? "").trim();
   if (!found || !SAFE_STATION_RE.test(st)) return null;
   return `${verb} #${found[1] ?? found[2]}/${st}`;
-}
-
-export function buildReleaseFocusCommand(isProxySeat: boolean): string {
-  return isProxySeat ? "+seat/leave" : "+focus/release";
 }
 
 export function prepareFreshHome(state: QuartersAndRelayState): QuartersAndRelayState {
@@ -191,19 +170,6 @@ function foldSingleLine(
     }
   }
 
-  if (trimmed === "You hold no billets.") {
-    return {
-      next: { ...state, billets: [], billetsNotice: trimmed, stream: "none" },
-      changed: true,
-    };
-  }
-  if (trimmed === "Your billets:") {
-    return {
-      next: { ...state, billets: [], billetsNotice: "", stream: "billets" },
-      changed: true,
-    };
-  }
-
   switch (state.stream) {
     case "tenancy": {
       if (!indented || state.tenancies.length === 0) {
@@ -240,23 +206,6 @@ function foldSingleLine(
         return { next: { ...state, tenancies: copy }, changed: true };
       }
       return { next: state, changed: false };
-    }
-
-    case "billets": {
-      if (!indented) return { next: { ...state, stream: "none" }, changed: false };
-      const bm = BILLET_ROW_RE.exec(trimmed);
-      if (!bm) return { next: state, changed: false };
-      const role = (bm[3] ?? "").trim();
-      const pm = PROXY_ROLE_RE.exec(role);
-      const entry: ControlBilletEntry = {
-        unitName: (bm[1] ?? "").trim(),
-        stationId: (bm[2] ?? "").trim(),
-        role,
-        isFocused: Boolean(bm[4]),
-        isProxySeat: Boolean(pm),
-        proxyNpcName: pm ? (pm[1] ?? "").trim() : "",
-      };
-      return { next: { ...state, billets: [...state.billets, entry] }, changed: true };
     }
 
     default:

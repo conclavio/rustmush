@@ -91,6 +91,7 @@ use super::screen::{
     Screen, ScreenId, builtin_screens, validate_screens,
 };
 use super::squad_desk::{SquadDeskState, SquadDeskTab};
+use super::void_offer::{self, VoidOffer};
 use super::world_desk::{WorldDeskState, WorldDeskTab};
 use crate::line::LineBuffer;
 
@@ -783,6 +784,7 @@ pub struct TuiApp {
     pub(super) port_walk: PortWalkState,
     /// The sections of the port feeds that the open windows show (doc 53 unit CL.20c).
     pub(super) port_feeds: PortFeedStore,
+    void_offer: VoidOffer,
     /// Wave 194: Last observed action-bar stance & triggered slot for focus/pulse feedback.
     last_action_bar_context: Option<super::action_bar::ActionBarContext>,
     last_action_bar_slot: Option<(u8, Instant)>,
@@ -1134,6 +1136,8 @@ impl TuiApp {
     pub fn with_screens(caps: ClientCaps, screens: Vec<Screen>) -> Result<TuiApp, String> {
         validate_screens(&screens)?;
         let active = screens.first().map_or(ScreenId(1), |s| s.id);
+        let mut port_feeds = PortFeedStore::default();
+        port_feeds.watch(void_offer::watched());
         Ok(TuiApp {
             looks_asked: BTreeSet::new(),
             caps,
@@ -1200,7 +1204,8 @@ impl TuiApp {
             pixel_moved: false,
             sounds: super::sound::Sounds::new(),
             port_walk: PortWalkState::new(),
-            port_feeds: PortFeedStore::default(),
+            port_feeds,
+            void_offer: VoidOffer::default(),
             last_action_bar_context: None,
             last_action_bar_slot: None,
             last_stance_notice: None,
@@ -2626,12 +2631,16 @@ impl TuiApp {
             self.port_feeds
                 .show("Drawer", self.port_walk.drawer_shows());
         }
+        let utc = self.now();
+        self.void_offer.tick(&mut self.port_feeds, utc);
         let feeds = DeskFeeds {
             port: &self.port_feeds,
             panels: &self.panels,
-            now: self.now(),
+            void_offer: self.void_offer.open(&self.port_feeds, utc),
+            now: utc,
         };
-        let over = self.exchange_desk.run_out(feeds);
+        let mut over = self.exchange_desk.run_out(feeds);
+        over.extend(self.squad_desk.run_out(feeds));
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
@@ -2761,6 +2770,9 @@ impl TuiApp {
                     // A private sale is reported at its own port, and no hint says that the player came
                     // to it.
                     self.port_feeds.refresh("port.network", &["law_receipts"]);
+                    // Nor that they came to another cab, counter or console.
+                    self.port_feeds
+                        .refresh("port.operations", &["rigs", "stations"]);
                     // B-60: clear stale room-scoped chat offers on room change.
                     self.chat_offers.clear();
                     self.known_offer_actors.clear();
@@ -3936,6 +3948,9 @@ impl TuiApp {
             self.port_walk.stop_motion();
         }
         r.extend_submits(self.pixel.take_orders());
+        if r.submit.len() > said {
+            self.void_offer.command_sent(&mut self.port_feeds);
+        }
         for notice in self.pixel.take_notices() {
             self.push_local_line(&notice);
         }
@@ -4318,10 +4333,12 @@ impl TuiApp {
             );
             return;
         }
+        let now = self.now();
         let feeds = DeskFeeds {
             port: &self.port_feeds,
             panels: &self.panels,
-            now: self.now(),
+            void_offer: self.void_offer.open(&self.port_feeds, now),
+            now,
         };
         let mut trades = false;
         let out = if self.exchange_desk.open {
@@ -4828,7 +4845,13 @@ impl TuiApp {
         if self.squad_desk.open {
             self.squad_desk.close();
         } else {
-            let out = self.squad_desk.open_on(SquadDeskTab::default());
+            // A void on offer is open for seconds, so the desk opens on the tab that takes it.
+            let offered = self.void_offer.open(&self.port_feeds, self.now()).is_some();
+            let out = self.squad_desk.open_on(if offered {
+                SquadDeskTab::FieldRigs
+            } else {
+                SquadDeskTab::default()
+            });
             self.desk_outcome(out, r);
         }
     }
@@ -9658,10 +9681,12 @@ impl TuiApp {
         if self.answering.is_some() || self.input_mode != InputMode::Normal {
             return;
         }
+        let now = self.now();
         let feeds = DeskFeeds {
             port: &self.port_feeds,
             panels: &self.panels,
-            now: self.now(),
+            void_offer: self.void_offer.open(&self.port_feeds, now),
+            now,
         };
         self.world_desk.draw(frame, area, feeds);
         self.squad_desk.draw(frame, area, feeds);
@@ -9684,10 +9709,15 @@ impl TuiApp {
 
     /// Wave A: arm the 2.2s silent-query suppression window when `cmd` is a
     /// read-only background UI hydration command, then push it onto `r`. Any other command
-    /// ends the window, or its own reply would be hidden.
+    /// ends the window, or its own reply would be hidden. While a void is on offer no such query goes
+    /// out, because the server drops the offer at the next command.
     pub fn submit_ui_command(&mut self, cmd: String, r: &mut InputResult) {
-        self.silent_ui_query_until = is_background_ui_query(&cmd)
-            .then(|| Instant::now() + std::time::Duration::from_millis(2_200));
+        let is_query = is_background_ui_query(&cmd);
+        if is_query && self.void_offer.open(&self.port_feeds, self.now()).is_some() {
+            return;
+        }
+        self.silent_ui_query_until =
+            is_query.then(|| Instant::now() + std::time::Duration::from_millis(2_200));
         r.push_submit(cmd);
     }
 
@@ -10058,6 +10088,9 @@ impl TuiApp {
     pub fn pixel_take_orders(&mut self) -> Vec<String> {
         let mut out = self.pixel.take_orders();
         out.extend(self.port_walk.take_orders());
+        if !out.is_empty() {
+            self.void_offer.command_sent(&mut self.port_feeds);
+        }
         out
     }
 
