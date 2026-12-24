@@ -280,7 +280,11 @@ namespace TacSim.Tests
         public void AFurtherPageThatFailsSaysSo_AndTheButtonStays(bool silent, string says)
         {
             OpenTrade(TradeTerminalTab.Exchange);
-            string Seen() => string.Join("\n", _coord.Hud.GetComponentsInChildren<Text>().Select(text => text.text));
+            // The words belong in the row of the button. The top of the list is out of view for the player who presses it.
+            var board = _coord.Hud.ListingsScrollRectForTests;
+            string Seen() => string.Join("\n", board.content.Find("LoadMoreRow").GetComponentsInChildren<Text>().Select(text => text.text));
+            board.verticalNormalizedPosition = silent ? 1f : 0f;
+            float stood = board.content.anchoredPosition.y;
             if (silent) _server.Silent = true;
             else _server.Refusal = "No more board.";
             Press("LOAD MORE LISTINGS");
@@ -288,6 +292,7 @@ namespace TacSim.Tests
             StringAssert.DoesNotContain("Loading...", Seen(), "the board stands there meanwhile");
             _server.Pass(silent ? AnsweredMs + 2 * AnswerMs : AnsweredMs);
             StringAssert.Contains(says, Seen());
+            Assert.AreEqual(silent ? 0f : 36f, board.content.anchoredPosition.y - stood, "only a view at the end of the list moves, and stays there");
             Assert.AreEqual((20, (ulong?)9), (Trade.Listings.Count, Trade.NextAfterListingId));
 
             // A second press asks for the page again, and the words go when it comes.
@@ -302,7 +307,16 @@ namespace TacSim.Tests
             _server.Frames["port.trade after"] = more;
             Press("LOAD MORE LISTINGS");
             _server.Pass(AnsweredMs);
-            StringAssert.DoesNotContain(says, Seen());
+            Assert.IsFalse(board.content.Find("LoadMoreRow").gameObject.activeSelf);
+            Assert.IsNull(Trade.FurtherPageNotice);
+            Assert.AreEqual(21, Trade.Listings.Count);
+
+            // When a page that stands there cannot be read again, its rows may be old. The top of the board says that.
+            more["schema"]["version"] = JsonNode.FromLong(99);
+            Press("REFRESH BOARD");
+            _server.Pass(AnsweredMs);
+            Assert.IsNull(Trade.FurtherPageNotice);
+            StringAssert.StartsWith("This may be out of date.", board.content.Find("EmptyNotice").GetComponentInChildren<Text>().text);
             Assert.AreEqual(21, Trade.Listings.Count);
         }
 

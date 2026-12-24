@@ -5977,16 +5977,13 @@ namespace TacSim.World
 
         public PortSectionView BoardView => _barFeed.View("listings");
         /// <summary>What a desk shows in place of the board, or above one that may be out of date. Null when there is nothing to say.</summary>
-        public string BoardNotice
-        {
-            get
-            {
-                if (_feedStore == null) return null;
-                // A further page says why it failed. It does not say that it loads: the board stands there meanwhile.
-                return BoardView.Notice
-                    ?? _pages.Find(page => page.Feed.View("listings").Trouble != null).Feed?.View("listings").Notice;
-            }
-        }
+        public string BoardNotice => _feedStore == null ? null : BoardView.Notice ?? PageTrouble(true);
+        /// <summary>Why the page that the player asked for did not come, or null. It does not say that it loads: the board stands there meanwhile.</summary>
+        public string FurtherPageNotice => _feedStore == null ? null : PageTrouble(false);
+
+        /// <summary>What went wrong with a further page: one whose rows are on the board, or one without rows.</summary>
+        private string PageTrouble(bool hasRows) => _pages.ConvertAll(page => page.Feed.View("listings"))
+            .Find(view => view.Trouble != null && (view.State == PortSectionState.Data) == hasRows)?.Notice;
         public PortSectionView ShipView => _barFeed.View("ship");
 
         /// <summary>Takes in what the feed has brought since the last call. False when there is nothing new.</summary>
