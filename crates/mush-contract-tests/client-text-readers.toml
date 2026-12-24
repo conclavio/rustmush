@@ -79,20 +79,14 @@ worldAffairs = { functions = ["foldWorldAffairsOutput"], units = ["CL.60"] }
 [readers."web/src/lib/tacsim/complianceAndTickets.ts"]
 complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.36"] }
 
-[readers."web/src/lib/tacsim/squadAndLog.ts"]
-squadAndLog = { functions = ["foldSquadAndLogOutput"], units = ["CL.38a"] }
-
 [readers."web/src/lib/tacsim/quartersAndRelay.ts"]
-quartersAndRelay = { functions = ["foldQuartersAndRelayOutput"], units = ["CL.38a", "CL.56"] }
+quartersAndRelay = { functions = ["foldQuartersAndRelayOutput"], units = ["CL.56"] }
 
 [readers."web/src/lib/tacsim/travelSeatsOrders.ts"]
 travelSeatsOrders = { functions = ["foldTravelSeatsOrdersOutput"], units = ["CL.57a", "CL.57b", "CL.58"] }
 
 [readers."web/src/lib/tacsim/relayFoundryAndMuster.ts"]
 relayFoundryAndMuster = { functions = ["foldRelayFoundryAndMusterOutput"], units = ["CL.58", "CL.59"] }
-
-[readers."web/src/lib/tacsim/fieldAndRigs.ts"]
-fieldAndRigs = { functions = ["foldFieldAndRigsOutput", "isUnsolicitedFieldPushLine"], units = ["CL.38a"] }
 
 [readers."web/src/lib/tacsim/worldgenBuilder.ts"]
 worldgenBuilder = { functions = ["foldWorldgenBuilderOutput"], units = ["CL.61"] }
@@ -140,7 +134,7 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
   "+escort", "+haul", "+market/jobs", "+passage", "+salvage", "+salvage/forsale", "+salvage/inspect",
   "+salvage/jobs", "+sortie/contract", "+sortie/crew", "+survey",
 ]
-"CL.38a" = ["@station/show", "+field", "+focus", "+party", "+stations", "+tv"]
+"CL.38a" = ["@station/show", "+stations"]
 "CL.38b" = [
   "+ship/captives", "+ship/posture", "+tv/1/permissions", "+tv/2/permissions", "+tv/3/permissions",
   "+tv/4/permissions", "+tv/permissions",
@@ -317,7 +311,7 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "the drawer's log" = { functions = ["observe_sys"], units = ["CL.52"] }
 
 [readers."crates/mush-net-ssh/src/tui/desk.rs"]
-"the panes of the World and Squad desks" = { functions = ["observe_sys_line"], units = ["CL.38a", "CL.56", "CL.57a", "CL.58", "CL.59", "CL.61", "CL.62"] }
+"the panes of the World and Squad desks" = { functions = ["observe_sys_line"], units = ["CL.56", "CL.57a", "CL.58", "CL.59", "CL.61", "CL.62"] }
 
 [readers."crates/mush-net-ssh/src/tui/space_tactics.rs"]
 "the space log" = { functions = ["observe_sys"], units = ["CL.8"] }
@@ -334,7 +328,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "CL.37" = [
   "+escort", "+haul", "+market/jobs", "+passage", "+salvage/jobs", "+sortie/contract", "+sortie/crew", "+survey",
 ]
-"CL.38a" = ["+field", "+focus", "+party", "+stations", "+tv"]
 "CL.38b" = ["+claim/list", "+registry", "+sortie/condition"]
 "CL.39" = ["+coop/statement", "+license"]
 "CL.41" = ["+avatar"]

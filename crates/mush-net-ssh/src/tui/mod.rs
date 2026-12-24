@@ -49,6 +49,7 @@ pub mod sound;
 pub mod space_tactics;
 pub mod squad_desk;
 pub mod trade_desk;
+pub mod void_offer;
 pub mod world_desk;
 
 pub use app::{
