@@ -3103,6 +3103,40 @@ fn ic11_a_depart_short_of_fuel_holds_and_burns_nothing() {
     );
 }
 
+/// **B-575: what `help ships` tells a captain whose departure waits on a short tank.** A slower one
+/// filed last does nothing while the first waits. In the first's place it sails, and with the first
+/// struck then, the sale behind it has not run at this port.
+#[test]
+fn b575_a_slower_departure_goes_in_the_place_of_the_one_that_waits() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    let hold = hold_vault(&rig.tw, &row);
+    board(&mut rig, pilot, "Salt Moth");
+    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
+    let (burn, _) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
+    seed_pool(&mut rig, hold, "propellant", burn - 1, LotId(970));
+    seed_pool(&mut rig, hold, "provisions", 100, LotId(971));
+    let _ = order(&mut rig, pilot, "depart stickney");
+    let _ = order(&mut rig, pilot, "sell metals all");
+    let _ = order(&mut rig, pilot, "depart stickney throttle=500");
+    let _ = drive(&mut rig, 6);
+    assert_eq!(orders(&rig.tw, hull).cursor, Some(1), "the first waits");
+    assert_eq!(order_state(&rig.tw, hull, 3), Some(OrderState::Pending));
+    let out = order(&mut rig, pilot, "move 3=1");
+    assert_eq!(orders(&rig.tw, hull).cursor, Some(3), "{out}");
+    let out = order(&mut rig, pilot, "del 1");
+    assert!(out.contains(&DELETED.replace("{n}", "1")), "{out}");
+    let landed = drive_until(&mut rig, 12, |rig| {
+        order_state(&rig.tw, hull, 3) == Some(OrderState::Done)
+    });
+    assert_eq!(
+        burn_keys(&landed),
+        vec![format!("tacsim.port.burn/{}/3/1", hull.0)]
+    );
+    assert_eq!(order_state(&rig.tw, hull, 2), Some(OrderState::Pending));
+}
+
 /// **A depart with no route holds until edited** (L10's `NO_ROUTE` as a stopped hold):
 /// a depart to the port she is docked at holds, told once; striking it lets the plan
 /// run on.

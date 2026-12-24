@@ -102,8 +102,13 @@ captain with no money for fuel can still leave, only slower. When `+ship/undock`
 refuses for a short tank or locker, it ends with this line too. It is advice and
 changes nothing: pass the throttle yourself (`throttle=` on either). A sailing
 plan's departure waits and says only what it is short of; `+ship/plan` has the
-line under that order, and `+ship/order` files the departure again with
-`throttle=` (`help orders`).
+line under that order. To send her slower, put a new departure in its place, in
+this order, so that no later order runs at this port (`help orders`):
+
+  +ship/order depart <port> throttle=<permille>   filed last on the plan
+  +ship/order move <new>=<place>                  to the place, counted from 1, of
+                                                  the departure that waits
+  +ship/order del <old>                           strikes the one that waits
 
   +chart                  the sky now from the port where your ship is docked, or
                           else from the port you stand at: every body's
