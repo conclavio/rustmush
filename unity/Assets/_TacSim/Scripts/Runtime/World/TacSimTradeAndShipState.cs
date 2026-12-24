@@ -2092,7 +2092,7 @@ namespace TacSim.World
 
         /// <summary>
         /// Wave LY: Resolves the best public market bid (of the Daily Port Bulletin, or the posted one while no
-        /// bulletin is read; false when the bulletin has none) and estimated full-hold payout for a planetary Ground Chart
+        /// bulletin is read; false when the bulletin has none, and then the quote names the ore alone) and estimated full-hold payout for a planetary Ground Chart
         /// mineral wash family (<c>carbon</c>, <c>metals</c>, <c>volatiles</c>, <c>strategic</c>). The port is
         /// the one that pays the most for <paramref name="loadTonnes"/>: the free hold, or 100 t without one.
         /// </summary>
@@ -2136,6 +2136,7 @@ namespace TacSim.World
                 default:
                     return false;
             }
+            quote = new WashFamilyOreMarketQuote { OreSlug = oreSlug, OreLabel = oreLabel, BestPortLabel = string.Empty };
 
             // Review B-143: Do not invent a 100t free hold before authoritative stowage arrives.
             int freeHold = HasAuthoritativeStowage
@@ -2156,7 +2157,7 @@ namespace TacSim.World
             else
             {
                 string postedPort = string.Empty;
-                var posted = HasMarketBulletin ? null : Ref.BestPostedBid(oreSlug, out postedPort);
+                var posted = HasMarketBulletin ? null : Ref.BestPostedBid(oreSlug, load, out postedPort);
                 if (posted == null) return false;
                 bestBidMinor = posted.PriceMinor;
                 bestBidQty = posted.Cap;
@@ -3229,12 +3230,15 @@ namespace TacSim.World
             public string FamilyToken;
             public string OreSlug;
             public string OreLabel;
+            /// <summary>0 when no port bids for the ore: the player can still pick it.</summary>
             public long BestBidMinor;
             public int BestBidQty;
             public string BestPortLabel;
             public bool IsLiveBulletin;
             public bool IsPrimaryDefault;
             public bool IsTopValue;
+
+            public string BidLabel => BestBidMinor > 0L ? $"{BestBidMinor / 100}cr/t" : "no bid now";
         }
 
         /// <summary>
@@ -3277,12 +3281,11 @@ namespace TacSim.World
                 return opts;
             }
 
-            long maxBid = -1;
+            long maxBid = 0;
             int maxIdx = -1;
             for (int i = 0; i < defs.Length; i++)
             {
-                if (!TryResolveWashFamilyOreMarket(defs[i].washKey, out var q))
-                    continue;
+                TryResolveWashFamilyOreMarket(defs[i].washKey, out var q);
                 var opt = new SpectralOreFamilyOption
                 {
                     FamilyToken = defs[i].famTok,
@@ -3662,7 +3665,7 @@ namespace TacSim.World
             }
 
             string port = string.Empty;
-            var posted = HasMarketBulletin ? null : Ref.BestPostedBid(goodSlug, out port);
+            var posted = HasMarketBulletin ? null : Ref.BestPostedBid(goodSlug, qty, out port);
             if (posted == null) return 0L;
             bestPortName = Ref.PortName(port);
             wantedQty = posted.Cap;
@@ -3801,8 +3804,8 @@ namespace TacSim.World
             public string RecommendedWorksCommand;
         }
 
-        /// <summary>The best posted bid for a good: only for a time when no bulletin is read.</summary>
-        private static long PostedBidMinor(string good) => Ref.BestPostedBid(good, out _)?.PriceMinor ?? 0L;
+        /// <summary>What the units bring at the posted bid that pays the most: only for a time when no bulletin is read.</summary>
+        private static long PostedSaleMinor(string good, int qty) => Ref.BestPostedBid(good, qty, out _)?.Worth(qty) ?? 0L;
 
         private static readonly string[] CanonicalOreSlugs =
         {
@@ -3901,7 +3904,7 @@ namespace TacSim.World
                     : kv.Key == "metal_ore" ? "Metal Ore"
                     : kv.Key == "carbon_ore" ? "Carbon Ore"
                     : "Ice Ore";
-                parts.Add(($"{kv.Value}t {oreName}", PostedBidMinor(kv.Key) * kv.Value));
+                parts.Add(($"{kv.Value}t {oreName}", PostedSaleMinor(kv.Key, kv.Value)));
             }
             parts.Sort((a, b) => b.weight.CompareTo(a.weight));
             string oreSummary = parts.Count == 1
@@ -3975,7 +3978,7 @@ namespace TacSim.World
             // What `qty` units fetch at the port that pays the most for that many.
             long BestSaleValueMinor(string goodSlug, int qty)
             {
-                if (!HasMarketBulletin) return PostedBidMinor(goodSlug) * Math.Min(qty, Ref.BestPostedBid(goodSlug, out _)?.Cap ?? 0);
+                if (!HasMarketBulletin) return PostedSaleMinor(goodSlug, qty);
                 var quotes = GetBulletinQuotesForGood(goodSlug);
                 long best = 0L;
                 if (quotes != null)

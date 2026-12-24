@@ -3931,6 +3931,16 @@ namespace TacSim.Tests
                     "+mine/drones A 4 strategic_elements",
                     TacSim.Core.TacSimGameCoordinator.ResolveOrbitalMiningCommand("space:mine_drones:4:strategic_elements", "A", true, "A", out _));
 
+                // When a new bulletin has no bid for the chosen ore, it stays chosen, without a price
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""market_bulletins"": { ""published_ic_day"": 41, ""published_ic_secs"": 3542400, ""age_ic_hours"": 1, ""cadence"": ""daily"", ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_qty"": 40 }] } }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.1);
+                Assert.AreEqual("Metal Ore (no bid now) | Strategic Ore (no bid now)", hud.Overlays.OrbitalMineFamilyOptionsSnapshot);
+                Assert.AreEqual("strategic_elements", hud.Overlays.SelectedOrbitalMineFamily);
+                StringAssert.Contains("Target: Strategic Ore (no bid now)", hud.Overlays.OrbitalCollarSnapshot);
+
                 // 3. Full hold disables 4x DRONES
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
@@ -4773,6 +4783,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("strategic", requestedFamilies[requestedFamilies.Count - 1]);
                 Assert.IsFalse(hud.GroundChart.IsBestWashButtonVisible);
                 StringAssert.Contains("Top Wash", hud.GroundChart.WashMarketSummaryForTests);
+
+                // 4. When a new bulletin has no bid for the chosen ore, the banner says so
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""market_bulletins"": { ""published_ic_day"": 48, ""published_ic_secs"": 4147200, ""age_ic_hours"": 1, ""cadence"": ""daily"", ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_qty"": 40 }] } }
+                }"));
+                Assert.AreEqual("STRATEGIC ORE: No port bids for it now", hud.GroundChart.WashMarketSummaryForTests);
             }
             finally
             {

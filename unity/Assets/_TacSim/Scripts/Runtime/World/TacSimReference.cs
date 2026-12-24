@@ -177,6 +177,8 @@ namespace TacSim.World
             public long PriceMinor;
             public int Cap;
             public int PerIcDay;
+            /// <summary>What `qty` units bring at this bid: no more of them than the house takes.</summary>
+            public long Worth(int qty) => PriceMinor * Math.Min(qty, Cap);
         }
 
         /// <summary>The six ports with a market, then the mining sites, each in the order of their names here.</summary>
@@ -235,17 +237,19 @@ namespace TacSim.World
             return best;
         }
 
-        /// <summary>The best posted bid for `good` at any port, or null.</summary>
-        public static Bid BestPostedBid(string good, out string port)
+        /// <summary>The posted bid, at any port, that pays the most for `qty` units of `good`, or null.</summary>
+        public static Bid BestPostedBid(string good, int qty, out string port)
         {
             Bid best = null;
             port = string.Empty;
             foreach (string id in MarketPortIds)
             {
-                var bid = PostedBid(id, good);
-                if (bid == null || (best != null && bid.PriceMinor <= best.PriceMinor)) continue;
-                best = bid;
-                port = id;
+                foreach (var bid in PostedBids(id))
+                {
+                    if (bid.Good != good || bid.Worth(qty) <= (best?.Worth(qty) ?? 0L)) continue;
+                    best = bid;
+                    port = id;
+                }
             }
             return best;
         }

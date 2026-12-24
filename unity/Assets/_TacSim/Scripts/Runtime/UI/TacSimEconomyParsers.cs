@@ -5376,7 +5376,7 @@ namespace TacSim.UI
             if (bestMinor > 0L) return (bestMinor, bestPort, isLive);
             // No live bid: the best that a house posts while no bulletin is read, and else the catalog's price, which names no port.
             string port = string.Empty;
-            var posted = trade != null && trade.HasMarketBulletin ? null : Ref.BestPostedBid(slug, out port);
+            var posted = trade != null && trade.HasMarketBulletin ? null : Ref.BestPostedBid(slug, 1, out port);
             return posted != null ? (posted.PriceMinor, Ref.PortName(port), false) : (Ref.GoodPrice(slug), "Corridor Ref", false);
         }
 

@@ -3622,7 +3622,7 @@ namespace TacSim.UI
                         {
                             var fo = famOpts[fi];
                             if (fi > 0) fSb.Append(" | ");
-                            fSb.Append($"{fo.OreLabel} ({fo.BestBidMinor / 100}cr/t)");
+                            fSb.Append($"{fo.OreLabel} ({fo.BidLabel})");
                             if (fo.IsTopValue)
                             {
                                 fSb.Append(" [BEST]");
@@ -3660,7 +3660,7 @@ namespace TacSim.UI
                     int selDroneQty = ResolveClampedCollectorDroneCount();
                     _orbitalCollarPrimaryCmd = $"space:mine_drones:{selDroneQty}:{selectedFamOpt.FamilyToken}";
                 }
-                targetFamilyTxt = $" · Target: {selectedFamOpt.OreLabel} ({selectedFamOpt.BestBidMinor / 100}cr/t)";
+                targetFamilyTxt = $" · Target: {selectedFamOpt.OreLabel} ({selectedFamOpt.BidLabel})";
             }
 
             bool showCollarTargetBest = isMatched && hasMultiFamilyRock && !string.IsNullOrEmpty(_orbitalCollarBestFamilyToken);

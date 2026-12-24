@@ -565,6 +565,11 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "deimos structural_alloys" }, sinks.Rows.Select(row => $"{row.PortId} {row.GoodSlug}"));
             Assert.AreEqual(9L * 46000L, sinks.MatchedStowedSink.StowedSinkValueMinor);
             Assert.IsFalse(trade.TryResolveWashFamilyOreMarket("strategic", out _));
+            // The player can still pick the ore of a rock: it has no price, and it is never the best.
+            CollectionAssert.AreEqual(new[] { ("metal_ore", "70cr/t", true), ("strategic_ore", "no bid now", false) },
+                trade.GetSpectralOreFamilyOptions("M-TYPE").Select(o => (o.OreSlug, o.BidLabel, o.IsTopValue)));
+            CollectionAssert.AreEqual(new[] { ("ice_ore", "no bid now", false), ("carbon_ore", "no bid now", false) },
+                trade.GetSpectralOreFamilyOptions("C-TYPE").Select(o => (o.OreSlug, o.BidLabel, o.IsTopValue)));
             Assert.IsTrue(trade.TryResolveWashFamilyOreMarket("metals", out _));
             var ice = TacSimEconomyParsers.EvaluateOreRefiningChains(trade).Single(chain => chain.OreSlug == "ice_ore");
             Assert.AreEqual(("Corridor Ref", false), (ice.Stages[0].BestPortName, ice.Stages[0].IsLiveBulletin));
@@ -577,6 +582,15 @@ namespace TacSim.Tests
                 TacSimEconomyParsers.BuildProcessMillFeedstockAdvisor(before).Rows.Single(row => row.Id == "stickney_strategic").StowedRevenueMinor);
             Assert.IsTrue(before.TryResolveWashFamilyOreMarket("strategic", out var ore));
             Assert.AreEqual((bid.PriceMinor, bid.Cap), (ore.BestBidMinor, ore.BestBidQty));
+
+            // The posted bid is the one that pays the most for the load: Stickney's 60 cr is for 20 t, and Titan's 55 cr for 120 t.
+            Assert.IsTrue(before.TryResolveWashFamilyOreMarket("carbon", out var load, loadTonnes: 100));
+            Assert.AreEqual((TacSimReference.PortName("titan"), 5500L), (load.BestPortLabel, load.BestBidMinor));
+            Assert.IsTrue(before.TryResolveWashFamilyOreMarket("carbon", out var few, loadTonnes: 20));
+            Assert.AreEqual((TacSimReference.PortName("stickney"), 6000L), (few.BestPortLabel, few.BestBidMinor));
+            // Milled, the 100 t are 80 t of feedstock at 380 cr, and not 5,500 cr of raw ore.
+            Assert.IsTrue(Trade(hold: Lot("carbon_ore", 100)).TryEvaluateOrbitalOreHoldReturn(out var mill));
+            Assert.AreEqual(80 * 38000L - 100 * 5500L, mill.RefinedUpliftMinor);
         }
 
         [Test]
