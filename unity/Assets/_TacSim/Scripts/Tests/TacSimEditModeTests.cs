@@ -4254,6 +4254,14 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ABuildThatWouldLackTheReferenceFileStops()
+        {
+            var stop = Assert.Throws<UnityEditor.Build.BuildFailedException>(() => TacSim.Editor.TacSimStandaloneBuilder.RequireStaged(null));
+            StringAssert.Contains("Stage Embedded Fallback Packs", stop.Message);
+            Assert.DoesNotThrow(() => TacSim.Editor.TacSimStandaloneBuilder.RequireStaged(new UnityEngine.TextAsset()));
+        }
+
+        [Test]
         public void Security_P2_CLIENT_9_NonExitCommandInterpolation_ControlChars_AndStrictTokenAllowlists()
         {
             // 1. MushWsClient.SendLine rejects C0/DEL/C1 control characters centrally; BuildLineCommand strips them.
