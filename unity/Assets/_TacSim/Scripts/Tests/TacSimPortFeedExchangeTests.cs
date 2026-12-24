@@ -769,6 +769,23 @@ namespace TacSim.Tests
             Assert.AreEqual(1, _server.Asked.Count, "it asks once");
         }
 
+        [Test]
+        public void ARowWithoutItsNumberHasNoLiveButton()
+        {
+            var listing = BookFeed.Listing(89, "bid", "metals", "metal concentrate", 5, 20000);
+            var order = BookFeed.Order(9, "open", 5, "metal concentrate", 100);
+            var debt = BookFeed.Debt(14, 25000, "Ceres Freeport");
+            bool[] Live() => new[]
+            {
+                TacSimMarketBooks.ListingsOf(BookFeed.List(listing), JsonNode.Null).Single().Withdraw.Interactable,
+                TacSimMarketBooks.OrdersOf(BookFeed.List(order)).Single().IsOpen,
+                TacSimMarketBooks.DebtsOf(BookFeed.List(debt)).Single().Pay.Interactable
+            };
+            CollectionAssert.AreEqual(new[] { true, true, true }, Live());
+            foreach (var row in new[] { listing, order, debt }) row.RemoveKey("id");
+            CollectionAssert.AreEqual(new[] { false, false, false }, Live());
+        }
+
         private InputField[] OpenBid()
         {
             Section("port.trade", "locker")["open"] = JsonNode.FromBool(true);

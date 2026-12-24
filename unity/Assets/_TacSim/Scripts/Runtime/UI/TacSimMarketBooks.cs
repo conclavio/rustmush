@@ -41,10 +41,13 @@ namespace TacSim.UI
                 IsPaidByHand = row.Bool("in_debts"),
                 // Nobody pays what they were not told (Q-53-7).
                 Pay = row["amount_text"].IsNull
-                    ? PortGateButton.From(row, "can_pay").Off("The server did not say how much it is.")
-                    : PortGateButton.From(row, "can_pay"),
+                    ? NamedGate(row, "can_pay").Off("The server did not say how much it is.")
+                    : NamedGate(row, "can_pay"),
                 PayCommand = $"+debts/pay {row.Str("id")}"
             }).ToList();
+
+        /// <summary>The gate of a row that its command names by number. Without the number nobody can send it, so the gate is unknown.</summary>
+        private static PortGateButton NamedGate(JsonNode row, string gate) => PortGateButton.From(row["id"].IsNumber ? row : JsonNode.Null, gate);
 
         public static List<ParsedPersonalListingCard> ListingsOf(JsonNode listings, JsonNode frame) =>
             TacSimFeedWords.Rows(listings).Select(row => new ParsedPersonalListingCard
@@ -62,7 +65,7 @@ namespace TacSim.UI
                 PortName = row.Str("port_name", row.Str("venue", TacSimFeedWords.Unknown)),
                 IsPrivate = !row["private_to"].IsNull,
                 OrgLabel = row.Str("organization_name"),
-                Withdraw = PortGateButton.From(row, "can_withdraw"),
+                Withdraw = NamedGate(row, "can_withdraw"),
                 WithdrawCommand = $"+market/withdraw {row.Str("id")}",
                 InspectCommand = $"+market/show {row.Str("id")}"
             }).ToList();
@@ -84,7 +87,8 @@ namespace TacSim.UI
                 Summary = $"{row.Str("quantity", TacSimFeedWords.Unknown)} × {row.Str("good_label", row.Str("good", TacSimFeedWords.Unknown))} = " +
                     $"{row.Str("total_text", TacSimFeedWords.Unknown)} at {row.Str("port_name", TacSimFeedWords.Unknown)}",
                 StateText = StateOf(row),
-                IsOpen = row.Str("state") == "open",
+                // The command that takes it up names it by its number.
+                IsOpen = row.Str("state") == "open" && row["id"].IsNumber,
                 Quantity = row.Int("quantity"),
                 TotalMinor = Minor(row, "total_minor"),
                 AcceptCommand = $"+market/accept #{row.Str("id")}"
