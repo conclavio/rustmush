@@ -1309,12 +1309,8 @@ namespace TacSim.Core
                 Arm("travelSeatsOrders");
             else if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/") || head == "+muster" || head.StartsWith("+muster/"))
                 Arm("relayFoundryMuster");
-            else if (head == "+operation" || head.StartsWith("+operation/"))
-                Arm("worldAffairs");
             else if (head == "+enduser" || head.StartsWith("+enduser/"))
                 Arm("compliance");
-            else if (head == "+build" || head.StartsWith("+build/"))
-                Arm("siteBuilder");
             else if (head == "+quest" || head.StartsWith("+quest/"))
                 Arm("quests");
             else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/"))
@@ -5662,7 +5658,6 @@ namespace TacSim.Core
             {
                 if (_ws?.ActiveCharacter != null)
                     Hud.SceneIntelModal.SetLocalCharacter(_ws.ActiveCharacter.Id, _ws.ActiveCharacter.Name);
-                Hud.SceneIntelModal.SetActiveHullId(TradeState?.ShipHullId);
                 Hud.SceneIntelModal.ApplyRoomSceneGlance(rv.Scene);
             }
             Hud?.SocialModal?.SetActiveHullId(TradeState?.ShipHullId);
@@ -6475,9 +6470,7 @@ namespace TacSim.Core
             bool allowQuarters = TryGetPendingParser("quartersAndRelay", out bool silentQuarters);
             bool allowTravel = TryGetPendingParser("travelSeatsOrders", out bool silentTravel);
             bool allowRfm = TryGetPendingParser("relayFoundryMuster", out bool silentRfm);
-            bool allowWorld = TryGetPendingParser("worldAffairs", out bool silentWorld);
             bool allowComp = TryGetPendingParser("compliance", out bool silentComp);
-            bool allowBuild = TryGetPendingParser("siteBuilder", out bool silentBuild);
             bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
             // The desks of the Trade window that still read text take their lines from the window's own log.
             bool allowTradeMarket = TryGetPendingParser("tradeMarket", out bool silentTradeMarket);
@@ -6488,7 +6481,7 @@ namespace TacSim.Core
             // A line the server opens and a person's words close still fills the panels that list such words
             // (ship orders); their rows are told by those opening words.
             if (!serverLine)
-                allowQuarters = allowRfm = allowWorld = allowBuild = allowQuests = false;
+                allowQuarters = allowRfm = allowQuests = false;
 
             // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
@@ -6511,9 +6504,7 @@ namespace TacSim.Core
             {
                 Hud.SceneIntelModal.IngestServerOutputScoped(
                     plainLine,
-                    allowWorld, silentWorld,
                     allowComp, silentComp,
-                    allowBuild, silentBuild,
                     out bool sceneSilent);
                 if (sceneSilent) consumedBySilentQuery = true;
             }

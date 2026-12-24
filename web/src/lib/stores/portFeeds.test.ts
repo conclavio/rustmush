@@ -566,7 +566,7 @@ describe("a desk that has moved", () => {
   const finance = (sections: string[], good?: string) => ({ feed: "port.finance", params: { sections, ...(good && { good }) } });
   it.each<["world" | "squad" | "trade" | "coop" | "sim", (string | RegExp)[], object[], string[]]>([
     ["world", [], [network("factions", "my_memberships")], []],
-    ["world", [/^Territory/], [network("regions")], ["+operation"]],
+    ["world", [/^Territory/], [network("regions", "isidis_operation")], []],
     [
       "world",
       [/^Record/],
@@ -578,6 +578,7 @@ describe("a desk that has moved", () => {
     ],
     ["world", [/^Scene/], [{ feed: "scenes", params: {} }], []],
     ["world", [/^Intel/], [{ feed: "intel", params: {} }], []],
+    ["world", [/^Site Builder/], [{ feed: "build", params: { sections: ["proposals", "standing", "places"] } }], []],
     ["squad", [/^Relay Net/], [network("relays")], ["+relaypair", "+relayfleet"]],
     ["squad", [/^Seats/], [envelopes], ["+seat/list"]],
     ["trade", [], [exchange, finance(["my_listings", "my_orders"])], []],
