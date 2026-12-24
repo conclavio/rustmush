@@ -1194,7 +1194,7 @@ offer this list, so that nobody types a number.
 | Key | Meaning |
 | --- | --- |
 | `vault_id`, `vault_name` | The number that the commands take, and a name for people |
-| `kind` | `"hold"` of a ship, `"locker"`, `"scrap"` that a workshop left there, `"order_escrow"` for the goods of an order, `"lost_ship"` for what is aboard a ship that never arrived, or `"other"` |
+| `kind` | `"hold"` of a ship, `"locker"`, `"scrap"` that a workshop left there, `"order_escrow"` for the goods of an order, `"lost_ship"` for what is aboard a ship that never arrived and has not been put at a berth since, or `"other"` |
 | `hull_id`, `hull_name` | The ship, for a hold and a lost ship. Else null |
 | `last_seen` | Of a lost ship: `place_name`, the ground where she lies or the last point of her route that she reached, and `site` when it is a place that can be mined. Null for everything else, and for a player who may look into her hold and not see the ship |
 | `status` | `"active"`, or `"frozen"` when staff have stopped it: nothing goes in or out then |

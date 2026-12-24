@@ -1523,7 +1523,37 @@ async fn the_cargo_of_a_lost_ship_is_offered_as_its_command_takes_it() {
     let stranded = lot_row(&agree(&mut rig, owner), second).clone();
     assert_eq!(stranded["can_recover"], true, "{stranded}");
 
-    // ---- (4) An order's escrow is no place for cargo, so it is no reason either ----
+    // ---- (4) Staff put her at a berth, where she is not lost, and take her away again ----
+    let mut heard = Heard::default();
+    let _ = heard.all(&mut rig);
+    let berth = crate::driving_rig::port_map(&rig.tw, "ceres_port").domain;
+    let berth = berth.expect("a domain");
+    for (line, kind) in [
+        (format!("@spatial/place/domain {hull}={berth}"), "hold"),
+        (format!("@spatial/unplace {hull}"), "lost_ship"),
+    ] {
+        let out = run(&mut rig.tw, GOD, &line);
+        let news = told(&[(owner, "vaults"), (owner, "lots")]);
+        assert_eq!(heard.all(&mut rig), news, "{line}: {out}");
+        let seen = agree(&mut rig, owner);
+        assert_eq!(vault_row(&seen, hold)["kind"], kind, "{line}: {out}");
+        let is_lost = kind == "lost_ship";
+        let lot = lot_row(&seen, second);
+        assert_eq!(lot["can_recover"].is_boolean(), is_lost, "{lot}");
+        if !is_lost {
+            let shown = json!({ "vaults": { "rows": stranded["recover_into"] } });
+            let line = filled(
+                "@salvage/recover {ship}/{vault}/{lot}={into}",
+                &shown,
+                &stranded,
+                &stranded,
+            );
+            let out = run(&mut rig.tw, owner, &line);
+            assert!(out.contains("There is no such wreck."), "{out}");
+        }
+    }
+
+    // ---- (5) An order's escrow is no place for cargo, so it is no reason either ----
     assert!(staff_hand(&mut rig, |ctx| {
         let staff = mush_org::PrincipalId::Object(GOD);
         mush_economy::rehome_vault(ctx, locker, staff, None, "a locker".into())
@@ -1534,7 +1564,7 @@ async fn the_cargo_of_a_lost_ship_is_offered_as_its_command_takes_it() {
     let lot = lot_row(&seen, second);
     assert_eq!(lot["recover_blocked_text"], why, "{lot}");
 
-    // ---- (5) Who may look into her hold for an organization ----
+    // ---- (6) Who may look into her hold for an organization ----
     let viewer = with_account(&mut rig, "Viewer", 94);
     for line in [
         "@org/create Lark".to_owned(),
@@ -1561,6 +1591,16 @@ async fn the_cargo_of_a_lost_ship_is_offered_as_its_command_takes_it() {
     );
     assert_eq!(lot_row(&seen, second)["can_recover"], false);
     assert_eq!(finance(&mut rig, owner, &sections)["vaults"]["total"], 1);
+
+    // ---- (7) Staff send her on: she is under way, and so not lost ----
+    let _ = heard.all(&mut rig);
+    let next = crate::driving_rig::port_map(&rig.tw, "stickney_port").host;
+    let next = next.expect("a place");
+    let line = format!("@journey/divert {hull}=on #{next}:900");
+    let out = run(&mut rig.tw, GOD, &line);
+    let news = told(&[(viewer, "vaults"), (viewer, "lots")]);
+    assert_eq!(heard.all(&mut rig), news, "{out}");
+    assert_eq!(only(&agree(&mut rig, viewer), "vaults")["kind"], "hold");
 }
 
 /// `who` has an open order at the yard on Stickney, whose escrow is a vault of theirs, and is back.

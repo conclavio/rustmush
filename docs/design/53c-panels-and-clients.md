@@ -1188,6 +1188,9 @@ from the table above in this:
   tell of it: the three of the table in §4, the end of the object that a vault is in, a thing that is put in or taken
   out, and the closed sale of a ship with a core, which hands over her hold by itself.
 - **Nothing is recovered out of a vault that is frozen or closed,** as `@inv/move` has it. Staff may.
+- **A lost ship that staff put at a berth is not lost any more,** though her last journey still says that it failed. A
+  pad on a site is the field, so a wreck there stays one. The hook that tells of her helm (`helm_changed`) marks
+  `vaults` and `lots` for a ship whose journey failed or was diverted.
 - **The command knows the first 32 lost ships of the world,** and no journey of a lost ship ends before staff or a tow
   bring her in. The owner of the 33rd is refused, and the feed says so as the command does.
 
