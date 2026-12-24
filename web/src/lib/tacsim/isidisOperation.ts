@@ -242,7 +242,6 @@ function jobCard(row: Row): WorkCard {
       acts: [workAct("Accept", gate, number && `+haul/accept ${number} go`, names(`haul #${job}`), complete)],
     };
   }
-  // The `subject` of an escort names a wrong ship while nobody has taken its haul, so it is not shown.
   const escort = asRow(row["escort"]);
   const { from, to } = asRow(escort["journey"]);
   const whom = said(escort["hull_name"], "whoever takes the haul");

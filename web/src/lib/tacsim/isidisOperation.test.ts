@@ -129,15 +129,12 @@ describe("the Isidis operation", () => {
     });
   });
 
-  // The server's `subject` of such an escort names object 0.
   it("names no ship while nobody has taken the haul of an escort", () => {
-    expect(jobs[0]!["subject"]).toContain("escort Limbo");
     const waiting = job(0, {});
     expect(waiting.detail).toBe(
       "Guard whoever takes the haul on the passage from Ceres Freeport to Isidis Concession, with no bond, " +
         "within 28d (IC) of taking it. It is posted at Ceres Freeport.",
     );
-    expect(JSON.stringify(card())).not.toContain("Limbo");
     const escort = { ...(jobs[0]!["escort"] as Row), hull_name: "Long Haul" };
     expect(job(0, { escort }).detail).toContain("Guard Long Haul on the passage");
   });

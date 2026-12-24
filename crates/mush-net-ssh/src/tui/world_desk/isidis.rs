@@ -338,7 +338,6 @@ fn job(row: &Value) -> Vec<DeskLine<'_>> {
         let act = takes(gate, names(&format!("haul #{id}")), command, complete);
         return vec![line(format!("haul {id}"), title, detail, act)];
     }
-    // The `subject` of an escort names a wrong ship while nobody has taken its haul, so it is not shown.
     let escort = &row["escort"];
     let whom = match escort.get("hull_name") {
         Some(Value::Null) => "whoever takes the haul".to_owned(),

@@ -259,7 +259,6 @@ namespace TacSim.UI
                     Head($"Haul #{id}") + Esc($"Carry {load} {way}, with {bond}, {within}. Take it at {port}."),
                     Takes("ACCEPT", gate, job == null ? null : $"+haul/accept {job} go", Names($"haul #{id}"), isComplete));
             }
-            // The `subject` of an escort names a wrong ship while nobody has taken its haul, so it is not shown.
             var escort = row["escort"];
             string whom = Plain(escort, "hull_name", "whoever takes the haul");
             string journey = $"from {Plain(escort["journey"]["from"], "port_name")} to {Plain(escort["journey"]["to"], "port_name")}";
