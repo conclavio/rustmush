@@ -379,7 +379,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+sortie/crew",
   "+sortie/contract",
   "+coop/statement",
-  "+operation",
   "+stations",
   "+enduser",
   "+enduser/show",

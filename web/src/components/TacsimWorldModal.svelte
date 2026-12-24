@@ -1,8 +1,8 @@
 <script lang="ts">
   // The World window: factions, territory, the legal record with support tickets, the scene, intel and
   // the site builder. The factions, regions, fines, tickets, scene and intel come from the server's feeds
-  // (doc 53 unit CL.40a). The Isidis operation, the end-user register and the site builder still read
-  // printed text. What is only read (clocks, chronicle, legal record, recap, relationships, lore) is asked
+  // (doc 53 units CL.40a and CL.60), and so does the Isidis operation. The end-user register and the site
+  // builder still read printed text. What is only read (clocks, chronicle, legal record, recap, relationships, lore) is asked
   // for with a button, and the server's words show below the window.
 
   import PortSection from "./PortSection.svelte";
@@ -10,7 +10,7 @@
   import type { GameApp } from "$lib/game.svelte";
   import { WHOLE, type FeedParams, type Shown } from "$lib/stores/portFeeds.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
-  import { sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
+  import { SENT, sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
     buildEndUserApplyCommand,
     buildNewRequestCommand,
@@ -33,7 +33,8 @@
     buildProposalPlaceCommand,
     buildProposalWithdrawCommand,
   } from "$lib/tacsim/worldgenBuilder";
-  import { buildOperationAcceptCommand, type OperationWorkOffer } from "$lib/tacsim/worldAffairs";
+  import { nextOperationTime, operationCard, OPERATION_SECTION, type WorkAct } from "$lib/tacsim/isidisOperation";
+  import { whyOff } from "$lib/tacsim/squadFeeds";
   import {
     cutLine,
     dossier,
@@ -83,7 +84,6 @@
     | "build";
   let activeTab = $state<WorldTab>("factions");
 
-  const world = $derived(app.tacsim.worldAffairs);
   const comp = $derived(app.tacsim.complianceAndTickets);
   const wg = $derived(app.tacsim.worldgenBuilder);
   const presentNpcs = $derived(app.tacsim.visibleActors.filter((a) => a.isNpc));
@@ -94,7 +94,7 @@
   /** What each tab reads. The other desks on a tab still ask with a command. */
   const TAB_SECTIONS: Partial<Record<WorldTab, readonly Shown[]>> = {
     factions: [[NETWORK_FEED, ["factions", "my_memberships"]]],
-    territory: [[NETWORK_FEED, ["regions"]]],
+    territory: [[NETWORK_FEED, ["regions", OPERATION_SECTION]]],
     compliance: [
       [FINANCE_FEED, ["obligations"]],
       [OPERATIONS_FEED, ["tickets"], EVERY_TICKET],
@@ -124,6 +124,24 @@
   const contestedCount = $derived(regionCards(held(NETWORK_FEED, "regions")).filter((r) => r.contested).length);
   const fineCount = $derived(fineCards(held(FINANCE_FEED, "obligations")).length);
   const ticketCount = $derived(ticketCards(held(OPERATIONS_FEED, "tickets", EVERY_TICKET)).length);
+  const operationView = $derived(app.portFeeds.view(NETWORK_FEED, OPERATION_SECTION));
+  const operation = $derived(operationView.state === "data" ? operationCard(operationView.data, operationView.frame) : null);
+  // No hint tells of the operation. So ask once when its window opens or closes on the screen, and when the player comes
+  // to another place, by which the server says what they may take.
+  $effect(() => {
+    if (activeTab !== "territory" || operationView.state !== "data") return;
+    const left = nextOperationTime(operationView.data, operationView.frame);
+    if (left === null) return;
+    // A timer takes no more than 24 days.
+    const wait = Math.min(left * 1_000, 2 ** 31 - 1);
+    const timer = setTimeout(() => app.portFeeds.refresh(NETWORK_FEED, [OPERATION_SECTION]), wait);
+    return () => clearTimeout(timer);
+  });
+  const placeId = $derived(app.roomView?.id);
+  $effect(() => {
+    void placeId;
+    if (activeTab === "territory") app.portFeeds.refresh(NETWORK_FEED, [OPERATION_SECTION]);
+  });
   const sceneView = $derived(app.portFeeds.view(SCENES_FEED, WHOLE));
   const inScene = $derived(sceneView.state === "data" && !sceneIsOver(sceneView.data));
   /** The scene that is over, or null. */
@@ -186,8 +204,7 @@
 
   /** The desks that still read printed text. */
   function askInText(tab: WorldTab, force: boolean): void {
-    if (tab === "territory") app.tacsim.refreshOperation(force);
-    else if (tab === "compliance") app.tacsim.refreshEndUser(force);
+    if (tab === "compliance") app.tacsim.refreshEndUser(force);
     else if (tab === "build") app.tacsim.refreshWorldgenBuilder(force);
   }
 
@@ -337,25 +354,12 @@
     }
   }
 
-  /** What takes the work: the sale into a bid, or the job's own command with `go`. And its words. */
-  function opWorkAct(offer: OperationWorkOffer): [string | null, string] {
-    const cmd = buildOperationAcceptCommand(offer, app.tacsim.trade.hullId);
-    return offer.kind === "bid"
-      ? [cmd, `sells all that you hold into the bid at ${offer.pay}`]
-      : [cmd && `${cmd} go`, `pays ${offer.pay}`];
-  }
-
-  function acceptOpWork(offer: OperationWorkOffer): void {
-    const preview = offer.kind === "bid" ? null : buildOperationAcceptCommand(offer, app.tacsim.trade.hullId);
-    const [go, names] = opWorkAct(offer);
-    // The first press on a haul or an escort shows the server's preview. A bid has none.
-    const cmd = twice.press(go, names) ? go : preview;
-    if (cmd) onCmd(cmd);
-  }
-
-  function opWorkLabel(offer: OperationWorkOffer): string {
-    const act = offer.kind === "bid" ? "Sell All" : "Accept";
-    return twice.armed(...opWorkAct(offer)) ? `Confirm ${act}` : act;
+  /** A job or a sale goes out once, and waits for the operation to be read again. */
+  const sentWork = sentWords(() => operationView, () => []);
+  function takeWork(work: WorkAct): void {
+    if (work.command === null || sentWork.out || !twice.press(work.command, work.names)) return;
+    act(work.command, NETWORK_FEED, OPERATION_SECTION);
+    sentWork.send(work.command, () => {});
   }
 
   function formatSigned(n: number | null): string {
@@ -377,11 +381,10 @@
     return "steady";
   }
 
-  function tankFarmPct(): number {
-    const cur = world.operation.tankFarmCurrentT;
-    const thr = world.operation.tankFarmThresholdT;
-    if (cur === null || thr === null || thr <= 0) return 0;
-    return Math.max(0, Math.min(100, Math.round((cur / thr) * 100)));
+  /** How full the tank farm is of what decides the operation, or null when that is unknown. */
+  function farmPercent({ level, target }: { level: number | null; target: number | null }): number | null {
+    if (level === null || target === null || target <= 0) return null;
+    return Math.max(0, Math.min(100, Math.round((level / target) * 100)));
   }
 </script>
 
@@ -529,7 +532,7 @@
       onclick={() => selectTab("territory")}
     >
       Territory &amp; Operation
-      {#if world.operation.isActive}
+      {#if operation?.isActive}
         <span class="wm-pill alert">Live</span>
       {:else if contestedCount > 0}
         <span class="wm-pill warn">{contestedCount}</span>
@@ -710,94 +713,101 @@
       <div class="wm-split">
         <section class="wm-pane">
           <div class="wm-pane-title">Isidis Concession Operation</div>
-          {#if !world.operation.hasData}
-            <div class="wm-empty">
-              Loading Isidis Concession operational brief...
-            </div>
-          {:else}
-            <div class="wm-op-card" class:live={world.operation.isActive}>
-              <div class="wm-card-top">
-                <span class="wm-card-name">
-                  {world.operation.isActive
-                    ? `Operation #${world.operation.operationId}`
-                    : "Standby — No Operation Declared"}
-                </span>
-                <span class="wm-badge" class:alert={world.operation.isActive}>
-                  {world.operation.isActive ? "Active" : "Quiet"}
-                </span>
-              </div>
-              <p class="wm-prose">{world.operation.headline}</p>
-              {#if world.operation.windowLine}
-                <p class="wm-prose accent">{world.operation.windowLine}</p>
-              {/if}
-              {#if world.operation.stake}
-                <p class="wm-prose">{world.operation.stake}</p>
-              {/if}
-
-              {#if world.operation.tankFarmThresholdT !== null}
-                <div class="wm-tank-box">
-                  <div class="wm-standing-row">
-                    <span>Occator Tank Farm ({world.operation.tankFarmGood})</span>
-                    <span>
-                      {world.operation.tankFarmCurrentT ?? "—"} / {world.operation.tankFarmThresholdT} t
-                    </span>
-                  </div>
-                  <div class="wm-meter-track wide">
-                    <div class="wm-meter-fill tone-warm" style={`width: ${tankFarmPct()}%`}></div>
-                  </div>
+          <PortSection view={operationView} onRefresh={refreshFeeds}>
+            {#snippet children(section, frame)}
+              {@const op = operationCard(section, frame)}
+              {@const percent = farmPercent(op.farm)}
+              <div class="wm-op-card" class:live={op.isActive}>
+                <div class="wm-card-top">
+                  <span class="wm-card-name">{op.title}</span>
+                  <span class="wm-badge" class:alert={op.isActive}>{op.phase}</span>
                 </div>
-              {/if}
+                {#each op.lines as line, i (i)}
+                  <p class="wm-prose">{line}</p>
+                {/each}
 
-              {#if world.operation.clocks.length > 0}
-                <div class="wm-op-clocks">
-                  {#each world.operation.clocks as clk, idx (idx)}
-                    {@const urg = clockUrgency(clk.filled, clk.segments)}
-                    <div class="wm-mini-clock urg-{urg}">
-                      <div class="wm-standing-row">
-                        <span>{clk.title} ({clk.faction})</span>
-                        <span>{clk.filled} / {clk.segments}</span>
-                      </div>
-                      <div class="wm-pips compact">
-                        {#each segmentSlots(clk.segments) as slot (slot)}
-                          <div class="wm-pip" class:filled={slot < clk.filled}></div>
-                        {/each}
-                      </div>
+                {#if percent !== null}
+                  <div class="wm-tank-box">
+                    <div class="wm-standing-row">
+                      <span>Occator Tank Farm ({op.farm.good})</span>
+                      <span>{op.farm.level} / {op.farm.target} t</span>
                     </div>
-                  {/each}
-                </div>
-              {/if}
+                    <div class="wm-meter-track wide">
+                      <div class="wm-meter-fill tone-warm" style={`width: ${percent}%`}></div>
+                    </div>
+                  </div>
+                {/if}
 
-              {#if world.operation.openWork.length > 0}
-                <div class="wm-subhead">Open Operation Contracts</div>
-                <div class="wm-work-list">
-                  {#each world.operation.openWork as offer (`${offer.kind}-${offer.jobId}`)}
-                    <div class="wm-work-card">
-                      <div class="wm-work-info">
-                        <div class="wm-work-head">
-                          <span class="wm-badge">
-                            {offer.kind === "haul" ? "Haul" : offer.kind === "bid" ? "Bid" : "Escort"} #{offer.jobId}
-                          </span>
-                          <span class="wm-work-pay">{offer.pay}</span>
+                {#if op.clocks === null}
+                  <div class="wm-card-sub">The clocks: {UNKNOWN}</div>
+                {:else if op.clocks.length > 0}
+                  <div class="wm-op-clocks">
+                    {#each op.clocks as clk, idx (idx)}
+                      <div class="wm-mini-clock urg-{clockUrgency(clk.filled ?? 0, clk.segments ?? 0)}">
+                        <div class="wm-standing-row">
+                          <span>{clk.title} ({clk.side})</span>
+                          <span>{clk.filled ?? UNKNOWN} / {clk.segments ?? UNKNOWN}</span>
                         </div>
-                        <div class="wm-card-sub">{offer.summary} · At {offer.venue}</div>
+                        {#if clk.filled !== null && clk.segments !== null}
+                          <div class="wm-pips compact">
+                            {#each segmentSlots(clk.segments) as slot (slot)}
+                              <div class="wm-pip" class:filled={slot < clk.filled}></div>
+                            {/each}
+                          </div>
+                        {/if}
                       </div>
-                      <button
-                        type="button"
-                        class="wm-btn-accent"
-                        onclick={() => acceptOpWork(offer)}
-                      >
-                        {opWorkLabel(offer)}
-                      </button>
-                    </div>
-                  {/each}
-                </div>
-              {/if}
+                    {/each}
+                  </div>
+                {/if}
 
-              {#if world.operation.holderLine}
-                <div class="wm-holder-note">{world.operation.holderLine}</div>
-              {/if}
-            </div>
-          {/if}
+                {#if op.work !== null}
+                  <div class="wm-subhead">Work for It</div>
+                  <div class="wm-work-list">
+                    {#each op.work as job (job.key)}
+                      <div class="wm-work-card">
+                        <div class="wm-work-info">
+                          <div class="wm-work-head">
+                            <span class="wm-badge">{job.title}</span>
+                            <span class="wm-work-pay">{job.pay}</span>
+                          </div>
+                          <div class="wm-card-sub">{job.detail}</div>
+                          {#each whyOff(job.acts) as line (line)}
+                            <div class="wm-card-sub">{line}</div>
+                          {/each}
+                        </div>
+                        <div class="wm-fine-actions">
+                          {#each job.acts as it, i (i)}
+                            {#if it.offered}
+                              {@const armed = twice.armed(it.command, it.names)}
+                              <button
+                                type="button"
+                                class={armed ? "wm-btn-danger" : "wm-btn-accent"}
+                                disabled={it.disabled || sentWork.out}
+                                onclick={() => takeWork(it)}
+                              >
+                                {#if it.command !== null && sentWork.words === it.command}
+                                  {SENT}
+                                {:else}
+                                  {armed ? `Confirm ${it.label}` : it.label}
+                                {/if}
+                              </button>
+                            {/if}
+                          {/each}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                  {#if op.workNote}<div class="wm-card-sub">{op.workNote}</div>{/if}
+                {/if}
+
+                <div class="wm-holder-note">{op.holder}</div>
+                {#if op.past.length > 0}
+                  <div class="wm-subhead">Past Operations</div>
+                  {@render told(op.past, false)}
+                {/if}
+              </div>
+            {/snippet}
+          </PortSection>
         </section>
 
         <section class="wm-pane">

@@ -123,11 +123,6 @@ import {
   type SpaceOrderGate,
 } from "../tacsim/space-fire";
 import {
-  emptyWorldAffairsState,
-  foldWorldAffairsOutput,
-  type WorldAffairsState,
-} from "../tacsim/worldAffairs";
-import {
   emptyQuartersAndRelayState,
   foldQuartersAndRelayOutput,
   prepareFreshHome,
@@ -215,7 +210,6 @@ export type PendingSysParserFamily =
   | "pilotCondition"
   | "miningClaims"
   | "orbitalAssay"
-  | "worldAffairs"
   | "quartersAndRelay"
   | "complianceAndTickets"
   | "travelSeatsOrders"
@@ -411,7 +405,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "+registry" ||
     head.startsWith("+registry/")
   ) out.push("miningClaims", "orbitalAssay");
-  else if (head === "+operation" || head.startsWith("+operation/")) out.push("worldAffairs");
   // Review B-161: Include `+guest`/`+guest/*`.
   else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/")) out.push("quartersAndRelay");
   else if (head === "+stations") out.push("stations");
@@ -536,8 +529,6 @@ export class TacsimPortStore {
   pilotConditionLines = $state<string[]>([]);
   /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
   miningClaimLines = $state<string[]>([]);
-  /** Wave O: The Isidis operation (+operation). */
-  worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
   /** Wave Q: Structured Quarters/Guests (+home). */
   quartersAndRelay = $state<QuartersAndRelayState>(emptyQuartersAndRelayState());
   /** Wave R: Class III End-User Registry (+enduser). */
@@ -827,7 +818,6 @@ export class TacsimPortStore {
     this.accountStandingLines = [];
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
-    this.worldAffairs = emptyWorldAffairsState();
     this.quartersAndRelay = emptyQuartersAndRelayState();
     this.complianceAndTickets = emptyComplianceAndTicketsState();
     this.travelSeatsOrders = emptyTravelSeatsOrdersState();
@@ -1498,12 +1488,6 @@ export class TacsimPortStore {
     }
     // From here on each fold's state is kept also when it did not take the line: an unknown heading ends the list
     // that it was in. The rows that follow belong to another answer.
-    const pWorld = pending("worldAffairs");
-    if (pWorld) {
-      const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
-      this.worldAffairs = nextWorld.next;
-      if (nextWorld.changed) markConsumed(pWorld);
-    }
     const pQuarters = pending("quartersAndRelay");
     if (pQuarters) {
       const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
@@ -2029,10 +2013,6 @@ export class TacsimPortStore {
     const cmd = buildMusterCommand(opId, false);
     if (!cmd) return;
     this.#dispatchUiQuery(cmd, true);
-  }
-
-  refreshOperation(force = false): void {
-    this.#dispatchUiQuery("+operation", force);
   }
 
   refreshEndUser(force = false): void {
